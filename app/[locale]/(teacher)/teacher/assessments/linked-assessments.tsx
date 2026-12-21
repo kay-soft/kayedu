@@ -1,11 +1,12 @@
 import { FileQuestion, Plus } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentList } from "@/components/teacher/assessment-list";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { TenantContext } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { findOwnClassForExam, listTeacherAssessments, resolveAssessmentTeacher } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
@@ -34,6 +35,7 @@ export async function LinkedAssessments(
   const teacher = await resolveAssessmentTeacher(prisma, props.ctx);
   if (!teacher) return null;
   const t = await getTranslations("TeacherAssessments");
+  const locale = await getLocale();
   const section = props.kind === "class" ? "classSection" : "sessionSection";
 
   const branchZone = centreTimeZone(props.ctx.settings);
@@ -80,7 +82,7 @@ export async function LinkedAssessments(
           <EmptyState compact icon={<FileQuestion />} title={t(`${section}.empty`)} />
         ) : (
           <AssessmentList
-            entries={rows.map((row) => ({ row, branchName: props.ctx.center.name, branchZone, progress: progress.get(row.id) }))}
+            entries={rows.map((row) => ({ row, branchName: branchName(props.ctx.center, locale), branchZone, progress: progress.get(row.id) }))}
             showBranch={false}
             showClass={props.kind === "session"}
           />

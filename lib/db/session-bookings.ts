@@ -12,7 +12,7 @@ import type {
 // outside the Next.js runtime (same reasoning as lib/db/reservations.ts).
 import { bookingSeatError, bookingSeatStatus, type SeatStatus } from "../capacity.ts";
 import { classSeatLimit, effectiveCapacity, revisionSeatLimit } from "../rooms.ts";
-import { centreTimeZone, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
+import { DEFAULT_TIMEZONE, centreTimeZone, earliestTodayAnywhere, hasSessionStarted, todayInTimezone } from "../scheduling.ts";
 import { LIMITS, limitValue } from "../limits.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
@@ -481,6 +481,80 @@ export async function staffBookSession(
   return { ok: true, booking };
 }
 
+// ── A workspace registration link (AA10) ───────────────────────────────────
+
+export type LinkBookingError =
+  | "notFound"
+  | "sessionUnavailable"
+  | "alreadyEnrolled"
+  | "alreadyCheckedIn"
+  | "alreadyBooked"
+  | "sessionFull"
+  | "bookingSeatsFull";
+
+export type LinkBookingResult = { ok: true; booking: SessionBooking } | { ok: false; error: LinkBookingError };
+
+/**
+ * AA10 (T33, D-AA10-6) — "Register" through a PERSONAL workspace's link: one
+ * CONFIRMED booking for the joining account on one workspace session — a
+ * class session, or a one-time session (which no other path books: it has no
+ * class, so it is booked like a revision, against its own seats). Called by
+ * `lib/db/workspace-join-links.ts` only, inside its transaction, after the
+ * link, the account, the workspace and both `StudentBlock` scopes were
+ * checked there. **The class's booking mode is not read**: the teacher handed
+ * out the link, which is the decision (like Y8's staff booking). The session
+ * must not have started (its own frozen zone); the student must not be
+ * enrolled in its class, checked in, or already booked; the seats are the
+ * F6/Y16 seats, under the same row locks (a workspace's hidden room has no
+ * cap, so this refuses only a session given its own seat limit). No money and
+ * no per-account cap — the student pays at the session (D-AA10-6). A
+ * cancelled or rejected row for the pair is reused, never a second insert.
+ * Never written at a branch: the caller resolves a PERSONAL centre only.
+ */
+export async function linkBookSession(
+  tx: Prisma.TransactionClient,
+  params: { centerId: string; sessionId: string; studentProfileId: string; studentUserId: string; now?: Date },
+): Promise<LinkBookingResult> {
+  const { centerId, sessionId, studentProfileId, studentUserId } = params;
+  const now = params.now ?? new Date();
+  const session = await loadSession(tx, centerId, sessionId, false);
+  if (!session) return { ok: false, error: "notFound" };
+  if (session.classGroup && !session.classGroup.active) return { ok: false, error: "sessionUnavailable" };
+  const open =
+    session.status === "SCHEDULED" &&
+    session.closedAt === null &&
+    session.rescheduledToId === null &&
+    !hasSessionStarted(session, now, session.timezone ?? DEFAULT_TIMEZONE);
+  if (!open) return { ok: false, error: "sessionUnavailable" };
+
+  const already = await enrolledOrCheckedIn(tx, centerId, session, studentProfileId);
+  if (already) return { ok: false, error: already };
+  const existing = await tx.sessionBooking.findFirst({ where: scopedWhere(centerId, { sessionId, studentId: studentUserId }) });
+  if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
+
+  // A class session takes the class's seats; a one-time session its own (Y16's revision rule).
+  const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
+  const target: BookingTarget = seatClass
+    ? { revision: false, mode: "INSTANT", maxBookingSeats: seatClass.maxBookingSeats, classGroup: seatClass }
+    : { revision: true, mode: "INSTANT", maxBookingSeats: session.maxBookingSeats, classGroup: session.classGroup };
+  const seat = await lockAndCheckSeat(tx, centerId, session, target);
+  if (seat) return { ok: false, error: seat };
+
+  const fields = {
+    status: CONFIRMED,
+    requestedAt: now,
+    resolvedAt: now,
+    resolvedBy: null,
+    cancelledAt: null,
+    cancelReason: null,
+    sessionAttendeeId: null,
+  };
+  const booking = existing
+    ? await tx.sessionBooking.update({ where: { id: existing.id }, data: fields })
+    : await tx.sessionBooking.create({ data: scopedData(centerId, { sessionId, studentId: studentUserId, ...fields }) });
+  return { ok: true, booking };
+}
+
 // ── Resolve (the two approvals queues) ──────────────────────────────────────
 
 export type ResolveBookingError =
@@ -651,7 +725,11 @@ export async function cancelBookingByStudent(
   });
   if (!booking) return { ok: false, error: "notFound" };
   if (!OPEN_STATUSES.includes(booking.status) || booking.sessionAttendeeId) return { ok: false, error: "notOpen" };
-  if (!isBookableNow(booking.session, now)) return { ok: false, error: "tooLate" };
+  // AA10: a workspace one-time session booked through its link may be cancelled
+  // too, until it starts — the same rule as every other booking.
+  const s = booking.session;
+  const open = s.status === "SCHEDULED" && s.closedAt === null && s.rescheduledToId === null && !hasSessionStarted(s, now, s.timezone ?? DEFAULT_TIMEZONE);
+  if (!open) return { ok: false, error: "tooLate" };
 
   const updated = await db.sessionBooking.updateMany({
     where: scopedWhere(centerId, { id: booking.id, status: { in: OPEN_STATUSES }, sessionAttendeeId: null }),

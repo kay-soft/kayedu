@@ -12,9 +12,13 @@
  * "absent" always means today's default. This module is the pure vocabulary
  * both sides share, and — like lib/id-card.ts — has no runtime imports.
  *
- * `width` is a percentage of the card **width** and the logo is drawn square,
- * so it also has to clear the photo below it — 13% is the largest value that
- * does on a 320 x 202 face (lib/id-card.ts).
+ * `width` is a percentage of the card **width** and the logo is drawn square
+ * (lib/id-card.ts).
+ *
+ * AA9 (T7, D-AA9): the card has no student photo any more. A layout saved with
+ * a `photo` element still validates (`cardLayoutSchema` keeps the key,
+ * DEPRECATED) and the resolver ignores it; the editor no longer offers it. The
+ * texts keep their places, so a saved card does not move.
  */
 export const DEFAULT_CARD_LAYOUT = {
   version: 1,
@@ -22,7 +26,6 @@ export const DEFAULT_CARD_LAYOUT = {
   elements: {
     logo: { x: 6, y: 8, width: 13 },
     centerName: { x: 28, y: 10, fontSize: 14, weight: 700 },
-    photo: { x: 6, y: 32, width: 24 },
     studentName: { x: 36, y: 36, fontSize: 16, weight: 600 },
     grade: { x: 36, y: 52, fontSize: 12 },
     studentCode: { x: 36, y: 66, fontSize: 12, weight: 600 },
@@ -31,14 +34,13 @@ export const DEFAULT_CARD_LAYOUT = {
 } as const;
 
 /**
- * The seven elements the renderer (`lib/id-card.ts`) knows how to draw, in
+ * The six elements the renderer (`lib/id-card.ts`) knows how to draw, in
  * the order the visual editor's palette offers them (M18). Adding one back
- * after removal restores exactly this default position/size.
+ * after removal restores exactly this default position/size. AA9: no photo.
  */
 export const CARD_ELEMENT_KEYS = [
   "logo",
   "centerName",
-  "photo",
   "studentName",
   "grade",
   "studentCode",
@@ -47,8 +49,8 @@ export const CARD_ELEMENT_KEYS = [
 
 export type CardElementKey = (typeof CARD_ELEMENT_KEYS)[number];
 
-/** Which of the seven elements carry a `width` (images) vs a `fontSize` (text) — the editor's resize handle adjusts the field that actually exists on that element. */
-export const IMAGE_ELEMENT_KEYS: readonly CardElementKey[] = ["logo", "photo", "qr"];
+/** Which of the six elements carry a `width` (images) vs a `fontSize` (text) — the editor's resize handle adjusts the field that actually exists on that element. */
+export const IMAGE_ELEMENT_KEYS: readonly CardElementKey[] = ["logo", "qr"];
 
 /** The four text elements — the ones the R9 style controls apply to. */
 export const TEXT_ELEMENT_KEYS: readonly CardElementKey[] = [
@@ -156,7 +158,6 @@ const TEXT_FIELDS = [
 ] as const;
 export const CARD_ELEMENT_FIELDS: Record<CardElementKey, readonly string[]> = {
   logo: IMAGE_FIELDS,
-  photo: IMAGE_FIELDS,
   qr: IMAGE_FIELDS,
   centerName: [...TEXT_FIELDS, "text"],
   studentName: TEXT_FIELDS,

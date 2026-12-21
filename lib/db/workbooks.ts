@@ -23,7 +23,6 @@ import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { findActivePaymentMethod } from "./payment-methods.ts";
 import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
-import { MAX_CODES_PER_BATCH, WORKBOOK_CODE_MAX, existingCodeLines } from "../workbook-codes.ts";
 import { WORKSPACE_CUT } from "./workspaces.ts";
 
 /**
@@ -55,16 +54,18 @@ import { WORKSPACE_CUT } from "./workspaces.ts";
  *   leaves 0 on hand makes the workbook inactive on its own transaction, and
  *   receiving copies (or a void that brings an out-of-stock workbook back
  *   above 0) makes it active again. Who may buy (`buyerRule`) is checked by
- *   `sellWorkbook`. A settled workbook with nothing on hand may be
+ *   `sellWorkbook` (AA8: see below). A settled workbook with nothing on hand may be
  *   soft-deleted (`deleteWorkbook`); a deleted one is never locked, so every
  *   write on it is refused — its rows stay and keep counting.
- * - **Z7 (D-Z07) — codes.** A CODE product (`kind`, fixed at creation) is the
- *   same ledger whose copies are `WorkbookCode` rows: "Add codes" is a
- *   RECEIVED movement that writes its codes; a return or write-off names the
- *   codes it takes; a sale takes as many codes in stock as copies, oldest
- *   first, under the row lock (so two buyers never get one code); a void puts
- *   them back, or writes them off as used (an ADJUSTMENT). The code text never
- *   enters an audit row — counts only.
+ * - **Z7 (D-Z07) — codes; AA8 (D-AA8-4, D-AA8-5) — counted cards.** A CODE
+ *   product (`kind`, fixed at creation) is the same ledger as a workbook:
+ *   since AA8 its stock is a plain quantity (cards the teacher hands over),
+ *   received, returned, adjusted, sold and voided exactly like copies. No
+ *   code text is written or read (`WorkbookCode` is DEPRECATED). It has no
+ *   class and is never offered at a session.
+ * - **AA8 (D-AA8-1) — who may buy.** ANYONE, or TEACHER_STUDENTS: a student
+ *   who is or was the product's teacher's here, or is on the sale's
+ *   session's roster (`isTeacherStudent`). The class rules are DEPRECATED.
  * - **Z8 (D-Z08) — PERSONAL workspaces.** The same writers keep a premium
  *   teacher's own products in their workspace (scoped by its `centerId`).
  *   There the cut is always the workspace's forced PERCENTAGE 0
@@ -244,6 +245,8 @@ type LockedWorkbook = {
   active: boolean;
   buyerRule: WorkbookBuyerRule;
   kind: WorkbookKind;
+  /** AA8 — "Sell at: Chosen sessions". */
+  sessionsOnly: boolean;
   /** Z8 — the product's centre is a PERSONAL workspace (the teacher's own goods). */
   inWorkspace: boolean;
 };
@@ -255,10 +258,10 @@ type LockedWorkbook = {
  * (Z6) is never returned: every write on it is refused. Z8: also says
  * whether the centre is a PERSONAL workspace (only the workbook row is locked).
  */
-async function lockWorkbook(tx: Tx, centerId: string, workbookId: string): Promise<LockedWorkbook | null> {
+export async function lockWorkbook(tx: Tx, centerId: string, workbookId: string): Promise<LockedWorkbook | null> {
   const rows = await tx.$queryRaw<LockedWorkbook[]>`
     SELECT w."id", w."teacherId", w."classGroupId", w."price", w."centerShareType", w."centerShareValue",
-           w."active", w."buyerRule", w."kind", (c."kind" = 'PERSONAL') AS "inWorkspace"
+           w."active", w."buyerRule", w."kind", w."sessionsOnly", (c."kind" = 'PERSONAL') AS "inWorkspace"
     FROM "Workbook" w
     JOIN "Center" c ON c."id" = w."centerId"
     WHERE w."id" = ${workbookId} AND w."centerId" = ${centerId} AND w."deletedAt" IS NULL
@@ -283,96 +286,75 @@ async function setActiveUnderLock(tx: Tx, centerId: string, workbookId: string, 
   return changed.count === 1;
 }
 
-// ── Who may buy (Z6, D-Z06 item 4) ─────────────────────────────────────────
+// ── Who may buy (AA8, D-AA8-1) ──────────────────────────────────────────────
 
-/** How many sessions a workbook is attached to (its "class" beyond its own class). */
-export async function attachedSessionCount(db: Db, centerId: string, workbookId: string): Promise<number> {
-  return db.sessionWorkbook.count({ where: { centerId, workbookId } });
+/** The rules a product may be given since AA8 (CHECK `Workbook_buyer_rule_current`). */
+export const CURRENT_BUYER_RULES = ["ANYONE", "TEACHER_STUDENTS"] as const satisfies readonly WorkbookBuyerRule[];
+
+/** Whether a rule may still be written (CLASS_WARN and CLASS_ONLY are DEPRECATED). */
+export function isCurrentBuyerRule(rule: WorkbookBuyerRule): boolean {
+  return (CURRENT_BUYER_RULES as readonly WorkbookBuyerRule[]).includes(rule);
 }
 
 /**
- * A rule other than ANYONE needs a class to mean something: the workbook's
- * class, or at least one session it is attached to (D-Z06 item 4).
+ * **"Students of this teacher" (TEACHER_STUDENTS, D-AA8-1)** — whether a
+ * student of this branch counts as the product's teacher's student here: an
+ * ACTIVE enrolment in any class of that teacher at this branch, or a roster
+ * row (any status) at any session of that teacher here, at any time — or a
+ * roster row at the session the sale is made at (`sessionId`). A walk-in
+ * never does. Every read is pinned to `centerId` (rule 1); the product's
+ * class plays no part, so the rule needs none.
  */
-export function buyerRuleError(
-  rule: WorkbookBuyerRule,
-  classGroupId: string | null,
-  attachedSessions: number,
-): "buyerRuleNeedsClass" | null {
-  if (rule === "ANYONE") return null;
-  return classGroupId === null && attachedSessions === 0 ? "buyerRuleNeedsClass" : null;
-}
-
-/**
- * Whether a student of this branch is one of "the class's students" for a
- * workbook (D-Z06 item 4): an ACTIVE enrolment in the workbook's class, or a
- * roster row at a session the workbook is attached to. A walk-in never is.
- */
-export async function isClassBuyer(
+export async function isTeacherStudent(
   db: Db,
   centerId: string,
-  workbook: { id: string; classGroupId: string | null },
+  teacherId: string,
   studentProfileId: string,
+  sessionId: string | null = null,
 ): Promise<boolean> {
-  const [enrolled, attended] = await Promise.all([
-    workbook.classGroupId
-      ? db.enrollment.findFirst({
-          where: { centerId, classGroupId: workbook.classGroupId, studentProfileId, status: "ACTIVE" },
-          select: { id: true },
-        })
-      : null,
-    db.sessionAttendee.findFirst({
-      where: {
-        centerId,
-        studentProfileId,
-        session: { centerId, sessionWorkbooks: { some: { centerId, workbookId: workbook.id } } },
-      },
+  const [enrolled, attended, here] = await Promise.all([
+    db.enrollment.findFirst({
+      where: { centerId, studentProfileId, status: "ACTIVE", classGroup: { centerId, teacherId } },
       select: { id: true },
     }),
+    db.sessionAttendee.findFirst({
+      where: { centerId, studentProfileId, session: { centerId, teacherId } },
+      select: { id: true },
+    }),
+    sessionId
+      ? db.sessionAttendee.findFirst({ where: { centerId, studentProfileId, sessionId }, select: { id: true } })
+      : null,
   ]);
-  return enrolled !== null || attended !== null;
+  return enrolled !== null || attended !== null || here !== null;
 }
 
 /**
- * The students who count as "the class's students" of each given workbook
- * (the payment panels' warning, D-Z06 item 4), keyed by workbook id. Only
- * workbooks with a rule other than ANYONE need it.
+ * Of the given students, the ones who are the teacher's here by the same
+ * rule as `isTeacherStudent` (without the session part) — two scoped reads,
+ * bounded by the ids asked about. The teacher's Sales tab names only these
+ * buyers (D-AA8-9).
  */
-export async function classBuyerIds(
+export async function teacherStudentsAmong(
   db: Db,
   centerId: string,
-  workbooks: readonly { id: string; classGroupId: string | null }[],
-): Promise<Map<string, Set<string>>> {
-  const result = new Map<string, Set<string>>();
-  if (workbooks.length === 0) return result;
-  const classIds = [...new Set(workbooks.flatMap((book) => (book.classGroupId ? [book.classGroupId] : [])))];
-  const [enrolments, links] = await Promise.all([
-    classIds.length > 0
-      ? db.enrollment.findMany({
-          where: { centerId, classGroupId: { in: classIds }, status: "ACTIVE" },
-          select: { classGroupId: true, studentProfileId: true },
-        })
-      : Promise.resolve([]),
-    db.sessionWorkbook.findMany({
-      where: { centerId, workbookId: { in: workbooks.map((book) => book.id) } },
-      select: {
-        workbookId: true,
-        session: {
-          select: { attendees: { where: { centerId, studentProfileId: { not: null } }, select: { studentProfileId: true } } },
-        },
-      },
+  teacherId: string,
+  studentProfileIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(studentProfileIds)];
+  if (ids.length === 0) return new Set();
+  const [enrolled, attended] = await Promise.all([
+    db.enrollment.findMany({
+      where: { centerId, studentProfileId: { in: ids }, status: "ACTIVE", classGroup: { centerId, teacherId } },
+      select: { studentProfileId: true },
+      distinct: ["studentProfileId"],
+    }),
+    db.sessionAttendee.findMany({
+      where: { centerId, studentProfileId: { in: ids }, session: { centerId, teacherId } },
+      select: { studentProfileId: true },
+      distinct: ["studentProfileId"],
     }),
   ]);
-  for (const book of workbooks) {
-    const ids = new Set<string>();
-    for (const row of enrolments) if (row.classGroupId === book.classGroupId) ids.add(row.studentProfileId);
-    for (const link of links) {
-      if (link.workbookId !== book.id) continue;
-      for (const row of link.session.attendees) if (row.studentProfileId) ids.add(row.studentProfileId);
-    }
-    result.set(book.id, ids);
-  }
-  return result;
+  return new Set([...enrolled, ...attended].flatMap((row) => (row.studentProfileId ? [row.studentProfileId] : [])));
 }
 
 /** Copies on hand, read by a fresh statement — call it after `lockWorkbook`. */
@@ -408,12 +390,10 @@ export type WorkbookConfigError =
   | "classNotFound"
   | "invalidPrice"
   | "invalidQuantity"
-  | "buyerRuleNeedsClass"
+  | "invalidBuyerRule"
+  | "codeNoClass"
   | "workspaceCutFixed"
   | CenterCutError;
-
-/** Z7 (D-Z07) — refusals that are about a product's codes. */
-export type CodeStockError = "codesRequired" | "notCodes" | "tooManyCodes" | "invalidCode" | "existingCodes" | "codesUnavailable";
 
 export type WorkbookConfigInput = {
   title: string;
@@ -422,7 +402,7 @@ export type WorkbookConfigInput = {
   centerShareType: ShareType;
   centerShareValue: number;
   classGroupId: string | null;
-  /** Z6 — who may buy (ANYONE on create when omitted; unchanged on edit when omitted). */
+  /** Who may buy (ANYONE on create when omitted; unchanged on edit when omitted). AA8: ANYONE or TEACHER_STUDENTS. */
   buyerRule?: WorkbookBuyerRule;
 };
 
@@ -444,14 +424,15 @@ async function classForTeacher(tx: Tx, centerId: string, classGroupId: string, t
 }
 
 /**
- * Creates a workbook. Z6 (D-Z06 item 1): `initialCopies` (optional) are
- * received in the same transaction — a RECEIVED movement through
- * `recordStockMovement`, with its own audit row and the price in force. A
- * buyer rule other than ANYONE needs the class (no session is attached yet).
+ * Creates a workbook or a codes product. Z6 / AA8 (D-AA8-6, T28):
+ * `initialCopies` (optional; 0 or none = nothing yet) are received in the
+ * same transaction — a RECEIVED movement through `recordStockMovement`, with
+ * its own audit row and the price in force. A codes product takes them too
+ * ("Quantity received"): since AA8 its stock is a plain quantity.
  *
- * Z7 (D-Z07 item 1): `kind` (WORKBOOK by default) is fixed here for good. A
- * CODE product takes no "copies received now" — its stock comes from Add
- * codes (`addWorkbookCodes`).
+ * Z7 (D-Z07 item 1): `kind` (WORKBOOK by default) is fixed here for good.
+ * AA8 (D-AA8-4): a codes product has no class (`codeNoClass`) — it is never
+ * offered at a session. The buyer rule needs no class any more (D-AA8-1).
  */
 export async function createWorkbook(
   tx: Tx,
@@ -467,11 +448,10 @@ export async function createWorkbook(
   const configError = workbookConfigError(input);
   if (configError) return { ok: false, error: configError };
   const kind: WorkbookKind = input.kind ?? "WORKBOOK";
-  if (kind === "CODE" && input.initialCopies != null) return { ok: false, error: "invalidQuantity" };
+  if (kind === "CODE" && input.classGroupId) return { ok: false, error: "codeNoClass" };
   const buyerRule = input.buyerRule ?? "ANYONE";
-  const ruleError = buyerRuleError(buyerRule, input.classGroupId, 0);
-  if (ruleError) return { ok: false, error: ruleError };
-  const initialCopies = input.initialCopies ?? null;
+  if (!isCurrentBuyerRule(buyerRule)) return { ok: false, error: "invalidBuyerRule" };
+  const initialCopies = input.initialCopies || null;
   if (
     initialCopies !== null &&
     (!Number.isInteger(initialCopies) || initialCopies < 1 || initialCopies > MAX_WORKBOOK_QUANTITY)
@@ -548,9 +528,12 @@ export async function createWorkbook(
 }
 
 /**
- * Edits a workbook's title, class, price, cut and active flag. The teacher
- * is fixed at creation (their sales and payments carry it). Only later sales
- * see a new price or cut — every recorded sale keeps its own snapshots.
+ * Edits a workbook's title, class, price, cut, buyer rule and active flag.
+ * The teacher is fixed at creation (their sales and payments carry it). Only
+ * later sales see a new price or cut — every recorded sale keeps its own
+ * snapshots. AA8: a codes product takes no class (`codeNoClass`); a change
+ * or removal of the class sets "Sell at" back to every session of the class
+ * (D-AA8-3) — sessions chosen before keep their links.
  */
 export async function updateWorkbook(
   tx: Tx,
@@ -561,16 +544,14 @@ export async function updateWorkbook(
   const configError = workbookConfigError(input);
   if (configError) return { ok: false, error: configError };
   if (locked.inWorkspace && !isWorkspaceCut(input)) return { ok: false, error: "workspaceCutFixed" };
+  if (locked.kind === "CODE" && input.classGroupId) return { ok: false, error: "codeNoClass" };
   if (input.classGroupId && !(await classForTeacher(tx, input.centerId, input.classGroupId, locked.teacherId))) {
     return { ok: false, error: "classNotFound" };
   }
+  // A product kept on a DEPRECATED rule (none after the AA8 migration) keeps it until changed.
   const buyerRule = input.buyerRule ?? locked.buyerRule;
-  const ruleError = buyerRuleError(
-    buyerRule,
-    input.classGroupId,
-    buyerRule === "ANYONE" ? 0 : await attachedSessionCount(tx, input.centerId, input.workbookId),
-  );
-  if (ruleError) return { ok: false, error: ruleError };
+  if (input.buyerRule && !isCurrentBuyerRule(input.buyerRule)) return { ok: false, error: "invalidBuyerRule" };
+  const sessionsOnly = locked.sessionsOnly && input.classGroupId !== null && input.classGroupId === locked.classGroupId;
   const before = await tx.workbook.findFirstOrThrow({
     where: { id: input.workbookId, centerId: input.centerId },
     select: { classGroupId: true, price: true, centerShareType: true, centerShareValue: true, active: true, title: true },
@@ -585,6 +566,7 @@ export async function updateWorkbook(
       centerShareValue: input.centerShareValue,
       active: input.active,
       buyerRule,
+      sessionsOnly,
     },
   });
   await writeAuditRow(tx, {
@@ -600,6 +582,7 @@ export async function updateWorkbook(
       centerShareValue: before.centerShareValue,
       active: before.active,
       buyerRule: locked.buyerRule,
+      ...(locked.sessionsOnly !== sessionsOnly ? { sessionsOnly: locked.sessionsOnly } : {}),
       titleChanged: false,
     },
     after: {
@@ -609,6 +592,7 @@ export async function updateWorkbook(
       centerShareValue: input.centerShareValue,
       active: input.active,
       buyerRule,
+      ...(locked.sessionsOnly !== sessionsOnly ? { sessionsOnly } : {}),
       titleChanged: before.title !== input.title,
     },
   });
@@ -624,7 +608,6 @@ export type StockMovementError =
   | "notEnoughStock"
   | "invalidPrice"
   | "workspaceCutFixed"
-  | CodeStockError
   | CenterCutError;
 
 /** Z6 (D-Z06 item 2) — a new price and cut set while receiving copies. */
@@ -646,14 +629,9 @@ export type RestockConfig = {
  * price in force on the movement (`unitPrice`). A return or adjustment that
  * leaves 0 on hand makes the workbook inactive ("Out of stock").
  *
- * Z7 (D-Z07): on a CODE product the copies are codes. RECEIVED takes the
- * batch's `codes` (one per copy — `quantity` must equal their count; a code
- * the product already holds refuses the batch with its line numbers,
- * `existingCodes`); RETURNED and ADJUSTMENT take the `codeIds` of codes in
- * stock (`codesUnavailable` when one is sold, out or not this product's).
- * A workbook takes neither (`notCodes`), and a CODE product never moves
- * without them (`codesRequired`). Use `addWorkbookCodes` /
- * `removeWorkbookCodes`. The audit row carries the count, never a code.
+ * AA8 (D-AA8-5): a codes product moves exactly like a workbook — its cards
+ * are a quantity; no code text is written (Z7's `WorkbookCode` is
+ * DEPRECATED).
  */
 export async function recordStockMovement(
   tx: Tx,
@@ -666,22 +644,13 @@ export async function recordStockMovement(
     actorUserId: string;
     /** RECEIVED only: a new price and cut, applied when they differ from the current ones. */
     restock?: RestockConfig | null;
-    /** Z7 — RECEIVED on a CODE product: the batch's codes, trimmed, in order. */
-    codes?: readonly string[] | null;
-    /** Z7 — RETURNED / ADJUSTMENT on a CODE product: the codes in stock to take out. */
-    codeIds?: readonly string[] | null;
-    /**
-     * Z7 — an ADJUSTMENT written by `voidWorkbookSale` ("This code was already
-     * used"), after the void: its codes are that voided sale's, not codes in stock.
-     */
-    writeOffSaleId?: string | null;
     /** Z8 — an assistant's write in a workspace: the teacher it is made for (D-W18). */
     onBehalfOfUserId?: string | null;
     now?: Date;
   },
 ): Promise<
   | { ok: true; movementId: string; onHand: number; active: boolean }
-  | { ok: false; error: StockMovementError; onHand?: number; lines?: number[] }
+  | { ok: false; error: StockMovementError; onHand?: number }
 > {
   if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_WORKBOOK_QUANTITY) {
     return { ok: false, error: "invalidQuantity" };
@@ -693,58 +662,15 @@ export async function recordStockMovement(
     const configError = workbookConfigError(restock);
     if (configError) return { ok: false, error: configError };
   }
-  const codes = input.kind === "RECEIVED" ? (input.codes ?? null) : null;
-  const codeIds = input.kind !== "RECEIVED" && !input.writeOffSaleId ? (input.codeIds ?? null) : null;
-  if (codes) {
-    if (codes.length === 0) return { ok: false, error: "codesRequired" };
-    if (codes.length > MAX_CODES_PER_BATCH) return { ok: false, error: "tooManyCodes" };
-    if (codes.some((code) => code !== code.trim() || code.length < 1 || code.length > WORKBOOK_CODE_MAX || /[\r\n]/.test(code))) {
-      return { ok: false, error: "invalidCode" };
-    }
-    if (new Set(codes).size !== codes.length) return { ok: false, error: "invalidCode" };
-    if (codes.length !== input.quantity) return { ok: false, error: "invalidQuantity" };
-  }
-  if (codeIds) {
-    if (codeIds.length === 0) return { ok: false, error: "codesRequired" };
-    if (new Set(codeIds).size !== codeIds.length || codeIds.length !== input.quantity) {
-      return { ok: false, error: "invalidQuantity" };
-    }
-  }
 
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
   // Z8 (D-Z08 item 1): a workspace product's cut stays the forced 0.
   if (restock && workbook.inWorkspace && !isWorkspaceCut(restock)) return { ok: false, error: "workspaceCutFixed" };
-  const isCodes = workbook.kind === "CODE";
-  if (!isCodes && (input.codes || input.codeIds || input.writeOffSaleId)) return { ok: false, error: "notCodes" };
-  if (input.writeOffSaleId && input.kind !== "ADJUSTMENT") return { ok: false, error: "notCodes" };
-  if (isCodes && !codes && !codeIds && !input.writeOffSaleId) return { ok: false, error: "codesRequired" };
   const onHandBefore = await onHandUnderLock(tx, input.centerId, input.workbookId);
   if (input.kind !== "RECEIVED" && input.quantity > onHandBefore) {
     return { ok: false, error: "notEnoughStock", onHand: onHandBefore };
   }
-
-  // Z7: the codes, checked under the lock — new ones not on the product yet,
-  // outgoing ones in stock on this product.
-  if (codes) {
-    const held = await tx.workbookCode.findMany({
-      where: { centerId: input.centerId, workbookId: workbook.id, code: { in: [...codes] } },
-      select: { code: true },
-    });
-    if (held.length > 0) {
-      return { ok: false, error: "existingCodes", lines: existingCodeLines(codes, new Set(held.map((row) => row.code))) };
-    }
-  }
-  if (codeIds) {
-    const inStock = await tx.workbookCode.count({
-      where: { centerId: input.centerId, workbookId: workbook.id, id: { in: [...codeIds] }, saleId: null, outMovementId: null },
-    });
-    if (inStock !== codeIds.length) return { ok: false, error: "codesUnavailable" };
-  }
-
-  // A write-off by a void runs after the void gave the sale's copies back, so
-  // it takes the same copies out again: on hand ends where it was before the
-  // void (D-Z07 item 3).
   const onHandAfter = input.kind === "RECEIVED" ? onHandBefore + input.quantity : onHandBefore - input.quantity;
 
   // A new price or cut, set with the copies (only when it actually differs).
@@ -797,36 +723,6 @@ export async function recordStockMovement(
     },
   });
 
-  // Z7: the codes in (one row each, in batch order) or out (in stock → out for good).
-  if (codes) {
-    await tx.workbookCode.createMany({
-      data: codes.map((code, index) => ({
-        centerId: input.centerId,
-        workbookId: workbook.id,
-        code,
-        addedMovementId: movement.id,
-        batchLine: index + 1,
-        addedBy: input.actorUserId,
-        addedAt: recordedAt,
-      })),
-    });
-  }
-  if (codeIds) {
-    const taken = await tx.workbookCode.updateMany({
-      where: { centerId: input.centerId, workbookId: workbook.id, id: { in: [...codeIds] }, saleId: null, outMovementId: null },
-      data: { outMovementId: movement.id },
-    });
-    // Counted under the lock a moment ago; a mismatch rolls everything back.
-    if (taken.count !== codeIds.length) throw new Error("recordStockMovement: codes changed under the workbook lock");
-  }
-  if (input.writeOffSaleId) {
-    const written = await tx.workbookCode.updateMany({
-      where: { centerId: input.centerId, workbookId: workbook.id, saleId: input.writeOffSaleId, outMovementId: null },
-      data: { outMovementId: movement.id },
-    });
-    if (written.count !== input.quantity) throw new Error("recordStockMovement: the sale's codes changed under the workbook lock");
-  }
-
   // Out of stock at 0; copies in make it active again (D-Z06 item 3).
   const activeAfter = input.kind === "RECEIVED" ? true : onHandAfter > 0 ? workbook.active : false;
   const activeChanged =
@@ -846,71 +742,9 @@ export async function recordStockMovement(
       onHandAfter,
       ...(input.kind === "RECEIVED" ? { unitPrice: price } : {}),
       ...(activeChanged ? { activeAfter } : {}),
-      // Z7 — counts and ids only; a code's text never enters a row.
-      ...(isCodes ? { codeCount: input.quantity } : {}),
-      ...(input.writeOffSaleId ? { usedCodesOfSaleId: input.writeOffSaleId } : {}),
     },
   });
   return { ok: true, movementId: movement.id, onHand: onHandAfter, active: activeAfter };
-}
-
-/**
- * Z7 (D-Z07 item 2) — "Add codes": one batch of codes (already parsed —
- * `parseCodeBatch`) received on a CODE product as one RECEIVED movement, at
- * the price in force or a new one (`restock`), exactly as receiving copies.
- */
-export async function addWorkbookCodes(
-  tx: Tx,
-  input: {
-    centerId: string;
-    workbookId: string;
-    codes: readonly string[];
-    note: string | null;
-    actorUserId: string;
-    restock?: RestockConfig | null;
-    now?: Date;
-  },
-) {
-  return recordStockMovement(tx, {
-    centerId: input.centerId,
-    workbookId: input.workbookId,
-    kind: "RECEIVED",
-    quantity: input.codes.length,
-    note: input.note,
-    actorUserId: input.actorUserId,
-    restock: input.restock ?? null,
-    codes: input.codes,
-    ...(input.now ? { now: input.now } : {}),
-  });
-}
-
-/**
- * Z7 (D-Z07) — codes in stock taken out for good: returned to the teacher
- * (RETURNED) or written off (ADJUSTMENT, with its reason — a code that does
- * not work, say). The settle-and-delete path of a product with codes left.
- */
-export async function removeWorkbookCodes(
-  tx: Tx,
-  input: {
-    centerId: string;
-    workbookId: string;
-    kind: "RETURNED" | "ADJUSTMENT";
-    codeIds: readonly string[];
-    note: string | null;
-    actorUserId: string;
-    now?: Date;
-  },
-) {
-  return recordStockMovement(tx, {
-    centerId: input.centerId,
-    workbookId: input.workbookId,
-    kind: input.kind,
-    quantity: input.codeIds.length,
-    note: input.note,
-    actorUserId: input.actorUserId,
-    codeIds: input.codeIds,
-    ...(input.now ? { now: input.now } : {}),
-  });
 }
 
 // ── Sales ───────────────────────────────────────────────────────────────────
@@ -929,8 +763,7 @@ export type SellWorkbookError =
   | "notEnoughStock"
   | "priceChanged"
   | "amountTooLarge"
-  | "notForThisBuyer"
-  | "notClassStudent";
+  | "notForThisBuyer";
 
 /**
  * Records one sale, paid in full. Under the workbook's lock: the copies on
@@ -944,17 +777,14 @@ export type SellWorkbookError =
  *
  * Z6 (D-Z06): the copies on hand are checked **before** `active`, so a
  * workbook that ran out (and so went inactive) still answers
- * `notEnoughStock` with its 0 — the desk's "out of stock" path. Then who may
- * buy: CLASS_ONLY refuses anyone but the class's students (`notForThisBuyer`,
- * walk-ins included); CLASS_WARN refuses them unless `outsideBuyerConfirmed`
- * (`notClassStudent` — the screen's "Sell anyway" tick). A sale that leaves
- * 0 on hand makes the workbook inactive.
+ * `notEnoughStock` with its 0 — the desk's "out of stock" path. A sale that
+ * leaves 0 on hand makes the workbook inactive.
  *
- * Z7 (D-Z07 item 3): a CODE product's sale of n copies takes n codes in
- * stock, oldest first (`addedAt`, then the batch line), on the same
- * transaction and under the same lock — so two parallel sales never hand out
- * one code — and returns them (`codes`, in that order) for the screen that
- * sold them. The audit row counts them; it never carries one.
+ * AA8 (D-AA8-1): who may buy — TEACHER_STUDENTS refuses a walk-in and any
+ * student who is not the teacher's here (`isTeacherStudent`, with the sale's
+ * session as "this session's roster") with `notForThisBuyer`; there is no
+ * "Sell anyway" any more. A codes product's sale is a quantity like a
+ * workbook's (D-AA8-5): no code is taken or returned.
  */
 export async function sellWorkbook(
   tx: Tx,
@@ -969,13 +799,11 @@ export async function sellWorkbook(
     /** Y14: the session and roster row the sale was made from, if any. */
     sessionId?: string | null;
     sessionAttendeeId?: string | null;
-    /** Z6 — the screen's "Sell anyway" tick for a CLASS_WARN workbook. */
-    outsideBuyerConfirmed?: boolean;
     /** Z8 — an assistant's sale in a workspace: the teacher it is made for (D-W18). */
     onBehalfOfUserId?: string | null;
     now?: Date;
   },
-): Promise<{ ok: true; sale: WorkbookSale; codes: string[] } | { ok: false; error: SellWorkbookError; onHand?: number }> {
+): Promise<{ ok: true; sale: WorkbookSale } | { ok: false; error: SellWorkbookError; onHand?: number }> {
   if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_WORKBOOK_QUANTITY) {
     return { ok: false, error: "invalidQuantity" };
   }
@@ -1005,15 +833,6 @@ export async function sellWorkbook(
     buyerName = input.buyer.name?.trim().slice(0, WORKBOOK_BUYER_NAME_MAX) || null;
   }
 
-  // Who may buy (D-Z06 item 4).
-  if (workbook.buyerRule !== "ANYONE") {
-    const inClass = studentProfileId !== null && (await isClassBuyer(tx, input.centerId, workbook, studentProfileId));
-    if (!inClass) {
-      if (workbook.buyerRule === "CLASS_ONLY") return { ok: false, error: "notForThisBuyer" };
-      if (!input.outsideBuyerConfirmed) return { ok: false, error: "notClassStudent" };
-    }
-  }
-
   if (input.sessionId) {
     const session = await tx.session.findFirst({ where: { id: input.sessionId, centerId: input.centerId }, select: { id: true } });
     if (!session) return { ok: false, error: "sessionNotFound" };
@@ -1028,6 +847,15 @@ export async function sellWorkbook(
       select: { id: true },
     });
     if (!attendee) return { ok: false, error: "sessionNotFound" };
+  }
+
+  // Who may buy (D-AA8-1). Any rule but ANYONE is the teacher's-students rule:
+  // a DEPRECATED class rule left on a row (none after the migration) is read as it.
+  if (workbook.buyerRule !== "ANYONE") {
+    const allowed =
+      studentProfileId !== null &&
+      (await isTeacherStudent(tx, input.centerId, workbook.teacherId, studentProfileId, input.sessionId ?? null));
+    if (!allowed) return { ok: false, error: "notForThisBuyer" };
   }
 
   const split = workbookSaleSplit(workbook.price, input.quantity, workbook.centerShareType, workbook.centerShareValue);
@@ -1053,8 +881,6 @@ export async function sellWorkbook(
       ...(input.now ? { soldAt: input.now } : {}),
     },
   });
-  // Z7: the codes this sale hands out, oldest first, under the lock.
-  const codes = workbook.kind === "CODE" ? await takeCodesUnderLock(tx, input.centerId, workbook.id, sale.id, sale.quantity) : [];
   // The last copy sold: out of stock (D-Z06 item 3).
   const outOfStock = onHand - sale.quantity === 0 && (await setActiveUnderLock(tx, input.centerId, workbook.id, false));
   await writeAuditRow(tx, {
@@ -1077,43 +903,12 @@ export async function sellWorkbook(
       walkIn: sale.studentProfileId === null,
       onHandAfter: onHand - sale.quantity,
       ...(outOfStock ? { activeAfter: false } : {}),
-      ...(workbook.kind === "CODE" ? { codeCount: codes.length } : {}),
     },
   });
-  return { ok: true, sale, codes };
+  return { ok: true, sale };
 }
 
-/**
- * Z7 — links `quantity` codes in stock to a sale, oldest first. Called under
- * the workbook's row lock (every code write takes it first), and each code
- * row is locked too and re-checked as it is claimed, so a code is never on
- * two sales. Fewer codes than copies means the ledger and the codes
- * disagree: it throws, rolling the sale back.
- */
-async function takeCodesUnderLock(
-  tx: Tx,
-  centerId: string,
-  workbookId: string,
-  saleId: string,
-  quantity: number,
-): Promise<string[]> {
-  const rows = await tx.$queryRaw<{ id: string; code: string }[]>`
-    SELECT "id", "code" FROM "WorkbookCode"
-    WHERE "centerId" = ${centerId} AND "workbookId" = ${workbookId}
-      AND "saleId" IS NULL AND "outMovementId" IS NULL
-    ORDER BY "addedAt" ASC, "batchLine" ASC, "id" ASC
-    LIMIT ${quantity}
-    FOR UPDATE`;
-  if (rows.length !== quantity) throw new Error("sellWorkbook: fewer codes in stock than the ledger's on hand");
-  const claimed = await tx.workbookCode.updateMany({
-    where: { centerId, workbookId, id: { in: rows.map((row) => row.id) }, saleId: null, outMovementId: null },
-    data: { saleId },
-  });
-  if (claimed.count !== quantity) throw new Error("sellWorkbook: a code was claimed twice");
-  return rows.map((row) => row.code);
-}
-
-export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequired" | "workbookDeleted" | "notCodes";
+export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequired" | "workbookDeleted";
 
 /**
  * Voids a sale — never an update of its money (rule 2): only the four void
@@ -1127,11 +922,10 @@ export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequir
  * out-of-stock workbook (inactive, 0 on hand) back above 0 makes it active
  * again, as receiving copies does (D-Z06 item 3).
  *
- * Z7 (D-Z07 item 3): a CODE product's codes go back in stock (`saleId`
- * cleared, marked `voidedBack`) — unless `codesUsed` ("This code was
- * already used"): then they are written off on the same transaction, an
- * ADJUSTMENT of the same count with the void's reason as its note, and stock
- * ends where it was. `codesUsed` on a workbook's sale is refused.
+ * AA8 (D-AA8-5): a codes product's sale is voided like a workbook's — its
+ * cards go back on hand (a card that was used is written off afterwards
+ * with an ADJUSTMENT, like a damaged copy). The `WorkbookCode` rows an old
+ * sale holds are left as they are.
  */
 export async function voidWorkbookSale(
   tx: Tx,
@@ -1140,7 +934,6 @@ export async function voidWorkbookSale(
     saleId: string;
     reason: string;
     actorUserId: string;
-    codesUsed?: boolean;
     /** Z8 — an assistant's void in a workspace: the teacher it is made for (D-W18). */
     onBehalfOfUserId?: string | null;
     now?: Date;
@@ -1161,27 +954,12 @@ export async function voidWorkbookSale(
   const sale = await tx.workbookSale.findFirst({ where: { id: input.saleId, centerId: input.centerId } });
   if (!sale) return { ok: false, error: "notFound" };
   if (sale.voided) return { ok: false, error: "alreadyVoided" };
-  const isCodes = locked.kind === "CODE";
-  const codesUsed = input.codesUsed === true;
-  if (codesUsed && !isCodes) return { ok: false, error: "notCodes" };
   const changed = await tx.workbookSale.updateMany({
     where: { id: sale.id, centerId: input.centerId, voided: false },
     data: { voided: true, voidReason: reason, voidedAt: input.now ?? new Date(), voidedBy: input.actorUserId },
   });
   if (changed.count !== 1) return { ok: false, error: "alreadyVoided" };
-  // Z7: the sale's codes back in stock (a used one stays out — below).
-  let codesReturned = 0;
-  if (isCodes && !codesUsed) {
-    const back = await tx.workbookCode.updateMany({
-      where: { centerId: input.centerId, workbookId: sale.workbookId, saleId: sale.id, outMovementId: null },
-      data: { saleId: null, voidedBack: true },
-    });
-    if (back.count !== sale.quantity) throw new Error("voidWorkbookSale: the sale's codes don't match its copies");
-    codesReturned = back.count;
-  }
-  // A used-code void ends where stock was: no reactivation.
-  const reactivated =
-    !codesUsed && !locked.active && onHandBefore === 0 && (await setActiveUnderLock(tx, input.centerId, locked.id, true));
+  const reactivated = !locked.active && onHandBefore === 0 && (await setActiveUnderLock(tx, input.centerId, locked.id, true));
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
@@ -1200,24 +978,8 @@ export async function voidWorkbookSale(
     after: {
       voided: true,
       ...(reactivated ? { activeAfter: true } : {}),
-      ...(isCodes ? (codesUsed ? { codesWrittenOff: sale.quantity } : { codesReturned }) : {}),
     },
   });
-  if (codesUsed) {
-    const writeOff = await recordStockMovement(tx, {
-      centerId: input.centerId,
-      workbookId: sale.workbookId,
-      kind: "ADJUSTMENT",
-      quantity: sale.quantity,
-      note: reason,
-      actorUserId: input.actorUserId,
-      writeOffSaleId: sale.id,
-      onBehalfOfUserId: input.onBehalfOfUserId ?? null,
-      ...(input.now ? { now: input.now } : {}),
-    });
-    // The lock is held and the void just gave these copies back: never refused.
-    if (!writeOff.ok) throw new Error(`voidWorkbookSale: the used codes were not written off (${writeOff.error})`);
-  }
   return { ok: true, workbookId: sale.workbookId };
 }
 
@@ -1353,79 +1115,16 @@ export async function deleteWorkbook(
   return { ok: true };
 }
 
-// ── Reading codes (Z7, D-Z07 item 4) ────────────────────────────────────────
+// ── The old codes' history (Z7; DEPRECATED at AA8, D-AA8-5) ─────────────────
 //
-// These return the code text. The **caller** decides who sees it: a page
-// passes a code to the client in full only where D-Z07 item 4 allows it
-// (an unsold code to `workbook.manage` on the product page; a sold one on
-// its sale's receipt and row to `workbook.sell` / `workbook.manage`), and
-// masks it (`maskCode`, lib/workbook-codes.ts) everywhere else. Nothing here
-// logs or audits a code.
-
-/** A CODE product's codes by state. */
-export type WorkbookCodeCounts = {
-  /** In stock: not sold, not taken out. Always the ledger's on hand. */
-  inStock: number;
-  /** On a live sale. */
-  sold: number;
-  /** Returned to the teacher or written off (a used code from a void included). */
-  out: number;
-};
-
-export async function workbookCodeCounts(db: Db, centerId: string, workbookId: string): Promise<WorkbookCodeCounts> {
-  const rows = await db.$queryRaw<{ inStock: bigint; sold: bigint; out: bigint }[]>`
-    SELECT COUNT(*) FILTER (WHERE c."saleId" IS NULL AND c."outMovementId" IS NULL)::bigint AS "inStock",
-           COUNT(*) FILTER (WHERE c."saleId" IS NOT NULL AND c."outMovementId" IS NULL)::bigint AS "sold",
-           COUNT(*) FILTER (WHERE c."outMovementId" IS NOT NULL)::bigint AS "out"
-    FROM "WorkbookCode" c
-    WHERE c."centerId" = ${centerId} AND c."workbookId" = ${workbookId}`;
-  const row = rows[0];
-  return { inStock: moneyNumber(row?.inStock), sold: moneyNumber(row?.sold), out: moneyNumber(row?.out) };
-}
-
-/** One code in stock, as the product page lists it (oldest first — the order sales take them). */
-export type StockCodeRow = { id: string; code: string; addedAt: Date; voidedBack: boolean };
-
-export async function codesInStock(db: Db, centerId: string, workbookId: string, take: number): Promise<StockCodeRow[]> {
-  return db.workbookCode.findMany({
-    where: { centerId, workbookId, saleId: null, outMovementId: null },
-    orderBy: [{ addedAt: "asc" }, { batchLine: "asc" }, { id: "asc" }],
-    take,
-    select: { id: true, code: true, addedAt: true, voidedBack: true },
-  });
-}
+// `WorkbookCode` has no writer since AA8 and nothing shows a code. The one
+// read left labels the ADJUSTMENT movements a Z7 "This code was already used"
+// void wrote, so an old product's stock history still says what they were.
+// It reads ids only, never a code.
 
 /**
- * The codes of the given sales of one branch, keyed by sale id, in the order
- * they were taken. A live sale's codes are the ones it handed out; a voided
- * sale keeps only codes written off as used (`writtenOff`) — a code a void
- * put back in stock is no longer that sale's (it may be sold again).
- */
-export async function saleCodes(
-  db: Db,
-  centerId: string,
-  saleIds: readonly string[],
-): Promise<Map<string, { code: string; writtenOff: boolean }[]>> {
-  const result = new Map<string, { code: string; writtenOff: boolean }[]>();
-  if (saleIds.length === 0) return result;
-  const rows = await db.workbookCode.findMany({
-    where: { centerId, saleId: { in: [...saleIds] } },
-    orderBy: [{ addedAt: "asc" }, { batchLine: "asc" }, { id: "asc" }],
-    select: { saleId: true, code: true, outMovementId: true },
-  });
-  for (const row of rows) {
-    if (!row.saleId) continue;
-    const list = result.get(row.saleId) ?? [];
-    list.push({ code: row.code, writtenOff: row.outMovementId !== null });
-    result.set(row.saleId, list);
-  }
-  return result;
-}
-
-/**
- * Of the given stock movements of a CODE product, the ADJUSTMENTs a void
- * wrote for codes already used (their codes still name the voided sale) —
- * the page labels them apart from a plain write-off.
+ * Of the given stock movements of a codes product, the ADJUSTMENTs a Z7 void
+ * wrote for codes already used (their codes still name the voided sale).
  */
 export async function usedCodeWriteOffs(
   db: Db,

@@ -8,6 +8,7 @@ import { Ltr } from "@/components/shared/ltr";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth/session";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { invitationByToken } from "@/lib/db/platform";
 import { invitationProblem } from "@/lib/db/staff-membership";
@@ -82,13 +83,13 @@ export default async function InvitePage({
   return (
     <AuthCard
       title={t("title")}
-      description={t("subtitle", { center: invitation.center.name })}
+      description={t("subtitle", { center: branchName(invitation.center, locale) })}
     >
       <div className="flex flex-col gap-4">
         <dl className="flex flex-col gap-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dt className="text-text-secondary">{t("centerLabel")}</dt>
-            <dd className="font-medium">{invitation.center.name}</dd>
+            <dd className="font-medium">{branchName(invitation.center, locale)}</dd>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dt className="text-text-secondary">{t("roleLabel")}</dt>

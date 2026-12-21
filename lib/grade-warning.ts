@@ -25,12 +25,11 @@ export function gradeMismatches(
 }
 
 /**
- * Z4 (D-Z04) — whether `target` is a **higher** grade than `current`: the same
- * education system, later in its order (`compareGradeOrder`, the one
- * ordering). Grades of different systems are never higher or lower.
+ * Z4 (D-Z04) — whether `target` is a **higher** grade than `current`: later in
+ * the one shared list (`compareGradeOrder`, the one ordering — AA4).
  */
 export function isHigherGrade(target: GradeOrderKey, current: GradeOrderKey): boolean {
-  return target.educationSystemId === current.educationSystemId && compareGradeOrder(target, current) > 0;
+  return compareGradeOrder(target, current) > 0;
 }
 
 /**

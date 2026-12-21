@@ -1,8 +1,7 @@
 "use client";
 
-import { startTransition, useState } from "react";
+import { startTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import { saveGeneralSettingsAction } from "@/app/[locale]/(center)/settings/actions";
 import { ToggleRow } from "@/components/settings/toggle-row";
@@ -20,24 +19,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { CENTER_TIMEZONES } from "@/lib/branch-setup";
-import { formatMoney } from "@/lib/format";
-import { MAX_PRICE_PIASTRES, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { ADDRESS_MAX, MAP_URL_MAX } from "@/lib/map-url";
 import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalSettingsSchema } from "@/lib/validation/settings";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import { useClientValidation } from "@/lib/ui/client-validation";
-
-/** The session price the cut preview is worked out against: 120.00 EGP. */
-const PREVIEW_AMOUNT = 12_000;
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 /** IANA zones a center in the region plausibly runs on. */
 const TIMEZONES = CENTER_TIMEZONES;
 
 export type GeneralSettingsValues = {
-  defaultShareType: ShareType;
-  defaultShareValue: number;
   teacherTimeoutDays: number | null;
   defaultLateThreshold: number;
   timezone: string;
@@ -52,7 +46,7 @@ export type GeneralSettingsValues = {
   mapUrl: string;
 };
 
-export function GeneralSettingsForm({
+function GeneralSettingsFormFields({
   values,
 }: {
   values: GeneralSettingsValues;
@@ -69,27 +63,17 @@ export function GeneralSettingsForm({
   const { clientErrors, check } = useClientValidation(generalSettingsSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
 
-  const [shareType, setShareType] = useState<ShareType>(values.defaultShareType);
-  const [shareValue, setShareValue] = useState(
-    values.defaultShareType === "FIXED"
-      ? piastresToInputValue(values.defaultShareValue)
-      : String(values.defaultShareValue),
-  );
-  const [timeoutEnabled, setTimeoutEnabled] = useState(
+  // AA3: the save answers with `state.status`, shown in the bar — the draft starts over from it.
+  useDraftSaved(state.status === "saved" ? state : null);
+
+  const [timeoutEnabled, setTimeoutEnabled] = useDraftState(
+    "timeoutEnabled",
     values.teacherTimeoutDays !== null,
   );
-  const [editDeadlineEnabled, setEditDeadlineEnabled] = useState(
+  const [editDeadlineEnabled, setEditDeadlineEnabled] = useDraftState(
+    "editDeadlineEnabled",
     values.teacherEditDeadlineHours !== null,
   );
-
-  // The same split lib/money.ts freezes onto a payment, previewed live so an
-  // owner sees what the setting actually does before saving it.
-  // Through the server's own parser (lib/money.ts, SEC-74) — preview only.
-  const typed =
-    shareType === "FIXED"
-      ? parseEgpToPiastres(shareValue, MAX_PRICE_PIASTRES)
-      : shareValue.trim() !== "" && Number.isInteger(Number(shareValue)) ? Number(shareValue) : null;
-  const preview = typed !== null ? splitShare(PREVIEW_AMOUNT, shareType, typed) : null;
 
   return (
     // `startTransition` with the form's FormData: `<form action>` resets an
@@ -105,6 +89,7 @@ export function GeneralSettingsForm({
       className="@container flex flex-col gap-6"
       noValidate
     >
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
@@ -117,80 +102,6 @@ export function GeneralSettingsForm({
           CSS columns, not grid rows — rows of unequal cards left a blank block
           under every short one. */}
       <div className="@3xl:columns-2 @3xl:gap-4">
-      <Card className="mb-4 break-inside-avoid">
-        <CardHeader>
-          <CardTitle>{t("cutTitle")}</CardTitle>
-          <CardDescription>{t("cutDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="@container flex flex-col gap-4">
-          <div className="grid gap-4 @md:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor="defaultShareType">{t("shareType")}</Label>
-              <Select
-                id="defaultShareType"
-                name="defaultShareType"
-                value={shareType}
-                onValueChange={(next) => setShareType(next as ShareType)}
-              >
-                <option value="PERCENTAGE">{t("percentage")}</option>
-                <option value="FIXED">{t("fixed")}</option>
-              </Select>
-            </div>
-
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor="shareValue">
-                {shareType === "FIXED" ? t("shareValueEgp") : t("shareValuePct")}
-              </Label>
-              <Input
-                id="shareValue"
-                name="shareValue"
-                type="number"
-                dir="ltr"
-                inputMode="decimal"
-                min={0}
-                {...(shareType === "FIXED"
-                  ? { step: "0.01" }
-                  : { step: 1, max: 100 })}
-                value={shareValue}
-                onChange={(event) => setShareValue(event.target.value)}
-                aria-invalid={fieldErrors?.shareValue ? true : undefined}
-              />
-              {fieldErrors?.shareValue ? (
-                <FieldError>
-                  {tErrors(fieldErrors.shareValue)}
-                </FieldError>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-surface-subtle p-3 sm:p-4">
-            <p className="text-xs font-medium text-text-muted">
-              {t("previewLabel", {
-                amount: formatMoney(PREVIEW_AMOUNT, locale),
-              })}
-            </p>
-            {preview ? (
-              <dl className="mt-2 flex flex-col gap-1 text-sm sm:flex-row sm:gap-6">
-                <div className="flex justify-between gap-3 sm:block">
-                  <dt className="text-text-secondary">{t("centerShare")}</dt>
-                  <dd className="font-semibold tabular-nums">
-                    {formatMoney(preview.centerShare, locale)}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3 sm:block">
-                  <dt className="text-text-secondary">{t("teacherShare")}</dt>
-                  <dd className="font-semibold tabular-nums">
-                    {formatMoney(preview.teacherShare, locale)}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="mt-2 text-sm text-text-muted">{t("previewEmpty")}</p>
-            )}
-            <p className="mt-2 text-xs text-text-muted">{t("snapshotNote")}</p>
-          </div>
-        </CardContent>
-      </Card>
 
       <Card className="mb-4 break-inside-avoid">
         <CardHeader>
@@ -447,5 +358,14 @@ export function GeneralSettingsForm({
         <SubmitButton className="w-full sm:w-auto">{tCommon("save")}</SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function GeneralSettingsForm(props: Parameters<typeof GeneralSettingsFormFields>[0]) {
+  return (
+    <FormDraft form="general-settings">
+      <GeneralSettingsFormFields {...props} />
+    </FormDraft>
   );
 }

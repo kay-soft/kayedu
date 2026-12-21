@@ -1,10 +1,15 @@
+import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Clock, Lock } from "lucide-react";
+import { Clock, Lock } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import {
   workspaceCheckInAction,
@@ -19,11 +24,14 @@ import {
   WorkspaceSessionRoster,
   type WorkspaceSessionActions,
 } from "@/components/teacher/workspaces/workspace-session-roster";
+import { WorkspaceSessionHoursButton } from "@/components/teacher/workspaces/workspace-session-controls";
 import { WorkspaceSessionWorkbooks } from "@/components/teacher/workspaces/workspace-session-workbooks";
 import { WorkspaceWorkbookScope } from "@/components/teacher/workspaces/workspace-workbook-scope";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
+import { BackLink } from "@/components/shared/back-link";
 import { LinkButton } from "@/components/shared/link-button";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -36,9 +44,11 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
+import { activeJoinLinks } from "@/lib/db/workspace-join-links";
+import { WorkspaceJoinLinkCard } from "@/components/teacher/workspaces/workspace-join-link-card";
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 /** The teacher's own six actions (W8d: the roster takes its actions from the page). */
@@ -105,34 +115,57 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const readOnly = closed || displayStatus === "CANCELLED" || displayStatus === "RESCHEDULED";
   const writable = workspaceOffersWrites(ctx);
   const canManageWorkbooks = writable && !readOnly && workspaceCan(ctx, "workspace.workbooks.manage");
-  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  // AA5: a session added after its date is "today's" on the day it was added.
+  const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const canSellWorkbooks = writable && !readOnly && sessionToday && workspaceCan(ctx, "workspace.payments.manage");
-  const [rows, receipt, offered, workbookSales, ownProducts] = await Promise.all([
+  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
-    canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true }) : Promise.resolve([]),
+    // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
+    canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
+    // AA10 (T33): the session's registration links that still work.
+    activeJoinLinks(prisma, centerId, { sessionId }),
   ]);
-  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
+  // A link can be made until the session starts (the server re-checks).
+  const canShareLink = writable && displayStatus === "SCHEDULED" && workspaceCan(ctx, "workspace.students.manage");
+  const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
+  const canChangeHours =
+    writable && (displayStatus === "SCHEDULED" || displayStatus === "LIVE") && workspaceCan(ctx, "workspace.sessions.manage");
   const priceLabel = formatMoney(session.priceSnapshot, locale);
 
   const receiptCard = (
     <DetailCard title={t("receiptTitle")} description={t("receiptDescription")}>
-      <SessionReceipt
-        totals={receipt.totals}
-        attendance={receipt.attendance}
-        showProfit
-        locale={locale}
-        timeZone={timeZone}
-        closure={receipt.closure}
-        changes={receipt.changes}
-        voids={receipt.voids}
-        refunds={receipt.refunds}
-        unpaid={receipt.unpaid}
-        discounts={receipt.discounts}
-        showOpenNote={!readOnly}
+      {/* The workspace's workbook sales have their own card, so neither tab repeats them. */}
+      <ReceiptTabs
+        receipt={
+          <SessionReceiptShort
+            receipt={receipt}
+            showProfit
+            locale={locale}
+            timeZone={timeZone}
+            withWorkbooks={false}
+            showOpenNote={!readOnly}
+          />
+        }
+        details={
+          <SessionReceipt
+            totals={receipt.totals}
+            attendance={receipt.attendance}
+            showProfit
+            locale={locale}
+            timeZone={timeZone}
+            closure={receipt.closure}
+            changes={receipt.changes}
+            voids={receipt.voids}
+            refunds={receipt.refunds}
+            unpaid={receipt.unpaid}
+            discounts={receipt.discounts}
+            showOpenNote={!readOnly}
+          />
+        }
       />
     </DetailCard>
   );
@@ -140,13 +173,10 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   return (
     <WorkspaceWorkbookScope workspaceId={centerId}>
     <div className="flex flex-col gap-6">
+      <BackLink href={ROUTES.teacherWorkspaceSessions(id)} label={t("back")} />
       {/* The workspace layout owns the page's h1 (PageHeader); a section is an h2 card, as the class page. */}
       <Card>
         <CardContent className="flex flex-col gap-4">
-          <LinkButton href={ROUTES.teacherWorkspaceSessions(id)} className="w-full sm:w-fit">
-            <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />
-            {t("back")}
-          </LinkButton>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-col gap-2">
               <h2 className="break-words text-lg font-semibold text-text-primary">{sessionDisplayName(locale, session)}</h2>
@@ -165,9 +195,28 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 </LinkButton>
               ) : null}
             </div>
-            {canEnd ? (
+            {canEnd || canChangeHours ? (
               <div className="flex flex-col gap-2 sm:items-end">
-                <WorkspaceEndSessionButton workspaceId={id} sessionId={session.id} closeAction={TEACHER_ACTIONS.close} />
+                {canEnd ? (
+                  <WorkspaceEndSessionButton workspaceId={id} sessionId={session.id} closeAction={TEACHER_ACTIONS.close} />
+                ) : null}
+                {/* AA6 (T17, T21) — the same session at new hours; no cut, a workspace's is 0 (D-W24). */}
+                {canChangeHours ? (
+                  <WorkspaceSessionHoursButton
+                    workspaceId={id}
+                    todayIso={dateKey(todayInTimezone(timeZone))}
+                    session={{
+                      sessionId: session.id,
+                      date: dateKey(session.date),
+                      startTime: session.startTime,
+                      endTime: session.endTime,
+                      live: displayStatus === "LIVE",
+                      cut: null,
+                      activePayments: rows.filter((row) => row.payment && !row.payment.refunded).length,
+                      canVoid: workspaceCan(ctx, "workspace.payments.manage"),
+                    }}
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -221,6 +270,16 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
               classGroupId={session.classGroupId}
               canCreate={writable && displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED"}
             />
+            {/* AA12 (T36, D-AA12-1): the note for the students — the owner's, premium now and not archived; read-only once it starts. */}
+            <StudentNoteCard
+              note={session.studentNote}
+              lock={studentNoteLock(session, timeZone, new Date())}
+              startsAt={sessionStartsAt(session, timeZone)}
+              timeZone={timeZone}
+              action={saveTeacherStudentNoteAction}
+              hidden={{ centerId, sessionId: session.id }}
+              canWrite={writable && workspaceCan(ctx, "workspace.sessions.manage")}
+            />
           </>
         }
         side={
@@ -234,11 +293,23 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                   offered={offered}
                   attachable={ownProducts
                     .filter((book) => !offered.some((row) => row.id === book.id))
-                    .map((book) => ({ id: book.id, title: book.title, kind: book.kind }))}
+                    .map((book) => ({ id: book.id, title: book.title }))}
                   sales={workbookSales}
                   canManage={canManageWorkbooks}
                   canSell={canSellWorkbooks}
                   canView
+                />
+              </DetailCard>
+            ) : null}
+            {/* AA10 (T33, D-AA10-5): a registration link to this session. */}
+            {canShareLink || joinLinks.length > 0 ? (
+              <DetailCard title={t("joinLinkTitle")}>
+                <WorkspaceJoinLinkCard
+                  workspaceId={id}
+                  target={{ sessionId: session.id }}
+                  links={joinLinks.map((link) => ({ id: link.id, createdAt: link.createdAt.toISOString(), expiresAt: link.expiresAt.toISOString() }))}
+                  canShare={canShareLink}
+                  timeZone={timeZone}
                 />
               </DetailCard>
             ) : null}

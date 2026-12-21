@@ -13,6 +13,14 @@
  * clock-dependent assertion injects `now`, so the gate means the same thing
  * whatever day or hour it runs. Needs a reachable database and cleans up
  * after itself.
+ *
+ * AA5 (T53), OLD -> NEW (listed): "auto-close at the end of the session's own
+ * day" -> "…except a backdated session: the end of the day it was added"
+ * (`scripts/lib/aa5-cases.ts`, and the pure `sessionOpenDay` below).
+ *
+ * AA6 (T17, T21), added: a session's times also change **in place**, within two
+ * hours of its start on the same date (`changeSessionHours`); anything further
+ * is still a reschedule, a new row (`scripts/lib/aa6-cases.ts`).
  */
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -72,9 +80,12 @@ import {
   dateKey,
   endOfSessionDay,
   isSessionDayOver,
+  sessionOpenDay,
   resolveLateThreshold,
 } from "../lib/scheduling.ts";
 import { readSource } from "./lib/source.ts";
+import { backdatedSessionCases } from "./lib/aa5-cases.ts";
+import { sessionHoursCases, sessionHoursPureCases } from "./lib/aa6-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -229,6 +240,15 @@ function checkStatic() {
     deleteCalls.join(" | "),
   );
 
+  check(
+    "AA6: a session's own hours are written in one place — changeSessionHours — which never creates a session, links or closes one",
+    [...appFiles, ...libFiles].filter((file) => /originalStartTime:\s*fillsSlot/.test(readSource(file))).map((file) => file.replace(/\\/g, "/")).join() ===
+      "lib/db/session-hours.ts" &&
+      !/session\.create\(|rescheduledToId:\s*[a-z]|closedAt:\s*(now|new)/.test(
+        readSource("lib/db/session-hours.ts").slice(readSource("lib/db/session-hours.ts").indexOf("async function changeHoursIn")),
+      ),
+  );
+
   const closedAtWriters = [...appFiles, ...libFiles].filter((file) => {
     if (file.replace(/\\/g, "/").endsWith("lib/db/session-lifecycle.ts")) return false;
     return /data:\s*\{[^{}]*\bclosedAt\b/.test(readSource(file));
@@ -286,7 +306,14 @@ function checkStatic() {
     "endOfSessionDay is local midnight after the session's day (22:00Z in Cairo winter)",
     endOfSessionDay(D, TZ).toISOString() === "2026-12-07T22:00:00.000Z",
   );
-  const base = { status: "SCHEDULED" as const, date: D, startTime: "16:00", endTime: "18:00", rescheduledToId: null };
+  check(
+    "AA5: a session is open on its own day; one added late, on the day it was added in its timezone (00:30 Cairo is already the next day)",
+    sessionOpenDay({ date: D }, TZ) === D && sessionOpenDay({ date: D, backdatedAt: null }, TZ) === D &&
+      sessionOpenDay({ date: D, backdatedAt: new Date("2026-12-09T22:30:00.000Z") }, TZ).toISOString() === "2026-12-10T00:00:00.000Z" &&
+      !isSessionClosed({ closedAt: null, date: D, backdatedAt: cairo(10, 9, 0) }, cairo(10, 23, 59), TZ) &&
+      isSessionClosed({ closedAt: null, date: D, backdatedAt: cairo(10, 9, 0) }, cairo(11, 0, 0), TZ),
+  );
+  const base = { status: "SCHEDULED" as const, date: D, startTime: "16:00", endTime: "18:00", rescheduledToId: null, backdatedAt: null };
   check(
     "Display status agrees with the stored close: closedAt → COMPLETED even mid-day",
     deriveSessionDisplayStatus({ ...base, closedAt: cairo(7, 16, 30) }, cairo(7, 16, 45), TZ) === "COMPLETED",
@@ -1365,6 +1392,9 @@ async function main() {
 
   await checkRescheduleFreesSlot(centerA.id, s6);
   await checkLeftStudentNotAbsent(centerA.id, teacher.id, staff.id);
+  await backdatedSessionCases(prisma, check);
+  sessionHoursPureCases(check);
+  await sessionHoursCases(prisma, check);
 }
 
 /**
@@ -1539,7 +1569,7 @@ async function checkRescheduleFreesSlot(centerId: string, studentProfileId: stri
   const listedWithMoved = await db.sessions.search({ where: range, includeMoved: true });
   const movedIds = new Set([mon7.id, there.session.id, mon14.id]);
   check(
-    "The staff and teacher session lists hide moved sessions; Show moved lists them",
+    "A session list hides moved sessions unless asked (includeMoved) — the staff Sessions page always asks (AA1)",
     listed.length === 3 && listed.every((row) => !movedIds.has(row.id)) && listedWithMoved.length === 6,
     JSON.stringify({ listed: listed.length, withMoved: listedWithMoved.length }),
   );

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/popover";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import type { ShellUser } from "@/components/shell/app-shell";
+import { clearDrafts } from "@/lib/client/form-draft";
 import { Link } from "@/lib/i18n/navigation";
 import { accountPath, type AccountOrigin } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,7 @@ export function UserMenu({
           {t("accountSettings")}
         </Link>
 
-        <form action={signOutAction}>
+        <form action={signOutAction} onSubmit={clearDrafts}>
           <input type="hidden" name="locale" value={locale} />
           <button
             type="submit"

@@ -85,7 +85,7 @@ import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
-import { isPairOffered } from "../lib/db/catalog.ts";
+import { isOffered } from "../lib/db/catalog.ts";
 import { discoverCenter, discoverClassesForCenter } from "../lib/db/discover.ts";
 import { organizationBranches } from "../lib/db/organizations.ts";
 import {
@@ -113,6 +113,7 @@ import {
   WORKSPACE_ACTIVE_CAP,
   WORKSPACE_OWNER_CAPABILITIES,
   archiveWorkspace,
+  changeWorkspaceSessionHours,
   cancelWorkspaceSession,
   countActiveWorkspaces,
   createWorkspace,
@@ -136,6 +137,7 @@ import {
 import { ROUTES } from "../lib/routes.ts";
 import { addDays, dateKey, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { visibleWhere } from "../lib/db/notifications.ts";
+import { changeSessionHours } from "../lib/db/session-hours.ts";
 import { leaveClass } from "../lib/db/reservations.ts";
 import { studentCalendarMonth, studentPastAttendance, studentUpcomingSessions } from "../lib/db/student-portal.ts";
 import {
@@ -148,6 +150,8 @@ import {
   declineWorkspaceInvitation,
   enrolWorkspaceStudent,
   hasWorkspaceStudentProfile,
+  issueWorkspaceParentCode,
+  updateWorkspaceStudentParent,
   inviteWorkspaceStudentAgain,
   listWorkspaceStudents,
   pendingInvitationCenterIds,
@@ -246,16 +250,29 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import {
-  workspaceAddCodes,
   workspaceCreateWorkbook,
   workspaceDeleteWorkbook,
   workspaceLinkSessionWorkbook,
   workspaceRecordStock,
-  workspaceRemoveCodes,
   workspaceSellWorkbook,
   workspaceVoidWorkbookSale,
 } from "../lib/db/workspace-workbooks.ts";
 import { offeredWorkbooks } from "../lib/db/session-workbooks.ts";
+// AA10 (T32, T33): colours, registration links, the own-schedule warning.
+import { WORKSPACE_COLORS, normalizeWorkspaceColor } from "../lib/workspace-colors.ts";
+import { setWorkspaceColor } from "../lib/db/workspaces.ts";
+import {
+  JOIN_SESSION_CHOICES,
+  JOIN_TOKEN_LENGTH,
+  WORKSPACE_JOIN_AUDIT,
+  createWorkspaceJoinLink,
+  generateJoinToken,
+  joinThroughLink,
+  previewJoinLink,
+  revokeWorkspaceJoinLink,
+  type JoinChoice,
+} from "../lib/db/workspace-join-links.ts";
+import { ownScheduleOverlaps } from "../lib/db/own-schedule.ts";
 import { teacherWorkbookLine, workbookSalesTotals } from "../lib/db/analytics.ts";
 
 const prisma = await gatePrisma();
@@ -359,9 +376,9 @@ async function main() {
   const grade = await prisma.catalogGrade.create({ data: { nameAr: `${STEM} صف`, nameEn: `${STEM} grade ${RUN}` } });
   const offGrade = await prisma.catalogGrade.create({ data: { nameAr: `${STEM} صف ٢`, nameEn: `${STEM} grade off ${RUN}`, active: false } });
   const subject = await prisma.catalogSubject.create({
-    data: { nameAr: `${STEM} مادة`, nameEn: `${STEM} subject ${RUN}`, gradeLinks: { create: [{ gradeId: grade.id }, { gradeId: offGrade.id }] } },
+    data: { nameAr: `${STEM} مادة`, nameEn: `${STEM} subject ${RUN}` },
   });
-  const unlinked = await prisma.catalogSubject.create({ data: { nameAr: `${STEM} مادة ٢`, nameEn: `${STEM} subject unlinked ${RUN}` } });
+  const offSubject = await prisma.catalogSubject.create({ data: { nameAr: `${STEM} مادة ٢`, nameEn: `${STEM} subject off ${RUN}`, active: false } });
 
   const branchOrg = await prisma.organization.create({ data: { name: `${ORG_NAME} ${RUN}`, maxBranches: 3 } });
   const branch = await prisma.center.create({ data: { slug: `${STEM}-branch-${RUN}`, name: `${ORG_NAME} Branch`, organizationId: branchOrg.id } });
@@ -484,16 +501,18 @@ async function main() {
     !fixedCut.ok && fixedCut.error === "workspaceCutFixed" && !pctCut.ok && pctCut.error === "workspaceCutFixed" &&
       (await prisma.classGroup.count({ where: { centerId: wsA } })) === 0,
   );
-  const unlinkedPair = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, subjectId: unlinked.id, slots: [slot] }, options);
+  const offSubjectClass = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, subjectId: offSubject.id, slots: [slot] }, options);
   const offPair = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, gradeId: offGrade.id, slots: [slot] }, options);
-  check("An unlinked pair is refused (subjectNotInGrade)", !unlinkedPair.ok && unlinkedPair.error === "subjectNotInGrade");
+  check("An inactive catalogue subject is refused (subjectNotFound)", !offSubjectClass.ok && offSubjectClass.error === "subjectNotFound");
   check("An inactive catalogue grade is refused (gradeNotFound)", !offPair.ok && offPair.error === "gradeNotFound");
   check(
-    "The pair rule's PERSONAL branch: a linked active pair is offered in a workspace with no CenterCatalogSelection, and not at a branch that never picked it",
+    // AA4 (D-AA4-5), OLD -> NEW (listed): "linked by CatalogSubjectGrade" -> "active, and the branch's limit allows it".
+    "The offered rule's PERSONAL branch: any active grade and subject is offered in a workspace with no CenterCatalogSelection, and not at a branch that never picked them",
     (await prisma.centerCatalogSelection.count({ where: { centerId: wsA } })) === 0 &&
-      (await isPairOffered(prisma, wsA, grade.id, subject.id)) &&
-      !(await isPairOffered(prisma, wsA, grade.id, unlinked.id)) &&
-      !(await isPairOffered(prisma, branch.id, grade.id, subject.id)),
+      (await isOffered(prisma, wsA, null, grade.id, subject.id)) &&
+      !(await isOffered(prisma, wsA, null, grade.id, offSubject.id)) &&
+      !(await isOffered(prisma, wsA, null, offGrade.id, subject.id)) &&
+      !(await isOffered(prisma, branch.id, null, grade.id, subject.id)),
   );
   const created = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, slots: [slot] }, options);
   check("A class with a weekly slot is created", created.ok, created.ok ? "" : JSON.stringify(created));
@@ -525,6 +544,29 @@ async function main() {
   const cancelled = await cancelWorkspaceSession(prisma, ownerA.id, wsA, second.id);
   check("Cancel marks the session CANCELLED", cancelled.ok && (await prisma.session.findUniqueOrThrow({ where: { id: second.id } })).status === "CANCELLED");
   const oneOff = await createWorkspaceSession(prisma, ownerA.id, wsA, { kind: "oneOff", title: "Revision", price: 5_000, date: addDays(today, 3), startTime: "12:00", endTime: "13:00" }, options);
+  // AA6 (T17, T21) — the branches' Change hours, on the owner's own session, never with a cut.
+  if (oneOff.ok) {
+    const hours = (actorId: string, startTime: string, endTime: string, date?: string) =>
+      changeWorkspaceSessionHours(prisma, actorId, wsA, oneOff.sessionId, { date, startTime, endTime, paymentsChoice: "keep", reason: null }, options);
+    const stranger = await hours(ownerB.id, "13:00", "14:30");
+    const otherDay = await hours(ownerA.id, "13:00", "14:30", dateKey(addDays(today, 4)));
+    const changed = await hours(ownerA.id, "13:00", "14:30", dateKey(addDays(today, 3)));
+    const cut = await changeSessionHours(
+      prisma,
+      { centerId: wsA, actorUserId: ownerA.id, mayVoidPayments: true },
+      oneOff.sessionId,
+      { startTime: "13:00", endTime: "14:30", cut: { type: "FIXED", value: 1_000 } },
+      { confirmConflicts: false, locale: "en" },
+    );
+    const row = await prisma.session.findUniqueOrThrow({ where: { id: oneOff.sessionId } });
+    check(
+      "AA6: the owner changes their session's hours in place; another teacher gets notFound, another date is a reschedule, and no cut can be set",
+      changed.ok && row.startTime === "13:00" && row.endTime === "14:30" && row.rescheduledToId === null &&
+        !stranger.ok && stranger.error === "notFound" && !otherDay.ok && otherDay.error === "isReschedule" &&
+        !cut.ok && cut.error === "workspaceCutFixed" && row.centerShareValue === 0,
+      JSON.stringify({ stranger, otherDay, cut }),
+    );
+  }
   const oneOffRow = oneOff.ok ? await prisma.session.findUniqueOrThrow({ where: { id: oneOff.sessionId } }) : null;
   check(
     "A one-time session carries the forced 0 cut (PERCENTAGE 0) and the owner",
@@ -850,6 +892,8 @@ async function main() {
     }),
   );
 
+  await workspaceParents({ ownerA, ownerB, wsA });
+
   await workspaceStudents({
     now,
     today,
@@ -889,6 +933,9 @@ async function main() {
 
   // Z8 (D-Z08): workbooks and codes in a workspace.
   await workspaceWorkbooks({ today, branchId: branch.id, branchOrganizationId: branchOrg.id, classInput });
+
+  // AA10: colours, registration links, the own-schedule warning.
+  await workspaceAa10({ today, branchId: branch.id, classInput, slot });
 }
 
 // ── 13. W8b: workspace students and invitations (D-W27, D-W39) ─────────────
@@ -903,6 +950,81 @@ function freshPhone(): string {
 /** The typed-name stem the cleanup finds placeholders by. */
 // Z12 (D-Z12): a workspace student is typed with both names.
 const PLACEHOLDER = (tag: string) => ({ firstName: "Typed", lastName: `${STEM}-${tag}-${RUN}`, firstNameAr: "مكتوب", lastNameAr: "طالب" });
+
+/**
+ * AA9 (T49, T8): a workspace student's parent — the parent block on add and
+ * from the card, its audit row, the parent-phone link and the parent's read
+ * of the workspace profile, a parent code issued by the workspace, and the
+ * parent following the child when the profile moves to the child's account.
+ */
+async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; wsA: string }) {
+  const { ownerA, ownerB, wsA } = fx;
+  console.log("\n12b. AA9: a workspace student's parent");
+  const parentPhone = freshPhone();
+  const parent = await makeUser("ws-parent");
+  await prisma.user.update({ where: { id: parent.id }, data: { phone: parentPhone, authId: `${STEM}-auth-ws-parent-${RUN}` } });
+  const block = { parentFirstName: "Par", parentLastName: "Ent", parentFirstNameAr: "أب", parentLastNameAr: "والد", parentPhone: `0${parentPhone.slice(3)}`, parentAltPhone: null };
+  const added = await addWorkspaceStudent(prisma, ownerA.id, wsA, { ...PLACEHOLDER("par"), phone: freshPhone(), gradeId: null, parent: block });
+  const profile = added.ok ? await prisma.studentProfile.findUniqueOrThrow({ where: { id: added.studentProfileId } }) : null;
+  check(
+    "AA9 (T49): Add student stores the optional parent block on the workspace's record (the phone in its one stored form)",
+    profile?.parentFirstName === "Par" && profile.parentLastNameAr === "والد" && profile.parentPhone === parentPhone,
+  );
+  const link = profile ? await prisma.familyLink.findFirst({ where: { parentUserId: parent.id, studentUserId: profile.userId } }) : null;
+  check("AA9 (T8, T49): the parent phone links the parent's account to the (placeholder) student — source PARENT_PHONE", link?.status === "ACTIVE" && link.source === "PARENT_PHONE");
+  const reads = (await activeChildLinks(prisma, parent.id)).flatMap((row) => row.studentUser.studentProfiles);
+  check("AA9 (T49): the parent reads the child's workspace profile", reads.length === 1 && reads[0].centerId === wsA && reads[0].center.kind === "PERSONAL");
+
+  const otherParentPhone = freshPhone();
+  const otherParent = await makeUser("ws-parent-two");
+  await prisma.user.update({ where: { id: otherParent.id }, data: { phone: otherParentPhone, authId: `${STEM}-auth-ws-parent-two-${RUN}` } });
+  const byOther = profile ? await updateWorkspaceStudentParent(prisma, ownerB.id, wsA, profile.id, { ...block, parentAltPhone: otherParentPhone }) : null;
+  check("AA9 (T49): another teacher cannot edit this workspace's student's parent", byOther !== null && !byOther.ok);
+  const edited = profile ? await updateWorkspaceStudentParent(prisma, ownerA.id, wsA, profile.id, { ...block, parentAltPhone: otherParentPhone }) : null;
+  const parentAudit = profile ? await prisma.auditLog.findFirst({ where: { centerId: wsA, action: "workspace.student.parent", entityId: profile.id } }) : null;
+  check(
+    "AA9 (T49): the owner edits the parent block from the card — audited workspace.student.parent (which fields are set, never a value), the alt phone linking its account too",
+    edited?.ok === true && forbiddenAuditKey(parentAudit?.after) === null && !JSON.stringify(parentAudit).includes(otherParentPhone) &&
+      (await prisma.familyLink.count({ where: { parentUserId: otherParent.id, studentUserId: profile!.userId, status: "ACTIVE" } })) === 1,
+  );
+
+  const code = profile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, profile.id) : null;
+  const invitation = code?.ok ? await prisma.familyInvitation.findUnique({ where: { id: code.invitationId } }) : null;
+  check(
+    "AA9 (T49): the teacher issues a parent code for a workspace student — CENTER_CODE, the workspace as issuingCenterId, audited at the workspace",
+    code?.ok === true && invitation?.source === "CENTER_CODE" && invitation.issuingCenterId === wsA &&
+      (await prisma.auditLog.count({ where: { centerId: wsA, action: "family.code.issue", entityId: invitation.id } })) === 1,
+  );
+  const codeByOther = profile ? await issueWorkspaceParentCode(prisma, ownerB.id, wsA, profile.id) : null;
+  check("AA9 (T49): another teacher cannot issue one", codeByOther !== null && !codeByOther.ok);
+
+  // The parent follows the child: the profile moves to the student's own account.
+  const childPhone = freshPhone();
+  const child = await makeUser("ws-parent-child");
+  await prisma.user.update({ where: { id: child.id }, data: { phone: childPhone, authId: `${STEM}-auth-ws-child-${RUN}` } });
+  const moving = await addWorkspaceStudent(prisma, ownerA.id, wsA, { ...PLACEHOLDER("mv"), phone: childPhone, gradeId: null, parent: { ...block, parentPhone: freshPhone() } });
+  const movingProfile = moving.ok ? await prisma.studentProfile.findUniqueOrThrow({ where: { id: moving.studentProfileId } }) : null;
+  const placeholder = movingProfile?.userId ?? "";
+  const viaCode = movingProfile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, movingProfile.id) : null;
+  const carried = await makeUser("ws-carried-parent");
+  await prisma.familyLink.create({ data: { parentUserId: carried.id, studentUserId: placeholder, source: "CENTER_CODE" } });
+  const invite = movingProfile ? await prisma.workspaceInvitation.findFirst({ where: { studentProfileId: movingProfile.id, status: "PENDING" } }) : null;
+  const accepted = invite ? await acceptWorkspaceInvitation(prisma, child.id, invite.id) : null;
+  const movedLink = await prisma.familyLink.findFirst({ where: { parentUserId: carried.id } });
+  check(
+    "AA9 (T49): accepting moves the placeholder's parent link and waiting parent code to the student's account (audited family.link.move), and the placeholder goes",
+    accepted?.ok === true && movedLink?.studentUserId === child.id && movedLink.status === "ACTIVE" &&
+      (await prisma.auditLog.count({ where: { action: "family.link.move", entityId: movedLink.id } })) === 1 &&
+      viaCode?.ok === true && (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: viaCode.invitationId } })).studentUserId === child.id &&
+      (await prisma.user.count({ where: { id: placeholder } })) === 0,
+  );
+  // AA-FINAL: section 13 counts every invitation of wsA and lists every student of it, as
+  // it was written before 12b existed — so 12b's two students go again (their
+  // invitations cascade). The links and parent codes it checked stay with their users.
+  await prisma.studentProfile.deleteMany({
+    where: { centerId: wsA, id: { in: [profile?.id, movingProfile?.id].filter((id): id is string => Boolean(id)) } },
+  });
+}
 
 async function addAuditShape(centerId: string, profileId: string) {
   const row = await prisma.auditLog.findFirst({ where: { centerId, entityType: "StudentProfile", entityId: profileId, action: "workspace.student.add" } });
@@ -1830,9 +1952,16 @@ async function workspaceMoney(fx: {
   const parent = await makeUser("money-parent");
   await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: loginStudent.id, source: "LEGACY_VERIFIED" } });
   const links = await activeChildLinks(prisma, parent.id);
+  // AA9 (T49, OLD -> NEW): "a parent reads the child's profiles at accessible
+  // BRANCHES only" → "…and the child's PERSONAL-workspace profiles", still never money.
   check(
-    "A parent linked to the student sees no workspace profile (activeChildLinks reads accessible branches only)",
-    links.length === 1 && !links[0].studentUser.studentProfiles.some((profile) => profile.centerId === ws || profile.center.kind === "PERSONAL"),
+    "AA9 (T49): a parent linked to the student sees the child's workspace profile too (activeChildLinks reads the child's live workspaces)",
+    links.length === 1 && links[0].studentUser.studentProfiles.some((profile) => profile.centerId === ws && profile.center.kind === "PERSONAL"),
+  );
+  check(
+    "AA9 (T49): the parent portal never shows a workspace's money — no paid amount on a workspace profile's past rows (static)",
+    /paidAmount: showMoney \? \(row\.payments\[0\]\?\.amount \?\? null\) : null/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
+      /!selected\.workspace,/.test(read("app/[locale]/(parent)/parent/page.tsx")),
   );
 
   // ── 14r. Audit: the branches' actions, ids only ─────────────────────────
@@ -3690,7 +3819,7 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 2, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 2, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(2),
   );
   check(
@@ -3720,22 +3849,29 @@ async function workspaceWorkbooks(fx: {
       (await prisma.payment.count({ where: { centerId: ws, sessionAttendeeId: att2.id } })) === 0,
   );
 
-  // ── 19f. Codes: add, sell at the session, the code returned once ────────
-  const codes = await workspaceCreateWorkbook(prisma, owner, ws, { title: "Z8 codes", price: 10_000, classGroupId: null, kind: "CODE" }, at(9));
+  // ── 19f. Code cards (AA8, D-AA8-4/5): a quantity at creation, never at a session ──
+  const codes = await workspaceCreateWorkbook(
+    prisma,
+    owner,
+    ws,
+    { title: "Z8 codes", price: 10_000, classGroupId: null, kind: "CODE", initialCopies: 3 },
+    at(9),
+  );
   const codesId = codes.ok ? codes.workbookId : "";
-  const added = await workspaceAddCodes(prisma, owner, ws, { workbookId: codesId, codes: [`Z8-${RUN}-1`, `Z8-${RUN}-2`, `Z8-${RUN}-3`], note: null, restock: null }, at(10));
   const attach = await workspaceLinkSessionWorkbook(prisma, owner, ws, { sessionId, workbookId: codesId, intent: "attach" }, at(11));
   const codeSale = await workspaceSellWorkbook(
     prisma,
     owner,
     ws,
-    { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: b2 }, expectedUnitPrice: 10_000, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: b2 }, expectedUnitPrice: 10_000, sessionId: null },
     at(12),
   );
   check(
-    "19f. A codes product: 3 codes added, attached to the session, one sold there (the oldest), 0 cut, linked to the buyer's roster row",
-    codes.ok && added.ok && attach.ok && codeSale.ok && codeSale.codes.length === 1 && codeSale.codes[0] === `Z8-${RUN}-1` &&
-      codeSale.sale.centerShareSnapshot === 0 && codeSale.sale.sessionAttendeeId === att2.id,
+    "19f. AA8: a code-card product — 3 received at creation, never attached to a session (codesNotAtSessions), one sold from its page, 0 cut, no code text",
+    codes.ok && !attach.ok && attach.error === "codesNotAtSessions" && codeSale.ok &&
+      codeSale.sale.centerShareSnapshot === 0 && codeSale.sale.sessionId === null &&
+      (await workbookFiguresFor(prisma, ws, codesId)).onHand === 2 &&
+      (await prisma.workbookCode.count({ where: { centerId: ws, workbookId: codesId } })) === 0,
   );
 
   // ── 19g. No teacher payment, settled by definition, delete when empty ───
@@ -3749,10 +3885,9 @@ async function workspaceWorkbooks(fx: {
       figures.position > 0 && deleteBlocker({ onHand: 0, position: figures.position }, { inWorkspace: true }) === null &&
       deleteBlocker({ onHand: 0, position: figures.position }) === "notSettled",
   );
-  const leftCodes = await prisma.workbookCode.findMany({ where: { centerId: ws, workbookId: codesId, saleId: null, outMovementId: null }, select: { id: true } });
-  const keep = await workspaceRemoveCodes(prisma, owner, ws, { workbookId: codesId, kind: "RETURNED", codeIds: leftCodes.map((code) => code.id), note: null }, at(13));
+  const keep = await workspaceRecordStock(prisma, owner, ws, { workbookId: codesId, kind: "RETURNED", quantity: 2, note: null, restock: null }, at(13));
   const deleted = await workspaceDeleteWorkbook(prisma, owner, ws, { workbookId: codesId }, at(14));
-  check("19g. With its codes taken back, a sold codes product is deleted (soft) though it earned money", keep.ok && deleted.ok);
+  check("19g. With its cards taken back (AA8: a RETURNED quantity), a sold codes product is deleted (soft) though it earned money", keep.ok && deleted.ok);
 
   // ── 19h. Assistants: sell and void at a session only, never manage ───────
   const linkWith = async (tag: string, permissions: string[]) => {
@@ -3770,14 +3905,14 @@ async function workspaceWorkbooks(fx: {
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(15),
   );
   const asChecker = await workspaceSellWorkbook(
     prisma,
     checker,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId },
     at(15),
   );
   check(
@@ -3790,11 +3925,11 @@ async function workspaceWorkbooks(fx: {
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: b1 }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: b1 }, expectedUnitPrice: 4_500, sessionId },
     at(16),
   );
-  const asVoidPage = pageSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: pageSale.sale.id, reason: "Not here", codesUsed: false }, at(17)) : null;
-  const asVoid = asSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: asSale.sale.id, reason: "Wrong book", codesUsed: false }, at(18)) : null;
+  const asVoidPage = pageSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: pageSale.sale.id, reason: "Not here" }, at(17)) : null;
+  const asVoid = asSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: asSale.sale.id, reason: "Wrong book" }, at(18)) : null;
   const saleAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale" } }) : null;
   const voidAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale.void" } }) : null;
   check(
@@ -3820,14 +3955,14 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(21),
   );
   const lapsedAssistant = await workspaceSellWorkbook(
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId },
     at(21),
   );
   await setPremium(teacher.id, inDays(30));
@@ -3842,7 +3977,7 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(22),
   );
   check("19i. Archived: a sale is refused (workspaceArchived)", archived.ok && refusedWith(archivedSell, "workspaceArchived"), errorOf(archivedSell));
@@ -3911,3 +4046,335 @@ main()
     }
     console.log("\nAll workspaces checks passed.");
   });
+
+// ── 21. AA10: colours, registration links, the teacher's own-schedule warning ──
+
+async function workspaceAa10(fx: {
+  today: Date;
+  branchId: string;
+  classInput: { educationSystemId: null; gradeId: string; subjectId: string; price: number; lateThresholdMinutes: number; startDate: Date; endDate: Date };
+  slot: { dayOfWeek: number; startTime: string; endTime: string };
+}) {
+  const { today } = fx;
+  const morning = cairoAt(today, 6, 0);
+  console.log("\n21. AA10: workspace colours, registration links (session, class, one session), expiry, revoke, block, rate limit, the own-schedule warning");
+
+  // ── 21a. Colours (T32, D-AA10-1) ────────────────────────────────────────
+  const teacher = await prisma.user.update({
+    where: { id: (await makeUser("aa10-teacher", { premium: true })).id },
+    data: { authId: `${STEM}-auth-aa10-teacher-${RUN}` },
+  });
+  const stranger = await makeUser("aa10-stranger", { premium: true });
+  const bad = await createWorkspace(prisma, teacher.id, { name: "AA10 bad", color: "#123456" });
+  check(
+    "AA10: a colour outside the ten is refused (invalidColor) and nothing is created",
+    !bad.ok && bad.error === "invalidColor" && (await countActiveWorkspaces(prisma, teacher.id)) === 0,
+  );
+  const first = await createWorkspace(prisma, teacher.id, { name: "AA10 one" });
+  const second = await createWorkspace(prisma, teacher.id, { name: "AA10 two", color: WORKSPACE_COLORS[4].hex.toUpperCase() });
+  const third = await createWorkspace(prisma, teacher.id, { name: "AA10 three" });
+  if (!first.ok || !second.ok || !third.ok) {
+    check("Setup: the AA10 workspaces", false, JSON.stringify({ first, second, third }));
+    return;
+  }
+  const ws = first.workspaceId;
+  const colourOf = async (id: string) => (await prisma.center.findUniqueOrThrow({ where: { id }, select: { color: true } })).color;
+  check(
+    "AA10: a new workspace takes the colour chosen (stored lower case), else the first of the ten its teacher's workspaces do not use",
+    (await colourOf(ws)) === WORKSPACE_COLORS[0].hex && (await colourOf(second.workspaceId)) === WORKSPACE_COLORS[4].hex &&
+      (await colourOf(third.workspaceId)) === WORKSPACE_COLORS[1].hex,
+  );
+  check(
+    "AA10: the ten are distinct, each with a light and a dark value, and the light one is what is stored",
+    new Set(WORKSPACE_COLORS.map((color) => color.hex)).size === 10 && WORKSPACE_COLORS.every((color) => /^#[0-9a-f]{6}$/.test(color.hex) && /^#[0-9a-f]{6}$/.test(color.dark)) &&
+      normalizeWorkspaceColor(" #2563EB ") === "#2563eb" && normalizeWorkspaceColor("red") === null,
+  );
+  const recoloured = await setWorkspaceColor(prisma, teacher.id, ws, WORKSPACE_COLORS[2].hex);
+  const colourRow = await prisma.auditLog.findFirst({ where: { centerId: ws, action: "workspace.color" }, orderBy: { createdAt: "desc" } });
+  check(
+    "AA10: Settings → Colour saves one of the ten, audited workspace.color with the two values only",
+    recoloured.ok && (await colourOf(ws)) === WORKSPACE_COLORS[2].hex &&
+      JSON.stringify(colourRow?.before) === JSON.stringify({ color: WORKSPACE_COLORS[0].hex }) && JSON.stringify(colourRow?.after) === JSON.stringify({ color: WORKSPACE_COLORS[2].hex }),
+  );
+  const strangerColour = await setWorkspaceColor(prisma, stranger.id, ws, WORKSPACE_COLORS[3].hex);
+  const invalidColour = await setWorkspaceColor(prisma, teacher.id, ws, "#000000");
+  check(
+    "AA10: another teacher's colour change is notFound; a colour outside the ten is invalidColor",
+    !strangerColour.ok && strangerColour.error === "notFound" && !invalidColour.ok && invalidColour.error === "invalidColor",
+  );
+  check(
+    "AA10: listOwnedWorkspaces carries the colour",
+    (await listOwnedWorkspaces(prisma, teacher.id)).find((row) => row.id === ws)?.color === WORKSPACE_COLORS[2].hex,
+  );
+  let branchColourRefused = false;
+  try {
+    await prisma.center.update({ where: { id: fx.branchId }, data: { color: WORKSPACE_COLORS[0].hex } });
+  } catch {
+    branchColourRefused = true;
+  }
+  let badFormatRefused = false;
+  try {
+    await prisma.center.update({ where: { id: ws }, data: { color: "blue" } });
+  } catch {
+    badFormatRefused = true;
+  }
+  check("AA10: the database refuses a colour on a BRANCH, and one not \"#rrggbb\" (Center_color_check)", branchColourRefused && badFormatRefused);
+
+  // ── 21b. Registration links: making one (T33, D-AA10-5) ──────────────────
+  const cls = await createWorkspaceClass(
+    prisma,
+    teacher.id,
+    ws,
+    { ...fx.classInput, slots: [{ ...fx.slot, startTime: "10:00", endTime: "11:00" }] },
+    { confirmConflicts: true, locale: "en", now: morning },
+  );
+  const oneOff = await createWorkspaceSession(
+    prisma,
+    teacher.id,
+    ws,
+    { kind: "oneOff", title: "AA10 revision", price: 5_000, date: today, startTime: "20:00", endTime: "21:00" },
+    { confirmConflicts: true, locale: "en", now: morning },
+  );
+  if (!cls.ok || !oneOff.ok) {
+    check("Setup: the AA10 class and one-time session", false, JSON.stringify({ cls, oneOff }));
+    return;
+  }
+  const classId = cls.classGroupId;
+  const oneOffId = oneOff.sessionId;
+  const classSessions = await prisma.session.findMany({
+    where: { centerId: ws, classGroupId: classId, date: { gt: today } },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    select: { id: true },
+  });
+  const sessionLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { now: morning });
+  check("AA10: Share registration link succeeds on the owner's open session", sessionLink.ok, JSON.stringify(sessionLink));
+  if (!sessionLink.ok) return;
+  const linkRow = await prisma.workspaceJoinLink.findUniqueOrThrow({ where: { id: sessionLink.linkId } });
+  check(
+    "AA10: the token is 24 URL-safe characters; only its sha256 is stored, no column holds it",
+    sessionLink.token.length === JOIN_TOKEN_LENGTH && /^[A-Za-z0-9_-]{24}$/.test(sessionLink.token) &&
+      linkRow.codeHash === sha256(sessionLink.token) && !JSON.stringify(linkRow).includes(sessionLink.token),
+  );
+  check(
+    "AA10: a session link works until the session starts (by default)",
+    linkRow.expiresAt.getTime() === cairoAt(today, 20, 0).getTime() && linkRow.sessionId === oneOffId && linkRow.classGroupId === null,
+  );
+  const createRow = await prisma.auditLog.findFirst({ where: { action: WORKSPACE_JOIN_AUDIT.create, entityId: sessionLink.linkId } });
+  check(
+    "AA10: workspace.joinLink.create is audited — ids and the expiry, never the token",
+    createRow !== null && forbiddenAuditKey(createRow.after) === null && !JSON.stringify(createRow).includes(sessionLink.token),
+  );
+  const strangerLink = await createWorkspaceJoinLink(prisma, stranger.id, ws, { sessionId: oneOffId }, { now: morning });
+  await setPremium(teacher.id, null);
+  const lapsedLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { now: morning });
+  await setPremium(teacher.id, inDays(30));
+  check(
+    "AA10: another teacher gets notFound; the owner without premium gets premiumRequired",
+    !strangerLink.ok && strangerLink.error === "notFound" && !lapsedLink.ok && lapsedLink.error === "premiumRequired",
+  );
+  let branchLinkRefused = false;
+  try {
+    await prisma.workspaceJoinLink.create({ data: { centerId: fx.branchId, createdByUserId: teacher.id, codeHash: sha256(`b-${RUN}`), expiresAt: inDays(1), sessionId: oneOffId } });
+  } catch {
+    branchLinkRefused = true;
+  }
+  let noTargetRefused = false;
+  try {
+    await prisma.workspaceJoinLink.create({ data: { centerId: ws, createdByUserId: teacher.id, codeHash: sha256(`n-${RUN}`), expiresAt: inDays(1) } });
+  } catch {
+    noTargetRefused = true;
+  }
+  check("AA10: the database refuses a link at a BRANCH (trigger) and one with no target (CHECK)", branchLinkRefused && noTargetRefused);
+
+  // ── 21c. A session link: preview, Register, the booking, the profile ─────
+  const joinerA = await selfRegistered("aa10-a");
+  await prisma.user.update({ where: { id: joinerA.id }, data: { phone: freshPhone() } });
+  const preview = (userId: string, token: unknown, now = morning) => previewJoinLink(prisma, { userId, token, now, locale: "en" });
+  const join = (userId: string, token: unknown, choice: JoinChoice, now = morning) => joinThroughLink(prisma, { userId, token, choice, now });
+  const seen = await preview(joinerA.id, sessionLink.token);
+  check(
+    "AA10: the link's preview names the workspace, its colour, the session and its price — and writes nothing",
+    seen.ok && seen.kind === "session" && seen.workspaceName === "AA10 one" && seen.workspaceColor === WORKSPACE_COLORS[2].hex && seen.price === 5_000 &&
+      (await prisma.studentProfile.count({ where: { centerId: ws, userId: joinerA.id } })) === 0,
+  );
+  const noticesBefore = await prisma.notification.count({ where: { userId: teacher.id, kind: "WORKSPACE_JOINED" } });
+  const joinedA = await join(joinerA.id, sessionLink.token, { kind: "session" });
+  const profileA = await prisma.studentProfile.findFirst({ where: { centerId: ws, userId: joinerA.id } });
+  const bookingA = await prisma.sessionBooking.findFirst({ where: { centerId: ws, sessionId: oneOffId, studentId: joinerA.id } });
+  check(
+    "AA10: Register makes a profile for the account itself (linked, not a placeholder), seeded from it, and a CONFIRMED booking — no money",
+    joinedA.ok && joinedA.outcome === "booked" && joinedA.profileCreated && profileA?.firstName === joinerA.firstName && profileA?.phone === (await prisma.user.findUniqueOrThrow({ where: { id: joinerA.id } })).phone &&
+      bookingA?.status === "CONFIRMED" && (await prisma.payment.count({ where: { centerId: ws, studentProfileId: profileA?.id } })) === 0,
+    JSON.stringify(joinedA),
+  );
+  const joinRow = await prisma.auditLog.findFirst({ where: { action: WORKSPACE_JOIN_AUDIT.join, entityId: sessionLink.linkId, actorUserId: joinerA.id } });
+  check(
+    "AA10: workspace.join is audited by the joining account — ids only",
+    joinRow !== null && forbiddenAuditKey(joinRow.after) === null && (joinRow.after as { studentProfileId?: string }).studentProfileId === profileA?.id,
+  );
+  const notice = await prisma.notification.findFirst({ where: { userId: teacher.id, kind: "WORKSPACE_JOINED" }, orderBy: { createdAt: "desc" } });
+  check(
+    "AA10: the teacher is told (WORKSPACE_JOINED, exactly { studentProfileId }) — once per registration",
+    (await prisma.notification.count({ where: { userId: teacher.id, kind: "WORKSPACE_JOINED" } })) === noticesBefore + 1 &&
+      JSON.stringify(notice?.payload) === JSON.stringify({ studentProfileId: profileA?.id }) && notice?.centerId === ws,
+  );
+  const again = await join(joinerA.id, sessionLink.token, { kind: "session" });
+  check("AA10: the same account cannot register twice (alreadyBooked)", !again.ok && again.error === "alreadyBooked");
+  let payloadRefused = false;
+  try {
+    await prisma.notification.create({ data: { userId: teacher.id, kind: "WORKSPACE_JOINED", centerId: ws, payload: { studentProfileId: profileA!.id, extra: profileA!.id }, dedupeKey: `aa10-${RUN}` } });
+  } catch {
+    payloadRefused = true;
+  }
+  check("AA10: the database refuses a WORKSPACE_JOINED notice with any key but studentProfileId", payloadRefused);
+
+  // The booked student is on the session's roster and is checked in like an enrolled one (D-AA10-6).
+  const oneOffSession = await prisma.session.findUniqueOrThrow({ where: { id: oneOffId }, select: { id: true, classGroupId: true, closedAt: true, date: true, startTime: true, timezone: true } });
+  const roster = await workspaceSessionRoster(prisma, ws, oneOffSession, false);
+  check("AA10: the one-time session's roster lists the registered student (booked)", roster.some((row) => row.studentProfileId === profileA?.id && row.booked && !row.enrolled));
+  const checkedIn = await workspaceCheckIn(prisma, { actorUserId: teacher.id, teacherUserId: teacher.id }, ws, { sessionId: oneOffId, studentProfileId: profileA!.id }, cairoAt(today, 20, 5));
+  const linked = await prisma.sessionBooking.findUniqueOrThrow({ where: { id: bookingA!.id } });
+  check(
+    "AA10: a booked student is checked in as a drop-in on that session, and the booking is linked to the attendee",
+    checkedIn.ok && checkedIn.attendee.isDropIn && checkedIn.attendee.enrollmentId === null && linked.sessionAttendeeId === checkedIn.attendee.id,
+    JSON.stringify(checkedIn),
+  );
+  const walkIn = await addWorkspaceStudent(prisma, teacher.id, ws, { ...PLACEHOLDER("aa10-walkin"), phone: freshPhone(), gradeId: null });
+  const walkInCheckIn = walkIn.ok
+    ? await workspaceCheckIn(prisma, { actorUserId: teacher.id, teacherUserId: teacher.id }, ws, { sessionId: oneOffId, studentProfileId: walkIn.studentProfileId }, cairoAt(today, 20, 6))
+    : null;
+  check("AA10: a student neither enrolled nor registered is still refused (notEnrolled — no walk-ins)", walkInCheckIn !== null && !walkInCheckIn.ok && walkInCheckIn.error === "notEnrolled");
+
+  // ── 21d. A class link: enroll, or just one session ──────────────────────
+  const classLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { now: morning });
+  check("AA10: a class link works until the end of the class's last day", classLink.ok && classLink.expiresAt.getTime() === zonedDateTimeToUtc(dateKey(addDays(fx.classInput.endDate, 1)), 0, TZ).getTime());
+  if (!classLink.ok || classSessions.length < 2) return;
+  const joinerB = await selfRegistered("aa10-b");
+  const classPreview = await preview(joinerB.id, classLink.token);
+  check(
+    "AA10: a class link's preview offers its next sessions for \"Just this one session\"",
+    classPreview.ok && classPreview.kind === "class" && classPreview.sessions.length > 0 && classPreview.sessions.length <= JOIN_SESSION_CHOICES && !classPreview.alreadyEnrolled,
+  );
+  const wrong = await join(joinerB.id, classLink.token, { kind: "session" });
+  check("AA10: a class link refuses the session choice (wrongChoice) and writes nothing", !wrong.ok && wrong.error === "wrongChoice" && (await prisma.studentProfile.count({ where: { centerId: ws, userId: joinerB.id } })) === 0);
+  const enrolled = await join(joinerB.id, classLink.token, { kind: "enroll" });
+  const profileB = await prisma.studentProfile.findFirst({ where: { centerId: ws, userId: joinerB.id } });
+  check(
+    "AA10: Enroll in the class makes an ACTIVE enrolment through the workspace's enrol body",
+    enrolled.ok && enrolled.outcome === "enrolled" && (await prisma.enrollment.count({ where: { centerId: ws, classGroupId: classId, studentProfileId: profileB?.id, status: "ACTIVE" } })) === 1,
+  );
+  const enrolledAgain = await join(joinerB.id, classLink.token, { kind: "enroll" });
+  check("AA10: enrolling twice is refused (alreadyEnrolled)", !enrolledAgain.ok && enrolledAgain.error === "alreadyEnrolled");
+  const joinerC = await selfRegistered("aa10-c");
+  const otherSession = await prisma.session.findFirstOrThrow({ where: { centerId: ws, id: oneOffId } });
+  const foreign = await join(joinerC.id, classLink.token, { kind: "oneSession", sessionId: otherSession.id });
+  check("AA10: \"Just this one session\" takes only one of the class's own sessions (wrongChoice), and rolls back the profile", !foreign.ok && foreign.error === "wrongChoice" && (await prisma.studentProfile.count({ where: { centerId: ws, userId: joinerC.id } })) === 0);
+  const single = await join(joinerC.id, classLink.token, { kind: "oneSession", sessionId: classSessions[1].id });
+  check(
+    "AA10: \"Just this one session\" books that session (CONFIRMED) and enrolls nobody",
+    single.ok && single.outcome === "booked" &&
+      (await prisma.sessionBooking.count({ where: { centerId: ws, sessionId: classSessions[1].id, studentId: joinerC.id, status: "CONFIRMED" } })) === 1 &&
+      (await prisma.enrollment.count({ where: { centerId: ws, classGroupId: classId, studentProfile: { userId: joinerC.id } } })) === 0,
+  );
+
+  // ── 21e. Expiry, revoke, the owner, a block, an archived or lapsed workspace ─
+  const dayLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { duration: "1d", now: morning });
+  check("AA10: a shorter time may be chosen (1 day), never a longer one", dayLink.ok && dayLink.expiresAt.getTime() === morning.getTime() + 86_400_000);
+  const joinerD = await selfRegistered("aa10-d");
+  if (dayLink.ok) {
+    const late = await preview(joinerD.id, dayLink.token, new Date(dayLink.expiresAt.getTime() + 60_000));
+    check("AA10: an expired link gets the one answer (invalidLink)", !late.ok && late.error === "invalidLink");
+  }
+  const revokeStranger = await revokeWorkspaceJoinLink(prisma, stranger.id, ws, classLink.linkId);
+  const revoked = await revokeWorkspaceJoinLink(prisma, teacher.id, ws, classLink.linkId);
+  const revokedPreview = await preview(joinerD.id, classLink.token);
+  const revokedAgain = await revokeWorkspaceJoinLink(prisma, teacher.id, ws, classLink.linkId);
+  check(
+    "AA10: Revoke is the owner's (another teacher notFound), audited, and the link then gets invalidLink; a second revoke is notFound",
+    !revokeStranger.ok && revokeStranger.error === "notFound" && revoked.ok && !revokedPreview.ok && revokedPreview.error === "invalidLink" &&
+      !revokedAgain.ok && (await prisma.auditLog.count({ where: { action: WORKSPACE_JOIN_AUDIT.revoke, entityId: classLink.linkId } })) === 1,
+  );
+  check(
+    "AA10: those already registered stay registered after a revoke",
+    (await prisma.enrollment.count({ where: { centerId: ws, classGroupId: classId, studentProfileId: profileB?.id, status: "ACTIVE" } })) === 1,
+  );
+  const own = await preview(teacher.id, sessionLink.token);
+  check("AA10: the workspace's own teacher is refused (ownWorkspace)", !own.ok && own.error === "ownWorkspace");
+  const blockLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { now: morning });
+  const joinerE = await selfRegistered("aa10-e");
+  await prisma.studentBlock.create({ data: { centerId: ws, scope: "TEACHER", refId: teacher.id, blockedUserId: joinerE.id } });
+  if (blockLink.ok) {
+    const blockedPreview = await preview(joinerE.id, blockLink.token);
+    const blockedJoin = await join(joinerE.id, blockLink.token, { kind: "enroll" });
+    check(
+      "AA10: a student the teacher blocked is refused (blocked), preview and Register alike, and nothing is written",
+      !blockedPreview.ok && blockedPreview.error === "blocked" && !blockedJoin.ok && blockedJoin.error === "blocked" &&
+        (await prisma.studentProfile.count({ where: { centerId: ws, userId: joinerE.id } })) === 0,
+    );
+    await setPremium(teacher.id, null);
+    const lapsed = await preview(joinerD.id, blockLink.token);
+    await setPremium(teacher.id, inDays(30));
+    check("AA10: a workspace whose teacher is no longer premium takes no registration (invalidLink)", !lapsed.ok && lapsed.error === "invalidLink");
+  }
+  const noLogin = await makeUser("aa10-no-login");
+  const noLoginPreview = await preview(noLogin.id, sessionLink.token);
+  check("AA10: an account with no login cannot use a link (forbidden)", !noLoginPreview.ok && noLoginPreview.error === "forbidden");
+
+  // ── 21f. Rate limits: per account (every open counts), per link (static) ──
+  const guesser = await selfRegistered("aa10-guesser");
+  const windowMs = RATE_LIMITS.workspaceJoinLinkPerUser.windowMs!;
+  const hourBefore = Math.floor(Date.now() / windowMs);
+  const tries = [];
+  for (let index = 0; index < RATE_LIMITS.workspaceJoinLinkPerUser.limit + 1; index += 1) tries.push(await preview(guesser.id, generateJoinToken()));
+  const hourCrossed = Math.floor(Date.now() / windowMs) !== hourBefore;
+  check(
+    "AA10: opening links is counted per account before any link is looked up — past the limit, rateLimited",
+    hourCrossed || (tries.slice(0, -1).every((result) => !result.ok && result.error === "invalidLink") && !tries.at(-1)!.ok && (tries.at(-1) as { error: string }).error === "rateLimited"),
+  );
+  const joinSource = read("lib/db/workspace-join-links.ts");
+  check(
+    "AA10: Register is also counted per link (workspaceJoinLinkPerLink, keyed by the link's id), and a link is made on the teacher's share-code limit",
+    /name: "workspaceJoinLinkPerLink", key: found\.id/.test(joinSource) && /name: "workspaceShareCodePerUser", key: actorUserId/.test(joinSource) &&
+      RATE_LIMITS.workspaceJoinLinkPerLink !== undefined,
+  );
+
+  // ── 21g. The teacher's own-schedule warning (T32, D-AA10-4) ──────────────
+  await prisma.membership.create({ data: { userId: teacher.id, centerId: fx.branchId, role: "TEACHER", firstName: "Aa10", lastName: "Teacher", joinedAt: new Date() } });
+  const otherTeacher = await makeUser("aa10-other-teacher");
+  const day = addDays(today, 5);
+  const branchSession = await prisma.session.create({ data: { centerId: fx.branchId, teacherId: teacher.id, date: day, startTime: "17:00", endTime: "19:00", title: "AA10 branch session", isManual: true } });
+  await prisma.session.create({ data: { centerId: fx.branchId, teacherId: otherTeacher.id, date: day, startTime: "17:00", endTime: "19:00", title: "AA10 someone else", isManual: true } });
+  const wsSession = await createWorkspaceSession(prisma, teacher.id, second.workspaceId, { kind: "oneOff", title: "AA10 ws two", price: 1_000, date: day, startTime: "18:00", endTime: "19:30" }, { confirmConflicts: true, locale: "en" });
+  const overlap = await ownScheduleOverlaps(prisma, { teacherUserId: teacher.id, windows: [{ kind: "dated", date: day, startTime: "18:30", endTime: "20:00" }], locale: "en", excludeCenterId: ws });
+  check(
+    "AA10: a dated window finds the teacher's own sessions at a branch and in another workspace — never another teacher's",
+    overlap.total === 2 && overlap.overlaps.some((row) => row.sessionId === branchSession.id && row.placeKind === "branch" && row.href === ROUTES.teacherSession(branchSession.id)) &&
+      overlap.overlaps.some((row) => wsSession.ok && row.sessionId === wsSession.sessionId && row.placeKind === "workspace" && row.placeColor === WORKSPACE_COLORS[4].hex) &&
+      !overlap.overlaps.some((row) => row.className.includes("someone else")),
+    JSON.stringify(overlap),
+  );
+  const none = await ownScheduleOverlaps(prisma, { teacherUserId: teacher.id, windows: [{ kind: "dated", date: day, startTime: "19:30", endTime: "20:30" }], locale: "en", excludeCenterId: second.workspaceId });
+  const excluded = await ownScheduleOverlaps(prisma, { teacherUserId: teacher.id, windows: [{ kind: "dated", date: day, startTime: "17:30", endTime: "18:00" }], locale: "en", excludeCenterId: fx.branchId });
+  const weekly = await ownScheduleOverlaps(prisma, {
+    teacherUserId: teacher.id,
+    windows: [{ kind: "weekly", dayOfWeek: day.getUTCDay(), startTime: "16:00", endTime: "17:30", from: today, to: addDays(today, 20) }],
+    locale: "en",
+  });
+  check(
+    "AA10: back-to-back is no overlap; the place being written is left out; a weekly window finds the same weekday in its period",
+    none.total === 0 && excluded.total === 0 && weekly.overlaps.some((row) => row.sessionId === branchSession.id),
+  );
+  await prisma.session.update({ where: { id: branchSession.id }, data: { status: "CANCELLED" } });
+  const afterCancel = await ownScheduleOverlaps(prisma, { teacherUserId: teacher.id, windows: [{ kind: "dated", date: day, startTime: "17:00", endTime: "17:30" }], locale: "en" });
+  check("AA10: a cancelled session occupies nothing (the R3 occupancy)", afterCancel.total === 0);
+  const ownSource = read("lib/db/own-schedule.ts");
+  const actionsSource = read("app/[locale]/(teacher)/teacher/workspaces/actions.ts");
+  check(
+    "AA10: the warning reads per place (scopedWhere(place.id, …), never one where across centres), teacherId = the teacher, and never refuses — the same submit with confirmOwnOverlap writes",
+    /scopedWhere\(place\.id, \{\s*teacherId: input\.teacherUserId/.test(ownSource) && !/centerId: \{ in:/.test(ownSource) &&
+      /if \(ownOverlapConfirmed\(formData\)\) return null;/.test(actionsSource) &&
+      (actionsSource.match(/ownOverlapStop\(/g) ?? []).length >= 7 &&
+      /ownRequestOverlapStop\(formData/.test(read("app/[locale]/(teacher)/teacher/sessions/actions.ts")) &&
+      /ownRequestOverlapStop\(formData/.test(read("app/[locale]/(teacher)/teacher/classes/actions.ts")),
+  );
+}

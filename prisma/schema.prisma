@@ -233,11 +233,15 @@ enum FamilyLinkStatus {
 }
 
 // How a FamilyLink came to exist (F3). LEGACY_VERIFIED: migrated from a
-// VERIFIED ParentLink by `20261026110000_f3_family_links`.
+// VERIFIED ParentLink by `20261026110000_f3_family_links`. PARENT_PHONE
+// (AA9, D-AA9): a student's parent phone at a live branch or workspace equals
+// the account's `User.phone` — made only by lib/db/family-auto-link.ts, with
+// no invitation, behind PARENT_PHONE_AUTOLINK.
 enum FamilyLinkSource {
   STUDENT_INVITE
   CENTER_CODE
   LEGACY_VERIFIED
+  PARENT_PHONE
 }
 
 // Who issued a FamilyInvitation's code (F3): the student from Account →
@@ -339,6 +343,20 @@ enum NotificationKind {
   // linked to their record", the name read at render from the branch's record.
   ACCOUNT_LINKED
   ACCOUNT_LINKED_BRANCH
+  // AA9 (D-AA9): a parent was linked to a child by the parent phone on the
+  // child's record (lib/db/family-auto-link.ts). To the parent: payload
+  // {studentUserId}; to the student, when they have a login: payload
+  // {parentUserId}. Audience self; the branch is never told (T9).
+  FAMILY_AUTO_LINKED
+  FAMILY_AUTO_LINKED_STUDENT
+  // AA10 (T33, D-AA10): someone joined a workspace class or session through
+  // its registration link. To the workspace's owner: payload
+  // {studentProfileId} (the workspace's own record; the name read at render).
+  WORKSPACE_JOINED
+  // AA11 (T46, D-AA11-9): the teacher finished marking the student's essays.
+  // Payload exactly {assessmentId}. Written by "Finish grading" when the score
+  // is already visible to the student, else computed on read once it is.
+  ASSESSMENT_GRADED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -410,6 +428,9 @@ model User {
   avatarUrl       String?
   // The preferred language: where sign-in lands (F2), editable on Account settings.
   locale          String    @default("en") // "ar" | "en" — Y1 (D-Y01): new accounts default to English
+  // AA3 (D-AA3-8): the person's light or dark pick — "light" | "dark"; null =
+  // follows the device. A preference: own row only, never audited.
+  theme           String?
   isPlatformAdmin Boolean   @default(false)
   // F4: what the person said they were joining as at sign-up — onboarding
   // routing only (see `SignupIntent`). Never a role; nothing authorises on it.
@@ -426,6 +447,19 @@ model User {
   // profile (`ensureStudentProfile`) — and never changes a branch record.
   gradeId         String?
   grade           CatalogGrade? @relation("UserGrade", fields: [gradeId], references: [id])
+  // AA4 (D-AA4-8): the student's own education system, the other half of the
+  // account's study details — asked at sign-up, changed on Account → Study
+  // details (unaudited, like the grade), pre-selects Discover, decides the
+  // school year's end (Y18), and seeds a *new* branch profile; never written
+  // back from a branch.
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation("UserEducationSystem", fields: [educationSystemId], references: [id])
+  // AA4 (T35, D-AA4-14): the subject this person usually teaches. Pre-selects
+  // the subject of every class and session form they fill, and of the branch's
+  // New class once they are the chosen teacher. A preference: own row only,
+  // never audited, decides nothing.
+  defaultSubjectId String?
+  defaultSubject   CatalogSubject? @relation("UserDefaultSubject", fields: [defaultSubjectId], references: [id], onDelete: SetNull)
   // U6: how many days back this person's own teacher portal shows (dashboard,
   // session history, student history, past calendar days). 0 = all history,
   // the default; 1–3650 otherwise. The teacher's own preference only — it
@@ -433,10 +467,15 @@ model User {
   teacherHistoryDays Int    @default(0)
   // W6 (D-W14, D-W35): premium belongs to the person, not a centre. The end of
   // the last covered day in Africa/Cairo, as an exclusive instant (UTC); null =
-  // never premium. Premium is `premiumUntil > now`, decided only by
-  // lib/auth/premium.ts's `isPremium` — no stored boolean, no cron. Only a
-  // platform admin writes it (lib/db/premium.ts, audited `platform.premium.*`).
+  // never premium. Premium is `(premiumFrom is null or premiumFrom <= now) and
+  // premiumUntil > now`, decided only by lib/auth/premium.ts's `isPremium` — no
+  // stored boolean, no cron. Only a platform admin writes the pair
+  // (lib/db/premium.ts, audited `platform.premium.*`).
   premiumUntil    DateTime?
+  // AA2 (T57): the first covered day, as an inclusive instant — that day's
+  // Africa/Cairo midnight. null = already started (every premium granted
+  // before AA2, and an account that has none).
+  premiumFrom     DateTime?
   // Y2 (D-Y02): the session cut-off. A session whose sign-in time (the JWT's
   // `amr`) is earlier than this is signed out on its next request, unless its
   // `session_id` is `sessionCutoffKeepId` (the device that asked). Written only
@@ -509,6 +548,8 @@ model User {
   // W10 (D-W43) — workspace share codes this teacher issued / this account redeemed.
   workspaceShareCodesIssued WorkspaceShareCode[] @relation("WorkspaceShareCodeCreatedBy")
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
+  // AA10 (T33): registration links this teacher made for their workspace.
+  workspaceJoinLinksCreated WorkspaceJoinLink[] @relation("WorkspaceJoinLinkCreatedBy")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
   // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
@@ -655,6 +696,10 @@ model Center {
   // in the migration: both or neither, and only on a PERSONAL centre.
   archivedAt       DateTime?
   archivedByUserId String?
+  // AA10 (T32, D-AA10-1): a PERSONAL workspace's colour — the light value of
+  // one of the ten in lib/workspace-colors.ts ("#rrggbb"). Null on every
+  // branch (CHECK `Center_color_check`); null on a workspace = no colour yet.
+  color            String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -662,6 +707,8 @@ model Center {
   memberships       Membership[]
   invitations       Invitation[]
   catalogSelections CenterCatalogSelection[]
+  // AA4 (D-AA4-6) — where this branch limits a subject it teaches.
+  subjectScopes     CenterSubjectScope[]
   rooms             Room[]
   roomLinks         RoomLink[]
   classGroupRooms   ClassGroupRoom[]
@@ -672,6 +719,7 @@ model Center {
   sessions          Session[]
   attendees         SessionAttendee[]
   attendanceChanges SessionAttendanceChange[]
+  sessionCutChanges SessionCutChange[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -712,6 +760,8 @@ model Center {
   workspaceInvitations WorkspaceInvitation[]
   // W10 — a PERSONAL workspace's student share codes (D-W43).
   workspaceShareCodes  WorkspaceShareCode[]
+  // AA10 (T33) — a PERSONAL workspace's registration links.
+  workspaceJoinLinks   WorkspaceJoinLink[]
   // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
   workbooks               Workbook[]
   workbookStockMovements  WorkbookStockMovement[]
@@ -756,6 +806,9 @@ model CenterSettings {
   id                       String         @id @default(uuid())
   centerId                 String         @unique
   center                   Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // DEPRECATED (AA4, D-AA4-10): the branch-wide default cut. Nothing reads or
+  // writes the pair — the default is per education system now, on
+  // CenterCatalogSelection. Kept so the migration stays additive.
   defaultShareType         ShareType      @default(PERCENTAGE)
   defaultShareValue        Int            @default(15) // percent OR piastres per defaultShareType
   teacherTimeoutDays       Int? // null = disabled
@@ -838,6 +891,12 @@ model Membership {
   // teacher (their portal) or by the branch (`teacher.manage`); either can
   // replace or remove it. Null: the initial avatar.
   photoKey         String?
+  // Centre staff only (AA7, D-AA7-2): this person's signature AT THIS BRANCH —
+  // a key in the private `signatures` bucket under `{centerId}/`, never a URL.
+  // A small PNG, drawn or uploaded, set by the person (Users & Roles or Account)
+  // or by an OWNER of the branch. Printed beside "Paid by" on a slip or receipt
+  // through a 10-minute link made for that page; never copied onto a record.
+  signatureKey     String?
   // Teacher-only (M10): gates the "request a new class/session" forms
   // (spec §4.2 items 2 & 4 say "a trusted teacher"). Defaults true so the
   // M7/M9 behavior ("every active TEACHER membership is trusted") is
@@ -968,19 +1027,26 @@ model CatalogEducationSystem {
   // Y18 (D-Y18): the day this system's school year ends, set by the platform
   // admin at /admin/catalog — both null = no year-end prompt for this system;
   // both set or both null (a CHECK). From that day each year, a student whose
-  // account grade is in this system and has a next grade is asked once whether
-  // to move up (lib/school-year.ts). Not per branch: branches keep their own
-  // promotion (Y7).
+  // account is in this system (`User.educationSystemId`, AA4) and whose grade
+  // has a next grade is asked once whether to move up (lib/school-year.ts).
+  // Not per branch: branches keep their own promotion (Y7).
   yearEndMonth            Int?
   yearEndDay              Int?
   active                  Boolean  @default(true)
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  grades        CatalogGrade[]
-  selections    CenterCatalogSelection[]
-  classGroups   ClassGroup[]
-  yearDecisions StudentYearDecision[]
+  // DEPRECATED (AA4) — always empty: no grade belongs to a system any more.
+  grades          CatalogGrade[]
+  selections      CenterCatalogSelection[]
+  classGroups     ClassGroup[]
+  yearDecisions   StudentYearDecision[]
+  // AA4 — one-time sessions, students (a branch's record and the account) and
+  // the branches' subject limits that name this system.
+  sessions        Session[]
+  studentProfiles StudentProfile[]
+  accountUsers    User[]               @relation("UserEducationSystem")
+  subjectScopes   CenterSubjectScope[]
 }
 
 // Y18 (D-Y18): a student's answer to one school year's end — global, like
@@ -1004,24 +1070,27 @@ model StudentYearDecision {
   @@index([systemId])
 }
 
+// AA4 (T11, D-AA4-1) — ONE list of grades, "Grade 1" … "Grade 12", shared by
+// every education system. Which system a class, a session or a student is in
+// is recorded on that class, session or student, never on the grade.
 model CatalogGrade {
   id                String                  @id @default(uuid())
   nameAr            String
   nameEn            String
+  // DEPRECATED (AA4, D-AA4-1) — the one system a grade belonged to. The AA4
+  // migration set every row to null; never read or written since.
   educationSystemId String?
   educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
-  // Y7 (D-Y07) — the grade's place in its education system (the systemless
-  // grades are one group of their own), ascending; ties fall back to
-  // createdAt, then id. Set by the platform admin at /admin/catalog; a new
-  // grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader that
-  // turns it into "the year after".
+  // Y7 (D-Y07), AA4 — the grade's place in the one list, ascending; ties fall
+  // back to createdAt, then id. Set by the platform admin at /admin/catalog; a
+  // new grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader
+  // that turns it into "the year after".
   sortOrder         Int                     @default(0)
   active            Boolean                 @default(true)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
-  // U3 — the subjects taught in this grade (a subject exists once and links
-  // to every grade that teaches it, across any education system).
+  // DEPRECATED (AA4) — the U3 links no longer decide what is offered.
   subjectLinks    CatalogSubjectGrade[]
   selections      CenterCatalogSelection[]
   classGroups     ClassGroup[]
@@ -1032,16 +1101,16 @@ model CatalogGrade {
   accountUsers    User[]                @relation("UserGrade")
   promotionsFrom  GradePromotionBatch[] @relation("PromotionFrom")
   promotionsTo    GradePromotionBatch[] @relation("PromotionTo")
+  // AA4 — the branches' subject limits that name this grade.
+  subjectScopes   CenterSubjectScope[]
 
   @@index([educationSystemId])
 }
 
 // U3 — a subject exists ONCE, grade-independent: its names are unique across
-// the whole catalog (case-insensitive, English and Arabic each), and it links
-// to the grades that teach it through CatalogSubjectGrade (any education
-// system). A (grade, subject) pair is offered at a centre when the grade and
-// the subject are both picked and active there and the pair is linked
-// (lib/db/catalog.ts `isPairOffered`).
+// the whole catalog (case-insensitive, English and Arabic each). AA4
+// (D-AA4-5): it is offered with every grade and every education system, unless
+// a branch limits it (CenterSubjectScope) — lib/db/catalog.ts `isOffered`.
 model CatalogSubject {
   id        String   @id @default(uuid())
   nameAr    String
@@ -1055,25 +1124,57 @@ model CatalogSubject {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  gradeLinks  CatalogSubjectGrade[]
-  selections  CenterCatalogSelection[]
-  classGroups ClassGroup[]
-  sessions    Session[] // R5 — one-time sessions
+  gradeLinks   CatalogSubjectGrade[]
+  selections   CenterCatalogSelection[]
+  classGroups  ClassGroup[]
+  sessions     Session[] // R5 — one-time sessions
+  // AA4 — the branches that limit where they teach it, and the teachers whose
+  // default subject it is.
+  scopes       CenterSubjectScope[]
+  defaultUsers User[]                   @relation("UserDefaultSubject")
 }
 
-/// U3 — "this subject is taught in this grade". Platform-owned like the rest of
-/// the catalog (no centerId); written only by lib/db/catalog-admin.ts. Removing
-/// a link is refused while an active class anywhere uses the pair; deleting a
-/// subject takes its links with it; a grade with links cannot be deleted.
+/// DEPRECATED (AA4, D-AA4-5) — U3's "this subject is taught in this grade". A
+/// subject is offered in every grade and system now, so nothing reads or writes
+/// a link; the rows are kept (the AA4 migration re-pointed them to the shared
+/// grades). A grade or a subject being deleted takes its links with it.
 model CatalogSubjectGrade {
   subjectId String
   subject   CatalogSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   gradeId   String
-  grade     CatalogGrade   @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  grade     CatalogGrade   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
   createdAt DateTime       @default(now())
 
   @@id([subjectId, gradeId])
   @@index([gradeId])
+}
+
+/// AA4 (T11, D-AA4-6) — "this branch teaches this subject only here". No row
+/// for a (branch, subject) = every grade in every education system, the
+/// default. `gradeId` null = every grade of that system; `educationSystemId`
+/// null = that grade in every system; a CHECK refuses both null. Read through
+/// the one rule, `isOffered` (lib/db/catalog.ts); written only by
+/// `setSubjectScope` there, audited `catalog.scope.update`. A grade or a
+/// system a limit names cannot be deleted from the catalog (RESTRICT) — losing
+/// the row would silently widen the branch's offer. The unique index is
+/// NULLS NOT DISTINCT (hand-written; Prisma cannot say it).
+model CenterSubjectScope {
+  id                String                  @id @default(uuid())
+  centerId          String
+  center            Center                  @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  subjectId         String
+  subject           CatalogSubject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  gradeId           String?
+  grade             CatalogGrade?           @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id], onDelete: Restrict)
+  createdAt         DateTime                @default(now())
+
+  @@unique([centerId, subjectId, gradeId, educationSystemId])
+  @@index([centerId])
+  @@index([subjectId])
+  @@index([gradeId])
+  @@index([educationSystemId])
 }
 
 /**
@@ -1104,14 +1205,21 @@ model CenterCatalogSelection {
   // fields, one per language. In the Arabic UI the label is displayNameAr, else
   // the canonical nameAr; in the English UI displayNameEn, else the canonical
   // nameEn — an Arabic override never shows in English and vice versa
-  // (lib/catalog.ts is the one resolver). basePrice is only meaningful for
-  // kind = EDUCATION_SYSTEM; null elsewhere.
-  displayNameAr String?
-  displayNameEn String?
-  basePrice     Int?
-  active        Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  // (lib/catalog.ts is the one resolver). basePrice — the branch's default
+  // price per session, piastres — is only meaningful for kind =
+  // EDUCATION_SYSTEM; null (or 0) = none.
+  displayNameAr     String?
+  displayNameEn     String?
+  basePrice         Int?
+  // AA4 (T20, D-AA4-10): this branch's default cut for the system — a whole
+  // percent or piastres, like a class's. Both set or both null (a CHECK; null =
+  // the catalog system's defaultFixedCenterShare). EDUCATION_SYSTEM only.
+  // Configuration time only: it pre-fills a form, and no payment ever reads it.
+  defaultShareType  ShareType?
+  defaultShareValue Int?
+  active            Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
   @@unique([centerId, kind, educationSystemId])
   @@unique([centerId, kind, gradeId])
@@ -1221,6 +1329,7 @@ model ClassGroup {
   subject              CatalogSubject?         @relation(fields: [subjectId], references: [id])
   gradeId              String?
   grade                CatalogGrade?           @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-4): required by every form; null only on a class from before.
   educationSystemId    String?
   educationSystem      CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   roomId               String?
@@ -1253,11 +1362,18 @@ model ClassGroup {
   maxStudents          Int?
   // R4 — the class's period, inclusive at both ends. Date-only, stored as a
   // UTC-midnight day marker exactly like Session.date / Holiday.date. Either
-  // typed by hand or COPIED from a CenterTerm preset — there is no FK to the
-  // term, so editing a term never moves a class. Sessions exist for every
-  // matching weekday in this range from "now" on (lib/db/class-sessions.ts).
+  // typed by hand or COPIED from a CenterTerm preset, so editing a term never
+  // moves a class. Sessions exist for every matching weekday in this range
+  // from "now" on (lib/db/class-sessions.ts).
   startDate            DateTime
   endDate              DateTime
+  // AA5 (D-AA5-1) — the term the dates were copied from: a link for GROUPING
+  // only (copy a term's classes, end a term's classes). Set when the class is
+  // created from a term or copied into one, cleared when its dates are edited
+  // away from the term's; a deleted term leaves it null. Nothing reads a
+  // class's period through it (lib/db/terms.ts `classTermLink`).
+  termId               String?
+  term                 CenterTerm?             @relation(fields: [termId], references: [id], onDelete: SetNull)
   active               Boolean                 @default(true)
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
@@ -1272,9 +1388,12 @@ model ClassGroup {
   assessments  Assessment[]
   // Y13 (D-Y13) — workbooks tied to this class (optional on the workbook).
   workbooks    Workbook[]
+  // AA10 (T33) — registration links to this (workspace) class.
+  joinLinks    WorkspaceJoinLink[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
+  @@index([termId])
 }
 
 model ClassSchedule {
@@ -1304,6 +1423,11 @@ model StudentProfile {
   studentCode        String // system-assigned per center via StudentCodeCounter — never typed
   gradeId            String?
   grade              CatalogGrade? @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-8): the education system this branch has on file, beside the
+  // grade and under the same two-layer rule (F4): seeded once from the
+  // account's, then the branch's own; never written back.
+  educationSystemId  String?
+  educationSystem    CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   // Center-local record for the student themselves — see the note on
   // Membership above. `User` stays the auth credential + platform default;
   // these are this center's own name/contact and never write back to it.
@@ -1322,9 +1446,10 @@ model StudentProfile {
   parentLastNameAr   String?
   parentPhone        String?
   parentAltPhone     String?
-  // Center-uploaded student photo (Storage `avatars/{centerId}/…`). It lives
-  // here, not on User.avatarUrl, because the photo a center takes for its own
-  // ID card is that center's data — see docs/01-data-model.md §2.
+  // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
+  // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
+  // the column and the stored objects stay until the photo backlog line
+  // (docs/05) decides, so AA9 stays additive.
   photoUrl           String?
   // M18: null on a self-registered student's auto-seeded profile (only name/
   // email/phone/altPhone are copied from User — no grade, no parent contact);
@@ -1361,6 +1486,8 @@ model StudentProfile {
   @@unique([centerId, studentCode])
   @@index([centerId])
   @@index([centerId, active])
+  // AA4: the Students list's system filter.
+  @@index([centerId, educationSystemId])
   // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
   @@index([phone])
 }
@@ -1508,12 +1635,33 @@ model Session {
   subject          CatalogSubject?   @relation(fields: [subjectId], references: [id])
   gradeId          String?
   grade            CatalogGrade?     @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-4) — a one-time session's own education system (the form
+  // requires it; null on a class session, whose system is its class's, and on
+  // a one-time session from before).
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   // R5 — created by hand (an extra session on a class, a one-time session,
   // or an approved teacher NEW_SESSION request) rather than by the
   // class-sessions engine. A manual session is never pristine to the engine:
   // no resync, period change, holiday or class edit deletes or rewrites it
   // (lib/db/class-sessions.ts).
   isManual         Boolean           @default(false)
+  // AA5 (D-AA5-2) — when staff added this session after its own date (up to 7
+  // days back; a manual or one-time session only — a hand-written CHECK). Null
+  // for every other session. Its record is open on the day it was ADDED, in
+  // its own timezone, not on its date: the end-of-day close, "is it today" and
+  // the displayed status read `sessionOpenDay` (lib/scheduling.ts), and a
+  // check-in is Present unless staff say Late.
+  backdatedAt      DateTime?
+  // AA6 (D-AA6-5) — the weekly slot this session was made for, kept when its
+  // hours are changed in place (changeSessionHours, lib/db/session-hours.ts).
+  // Null on every other session, on a manual or one-time one (they fill no
+  // slot), and again once the hours are back to exactly these. Both or neither
+  // (a hand-written CHECK). The class-sessions engine reads them: the session
+  // still fills its old slot, so no class edit makes a second session there,
+  // deletes this one or puts its old hours back.
+  originalStartTime String?
+  originalEndTime   String?
   // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
   // enum). The three booking fields below apply to a revision only — a
   // hand-written CHECK keeps them null on a REGULAR session, and a revision
@@ -1570,7 +1718,22 @@ model Session {
   discountReason     String?
   discountSetBy      String?
   discountSetAt      DateTime?
+  // Z9 (D-Z09 item 2) — "Note for the branch": the teacher's internal note,
+  // read by the branch's staff only. Never shown to a student or a parent.
   description      String?
+  // AA12 (T36, D-AA12-1) — "Note for students": what the teacher (or branch
+  // staff with `session.manage`, or a co-teacher assistant on the teacher's
+  // behalf) wants the session's students to read — "bring your calculator",
+  // "exam next session". ≤ 500 characters (`Session_student_note_length_check`).
+  // Editable until the session starts (its start in its own frozen timezone),
+  // read-only for everyone after; written only by lib/db/session-notes.ts,
+  // audited `session.studentNote.update` (ids only, never the text). Shown to
+  // the students expected at or booked for the session, and their parents —
+  // a dot on the schedule row, the text on the row's detail; no notice.
+  // `studentNoteBy` / `studentNoteAt` stamp the last write (null = never set).
+  studentNote      String?
+  studentNoteBy    String?
+  studentNoteAt    DateTime?
   // R2 — a closed session is an immutable record: no attendance, payment,
   // void, refund, cancel or reschedule is accepted once `closedAt` is set
   // (lib/db/session-lifecycle.ts is the single owner of that rule). Closing
@@ -1605,6 +1768,8 @@ model Session {
   settlements       Settlement[]
   // R2 — every status change made while the session was live, in order.
   attendanceChanges SessionAttendanceChange[]
+  // AA6 (D-AA6-4) — every change of this session's own branch cut, in order.
+  cutChanges        SessionCutChange[]
   // R3 — rooms combined with the primary `roomId` for this session only.
   extraRooms        SessionRoom[]
   // M17 — ratings/skips students recorded against this exact session. Never
@@ -1620,6 +1785,8 @@ model Session {
   workbookSales     WorkbookSale[]
   // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
   sessionWorkbooks  SessionWorkbook[]
+  // AA10 (T33) — registration links to this (workspace) session.
+  joinLinks         WorkspaceJoinLink[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -1709,6 +1876,32 @@ model SessionAttendanceChange {
   reason           String?
   changedBy        String
   changedAt        DateTime         @default(now())
+
+  @@index([centerId])
+  @@index([centerId, sessionId])
+}
+
+// AA6 (T21, D-AA6-4) — one change of one session's branch cut, made while the
+// session was open (changeSessionHours, lib/db/session-hours.ts). A payment
+// already recorded is never edited: it is voided with the fixed reason key
+// "cutChanged" and recorded again under the new cut, in the same transaction
+// (CLAUDE.md rule 2). This row is the one line the receipt shows for all of
+// them ("Branch cut changed 40 → 60 EGP (12 payments)"). A value is piastres
+// for FIXED, a whole percent for PERCENTAGE. Written once, never updated.
+model SessionCutChange {
+  id              String    @id @default(uuid())
+  centerId        String
+  center          Center    @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId       String
+  session         Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fromType        ShareType
+  fromValue       Int
+  toType          ShareType
+  toValue         Int
+  // How many recorded payments were voided and recorded again (0: none yet).
+  paymentsResplit Int
+  changedBy       String
+  changedAt       DateTime  @default(now())
 
   @@index([centerId])
   @@index([centerId, sessionId])
@@ -1974,9 +2167,10 @@ model Holiday {
 // Vodafone Cash (`DEFAULT_PAYMENT_METHOD_NAMES`).
 // R4 — a centre's own term presets ("Semester 1", "Full year"). A preset only
 // FILLS a class's startDate/endDate when the class form picks it; the dates
-// are copied, never linked, so renaming or redating a term moves no class and
-// a term can always be hard-deleted. Terms may overlap. The name is one
-// centre-entered string (like Room.name), unique per centre case-insensitively
+// are copied, so renaming or redating a term moves no class and a term can
+// always be hard-deleted. AA5: the class also remembers which term it came
+// from (`ClassGroup.termId`, SET NULL) — for grouping only. Terms may overlap.
+// The name is one centre-entered string (like Room.name), unique per centre case-insensitively
 // — enforced by lib/db/terms.ts, not by a database index.
 model CenterTerm {
   id        String   @id @default(uuid())
@@ -1988,6 +2182,9 @@ model CenterTerm {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // AA5 — the classes created from this term or copied into it (grouping only).
+  classGroups ClassGroup[]
 
   @@index([centerId])
 }
@@ -2027,13 +2224,15 @@ enum WorkbookKind {
   CODE // access codes for the teacher's online sessions, one code per copy
 }
 
-/// Who may buy a workbook (Z6, D-Z06 item 4). "The class" is the workbook's
-/// class plus the sessions it is attached to; a workbook with neither can
-/// only be ANYONE (`lib/db/workbooks.ts`).
+/// Who may buy a workbook or a codes product (Z6, D-Z06 item 4; AA8,
+/// D-AA8-1). Since AA8 only ANYONE and TEACHER_STUDENTS are written (CHECK
+/// `Workbook_buyer_rule_current`); the migration mapped the two class rules
+/// (CLASS_WARN → ANYONE, CLASS_ONLY → TEACHER_STUDENTS).
 enum WorkbookBuyerRule {
   ANYONE // any student of the branch, or a walk-in (Y13's rule)
-  CLASS_WARN // the class's students; anyone else needs a tick ("Sell anyway")
-  CLASS_ONLY // the class's students only (`notForThisBuyer`); no walk-in
+  CLASS_WARN // DEPRECATED (AA8) — never written; was "the class's students, others with a tick"
+  CLASS_ONLY // DEPRECATED (AA8) — never written; was "the class's students only"
+  TEACHER_STUDENTS // AA8 — a student of this branch who is or was the teacher's here, or on this session's roster; no walk-in
 }
 
 /// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
@@ -2078,6 +2277,11 @@ model Workbook {
   deletedBy        String?
   // Z7 (D-Z07 item 1) — a workbook or a codes product; never changes.
   kind             WorkbookKind @default(WORKBOOK)
+  // AA8 (D-AA8-3) — "Sell at: Chosen sessions": its class's sessions offer it
+  // only where a SessionWorkbook row links them. False = every session of
+  // its class (as before) plus linked ones. Only with a class, and never on
+  // a CODE product (CHECK `Workbook_code_no_class`; the writer).
+  sessionsOnly     Boolean     @default(false)
   createdBy        String
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -2174,6 +2378,10 @@ model WorkbookSale {
 }
 
 /**
+ * DEPRECATED (AA8, D-AA8-5) — codes are counted cards now: no writer, and no
+ * reader but the old used-code write-off labels (`usedCodeWriteOffs`). Old
+ * sales keep their rows; nothing shows them. The guard trigger stays.
+ *
  * Z7 (D-Z07) — one access code of a CODE product (`Workbook.kind = CODE`):
  * the product's "copies" are its codes, one per copy. Stock stays Y13's
  * ledger: adding codes writes one RECEIVED movement (`addedMovementId`); a
@@ -2277,7 +2485,14 @@ model ExpenseCategory {
   id        String   @id @default(uuid())
   centerId  String
   center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // DEPRECATED since AA1 (D-AA1): the single name from before a category had
+  // two. Still written — with the English name — so nothing old breaks; never
+  // read for display (`expenseCategoryLabel`, lib/expense-category.ts).
   name      String
+  // AA1 (D-AA1): the category's two names, free text in either script, both
+  // required by the form. Nullable only because the column was added later.
+  nameEn    String?
+  nameAr    String?
   // Deactivates rather than hard-deletes while expenses still reference it —
   // the same convention as the other master-data entities (docs/01 §6).
   active    Boolean  @default(true)
@@ -2453,10 +2668,13 @@ model TeacherPublicProfile {
  * the parent portal reads each child's data through that child's own active
  * `StudentProfile`s at accessible centres, with the student portal's own
  * centre-scoped reads (`lib/db/parents.ts`'s `activeChildProfiles`).
- * A link is only ever created by accepting a code (`FamilyInvitation`) —
- * never by a phone match. Revocation is explicit and audited, by the branch,
- * the parent or a platform admin (never by the student) and final for that
- * code: relinking needs a new one, which re-activates this same row (the
+ * A link is created by accepting a code (`FamilyInvitation`), or — AA9
+ * (D-AA9), source PARENT_PHONE, behind PARENT_PHONE_AUTOLINK — by
+ * lib/db/family-auto-link.ts when a student's parent phone equals an
+ * account's `User.phone` (never relinking a REVOKED pair, within the slots).
+ * Revocation is explicit and audited, by the branch, the parent or a platform
+ * admin (never by the student) and final for that code: relinking needs a new
+ * one, which re-activates this same row (the
  * unique pair) and leaves the earlier revocation in the audit trail.
  */
 model FamilyLink {
@@ -2764,6 +2982,10 @@ model Notification {
   dedupeKey String
   createdAt DateTime         @default(now())
   readAt    DateTime?
+  // AA1 (D-AA1): the person deleted this notice from their inbox. The row
+  // stays, so `dedupeKey` still blocks a computed-on-read kind from coming
+  // back; every visible read excludes it (`visibleWhere`). Never un-set.
+  dismissedAt DateTime?
 
   @@unique([userId, dedupeKey])
   @@index([userId, readAt, createdAt])
@@ -2784,6 +3006,30 @@ enum AssessmentType {
 enum AssessmentStatus {
   DRAFT
   PUBLISHED
+}
+
+// AA11 (T46, D-AA11-1): a multiple-choice question (options, one correct,
+// graded at finalisation) or an essay (no options, no correct answer, marked
+// by the teacher or an assistant with the review grant).
+enum AssessmentQuestionKind {
+  MULTIPLE_CHOICE
+  ESSAY
+}
+
+// AA11 (D-AA11-2): how a result is shown to students and in lists — "78 %"
+// or "39 / 50". The stored score is points either way.
+enum AssessmentScoreMode {
+  PERCENT
+  POINTS
+}
+
+// AA11 (D-AA11-4): a final attempt's marking. NOT_NEEDED = no essay (the
+// score froze at finalisation, as before); PENDING = an essay waits for its
+// mark, `score` null; GRADED = "Finish grading" set the score.
+enum AssessmentGradingStatus {
+  NOT_NEEDED
+  PENDING
+  GRADED
 }
 
 // A teacher's multiple-choice exam (a class, a window, a duration) or homework
@@ -2820,6 +3066,10 @@ model Assessment {
   shuffle             Boolean          @default(false)
   showScore           Boolean          @default(false)
   showCorrectAnswers  Boolean          @default(false)
+  // AA11 (D-AA11-2, D-AA11-3): how the result is shown, and the one word
+  // limit for every essay answer of this assessment (CHECK 1–2000).
+  scoreMode           AssessmentScoreMode @default(PERCENT)
+  essayWordLimit      Int              @default(200)
   createdByUserId     String
   updatedByUserId     String
   createdAt           DateTime         @default(now())
@@ -2838,7 +3088,8 @@ model Assessment {
   @@index([centerId, status, deadline])
 }
 
-// Text only in v1 (D-W04). Points 1–100 (a CHECK).
+// Text only in v1 (D-W04). Points 1–100 (a CHECK). AA11: `kind` — an ESSAY
+// question has no options (the writer's rule, `draftErrors`).
 model AssessmentQuestion {
   id           String     @id @default(uuid())
   centerId     String
@@ -2846,6 +3097,7 @@ model AssessmentQuestion {
   assessmentId String
   assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   position     Int
+  kind         AssessmentQuestionKind @default(MULTIPLE_CHOICE)
   text         String
   points       Int        @default(1)
 
@@ -2893,6 +3145,14 @@ enum AssessmentFinalisedBy {
 // recomputed (D-W09). The shuffled order is derived from the attempt id, not
 // stored. CHECK in the migration: submittedAt and finalisedBy are both set or
 // both null. Written only by lib/db/assessment-attempts.ts.
+//
+// AA11 (D-AA11-4, D-AA11-5): `autoScore` is the multiple-choice points, frozen
+// at finalisation for every attempt. With no essay the score froze with it
+// (NOT_NEEDED). With an essay `score` stays null (PENDING) until "Finish
+// grading" sets autoScore + Σ gradedPoints (GRADED, `gradedAt`/`gradedBy`);
+// an audited correction re-sets it. The marks are written only by
+// lib/db/assessment-grading.ts. CHECKs: PENDING has no score; GRADED has a
+// score and its stamps.
 model AssessmentAttempt {
   id               String                 @id @default(uuid())
   centerId         String
@@ -2907,6 +3167,12 @@ model AssessmentAttempt {
   finalisedBy      AssessmentFinalisedBy?
   score            Int?
   maxScore         Int?
+  gradingStatus    AssessmentGradingStatus @default(NOT_NEEDED)
+  autoScore        Int?
+  gradedAt         DateTime?
+  // The user who finished or last corrected the marking (the teacher or their
+  // assistant) — a plain id, never sent to a student or parent.
+  gradedBy         String?
 
   answers AssessmentAnswer[]
 
@@ -2918,6 +3184,13 @@ model AssessmentAttempt {
 // One saved answer per question (autosave overwrites it until the attempt is
 // final). isCorrect and pointsAwarded are set only at finalisation and are
 // never selected by a student read before reveal (D-W09, CLAUDE.md rule 11).
+//
+// AA11: an essay's answer is `text` (≤ the assessment's word limit, counted on
+// the server, and ≤ 20,000 characters — a CHECK); its mark is `gradedPoints`
+// (0..the question's points, CHECK ≥ 0), `feedback` (≤ 1,000, optional) and
+// the grader's `gradedBy`/`gradedAt`. A student reads the mark and feedback
+// only once the attempt is GRADED, showScore is on and it has closed; never
+// `gradedBy` (lib/assessments.ts `essayMarksVisible`).
 model AssessmentAnswer {
   id            String             @id @default(uuid())
   centerId      String
@@ -2930,6 +3203,11 @@ model AssessmentAnswer {
   option        AssessmentOption?  @relation(fields: [optionId], references: [id], onDelete: SetNull)
   isCorrect     Boolean?
   pointsAwarded Int?
+  text          String?
+  gradedPoints  Int?
+  gradedBy      String?
+  gradedAt      DateTime?
+  feedback      String?
   updatedAt     DateTime           @updatedAt
 
   @@unique([attemptId, questionId])
@@ -3064,6 +3342,35 @@ model WorkspaceShareCode {
 
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// AA10 (T33, D-AA10; docs/02 §18): a registration link to one workspace class
+// or one workspace session — `/{locale}/join/<token>`. The token (24 URL-safe
+// characters) is shown to the teacher when made and never stored: only its
+// sha256 (`codeHash`). Exactly one of `classGroupId` / `sessionId` (CHECK
+// `WorkspaceJoinLink_target_check`); only on a PERSONAL centre (trigger
+// `WorkspaceJoinLink_personal_only`). Expires at `expiresAt` (default: the
+// session's start, or the class's last day); revoked by the teacher. Many
+// people may join through one link. The only writer is
+// lib/db/workspace-join-links.ts.
+model WorkspaceJoinLink {
+  id              String      @id @default(uuid())
+  centerId        String
+  center          Center      @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  classGroupId    String?
+  classGroup      ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  sessionId       String?
+  session         Session?    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdBy       User        @relation("WorkspaceJoinLinkCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  codeHash        String      @unique
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime    @default(now())
+
+  @@index([centerId])
+  @@index([classGroupId])
+  @@index([sessionId])
 }
 
 // ─────────────────────────────────────────────────────────────

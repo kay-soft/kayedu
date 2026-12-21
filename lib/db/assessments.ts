@@ -9,6 +9,7 @@ import {
   draftErrors,
   finalisationDue,
   hasClosed,
+  isEssay,
   isReady,
   pickNextSessionStart,
   readiness,
@@ -107,7 +108,7 @@ export async function isAssessmentLocked(db: Db, centerId: string, assessmentId:
 
 export const classLabelSelect = (centerId: string) => {
   const catalog = sessionLabelSelect(centerId).classGroup.select.subject;
-  return { id: true, active: true, subject: catalog, grade: catalog } as const;
+  return { id: true, active: true, subject: catalog, grade: catalog, educationSystem: catalog } as const;
 };
 
 const sessionSummarySelect = {
@@ -269,6 +270,35 @@ export function findOwnSessionForHomework(db: Db, teacher: AssessmentTeacher, se
       rescheduledToId: null,
     }),
     select: { ...sessionSummarySelect, classGroupId: true, classGroup: { select: classLabelSelect(teacher.centerId) } },
+  });
+}
+
+/** AA12 (T43, D-AA12-13): how far the pickers look — the next 30 days, and the last 14 (homework on a held session is allowed, D-W03). */
+export const PICKER_UPCOMING_DAYS = 30;
+export const PICKER_RECENT_DAYS = 14;
+
+/**
+ * AA12 (T43, D-AA12-13): the sessions "New homework" and "New exam" offer at one
+ * branch or workspace — the teacher's **own** sessions of their **active**
+ * classes, not cancelled and not moved away (the same rows
+ * `findOwnSessionForHomework` accepts), from `from` to `to` (calendar days,
+ * the caller's own "today" ± the picker's window, never before the teacher's
+ * history floor), oldest first. One scoped read per place (rule 1); the page
+ * unions them. The builder re-checks the picked one.
+ */
+export function assessmentSessionChoices(db: Db, teacher: AssessmentTeacher, range: { from: Date; to: Date }) {
+  return db.session.findMany({
+    where: scopedWhere(teacher.centerId, {
+      teacherId: teacher.userId,
+      classGroupId: { not: null },
+      classGroup: { active: true },
+      status: { not: "CANCELLED" as const },
+      rescheduledToId: null,
+      date: { gte: range.from, lte: range.to },
+    }),
+    select: { ...sessionSummarySelect, classGroupId: true, classGroup: { select: { teacherId: true, ...classLabelSelect(teacher.centerId) } } },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+    take: 200,
   });
 }
 
@@ -437,13 +467,23 @@ function draftColumns(draft: AssessmentDraft) {
     shuffle: draft.shuffle,
     showScore: draft.showScore,
     showCorrectAnswers: draft.showCorrectAnswers,
+    // AA11 (D-AA11-2, D-AA11-3): how the result shows, and the one essay word limit.
+    scoreMode: draft.scoreMode,
+    essayWordLimit: draft.essayWordLimit,
   };
+}
+
+/** AA11: how many of a draft's questions are essays (an audit count, never their text). */
+function essayCount(questions: AssessmentDraft["questions"]): number {
+  return questions.filter(isEssay).length;
 }
 
 /**
  * The single writer of questions and options: replaces the whole set in the
  * caller's transaction (W2 drafts; nothing references a question id until W3
  * attempts, and those lock it first). Asks the lock helper before touching a row.
+ * AA11 (D-AA11-1): an ESSAY question is written with its kind and **no
+ * options**, whatever the draft holds (`draftErrors` refused any before this).
  */
 async function replaceQuestions(
   tx: Prisma.TransactionClient,
@@ -458,10 +498,11 @@ async function replaceQuestions(
       data: scopedData(centerId, {
         assessmentId,
         position,
+        kind: isEssay(question) ? ("ESSAY" as const) : ("MULTIPLE_CHOICE" as const),
         text: question.text.trim(),
         points: question.points,
         options: {
-          create: question.options.map((option, optionPosition) => ({
+          create: (isEssay(question) ? [] : question.options).map((option, optionPosition) => ({
             centerId,
             position: optionPosition,
             text: option.text.trim(),
@@ -547,6 +588,8 @@ export async function createAssessment(
         sessionId,
         teacherMembershipId: teacher.membershipId,
         questionCount: input.draft.questions.length,
+        essayCount: essayCount(input.draft.questions),
+        scoreMode: input.draft.scoreMode,
       },
     });
     return { ok: true, id: created.id } as const;
@@ -601,6 +644,9 @@ export async function saveAssessmentDraft(
         showScore: draft.showScore,
         showCorrectAnswers: draft.showCorrectAnswers,
         oneSitting: draft.oneSitting,
+        essayCount: essayCount(draft.questions),
+        scoreMode: draft.scoreMode,
+        essayWordLimit: draft.essayWordLimit,
       },
     });
     return { ok: true, id: assessmentId } as const;

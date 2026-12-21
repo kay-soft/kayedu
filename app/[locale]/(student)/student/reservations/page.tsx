@@ -12,7 +12,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { bookingDisplayStatus, type BookingDisplayStatus } from "@/lib/db/session-bookings";
 import { isBookableNow } from "@/lib/db/session-seats";
@@ -20,6 +19,7 @@ import { listBookingsForStudent, listReservationsForStudent } from "@/lib/db/stu
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { classDisplayName, type ClassLabelSource } from "@/lib/session-label";
 
 const STATUS_BADGE = {
   PENDING: "warning",
@@ -43,10 +43,7 @@ const BOOKING_BADGE: Record<BookingDisplayStatus, "warning" | "info" | "success"
 const TABS = ["enrolments", "bookings"] as const;
 type Tab = (typeof TABS)[number];
 
-type LabelledClass = {
-  subject: Parameters<typeof catalogLabelWithSelection>[1] | null;
-  grade: Parameters<typeof catalogLabelWithSelection>[1] | null;
-} | null;
+type LabelledClass = ClassLabelSource | null;
 
 /**
  * "My requests" (spec §4.3; F6 — was "My reservations"): two tabs, both
@@ -77,12 +74,7 @@ export default async function StudentRequestsPage({
   ]);
 
   const classLabel = (classGroup: LabelledClass) =>
-    [
-      classGroup?.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-      classGroup?.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-    ]
-      .filter(Boolean)
-      .join(" · ") || tCommon("none");
+    classGroup ? classDisplayName(locale, classGroup, tCommon("none")) : tCommon("none");
 
   const counts: Record<Tab, number> = { enrolments: reservations.length, bookings: bookings.length };
 
@@ -129,7 +121,7 @@ export default async function StudentRequestsPage({
                         {classLabel(reservation.classGroup)}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        <span>{reservation.center.name}</span>
+                        <span>{branchName(reservation.center, locale)}</span>
                         <span>{formatDate(reservation.requestedAt, locale)}</span>
                       </p>
                     </div>
@@ -169,7 +161,7 @@ export default async function StudentRequestsPage({
                         </Badge>
                       ) : null}
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        <span>{branchName(locale, booking.center)}</span>
+                        <span>{branchName(booking.center, locale)}</span>
                         <span>{formatDate(booking.session.date, locale)}</span>
                         <span dir="ltr" className="tabular-nums">
                           {formatTimeRange(booking.session.startTime, booking.session.endTime, locale)}

@@ -104,7 +104,8 @@ const inputSchema = z.discriminatedUnion("kind", [
     startTime: time,
     endTime: time,
   }),
-  // One session's reschedule target and/or room set.
+  // One session's reschedule target and/or room set. AA6: without `roomId` the
+  // session keeps its own rooms (Change hours moves nothing but the time).
   z.object({
     kind: z.literal("session"),
     locale: z.string().max(5),
@@ -112,8 +113,8 @@ const inputSchema = z.discriminatedUnion("kind", [
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     startTime: time.optional(),
     endTime: time.optional(),
-    roomId: id.nullable(),
-    extraRoomIds: roomIds,
+    roomId: id.nullable().optional(),
+    extraRoomIds: roomIds.optional(),
   }),
 ]);
 
@@ -177,7 +178,8 @@ export async function checkSlotConflictsAction(
         startTime: value.startTime,
         endTime: value.endTime,
       },
-      { locale },
+      // AA5: a past date's clashes show too; the save decides whether it is allowed.
+      { locale, backdate: true },
     );
     return {
       conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
@@ -228,14 +230,17 @@ export async function checkSlotConflictsAction(
     const startTime = value.startTime ?? session.startTime;
     const endTime = value.endTime ?? session.endTime;
     if (!isValidTimeRange(startTime, endTime)) return { ...NONE, policy };
+    const roomId = value.roomId === undefined ? session.roomId : value.roomId;
+    const extraRoomIds =
+      value.roomId === undefined ? session.extraRooms.map((extra) => extra.roomId) : (value.extraRoomIds ?? []);
     const existing = await loadSessionOccupancy(prisma, centerId, locale, date, date);
     conflicts = findSessionConflicts(
       {
         classGroupId: session.classGroupId,
         excludeSessionId: value.sessionId,
         teacherId: session.teacherId,
-        roomId: value.roomId,
-        roomIds: effectiveRoomIds(value.roomId, value.extraRoomIds),
+        roomId,
+        roomIds: effectiveRoomIds(roomId, extraRoomIds),
         date,
         startTime,
         endTime,

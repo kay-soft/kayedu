@@ -41,7 +41,7 @@ import { logBestEffort } from "./log.ts";
 
 export type LimitGroup = "signIn" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
 /** What one count is attached to. */
-export type LimitSubject = "account" | "ip" | "email" | "branch";
+export type LimitSubject = "account" | "ip" | "email" | "branch" | "link";
 
 export type LimitDefinition = {
   group: LimitGroup;
@@ -88,6 +88,11 @@ export const LIMITS = {
   // D-08: every path that can reveal who owns a contact — per staff member and per branch.
   identityLookupPerUser: guard("identity", "account", MINUTE, 20),
   identityLookupPerCenter: guard("identity", "branch", MINUTE, 60),
+  // AA9 (T3, D-AA9-12): the Excel import — one count per preview and per import
+  // of a whole file (up to 1,000 rows), whose row lookups then spend no
+  // per-minute lookup limit. Protective, like the lookups it stands in for.
+  peopleImportPerUser: guard("identity", "account", HOUR, 10),
+  peopleImportPerCenter: guard("identity", "branch", HOUR, 20),
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
@@ -98,6 +103,11 @@ export const LIMITS = {
   assistantJoinPerIp: guard("codes", "ip", HOUR, 10),
   workspaceJoinPerUser: guard("codes", "account", HOUR, 10),
   workspaceJoinPerIp: guard("codes", "ip", HOUR, 60),
+  // AA10 (T33, D-AA10): opening and using a workspace registration link — per
+  // account (every open and every Register counts, right or wrong), and per
+  // link (how many registrations one link takes in an hour).
+  workspaceJoinLinkPerUser: guard("codes", "account", HOUR, 20),
+  workspaceJoinLinkPerLink: guard("codes", "link", HOUR, 60),
   // D-18 (SEC-2c): the student portal's reserve / enrol / book. The IP limits
   // are generous on purpose: a whole centre's Wi-Fi is one IP.
   openReservations: cap("selfService", 30),

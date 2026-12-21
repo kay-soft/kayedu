@@ -4,15 +4,14 @@ import { useMemo, type ReactNode } from "react";
 
 import { WorkbookScopeProvider, type WorkbookScope } from "@/components/workbooks/workbook-scope";
 import {
-  workspaceAddCodesAction,
   workspaceCheckWorkbookBuyerAction,
   workspaceCreateWorkbookAction,
   workspaceDeleteWorkbookAction,
   workspaceRecordStockAction,
-  workspaceRemoveCodesAction,
   workspaceSearchWorkbookBuyersAction,
   workspaceSellWorkbookAction,
   workspaceSessionWorkbookLinkAction,
+  workspaceSetSellAtAction,
   workspaceUpdateWorkbookAction,
   workspaceVoidWorkbookSaleAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/workbook-actions";
@@ -31,14 +30,14 @@ export function WorkspaceWorkbookScope({ workspaceId, children }: { workspaceId:
       create: workspaceCreateWorkbookAction,
       update: workspaceUpdateWorkbookAction,
       stock: workspaceRecordStockAction,
-      addCodes: workspaceAddCodesAction,
-      removeCodes: workspaceRemoveCodesAction,
+      sellAt: workspaceSetSellAtAction,
       sell: workspaceSellWorkbookAction,
       voidSale: workspaceVoidWorkbookSaleAction,
       deleteProduct: workspaceDeleteWorkbookAction,
       payTeacher: async () => ({ error: "workspaceNotSettled" }),
       link: workspaceSessionWorkbookLinkAction,
-      checkBuyer: (workbookId, studentProfileId) => workspaceCheckWorkbookBuyerAction(workspaceId, workbookId, studentProfileId),
+      checkBuyer: (workbookId, studentProfileId, sessionId) =>
+        workspaceCheckWorkbookBuyerAction(workspaceId, workbookId, studentProfileId, sessionId),
       searchBuyers: (query) => workspaceSearchWorkbookBuyersAction(workspaceId, query),
       hidden: { workspaceId },
       receiptHref: (workbookId, saleId) => ROUTES.teacherWorkspaceWorkbookReceipt(workspaceId, workbookId, saleId),

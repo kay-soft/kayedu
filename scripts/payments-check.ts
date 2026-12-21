@@ -37,6 +37,8 @@ import { previewSessionDiscount, sessionDiscountStamp, sessionDiscountView, setS
 import { writeAuditRow } from "../lib/db/audit-row.ts";
 import { discountedSplit, discountPartPercents, splitShare } from "../lib/money.ts";
 import { discountInputFrom } from "../lib/validation/discounts.ts";
+import { cutResplitCases } from "./lib/aa6-cases.ts";
+import { receiptShortPureCases } from "./lib/aa7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -576,6 +578,12 @@ async function main() {
     subjectId: subjectA.id,
     gradeId: gradeA.id,
   });
+
+  // AA6 — a new branch cut re-records what was paid (below). Everything above is unchanged.
+  await cutResplitCases(prisma, check);
+
+  // AA7 — what the one-page receipt says happened.
+  receiptShortPureCases(check);
 }
 
 // ── Y11 (D-Y11) — discounts ─────────────────────────────────────────────────
@@ -800,12 +808,22 @@ async function checkDiscounts(fx: DiscountFixtures) {
 
   // ── The receipt reconciles from the snapshots ──
   const receipt = await sessionReceiptTotals(prisma, fx.centerId, sessionOne.id);
+  // AA7 OLD → NEW (given, D-AA7-1): discounts given are over payments neither
+  // voided nor refunded — was branch 22 / teacher 40 over three, the refunded
+  // one's 12 included.
   check(
-    "Receipt: gross 360, discounts branch 22 / teacher 40, refunded 108, collected 190 — and gross − discounts − refunds = collected",
-    receipt.gross === 36_000 && receipt.discountCenter === 2_200 && receipt.discountTeacher === 4_000 &&
+    "Receipt: discounts branch 10 / teacher 40 over two payments (the refunded one's is not given), refunded 108, collected 190",
+    receipt.discountCenter === 1_000 && receipt.discountTeacher === 4_000 && receipt.discountCount === 2 &&
       receipt.refundedAmount === 10_800 && receipt.collected === 19_000 &&
-      receipt.gross - receipt.discountCenter - receipt.discountTeacher - receipt.refundedAmount === receipt.collected &&
-      receipt.centerShare + receipt.teacherShare === receipt.collected && receipt.discountCount === 3,
+      receipt.centerShare + receipt.teacherShare === receipt.collected,
+    JSON.stringify(receipt),
+  );
+  // Left as it was: the gross half is not in AA7's OLD → NEW list
+  // (docs/batch-AA-log.md "Needs your approval", from AA7).
+  check(
+    "Receipt: gross 360, and gross − discounts − refunds = collected",
+    receipt.gross === 36_000 &&
+      receipt.gross - receipt.discountCenter - receipt.discountTeacher - receipt.refundedAmount === receipt.collected,
     JSON.stringify(receipt),
   );
   const lines = await sessionReceiptLines(prisma, fx.centerId, sessionOne.id);

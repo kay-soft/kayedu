@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useState, type FormEvent } from "react";
+import { startTransition, useEffect, type FormEvent } from "react";
 import { EyeOff, Megaphone } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -15,10 +15,11 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ANNOUNCEMENT_AUDIENCES, ANNOUNCEMENT_LIMITS } from "@/lib/announcements";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The announcement page's two dialogs (Y22, D-Y22): **New announcement**
- * (audience, then the Arabic and the English text — one language or both)
+ * (audience, then the English and the Arabic text — one language or both)
  * and **Unpublish**. Each posts an `actions.ts` Server Action, which
  * re-checks everything in `lib/db/announcements.ts`.
  */
@@ -51,6 +52,7 @@ export function NewAnnouncementButton({ organizations }: { organizations: readon
   const t = useTranslations("AdminAnnouncements.form");
   return (
     <DialogLauncher
+      draft="new-announcement"
       button={(openDialog) => (
         <Button type="button" className="h-11 w-full sm:w-auto" onClick={openDialog}>
           <Megaphone className="size-4" aria-hidden />
@@ -69,7 +71,7 @@ function NewAnnouncementDialog({ open, onOpenChange, organizations }: Dialog & {
   const errorText = useErrorText();
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(publishAnnouncementAction, IDLE_ANNOUNCEMENT_STATE);
-  const [audience, setAudience] = useState<string>("EVERYONE");
+  const [audience, setAudience] = useDraftState<string>("audience", "EVERYONE");
   useActionFeedback(state, { success: () => t("published") });
   useCloseOnSuccess(state, onOpenChange);
   const err = (key: string) => errorText(state.fieldErrors?.[key]);
@@ -147,8 +149,8 @@ function NewAnnouncementDialog({ open, onOpenChange, organizations }: Dialog & {
         </div>
         <p className="text-sm text-text-secondary">{t("languagesHint")}</p>
         <div className="grid gap-6 md:grid-cols-2">
-          {language("Ar")}
           {language("En")}
+          {language("Ar")}
         </div>
       </div>
     </DialogShell>

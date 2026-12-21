@@ -1,3 +1,7 @@
+import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -32,7 +36,7 @@ import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
-import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 const STATUS_BADGE = {
@@ -107,14 +111,15 @@ export default async function AssistantWorkspaceSessionPage({
   const canCheckIn = scopeCan(scope, "checkin.workspace", centerId);
   const canPay = scopeCan(scope, "payments.workspace", centerId);
   const withPhones = scopeCan(scope, "students.phones", centerId);
-  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  // AA5: a session added after its date is "today's" on the day it was added.
+  const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const canSellWorkbooks = writable && canPay && !readOnly && sessionToday;
   const [rows, offered, workbookSales] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly, { withPhones }),
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
   ]);
-  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
+  const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && canCheckIn && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
   const extraFields = { teacherId };
@@ -196,6 +201,16 @@ export default async function AssistantWorkspaceSessionPage({
               />
             </DetailCard>
           ) : null}
+          {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, on the teacher's behalf, under assessments.manage. */}
+          <StudentNoteCard
+            note={session.studentNote}
+            lock={studentNoteLock(session, timeZone, new Date())}
+            startsAt={sessionStartsAt(session, timeZone)}
+            timeZone={timeZone}
+            action={saveAssistantStudentNoteAction}
+            hidden={{ teacherId, centerId, sessionId: session.id }}
+            canWrite={writable && scopeCan(scope, "assessments.manage", centerId)}
+          />
           <DetailCard title={t("detailsTitle")} contentClassName="gap-0">
             <DetailRow stacked label={tSessions("fields.date")} value={formatDate(session.date, locale)} />
             <DetailRow stacked label={tSessions("fields.time")} value={formatTimeRange(session.startTime, session.endTime, locale)} />

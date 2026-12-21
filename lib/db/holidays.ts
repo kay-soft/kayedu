@@ -92,13 +92,16 @@ const DAY_SESSION_SELECT = {
   closedAt: true,
   rescheduledToId: true,
   timezone: true,
+  backdatedAt: true,
   title: true,
   subject: { select: { nameAr: true, nameEn: true } },
   grade: { select: { nameAr: true, nameEn: true } },
+  educationSystem: { select: { nameAr: true, nameEn: true } },
   classGroup: {
     select: {
       subject: { select: { nameAr: true, nameEn: true } },
       grade: { select: { nameAr: true, nameEn: true } },
+      educationSystem: { select: { nameAr: true, nameEn: true } },
     },
   },
   // Y16 — a revision is listed as one.

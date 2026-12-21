@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState, type FormEvent } from "react";
-import { Camera, UserRound, Users } from "lucide-react";
+import { UserRound, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -13,6 +13,7 @@ import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import {
+  EducationSystemField,
   GradeField,
   ParentFields,
   type GradeOption,
@@ -22,6 +23,7 @@ import { ErrorSummary } from "@/components/shared/error-summary";
 import { FormMessage } from "@/components/shared/form-message";
 import { IDLE_PEOPLE_STATE, type MatchCandidate, studentCreateSchema } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 import { useClientValidation } from "@/lib/ui/client-validation";
 
 /**
@@ -45,11 +47,13 @@ export function StudentForm({
   open,
   onOpenChange,
   grades,
+  systems,
   noneLabel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   grades: GradeOption[];
+  systems: GradeOption[];
   noneLabel: string;
 }) {
   const t = useTranslations("Students");
@@ -66,7 +70,7 @@ export function StudentForm({
   const { clientErrors, check } = useClientValidation(studentCreateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
-  const [linkedMatch, setLinkedMatch] = useState<MatchCandidate | null>(null);
+  const [linkedMatch, setLinkedMatch] = useDraftState<MatchCandidate | null>("linkedMatch", null);
 
   useEffect(() => {
     if (state.status === "created") onOpenChange(false);
@@ -110,8 +114,8 @@ export function StudentForm({
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {/* Y4 (docs/04 §15): a section card holds three or more fields — the grade
-            sits beside the email in Person (it had a card of its own, and so had
-            the photo note), and the parent's four fields are the second card. */}
+            sits beside the email in Person, and the parent's four fields are the
+            second card. AA9 (T7): no photo note — students have no photo. */}
         <DialogSections>
           <FormSection
             title={tSections("person")}
@@ -137,12 +141,20 @@ export function StudentForm({
               values={linkedMatch ? { phone: linkedMatch.phone ?? "", email: linkedMatch.email ?? "" } : undefined}
               fieldErrors={fieldErrors}
               afterEmail={
-                <GradeField
-                  idPrefix="student-create"
-                  grades={grades}
-                  fieldErrors={fieldErrors}
-                  noneLabel={noneLabel}
-                />
+                <>
+                  <GradeField
+                    idPrefix="student-create"
+                    grades={grades}
+                    fieldErrors={fieldErrors}
+                    noneLabel={noneLabel}
+                  />
+                  <EducationSystemField
+                    idPrefix="student-create"
+                    systems={systems}
+                    fieldErrors={fieldErrors}
+                    noneLabel={noneLabel}
+                  />
+                </>
               }
               belowPhone={
                 match ? (
@@ -167,10 +179,6 @@ export function StudentForm({
           </FormSection>
         </DialogSections>
 
-        <p className="flex items-center gap-2 text-xs text-text-muted">
-          <Camera className="size-4 shrink-0" aria-hidden />
-          {tSections("photoNote")}
-        </p>
       </div>
     </DialogShell>
   );

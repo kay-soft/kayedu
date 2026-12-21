@@ -1,6 +1,6 @@
 import { CalendarClock, CalendarSearch, ClipboardCheck, Radio, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
-import { buildCatalogPicker } from "@/lib/catalog-picker";
+import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
 
 import {
   NewSessionDialog,
@@ -28,19 +28,20 @@ import {
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { systemDefaultsById } from "@/lib/catalog";
 import { revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere } from "@/lib/db/sessions";
-import { sessionDisplayName, sessionKind } from "@/lib/session-label";
-import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
+import { classDisplayName, sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { DEFAULT_CENTER_VISIBILITY_DAYS, clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
   dateKey,
   resolveSharedDateFilter,
+  earliestBackdate,
   todayInTimezone,
 } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
@@ -85,9 +86,10 @@ export default async function SessionsPage({
         ...dates,
         teacherId: null,
         subjectId: null,
+        gradeId: null,
+        educationSystemId: null,
         classGroupId: null,
         status: null,
-        moved: false,
       };
 
   // R7b: the filter's "today", the visibility floor and the picker's today
@@ -117,6 +119,8 @@ export default async function SessionsPage({
     to,
     teacherId: filters.teacherId,
     subjectId: filters.subjectId,
+    gradeId: filters.gradeId,
+    educationSystemId: filters.educationSystemId,
     classGroupId: filters.classGroupId,
   });
 
@@ -125,9 +129,13 @@ export default async function SessionsPage({
   // reads go out with the list's own, not after them (docs/08 §4.6.2).
   const canCreate = ctxCan(ctx, "session.manage");
 
-  const [rows, teachers, subjects, classes, revenue, newSession] = await Promise.all([
-    db.sessions.search({ where, includeMoved: filters.moved }),
+  const [rows, teachers, systems, grades, subjects, classes, revenue, newSession] = await Promise.all([
+    // AA1 (D-AA1): moved sessions are always listed, greyed, with their
+    // "Rescheduled" badge; an old link's `?moved=` is simply ignored.
+    db.sessions.search({ where, includeMoved: true }),
     db.teachers.list({ active: true }),
+    db.educationSystems.list(),
+    db.grades.list(),
     db.subjects.list(),
     db.classGroups.list(),
     // A 64-bit sum, net of refunds — the same figure the receipt and
@@ -136,12 +144,9 @@ export default async function SessionsPage({
     canCreate
       ? Promise.all([
             db.classGroups.listForNewSession(),
-            db.educationSystems.list(),
-            db.grades.list(),
-            db.subjects.list(),
             db.rooms.list(),
             db.roomLinks.list(),
-          ]).then(([activeClasses, catalogSystems, catalogGrades, catalogSubjects, rooms, roomLinks]) => ({
+          ]).then(([activeClasses, rooms, roomLinks]) => ({
             classes: activeClasses.map((classGroup): NewSessionClassOption => {
               const label = sessionDisplayName(locale, { classGroup });
               return {
@@ -153,11 +158,6 @@ export default async function SessionsPage({
                 slots: classGroup.schedules,
               };
             }),
-            // U3 — system → grade → subject; only what is on offer here.
-            catalog: buildCatalogPicker(
-              { systems: catalogSystems, grades: catalogGrades, subjects: catalogSubjects },
-              (name) => `${name} · ${tCommon("inactive")}`,
-            ),
             rooms: rooms.map((room) => ({
               id: room.id,
               name: room.name,
@@ -219,6 +219,9 @@ export default async function SessionsPage({
     movedFrom: row.rescheduledFrom ? slotLabel(row.rescheduledFrom) : null,
   }));
 
+  // A moved original and its replacement are one session: the headline count
+  // takes the replacement only, as it did before moved ones were listed (AA1).
+  const sessionCount = filtered.filter(({ row }) => row.rescheduledToId === null).length;
   const liveCount = filtered.filter((entry) => entry.displayStatus === "LIVE").length;
   const markedCount = filtered.reduce((sum, entry) => sum + entry.row._count.attendees, 0);
 
@@ -228,20 +231,16 @@ export default async function SessionsPage({
     altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
+    defaultSubjectId: teacher.user.defaultSubjectId,
   }));
-  // `subjects` comes from `scoped(ctx).subjects.list()`, which already
-  // resolves `.name` to this centre's own display-name override or the
-  // catalog entry's bilingual name.
-  const subjectOptions = subjects.map((subject) => ({ value: subject.id, label: subject.name }));
+  // `scoped(ctx)`'s catalog lists already resolve `.name` to this centre's own
+  // display-name override or the catalog entry's bilingual name. The filter
+  // lists every pick; New session only what is on offer here.
+  const inactiveLabel = (name: string) => `${name} · ${tCommon("inactive")}`;
+  const filterCatalog = buildCatalogFilter({ systems, grades, subjects }, inactiveLabel);
   const classOptions = classes.map((classGroup) => ({
     value: classGroup.id,
-    label:
-      [
-        classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-        classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || t("columns.untitled"),
+    label: classDisplayName(locale, classGroup, t("columns.untitled")),
   }));
 
   const buildHref = (targetPage: number) => {
@@ -252,9 +251,10 @@ export default async function SessionsPage({
     if (filters.to) params.set("to", filters.to);
     if (filters.teacherId) params.set("teacherId", filters.teacherId);
     if (filters.subjectId) params.set("subjectId", filters.subjectId);
+    if (filters.gradeId) params.set("gradeId", filters.gradeId);
+    if (filters.educationSystemId) params.set("educationSystemId", filters.educationSystemId);
     if (filters.classGroupId) params.set("classGroupId", filters.classGroupId);
     if (filters.status) params.set("status", filters.status);
-    if (filters.moved) params.set("moved", "on");
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
     return qs ? `${ROUTES.centerSessions}?${qs}` : ROUTES.centerSessions;
@@ -264,7 +264,7 @@ export default async function SessionsPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t("title")}
-        description={t("subtitle", { count: total })}
+        description={t("subtitle", { count: sessionCount })}
         action={
           newSession ? (
             // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
@@ -272,14 +272,17 @@ export default async function SessionsPage({
             <NewSessionDialog
               classes={newSession.classes}
               teachers={teacherOptions}
-              catalog={newSession.catalog}
+              catalog={buildCatalogPicker({ systems, grades, subjects }, inactiveLabel)}
+              systemDefaults={systemDefaultsById(systems)}
               rooms={newSession.rooms}
               roomLinks={newSession.roomLinks}
-              defaultCut={{
-                centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
-                centerShareValue: ctx.settings?.defaultShareValue ?? 15,
-              }}
               todayIso={todayIso}
+              earliestIso={dateKey(
+                earliestBackdate(
+                  todayInTimezone(timeZone, now),
+                  ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
+                ),
+              )}
               noneLabel={tCommon("none")}
             />
             </BottomActionBar>
@@ -291,7 +294,7 @@ export default async function SessionsPage({
       <StatGrid count={4} dense>
         <StatCard
           label={t("stats.total")}
-          value={formatNumber(total, locale)}
+          value={formatNumber(sessionCount, locale)}
           icon={<CalendarClock className="size-4" />}
         />
         <StatCard
@@ -330,11 +333,12 @@ export default async function SessionsPage({
             resetHref={ROUTES.centerSessions}
             teacherId={filters.teacherId ?? ""}
             subjectId={filters.subjectId ?? ""}
+            gradeId={filters.gradeId ?? ""}
+            educationSystemId={filters.educationSystemId ?? ""}
             classGroupId={filters.classGroupId ?? ""}
             status={filters.status ?? ""}
-            moved={filters.moved}
             teachers={teacherOptions}
-            subjects={subjectOptions}
+            catalog={filterCatalog}
             classes={classOptions}
             allLabel={t("filters.all")}
           />

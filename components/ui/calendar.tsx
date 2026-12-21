@@ -64,6 +64,7 @@ export function Calendar({
   value,
   onChange,
   todayIso,
+  minIso,
   marked,
   className,
 }: {
@@ -72,6 +73,11 @@ export function Calendar({
   onChange: (next: CalendarRange) => void;
   /** Today, computed server-side so it cannot drift from the query's own "now". */
   todayIso: string;
+  /**
+   * AA5 — the earliest day that may be chosen ("YYYY-MM-DD"). Earlier days are
+   * drawn faded and do nothing when pressed; the arrow keys still cross them.
+   */
+  minIso?: string;
   /**
    * Y6 — days to mark ("YYYY-MM-DD" → an accessible suffix, e.g. the
    * holiday calendar's "holiday"). A marked day is tinted and its name ends
@@ -210,6 +216,7 @@ export function Calendar({
           const inSpan = hasSpan && day > spanStart! && day < spanEnd!;
           const isToday = key === todayIso;
           const mark = marked?.get(key);
+          const tooEarly = minIso !== undefined && key < minIso;
 
           return (
             <button
@@ -219,8 +226,11 @@ export function Calendar({
               role="gridcell"
               tabIndex={key === activeKey ? 0 : -1}
               aria-selected={isEndpoint || inSpan}
+              aria-disabled={tooEarly || undefined}
               aria-label={mark ? `${formatFullDate(day, locale)}, ${mark}` : formatFullDate(day, locale)}
-              onClick={() => select(day)}
+              onClick={() => {
+                if (!tooEarly) select(day);
+              }}
               onMouseEnter={() => setHovered(key)}
               onFocus={() => setFocusKey(key)}
               onKeyDown={(event) => {
@@ -259,6 +269,7 @@ export function Calendar({
                 isSpanStart && "rounded-s-lg",
                 isSpanEnd && "rounded-e-lg",
                 !hasSpan && "rounded-lg",
+                tooEarly && "cursor-not-allowed text-text-muted line-through opacity-50 hover:bg-transparent",
               )}
             >
               {formatDayOfMonth(day, locale)}

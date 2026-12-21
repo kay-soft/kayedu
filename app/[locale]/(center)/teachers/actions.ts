@@ -10,6 +10,7 @@ import {
   getTenantContextForBranch,
   type TenantContext,
 } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { withAccessNotices } from "@/lib/db/access-notices";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
@@ -31,6 +32,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { redirect } from "@/lib/i18n/navigation";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   blockCreateSchema,
@@ -248,7 +250,7 @@ export async function createTeacherAction(
   revalidateTeacherList(locale);
   return {
     status: "created",
-    ...(scope.ctx.center.id !== active.ctx.center.id ? { branchName: scope.ctx.center.name } : {}),
+    ...(scope.ctx.center.id !== active.ctx.center.id ? { branchName: branchName(scope.ctx.center, locale) } : {}),
   };
 }
 
@@ -291,7 +293,9 @@ export async function updateTeacherAction(
     email,
     phone,
     altPhone,
-    isTrustedTeacher,
+    // AA2 (T52): while the branch takes requests from any teacher the switch is
+    // read-only, so nothing posted changes the stored choice.
+    ...(openToTeacherRequests(scope.ctx.settings) ? {} : { isTrustedTeacher }),
   });
 
   revalidateTeacherDetail(locale, teacher.id);

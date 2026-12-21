@@ -14,7 +14,6 @@ export type RecentCheckInRow = {
   id: string;
   studentName: string;
   studentCode: string;
-  photoUrl: string | null;
   status: "PRESENT" | "LATE" | "ABSENT";
   recordedAt: Date;
   /** Y11 — piastres off the price (0 = none): a green Discount badge, the amount in its name. */
@@ -67,19 +66,9 @@ export async function RecentCheckIns({
               key={row.id}
               className="flex min-h-12 items-center gap-3 rounded-lg border border-border-subtle px-3 py-1.5"
             >
-              {row.photoUrl ? (
-                // A short-lived signed Storage URL, not a static/remote asset next/image can optimize.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={row.photoUrl}
-                  alt=""
-                  className="size-9 shrink-0 rounded-full border border-border object-cover"
-                />
-              ) : (
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle text-text-muted">
-                  <UserRound className="size-4" aria-hidden />
-                </span>
-              )}
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle text-text-muted">
+                <UserRound className="size-4" aria-hidden />
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-text-primary">{row.studentName}</p>
                 {/* The code is an isolated LTR run inside a block that keeps the

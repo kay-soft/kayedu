@@ -4,6 +4,8 @@ import { startTransition, useActionState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 
 import { notify } from "@/components/ui/toast";
+import { useDraftForm } from "@/lib/client/form-draft";
+import { markFormsSaved } from "@/lib/client/unsaved-forms";
 
 /**
  * Every mutation answers (docs/04-design-system.md §14.2).
@@ -35,17 +37,23 @@ export function useActionFeedback<S extends ResultState>(
   },
 ) {
   const seen = useRef<S | null>(state);
+  // AA3: a saved form has nothing unsent — its draft starts over from here.
+  const draft = useDraftForm()?.session ?? null;
   useEffect(() => {
     if (!state || state === seen.current) return;
     seen.current = state;
     if (state.status && success) {
       const message = typeof success === "string" ? success : success(state.status, state as NonNullable<S>);
-      if (message) notify("success", message);
+      if (message) {
+        notify("success", message);
+        draft?.saved();
+        markFormsSaved();
+      }
     } else if (state.error && error) {
       const message = error(state.error, state as NonNullable<S>);
       if (message) notify("error", message);
     }
-  }, [state, success, error]);
+  }, [state, success, error, draft]);
 }
 
 /** True for a fetch that never reached the server (offline, DNS, reset). */
@@ -67,12 +75,19 @@ export function useGuardedActionState<S>(
 ) {
   const t = useTranslations("Shared.toast");
   const dispatchRef = useRef<(formData: FormData) => void>(() => {});
+  // AA3: a form that leaves while its action is still out was sent (the action
+  // redirected), so its draft goes; one that gets an answer back is still here.
+  const draft = useDraftForm()?.session ?? null;
 
   const [state, dispatch, pending] = useActionState<S, FormData>(async (previous, formData) => {
+    draft?.sendingChanged(true);
     try {
-      return await action(previous, formData);
+      const answer = await action(previous, formData);
+      draft?.sendingChanged(false);
+      return answer;
     } catch (cause) {
       if (!isNetworkFailure(cause)) throw cause;
+      draft?.sendingChanged(false);
       notify("error", t("networkError"), {
         action: {
           label: t("retry"),

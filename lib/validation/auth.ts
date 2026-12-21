@@ -2,12 +2,15 @@ import { z } from "zod";
 
 // Relative on purpose: the people/security gates load this schema outside Next.
 import { PASSWORD_MAX_LENGTH, passwordChecks } from "../password-policy.ts";
+import { THEMES } from "../theme.ts";
 // Z12 (D-Z12): a person's name is typed in English and in Arabic — one helper.
 import { personNameFields } from "./person-name.ts";
 // Z13 (D-Z13): the account's phone — required at sign-up, one normalizer.
 import { requiredPhone } from "./phone-schema.ts";
 
 export const localeSchema = z.enum(["ar", "en"]);
+/** AA3: what the light/dark toggle may save. */
+export const themeSchema = z.enum(THEMES);
 
 export const email = z
   .string()
@@ -69,7 +72,17 @@ const passwordsMatch = {
 };
 
 export const signUpSchema = z
-  .object({ signupIntent: signupIntentSchema, ...signUpFields })
+  .object({
+    signupIntent: signupIntentSchema,
+    // AA4 (T35): a teacher's default subject — optional, and only a teacher's.
+    defaultSubjectId: z
+      .string()
+      .trim()
+      .max(64, "tooLong")
+      .optional()
+      .transform((value) => (value && value.length > 0 ? value : undefined)),
+    ...signUpFields,
+  })
   .refine(passwordsMatch.check, passwordsMatch.params);
 
 /**

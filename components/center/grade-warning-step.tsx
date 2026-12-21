@@ -77,7 +77,7 @@ export function GradeWarningStep({
         className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning-bg p-4"
       >
         <p id="grade-move-title" className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-          <ArrowUpCircle className="size-4 shrink-0 text-warning" aria-hidden />
+          <ArrowUpCircle className="size-4 shrink-0 text-warning-fg" aria-hidden />
           {t("moveConfirmTitle", { name: warning.name, grade: warning.targetGrade })}
         </p>
         <div className="flex flex-col gap-1 text-sm text-text-primary">
@@ -120,7 +120,7 @@ export function GradeWarningStep({
       className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning-bg p-4"
     >
       <p id="grade-warning-title" className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-        <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+        <AlertTriangle className="size-4 shrink-0 text-warning-fg" aria-hidden />
         {t("title")}
       </p>
       <p className="text-sm text-text-primary">

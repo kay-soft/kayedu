@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { saveTeacherHistoryAction } from "@/app/[locale]/account/teacher-history-actions";
@@ -12,6 +11,8 @@ import { MAX_TEACHER_HISTORY_DAYS } from "@/lib/db/visibility";
 import { cn } from "@/lib/utils";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_TEACHER_HISTORY_STATE } from "@/lib/validation/account";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftState } from "@/lib/client/form-draft";
 
 type Mode = "all" | "days";
 
@@ -20,11 +21,11 @@ type Mode = "all" | "days";
  * (the default, stored as 0) or a number of days. The teacher's own
  * preference — the note under it says it never changes what a branch sees.
  */
-export function TeacherHistoryForm({ teacherHistoryDays }: { teacherHistoryDays: number }) {
+function TeacherHistoryFormFields({ teacherHistoryDays }: { teacherHistoryDays: number }) {
   const t = useTranslations("Account.teacherHistory");
   const tErrors = useTranslations("Account.errors");
   const locale = useLocale();
-  const [mode, setMode] = useState<Mode>(teacherHistoryDays > 0 ? "days" : "all");
+  const [mode, setMode] = useDraftState<Mode>("mode", teacherHistoryDays > 0 ? "days" : "all");
   const [state, formAction] = useGuardedActionState(saveTeacherHistoryAction, IDLE_TEACHER_HISTORY_STATE);
   useActionFeedback(state, { success: t("saved") });
   const errorText = (key: string | undefined) =>
@@ -32,6 +33,7 @@ export function TeacherHistoryForm({ teacherHistoryDays }: { teacherHistoryDays:
 
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
@@ -90,5 +92,14 @@ export function TeacherHistoryForm({ teacherHistoryDays }: { teacherHistoryDays:
         {t("save")}
       </SubmitButton>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function TeacherHistoryForm(props: Parameters<typeof TeacherHistoryFormFields>[0]) {
+  return (
+    <FormDraft form="teacher-history">
+      <TeacherHistoryFormFields {...props} />
+    </FormDraft>
   );
 }

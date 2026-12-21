@@ -74,7 +74,7 @@ export default async function ExploreTeacherProfilePage({ params }: Params) {
 
       {await Promise.all(
         profile.branches.map(async ({ branch, classes: branchClasses, revisions }) => {
-          const name = branchName(locale, branch);
+          const name = branchName(branch, locale);
           return (
             <section key={branch.slug} aria-labelledby={`teacher-branch-${branch.slug}`} className="flex flex-col gap-4">
               <h2 id={`teacher-branch-${branch.slug}`} className="text-lg font-semibold text-text-primary">
@@ -100,7 +100,7 @@ export default async function ExploreTeacherProfilePage({ params }: Params) {
                             imageUrl={item.imageUrl}
                             teacherRating={item.teacherRating}
                             gradeName={catalogLabelWithSelection(locale, item.grade)}
-                            systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
+                            systemName={catalogLabelWithSelection(locale, item.educationSystem)}
                             schedules={item.schedules}
                             price={item.price}
                             badge={await seatBadge(item.seats)}

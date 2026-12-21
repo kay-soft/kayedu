@@ -5,11 +5,11 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 // lib/db/assistants.ts and lib/db/platform.ts). The client is injected.
 import { requirePremium } from "../auth/premium.ts";
 import { LIMITS, limitValue } from "../limits.ts";
+import { nextWorkspaceColor, normalizeWorkspaceColor } from "../workspace-colors.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
-import { CONFLICT_POLICY } from "../scheduling.ts";
+import { CONFLICT_POLICY, dateKey } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { isWorkspacePairOffered } from "./catalog.ts";
-import { PERSONAL_ONLY } from "./center-kind.ts";
+import { isOfferedEverywhere } from "./catalog.ts";
 import {
   createClassWithSessions,
   createManualSession,
@@ -23,8 +23,9 @@ import {
   writeClassSlot,
   type ClassSlot,
 } from "./class-sessions.ts";
-import { ACCESSIBLE_LIFECYCLE_STATES, createPersonalWorkspace } from "./platform.ts";
+import { LIVE_WORKSPACE, createPersonalWorkspace } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { changeSessionHours } from "./session-hours.ts";
 import { cancelSession, rescheduleSession } from "./sessions.ts";
 
 /**
@@ -112,16 +113,10 @@ export type WorkspaceAccess = {
   membershipId: string | null;
 };
 
-/**
- * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
- * accessible lifecycle state. An archived workspace is still resolved — it is
- * read-only, not gone (D-W28).
- */
-export const LIVE_WORKSPACE = {
-  ...PERSONAL_ONLY,
-  deletedAt: null,
-  lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
-} satisfies Prisma.CenterWhereInput;
+// Which workspace rows may be resolved at all (D-W28) — defined beside
+// ACCESSIBLE_CENTER in platform.ts (AA9: the parent portal reads it without
+// this module), re-exported here for every workspace reader.
+export { LIVE_WORKSPACE };
 
 /** The workspaces `userId` owns — through their personal organization only. */
 export function ownedWorkspaceWhere(userId: string): Prisma.CenterWhereInput {
@@ -244,6 +239,20 @@ export async function ownsAnyWorkspace(db: Db, userId: string): Promise<boolean>
   return (await db.center.count({ where: ownedWorkspaceWhere(userId), take: 1 })) > 0;
 }
 
+/**
+ * AA8 (T48) — whether the owner has a product (workbook or code cards) in any
+ * of their workspaces: the teacher's global Workbooks page lists them, so its
+ * nav item shows. Pinned to the owner's own workspaces and `teacherId = me`.
+ */
+export async function ownsWorkspaceProducts(db: Db, userId: string): Promise<boolean> {
+  return (
+    (await db.workbook.count({
+      where: { teacherId: userId, deletedAt: null, center: ownedWorkspaceWhere(userId) },
+      take: 1,
+    })) > 0
+  );
+}
+
 /** A workspace name, trimmed; `null` when blank or too long. */
 export function normalizeWorkspaceName(raw: string): string | null {
   const name = raw.trim().replace(/\s+/g, " ");
@@ -254,7 +263,7 @@ export function normalizeWorkspaceName(raw: string): string | null {
 
 export type CreateWorkspaceResult =
   | { ok: true; workspaceId: string }
-  | { ok: false; error: "invalidName" | "notFound" | "premiumRequired" }
+  | { ok: false; error: "invalidName" | "invalidColor" | "notFound" | "premiumRequired" }
   | { ok: false; error: "workspaceCapReached"; active: number };
 
 /**
@@ -263,15 +272,21 @@ export type CreateWorkspaceResult =
  * workspaces counted **after** the lock is held (so two concurrent creations
  * at the limit serialise and the second is refused), then
  * `createPersonalWorkspace` (lib/db/platform.ts) and the audit row.
+ *
+ * AA10 (T32, D-AA10-1): the workspace's colour — one of the ten
+ * (lib/workspace-colors.ts), chosen in the form; left out (a gate, the seed),
+ * the first of the ten this teacher's workspaces do not use yet.
  */
 export async function createWorkspace(
   db: PrismaClient,
   actorUserId: string,
-  input: { name: string },
+  input: { name: string; color?: string | null },
   now: Date = new Date(),
 ): Promise<CreateWorkspaceResult> {
   const name = normalizeWorkspaceName(input.name);
   if (!name) return { ok: false, error: "invalidName" };
+  const posted = input.color === undefined || input.color === null || input.color === "" ? null : normalizeWorkspaceColor(input.color);
+  if (input.color && !posted) return { ok: false, error: "invalidColor" };
   return db.$transaction(async (tx): Promise<CreateWorkspaceResult> => {
     const owner = await lockTeacher(tx, actorUserId);
     if (!owner) return { ok: false, error: "notFound" };
@@ -279,6 +294,14 @@ export async function createWorkspace(
     const active = await countActiveWorkspaces(tx, actorUserId);
     if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     const rows = await createPersonalWorkspace(tx, { owner, name });
+    const color =
+      posted ??
+      nextWorkspaceColor(
+        (await tx.center.findMany({ where: { ...ownedWorkspaceWhere(actorUserId), id: { not: rows.center.id } }, select: { color: true } })).map(
+          (row) => row.color,
+        ),
+      );
+    await tx.center.update({ where: { id: rows.center.id }, data: { color } });
     await writeAuditRow(tx, {
       centerId: rows.center.id,
       actorUserId,
@@ -290,6 +313,7 @@ export async function createWorkspace(
         organizationId: rows.organizationId,
         organizationCreated: rows.organizationCreated,
         membershipId: rows.membershipId,
+        color,
       },
     });
     return { ok: true, workspaceId: rows.center.id };
@@ -318,6 +342,41 @@ export async function renameWorkspace(
       action: "workspace.rename",
       entityType: "Center",
       entityId: gate.access.centerId,
+    });
+    return { ok: true };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+export type SetWorkspaceColorResult = { ok: true } | { ok: false; error: WorkspaceAuthError | "invalidColor" };
+
+/**
+ * AA10 (T32, D-AA10-1): Settings → Colour. A write like Rename — premium now
+ * and not archived — and audited `workspace.color` with the two values (a
+ * palette entry, never a name or free text).
+ */
+export async function setWorkspaceColor(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  rawColor: string,
+  now: Date = new Date(),
+): Promise<SetWorkspaceColorResult> {
+  const color = normalizeWorkspaceColor(rawColor);
+  if (!color) return { ok: false, error: "invalidColor" };
+  return db.$transaction(async (tx): Promise<SetWorkspaceColorResult> => {
+    const gate = await authorizeWrite(tx, actorUserId, workspaceId, "workspace.archive", now);
+    if (!gate.ok) return gate;
+    const before = await tx.center.findUniqueOrThrow({ where: { id: gate.access.centerId }, select: { color: true } });
+    if (before.color === color) return { ok: true };
+    await tx.center.update({ where: { id: gate.access.centerId }, data: { color } });
+    await writeAuditRow(tx, {
+      centerId: gate.access.centerId,
+      actorUserId,
+      action: "workspace.color",
+      entityType: "Center",
+      entityId: gate.access.centerId,
+      before: { color: before.color },
+      after: { color },
     });
     return { ok: true };
   }, WRITE_TRANSACTION_OPTIONS);
@@ -425,6 +484,8 @@ export async function unarchiveWorkspace(
 export type WorkspaceListRow = {
   id: string;
   name: string;
+  /** AA10 (T32): the stored light value, or null (no colour yet). */
+  color: string | null;
   archivedAt: Date | null;
   activeClasses: number;
   createdAt: Date;
@@ -437,6 +498,7 @@ export async function listOwnedWorkspaces(db: Db, userId: string): Promise<Works
     select: {
       id: true,
       name: true,
+      color: true,
       archivedAt: true,
       createdAt: true,
       _count: { select: { classGroups: { where: { active: true } } } },
@@ -446,6 +508,7 @@ export async function listOwnedWorkspaces(db: Db, userId: string): Promise<Works
     .map((row) => ({
       id: row.id,
       name: row.name,
+      color: row.color,
       archivedAt: row.archivedAt,
       createdAt: row.createdAt,
       activeClasses: row._count.classGroups,
@@ -508,37 +571,33 @@ export type WorkspaceClassInput = {
   centerShareValue?: number | null;
 };
 
-export type WorkspaceCatalogError = "educationSystemNotFound" | "gradeNotFound" | "subjectNotFound" | "subjectNotInGrade";
+export type WorkspaceCatalogError = "educationSystemNotFound" | "gradeNotFound" | "subjectNotFound";
 
 /**
  * The class's catalogue entries, against the **global** catalogue (a
- * workspace picks nothing): each must exist and be active — unless it is the
- * class's current value, which may stay (as at a branch, R8) — and the pair
- * must be linked (`isWorkspacePairOffered`).
+ * workspace picks nothing and limits nothing, AA4): each must exist and be
+ * active — unless it is the class's current value, which may stay (as at a
+ * branch, R8).
  */
 async function workspaceCatalogError(
   db: Db,
   ids: { educationSystemId: string | null; gradeId: string | null; subjectId: string | null },
   current: { educationSystemId: string | null; gradeId: string | null; subjectId: string | null } | null = null,
 ): Promise<WorkspaceCatalogError | null> {
+  // Only what the edit changes is checked: the class's current value may stay.
+  const changed = (id: string | null, currentId: string | null | undefined) => (current && id === currentId ? null : id);
   const [system, grade, subject] = await Promise.all([
-    ids.educationSystemId ? db.catalogEducationSystem.findUnique({ where: { id: ids.educationSystemId }, select: { active: true } }) : null,
-    ids.gradeId ? db.catalogGrade.findUnique({ where: { id: ids.gradeId }, select: { active: true } }) : null,
-    ids.subjectId ? db.catalogSubject.findUnique({ where: { id: ids.subjectId }, select: { active: true } }) : null,
+    isOfferedEverywhere(db, changed(ids.educationSystemId, current?.educationSystemId), null, null),
+    isOfferedEverywhere(db, null, changed(ids.gradeId, current?.gradeId), null),
+    isOfferedEverywhere(db, null, null, changed(ids.subjectId, current?.subjectId)),
   ]);
-  const usable = (id: string | null, row: { active: boolean } | null, currentId: string | null | undefined) =>
-    id === null || (row !== null && (row.active || id === currentId));
-  if (!usable(ids.educationSystemId, system, current?.educationSystemId)) return "educationSystemNotFound";
-  if (!usable(ids.gradeId, grade, current?.gradeId)) return "gradeNotFound";
-  if (!usable(ids.subjectId, subject, current?.subjectId)) return "subjectNotFound";
-  const pairChanged = !current || current.gradeId !== ids.gradeId || current.subjectId !== ids.subjectId;
-  if (ids.gradeId && ids.subjectId && pairChanged && !(await isWorkspacePairOffered(db, ids.gradeId, ids.subjectId))) {
-    return "subjectNotInGrade";
-  }
+  if (!system) return "educationSystemNotFound";
+  if (!grade) return "gradeNotFound";
+  if (!subject) return "subjectNotFound";
   return null;
 }
 
-type EngineOptions = { confirmConflicts: boolean; locale?: string; now?: Date };
+type EngineOptions = { confirmConflicts: boolean; locale?: string; now?: Date; /** AA5 — a session only: the teacher saw "This session is in the past". */ backdate?: boolean };
 
 function priceError(price: number): "invalidPrice" | null {
   return Number.isInteger(price) && price >= 0 && price <= MAX_PRICE_PIASTRES ? null : "invalidPrice";
@@ -676,13 +735,24 @@ export async function writeWorkspaceClassSlot(
 
 export type WorkspaceSessionInput =
   | { kind: "extra"; classGroupId: string; date: Date; startTime: string; endTime: string }
-  | { kind: "oneOff"; title: string; price: number; date: Date; startTime: string; endTime: string };
+  | {
+      kind: "oneOff";
+      title: string;
+      price: number;
+      date: Date;
+      startTime: string;
+      endTime: string;
+      /** AA4 — the form requires the system and offers the other two. */
+      educationSystemId?: string | null;
+      gradeId?: string | null;
+      subjectId?: string | null;
+    };
 
 /**
  * An extra session for a workspace class, or a one-time session — the
  * engine's two manual-session writers, with the owner, the hidden room and
- * (one-time) the forced 0 cut. A workspace one-time session carries no
- * grade or subject in W8a (D-W38).
+ * (one-time) the forced 0 cut. AA4: a one-time session names its education
+ * system, and may name a grade and a subject, like a branch's.
  */
 export async function createWorkspaceSession(
   db: PrismaClient,
@@ -704,7 +774,8 @@ export async function createWorkspaceSession(
     startTime: input.startTime,
     endTime: input.endTime,
   };
-  const engine = { confirmConflicts: options.confirmConflicts, actorUserId, now, locale: options.locale };
+  // AA5 (D-AA5-2): the workspace is the teacher's own, so they may backdate like a branch.
+  const engine = { confirmConflicts: options.confirmConflicts, backdate: options.backdate, actorUserId, now, locale: options.locale };
   if (input.kind === "extra") {
     return createManualSession(db, gate.access.centerId, { ...slot, classGroupId: input.classGroupId }, engine);
   }
@@ -713,7 +784,15 @@ export async function createWorkspaceSession(
   return createOneOffSession(
     db,
     gate.access.centerId,
-    { ...slot, title: input.title, subjectId: null, gradeId: null, price: input.price, ...WORKSPACE_CUT },
+    {
+      ...slot,
+      title: input.title,
+      subjectId: input.subjectId ?? null,
+      gradeId: input.gradeId ?? null,
+      educationSystemId: input.educationSystemId ?? null,
+      price: input.price,
+      ...WORKSPACE_CUT,
+    },
     engine,
   );
 }
@@ -763,6 +842,49 @@ export async function rescheduleWorkspaceSession(
     },
   });
   return { ...result, policy };
+}
+
+/**
+ * Change hours / Overtime (AA6, T17, T21) — the branches' own writer for the
+ * owner's session: the same row, a start within two hours, only the end once it
+ * is live, its payments kept or all voided. No cut is ever passed: a
+ * workspace's is 0 by rule (D-W24), and the writer refuses one.
+ */
+export async function changeWorkspaceSessionHours(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  sessionId: string,
+  change: {
+    /** The date the form showed; another one is a reschedule, never a change of hours. */
+    date?: string;
+    startTime: string;
+    endTime: string;
+    paymentsChoice: "keep" | "void";
+    reason: string | null;
+  },
+  options: EngineOptions,
+) {
+  const now = options.now ?? new Date();
+  const gate = await authorizeWrite(db, actorUserId, workspaceId, "workspace.sessions.manage", now);
+  if (!gate.ok) return gate;
+  const { date, ...hours } = change;
+  if (date !== undefined) {
+    const row = await db.session.findFirst({ where: { id: sessionId, centerId: gate.access.centerId }, select: { date: true } });
+    if (!row) return { ok: false as const, error: "notFound" as const };
+    if (dateKey(row.date) !== date) return { ok: false as const, error: "isReschedule" as const };
+  }
+  return changeSessionHours(
+    db,
+    {
+      centerId: gate.access.centerId,
+      actorUserId,
+      mayVoidPayments: workspaceCan({ workspace: gate.access }, "workspace.payments.manage"),
+    },
+    sessionId,
+    hours,
+    { confirmConflicts: options.confirmConflicts, locale: options.locale ?? "en", now },
+  );
 }
 
 /** Cancel (M10) — the engine's own rules (refused with payments, once closed, twice). Audited `session.cancel`. */
@@ -881,14 +1003,18 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
       rescheduledToId: true,
       closedAt: true,
       timezone: true,
+      backdatedAt: true,
       title: true,
       isManual: true,
       classGroupId: true,
       priceSnapshot: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
-      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME } },
+      educationSystem: CATALOG_NAME,
+      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, educationSystem: CATALOG_NAME } },
       rescheduledFrom: { select: { date: true, startTime: true } },
+      // AA6 — payments standing on it: what Change hours asks about.
+      _count: { select: { payments: { where: { voided: false, refunded: false } } } },
     },
   });
 }

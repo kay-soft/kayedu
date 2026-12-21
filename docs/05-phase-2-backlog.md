@@ -20,13 +20,15 @@
 
 ---
 
-## 2. Cross-center teacher conflict detection
+## 2. Cross-center teacher conflict detection *(teacher-side warning built at AA10; the branch side stays here)*
 
-**What it is.** Warn when a teacher's session at Center A overlaps a session at Center B — a genuinely cross-tenant read.
+**What it is.** Warn **a branch** when its teacher's session there overlaps that teacher's session at another branch — a genuinely cross-tenant read.
 
 **Why deferred.** Every conflict check in Phase 1 is deliberately **within one center** (`00-master-product-spec.md` §5 "Scheduling", `02-architecture.md` §11). Detecting a cross-center clash means one center learning that a teacher works somewhere else, when, and with which class — precisely the leak M12's teacher-detail fix closes on purpose. The feature is not hard to build; it is hard to build *without* breaking the isolation guarantee the product is sold on.
 
 *(Y5: the time picker's busy times, `checkBusyTimesAction`, are `centerId`-scoped like every other conflict read — they mark only the active branch's bookings.)*
+
+*(AA10, D-AA10-4 — narrowed: the **teacher-side** half is built. When a teacher writes a slot in their own workspace, or files a class or session request to a branch, the teacher is warned about **their own** sessions at every branch and workspace they hold ("You already have … at … at this time" — **Continue anyway**), never blocked and never shown another teacher's data (`lib/db/own-schedule.ts`, a union of per-centre scoped reads of the teacher's own rows). What stays here is the **branch** side: a branch still never sees where else its teacher works, and its own room/teacher conflict check is unchanged and `centerId`-scoped.)*
 
 **Depends on.** A teacher-consented disclosure model: the teacher, not the center, opting in to publish busy/free intervals (never class, student or center identity) across their own centers. That is a new consent entity plus a free/busy read path that is not `centerId`-scoped — a category of query this codebase currently has exactly one of (`lib/db/discover.ts`) and treats as an explicit exception.
 
@@ -54,9 +56,11 @@
 
 ## 5. Learning content: materials, question bank, richer assessments, grades, progress, teacher notes
 
-> **Narrowed by the W-batch (3 Nov 2026, W-C1).** Teacher-built **multiple-choice exams and homework** — one correct option, text only, one attempt, auto-graded, in centre classes and PERSONAL workspaces — moved into `03-build-order.md` W2–W4 and W9 (`00-master-product-spec.md` D-W01…D-W11, D-W26), so they are no longer listed here. What stays deferred is everything else below. That includes **images in questions** (wait for Cloudinary, M20 — at branches and in workspaces alike, D-W42), **any other question type** (multi-select, free text, file answers, manual marking), **more than one attempt**, **assessments seen by centre staff or parents** (D-W11), a **gradebook** across assessments, and a **reusable question bank**.
+> **Narrowed again at AA11 (19 Dec 2026, D-AA11-1):** **essay (free-text) questions with manual marking** by the teacher or an assistant are built (`03-build-order.md` AA-batch AA11), so they are no longer deferred here.
+>
+> **Narrowed by the W-batch (3 Nov 2026, W-C1).** Teacher-built **multiple-choice exams and homework** — one correct option, text only, one attempt, auto-graded, in centre classes and PERSONAL workspaces — moved into `03-build-order.md` W2–W4 and W9 (`00-master-product-spec.md` D-W01…D-W11, D-W26), so they are no longer listed here. What stays deferred is everything else below. That includes **images in questions** (wait for Cloudinary, M20 — at branches and in workspaces alike, D-W42), **any other question type** (multi-select, file answers), **more than one attempt**, **assessments seen by centre staff or parents** (D-W11), a **gradebook** across assessments, and a **reusable question bank**.
 
-**What it is.** The LMS half of an education platform — uploading materials, a reusable question bank, question types beyond single-answer multiple choice (and their manual marking), gradebooks, per-student progress tracking, and private teacher notes on a student.
+**What it is.** The LMS half of an education platform — uploading materials, a reusable question bank, question types beyond single-answer multiple choice and essays (multi-select, file answers), gradebooks, per-student progress tracking, and private teacher notes on a student.
 
 **Why deferred.** This is a second product, not a feature. KayEdu Phase 1 is an **operations** system: who came, who paid, who gets what share. Every item here is content and pedagogy, needs its own storage/permission/ownership model (who owns a question a teacher wrote at a center they later leave?), and none of it is what a center pays for on day one.
 
@@ -112,6 +116,8 @@
 
 ## 10. Data import with a staging area and duplicate review
 
+*(Partly delivered at AA9, T3 — D-AA9-11: a branch imports students' and teachers' **records** from an Excel template, with a preview — valid rows, errors, duplicates under the hand-add rules — and nothing written until "Import N rows" (`03-build-order.md` AA9). What stays here is the rest, below: a staging table, a row-by-row review with the match panel (link or new, per row — the import links a global-email match itself and refuses the others), and importing classes, enrollments or history.)*
+
 **What it is.** Onboarding import — a center arrives with its students in a spreadsheet — landing in a staging table, run through the duplicate-match workflow, reviewed row by row, then committed.
 
 **Why deferred.** Listed as a pre-deployment item since M10 and not reached; a half-built import (or an import without duplicate review) is worse than none, because it is the fastest possible way to create exactly the duplicate-person mess `01-data-model.md` §6 exists to prevent. **Export is different** — it is a Phase 1 pre-deployment requirement and stays in M20.
@@ -124,7 +130,7 @@
 
 **What it is.** First-class `AcademicYear` / `Term` records that enrolments, billing, analytics and grade promotion **hang off**: term-based enrolment (enrol a student "for Semester 2" rather than in a class open-endedly), billing by term, term-scoped analytics, automatic grade promotion at a term boundary, and report cards.
 
-**What R4 already built — and why it is not this.** R4 shipped centre **term presets** (`CenterTerm`: a name and two dates, Settings → Terms — `03-build-order.md` R4, `00-master-product-spec.md` §5.1 "Class periods and centre terms"). A preset only **fills** a class's `startDate`/`endDate`; the dates are copied and nothing references the preset, so renaming, redating or deleting it never moves a class. That is a form convenience over a class's own period, not an entity anything hangs off — which is exactly what this entry still describes, so it stays here and does not appear in `03-build-order.md`.
+**What R4 already built — and why it is not this.** R4 shipped centre **term presets** (`CenterTerm`: a name and two dates, Settings → Terms — `03-build-order.md` R4, `00-master-product-spec.md` §5.1 "Class periods and centre terms"). A preset only **fills** a class's `startDate`/`endDate`; the dates are copied, so renaming, redating or deleting it never moves a class. (AA5, D-AA5-1: the class also remembers which preset it came from, so a term's classes can be copied to the next one with their students, or ended together. That is grouping; enrolment, billing and promotion still hang off nothing.) That is a form convenience over a class's own period, not an entity anything hangs off — which is exactly what this entry still describes, so it stays here and does not appear in `03-build-order.md`.
 
 **Why deferred.** Phase 1 is date-ranged, not term-ranged: analytics filters by day/week/month, a class's sessions come from its own period (R4), and no entity says "this is the end of a term" in a way enrolment, money or promotion could act on. **This resolves a live inconsistency the docs carried until now** — `00-master-product-spec.md` §4.1 item 4 promised "promote grade **at term end**" while no `Term` or `AcademicYear` model existed anywhere in `prisma/schema.prisma`. The shipped behavior is a **manual, staff-initiated bulk grade promotion** with no term trigger, and §4.1 now says exactly that.
 
@@ -278,7 +284,7 @@
 
 ## 27. ~~A real order for catalog grades (a "next grade" in promotion)~~ — delivered at Y7 (D-Y07)
 
-**Delivered, not dropped.** `CatalogGrade.sortOrder`, reordered at `/admin/catalog` and read through the one `nextGrade` helper; Promote students now moves a grade to its next grade only (`03-build-order.md` Y7, `00-master-product-spec.md` §5.1 D-Y07). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 11's automatic, term-driven promotion.
+**Delivered, not dropped** (and since AA4 one order shared by every education system, D-AA4-1). `CatalogGrade.sortOrder`, reordered at `/admin/catalog` and read through the one `nextGrade` helper; Promote students now moves a grade to its next grade only (`03-build-order.md` Y7, `00-master-product-spec.md` §5.1 D-Y07). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 11's automatic, term-driven promotion.
 
 ---
 
@@ -326,9 +332,9 @@
 
 ---
 
-## 32. Drop `CatalogSubject.gradeId` after the pilot
+## 32. Drop the catalog's deprecated columns and table after the pilot
 
-**What it is.** A migration that drops the deprecated `CatalogSubject.gradeId` column (U3) — the subject's old single parent grade.
+**What it is.** A migration that drops `CatalogSubject.gradeId` (U3 — the subject's old single parent grade) and, since AA4 (D-AA4-1, D-AA4-5, D-AA4-10), `CatalogGrade.educationSystemId`, the `CatalogSubjectGrade` table, and `CenterSettings.defaultShareType` / `defaultShareValue`. All are kept and unread.
 
 **Why deferred.** U3 made a subject grade-independent (links live in `CatalogSubjectGrade`) and its migration was expand-only, so the build deployed before U3 kept working on the migrated database until the new code shipped. Nothing reads or writes the column since U3, and its FK and index are already gone; dropping it is the one step that is not backward-compatible, so it waits until no build that reads it can be running and nobody needs the old values to look back at.
 
@@ -396,15 +402,9 @@
 
 ---
 
-## 39. Parents seeing exams, homework and results
+## 39. ~~Parents seeing exams, homework and results~~ — delivered at AA12 (T50, D-AA12-10)
 
-**What it is.** A parent seeing what their child has been set, whether it was submitted, and the score, in the per-child mirror of the student portal.
-
-**Why deferred.** W3a decided parents see nothing in v1 (D-W11, D-W31). Reveal rules were designed around the student: a parent's view needs its own answer to whether a score hidden from the student is hidden from the parent too, and before reveal it must carry the same guarantee (CLAUDE.md rule 11).
-
-**Depends on.** A decision on what a parent may see against `showScore` and `showCorrectAnswers`; a read of its own (W4's `lib/db/assessment-results.ts` is teacher-only and returns correctness, so a parent must never reuse it); `check:assessments` extending its sweep to `(parent)` for anything it starts reading.
-
-*W9 (D-W42):* this covers **PERSONAL-workspace** assessments too — parents see none in v1. A parent's view of a private class's exams also depends on entry 57 (parents see no workspace class at all yet).
+**Delivered, not dropped.** The user decided it (T50): a parent reads the child's published homework and exams, the child's status and — only when the child could — the score, the child's answers, correctness and feedback, through the child's own profile and the child's own readers (so rule 11 holds for the parent exactly as for the child), read-only (`03-build-order.md` AA-batch AA12, `00-master-product-spec.md` §4.5 item 5, D-AA12-10). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 
@@ -418,9 +418,11 @@
 
 ---
 
-## 41. Manual regrade and point overrides
+## 41. Manual regrade and point overrides *(the essay half delivered at AA11)*
 
-**What it is.** A teacher correcting a question's key or awarding points by hand after attempts are final.
+> **Narrowed at AA11 (D-AA11-5):** marking an **essay** by hand, and correcting that mark later, is built — the score is set when the marking finishes (`autoScore` + the marks) and every correction is audited `attempt.grade`. What stays here is the **multiple-choice** half: changing a question's correct option, or overriding a multiple-choice answer's points, after attempts are final.
+
+**What it is.** A teacher correcting a multiple-choice question's key or awarding points by hand to a multiple-choice answer after attempts are final.
 
 **Why deferred.** Scores are frozen at submit and never recomputed (D-W09), and that is what makes the results reconcile. A regrade needs a designed answer for how a corrected score sits beside the frozen one, what the student is told, and how it is audited.
 
@@ -429,6 +431,8 @@
 ---
 
 ## 42. Comparing a student across assessments
+
+> **Narrowed at AA12 (D-AA12-12):** the student's own **Performance** tab (and the parent's, per child) is built — the last 5 exams and 5 homework the student is shown, with their average against the 5 before. What stays here is the teacher's side: one student's scores over time within a class, and any weighting of homework against exams.
 
 **What it is.** One student's scores over time, across every exam and homework in a class or from a teacher.
 
@@ -534,13 +538,9 @@
 
 ---
 
-## 55. A grade and subject on a workspace one-time session
+## 55. ~~A grade and subject on a workspace one-time session~~ — delivered at AA4 (D-AA4-4)
 
-**What it is.** The optional grade and subject a branch's one-time session can carry, on a workspace's one-time session.
-
-**Why deferred.** `createOneOffSession` resolves them through the centre's own `CenterCatalogSelection` rows, which a workspace does not have (D-W38: its offered pairs are the whole linked catalogue). W8a's workspace one-time session has a title and a price only.
-
-**Depends on.** The PERSONAL branch of the pair rule (`isWorkspacePairOffered`, W8a) applied in the one-time session writer.
+**Delivered, not dropped.** A workspace's one-time session now names its education system (required), grade and subject like a branch's, through the same picker and the one rule `isOffered`, whose PERSONAL branch offers every active catalog entry (`03-build-order.md` AA4, `00-master-product-spec.md` §5.1 D-AA4). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 
@@ -550,13 +550,9 @@
 
 ---
 
-## 57. Parent visibility of workspace classes
+## 57. ~~Parent visibility of workspace classes~~ — delivered at AA9 (T49, D-AA9-9, D-AA9-10)
 
-**What it is.** A linked child's private classes and sessions on the parent portal's schedule and calendar.
-
-**Why deferred.** The parent portal reads only `activeChildLinks` at accessible **branches** (`BRANCH_ONLY`), and W8b's opt-in student resolver is the student's own. Showing a teacher's private classes to a parent is a separate consent question the W8b prompt left out.
-
-**Depends on.** A parent-side counterpart of `getStudentScheduleContexts`, and a decision on whether the workspace teacher or the student consents to it.
+**Delivered, not dropped.** The user decided the consent question (T49): `activeChildLinks` reads the child's active profiles at accessible branches **and live PERSONAL workspaces**, so the parent sees the child's workspace sessions, classes (as private classes) and attendance, never money; a workspace student has a parent block and the teacher can issue a parent code (`03-build-order.md` AA-batch AA9, `00-master-product-spec.md` §5.1 D-AA9). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 
@@ -580,9 +576,11 @@
 
 ---
 
-## 60. Drop-in attendees in a workspace
+## 60. Drop-in attendees in a workspace *(partly delivered at AA10)*
 
 **What it is.** Checking in a workspace student who is not enrolled in the session's class — and so any check-in or payment on a workspace **one-time session**, which has no class and therefore no enrolled students.
+
+*(AA10, D-AA10-6: a student **registered for the session through the workspace's registration link** — a CONFIRMED booking — is listed on the roster and checked in and paid like an enrolled one, which is how a one-time session takes a check-in at all. What stays here is the **walk-in**: a workspace student with neither an enrolment nor a booking, picked at the session.)*
 
 **Why deferred.** W8c (D-W40 item 4) checks in ACTIVE-enrolled students only, by direct call, so a workspace's roster is exactly its class. Drop-ins raise questions a branch answers with its desk (search, the confirm panel's photo, blocks) that a workspace does not have yet.
 
@@ -767,6 +765,26 @@
 **Why deferred.** Z13 (D-Z13) removed account claims — a sign-up links itself to an unlinked branch person by phone, then email — and its migration resolved every PENDING row; nothing writes or reads the table since. The batch is additive by rule, so the table stays until no build that still knows it can be running. Two gate fixtures still touch it on purpose (`check:approvals` writes one legacy PENDING row to prove it is counted nowhere; `scripts/lib/gate-db.ts` filters on it) and go with it.
 
 **Depends on.** The pilot (M20 → first centre live) on the Z13 build; a backup taken before the drop (M20's tested restore). Remove, in the same change: the model, the enum and the relation in `prisma/schema.prisma`, the two gate references above, the `AccountClaim` line in `check:security`'s RLS table list, and the deprecated entry in `docs/01-data-model.md`.
+
+---
+
+## 79. Student photo at the desk
+
+**What it is.** A photo on each student's record, shown at the reception desk when a card is scanned so staff can compare the face with the person in front of them — the anti-impersonation control the static QR card rested on (§5.1 "Check-in & the QR payload", M18 criterion 16).
+
+**Why deferred.** Removed at AA9 (T7, D-AA9-4) by the user's decision: students have no photo on the desk, the student's page, the forms or the ID card. `StudentProfile.photoUrl` is DEPRECATED and never read; the stored objects stay (2 on staging, 2 on dev). Bring it back if impersonation appears — a borrowed card checked in by someone else.
+
+**Depends on.** An observed impersonation problem. Then: the upload and remove actions and their audit rows (D-27, D-28) and the photo on the desk's confirm header, or the dynamic token of entry 1 instead. Separately, a decision to delete the old objects and drop the column (after the pilot, with a backup).
+
+---
+
+## 80. A class average beside a student's result
+
+**What it is.** A "show the class average" choice on an exam or homework, and the class's average shown beside the student's own score — on the result and on the Performance tab (T51: "class average if the teacher shows it").
+
+**Why deferred.** AA12 (D-AA12-12): no assessment has such a setting, so "if the teacher shows it" is never true and no average is shown. An average is a figure computed from other students' scores reaching a student and a parent: it needs its own reveal rule (graded attempts only? a minimum class size so one student's score cannot be worked out?) beside `showScore` and `showCorrectAnswers`.
+
+**Depends on.** A decision on the setting and its rule; an `Assessment` column; a read that returns only the average, never a row (rule 11's spirit); the lock (D-W08) if it may not change once a student has started.
 
 ---
 

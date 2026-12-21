@@ -12,9 +12,10 @@ import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { navForExperience } from "@/components/shell/nav";
 import { getSessionClaims } from "@/lib/auth/session";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
-import { centerGrades } from "@/lib/db/catalog";
+import { centerEducationSystems, centerGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
 import { attendedSessionsToRate } from "@/lib/db/ratings";
@@ -63,7 +64,7 @@ async function pendingRatingViews(
     ).then((entries) => new Map(entries)),
   ]);
 
-  const centerNameById = new Map(centers.map((center) => [center.id, center.name]));
+  const centerNameById = new Map(centers.map((center) => [center.id, branchName(center, locale)]));
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const subjectForCenter = (subjectId: string, centerId: string) => {
     const subject = subjectById.get(subjectId);
@@ -127,9 +128,13 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
 
   if (interruptions && incomplete?.studentProfile) {
     const profile = incomplete.studentProfile;
-    // SEC-49: the grades this branch offers (its own catalog selection, under
-    // its own display name) — the action accepts nothing else.
-    const grades = await centerGrades(prisma, incomplete.center.id);
+    // SEC-49: the grades and (AA4) education systems this branch offers (its own
+    // catalog selection, under its own display names) — the action accepts
+    // nothing else.
+    const [grades, systems] = await Promise.all([
+      centerGrades(prisma, incomplete.center.id),
+      centerEducationSystems(prisma, incomplete.center.id),
+    ]);
     const tCommon = await getTranslations("Settings.common");
     const gradeOptions = grades
       .filter((grade) => (grade.active && grade.catalogActive) || grade.id === profile.gradeId)
@@ -137,6 +142,9 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
         value: grade.id,
         label: catalogLabel(locale, grade, grade),
       }));
+    const systemOptions = systems
+      .filter((system) => (system.active && system.catalogActive) || system.id === profile.educationSystemId)
+      .map((system) => ({ value: system.id, label: catalogLabel(locale, system, system) }));
 
     return {
       props: {
@@ -152,7 +160,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
         <ProfileCompletionForm
           centerId={incomplete.center.id}
           studentProfileId={profile.id}
-          centerName={incomplete.center.name}
+          centerName={branchName(incomplete.center, locale)}
           name={localPersonName(profile, session.user)}
           contact={{
             email: profile.email ?? "",
@@ -161,6 +169,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
           }}
           student={{
             gradeId: profile.gradeId ?? "",
+            educationSystemId: profile.educationSystemId ?? "",
             parentFirstName: profile.parentFirstName ?? "",
             parentLastName: profile.parentLastName ?? "",
             parentFirstNameAr: profile.parentFirstNameAr ?? "",
@@ -169,6 +178,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
             parentAltPhone: profile.parentAltPhone ?? "",
           }}
           grades={gradeOptions}
+          systems={systemOptions}
           noneLabel={tCommon("none")}
         />
       ),

@@ -321,6 +321,7 @@ const fiveYear = [
   "expense.create", "expense.void",
   "workbook.sale", "workbook.sale.void", "workbook.teacher.pay", "workbook.delete", "workbook.stock.received",
   "permission.matrix.update", "membership.role.change", "membership.branch.grant", "membership.create",
+  "membership.signature.update", "membership.signature.remove",
   "attendance.correct",
   "user.sessions.cutoff", "platform.user.ban", "platform.user.unban", "platform.support.start", "platform.support.access",
   "platform.billing.plan.set", "platform.payment.record", "platform.payment.void", "platform.premium.grant",
@@ -329,12 +330,16 @@ const fiveYear = [
 const thirtyDay = [
   "classGroup.create", "classGroup.update", "session.create", "session.cancel", "session.close", "room.update",
   "center.settings.update", "catalog.selection.update", "platform.catalog.reorder", "platform.announcement.publish",
-  "changeRequest.approve", "student.create", "workbook.create", "enrollment.create",
+  "changeRequest.approve", "student.create", "workbook.create", "enrollment.create", "catalog.scope.update",
 ];
 const wrong5 = fiveYear.filter((action) => auditRetentionTier(action) !== "FIVE_YEARS");
 const wrong30 = thirtyDay.filter((action) => auditRetentionTier(action) !== "THIRTY_DAYS");
 check("money, permission, security, billing and attendance-correction actions are kept 5 years", wrong5.length === 0, wrong5.join(", "));
 check("routine actions (class, session, room, settings, catalog, notices, requests) are kept 30 days", wrong30.length === 0, wrong30.join(", "));
+check(
+  "AA6: a session's cut change is money (5 years); its hours are routine (30 days)",
+  auditRetentionTier("session.cut.change") === "FIVE_YEARS" && auditRetentionTier("session.hours.change") === "THIRTY_DAYS",
+);
 check("an action in neither list is kept 5 years (the safe default)", auditRetentionTier("someday.new.action") === "FIVE_YEARS");
 check("a support-mode row is kept 5 years whatever its action", auditRetentionTier("room.update", "PLATFORM_SUPPORT") === "FIVE_YEARS");
 

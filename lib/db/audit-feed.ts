@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { AttendanceStatus, Prisma, PrismaClient, Role } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:security` reads the feed
 // directly, outside the Next.js runtime.
@@ -264,14 +264,17 @@ export async function loadAuditFeed(
   return { entries, total };
 }
 
+const AUDIT_PICKER_ROLES: readonly Role[] = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT"];
+
 /**
- * The person filter's choices (Z10): this branch's staff and teachers — every
- * membership here, active or not (someone who left still acted) — by their
- * local name. Centre-scoped.
+ * The person filter's choices (Z10): this branch's **staff** — its live OWNER,
+ * MANAGER, RECEPTIONIST and ACCOUNTANT memberships — by their local name,
+ * centre-scoped. AA1 (D-AA1): no teachers, and nobody who has left; only the
+ * picker is narrower — the unfiltered trail still lists what they did.
  */
 export async function auditPeopleOptions(db: Db, centerId: string): Promise<{ id: string; name: Name }[]> {
   const rows = await db.membership.findMany({
-    where: { centerId },
+    where: { centerId, role: { in: [...AUDIT_PICKER_ROLES] }, active: true, removedAt: null },
     select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   });
   const byUser = new Map<string, Name>();

@@ -1,9 +1,12 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { RegisterForm } from "@/app/[locale]/(auth)/register/register-form";
 import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
+import { branchName } from "@/lib/branch-name";
+import { catalogLabel } from "@/lib/catalog";
+import { listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { invitationByToken } from "@/lib/db/platform";
 import { invitationProblem } from "@/lib/db/staff-membership";
@@ -24,6 +27,7 @@ export default async function RegisterPage({
 }) {
   const { next, email, invite } = await searchParams;
   const t = await getTranslations("Auth.register");
+  const locale = await getLocale();
   const tErrors = await getTranslations("Auth.errors");
   const safeNext = safeNextPath(next) ?? undefined;
   // A parent who followed a join link has said which one they are already.
@@ -34,8 +38,15 @@ export default async function RegisterPage({
   const problem = token ? invitationProblem(invitation) : null;
   const joining =
     token && invitation && !problem
-      ? { token, email: invitation.email, branch: invitation.center.name, role: invitation.role }
+      ? { token, email: invitation.email, branch: branchName(invitation.center, locale), role: invitation.role }
       : null;
+
+  // AA4 (T35): the catalog's subjects — public reference data, names only.
+  const subjects = joining
+    ? []
+    : (await listCatalogSubjects(prisma))
+        .map((subject) => ({ value: subject.id, label: catalogLabel(locale, subject) }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale));
 
   return (
     <>
@@ -49,6 +60,7 @@ export default async function RegisterPage({
           next={joining ? undefined : safeNext}
           defaultEmail={joining ? undefined : email}
           defaultIntent={defaultIntent}
+          subjects={subjects}
           invite={joining ?? undefined}
         />
       </AuthCard>

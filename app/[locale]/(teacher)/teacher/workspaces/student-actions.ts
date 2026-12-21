@@ -7,6 +7,8 @@ import { prisma } from "@/lib/db/client";
 import {
   addWorkspaceStudent,
   cancelWorkspaceInvitation,
+  issueWorkspaceParentCode,
+  updateWorkspaceStudentParent,
   copyWorkspaceStudent,
   enrolWorkspaceStudent,
   inviteWorkspaceStudentAgain,
@@ -19,9 +21,11 @@ import {
   workspaceEnrollmentRecordSchema,
   workspaceStudentAddSchema,
   workspaceStudentCopySchema,
+  workspaceStudentParentSchema,
   workspaceStudentRecordSchema,
   type WorkspaceStudentActionState,
 } from "@/lib/validation/workspace-students";
+import type { FamilyActionState } from "@/lib/validation/parents";
 
 /**
  * Teacher → Workspaces → Students and a class's roster (W8b, D-W39). Every
@@ -42,6 +46,7 @@ const ADD_FIELD_ERRORS: Record<string, string> = {
   duplicatePhone: "phone",
   nameRequired: "firstName",
   gradeNotFound: "gradeId",
+  educationSystemNotFound: "educationSystemId",
 };
 
 function revalidateStudents(locale: string, workspaceId: string, classId?: string): void {
@@ -62,8 +67,17 @@ export async function addWorkspaceStudentAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceStudentAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, firstName, lastName, firstNameAr, lastNameAr, phone, gradeId } = parsed.data;
-  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, firstNameAr, lastNameAr, phone, gradeId });
+  const { locale, workspaceId, firstName, lastName, firstNameAr, lastNameAr, phone, gradeId, educationSystemId } = parsed.data;
+  // AA9 (T49): the optional parent block, stored like a branch's record.
+  const parent = {
+    parentFirstName: parsed.data.parentFirstName,
+    parentLastName: parsed.data.parentLastName,
+    parentFirstNameAr: parsed.data.parentFirstNameAr,
+    parentLastNameAr: parsed.data.parentLastNameAr,
+    parentPhone: parsed.data.parentPhone,
+    parentAltPhone: parsed.data.parentAltPhone,
+  };
+  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, firstNameAr, lastNameAr, phone, gradeId, educationSystemId, parent });
   if (!result.ok) return addRefusal(result.error);
   revalidateStudents(locale, workspaceId);
   return { status: "added" };
@@ -142,4 +156,44 @@ export async function removeWorkspaceEnrollmentAction(
   if (!result.ok) return { error: result.error };
   revalidateStudents(locale, workspaceId, classId);
   return { status: "removed" };
+}
+
+/**
+ * AA9 (T49, D-AA9): the parent block of one workspace student, from their
+ * card. The data layer re-resolves the workspace for this owner and gates the
+ * write; a parent phone saved here links the account that holds it (T8).
+ */
+export async function updateWorkspaceStudentParentAction(
+  _state: WorkspaceStudentActionState,
+  formData: FormData,
+): Promise<WorkspaceStudentActionState> {
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const parsed = workspaceStudentParentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workspaceId, studentProfileId, ...parent } = parsed.data;
+  const result = await updateWorkspaceStudentParent(prisma, user.id, workspaceId, studentProfileId, parent);
+  if (!result.ok) return { error: result.error };
+  revalidateStudents(locale, workspaceId);
+  return { status: "saved" };
+}
+
+/**
+ * AA9 (T49): a parent code for a workspace student (F3's CENTER_CODE, the
+ * workspace as the issuing centre). The code comes back once, in this answer only.
+ */
+export async function generateWorkspaceParentCodeAction(
+  _state: FamilyActionState,
+  formData: FormData,
+): Promise<FamilyActionState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "forbidden" };
+  const parsed = workspaceStudentRecordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, workspaceId, studentProfileId } = parsed.data;
+  const result = await issueWorkspaceParentCode(prisma, user.id, workspaceId, studentProfileId);
+  // A workspace refusal (not premium, archived) reads as "forbidden" in the Family dialog.
+  if (!result.ok) return { error: result.error === "notFound" || result.error === "slotsFull" ? result.error : "forbidden" };
+  revalidateStudents(locale, workspaceId);
+  return { status: "issued", code: result.code };
 }

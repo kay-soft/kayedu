@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, type FormEvent } from "react";
 import { Layers, Pencil, Plus, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -11,6 +11,8 @@ import {
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { ClassPeriodFields } from "@/components/center/class-period-fields";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
@@ -21,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The workspace's New class / Edit class dialog (W8a, D-W38, docs/04
@@ -48,6 +51,8 @@ type Props = {
   workspaceId: string;
   catalog: CatalogPickerData;
   noneLabel: string;
+  /** AA4 (T35) — the teacher's default subject, pre-selected on a new class. */
+  defaultSubjectId?: string | null;
   /** Present → Edit; absent → New. */
   defaults?: WorkspaceClassDefaults;
 };
@@ -57,6 +62,7 @@ export function WorkspaceClassButton(props: Props) {
   const editing = Boolean(props.defaults);
   return (
     <DialogLauncher
+      draft={editing ? "edit-class" : "new-class"}
       button={(open) => (
         <Button type="button" variant={editing ? "outline" : "default"} onClick={open} className="h-11 w-full px-4 sm:w-fit">
           {editing ? <Pencil className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
@@ -74,6 +80,7 @@ function WorkspaceClassDialog({
   workspaceId,
   catalog,
   noneLabel,
+  defaultSubjectId,
   defaults,
 }: Props & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("Workspaces.classes");
@@ -88,7 +95,9 @@ function WorkspaceClassDialog({
     IDLE_WORKSPACE_STATE,
   );
   const conflicts = useRefusedSlotConflicts(state);
-  const [price, setPrice] = useState(defaults?.price ?? "0.00");
+  // AA10 (T32): the teacher's own sessions elsewhere at these times.
+  const own = useOwnOverlapConfirmation(state);
+  const [price, setPrice] = useDraftState("price", defaults?.price ?? "0.00");
   const errors = state.fieldErrors ?? {};
 
   useActionFeedback(state, {
@@ -106,10 +115,12 @@ function WorkspaceClassDialog({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     if (conflicts.confirmed) formData.set("confirmConflicts", "on");
+    own.apply(formData);
     startTransition(() => dispatch(formData));
   }
 
-  const showBanner = state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict";
+  const showBanner =
+    state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict" && state.error !== OWN_OVERLAP_ERROR;
 
   return (
     <DialogShell
@@ -120,7 +131,7 @@ function WorkspaceClassDialog({
       cancelLabel={t("cancel")}
       submitLabel={editing ? t("save") : t("create")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -141,6 +152,7 @@ function WorkspaceClassDialog({
                 data={catalog}
                 noneLabel={noneLabel}
                 defaultValues={defaults}
+                preferredSubjectId={editing ? null : defaultSubjectId}
                 errors={{
                   educationSystemId: message(errors.educationSystemId),
                   gradeId: message(errors.gradeId),
@@ -211,6 +223,13 @@ function WorkspaceClassDialog({
           conflicts={conflicts.conflicts}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
+        />
+        <OwnScheduleNotice
+          idPrefix="ws-class"
+          overlaps={own.overlaps}
+          total={own.total}
+          confirmed={own.confirmed}
+          onConfirmedChange={own.setConfirmed}
         />
       </div>
     </DialogShell>

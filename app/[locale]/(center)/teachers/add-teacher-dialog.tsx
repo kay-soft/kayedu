@@ -18,13 +18,14 @@ export function AddTeacherDialog({
   activeBranchId,
 }: {
   /** F1: where the actor may add a teacher (teacher.manage there). */
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; openToRequests: boolean }[];
   activeBranchId: string;
 }) {
   const t = useTranslations("Teachers");
 
   return (
     <DialogLauncher
+      draft="new-teacher"
       button={(openDialog) => (
         <Button className="h-11 px-4" onClick={openDialog}>
           <Plus className="size-4" />

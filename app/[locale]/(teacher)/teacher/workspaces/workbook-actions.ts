@@ -8,15 +8,14 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { resolveWorkspaceAccess } from "@/lib/db/workspaces";
 import {
-  isWorkspaceClassBuyer,
+  isWorkspaceTeacherStudent,
   searchWorkspaceBuyers,
-  workspaceAddCodes,
   workspaceCreateWorkbook,
   workspaceDeleteWorkbook,
   workspaceLinkSessionWorkbook,
   workspaceRecordStock,
-  workspaceRemoveCodes,
   workspaceSellWorkbook,
+  workspaceSetSellAt,
   workspaceUpdateWorkbook,
   workspaceVoidWorkbookSale,
 } from "@/lib/db/workspace-workbooks";
@@ -24,21 +23,19 @@ import type { WorkspaceActor } from "@/lib/db/workspace-attendance";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { parseCodeBatch } from "@/lib/workbook-codes";
 import {
-  CODE_ID_FIELD,
+  SELL_AT_SESSION_FIELD,
   workspaceSessionWorkbookLinkSchema,
-  workspaceWorkbookCodesAddSchema,
-  workspaceWorkbookCodesRemoveSchema,
   workspaceWorkbookCreateSchema,
   workspaceWorkbookDeleteSchema,
   workspaceWorkbookSaleSchema,
   workspaceWorkbookSaleVoidSchema,
+  workspaceWorkbookSellAtSchema,
   workspaceWorkbookStockSchema,
   workspaceWorkbookUpdateSchema,
   type WorkbookActionState,
 } from "@/lib/validation/workbooks";
-import { codeLineValues, configRefusal, saleRefusal, stockRefusal } from "./workbook-refusals";
+import { configRefusal, saleRefusal, stockRefusal } from "./workbook-refusals";
 import { displayName } from "@/lib/person-name";
 
 /**
@@ -122,47 +119,6 @@ export async function workspaceRecordStockAction(
   return { status: "recorded" };
 }
 
-export async function workspaceAddCodesAction(
-  _state: WorkbookActionState,
-  formData: FormData,
-): Promise<WorkbookActionState> {
-  const user = await getCurrentUser();
-  if (!user) return FORBIDDEN;
-  const actor = ownerActor(user);
-  const parsed = workspaceWorkbookCodesAddSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, workbookId, codes: text, note, restock } = parsed.data;
-  const batch = parseCodeBatch(text);
-  if (!batch.ok) {
-    if (batch.error === "codesRequired") return { fieldErrors: { codes: "codesRequired" } };
-    if (batch.error === "tooManyCodes") return { fieldErrors: { codes: "tooManyCodes" }, errorValues: { count: batch.count } };
-    return { fieldErrors: { codes: "badCodeLines" }, errorValues: codeLineValues(batch) };
-  }
-  const result = await workspaceAddCodes(prisma, actor, workspaceId, { workbookId, codes: batch.codes, note, restock });
-  if (!result.ok) return stockRefusal(result);
-  revalidateProducts(locale, workspaceId, workbookId);
-  return { status: "recorded", codeCount: batch.codes.length };
-}
-
-export async function workspaceRemoveCodesAction(
-  _state: WorkbookActionState,
-  formData: FormData,
-): Promise<WorkbookActionState> {
-  const user = await getCurrentUser();
-  if (!user) return FORBIDDEN;
-  const actor = ownerActor(user);
-  const parsed = workspaceWorkbookCodesRemoveSchema.safeParse({
-    ...Object.fromEntries(formData),
-    codeIds: [...new Set(formData.getAll(CODE_ID_FIELD).map((value) => String(value)))],
-  });
-  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, ...input } = parsed.data;
-  const result = await workspaceRemoveCodes(prisma, actor, workspaceId, input);
-  if (!result.ok) return stockRefusal(result);
-  revalidateProducts(locale, workspaceId, input.workbookId);
-  return { status: "recorded", codeCount: input.codeIds.length };
-}
-
 export async function workspaceSellWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
@@ -172,7 +128,7 @@ export async function workspaceSellWorkbookAction(
   const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, outsideBuyerConfirmed } =
+  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
     parsed.data;
   const result = await workspaceSellWorkbook(prisma, actor, workspaceId, {
     workbookId,
@@ -180,13 +136,11 @@ export async function workspaceSellWorkbookAction(
     buyer: buyerKind === "student" && studentProfileId ? { kind: "student", studentProfileId } : { kind: "walkIn", name: buyerName },
     expectedUnitPrice,
     sessionId,
-    outsideBuyerConfirmed,
   });
   if (!result.ok) return saleRefusal(result);
   revalidateProducts(locale, workspaceId, workbookId);
   revalidateSession(locale, workspaceId, sessionId);
-  // Z7: the codes go back to the seller once, for the done screen.
-  return { status: "sold", saleId: result.sale.id, workbookId, ...(result.codes.length > 0 ? { codes: result.codes } : {}) };
+  return { status: "sold", saleId: result.sale.id, workbookId };
 }
 
 export async function workspaceVoidWorkbookSaleAction(
@@ -198,8 +152,8 @@ export async function workspaceVoidWorkbookSaleAction(
   const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, saleId, reason, codesUsed } = parsed.data;
-  const result = await workspaceVoidWorkbookSale(prisma, actor, workspaceId, { saleId, reason, codesUsed });
+  const { locale, workspaceId, saleId, reason } = parsed.data;
+  const result = await workspaceVoidWorkbookSale(prisma, actor, workspaceId, { saleId, reason });
   if (!result.ok) return result.error === "reasonRequired" ? { fieldErrors: { reason: "required" } } : { error: result.error };
   revalidateProducts(locale, workspaceId, result.workbookId);
   revalidateSession(locale, workspaceId, result.sessionId);
@@ -241,21 +195,49 @@ export async function workspaceSessionWorkbookLinkAction(
 }
 
 /**
- * The Sell dialog's "is this one of the class's students?" (D-Z06 item 4), in
- * the owner's workspace. A boolean only; the sale re-checks under the lock.
+ * AA8 (D-AA8-3) — "Sell at" on a workspace workbook's page: every session of
+ * its class, or chosen sessions. The owner only (`workspace.workbooks.manage`).
+ */
+export async function workspaceSetSellAtAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
+  const parsed = workspaceWorkbookSellAtSchema.safeParse({
+    ...Object.fromEntries(formData),
+    sessionIds: [...new Set(formData.getAll(SELL_AT_SESSION_FIELD).map((value) => String(value)))],
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workspaceId, workbookId, sellAt, sessionIds } = parsed.data;
+  const result = await workspaceSetSellAt(prisma, actor, workspaceId, { workbookId, sessionsOnly: sellAt === "sessions", sessionIds });
+  if (!result.ok) {
+    if (result.error === "sessionsRequired") return { fieldErrors: { sessionIds: "sessionsRequired" } };
+    return { error: result.error };
+  }
+  revalidateProducts(locale, workspaceId, workbookId);
+  revalidatePath(`/${locale}${ROUTES.teacherWorkspaceSessions(workspaceId)}`, "layout");
+  return { status: "saved" };
+}
+
+/**
+ * The Sell dialog's "may this student buy it?" (D-AA8-1), in the owner's
+ * workspace. A boolean only; the sale re-checks under the lock.
  */
 export async function workspaceCheckWorkbookBuyerAction(
   workspaceId: string,
   workbookId: string,
   studentProfileId: string,
+  sessionId: string | null = null,
 ): Promise<boolean | null> {
-  const args = parseActionArgs(workspaceWorkbookBuyerArgs, [workspaceId, workbookId, studentProfileId]);
+  const args = parseActionArgs(workspaceWorkbookBuyerArgs, [workspaceId, workbookId, studentProfileId, sessionId]);
   if (!args) return null;
   const user = await getCurrentUser();
   if (!user) return null;
   const access = await resolveWorkspaceAccess(prisma, user.id, args[0]);
   if (!access) return null;
-  return isWorkspaceClassBuyer(prisma, access.centerId, args[1], args[2]);
+  return isWorkspaceTeacherStudent(prisma, access.centerId, args[1], args[2], args[3]);
 }
 
 /** The Sell dialog's buyer search: the owner's workspace students by name or code (never a phone). */

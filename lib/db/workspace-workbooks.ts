@@ -10,18 +10,18 @@ import {
   detachSessionWorkbook,
   sellSessionWorkbooksOrThrow,
   SessionWorkbookRefusal,
+  setWorkbookSellAt,
+  type SellAtError,
   type SessionSaleError,
   type SessionWorkbookLinkError,
 } from "./session-workbooks.ts";
 import { searchWords } from "./students.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import {
-  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
-  isClassBuyer,
+  isTeacherStudent,
   recordStockMovement,
-  removeWorkbookCodes,
   sellWorkbook,
   updateWorkbook,
   voidWorkbookSale,
@@ -44,8 +44,8 @@ import { WORKSPACE_CUT, type WorkspaceAuthError } from "./workspaces.ts";
  *
  * - **Authority**, re-run from the ids inside the write's own transaction
  *   (`authorizeWorkspaceActor` — W8c/W8d's gate): `workspace.workbooks.manage`
- *   to create, edit, receive, add codes, return / write off, delete and
- *   attach / detach (the owner only — no assistant key stands for it);
+ *   to create, edit, receive, return / write off, delete, attach / detach
+ *   and set "Sell at" (the owner only — no assistant key stands for it);
  *   `workspace.payments.manage` to sell and void (`payments.workspace` for an
  *   assistant). Every one also needs premium now and the workspace not
  *   archived (`assertWorkspaceWritable`), so a lapsed or archived workspace is
@@ -131,7 +131,7 @@ export function workspaceUpdateWorkbook(
 
 type StockResult =
   | { ok: true; movementId: string; onHand: number; active: boolean }
-  | { ok: false; error: StockMovementError | WorkspaceAuthError; onHand?: number; lines?: number[] };
+  | { ok: false; error: StockMovementError | WorkspaceAuthError; onHand?: number };
 
 /** Receive copies (at a new price, if given), return them, or adjust with a reason. */
 export function workspaceRecordStock(
@@ -151,39 +151,6 @@ export function workspaceRecordStock(
       restock: input.restock ? { price: input.restock.price, ...WORKSPACE_CUT } : null,
       actorUserId: actor.actorUserId,
     }),
-  );
-}
-
-/** Add codes (one batch, already parsed) to a codes product. */
-export function workspaceAddCodes(
-  db: PrismaClient,
-  actor: WorkspaceActor,
-  workspaceId: string,
-  input: { workbookId: string; codes: readonly string[]; note: string | null; restock: { price: number } | null },
-  now: Date = new Date(),
-): Promise<StockResult> {
-  return inWorkspace(db, actor, workspaceId, "workspace.workbooks.manage", now, (tx, auth) =>
-    addWorkbookCodes(tx, {
-      centerId: auth.centerId,
-      workbookId: input.workbookId,
-      codes: input.codes,
-      note: input.note,
-      restock: input.restock ? { price: input.restock.price, ...WORKSPACE_CUT } : null,
-      actorUserId: actor.actorUserId,
-    }),
-  );
-}
-
-/** Codes in stock taken out: returned (kept by the teacher) or written off with a reason. */
-export function workspaceRemoveCodes(
-  db: PrismaClient,
-  actor: WorkspaceActor,
-  workspaceId: string,
-  input: { workbookId: string; kind: "RETURNED" | "ADJUSTMENT"; codeIds: readonly string[]; note: string | null },
-  now: Date = new Date(),
-): Promise<StockResult> {
-  return inWorkspace(db, actor, workspaceId, "workspace.workbooks.manage", now, (tx, auth) =>
-    removeWorkbookCodes(tx, { ...input, centerId: auth.centerId, actorUserId: actor.actorUserId }),
   );
 }
 
@@ -215,10 +182,24 @@ export function workspaceLinkSessionWorkbook(
   });
 }
 
+/** AA8 (D-AA8-3) — "Sell at": every session of the product's class, or chosen sessions. */
+export function workspaceSetSellAt(
+  db: PrismaClient,
+  actor: WorkspaceActor,
+  workspaceId: string,
+  input: { workbookId: string; sessionsOnly: boolean; sessionIds: readonly string[] },
+  now: Date = new Date(),
+): Promise<{ ok: true } | { ok: false; error: SellAtError | WorkspaceAuthError }> {
+  return inWorkspace(db, actor, workspaceId, "workspace.workbooks.manage", now, async (tx, auth) => {
+    const result = await setWorkbookSellAt(tx, { ...input, centerId: auth.centerId, actorUserId: actor.actorUserId });
+    return result.ok ? { ok: true as const } : result;
+  });
+}
+
 // ── Selling and voiding (the owner; an assistant at a session) ──────────────
 
 export type WorkspaceSaleResult =
-  | { ok: true; sale: WorkbookSale; codes: string[] }
+  | { ok: true; sale: WorkbookSale }
   | { ok: false; error: SellWorkbookError | SessionSaleError | WorkspaceAuthError; onHand?: number };
 
 /**
@@ -238,7 +219,6 @@ export async function workspaceSellWorkbook(
     buyer: WorkbookBuyer;
     expectedUnitPrice: number;
     sessionId: string | null;
-    outsideBuyerConfirmed: boolean;
   },
   now: Date = new Date(),
 ): Promise<WorkspaceSaleResult> {
@@ -256,7 +236,6 @@ export async function workspaceSellWorkbook(
           paymentMethodId: method.id,
           buyer: input.buyer,
           expectedUnitPrice: input.expectedUnitPrice,
-          outsideBuyerConfirmed: input.outsideBuyerConfirmed,
           actorUserId: actor.actorUserId,
           onBehalfOfUserId: auth.onBehalfOfUserId,
           now,
@@ -282,7 +261,6 @@ export async function workspaceSellWorkbook(
             workbookId: input.workbookId,
             quantity: input.quantity,
             expectedUnitPrice: input.expectedUnitPrice,
-            outsideConfirmed: input.outsideBuyerConfirmed,
           },
         ],
         paymentMethodId: method.id,
@@ -296,7 +274,7 @@ export async function workspaceSellWorkbook(
       if (short) return { ok: false, error: "notEnoughStock", onHand: short.onHand };
       const sale = outcome.sales[0];
       if (!sale) return { ok: false, error: "notOffered" };
-      return { ok: true, sale, codes: outcome.codes[sale.id] ?? [] };
+      return { ok: true, sale };
     });
   } catch (error) {
     if (error instanceof SessionWorkbookRefusal) return { ok: false, error: error.error };
@@ -305,15 +283,15 @@ export async function workspaceSellWorkbook(
 }
 
 /**
- * Voids a sale (reason required; a codes sale may write its codes off as
- * used). An assistant voids only a sale made at a session within their
- * window — the session page's sales — never one from the product's page.
+ * Voids a sale (reason required). An assistant voids only a sale made at a
+ * session within their window — the session page's sales — never one from
+ * the product's page.
  */
 export function workspaceVoidWorkbookSale(
   db: PrismaClient,
   actor: WorkspaceActor,
   workspaceId: string,
-  input: { saleId: string; reason: string; codesUsed: boolean },
+  input: { saleId: string; reason: string },
   now: Date = new Date(),
 ): Promise<{ ok: true; workbookId: string; sessionId: string | null } | { ok: false; error: VoidWorkbookSaleError | WorkspaceAuthError }> {
   return inWorkspace(db, actor, workspaceId, "workspace.payments.manage", now, async (tx, auth) => {
@@ -329,7 +307,6 @@ export function workspaceVoidWorkbookSale(
       centerId: auth.centerId,
       saleId: sale.id,
       reason: input.reason,
-      codesUsed: input.codesUsed,
       actorUserId: actor.actorUserId,
       onBehalfOfUserId: auth.onBehalfOfUserId,
       now,
@@ -377,20 +354,21 @@ export async function searchWorkspaceBuyers(
   return rows.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "", studentCode: row.studentCode }));
 }
 
-/** Whether a workspace student counts as the product's class's (the Sell dialog's warning). */
-export async function isWorkspaceClassBuyer(
+/** Whether a workspace student may buy the product ("Students of this teacher", D-AA8-1) — the Sell dialog's block. */
+export async function isWorkspaceTeacherStudent(
   db: Db,
   centerId: string,
   workbookId: string,
   studentProfileId: string,
+  sessionId: string | null = null,
 ): Promise<boolean | null> {
   const book = await db.workbook.findFirst({
     where: scopedWhere(centerId, { id: workbookId, deletedAt: null }),
-    select: { id: true, classGroupId: true, buyerRule: true },
+    select: { teacherId: true, buyerRule: true },
   });
   if (!book) return null;
   if (book.buyerRule === "ANYONE") return true;
-  return isClassBuyer(db, centerId, book, studentProfileId);
+  return isTeacherStudent(db, centerId, book.teacherId, studentProfileId, sessionId);
 }
 
 export type { WorkbookPurchase };

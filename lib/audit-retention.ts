@@ -46,6 +46,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "refund.",
   "settlement.",
   "session.discount.",
+  // AA6 (T21): a session's branch cut changed, its payments recorded again.
+  "session.cut.change",
   "expense.",
   // Workbooks and codes: sales, the teacher's payment, deletes, and the stock
   // ledger (restock at a price, returns, write-offs — D-Z10 (a)).
@@ -70,10 +72,16 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "workspace.invitation.",
   "workspace.code.",
   "workspace.student.invite",
+  // AA10 (T33): a registration link made or revoked, and an account joining
+  // through one (a profile linked to the account — an identity link).
+  "workspace.joinLink.",
+  "workspace.join",
   // KayEdu: users (ban, sign-out, passwords), support mode, billing, premium,
   // a branch's lifecycle, deletes and limits.
   "platform.user.",
   "platform.support.",
+  // AA10 (T37): KayEdu opening a teacher's workspace read-only (a support session).
+  "platform.workspace.view",
   "platform.billing.",
   "platform.payment.",
   "platform.premium.",
@@ -98,10 +106,14 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.cancel",
   "session.close",
   "session.reschedule",
+  // AA6 (T17): the same session, new hours (the payments it voided have their own rows).
+  "session.hours.change",
   "session.rooms.update",
   "session.shareOverride.update",
   "session.workbook.attach",
   "session.workbook.detach",
+  // AA12 (T36, D-AA12-1): the note for students — ids only, never the text.
+  "session.studentNote.update",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",
@@ -111,12 +123,15 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "center.logo.update",
   "center.logo.remove",
   "catalog.selection.update",
+  "catalog.scope.update",
   "paymentMethod.",
   "expenseCategory.",
   "workbook.create",
   "workbook.update",
-  // Students and teachers: records, grades, photos.
+  // Students and teachers: records, grades, photos (old rows), imports (AA9 — counts only).
   "student.create",
+  "student.import",
+  "teacher.import",
   "student.delete",
   "student.promote",
   "student.grade.account",
@@ -136,9 +151,12 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // Workspaces (their links and codes are above).
   "workspace.create",
   "workspace.rename",
+  // AA10 (T32): the workspace's colour.
+  "workspace.color",
   "workspace.archive",
   "workspace.unarchive",
   "workspace.student.add",
+  "workspace.student.parent",
   // KayEdu's routine: the catalog, notices, notes, a branch's details.
   "platform.catalog.",
   "platform.announcement.",

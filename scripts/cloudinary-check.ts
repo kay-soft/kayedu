@@ -5,7 +5,8 @@
  *
  * Writes a PNG (bucket `avatars`) and an SVG card (bucket `id-cards`) under a
  * `_roundtrip/` key, checks every privacy rule a student's photo relies on,
- * then deletes both. Prints PASS/FAIL lines and never a URL, a signature or a
+ * then deletes both. AA7: the same for a signature (bucket `signatures`), and
+ * what a signature may be — its path, PNG only, 200 KB. Prints PASS/FAIL lines and never a URL, a signature or a
  * secret. Exit 1 on any failure.
  */
 import { readFileSync } from "node:fs";
@@ -13,7 +14,8 @@ import { join } from "node:path";
 
 import { storage } from "../lib/storage/index.ts";
 import { cloudinaryConfigured, cloudinaryLocation, cloudinaryRoot } from "../lib/storage/cloudinary.ts";
-import { AVATARS_BUCKET, ID_CARDS_BUCKET } from "../lib/storage-paths.ts";
+import { AVATARS_BUCKET, ID_CARDS_BUCKET, SIGNATURES_BUCKET } from "../lib/storage-paths.ts";
+import { signatureFilePureCases } from "./lib/aa7-cases.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const TTL = 60 * 10;
@@ -37,6 +39,7 @@ const pngKey = `_roundtrip/check.${version}.png`;
 const svgKey = `_roundtrip/card.${version}.svg`;
 const png = new Uint8Array(readFileSync(join(ROOT, "prisma/seed-data/media/student-yara.png")));
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#123456"/></svg>`;
+const signatureKey = `_roundtrip/signature.${version}.png`;
 const provider = storage();
 
 console.log(`Cloudinary round trip in ${cloudinaryRoot()}/ (PNG ${png.byteLength} bytes, SVG ${svg.length} bytes)`);
@@ -83,14 +86,25 @@ try {
   const stamp = await provider.lastModified(AVATARS_BUCKET, pngKey);
   check("lastModified() is the upload time", stamp !== null && Math.abs(stamp.getTime() - Date.now()) < 5 * 60_000, stamp?.toISOString() ?? "null");
 
+  // AA7 — a signature: private, and only through the expiring link.
+  check("upload a signature as a private image", await provider.upload(SIGNATURES_BUCKET, signatureKey, png, "image/png"));
+  const signatureLink = await provider.signedUrl(SIGNATURES_BUCKET, signatureKey, TTL);
+  const signaturePublicId = cloudinaryLocation(SIGNATURES_BUCKET, signatureKey).publicId;
+  check("its signed link works, its plain URL does not", (signatureLink ? await status(signatureLink) : 0) === 200 && [401, 404].includes(await status(`https://res.cloudinary.com/${cloud}/image/private/${signaturePublicId}.png`)));
+
   check("upload the SVG card (raw)", await provider.upload(ID_CARDS_BUCKET, svgKey, new Blob([svg], { type: "image/svg+xml" }), "image/svg+xml"));
   const card = await provider.download(ID_CARDS_BUCKET, svgKey);
   check("the card comes back byte-identical", Buffer.from(card ?? []).toString("utf8") === svg);
 } finally {
   await provider.remove(AVATARS_BUCKET, [pngKey]).catch(() => undefined);
   await provider.remove(ID_CARDS_BUCKET, [svgKey]).catch(() => undefined);
+  await provider.remove(SIGNATURES_BUCKET, [signatureKey]).catch(() => undefined);
 }
+check("the signature test object is deleted", (await provider.lastModified(SIGNATURES_BUCKET, signatureKey)) === null);
 check("both test objects are deleted", (await provider.lastModified(AVATARS_BUCKET, pngKey)) === null && (await provider.lastModified(ID_CARDS_BUCKET, svgKey)) === null);
+
+console.log("\nAA7 — what a signature may be");
+await signatureFilePureCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} Cloudinary check(s) failed.`);

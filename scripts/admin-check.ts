@@ -39,6 +39,9 @@
  * extending premium through the W6 writer (grant, extend, 400 days, a void
  * leaving premium alone), the month's collected total, and the statics.
  *
+ * AA2 (D-AA2) gives premium a start date (§9c2, §9i2): premium = (premiumFrom
+ * null or <= now) and premiumUntil > now.
+ *
  * W6 (D-W35) adds §9: premium — `isPremium` at the boundary instant, the
  * end-date rule in Cairo (past and 401 days refused, exactly 400 allowed),
  * every non-admin role refused on lookup, grant, extend and revoke by direct
@@ -69,7 +72,7 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
-import { type CenterLifecycleState } from "@prisma/client";
+import { type CenterLifecycleState, type Prisma } from "@prisma/client";
 import {
   ACCESSIBLE_LIFECYCLE_STATES,
   addBranchToOrganization,
@@ -104,6 +107,11 @@ import {
   isPremium,
   premiumEndDay,
   premiumEndDayError,
+  premiumFromForDay,
+  premiumNowWhere,
+  premiumScheduledWhere,
+  premiumStartDay,
+  premiumStartDayError,
   premiumStatus,
   premiumToday,
   premiumUntilForDay,
@@ -187,13 +195,23 @@ import {
   type PlatformAuditFilters,
 } from "../lib/db/support-sessions.ts";
 import { writeAuditRow } from "../lib/db/audit-row.ts";
-import { loadAuditFeed } from "../lib/db/audit-feed.ts";
+import { auditPeopleOptions, loadAuditFeed } from "../lib/db/audit-feed.ts";
 import { platformAuditParamsSchema, supportStartSchema } from "../lib/validation/admin.ts";
 import { auditRangeBounds, parseAuditFilterParams } from "../lib/validation/audit.ts";
 import { AUDIT_CATEGORIES } from "../lib/audit-categories.ts";
 import { DASHBOARD_MONTHS, DASHBOARD_WEEKS, organizationState, platformDashboard } from "../lib/db/platform-dashboard.ts";
-import { HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
+import { CHECKLIST_ITEMS, HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
 import { ADMIN_NOTE_AUDIT_ACTION, addAdminNote, listAdminNotes } from "../lib/db/admin-notes.ts";
+// AA10 (T37, D-AA10-10 … D-AA10-13): KayEdu's read-only view of a teacher's workspace.
+import {
+  WORKSPACE_VIEW_AUDIT_ACTION,
+  adminTeacherWorkspaces,
+  adminWorkspaceHeader,
+  liveWorkspaceView,
+  startWorkspaceView,
+  workspaceViewData,
+} from "../lib/db/admin-workspaces.ts";
+import { auditRetentionTier } from "../lib/audit-retention.ts";
 
 const prisma = await gatePrisma();
 
@@ -230,7 +248,21 @@ function check(name: string, passed: boolean, detail = "") {
   }
 }
 
+const AA10_EMAIL_PREFIX = "admin-check-aa10-";
+
 async function cleanup() {
+  // AA10: the workspace-view fixtures — a support session restricts its workspace, so it and its rows go first.
+  const aa10Orgs = await prisma.organization.findMany({ where: { owner: { email: { startsWith: AA10_EMAIL_PREFIX } } }, select: { id: true } });
+  const aa10Centers = await prisma.center.findMany({ where: { organizationId: { in: aa10Orgs.map((org) => org.id) } }, select: { id: true } });
+  const aa10CenterIds = aa10Centers.map((center) => center.id);
+  if (aa10CenterIds.length > 0) {
+    const sessions = await prisma.supportSession.findMany({ where: { centerId: { in: aa10CenterIds } }, select: { id: true } });
+    const ids = sessions.map((row) => row.id);
+    await deleteAuditRows(prisma, { OR: [{ centerId: { in: aa10CenterIds } }, { supportSessionId: { in: ids } }] });
+    await prisma.supportSession.deleteMany({ where: { id: { in: ids } } });
+    await prisma.center.deleteMany({ where: { id: { in: aa10CenterIds } } });
+  }
+  await prisma.organization.deleteMany({ where: { id: { in: aa10Orgs.map((org) => org.id) } } });
   // Y22: notes (author RESTRICT), the premium payment, the plan, the workspace and its personal organization.
   await prisma.adminNote.deleteMany({ where: { OR: [{ author: { email: { startsWith: "admin-check-" } } }, { user: { email: { startsWith: Y22_EMAIL_PREFIX } } }] } });
   await deleteAuditRows(prisma, { action: "platform.note.create", actor: { email: { startsWith: "admin-check-" } } });
@@ -392,6 +424,17 @@ async function main() {
         settingsRow.centerDataVisibilityDays === 365 &&
         settingsRow.teacherDataVisibilityDays === 30,
       JSON.stringify(settingsRow),
+    );
+
+    const picks = await prisma.centerCatalogSelection.findMany({
+      where: { centerId: centerA.id },
+      select: { kind: true, active: true, grade: { select: { nameEn: true } } },
+    });
+    check(
+      "AA4: it starts with the shared grades picked — Grade 1 to Grade 12 among them — and no system or subject",
+      picks.every((row) => row.kind === "GRADE" && row.active) &&
+        Array.from({ length: 12 }, (_, index) => `Grade ${index + 1}`).every((name) => picks.some((row) => row.grade?.nameEn === name)),
+      picks.map((row) => row.grade?.nameEn ?? row.kind).join(", "),
     );
 
     const ownerInvitation = await prisma.invitation.findFirst({
@@ -738,6 +781,7 @@ async function main() {
   await checkPremium(admin.id, centerA.id);
   await checkAdminUsers(admin.id, centerA.id);
   await checkSupportMode(admin.id, centerA.id, centerB.id);
+  await checkWorkspaceView(admin.id);
   await checkBilling(admin.id);
   await checkDashboardHealthNotes(admin.id);
   await checkPlatformLimits(admin.id);
@@ -923,10 +967,10 @@ async function checkPremium(adminId: string, centerId: string) {
 
   // ── 9a. The predicate, at the boundary instant — no job involved ──────────
   const now = new Date("2026-11-07T10:00:00.000Z");
-  check("isPremium: premiumUntil equal to now is NOT premium", !isPremium({ premiumUntil: new Date(now) }, now));
-  check("isPremium: one millisecond after now is premium", isPremium({ premiumUntil: new Date(now.getTime() + 1) }, now));
-  check("isPremium: a past date is not premium", !isPremium({ premiumUntil: new Date(now.getTime() - 86_400_000) }, now));
-  check("isPremium: null (never premium) is not premium", !isPremium({ premiumUntil: null }, now) && !isPremium(null, now));
+  check("isPremium: premiumUntil equal to now is NOT premium", !isPremium({ premiumFrom: null, premiumUntil: new Date(now) }, now));
+  check("isPremium: one millisecond after now is premium", isPremium({ premiumFrom: null, premiumUntil: new Date(now.getTime() + 1) }, now));
+  check("isPremium: a past date is not premium", !isPremium({ premiumFrom: null, premiumUntil: new Date(now.getTime() - 86_400_000) }, now));
+  check("isPremium: null (never premium) is not premium", !isPremium({ premiumFrom: null, premiumUntil: null }, now) && !isPremium(null, now));
 
   // ── 9b. The end-date rule, in Cairo ───────────────────────────────────────
   const today = premiumToday(now);
@@ -953,15 +997,16 @@ async function checkPremium(adminId: string, centerId: string) {
     ["2026-01-01", "2026-04-24", "2026-07-15", "2026-10-30", "2026-12-31"].every((day) => premiumEndDay(premiumUntilForDay(day)) === day),
   );
   const endsToday = premiumUntilForDay(today);
-  check("The picked day itself is still premium at its last minute in Cairo", isPremium({ premiumUntil: endsToday }, new Date(endsToday.getTime() - 60_000)));
-  check("…and not at its end", !isPremium({ premiumUntil: endsToday }, endsToday));
+  check("The picked day itself is still premium at its last minute in Cairo", isPremium({ premiumFrom: null, premiumUntil: endsToday }, new Date(endsToday.getTime() - 60_000)));
+  check("…and not at its end", !isPremium({ premiumFrom: null, premiumUntil: endsToday }, endsToday));
 
   // ── 9c. What the card and the admin page show ─────────────────────────────
-  const soon = premiumStatus(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS)), now);
-  const notSoon = premiumStatus(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS + 1)), now);
-  const lastDay = premiumStatus(premiumUntilForDay(today), now);
-  const expired = premiumStatus(premiumUntilForDay(plus(-3)), now);
-  check("Status: null is Not premium", premiumStatus(null, now).kind === "none");
+  const statusUntil = (premiumUntil: Date | null) => premiumStatus({ premiumFrom: null, premiumUntil }, now);
+  const soon = statusUntil(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS)));
+  const notSoon = statusUntil(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS + 1)));
+  const lastDay = statusUntil(premiumUntilForDay(today));
+  const expired = statusUntil(premiumUntilForDay(plus(-3)));
+  check("Status: null is Not premium", statusUntil(null).kind === "none");
   check(
     `Status: ${PREMIUM_ENDING_SOON_DAYS} days left is "ending soon", ${PREMIUM_ENDING_SOON_DAYS + 1} is not (one constant, 14)`,
     PREMIUM_ENDING_SOON_DAYS === 14 &&
@@ -971,6 +1016,36 @@ async function checkPremium(adminId: string, centerId: string) {
   );
   check("Status: the last day reads 0 days left", lastDay.kind === "active" && lastDay.daysLeft === 0 && lastDay.endDay === today);
   check("Status: a past end is Expired on that day", expired.kind === "expired" && expired.endDay === plus(-3));
+
+  // ── 9c2. The start (AA2, D-AA2) — OLD "premium = premiumUntil > now" -> NEW
+  // "premium = (premiumFrom null or <= now) and premiumUntil > now" ──────────
+  const ahead = { premiumFrom: premiumFromForDay(plus(5)), premiumUntil: premiumUntilForDay(plus(40)) };
+  check("A start still ahead is not premium", !isPremium(ahead, now));
+  check("A start today is premium", isPremium({ premiumFrom: premiumFromForDay(today), premiumUntil: premiumUntilForDay(plus(1)) }, now));
+  check(
+    "The start is inclusive: premium at its instant, not 1 ms before",
+    isPremium(ahead, ahead.premiumFrom) && !isPremium(ahead, new Date(ahead.premiumFrom.getTime() - 1)),
+  );
+  check("A start alone gives nothing: no end is not premium", !isPremium({ premiumFrom: premiumFromForDay(plus(-5)), premiumUntil: null }, now));
+  check("A period that has ended is not premium whatever its start", !isPremium({ premiumFrom: premiumFromForDay(plus(-9)), premiumUntil: premiumUntilForDay(plus(-3)) }, now));
+  const scheduled = premiumStatus(ahead, now);
+  check(
+    "Status: a start ahead reads Premium from that day, with its end",
+    scheduled.kind === "scheduled" && scheduled.startDay === plus(5) && scheduled.endDay === plus(40),
+    JSON.stringify(scheduled),
+  );
+  check(
+    "A start day begins at that day's own Cairo midnight, and reads back as the picked day (clock changes included)",
+    premiumFromForDay("2026-12-31").toISOString() === "2026-12-30T22:00:00.000Z" &&
+      ["2026-01-01", "2026-04-24", "2026-07-15", "2026-10-30", "2026-12-31"].every((day) => premiumStartDay(premiumFromForDay(day)) === day),
+  );
+  check(
+    "Start day: after the end day is refused, the same day and a past day are not, a made-up day is",
+    premiumStartDayError(plus(2), plus(1)) === "endBeforeStart" && premiumStartDayError(plus(1), plus(1)) === null &&
+      premiumStartDayError(plus(-10), plus(1)) === null && premiumStartDayError("2026-02-30", plus(1)) === "invalidStartDate",
+  );
+  const nextPaid = premiumPaymentPeriod(ahead.premiumUntil, 1, now);
+  check("A premium payment on a period that starts later continues it (extend), never grants over it", nextPaid.extend && nextPaid.from === plus(41));
 
   // ── 9d. Fixtures: the account, and one actor per non-admin role ───────────
   const target = await prisma.user.create({
@@ -1074,7 +1149,7 @@ async function checkPremium(adminId: string, centerId: string) {
     "Grant stores the end of that day in Cairo, and the account is premium on the next read",
     granted.ok &&
       granted.account.premiumUntil?.toISOString() === premiumUntilForDay(realPlus(30)).toISOString() &&
-      isPremium({ premiumUntil: await premiumOf() }),
+      isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }),
     JSON.stringify(granted),
   );
   const grantAgain = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(60) });
@@ -1106,11 +1181,11 @@ async function checkPremium(adminId: string, centerId: string) {
   // An expired period: not premium, extend refused, a new grant allowed.
   await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: new Date(realNow.getTime() - 60_000) } });
   const extendExpired = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
-  check("An expired account is not premium, and extend refuses it (notPremium)", !isPremium({ premiumUntil: await premiumOf() }) && !extendExpired.ok && extendExpired.error === "notPremium");
+  check("An expired account is not premium, and extend refuses it (notPremium)", !isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }) && !extendExpired.ok && extendExpired.error === "notPremium");
   const lapsedGate = await requirePremium(prisma, target.id);
   check("requirePremium refuses an expired account with premiumRequired", !lapsedGate.ok && lapsedGate.error === "premiumRequired");
   const renewed = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(5) });
-  check("Grant renews an expired account", renewed.ok && isPremium({ premiumUntil: await premiumOf() }));
+  check("Grant renews an expired account", renewed.ok && isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }));
   const revokedAgain = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
   check("…and revoke ends it again", revokedAgain.ok);
 
@@ -1144,16 +1219,19 @@ async function checkPremium(adminId: string, centerId: string) {
     "Every row: no centre, the admin as actor, the User as entity",
     rows.length === 5 && rows.every((row) => row.centerId === null && row.actorUserId === adminId && row.entityType === "User" && row.entityId === target.id),
   );
+  // AA2 old -> new (the AA2 prompt's allowed change): a grant or extend row's
+  // after was { premiumUntil } -> { premiumFrom, premiumUntil }; a revoke's is unchanged.
+  const startedToday = premiumFromForDay(realPlus(0)).toISOString();
   const expectedAfter = [
-    premiumUntilForDay(realPlus(30)).toISOString(),
-    premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString(),
-    null,
-    premiumUntilForDay(realPlus(5)).toISOString(),
-    null,
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(30)).toISOString() },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString() },
+    { premiumUntil: null },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(5)).toISOString() },
+    { premiumUntil: null },
   ];
   check(
-    "Every row carries the new end date only ({ premiumUntil }) and no before",
-    rows.every((row, index) => row.before === null && JSON.stringify(row.after) === JSON.stringify({ premiumUntil: expectedAfter[index] })),
+    "Every row carries the new instants only (grant and extend { premiumFrom, premiumUntil }, revoke { premiumUntil }) and no before",
+    rows.every((row, index) => row.before === null && JSON.stringify(row.after) === JSON.stringify(expectedAfter[index])),
     JSON.stringify(rows.map((row) => [row.before, row.after])),
   );
   const serialised = JSON.stringify(rows);
@@ -1162,6 +1240,51 @@ async function checkPremium(adminId: string, centerId: string) {
     !serialised.includes("@") && !serialised.toLowerCase().includes(PREMIUM_TARGET_EMAIL) && !serialised.includes("Premium Target") &&
       rows.every((row) => forbiddenAuditKey(row.after) === null && forbiddenAuditKey(row.before) === null),
   );
+
+  // ── 9i2. A start date through the real writers (AA2, T57) ─────────────────
+  const later = await makeUser("start");
+  const periodOf = () => prisma.user.findUniqueOrThrow({ where: { id: later.id }, select: { premiumFrom: true, premiumUntil: true } });
+  const future = await grantPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(7), endDay: realPlus(37) });
+  const futurePeriod = await periodOf();
+  const gateNow = await requirePremium(prisma, later.id);
+  const gateThen = await requirePremium(prisma, later.id, premiumFromForDay(realPlus(7)));
+  check(
+    "Grant with a later start stores both instants; requirePremium refuses today and passes from that day, with no job",
+    future.ok && futurePeriod.premiumFrom?.getTime() === premiumFromForDay(realPlus(7)).getTime() &&
+      futurePeriod.premiumUntil?.getTime() === premiumUntilForDay(realPlus(37)).getTime() && !gateNow.ok && gateThen.ok,
+  );
+  const listed = async (where: Prisma.UserWhereInput) => (await prisma.user.count({ where: { AND: [{ id: later.id }, where] } })) === 1;
+  check(
+    "The database filters agree: starting later, not premium now",
+    (await listed(premiumScheduledWhere(new Date()))) && !(await listed(premiumNowWhere(new Date()))) &&
+      (await listed(premiumNowWhere(premiumFromForDay(realPlus(7))))),
+  );
+  const over = await grantPremium(prisma, { actorUserId: adminId, userId: later.id, endDay: realPlus(60) });
+  check("Granting over a period that starts later is refused (alreadyPremium)", !over.ok && over.error === "alreadyPremium");
+  const unmoved = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(7), endDay: realPlus(37) });
+  const moved = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(0), endDay: realPlus(37) });
+  check(
+    "A period that starts later may move its start and keep its end; the same two dates again are notLater",
+    !unmoved.ok && unmoved.error === "notLater" && moved.ok && isPremium(await periodOf()),
+  );
+  const paused = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(3), endDay: realPlus(90) });
+  check("A later start on a running premium is refused (startWhileActive) and changes nothing", !paused.ok && paused.error === "startWhileActive" && isPremium(await periodOf()));
+  const backwards = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(95), endDay: realPlus(90) });
+  check("A start after the end is refused (endBeforeStart)", !backwards.ok && backwards.error === "endBeforeStart");
+  const kept = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, endDay: realPlus(90) });
+  check("Extending without a start keeps the stored one", kept.ok && (await periodOf()).premiumFrom?.getTime() === premiumFromForDay(realPlus(0)).getTime());
+  const cleared = await revokePremium(prisma, { actorUserId: adminId, userId: later.id });
+  const clearedPeriod = await periodOf();
+  check("Revoke clears the start with the end", cleared.ok && clearedPeriod.premiumFrom === null && clearedPeriod.premiumUntil === null);
+  check(
+    "The grant schema takes an optional start, refused after the end",
+    premiumGrantSchema.safeParse({ locale: "en", userId: later.id, startDay: realPlus(1), endDay: realPlus(2) }).success &&
+      !premiumGrantSchema.safeParse({ locale: "en", userId: later.id, startDay: realPlus(3), endDay: realPlus(2) }).success,
+  );
+  const compared = ["app", "components", "lib"]
+    .flatMap((dir) => sourceFiles(dir))
+    .filter((file) => file !== "lib/auth/premium.ts" && file !== "lib/db/premium.ts" && /premiumFrom:\s*\{|premiumFrom\??\.getTime\(\)/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Nothing outside lib/auth/premium.ts and its writer compares premiumFrom with a time", compared.length === 0, compared.join(", "));
 
   // ── 9j. Statics: admin-only by nav and action, and nothing gated yet ──────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
@@ -1461,6 +1584,133 @@ async function checkAdminUsers(adminId: string, centerId: string) {
 }
 
 
+// ── 11b. AA10 (T37): the read-only view of a teacher's workspace ────────────
+
+/**
+ * AA10 (D-AA10-10 … D-AA10-13). OLD -> NEW (listed in the AA10 prompt): a
+ * support session was opened only at a BRANCH (Y20) -> also, read-only, at a
+ * PERSONAL workspace (`platform.workspace.view`). The money refusal assertions
+ * of section 11 are unchanged.
+ */
+async function checkWorkspaceView(adminId: string) {
+  console.log("\nAA10 — the admin's read-only view of a teacher's workspace (T37)");
+  const teacher = await prisma.user.create({
+    data: { firstName: "Aa10", lastName: "Teacher", email: `${AA10_EMAIL_PREFIX}teacher@kayedu.test`, locale: "en", authId: `admin-check-aa10-auth-${randomUUID()}` },
+  });
+  const other = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Other", email: `${AA10_EMAIL_PREFIX}other@kayedu.test`, locale: "en" } });
+  const notAdmin = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Staff", email: `${AA10_EMAIL_PREFIX}staff@kayedu.test`, locale: "en" } });
+  const ws = await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: teacher.id, firstName: "Aa10", lastName: "Teacher", email: teacher.email, phone: null }, name: "AA10 workspace" }),
+  );
+  const otherWs = await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: other.id, firstName: "Aa10", lastName: "Other", email: other.email, phone: null }, name: "AA10 other" }),
+  );
+  const wsId = ws.center.id;
+  const student = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Student", email: `${AA10_EMAIL_PREFIX}student@kayedu.test`, locale: "en", phone: "+201011110000" } });
+  await prisma.studentProfile.create({
+    data: { userId: student.id, centerId: wsId, studentCode: `AA10-${randomUUID().slice(0, 6)}`, firstName: "Aa10", lastName: "Student", phone: "+201011110000" },
+  });
+
+  // ── Reached only through a teacher (rule 13) ─────────────────────────────
+  const refusedList = await adminTeacherWorkspaces(prisma, { actorUserId: notAdmin.id, teacherUserId: teacher.id });
+  check("AA10: a non-admin cannot list a teacher's workspaces (forbidden)", !refusedList.ok && refusedList.error === "forbidden");
+  const listed = await adminTeacherWorkspaces(prisma, { actorUserId: adminId, teacherUserId: teacher.id });
+  check(
+    "AA10: the admin lists exactly that teacher's PERSONAL workspaces — never another teacher's",
+    listed.ok && listed.rows.length === 1 && listed.rows[0].id === wsId && !listed.rows.some((row) => row.id === otherWs.center.id) && listed.rows[0].students === 1,
+  );
+  const adminWorkspacesSource = readSource(join(process.cwd(), "lib/db/admin-workspaces.ts"));
+  const centreListSources = ["app/[locale]/(admin)/admin/centers", "app/[locale]/(admin)/admin/organizations", "app/[locale]/(admin)/admin/platform"]
+    .flatMap((dir) => sourceFiles(dir))
+    .map((file) => stripComments(readSource(join(process.cwd(), file))));
+  check(
+    "AA10 (rule 13): the admin workspace list is reached only through a teacher — its reader takes the teacher's id, and no centre list, organization page or KPI imports it",
+    /organization: \{ ownerUserId: teacherUserId \}/.test(adminWorkspacesSource) &&
+      /adminTeacherWorkspaces\(/.test(stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/[id]/page.tsx")))) &&
+      /adminTeacherWorkspaces\(/.test(stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/teachers/actions.ts")))) &&
+      centreListSources.every((source) => !/admin-workspaces/.test(source)),
+  );
+  const branchRow = await prisma.center.findFirst({ where: { slug: SLUG_A }, select: { id: true } });
+  check(
+    "AA10: a branch id is no workspace to the view (header not found), and a workspace's header is found",
+    branchRow !== null &&
+      (await adminWorkspaceHeader(prisma, { actorUserId: adminId, workspaceId: branchRow.id })) === null &&
+      (await adminWorkspaceHeader(prisma, { actorUserId: adminId, workspaceId: wsId }))?.teacherUserId === teacher.id,
+  );
+
+  // ── Opening it: a support session for the workspace, reason required ─────
+  const forbidden = await startWorkspaceView(prisma, { actorUserId: notAdmin.id, workspaceId: wsId, reason: "abuse report" });
+  check("AA10: only a platform admin opens a workspace view (forbidden)", !forbidden.ok && forbidden.error === "forbidden");
+  const blank = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: wsId, reason: "  " });
+  check("AA10: a workspace view needs a reason (reasonRequired)", !blank.ok && blank.error === "reasonRequired");
+  const notWorkspace = await prisma.center.findFirst({ where: { slug: SLUG_A }, select: { id: true } });
+  if (notWorkspace) {
+    const branchRefused = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: notWorkspace.id, reason: "x" });
+    check("AA10: a branch cannot be opened through the workspace view (notFound)", !branchRefused.ok && branchRefused.error === "notFound");
+  }
+  const noticesBefore = await prisma.notification.count({ where: { userId: teacher.id } });
+  const started = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: wsId, reason: "Teacher reported missing classes" });
+  check("AA10: a platform admin opens the workspace read-only", started.ok);
+  if (!started.ok) return;
+  const session = started.session;
+  check(
+    `AA10: it is a SupportSession for the workspace's centre, ${SUPPORT_SESSION_MINUTES} minutes, the reason on the session`,
+    session.centerId === wsId && session.adminUserId === adminId && session.reason === "Teacher reported missing classes" &&
+      session.endsAt.getTime() - session.startedAt.getTime() === SUPPORT_SESSION_MINUTES * 60_000,
+  );
+  const viewRow = await prisma.auditLog.findFirst({ where: { action: WORKSPACE_VIEW_AUDIT_ACTION, entityId: session.id } });
+  check(
+    "AA10: platform.workspace.view is audited at the workspace, PLATFORM_SUPPORT with its session, ids only (the teacher, the end — never the reason)",
+    viewRow?.centerId === wsId && viewRow.actorUserId === adminId && viewRow.actorKind === "PLATFORM_SUPPORT" && viewRow.supportSessionId === session.id &&
+      forbiddenAuditKey(viewRow.after) === null && JSON.stringify(viewRow.after).includes(teacher.id) && !JSON.stringify(viewRow).includes("missing classes"),
+  );
+  check("AA10: platform.workspace.view is kept 5 years (support-mode rows)", auditRetentionTier(WORKSPACE_VIEW_AUDIT_ACTION) === "FIVE_YEARS");
+  const platformAudit = await listPlatformAudit(prisma, {
+    actorUserId: adminId,
+    scope: "platform",
+    filters: { actorUserId: null, centerId: null, action: WORKSPACE_VIEW_AUDIT_ACTION, from: null, to: null },
+    page: 1,
+  });
+  check("AA10: the row is on /admin/audit", platformAudit.ok && platformAudit.rows.some((row) => row.entityId === session.id));
+  const branchTrail = await prisma.auditLog.count({ where: { action: WORKSPACE_VIEW_AUDIT_ACTION, actorKind: "USER" } });
+  check("AA10: no USER row is ever written for a workspace view (the branches' and teachers' trails read USER rows only)", branchTrail === 0);
+  check("AA10: the teacher is not told (no notice written)", (await prisma.notification.count({ where: { userId: teacher.id } })) === noticesBefore);
+
+  // ── It grants nothing: never a tenant relation ───────────────────────────
+  check(
+    "AA10: the workspace view is no tenant relation — the support-mode resolver reads accessible branches only",
+    (await liveSupportSession(prisma, adminId)) === null && (await liveWorkspaceView(prisma, adminId, wsId))?.id === session.id,
+  );
+  const data = await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: wsId });
+  check(
+    "AA10: while live, the view reads the workspace — students with names and codes and Linked / Not linked, no phone or email",
+    data.ok && data.students.length === 1 && data.students[0].linked === false &&
+      !JSON.stringify(data.students).includes("+20101111") && !/"(phone|email)"/.test(JSON.stringify(data.students)),
+  );
+  check(
+    "AA10: another admin, or this admin on another workspace, holds no view (noSession)",
+    !(await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: otherWs.center.id })).ok,
+  );
+  const viewSources = [
+    "lib/db/admin-workspaces.ts",
+    "app/[locale]/(admin)/admin/workspaces/[id]/page.tsx",
+    "app/[locale]/(admin)/admin/workspaces/actions.ts",
+  ].map((file) => stripComments(readSource(join(process.cwd(), file))));
+  check(
+    "AA10: the view writes nothing but its own session — no create, update or delete of workspace data, no money writer, no answer read (rule 11)",
+    !/\.(create|update|upsert|delete)(Many)?\(/.test(viewSources[0].replace(/tx\.supportSession\.create\(/, "")) &&
+      !/recordPayment|voidPayment|refundPayment|sellWorkbook|workspaceCheckIn|assessmentAnswer|assessmentOption|isCorrect/.test(viewSources.join("\n")) &&
+      (viewSources[2].match(/export async function/g) ?? []).length === 2,
+  );
+
+  // ── Exit ends it, like support mode ──────────────────────────────────────
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  check("AA10: after Exit the view reads nothing (noSession)", !(await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: wsId })).ok);
+  const ended = await prisma.supportSession.findUniqueOrThrow({ where: { id: session.id } });
+  const endRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.end, entityId: session.id } });
+  check("AA10: Exit closes the session (EXIT) and audits platform.support.end as PLATFORM_SUPPORT", ended.endReason === "EXIT" && endRow?.actorKind === "PLATFORM_SUPPORT");
+}
+
 // ── 11. Y20 (D-Y20): support mode ───────────────────────────────────────────
 
 async function checkSupportMode(adminId: string, centerId: string, otherCenterId: string) {
@@ -1553,7 +1803,8 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   }
   const ownerMoney = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.void", entityType: "Payment", entityId: randomUUID() });
   check("The branch's own Owner still voids (the refusal is the support session's alone)", ownerMoney.actorKind === "USER");
-  const migration = readSource(join(process.cwd(), "prisma/migrations/20261202140000_y20_support_mode/migration.sql"));
+  // AA6 replaced the function to add session.cut.change: the list is read from its last definition.
+  const migration = readSource(join(process.cwd(), "prisma/migrations/20261217090000_aa6_session_cut_change/migration.sql"));
   const sqlList = migration.slice(migration.indexOf("IF NEW.\"action\" IN ("), migration.indexOf("RAISE EXCEPTION 'supportReadOnlyMoney"));
   const sqlActions = [...sqlList.matchAll(/'([a-z.]+)'/g)].map((match) => match[1]).filter((action) => action !== "settlement.%");
   check("The database's money list is exactly SUPPORT_READ_ONLY_MONEY_ACTIONS (+ settlement.*)",
@@ -1608,6 +1859,20 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   const ownerFeed = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 }, { personId: owner.id });
   check("The branch trail's person filter shows that person's rows only", ownerFeed.entries.some((entry) => entry.id === ownerRow.id) &&
     ownerFeed.entries.every((entry) => entry.actorName !== null));
+  // AA1 (D-AA1): the branch trail's "Who" lists its live staff only; a teacher's rows still show unfiltered.
+  const auditTeacher = await prisma.user.create({ data: { firstName: "Audit", lastName: "Teacher", email: `${Y22_EMAIL_PREFIX}audit-teacher@kayedu.test`, locale: "en" } });
+  await prisma.membership.create({ data: { centerId, userId: auditTeacher.id, role: "TEACHER", joinedAt: new Date() } });
+  const teacherRow = await writeAuditRow(prisma, { centerId, actorUserId: auditTeacher.id, action: "class.update", entityType: "ClassGroup", entityId: randomUUID() });
+  const picker = await auditPeopleOptions(prisma, centerId);
+  const staffHere = await prisma.membership.findMany({
+    where: { centerId, role: { in: ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT"] }, active: true, removedAt: null },
+    select: { userId: true },
+  });
+  check("The branch trail's person choices are its live staff, and no teacher",
+    !picker.some((person) => person.id === auditTeacher.id) &&
+      JSON.stringify(picker.map((person) => person.id).sort()) === JSON.stringify([...new Set(staffHere.map((row) => row.userId))].sort()));
+  check("…while the unfiltered trail still shows what a teacher did",
+    (await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 })).entries.some((entry) => entry.id === teacherRow.id));
   const after = new Date(ownerRow.createdAt.getTime() + 60 * 60 * 1000);
   const before = new Date(ownerRow.createdAt.getTime() - 60 * 60 * 1000);
   const inRange = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, from: before, to: after }, page: 1 });
@@ -1966,8 +2231,13 @@ async function checkDashboardHealthNotes(adminId: string) {
     signInKnown: true,
     activeStudents: 1,
     sessionsThisWeek: 1,
-    checklist: { rooms: true, classes: true, teachers: true, paymentMethods: true, firstSession: true },
+    checklist: { rooms: true, classes: true, teachers: true, paymentMethods: true },
   };
+  // AA1 (D-AA1, old → new): the checklist is four items — "first session held" is gone.
+  check("The setup checklist is rooms, classes, teachers and payment methods (no first session)",
+    CHECKLIST_ITEMS.join() === "rooms,classes,teachers,paymentMethods");
+  check("A set-up branch that never held a session is not 'setup incomplete' (it is still 'no recent sessions')",
+    healthFlags({ ...healthy, lastSessionHeld: null }, "ACTIVE", now).join() === "noRecentSessions");
   check("A busy, set-up branch carries no flag", healthFlags(healthy, "ACTIVE", now).length === 0);
   check(`No session held in ${HEALTH_RECENT_DAYS} days → noRecentSessions`,
     healthFlags({ ...healthy, lastSessionHeld: shiftDay(today, -(HEALTH_RECENT_DAYS + 1)) }, "ACTIVE", now).includes("noRecentSessions") &&
@@ -2157,11 +2427,11 @@ async function checkDashboardHealthNotes(adminId: string) {
   check("The busy branch: last session held today, a staff sign-in yesterday, 1 active student, ≥ 1 session this week",
     busy?.lastSessionHeld === today && busy.lastStaffSignIn?.getTime() === now.getTime() - 86_400_000 && busy.activeStudents === 1 && busy.sessionsThisWeek >= 1,
     JSON.stringify(busy));
-  check("…its checklist is complete (rooms, classes, teachers, payment methods, first session) and it carries no flag",
+  check("…its checklist is complete (rooms, classes, teachers, payment methods) and it carries no flag",
     busy !== undefined && Object.values(busy.checklist).every(Boolean) && busy.flags.length === 0, JSON.stringify(busy));
   check("The idle branch is flagged: no recent sessions, setup not finished, no staff sign-in",
     idleHealth?.flags.includes("noRecentSessions") === true && idleHealth.flags.includes("setupIncomplete") &&
-      idleHealth.flags.includes("noRecentStaffSignIn") && idleHealth.lastSessionHeld === null && !idleHealth.checklist.firstSession,
+      idleHealth.flags.includes("noRecentStaffSignIn") && idleHealth.lastSessionHeld === null,
     JSON.stringify(idleHealth));
   check("Sign-ins are asked once, for staff logins only (never the teacher's or a student's)",
     seen.length === 1 && seen[0].includes(owner.authId!) && !seen[0].includes(signup.authId!));

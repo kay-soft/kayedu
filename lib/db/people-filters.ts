@@ -10,7 +10,8 @@ import type { Prisma } from "@prisma/client";
  * - **Status** — Active (the default: no `?status=`), Inactive, All.
  * - **A student's grade** — the grade on file at this branch
  *   (`StudentProfile.gradeId`) only; never a past grade or the account grade.
- * - **A teacher's subject / grade** — "taught at this branch, ever": any
+ *   AA4: the education system on file (`.educationSystemId`) the same way.
+ * - **A teacher's subject / grade / education system** — "taught at this branch, ever": any
  *   class whose teacher they are **at this `centerId`**, inactive and
  *   deactivated classes included; with **Current only**, a class that is
  *   active and has not ended by the branch's today. The class relation is
@@ -36,16 +37,19 @@ export function statusWhere(status: ListStatus): { active?: boolean } {
 export function studentListFilterWhere(filters: {
   status: ListStatus;
   gradeId?: string | null;
+  educationSystemId?: string | null;
 }): Prisma.StudentProfileWhereInput {
   return {
     ...statusWhere(filters.status),
     ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
+    ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
   };
 }
 
 export type TeacherTaughtFilter = {
   subjectId?: string | null;
   gradeId?: string | null;
+  educationSystemId?: string | null;
   /** Only classes that are active and not yet ended (by `today`). */
   currentOnly?: boolean;
   /** The branch's today (`todayInTimezone(centreTimeZone(settings))`), used by Current only. */
@@ -60,11 +64,12 @@ export function teacherTaughtWhere(
   centerId: string,
   filter: TeacherTaughtFilter,
 ): Prisma.MembershipWhereInput | undefined {
-  if (!filter.subjectId && !filter.gradeId && !filter.currentOnly) return undefined;
+  if (!filter.subjectId && !filter.gradeId && !filter.educationSystemId && !filter.currentOnly) return undefined;
   const classWhere: Prisma.ClassGroupWhereInput = {
     centerId,
     ...(filter.subjectId ? { subjectId: filter.subjectId } : {}),
     ...(filter.gradeId ? { gradeId: filter.gradeId } : {}),
+    ...(filter.educationSystemId ? { educationSystemId: filter.educationSystemId } : {}),
     ...(filter.currentOnly ? { active: true, endDate: { gte: filter.today } } : {}),
   };
   return { user: { taughtClasses: { some: classWhere } } };

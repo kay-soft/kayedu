@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Banknote, CalendarClock, Layers, LogIn, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SessionBookingMode, ShareType } from "@prisma/client";
@@ -16,9 +16,12 @@ import { FormSection } from "@/components/shared/dialog-shell";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useDraftState } from "@/lib/client/form-draft";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { MAX_BOOKING_SEATS, MAX_LATE_THRESHOLD_MINUTES } from "@/lib/validation/classes";
-import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
+import { useSystemDefaults } from "@/components/center/use-system-defaults";
+import type { SystemDefaults } from "@/lib/catalog";
+import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres, splitShare } from "@/lib/money";
 import { classSeatLimit, effectiveCapacity, MAX_CLASS_STUDENTS, type RoomLinkPair } from "@/lib/rooms";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 
@@ -49,6 +52,8 @@ export type ClassFieldsValues = {
   /** R4 — the class's period, "YYYY-MM-DD" ("" on a new class). */
   startDate: string;
   endDate: string;
+  /** AA5 — the term those dates came from ("" or absent = none). */
+  termId?: string;
 };
 
 /**
@@ -68,8 +73,9 @@ export type ClassPlacementInputs = {
  * titled cards (R6, docs/04 §11.15) so the common path fits a 1280px dialog
  * with little or no scrolling:
  *
- * - **Basics** — education system → grade → subject, side by side (U3: each
- *   narrows the next, `CatalogPickerFields`);
+ * - **Basics** — education system (required, AA4) → grade → subject, side by
+ *   side (`CatalogPickerFields`). Choosing the system fills in the price and
+ *   the cut from the branch's defaults (`useSystemDefaults`, T20);
  * - **Teacher** — whatever the caller puts there (a searchable picker; on
  *   create, also "New teacher") — next to **Room(s)** (R3 — a required
  *   primary room plus any rooms combined with it; the set's summed capacity is
@@ -90,7 +96,8 @@ export function ClassFields({
   idPrefix,
   values,
   catalog,
-  educationSystemDefaultFixedShare,
+  systemDefaults,
+  preferredSubjectId,
   rooms,
   roomLinks,
   terms,
@@ -105,14 +112,10 @@ export function ClassFields({
   values: ClassFieldsValues;
   /** The centre's offered systems, grades and subjects (`buildCatalogPicker`). */
   catalog: CatalogPickerData;
-  /**
-   * Piastres, keyed by catalog education-system id — each system's
-   * `defaultFixedCenterShare` (M13, spec §5.1 "Center cut"). A class set to
-   * FIXED inherits this as the field's starting value; typing into the
-   * field at all counts as an override from then on, so this never fights
-   * the person filling in the form.
-   */
-  educationSystemDefaultFixedShare: Record<string, number>;
+  /** AA4 (T20) — the branch's default price and cut per education system (`systemDefaultsById`). */
+  systemDefaults: Record<string, SystemDefaults>;
+  /** AA4 (T35) — the chosen teacher's default subject: fills an empty subject. */
+  preferredSubjectId?: string | null;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   /** R4 — the centre's ACTIVE term presets, for "Choose a term". */
@@ -137,25 +140,27 @@ export function ClassFields({
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
 
-  const [shareType, setShareType] = useState<ShareType>(values.centerShareType);
-  const [shareValue, setShareValue] = useState(values.centerShareValue);
-  const [priceInput, setPriceInput] = useState(values.price);
-  const [educationSystemId, setEducationSystemId] = useState(values.educationSystemId);
-  const placement = useRef<ClassPlacementInputs>({
+  // AA3: what is typed survives a language switch (`useDraftState`, docs/02 §8).
+  const money = useSystemDefaults(idPrefix, systemDefaults, {
+    educationSystemId: values.educationSystemId,
+    price: values.price,
+    shareType: values.centerShareType,
+    shareValue: values.centerShareValue,
+  });
+  const { price: priceInput, shareType, shareValue } = money;
+  // F6 — the seat limit shown read-only in Joining follows the room picker.
+  const [placement, setPlacement] = useDraftState<ClassPlacementInputs>(`${idPrefix}.placement`, {
     roomId: values.roomId || null,
     extraRoomIds: values.extraRoomIds,
     startDate: values.startDate,
     endDate: values.endDate,
   });
-  // F6 — the seat limit shown read-only in Joining follows the room picker.
-  const [roomSet, setRoomSet] = useState({ roomId: values.roomId || null, extraRoomIds: values.extraRoomIds });
-  const [bookingMode, setBookingMode] = useState<SessionBookingMode>(values.sessionBookingMode);
+  const roomSet = placement;
+  const [bookingMode, setBookingMode] = useDraftState<SessionBookingMode>(`${idPrefix}.bookingMode`, values.sessionBookingMode);
   function changePlacement(patch: Partial<ClassPlacementInputs>) {
-    placement.current = { ...placement.current, ...patch };
-    if (patch.roomId !== undefined || patch.extraRoomIds !== undefined) {
-      setRoomSet({ roomId: placement.current.roomId, extraRoomIds: placement.current.extraRoomIds });
-    }
-    onPlacementChange?.(placement.current);
+    const next = { ...placement, ...patch };
+    setPlacement(next);
+    onPlacementChange?.(next);
   }
   const chosenRooms = roomSet.roomId
     ? rooms.filter((room) => room.id === roomSet.roomId || roomSet.extraRoomIds.includes(room.id))
@@ -163,20 +168,10 @@ export function ClassFields({
   const roomSeats = effectiveCapacity(chosenRooms);
   // Y6 — the seat limit shown follows the over-capacity switch and maximum,
   // through the one rule the server applies (`classSeatLimit`).
-  const [overCapacity, setOverCapacity] = useState(values.overCapacityEnabled);
-  const [maxInput, setMaxInput] = useState(values.maxStudents);
+  const [overCapacity, setOverCapacity] = useDraftState(`${idPrefix}.overCapacity`, values.overCapacityEnabled);
+  const [maxInput, setMaxInput] = useDraftState(`${idPrefix}.maxStudents`, values.maxStudents);
   const typedMax = maxInput.trim() !== "" && Number.isInteger(Number(maxInput)) ? Number(maxInput) : null;
   const seatLimit = classSeatLimit(roomSeats, { overCapacityEnabled: overCapacity, maxStudents: typedMax });
-  // Once the person types into shareValue themselves, the FIXED-default
-  // auto-fill below stops touching it — an explicit edit always wins.
-  const shareValueTouched = useRef(false);
-
-  function applyInheritedFixedShare(nextEducationSystemId: string, nextShareType: ShareType) {
-    if (shareValueTouched.current || nextShareType !== "FIXED") return;
-    const defaultPiastres = educationSystemDefaultFixedShare[nextEducationSystemId];
-    if (defaultPiastres === undefined) return;
-    setShareValue(piastresToInputValue(defaultPiastres));
-  }
 
   const error = (name: string) =>
     fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
@@ -213,10 +208,8 @@ export function ClassFields({
               gradeId: error("gradeId"),
               subjectId: error("subjectId"),
             }}
-            onSystemChange={(next) => {
-              setEducationSystemId(next);
-              applyInheritedFixedShare(next, shareType);
-            }}
+            preferredSubjectId={preferredSubjectId}
+            onSystemChange={money.chooseSystem}
           />
         </FieldGrid>
       </FormSection>
@@ -242,10 +235,10 @@ export function ClassFields({
       <ClassPeriodFields
         idPrefix={idPrefix}
         terms={terms}
-        defaultValue={{ startDate: values.startDate, endDate: values.endDate }}
+        defaultValue={{ startDate: values.startDate, endDate: values.endDate, termId: values.termId }}
         startError={error("startDate")}
         endError={error("endDate")}
-        onChange={(next) => changePlacement(next)}
+        onChange={({ startDate, endDate }) => changePlacement({ startDate, endDate })}
       />
 
       {placementNotice ? <div className="empty:hidden @3xl:col-span-2">{placementNotice}</div> : null}
@@ -275,7 +268,7 @@ export function ClassFields({
               min={0}
               step="0.01"
               value={priceInput}
-              onChange={(event) => setPriceInput(event.target.value)}
+              onChange={(event) => money.typePrice(event.target.value)}
               aria-invalid={fieldErrors?.price ? true : undefined}
             />
           </Field>
@@ -285,11 +278,7 @@ export function ClassFields({
               id={`${idPrefix}-centerShareType`}
               name="centerShareType"
               value={shareType}
-              onValueChange={(next) => {
-                const nextShareType = next as ShareType;
-                setShareType(nextShareType);
-                applyInheritedFixedShare(educationSystemId, nextShareType);
-              }}
+              onValueChange={(next) => money.chooseShareType(next as ShareType)}
             >
               <option value="PERCENTAGE">{t("percentage")}</option>
               <option value="FIXED">{t("fixed")}</option>
@@ -312,16 +301,13 @@ export function ClassFields({
                 ? { step: "0.01" }
                 : { step: 1, max: 100 })}
               value={shareValue}
-              onChange={(event) => {
-                shareValueTouched.current = true;
-                setShareValue(event.target.value);
-              }}
+              onChange={(event) => money.typeShareValue(event.target.value)}
               aria-invalid={fieldErrors?.shareValue ? true : undefined}
             />
           </Field>
         </FieldGrid>
 
-        {shareType === "FIXED" ? (
+        {money.cutFromSystem ? (
           <p className="-mt-1 text-xs text-text-muted">{t("shareValueInheritedHint")}</p>
         ) : null}
 
@@ -457,7 +443,11 @@ export function ClassFields({
           label={t("overCapacity")}
           description={t("overCapacityHint")}
           checked={overCapacity}
-          onCheckedChange={setOverCapacity}
+          // AA1 (D-AA1): on starts from 0 (no limit); off clears it, stored null.
+          onCheckedChange={(next) => {
+            setOverCapacity(next);
+            setMaxInput(next ? "0" : "");
+          }}
         />
         {overCapacity ? (
           <FieldGrid cols={2}>

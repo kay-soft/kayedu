@@ -72,6 +72,9 @@ Where any account redeems an assistant code; open to guests. `AuthCard` (title "
 ### `app/[locale]/(auth)/workspace-join/page.tsx` — **W10 (new)**
 Where any signed-in account redeems a teacher's private-class share code (D-W43); open to guests. `AuthCard` (title "Join a private class"), "Signed in as {name}" when signed in, the same code field as `/assistant-join` (LTR, monospaced, upper-case, `one-time-code`, hint "12 letters and numbers") and **Continue** (full width on a phone, 44px). Continue writes nothing: it swaps the field for a bordered confirmation — "Join {teacher}'s private classes in “{workspace}”?", "Nothing is linked until you confirm", a muted note that the teacher sees only that the record is linked — with **Cancel** and **Confirm** (stacked full width at 375px, end-aligned from `sm`). A guest gets an info notice and **Sign in** / **Create an account**, both returning here with the code kept in the tab (never in a query). One `FormMessage` above the field for every refusal (one generic line for an unknown, expired, used or revoked code); success toasts and opens the student calendar. A ghost **Back** to the hub. `04-design-system.md` §11.37.
 
+### `app/[locale]/(auth)/join/[token]/page.tsx` — **AA10 (new)**
+A workspace registration link (D-AA10-5 … D-AA10-9); open to guests. `AuthCard`. Signed out: **Sign in** (primary) and **Create an account** (outline), full width, both returning to the link through `next=`. Signed in: "Signed in as …", a `bg-surface-subtle` panel with the class or session, the workspace's colour dot and name "· with <teacher>", a two-column fact list and "Registering is free. You pay the teacher at the session"; a session has one **Register**, a class two 44px radio cards (**Enroll in the class** / **Just this one session**, with a **Session** select). One `FormMessage` for every refusal (one line for an unknown, expired or revoked link). `04-design-system.md` §11.63.
+
 ### `app/[locale]/(auth)/select-center/page.tsx`
 Branch cards had hover but **no selected state** — the branch you are already in looked like the others — and the "Whole Management" card was always brand-tinted, even when not selected. **R10a:** `AuthCard`; the active branch/roll-up gets a brand outline, tint and a check (not colour alone); idle cards share one hover state.
 **F3:** the empty state gains a third start, **I'm a parent: link my child** (to `/family/join`); a staff member or teacher who is also a parent gets a ghost **Your children (parent view)** link under their branches.
@@ -346,11 +349,17 @@ One published assessment's results: `PageHeader` with the title, class and branc
 ### `app/[locale]/(teacher)/teacher/assessments/[id]/results/[attemptId]/page.tsx` — **W4 (new)**
 One student's attempt: `PageHeader` with their name, a card of facts, then one card per question with text badges, or the time left and no answers while in progress. §11.35.
 
+### `app/[locale]/(teacher)/teacher/assessments/[id]/review/page.tsx` — **AA11 (new)**
+Review for an assessment with essays (D-AA11-10): `PageHeader` (back to Results; a `warning` "n to grade" badge), then two cards — **Waiting for marks (n)**, oldest first, and **Marked (n)**, latest first — each a stacked row at every width (name, submitted, how it ended, marked, the score in the teacher's mode or **Not marked**, and **Mark** primary / **Open** outline, full width on a phone). Empty states "Nothing to mark" / "Nothing marked yet"; a `success` line after the last Finish grading. `04-design-system.md` §11.35.
+
 ### `app/[locale]/(student)/student/assessments/page.tsx` — **W3a (new)**
 Exams & homework for a student: `PageHeader`, then one card per state (In progress, Open, Upcoming, Submitted, Missed, Closed), and under each the student's branches, each with stacked 44px link rows: title (`dir="auto"`), a semantic state badge, type and class, the times in the session's frozen timezone or the branch's, and the score when the teacher left it on. One-column at every width; never a table. docs/04 §11.34.
 
 ### `app/[locale]/(student)/student/assessments/[id]/page.tsx` — **W3a (new)**
 One assessment, the face chosen by the server: details and **Start** (a `DialogShell` confirmation); the taking screen (sticky header with the countdown and saved indicator, one question, 44px option tiles, a question grid with answered markers, sticky Previous / Next, a review screen and a confirmation with the unanswered count); or the result and, once allowed, the reveal, each option marked by icon and text. Max width 2xl; 375px and RTL correct. docs/04 §11.34.
+
+### `app/[locale]/(student)/student/performance/page.tsx` — **AA12 (new)**
+The student's Performance tab (D-AA12-12): `PageHeader`, then three cards — Last 10 sessions (full width), Last 5 exams and Last 5 homework (two columns from `xl`, stacked below) — each opening with the figure on a `surface-subtle` box and "Up/Down N points from M%" (green / red / neutral) or "Nothing before to compare with yet."; rows in the schedule's row shape, branches and private classes tagged. No money. `04-design-system.md` §11.65.
 
 ### `app/[locale]/(teacher)/teacher/classes/[id]/page.tsx` — **W2 (new)**
 One class the teacher teaches: `PageHeader` (the class name, the branch under All branches, an Inactive badge), its **Exams and homework** card with **New exam**, and a Schedule card (weekly slots, the period). One column below `xl`.
@@ -430,6 +439,9 @@ Results for the assistant (`assessments.review` or `.manage`): the teacher's res
 ### `app/[locale]/(assistant)/assistant/[teacherId]/assessments/[id]/results/[attemptId]/page.tsx` — **W7b (new)**
 One student's attempt for the assistant: the teacher's attempt body (the facts grid, then each question with chosen and correct options as text badges; in progress, the time left and no answers), back to the assistant's results. `04-design-system.md` §11.35.
 
+### `app/[locale]/(assistant)/assistant/[teacherId]/assessments/[id]/review/page.tsx` — **AA11 (new)**
+Review for the assistant with the review grant: the teacher's Review body (Waiting for marks / Marked, stacked rows, **Mark** / **Open**), with the attempt links under the assistant's path. `04-design-system.md` §11.35.
+
 ### `app/[locale]/(assistant)/assistant/[teacherId]/classes/page.tsx` — **W7b (new)**
 The teacher's classes, read-only (`classes.view`): `PageHeader` "Classes", one card of link rows (class name; branch under several; weekly slots with LTR times; the period; "n students"; an Inactive badge), each at least 44px. Stacked at every width. `04-design-system.md` §11.36.
 
@@ -482,6 +494,15 @@ One of the selected child's classes: the student's class page without Leave and 
 
 **DES:** upcoming sessions capped at eight with "Show N more" (`CappedList`).
 
+### `app/[locale]/(parent)/parent/assessments/page.tsx` — **AA12 (new)**
+The child's Homework & exams, read-only (D-AA12-10, D-AA12-11): `PageHeader` with the child selector (each child once), then the published homework and exams of the child's classes at every branch and workspace — type, class, place ("Private class" for a workspace), window or deadline, the child's status badge (Not started / In progress / Submitted / Waiting for marks / Graded) and the score only where the child sees one. Rows stack on a phone; a session filter from the schedule's **Homework** link, with "Show all homework and exams". `04-design-system.md` §11.65.
+
+### `app/[locale]/(parent)/parent/assessments/[id]/page.tsx` — **AA12 (new)**
+One homework or exam for the parent: an info notice that it is read-only, the details, the result card ("Your child submitted it."), and — only when the child could see them — the score, the child's answers marked right or wrong, and an essay's mark and feedback. No button starts, answers or submits anything. §11.65.
+
+### `app/[locale]/(parent)/parent/performance/page.tsx` — **AA12 (new)**
+The parent's Performance tab for the selected child: the student's Performance view (Last 10 sessions, Last 5 exams, Last 5 homework, each against the window before), every place together and tagged. No money. §11.65.
+
 ## Platform admin (route group `(admin)`)
 
 ### `app/[locale]/(admin)/admin/centers/page.tsx`
@@ -512,6 +533,9 @@ Every account: the list pattern — one card with the type-ahead search (name, e
 
 ### `app/[locale]/(admin)/admin/users/[id]/page.tsx` — **Y19 (new)**
 `PageHeader` (the name, Back to Users, kind / Banned / Must change password badges); a red block with the ban's reason while banned; then two thirds / one third from `lg`, stacked below: Account facts, What they belong to and Recent platform activity on the left, Account support and Ban on the right (full-width buttons below `sm`). §11.50. **Y22:** **Internal notes** in the left column after Recent platform activity. §11.53.
+
+### `app/[locale]/(admin)/admin/workspaces/[id]/page.tsx` — **AA10 (new)**
+KayEdu's read-only view of a teacher's workspace (D-AA10-10 … D-AA10-12): `PageHeader` (the workspace's name, "<teacher>'s workspace — KayEdu's read-only view", Back to the teacher), an info strip ("Read-only view, until <time>") with an outline **Exit view**, Money as four stat cards, then Classes, Sessions (last and next 30 days), Students (no phone), Exams and homework (no questions) and Workbooks and codes — two columns from `xl`, stacked below, each list stacking on a phone. Nothing on it writes. `04-design-system.md` §11.64.
 
 ### `app/[locale]/(admin)/admin/owners/page.tsx` — **Y19 (new)**
 `PageHeader`, then one card per Owner (one column, two from `md`, three from `xl`): the name links to the account, the email, each organization with its branches and lifecycle badges. §11.50.
@@ -594,10 +618,13 @@ Print sheet. No change.
 **DES:** the shared `PrintToolbar`; labels stack over values (`DetailRow stacked`); the card prints at true size.
 
 ### `app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx`
-Print sheet. No change.
+Print sheet. **AA7:** the one-page receipt, as the branch's (docs/04 §5 "Session receipt"), without workbook money.
+
+### `app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx` — **AA7 (new)**
+The teacher's own payment slip: the branch's sheet (`SettlementSlipSheet`) under the shared `PrintToolbar`, read-only; back to their Settlements. `?print=1` opens the print window. Another teacher's session, or one not paid, is "not found". docs/04 §11.43.
 
 ### `app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx` — **Y12 (new)**
-The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines. `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
+The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines (**AA7:** the payer's stored signature on theirs). `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
 
 **DES:** its own toolbar is deleted for the shared `PrintToolbar`; the sheet sorts the roster itself, so this print is no longer unsorted.
 

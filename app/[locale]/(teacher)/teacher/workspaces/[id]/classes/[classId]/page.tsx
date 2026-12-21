@@ -15,6 +15,7 @@ import { WorkspaceSessionList } from "@/components/teacher/workspaces/workspace-
 import { LinkedBadge } from "@/components/teacher/workspaces/linked-badge";
 import { EnrolStudentForm, RemoveEnrollmentButton } from "@/components/teacher/workspaces/workspace-student-controls";
 import { workspaceCatalogPicker, workspaceClassLabel } from "@/components/teacher/workspaces/labels";
+import { BackLink } from "@/components/shared/back-link";
 import { DetailRow } from "@/components/shared/field";
 import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
@@ -25,10 +26,14 @@ import { prisma } from "@/lib/db/client";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceClass, workspaceSessions } from "@/lib/db/workspaces";
 import { workspaceClassRoster } from "@/lib/db/workspace-students";
+import { activeJoinLinks } from "@/lib/db/workspace-join-links";
+import { WorkspaceJoinLinkCard } from "@/components/teacher/workspaces/workspace-join-link-card";
 import { catalogLabel } from "@/lib/catalog";
 import { formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { ROUTES } from "@/lib/routes";
+import { DEFAULT_CENTER_VISIBILITY_DAYS } from "@/lib/db/visibility";
+import { centreTimeZone, dateKey, earliestBackdate, todayInTimezone } from "@/lib/scheduling";
 import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -66,13 +71,17 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
     getLocale(),
   ]);
   const writable = workspaceOffersWrites(ctx);
-  const [sessions, roster, systems, grades, subjects] = await Promise.all([
+  const [sessions, roster, systems, grades, subjects, joinLinks] = await Promise.all([
     workspaceSessions(prisma, ctx.center.id, { from: teacherPortalHistoryFloor(ctx), classId: row.id }),
     workspaceClassRoster(prisma, ctx.center.id, row.id),
     writable ? listCatalogEducationSystems(prisma, false) : Promise.resolve([]),
-    writable ? listCatalogGrades(prisma, undefined, false) : Promise.resolve([]),
-    writable ? listCatalogSubjects(prisma, undefined, false) : Promise.resolve([]),
+    writable ? listCatalogGrades(prisma, false) : Promise.resolve([]),
+    writable ? listCatalogSubjects(prisma, false) : Promise.resolve([]),
+    // AA10 (T33): the class's registration links that still work.
+    activeJoinLinks(prisma, ctx.center.id, { classGroupId: row.id }),
   ]);
+  // A link can be made while the class runs (the server re-checks).
+  const canShareLink = writable && row.active && row.endDate.getTime() >= today.getTime();
   const dayNames = tClasses.raw("dayNames") as string[];
   const catalog = workspaceCatalogPicker(
     locale,
@@ -88,6 +97,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
 
   return (
     <div className="flex flex-col gap-6">
+      <BackLink href={ROUTES.teacherWorkspace(ctx.center.id)} label={t("back")} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -192,7 +202,10 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
             <NewWorkspaceSessionButton
               workspaceId={ctx.center.id}
               classes={[{ id: row.id, label }]}
+              catalog={catalog}
+              noneLabel={tCommon("none")}
               todayIso={dateKey(today)}
+              earliestIso={dateKey(earliestBackdate(today, ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS))}
               defaultClassId={row.id}
             />
           ) : undefined
@@ -206,6 +219,23 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
           writable={writable}
         />
       </PageSection>
+
+      {/* AA10 (T33, D-AA10-5): a registration link to this class — enroll, or one session. */}
+      {canShareLink || joinLinks.length > 0 ? (
+        <PageSection title={t("joinLinkTitle")}>
+          <Card>
+            <CardContent>
+              <WorkspaceJoinLinkCard
+                workspaceId={ctx.center.id}
+                target={{ classId: row.id }}
+                links={joinLinks.map((link) => ({ id: link.id, createdAt: link.createdAt.toISOString(), expiresAt: link.expiresAt.toISOString() }))}
+                canShare={canShareLink}
+                timeZone={timeZone}
+              />
+            </CardContent>
+          </Card>
+        </PageSection>
+      ) : null}
 
       {/* W9 (D-W42 item 7): the class's exams, as on a branch class page; none created while read-only. */}
       <LinkedAssessments ctx={ctx} kind="class" classGroupId={row.id} canCreate={writable && row.active} />

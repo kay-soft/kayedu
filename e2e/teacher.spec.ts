@@ -2,10 +2,12 @@ import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX } from "../scripts/lib/e2e-users";
 import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e2e-sessions";
-import { SEED, uniqueTag } from "./support/accounts";
+import { formatMoney } from "../lib/format";
+import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
+import { t } from "./support/i18n";
 import { insertOneOffSession } from "./support/session-fixtures";
-import { escapeRegExp } from "./support/ui";
+import { SYSTEM_NAME, choose, escapeRegExp, openDialog, pastDateCell } from "./support/ui";
 
 /**
  * Journey 6 — the teacher at one centre, at two centres and at none (SYS
@@ -117,6 +119,89 @@ test("@write a one-time session renders for its teacher, without homework and wi
   }
 });
 
+// AA2 (T30): the second tab is a rolling 30 days — tomorrow through today + 30.
+test("@write Sessions: Next 30 days holds day 30 and not day 31, and its count follows", async ({ as, appLocale, msg }) => {
+  const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
+  const db = new PrismaClient();
+  try {
+    const last = await insertOneOffSession(db, tag, 30);
+    const beyond = await insertOneOffSession(db, tag, 31);
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/sessions?tab=upcoming`);
+    await expectHealthy(page, appLocale);
+    const tab = page
+      .getByRole("link", { name: new RegExp(`^${escapeRegExp(msg("TeacherSessions.tabs.upcoming"))}`), includeHidden: true })
+      .first();
+    await expect(tab).toBeAttached();
+    await expect(page.getByText(msg("TeacherSessions.tabs.description.upcoming"), { exact: true })).toBeVisible();
+    // Day 30 is the last row of the list, so it may be on a later page.
+    const links = page.locator("main");
+    for (let step = 0; step < 10 && !(await links.getByText(last.title).count()); step += 1) {
+      const next = new URL(page.url());
+      next.searchParams.set("page", String(step + 2));
+      await page.goto(next.toString());
+    }
+    await expect(links.getByText(last.title)).toBeVisible();
+    await expect(links.getByText(beyond.title)).toHaveCount(0);
+  } finally {
+    try {
+      await removeE2eOneOffSessions(db, tag);
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA2 (T31, T39): the dashboard counts who is enrolled now, and the Students
+// page's Class filter lists exactly one class's ACTIVE enrolments.
+test("enrolled now on the dashboard; the Students Class filter lists that class's students", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/dashboard`);
+    await expectHealthy(page, appLocale);
+    await expect(page.getByText(msg("TeacherDashboard.stats.enrolledNow"), { exact: true })).toBeVisible();
+
+    const teacher = await db.user.findFirstOrThrow({ where: { email: ACCOUNTS.teacherDowntown.email }, select: { id: true } });
+    const klass = await db.classGroup.findFirstOrThrow({
+      where: {
+        teacherId: teacher.id,
+        active: true,
+        center: { kind: "BRANCH", name: SEED.downtown },
+        enrollments: { some: { status: "ACTIVE" } },
+      },
+      select: { id: true, centerId: true, enrollments: { where: { status: "ACTIVE" }, select: { studentProfile: { select: { studentCode: true } } } } },
+    });
+    const codes = klass.enrollments.map((row) => row.studentProfile.studentCode).sort();
+    await page.goto(`/${appLocale}/teacher/students?class=${klass.id}`);
+    await expectHealthy(page, appLocale);
+    const shown = page.locator("main ul li [dir=ltr]");
+    await expect(shown).toHaveCount(Math.min(codes.length, 25));
+    for (const code of await shown.allTextContents()) expect(codes, "only this class's students are listed").toContain(code.trim());
+    // A student opens from the list, even before their first session.
+    await page.locator('main a[href*="/teacher/students/"]').first().click();
+    await expect(page).toHaveURL(/\/teacher\/students\/[0-9a-f-]{36}$/);
+    await expectHealthy(page, appLocale);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+// AA2 (T39): the control itself — a pick moves the URL and Reset clears it.
+test("the Students filters: choosing a grade filters in the URL, Reset clears it", async ({ as, appLocale, msg }) => {
+  const page = await as("teacherDowntown");
+  await page.goto(`/${appLocale}/teacher/students`);
+  const sheetButton = page.getByRole("button", { name: new RegExp(`^${escapeRegExp(msg("Shared.filters.open"))}`) });
+  const phone = await sheetButton.isVisible();
+  if (phone) await sheetButton.click();
+  const scope = phone ? openDialog(page) : page.locator("main");
+  await scope.getByLabel(msg("TeacherStudents.filters.grade"), { exact: true }).click();
+  await page.getByRole("option").nth(1).click();
+  await expect(page).toHaveURL(/[?&]grade=/);
+  await scope.getByRole("link", { name: msg("Shared.filters.reset"), exact: true }).click();
+  await expect(page).not.toHaveURL(/[?&]grade=/);
+});
+
 test("two centres: lands in All branches; the switcher narrows to one branch and back", async ({ as, appLocale, msg }) => {
   const page = await as("teacherShared");
   await page.goto(`/${appLocale}`);
@@ -190,7 +275,17 @@ test("@write a teacher with no branch requests a full class at another branch", 
     const end = card.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
     await end.fill("18:00");
     await end.press("Tab");
+    // AA4 (T55): a system and a price are required — refused first, with both named.
+    await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
+    await expect(card.getByText(msg("TeacherRequests.errors.systemRequired"), { exact: true })).toBeVisible();
+    await expect(card.getByText(msg("TeacherRequests.errors.priceRequired"), { exact: true })).toBeVisible();
+    await choose(card, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
     await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    // AA4 (T20): the branch's cut for the system, and the live split, both from the server.
+    const egp = (pounds: number) => formatMoney(pounds * 100, appLocale);
+    await expect(
+      card.getByText(t(appLocale, "TeacherRequests.terms.split", { price: egp(150), branch: egp(30), teacher: egp(120) }), { exact: true }),
+    ).toBeVisible();
     await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
     await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
     await expect(page.getByText(msg("TeacherRequests.class.submittedTeachHere"))).toBeVisible();
@@ -200,6 +295,51 @@ test("@write a teacher with no branch requests a full class at another branch", 
   } finally {
     try {
       await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA2 (T54): the teacher's own pending requests are on Approvals, with Withdraw.
+test("@write Approvals: my pending requests lists a request, and Withdraw takes it back", async ({ as, appLocale, msg }) => {
+  const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
+  const db = new PrismaClient();
+  let requestId: string | null = null;
+  try {
+    const { id: sessionId, title } = await insertOneOffSession(db, tag);
+    const session = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { centerId: true, teacherId: true } });
+    const request = await db.changeRequest.create({
+      data: {
+        centerId: session.centerId,
+        type: "CANCEL_SESSION",
+        requestedBy: session.teacherId,
+        payload: { v: 2, sessionId, reason: `e2e ${tag}` },
+      },
+      select: { id: true },
+    });
+    requestId = request.id;
+
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/approvals`);
+    await expectHealthy(page, appLocale);
+    await expect(page.getByRole("heading", { name: msg("TeacherApprovals.own.title"), exact: true })).toBeVisible();
+    // The newest request is first.
+    const row = page.getByRole("article").filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(msg("ScheduleRequests.type.CANCEL_SESSION"));
+    await expect(row).toContainText(SEED.downtown);
+    await row.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).click();
+    await openDialog(page).getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).click();
+    await expect
+      .poll(async () => (await db.changeRequest.findUnique({ where: { id: request.id } }))?.status, { message: "the request is withdrawn" })
+      .toBe("CANCELLED");
+    await page.reload();
+    await expect(page.getByRole("article").filter({ hasText: title })).toHaveCount(0);
+  } finally {
+    try {
+      if (requestId) await db.changeRequest.deleteMany({ where: { id: requestId } });
+      await removeE2eOneOffSessions(db, tag);
     } finally {
       await db.$disconnect();
     }
@@ -238,6 +378,46 @@ test("@write a teacher asks to cancel a session from the class page, then withdr
   } finally {
     try {
       await db.changeRequest.deleteMany({ where: { payload: { path: ["reason"], equals: reason } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA5 (T42, T53): the Classes tab's own "Request a class" — the teacher picks the
+// branch, then the usual form; a day already past cannot be picked.
+test("@write Classes: Request a class from My classes sends the request to the chosen branch", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const note = `e2e ${uniqueTag(E2E_USER_PREFIX).toLowerCase()}`;
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/classes`);
+    await page.getByRole("button", { name: msg("TeacherClasses.request.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    // Their branches and every other branch open to requests: more than one, so the branch is asked first.
+    await choose(dialog, msg("TeacherScope.branch"), SEED.downtown);
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+    const start = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.start"))}`)).first();
+    await start.fill("16:00");
+    await start.press("Tab");
+    const end = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
+    await end.fill("18:00");
+    await end.press("Tab");
+    const yesterday = await pastDateCell(dialog, appLocale, msg("Classes.period.startDate"), 1);
+    await expect(yesterday).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
+    await dialog.getByRole("button", { name: msg("TeacherRequests.class.submit"), exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const stored = await db.changeRequest.findFirst({
+      where: { payload: { path: ["note"], equals: note } },
+      include: { center: { select: { name: true } } },
+    });
+    expect([stored?.type, stored?.status, stored?.center.name]).toEqual(["NEW_CLASS", "PENDING", SEED.downtown]);
+  } finally {
+    try {
+      await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
     } finally {
       await db.$disconnect();
     }

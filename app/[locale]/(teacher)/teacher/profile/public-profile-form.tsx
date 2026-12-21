@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { saveTeacherPublicProfileAction } from "@/app/[locale]/(teacher)/teacher/profile/actions";
@@ -14,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 export type PublicPhotoOption = { membershipId: string; centerName: string; photoUrl: string };
 
@@ -27,7 +29,7 @@ const MAX_BIO = 300;
  * everyone else; only the teacher writes it. The form keeps what was typed on
  * a refusal.
  */
-export function PublicProfileForm({
+function PublicProfileFormFields({
   name,
   visible,
   bio,
@@ -47,8 +49,9 @@ export function PublicProfileForm({
   const tErrors = useTranslations("TeacherProfile.public.errors");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(saveTeacherPublicProfileAction, IDLE_ACTION_STATE);
-  const [text, setText] = useState(bio ?? "");
-  const [photo, setPhoto] = useState(photoMembershipId && photos.some((row) => row.membershipId === photoMembershipId) ? photoMembershipId : "");
+  useDraftSaved(state.status ? state : null);
+  const [text, setText] = useDraftState("bio", bio ?? "");
+  const [photo, setPhoto] = useDraftState("photo", photoMembershipId && photos.some((row) => row.membershipId === photoMembershipId) ? photoMembershipId : "");
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,6 +64,7 @@ export function PublicProfileForm({
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-4 @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6">
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {state.status === "saved" || state.error ? (
         <div className="col-span-full flex flex-col gap-2">
@@ -143,5 +147,14 @@ export function PublicProfileForm({
         </LinkButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function PublicProfileForm(props: Parameters<typeof PublicProfileFormFields>[0]) {
+  return (
+    <FormDraft form="public-profile">
+      <PublicProfileFormFields {...props} />
+    </FormDraft>
   );
 }

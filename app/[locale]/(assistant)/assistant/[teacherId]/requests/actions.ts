@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { assistantActionScope, findAtBranches, scopeBranches } from "@/lib/auth/assistant-context";
 import { fileRequestOnBehalf } from "@/lib/db/assistant-requests";
 import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-requests";
-import { isPairLinked } from "@/lib/db/catalog";
+import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
@@ -41,30 +41,6 @@ const NOT_FOUND: TeacherActionState = { error: "notFound" };
 
 type Branch = ReturnType<typeof scopeBranches>[number];
 
-/** The teacher's own catalog rules (R8, U3): picked here, still offered, linked. */
-async function catalogRefusal(
-  branch: Branch,
-  ids: { educationSystemId?: string | null; subjectId: string | null; gradeId: string | null },
-): Promise<TeacherActionState | null> {
-  const db = scoped(branch.ctx);
-  if (ids.educationSystemId) {
-    const system = await db.educationSystems.findById(ids.educationSystemId);
-    if (!system || !system.active || !system.catalogActive) return { fieldErrors: { educationSystemId: "notFound" } };
-  }
-  if (ids.subjectId) {
-    const subject = await db.subjects.findById(ids.subjectId);
-    if (!subject || !subject.active || !subject.catalogActive) return { fieldErrors: { subjectId: "notFound" } };
-  }
-  if (ids.gradeId) {
-    const grade = await db.grades.findById(ids.gradeId);
-    if (!grade || !grade.active || !grade.catalogActive) return { fieldErrors: { gradeId: "notFound" } };
-  }
-  if (ids.subjectId && ids.gradeId && !(await isPairLinked(prisma, ids.gradeId, ids.subjectId))) {
-    return { fieldErrors: { subjectId: "subjectNotInGrade" } };
-  }
-  return null;
-}
-
 export async function assistantCreateSessionRequestAction(
   _state: TeacherActionState,
   formData: FormData,
@@ -93,8 +69,9 @@ export async function assistantCreateSessionRequestAction(
     const named = branches.find((entry) => entry.centerId === centerId);
     if (!named) return FORBIDDEN;
     branch = named;
-    const refused = await catalogRefusal(branch, details);
-    if (refused) return refused;
+    // The teacher's own catalog rule (R8, AA4): picked here, on offer, taught there.
+    const refused = await requestCatalogRefusal(prisma, branch.centerId, details);
+    if (refused) return { fieldErrors: refused };
   }
   if (details.preferredRoomId) {
     const room = await scoped(branch.ctx).rooms.findById(details.preferredRoomId);
@@ -107,6 +84,7 @@ export async function assistantCreateSessionRequestAction(
     centerId: branch.centerId,
     request: { type: "NEW_SESSION", details },
   });
+  if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
@@ -130,8 +108,8 @@ export async function assistantCreateClassRequestAction(
   // only accepted when it is one the assistant may file at for this teacher.
   const branch = scopeBranches(scope, "requests.manage").find((entry) => entry.centerId === centerId);
   if (!branch) return FORBIDDEN;
-  const refused = await catalogRefusal(branch, details);
-  if (refused) return refused;
+  const refused = await requestCatalogRefusal(prisma, branch.centerId, details);
+  if (refused) return { fieldErrors: refused };
 
   const result = await fileRequestOnBehalf(prisma, {
     assistantUserId: scope.user.id,
@@ -139,6 +117,7 @@ export async function assistantCreateClassRequestAction(
     centerId: branch.centerId,
     request: { type: "NEW_CLASS", details },
   });
+  if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { startDate: result.error } };
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
@@ -190,9 +169,8 @@ export async function assistantFileScheduleRequestAction(
     request,
   });
   if (!result.ok) {
-    if (result.error === "pastDate") {
-      return { fieldErrors: { [request.type === "END_CLASS" ? "lastDate" : "date"]: "pastDate" } };
-    }
+    if (result.error === "pastDate") return { fieldErrors: { lastDate: "pastDate" } };
+    if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
     return { error: result.error };

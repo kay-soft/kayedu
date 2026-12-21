@@ -13,6 +13,7 @@ import {
   checkInStatus,
   isSessionDayOver,
   resolveLateThreshold,
+  sessionOpenDay,
 } from "../scheduling.ts";
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { periodCovers, sessionStartsAt } from "../expected-at.ts";
@@ -94,8 +95,36 @@ export async function isStudentBlockedFromSession(
 export { SessionClosedError } from "./session-lifecycle.ts";
 
 export type CreateAttendanceOptions =
-  | { now?: Date; historicalBackfill?: undefined; status?: undefined }
-  | { now?: Date; historicalBackfill: true; status: AttendanceStatus };
+  | {
+      now?: Date;
+      historicalBackfill?: undefined;
+      status?: undefined;
+      /**
+       * AA5 (D-AA5-4) — staff ticked "Arrived late". Used only on a backdated
+       * session, where the clock cannot tell; ignored on every other one.
+       */
+      arrivedLate?: boolean;
+    }
+  | { now?: Date; historicalBackfill: true; status: AttendanceStatus; arrivedLate?: undefined };
+
+/**
+ * A check-in's status: the clock's (`checkInStatus`), except that on a
+ * backdated session — always PRESENT by the clock — staff may say LATE.
+ */
+function arrivalStatus(
+  session: Parameters<typeof checkInStatus>[0] & { classLateThresholdMinutes: number | null; defaultLateThreshold: number | null },
+  now: Date,
+  timeZone: string,
+  arrivedLate: boolean | undefined,
+): AttendanceStatus {
+  if (session.backdatedAt && arrivedLate) return "LATE";
+  return checkInStatus(
+    session,
+    resolveLateThreshold(session.classLateThresholdMinutes, session.defaultLateThreshold),
+    now,
+    timeZone,
+  );
+}
 
 /**
  * First-time mark — a check-in (`attendance.record`). `enrollmentId`/
@@ -110,6 +139,8 @@ export type CreateAttendanceOptions =
  * LATE. No check-in surface offers a status picker; staff correct a wrong
  * mark afterwards from the roster, while the session is live. ABSENT is never
  * a check-in — it is what closing the session writes for enrolled no-shows.
+ * The one exception (AA5, D-AA5-4): a session added after its date is PRESENT
+ * for everyone, and staff may say `arrivedLate` — the clock cannot know.
  *
  * Refused (`SessionClosedError`) on a CANCELLED, rescheduled or closed
  * session; a session whose day ended is auto-closed by this very call first
@@ -146,18 +177,13 @@ export async function createAttendance(
   } else {
     if (session.closedAt) throw new SessionClosedError("sessionClosed");
     const tz = session.timezone ?? DEFAULT_TIMEZONE;
-    if (isSessionDayOver(session.date, now, tz)) {
+    if (isSessionDayOver(sessionOpenDay(session, tz), now, tz)) {
       // The day ended and nobody closed it: this touch closes it (AUTO,
       // absences materialized, committed) and the check-in is refused.
       await closeSessionIfDayOver(db, params.centerId, params.sessionId, now);
       throw new SessionClosedError("sessionClosed");
     }
-    status = checkInStatus(
-      session,
-      resolveLateThreshold(session.classLateThresholdMinutes, session.defaultLateThreshold),
-      now,
-      tz,
-    );
+    status = arrivalStatus(session, now, tz, options.arrivedLate);
   }
 
   // One statement, atomic with the closure check: the row is inserted only
@@ -422,7 +448,8 @@ export async function recheckInAttendee(
   db: Db,
   params: { centerId: string; attendeeId: string; recordedBy: string },
   // W8d (D-W18): `onBehalfOfUserId` only on an assistant's re-check-in in a workspace.
-  options: { now?: Date; onBehalfOfUserId?: string | null } = {},
+  // AA5: `arrivedLate` as in `createAttendance` — a backdated session only.
+  options: { now?: Date; onBehalfOfUserId?: string | null; arrivedLate?: boolean } = {},
 ): Promise<RecheckInResult> {
   const now = options.now ?? new Date();
   return runInTransaction(db, async (tx): Promise<RecheckInResult> => {
@@ -443,12 +470,7 @@ export async function recheckInAttendee(
     const attendee = await tx.sessionAttendee.findUniqueOrThrow({ where: { id: current.id } });
     if (attendee.attendanceStatus !== "ABSENT") return { ok: false, error: "alreadyCheckedIn" };
 
-    const status = checkInStatus(
-      gate.session,
-      resolveLateThreshold(gate.session.classLateThresholdMinutes, gate.session.defaultLateThreshold),
-      now,
-      gate.timeZone,
-    );
+    const status = arrivalStatus(gate.session, now, gate.timeZone, options.arrivedLate);
     const result = await applyAttendanceChange(tx, {
       centerId: params.centerId,
       attendee: { ...attendee, studentProfileId: current.studentProfileId },

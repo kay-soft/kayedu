@@ -87,7 +87,10 @@ import {
 import { createBranchPause } from "../lib/db/branch-admin.ts";
 import {
   NotificationPayloadError,
+  countRead,
   countUnread,
+  dismissNotification,
+  dismissReadNotifications,
   hiddenAssessmentNoticeIds,
   hiddenYearEndNoticeIds,
   listNotifications,
@@ -102,6 +105,7 @@ import {
   syncAssessmentSoonNotices,
   syncYearEndNotice,
   type NotificationReach,
+  visibleWhere,
 } from "../lib/db/notifications.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import { gradeChangeBlockers, pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
@@ -112,6 +116,7 @@ import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON,
+  HIDDEN_NOTICE_KINDS,
   NOTIFICATION_KIND_LIST,
   NOTIFICATION_KINDS,
   assessmentSoonNotice,
@@ -806,7 +811,9 @@ const Y18_SYSTEM = `${STEM} Y18 System`;
  * account grade and is refused while classes of the current grade run (an
  * ended class doesn't block); Stay records and changes nothing; a grade the
  * student sets themselves answers the year (CHANGED); no year end, or the
- * last grade, asks nothing; the payload's one non-id key.
+ * last grade, asks nothing; the payload's one non-id key. AA4 (D-AA4-8),
+ * OLD -> NEW (listed): "system = the account grade's system" -> "system =
+ * User.educationSystemId"; the next grade is the next of the one shared list.
  */
 async function checkYearEnd() {
   console.log("\n16. Y18 — the year-end prompt, computed on read");
@@ -817,18 +824,19 @@ async function checkYearEnd() {
   const system = await prisma.catalogEducationSystem.create({
     data: { nameAr: `${Y18_SYSTEM} ar`, nameEn: Y18_SYSTEM, yearEndMonth: month, yearEndDay: dayOfMonth === 29 && month === 2 ? 28 : dayOfMonth },
   });
+  // AA4: one list of grades — these sit after every real one, the third last of all.
   const grade = (n: number) =>
-    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, educationSystemId: system.id, sortOrder: n } });
+    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, sortOrder: 100_000 + n } });
   const [g1, g2, g3] = [await grade(1), await grade(2), await grade(3)];
   const yearKey = currentYearKey({ month: system.yearEndMonth!, day: system.yearEndDay! }, now)!;
   check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
 
   const center = await makeCenter(SLUG_Y18);
   const teacher = await makeUser("y18-teacher");
-  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id } });
-  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
+  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const newcomer = await makeUser("y18-newcomer");
-  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id } });
+  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id, educationSystemId: system.id } });
 
   const profile = await prisma.studentProfile.create({
     data: { centerId: center.id, userId: mover.id, studentCode: "y18-mover", firstName: "S", lastName: "mover", gradeId: g1.id },
@@ -845,8 +853,10 @@ async function checkYearEnd() {
     "A student whose account grade has a next grade is owed the prompt: this system, this year, grade 1 → grade 2",
     prompt?.systemId === system.id && prompt.yearKey === yearKey && prompt.fromGrade.id === g1.id && prompt.toGrade.id === g2.id,
   );
-  check("The last grade of a system is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
+  check("The last grade of the list is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
   check("No account grade, no prompt", (await pendingYearPrompt(prisma, newcomer.id, now)) === null);
+  const noSystem = await prisma.user.create({ data: { firstName: "N", lastName: "nosystem", email: `${STEM}-y18-nosystem@kayedu.test`, locale: "en", gradeId: g1.id } });
+  check("AA4: a grade but no education system on the account, no prompt — the grade no longer says which year end applies", (await pendingYearPrompt(prisma, noSystem.id, now)) === null);
 
   await syncYearEndNotice(prisma, mover.id, now);
   await syncYearEndNotice(prisma, mover.id, now);
@@ -930,7 +940,7 @@ async function checkYearEnd() {
   ]);
   check("Answering again is notPending either way", !concurrentA.ok && !concurrentB.ok && (await prisma.studentYearDecision.count({ where: { userId: stayer.id } })) === 1);
 
-  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now);
+  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now, undefined, system.id);
   check(
     "A grade the student sets themselves answers this year (CHANGED): a new sign-up is not asked about a year end before their first grade",
     fresh.ok && (await prisma.studentYearDecision.findFirst({ where: { userId: newcomer.id } }))?.decision === "CHANGED" &&
@@ -939,7 +949,7 @@ async function checkYearEnd() {
 
   console.log("\n19. Y18 — no year end, no prompt");
   await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: null, yearEndDay: null } });
-  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   check("A system with no year end asks nothing", (await pendingYearPrompt(prisma, unset.id, now)) === null);
   check("…and the old notice stays hidden", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0);
   let halfRefused = false;
@@ -1558,6 +1568,22 @@ async function main() {
     );
   }
 
+  // ── AA6: the same session at new hours ───────────────────────────────────
+  for (const locale of ["en", "ar"]) {
+    const text = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { sessionHoursChanged: string } }).Notifications.sessionHoursChanged;
+    const shown = String(new IntlMessageFormat(text, locale).format({ className: "CLASS", branch: "BRANCH", date: "DATE", time: "TIME" }));
+    check(
+      `AA6: a session's new hours are told with its class, branch, date and time as they are now (${locale})`,
+      ["CLASS", "BRANCH", "DATE", "TIME"].every((part) => shown.includes(part)),
+      shown,
+    );
+  }
+  check(
+    "AA6: the notice names the same session twice, and that is what the inbox reads it by",
+    isIdsOnlyPayload("SESSION_RESCHEDULED", { sessionId: moveMe.id, newSessionId: moveMe.id }) &&
+      /payload\.sessionId === payload\.newSessionId/.test(readSource(`${ROOT}/lib/notifications/present.ts`)),
+  );
+
   // ── Branch pause: its cancellations notify too (through cancelSession) ────
   const pausedSession = await makeSession(centerA.id, classA.id, teacher.id, 20, "09:00");
   const pause = await createBranchPause(prisma, {
@@ -1705,6 +1731,71 @@ async function main() {
   check("Nothing was deleted: every row is still stored", (await prisma.notification.count({ where: { userId: student.id } })) === stored);
   check("Restoring access shows them all again", (await visibleKinds()).length === stored);
 
+  // ── 5b. Delete (AA1, D-AA1): dismissed, never removed ─────────────────────
+  console.log("\n5b. Delete = dismiss");
+  const full = await reach(student.id);
+  const inboxBefore = await listNotifications(prisma, student.id, full, { skip: 0, take: 50 });
+  const victim = inboxBefore.rows.find((row) => row.readAt === null) ?? inboxBefore.rows[0];
+  check(
+    "Another person cannot delete the student's notice",
+    !(await dismissNotification(prisma, outsider.id, await reach(outsider.id), victim.id)) &&
+      (await prisma.notification.findUniqueOrThrow({ where: { id: victim.id } })).dismissedAt === null,
+  );
+  const unreadBefore = await countUnread(prisma, student.id, full);
+  const deletedOne = await dismissNotification(prisma, student.id, full, victim.id);
+  const afterOne = await listNotifications(prisma, student.id, full, { skip: 0, take: 50 });
+  check(
+    "Delete hides the notice from the inbox and the bell's count; the row stays, dismissed",
+    deletedOne &&
+      afterOne.total === inboxBefore.total - 1 &&
+      !afterOne.rows.some((row) => row.id === victim.id) &&
+      (await countUnread(prisma, student.id, full)) === unreadBefore - (victim.readAt === null ? 1 : 0) &&
+      (await prisma.notification.findUniqueOrThrow({ where: { id: victim.id } })).dismissedAt instanceof Date,
+  );
+  check("A deleted notice cannot be opened, nor deleted twice",
+    (await markNotificationRead(prisma, student.id, full, victim.id)) === null && !(await dismissNotification(prisma, student.id, full, victim.id)));
+  const reinserted = await prisma.$transaction((tx) =>
+    notify(tx, [
+      {
+        userId: student.id,
+        kind: victim.kind,
+        centerId: victim.centerId,
+        payload: victim.payload as Record<string, string>,
+        dedupeKey: victim.dedupeKey,
+      },
+    ]),
+  );
+  check(
+    "A deleted notice blocks a re-insert of the same one (a notice computed on read never comes back)",
+    reinserted === 0 && (await listNotifications(prisma, student.id, full, { skip: 0, take: 50 })).total === inboxBefore.total - 1,
+  );
+  const unreadLeft = afterOne.rows.filter((row) => row.readAt === null).length;
+  const readLeft = afterOne.rows.length - unreadLeft;
+  check(
+    "\"Delete all read\" clears the read ones only",
+    (await countRead(prisma, student.id, full)) === readLeft &&
+      (await dismissReadNotifications(prisma, student.id, full)) === readLeft &&
+      (await listNotifications(prisma, student.id, full, { skip: 0, take: 50 })).total === unreadLeft &&
+      (await countRead(prisma, student.id, full)) === 0,
+  );
+  // AA1: a branch's old "signed up and was linked" notice is hidden on read, never deleted.
+  const branchLinked = await prisma.notification.create({
+    data: {
+      userId: manager.id,
+      kind: "ACCOUNT_LINKED_BRANCH",
+      centerId: centerA.id,
+      payload: { userId: student.id },
+      dedupeKey: dedupeKeys.accountLinkedBranch(student.id, new Date(1)),
+    },
+  });
+  const managerReach = await reach(manager.id);
+  check(
+    "An existing ACCOUNT_LINKED_BRANCH row is not visible to a manager who reaches the branch, and cannot be opened",
+    !(await listNotifications(prisma, manager.id, managerReach, { skip: 0, take: 50 })).rows.some((row) => row.id === branchLinked.id) &&
+      (await markNotificationRead(prisma, manager.id, managerReach, branchLinked.id)) === null &&
+      (await prisma.notification.count({ where: { id: branchLinked.id } })) === 1,
+  );
+
   // ── 6. Ids only ───────────────────────────────────────────────────────────
   console.log("\n6. Payload holds ids only");
   const gateRows = await prisma.notification.findMany({ where: { centerId: { in: [centerA.id, centerB.id] } } });
@@ -1766,12 +1857,12 @@ async function main() {
 }
 
 /**
- * Z13 (D-Z13): the two link notices — the person's ("Your account is linked
- * to <branch>'s record", the branch as the row's centerId, an empty payload)
- * and the branch's OWNERs' and MANAGERs' ("<name> signed up…", the person's
- * User id only; the name is the branch's own record's, read at render).
- * Their writer is `lib/db/account-link.ts`; `check:security` SEC-01 proves
- * they are written on a link. Database-free.
+ * Z13 (D-Z13): the link notice — the person's ("Your account is linked to
+ * <branch>'s record", the branch as the row's centerId, an empty payload).
+ * Its writer is `lib/db/account-link.ts`; `check:security` SEC-01 proves it is
+ * written on a link. AA1 (D-AA1, old → new): the branch's own notice
+ * (ACCOUNT_LINKED_BRANCH) has no writer any more and is hidden on read; the
+ * kind stays for the rows already there. Database-free.
  */
 function checkAccountLinkNotices(): void {
   console.log("\nZ13. Account link notices");
@@ -1807,8 +1898,24 @@ function checkAccountLinkNotices(): void {
   }
   const writer = readSource(`${ROOT}/lib/db/account-link.ts`);
   check(
-    "The link notices are written by the link's own transaction (notify(tx, …)), to OWNERs and MANAGERs only",
-    /await notify\(tx, inputs\)/.test(writer) && /role: "OWNER"/.test(writer) && /role: "MANAGER"/.test(writer) && !/role: "RECEPTIONIST"/.test(writer),
+    "The link notice is written by the link's own transaction (notify(tx, …)), to the linked person only — no branch notice (AA1)",
+    /await notify\(tx, inputs\)/.test(writer) && !/kind: "ACCOUNT_LINKED_BRANCH"/.test(writer) && !/role: "(?:OWNER|MANAGER|RECEPTIONIST)"/.test(writer),
+  );
+  check(
+    "ACCOUNT_LINKED_BRANCH is a hidden kind: visibleWhere leaves it and every dismissed row out",
+    HIDDEN_NOTICE_KINDS.join() === "ACCOUNT_LINKED_BRANCH" &&
+      (() => {
+        const where = visibleWhere("u", { relationCenterIds: ["c"] });
+        return where.dismissedAt === null && JSON.stringify(where.kind) === JSON.stringify({ notIn: ["ACCOUNT_LINKED_BRANCH"] });
+      })(),
+  );
+  for (const file of ["lib/db/access-notices.ts", "lib/supabase/proxy.ts", "app/api/access-notices/route.ts"]) {
+    check(`${file} never toasts a notice the person deleted`, /kind: "ACCESS_CHANGED"[^}]*dismissedAt: null|dismissedAt: null[^}]*kind: "ACCESS_CHANGED"/.test(readSource(`${ROOT}/${file}`).replace(/\{ gt: [^}]*\}/g, "GT")));
+  }
+  const toast = readSource(`${ROOT}/components/ui/toast.tsx`);
+  check(
+    "Toasts close by themselves: success and info after 6s, an error after 10s",
+    /TOAST_TIMEOUT[^=]*= \{ success: 6000, info: 6000, error: 10_000 \}/.test(toast) && /timeout: TOAST_TIMEOUT\[kind\]/.test(toast),
   );
 }
 

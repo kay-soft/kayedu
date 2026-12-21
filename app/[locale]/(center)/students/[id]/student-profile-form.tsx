@@ -6,6 +6,7 @@ import { updateStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { ContactFields, type ContactValues } from "@/components/center/contact-fields";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
 import {
+  EducationSystemField,
   GradeField,
   ParentFields,
   StudentCodeField,
@@ -17,6 +18,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * Edit one student.
@@ -31,12 +34,13 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * run of fields, and Delete lives in the page's danger zone
  * (`DeleteRecordCard`), not beside Save.
  */
-export function StudentProfileForm({
+function StudentProfileFormFields({
   studentProfileId,
   name,
   contact,
   student,
   grades,
+  systems,
   noneLabel,
 }: {
   studentProfileId: string;
@@ -44,6 +48,7 @@ export function StudentProfileForm({
   contact: ContactValues;
   student: StudentValues;
   grades: GradeOption[];
+  systems: GradeOption[];
   noneLabel: string;
 }) {
   const t = useTranslations("Students");
@@ -56,10 +61,12 @@ export function StudentProfileForm({
     updateStudentAction,
     IDLE_PEOPLE_STATE,
   );
+  useDraftSaved(state.status ? state : null);
   const idPrefix = `student-${studentProfileId}`;
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
 
@@ -96,6 +103,13 @@ export function StudentProfileForm({
             fieldErrors={state.fieldErrors}
             noneLabel={noneLabel}
           />
+          <EducationSystemField
+            idPrefix={idPrefix}
+            educationSystemId={student.educationSystemId}
+            systems={systems}
+            fieldErrors={state.fieldErrors}
+            noneLabel={noneLabel}
+          />
         </div>
       </FormGroup>
 
@@ -113,5 +127,14 @@ export function StudentProfileForm({
         </SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function StudentProfileForm(props: Parameters<typeof StudentProfileFormFields>[0]) {
+  return (
+    <FormDraft form="student-profile">
+      <StudentProfileFormFields {...props} />
+    </FormDraft>
   );
 }

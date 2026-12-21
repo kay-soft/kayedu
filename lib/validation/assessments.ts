@@ -3,7 +3,7 @@ import { z } from "zod";
 // Relative imports on purpose, matching lib/validation/teacher.ts: this module
 // stays resolvable outside the Next.js runtime (`check:assessments`).
 import { localeSchema } from "./auth.ts";
-import type { AssessmentDraft, DraftError } from "../assessments.ts";
+import type { AssessmentDraft, DraftError, EssayMark, MarkError } from "../assessments.ts";
 import { toAsciiDigits } from "../digits.ts";
 import { isValidTime, parseTimeToMinutes, zonedClock, zonedDateTimeToUtc } from "../scheduling.ts";
 
@@ -67,9 +67,15 @@ export const assessmentPayloadSchema = z.object({
   shuffle: z.boolean(),
   showScore: z.boolean(),
   showCorrectAnswers: z.boolean(),
+  /** AA11 (D-AA11-2): Percent or Points; `draftErrors` refuses anything else. */
+  scoreMode: text(16),
+  /** AA11 (D-AA11-3): the essay word limit as typed ("200"); `draftErrors` checks 1–2,000. */
+  essayWordLimit: text(6),
   questions: z
     .array(
       z.object({
+        /** AA11 (D-AA11-1): an essay has no options. */
+        kind: z.enum(["MULTIPLE_CHOICE", "ESSAY"]),
         text: text(10_000),
         points: z.number(),
         options: z.array(z.object({ text: text(5_000), isCorrect: z.boolean() })).max(20),
@@ -127,6 +133,9 @@ export function draftFromPayload(
   if (durationText !== "") {
     durationMinutes = /^\d+$/.test(durationText) ? Number(durationText) : Number.NaN;
   }
+  // AA11: an empty or non-numeric word limit is NaN, which `draftErrors` refuses (wordLimitRange).
+  const limitText = toAsciiDigits(payload.essayWordLimit.trim());
+  const essayWordLimit = /^\d+$/.test(limitText) ? Number(limitText) : Number.NaN;
   return {
     draft: {
       title: payload.title,
@@ -139,10 +148,14 @@ export function draftFromPayload(
       shuffle: payload.shuffle,
       showScore: payload.showScore,
       showCorrectAnswers: payload.showCorrectAnswers,
+      scoreMode: payload.scoreMode as AssessmentDraft["scoreMode"],
+      essayWordLimit,
       questions: payload.questions.map((question) => ({
+        kind: question.kind,
         text: question.text,
         points: question.points,
-        options: question.options.map((option) => ({ text: option.text, isCorrect: option.isCorrect })),
+        // An essay never carries options, whatever was posted (`draftErrors` would refuse them).
+        options: question.kind === "ESSAY" ? [] : question.options.map((option) => ({ text: option.text, isCorrect: option.isCorrect })),
       })),
     },
     badFields,
@@ -160,3 +173,63 @@ export type AssessmentActionState = {
 };
 
 export const IDLE_ASSESSMENT_STATE: AssessmentActionState = {};
+
+// ── Marking essays (AA11, T46, D-AA11-5) ───────────────────────────────────
+
+/**
+ * One attempt's essay marks. The identity is hidden fields; the marks are the
+ * form's `mark-points-<questionId>` and `mark-feedback-<questionId>` fields
+ * (`marksFromForm`). "Save marks" keeps it waiting; "Finish grading" needs
+ * every essay marked. The branch is re-resolved by the action, never trusted.
+ */
+export const assessmentGradeSchema = z.object({
+  locale: localeSchema,
+  centerId: recordId.optional(),
+  assessmentId: recordId,
+  attemptId: recordId,
+  intent: z.enum(["save", "finish"]).catch("save"),
+});
+
+const POINTS_FIELD = "mark-points-";
+const FEEDBACK_FIELD = "mark-feedback-";
+const QUESTION_ID = /^[0-9A-Za-z-]{1,64}$/;
+/** Generous caps against an oversized post; the real limits are `markErrors`'s. */
+const MAX_MARKED_ESSAYS = 200;
+const MAX_FEEDBACK_POSTED = 5_000;
+
+/** The name of an essay's points field, and of its feedback field. */
+export const markFieldName = {
+  points: (questionId: string) => `${POINTS_FIELD}${questionId}`,
+  feedback: (questionId: string) => `${FEEDBACK_FIELD}${questionId}`,
+};
+
+/**
+ * The posted marks: one per essay that has a points field. Empty points = not
+ * marked yet (null); a whole number, Arabic digits read as Latin ones; anything
+ * else NaN, which `markErrors` refuses (pointsRange). Null = a malformed post.
+ */
+export function marksFromForm(formData: FormData): EssayMark[] | null {
+  const marks: EssayMark[] = [];
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith(POINTS_FIELD)) continue;
+    const questionId = key.slice(POINTS_FIELD.length);
+    if (!QUESTION_ID.test(questionId) || typeof value !== "string" || value.length > 12) return null;
+    const typed = toAsciiDigits(value.trim());
+    const points = typed === "" ? null : /^\d+$/.test(typed) ? Number(typed) : Number.NaN;
+    const feedback = formData.get(`${FEEDBACK_FIELD}${questionId}`);
+    if (feedback !== null && (typeof feedback !== "string" || feedback.length > MAX_FEEDBACK_POSTED)) return null;
+    marks.push({ questionId, points, feedback: feedback ?? null });
+    if (marks.length > MAX_MARKED_ESSAYS) return null;
+  }
+  return marks;
+}
+
+/** The marking form's answer (docs/02 §7): an error, the essays that need fixing, or what was saved. */
+export type GradeActionState = {
+  error?: string;
+  markErrors?: MarkError[];
+  status?: "saved" | "graded" | "corrected" | "unchanged";
+  savedAt?: number;
+};
+
+export const IDLE_GRADE_STATE: GradeActionState = {};

@@ -14,6 +14,7 @@ import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
+import { PeopleImportButton } from "@/components/center/people-import-dialog";
 import { SoftLink } from "@/components/shared/soft-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -39,6 +40,7 @@ import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName } from "@/lib/person-name";
+import { sessionLabelParts } from "@/lib/session-label";
 
 /**
  * Students (spec §4.1 item 4) — a dashboard first: search, filter and a
@@ -48,20 +50,27 @@ import { localDisplayName } from "@/lib/person-name";
  * never loads them all at once (docs/02-architecture.md §14).
  *
  * Y7 (D-Y07): filters in the URL (T4) — `?status=` (Active by default,
- * Inactive, All) and `?grade=` (the grade on file at this branch) in the
+ * Inactive, All), `?grade=` and (AA4) `?system=` (what this branch has on file) in the
  * filter row, a sheet on a phone; "Grade differs from account" is a toggle
  * chip in the header beside Promote students, with its count.
  */
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "student.manage");
 
-  const { q, page: pageParam, gradeDiffers: gradeDiffersParam, status: statusParam, grade: gradeParam } = await searchParams;
+  const {
+    q,
+    page: pageParam,
+    gradeDiffers: gradeDiffersParam,
+    status: statusParam,
+    grade: gradeParam,
+    system: systemParam,
+  } = await searchParams;
   const status = parseListStatus(statusParam);
   // F4: "Grade differs from account" - students whose own account grade is set and unlike this branch's.
   const gradeDiffers = gradeDiffersParam === "1";
@@ -74,10 +83,15 @@ export default async function StudentsPage({
   const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
 
-  const [grades, differingIds] = await Promise.all([db.grades.list(), db.students.idsGradeDiffersFromAccount()]);
+  const [grades, systems, differingIds] = await Promise.all([
+    db.grades.list(),
+    db.educationSystems.list(),
+    db.students.idsGradeDiffersFromAccount(),
+  ]);
   // Only a grade this branch has on its list filters anything; a stale id is ignored.
   const grade = grades.some((row) => row.id === gradeParam) ? gradeParam! : "";
-  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null });
+  const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
+  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
   const where = {
     AND: [filterWhere, ...(searchWhere ? [searchWhere] : []), ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])],
@@ -99,7 +113,8 @@ export default async function StudentsPage({
     studentProfileId: student.id,
     name: localDisplayName(student, student.user, locale),
     studentCode: student.studentCode,
-    gradeName: student.grade ? catalogLabelWithSelection(locale, student.grade) : null,
+    // "Grade 10 · IGCSE" — both as this branch has them on file (AA4).
+    gradeName: sessionLabelParts(locale, student).gradeName,
     contact: formatPhone(student.parentPhone ?? student.phone) || student.email,
     active: student.active,
   }));
@@ -107,15 +122,16 @@ export default async function StudentsPage({
   // `grades` comes from `scoped(ctx).grades.list()`, which already resolves
   // `.name` to this centre's own display-name override or the catalog
   // entry's bilingual name.
-  const toOption = (grade: (typeof grades)[number]) => ({
-    value: grade.id,
-    label: grade.active ? grade.name : `${grade.name} · ${tCommon("inactive")}`,
+  const toOption = (row: { id: string; name: string; active: boolean }) => ({
+    value: row.id,
+    label: row.active ? row.name : `${row.name} · ${tCommon("inactive")}`,
   });
   // New students are placed only in a grade still on offer (R8). Promotion
   // keeps every grade selectable as the source — students may still sit in a
   // grade the platform has since deactivated — and the action refuses a
   // deactivated destination.
   const gradeOptions = grades.filter((grade) => grade.catalogActive).map(toOption);
+  const systemOptions = systems.filter((row) => row.catalogActive).map(toOption);
 
   const canPromote = ctxCan(ctx, "student.promote");
   // F4: the latest promotion, while it can still be undone (14 days).
@@ -124,22 +140,23 @@ export default async function StudentsPage({
     latestOpen && isWithinUndoWindow(latestOpen.createdAt, now) ? latestOpen : null;
 
   // Every href keeps the list's state; the page resets to 1 whenever a filter changes.
-  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; page?: number }) => {
+  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; system?: string; page?: number }) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (state.gradeDiffers) params.set("gradeDiffers", "1");
     if (state.status && state.status !== "active") params.set("status", state.status);
     if (state.grade) params.set("grade", state.grade);
+    if (state.system) params.set("system", state.system);
     if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
   };
-  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, page: targetPage });
+  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, system, page: targetPage });
   // The chip toggles its own param and keeps the search and the filters.
-  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade });
+  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade, system });
   // Reset clears the filter row; the search and the chip stay.
   const resetHref = listHref({ gradeDiffers });
-  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "";
+  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "";
 
   return (
     <div className="flex flex-col gap-6">
@@ -177,9 +194,11 @@ export default async function StudentsPage({
                 {t("promote.open")}
               </LinkButton>
             ) : null}
+            {/* AA9 (T3): Import from Excel — the page's own student.manage. */}
+            <PeopleImportButton kind="students" />
             {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
             <BottomActionBar>
-              <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+              <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />
             </BottomActionBar>
           </div>
         }
@@ -221,6 +240,8 @@ export default async function StudentsPage({
             status={status}
             grade={grade}
             grades={grades.map(toOption)}
+            system={system}
+            systems={systems.map(toOption)}
             resetHref={resetHref}
           />
 
@@ -244,7 +265,7 @@ export default async function StudentsPage({
                   title={t("empty")}
                   description={t("emptyHint")}
                   action={
-                    <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+                    <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />
                   }
                 />
               )

@@ -17,13 +17,13 @@ import {
 } from "@/components/center/payment-discount-control";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
+import type { StudentFacts } from "@/lib/student-facts";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import {
   useWorkbookOutcomeText,
   WorkbookPurchaseRows,
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -72,7 +72,7 @@ export function CheckInForm({
   studentProfileId,
   studentName,
   studentCode,
-  studentPhotoUrl,
+  studentFacts,
   sessions,
   preselectSessionId,
   paymentMethods,
@@ -81,8 +81,8 @@ export function CheckInForm({
   studentProfileId: string;
   studentName: string;
   studentCode: string;
-  /** A short-lived signed URL, or null with no photo on file / Storage unset. */
-  studentPhotoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, Linked / Not linked. */
+  studentFacts: StudentFacts;
   sessions: OpenSessionOption[];
   /** The one open session on the student's enrolments, if exactly one. */
   preselectSessionId: string | null;
@@ -136,12 +136,10 @@ export function CheckInForm({
         {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
         {(() => {
           // Y14 — what was bought with the check-in, and any workbook that ran out.
-          const { sold, outOfStock, codes } = workbookText(state);
+          const { sold, outOfStock } = workbookText(state);
           return (
             <>
               {sold ? <FormMessage tone="success">{sold}</FormMessage> : null}
-              {/* Z7 (D-Z07 item 5) — each code sold with this check-in. */}
-              <SoldCodesList groups={codes} />
               {outOfStock.map((line) => (
                 <FormMessage key={line} tone="warning">
                   {line}
@@ -168,7 +166,7 @@ export function CheckInForm({
         name={studentName}
         code={studentCode}
         codeLabel={t("sessionMode.code")}
-        photoUrl={studentPhotoUrl}
+        facts={studentFacts}
       />
 
       {warning ? (
@@ -236,8 +234,6 @@ export function CheckInForm({
               key={selected.sessionId}
               offers={selected.workbooks}
               idPrefix={`desk-${selected.sessionId}`}
-              buyerId={studentProfileId}
-              joiningClass={showChoice && joinAs === "enrol"}
             />
           </div>
         ) : null}

@@ -19,7 +19,7 @@ import { fillBuilderQuestions } from "./support/assessment-fixtures";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { SYSTEM_NAME, choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * PERSONAL workspaces (W8a, D-W38): a platform admin gives a tagged fixture
@@ -165,6 +165,8 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     dialog = openDialog(page);
     await pickDate(dialog, locale, msg("Classes.period.startDate"), dayFromToday(1));
     await pickDate(dialog, locale, msg("Classes.period.endDate"), dayFromToday(22));
+    // AA4: a workspace class names its education system too.
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
     const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
     await start.fill("18:00");
     await start.press("Tab");
@@ -766,8 +768,11 @@ test("@write workspace money: check in, record a payment, void it, check in agai
  * the session, **Attaches** it, checks the student in and records the payment
  * with "Bought …" ticked: one payment and one sale, both 100 % the teacher's
  * (centre share 0), the sale on the student's roster row. **Earnings** then
- * shows the workspace's "Your workbooks and codes" line. The same
- * `removeE2eUsers` teardown (its sales first); nothing is left.
+ * shows the workspace's "Your workbooks and codes" line. AA8 (T48): the
+ * teacher's global **Workbooks** lists the workspace and its product as
+ * Settled, and its Sales tab the sale, the buyer named and the whole amount
+ * the teacher's share. The same `removeE2eUsers` teardown (its sales
+ * first); nothing is left.
  */
 test("@write workspace workbooks: the teacher creates a workbook, attaches it to a private session and sells it with the payment; 100% theirs, on Earnings", async ({
   page,
@@ -888,6 +893,21 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
     await page.goto(`/${locale}/teacher/earnings`);
     await expectHealthy(page, locale);
     await expect(page.getByText(msg("Earnings.workbooks.workspaceTitle"), { exact: true })).toBeVisible();
+
+    // AA8 (T48): the teacher's global Workbooks — the workspace's card (Workspace, Settled · all yours),
+    // and on the Sales tab the sale itself, the buyer named, the share the whole amount.
+    await page.goto(`/${locale}/teacher/workbooks`);
+    await expectHealthy(page, locale);
+    await expect(page.getByText(`Biology ${e2eTag}`, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(msg("Workbooks.teacher.workspaceSettled"), { exact: true }).first()).toBeVisible();
+    await page.goto(`/${locale}/teacher/workbooks?tab=sales`);
+    await expectHealthy(page, locale);
+    const saleRow = page.getByRole("listitem").filter({ hasText: title }).first();
+    await expect(saleRow).toBeVisible();
+    await expect(saleRow).toContainText(typed.lastName);
+    await expect(saleRow.getByText(msg("Workbooks.teacher.workspaceBadge"), { exact: true })).toBeVisible();
+    await expect(saleRow).toContainText(msg("Workbooks.teacher.sales.yourShare", { amount: formatMoney(bookPrice, locale) }));
   } finally {
     await removeE2eUsers(db, e2eTag);
     for (const authId of authIds) {

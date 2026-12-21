@@ -10,6 +10,10 @@ import {
   setMemberActiveAction,
 } from "@/app/[locale]/(center)/settings/staff/member-actions";
 import {
+  removeMemberSignatureAction,
+  saveMemberSignatureAction,
+} from "@/app/[locale]/(center)/settings/staff/signature-actions";
+import {
   SETTINGS_ACTION_BUTTON,
   SettingsListRow,
   type SettingsActionsSize,
@@ -17,6 +21,7 @@ import {
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
+import { SignatureControls } from "@/components/shared/signature-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -48,17 +53,25 @@ export type MemberRowData = {
    * `center.ownership.manage`, never one's own. The action re-checks all of it.
    */
   canRemove: boolean;
+  /**
+   * AA7 (T29): their signature at this branch. `canEdit`: one's own, or an
+   * Owner's hand on anyone's; everyone else reads only whether there is one.
+   */
+  signature: { has: boolean; url: string | null; canEdit: boolean };
 };
 
 export function MemberRow({
   member,
   branchName,
   actionsSize = "narrow",
+  signaturesEnabled,
 }: {
   member: MemberRowData;
   /** For Remove's confirmation: it names the person and the branch. */
   branchName: string;
   actionsSize?: SettingsActionsSize;
+  /** `MEDIA_UPLOADS_ENABLED`. */
+  signaturesEnabled: boolean;
 }) {
   const t = useTranslations("Staff");
   const tCommon = useTranslations("Settings.common");
@@ -200,7 +213,29 @@ export function MemberRow({
           </>
         )
       }
-      notice={error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+      // AA7: the signature sits on the row's own second line — a fifth column
+      // does not fit beside the role's select at 1280px.
+      notice={
+        <div className="flex flex-col gap-2">
+          {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-xs text-text-secondary">
+              {t(member.signature.has ? "signature.onFile" : "signature.none")}
+            </span>
+            {member.signature.canEdit ? (
+              <SignatureControls
+                membershipId={member.membershipId}
+                personName={member.isSelf ? null : member.name}
+                hasSignature={member.signature.has}
+                signatureUrl={member.signature.url}
+                enabled={signaturesEnabled}
+                saveAction={saveMemberSignatureAction}
+                removeAction={removeMemberSignatureAction}
+              />
+            ) : null}
+          </div>
+        </div>
+      }
     />
   );
 }

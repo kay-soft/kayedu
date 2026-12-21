@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect } from "react";
 import { Inbox, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
+import { useDraftState } from "@/lib/client/form-draft";
 
 export type RoomRecord = {
   id: string;
@@ -67,6 +68,7 @@ export function RoomsManager({ rooms }: { rooms: RoomRecord[] }) {
         <CardDescription>{t("listDescription")}</CardDescription>
         <CardAction>
           <DialogLauncher
+            draft="new-room"
             button={(openDialog) => (
               <Button className="h-11 px-4" onClick={openDialog}>
                 <Plus className="size-4" aria-hidden />
@@ -168,6 +170,7 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
       actions={
         <>
           <DialogLauncher
+            draft={`room-${room.id}`}
             button={(openDialog) => (
               <Button
                 type="button"
@@ -354,7 +357,7 @@ function RoomLinkPicker({
   const t = useTranslations("Settings.rooms");
   const tSets = useTranslations("RoomSets");
   const tCommon = useTranslations("Settings.common");
-  const [selected, setSelected] = useState<string[]>(defaultIds);
+  const [selected, setSelected] = useDraftState<string[]>(`${idPrefix}.linkedRooms`, defaultIds);
 
   const byId = new Map(options.map((option) => [option.id, option]));
   const chips = selected.flatMap((id) => {

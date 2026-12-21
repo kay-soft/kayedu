@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePathname } from "@/lib/i18n/navigation";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { KayEduLogo, PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import {
   BranchSwitcher,
   type BranchOption,
@@ -20,6 +21,8 @@ import { RollupNavItem } from "@/components/shell/rollup-nav-item";
 import type { ShellNavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/shell/sign-out-button";
 import { UserMenu } from "@/components/shell/user-menu";
+import { brandStyle } from "@/lib/brand-color";
+import { DraftOwner } from "@/lib/client/form-draft";
 import { activeNavHref } from "@/lib/nav-active";
 import type { AccountOrigin } from "@/lib/routes";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
@@ -39,6 +42,8 @@ export type ShellBrand = {
 };
 
 export type ShellUser = {
+  /** AA3: whose form drafts this shell's pages keep (`DraftOwner`) — never shown. */
+  id: string;
   name: string;
   email: string | null;
   initials: string;
@@ -169,7 +174,7 @@ function SidebarContent({
             />
             {collapsed ? null : (
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-white">
+                <span className="block truncate text-sm font-semibold text-text-on-dark-strong">
                   {brand.name}
                 </span>
               </span>
@@ -254,7 +259,7 @@ function SidebarContent({
           </span>
           {collapsed ? null : (
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-white">
+              <span className="block truncate text-sm font-medium text-text-on-dark-strong">
                 {user.name}
               </span>
               <span className="block truncate text-xs text-text-on-dark-muted">
@@ -342,10 +347,9 @@ export function AppShell({
     document.cookie = `${SIDEBAR_COLLAPSED_COOKIE}=${next ? "1" : "0"}; path=/; max-age=${COLLAPSED_COOKIE_MAX_AGE}`;
   }
 
-  const brandStyle = { "--brand": brand.themeColor } as CSSProperties;
-
   return (
-    <div style={brandStyle} className="min-h-dvh bg-canvas text-text-primary">
+    // AA3 (docs/02 §9): the branch's colour, with what reads on it, in both themes.
+    <div data-brand style={brandStyle(brand.themeColor)} className="min-h-dvh bg-canvas text-text-primary">
       {/* The first focusable thing on every page (docs/04 §14.3). */}
       <a
         href="#main"
@@ -427,7 +431,7 @@ export function AppShell({
               the standard gutter. The end cluster still ends at the content's
               edge (`content-edge-end`), so past 1536px it does not run off to
               the screen's edge while the content stays centred. */}
-          <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
+          <div className="flex h-16 items-center gap-1 px-3 sm:gap-2 sm:px-6">
             <button
               ref={menuRef}
               type="button"
@@ -486,7 +490,14 @@ export function AppShell({
               )}
             >
               {brand.platform ? (
-                <KayEduLogo size="sm" />
+                // With the role switcher the bar holds five controls: a phone has
+                // room for the mark alone (AA3).
+                <>
+                  {experiences ? <KayEduLogo variant="mark" size="md" className="sm:hidden" /> : null}
+                  <span className={cn("flex", experiences && "max-sm:hidden")}>
+                    <KayEduLogo size="sm" />
+                  </span>
+                </>
               ) : (
                 <span
                   title={brand.name}
@@ -497,8 +508,11 @@ export function AppShell({
               )}
             </span>
 
-            <div className="content-edge-end ms-auto flex items-center gap-2">
+            {/* AA3: five 44px targets on a phone (220px) — they touch there, and
+                a 36px face in each keeps them apart to the eye. */}
+            <div className="content-edge-end ms-auto flex items-center sm:gap-2">
               <LocaleToggle />
+              <ThemeToggle />
               <NotificationBell unread={unreadNotifications} from={experience} />
               {/* Keyed by what is current: a switch closes the sheet, even when
                   the destination keeps this same layout (one branch to another). */}
@@ -509,7 +523,9 @@ export function AppShell({
         </header>
 
         <main id="main" tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6">
-          <div className="content-shell">{children}</div>
+          <div className="content-shell">
+            <DraftOwner id={`${user.id}:${scope?.activeId ?? ""}`}>{children}</DraftOwner>
+          </div>
         </main>
       </div>
     </div>

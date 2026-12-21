@@ -18,6 +18,7 @@ import {
   decideConflicts,
   findSessionConflicts,
   parseTimeToMinutes,
+  sessionOpenDay,
   startOfUtcDay,
   zonedClock,
   type ScheduleConflict,
@@ -177,8 +178,9 @@ export async function cancelSession(
     });
     // W1: enrolled students and confirmed bookers are told, in this
     // transaction — read before the bookings below are cancelled. A branch
-    // pause and a class deactivation cancel through here too.
-    await notifySessionCancelled(tx, centerId, sessionId);
+    // pause and a class deactivation cancel through here too. AA5: not for a
+    // backdated session — its day is over, so there is nothing to tell them.
+    if (!gate.session.backdatedAt) await notifySessionCancelled(tx, centerId, sessionId);
     // F6: its open bookings are cancelled with it, in this transaction.
     const bookingsCancelled = await cancelSessionBookings(tx, centerId, sessionId, "SESSION_CANCELLED", options.now);
     return { ok: true, session: updated, bookingsCancelled };
@@ -435,12 +437,19 @@ export async function rescheduleSession(
           centerShareType: session.centerShareType,
           centerShareValue: session.centerShareValue,
           description: session.description,
+          // AA12 (D-AA12-3): the note for students moves with the session it
+          // was written for, with who wrote it and when (no new audit row —
+          // the reschedule's own records the move).
+          studentNote: session.studentNote,
+          studentNoteBy: session.studentNoteBy,
+          studentNoteAt: session.studentNoteAt,
           // R5: the replacement is the same kind of session as the original —
-          // a one-time session keeps its title, subject, grade and own cut
-          // (the invariant), and a manual one stays manual.
+          // a one-time session keeps its title, subject, grade, system and own
+          // cut (the invariant), and a manual one stays manual.
           title: session.title,
           subjectId: session.subjectId,
           gradeId: session.gradeId,
+          educationSystemId: session.educationSystemId,
           isManual: session.isManual,
           // Y16 (D-Y16): a moved revision stays a revision, with its own seats
           // and booking settings (its bookings are cancelled with the move, as
@@ -647,6 +656,8 @@ export function sessionListSelect(centerId: string) {
     status: true,
     rescheduledToId: true,
     closedAt: true,
+    // AA5 — a session added after its date is open on the day it was added.
+    backdatedAt: true,
     priceSnapshot: true,
     teacherId: true,
     classGroupId: true,
@@ -671,6 +682,13 @@ export function sessionListSelect(centerId: string) {
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
+    educationSystem: {
+      select: {
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+      },
+    },
     classGroup: {
       select: {
         subject: {
@@ -681,6 +699,13 @@ export function sessionListSelect(centerId: string) {
           },
         },
         grade: {
+          select: {
+            nameAr: true,
+            nameEn: true,
+            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+          },
+        },
+        educationSystem: {
           select: {
             nameAr: true,
             nameEn: true,
@@ -721,9 +746,10 @@ export function sessionDetailInclude(centerId: string) {
     rescheduledFrom: { select: { date: true, startTime: true } },
     extraRooms: { include: { room: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     // Null on a one-time session (R5) — its own subject/grade below label it.
-    classGroup: { include: { subject: withSelection, grade: withSelection } },
+    classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection } },
     subject: withSelection,
     grade: withSelection,
+    educationSystem: withSelection,
     attendees: {
       include: {
         studentProfile: { include: { user: true } },
@@ -741,19 +767,23 @@ export function sessionListWhere(filters: {
   teacherId?: string | null;
   subjectId?: string | null;
   classGroupId?: string | null;
+  /** AA4 — the Sessions list filters by grade and education system too. */
+  gradeId?: string | null;
+  educationSystemId?: string | null;
 }): Prisma.SessionWhereInput {
   const where: Prisma.SessionWhereInput = {
     date: { gte: filters.from, lte: filters.to },
   };
   if (filters.teacherId) where.teacherId = filters.teacherId;
   if (filters.classGroupId) where.classGroupId = filters.classGroupId;
-  // A class session's subject is its class's; a one-time session's is its own (R5).
-  if (filters.subjectId) {
-    where.OR = [
-      { classGroup: { subjectId: filters.subjectId } },
-      { classGroupId: null, subjectId: filters.subjectId },
-    ];
-  }
+  // A class session's subject, grade and system are its class's; a one-time
+  // session's are its own (R5).
+  const catalog = {
+    ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
+    ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
+    ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
+  };
+  if (Object.keys(catalog).length > 0) where.OR = [{ classGroup: catalog }, { classGroupId: null, ...catalog }];
   return where;
 }
 
@@ -780,6 +810,10 @@ export type SessionDisplayStatus =
  *   attendance corrections and payments; "Live" is what tells staff it is
  *   still open.
  *
+ * AA5 (D-AA5-2): a backdated session is LIVE through the day it was **added**
+ * (`sessionOpenDay`), then COMPLETED — pass `backdatedAt` wherever the row can
+ * be one, or it reads as COMPLETED while it is still open.
+ *
  * `date` is a UTC-midnight calendar-day marker and `startTime` a bare
  * "HH:MM" wall-clock string in the session's timezone — its own frozen one
  * when the row carries it (SEC-2b, D-14), else `timeZone` (the centre's) — so
@@ -793,6 +827,7 @@ export function deriveSessionDisplayStatus(
     endTime: string;
     rescheduledToId?: string | null;
     closedAt?: Date | null;
+    backdatedAt: Date | null;
     timezone?: string | null;
   },
   now: Date,
@@ -802,11 +837,12 @@ export function deriveSessionDisplayStatus(
   if (session.status === CANCELLED_STATUS) return "CANCELLED";
   if (session.closedAt || session.status === "COMPLETED") return "COMPLETED";
 
-  const clock = zonedClock(now, sessionTimeZone(session, timeZone));
-  const dayKey = dateKey(session.date);
+  const zone = sessionTimeZone(session, timeZone);
+  const clock = zonedClock(now, zone);
+  const dayKey = dateKey(sessionOpenDay(session, zone));
   if (dayKey > clock.dayKey) return "SCHEDULED";
   if (dayKey < clock.dayKey) return "COMPLETED";
-  if (clock.minutes < parseTimeToMinutesSafe(session.startTime)) return "SCHEDULED";
+  if (!session.backdatedAt && clock.minutes < parseTimeToMinutesSafe(session.startTime)) return "SCHEDULED";
   return "LIVE";
 }
 

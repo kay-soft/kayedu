@@ -142,7 +142,7 @@ export default async function AdminUsersPage({
                 </ListHeader>
                 {rows.map((row) => {
                   const phone = row.phone ?? row.contactPhone;
-                  const status = premiumStatus(row.premiumUntil, now);
+                  const status = premiumStatus(row, now);
                   return (
                     <li
                       key={row.id}

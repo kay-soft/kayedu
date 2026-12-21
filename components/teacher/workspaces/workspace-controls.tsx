@@ -7,6 +7,7 @@ import {
   archiveWorkspaceAction,
   createWorkspaceAction,
   renameWorkspaceAction,
+  setWorkspaceColorAction,
   unarchiveWorkspaceAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
@@ -17,6 +18,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { WorkspaceColorPicker } from "@/components/teacher/workspaces/workspace-color-picker";
 import { IDLE_WORKSPACE_STATE, WORKSPACE_NAME_MAX_LENGTH } from "@/lib/validation/workspaces";
 
 /**
@@ -26,7 +28,16 @@ import { IDLE_WORKSPACE_STATE, WORKSPACE_NAME_MAX_LENGTH } from "@/lib/validatio
  */
 
 /** "New workspace" — a name, then the new workspace's own page. */
-export function NewWorkspaceButton({ disabled, disabledReason }: { disabled: boolean; disabledReason?: string }) {
+export function NewWorkspaceButton({
+  disabled,
+  disabledReason,
+  defaultColor,
+}: {
+  disabled: boolean;
+  disabledReason?: string;
+  /** AA10: the first colour none of the teacher's workspaces uses yet. */
+  defaultColor: string;
+}) {
   const t = useTranslations("Workspaces.list");
   return (
     <div className="flex flex-col gap-1.5">
@@ -43,7 +54,7 @@ export function NewWorkspaceButton({ disabled, disabledReason }: { disabled: boo
             {t("new")}
           </Button>
         )}
-        render={(dialog) => <NewWorkspaceDialog {...dialog} />}
+        render={(dialog) => <NewWorkspaceDialog {...dialog} defaultColor={defaultColor} />}
       />
       {disabled && disabledReason ? (
         <p id="new-workspace-reason" className="text-xs text-text-secondary">
@@ -54,7 +65,15 @@ export function NewWorkspaceButton({ disabled, disabledReason }: { disabled: boo
   );
 }
 
-function NewWorkspaceDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function NewWorkspaceDialog({
+  open,
+  onOpenChange,
+  defaultColor,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultColor: string;
+}) {
   const t = useTranslations("Workspaces.create");
   const message = useWorkspaceMessage();
   const locale = useLocale();
@@ -77,8 +96,30 @@ function NewWorkspaceDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         <Field id="workspace-name" label={t("name")} hint={t("nameHint")} error={message(state.fieldErrors?.name)}>
           <Input id="workspace-name" name="name" required maxLength={WORKSPACE_NAME_MAX_LENGTH} autoComplete="off" />
         </Field>
+        {/* AA10 (T32): a colour tells this workspace's sessions apart in Sessions and the calendar. */}
+        <WorkspaceColorPicker idPrefix="workspace-create" defaultValue={defaultColor} error={message(state.fieldErrors?.color)} />
       </div>
     </DialogShell>
+  );
+}
+
+/** AA10 (T32, D-AA10-1): Settings → Colour. */
+export function WorkspaceColorForm({ workspaceId, color, disabled }: { workspaceId: string; color: string | null; disabled: boolean }) {
+  const t = useTranslations("Workspaces.settings");
+  const message = useWorkspaceMessage();
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(setWorkspaceColorAction, IDLE_WORKSPACE_STATE);
+  useActionFeedback(state, { success: t("colorSaved") });
+  return (
+    <form action={formAction} className="flex flex-col gap-4">
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="workspaceId" value={workspaceId} />
+      {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+      <WorkspaceColorPicker idPrefix="workspace-color" defaultValue={color ?? ""} disabled={disabled} error={message(state.fieldErrors?.color)} />
+      <Button type="submit" disabled={disabled || pending} className="h-11 w-full px-5 sm:w-fit">
+        {t("save")}
+      </Button>
+    </form>
   );
 }
 

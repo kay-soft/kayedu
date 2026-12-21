@@ -46,6 +46,8 @@ import {
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { cn } from "@/lib/utils";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 type ElementMap = Partial<Record<CardElementKey, CardElement>>;
 type ElementPatch = { [K in keyof CardElement]?: CardElement[K] | undefined };
@@ -93,7 +95,7 @@ type DragState = {
  * is no longer over the element that moved under it, so the browser dispatched
  * the click to their common ancestor — the card — which deselected.)
  */
-export function CardLayoutForm({
+function CardLayoutFormFields({
   initialElements,
   background: initialBackground,
   accent: initialAccent,
@@ -123,20 +125,27 @@ export function CardLayoutForm({
     saveCardLayoutAction,
     IDLE_ACTION_STATE,
   );
-  const [elements, setElements] = useState<ElementMap>(initialElements);
+  // AA3: the layout survives a language switch; a save starts the draft over.
+  useDraftSaved(state.status === "saved" ? state : null);
+  const [elements, setElements] = useDraftState<ElementMap>("elements", initialElements);
   // A solid colour, or the built-in gradient. A stored value the schema would
   // refuse (a 3-digit hex, a name from before the editor) is normalized here so
   // that saving an old layout never fails on a field the user did not touch.
-  const [background, setBackground] = useState<string>(
+  const [background, setBackground] = useDraftState<string>(
+    "background",
     normalizeHex(initialBackground) ?? DEFAULT_CARD_BACKGROUND,
   );
-  const [accent, setAccent] = useState<string | undefined>(
+  const [accent, setAccent] = useDraftState<string | undefined>(
+    "accent",
     normalizeHex(initialAccent) ?? undefined,
+    (stored) => stored ?? undefined,
   );
-  const [footer, setFooter] = useState<string | undefined>(
+  const [footer, setFooter] = useDraftState<string | undefined>(
+    "footer",
     normalizeHex(initialFooter) ?? undefined,
+    (stored) => stored ?? undefined,
   );
-  const [headerBand, setHeaderBand] = useState<boolean>(initialHeaderBand === true);
+  const [headerBand, setHeaderBand] = useDraftState<boolean>("headerBand", initialHeaderBand === true);
   const [selected, setSelected] = useState<CardElementKey | null>(null);
   const [boxes, setBoxes] = useState<Partial<Record<CardElementKey, Box>>>({});
 
@@ -345,6 +354,7 @@ export function CardLayoutForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="cardLayout" value={layoutJson} />
 
@@ -611,6 +621,15 @@ export function CardLayoutForm({
         </CardContent>
       </Card>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function CardLayoutForm(props: Parameters<typeof CardLayoutFormFields>[0]) {
+  return (
+    <FormDraft form="card-layout">
+      <CardLayoutFormFields {...props} />
+    </FormDraft>
   );
 }
 

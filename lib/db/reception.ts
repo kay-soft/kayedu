@@ -4,8 +4,8 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
 // The Prisma client is injected for the same reason.
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
-import { dateKey, todayInTimezone, zonedClock } from "../scheduling.ts";
-import { effectiveCapacity } from "../rooms.ts";
+import { dateKey, sessionOpenDay, todayInTimezone, zonedClock } from "../scheduling.ts";
+import { effectiveCapacity, effectiveRoomIds } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
 import {
@@ -21,9 +21,12 @@ import {
   sessionDiscountView,
   type SessionDiscountView,
 } from "./discounts.ts";
+import { sessionHoursView } from "./session-hours.ts";
+import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
 import { localDisplayName } from "../person-name.ts";
+import { studentFacts, studentFactsInclude, type StudentFacts } from "../student-facts.ts";
 
 /**
  * The reception desk's reads (R7) — **the one query behind both the page's
@@ -42,7 +45,12 @@ const PRESENT_OR_LATE: AttendanceStatus[] = ["PRESENT", "LATE"];
 // ── Today's sessions ────────────────────────────────────────────────────────
 
 /** What the signed-in role may do on a card — resolved by the caller from the permission matrix. */
-export type ReceptionPermissions = { checkIn: boolean; end: boolean };
+export type ReceptionPermissions = {
+  checkIn: boolean;
+  end: boolean;
+  /** AA6 — `session.manage`: Overtime on a live card; `cut` and `voidPayments` are what its dialog may do. */
+  hours?: { cut: boolean; voidPayments: boolean } | null;
+};
 
 /** Whether a card offers "End session": hidden, shown-but-disabled (not started yet) or live. */
 export type EndControl = "hidden" | "disabled" | "enabled";
@@ -81,6 +89,8 @@ export type ReceptionSessionCard = {
   acceptsCheckIn: boolean;
   canAttend: boolean;
   end: EndControl;
+  /** AA6 (T21) — what Overtime opens on: a live session, for whoever may change its hours; else null. */
+  overtime: { session: SessionHoursView; slot: { teacherId: string; roomIds: string[]; classGroupId: string | null } } | null;
   canViewReceipt: boolean;
 };
 
@@ -105,6 +115,7 @@ export async function loadReceptionSessions(
 ): Promise<ReceptionSessionCard[]> {
   const { centerId, locale, timeZone, now, permissions } = params;
 
+  const listed = sessionListSelect(centerId);
   const rows = await db.session.findMany({
     where: {
       centerId,
@@ -116,7 +127,17 @@ export async function loadReceptionSessions(
       ...OPEN_CLASS_SESSION,
     },
     orderBy: [{ startTime: "asc" }],
-    select: { ...sessionListSelect(centerId), closeMode: true, ...SESSION_DISCOUNT_SELECT },
+    select: {
+      ...listed,
+      closeMode: true,
+      ...SESSION_DISCOUNT_SELECT,
+      // AA6 — Overtime's facts, on the same statement: the cut a payment would
+      // freeze now and how many payments stand on the session.
+      centerShareType: true,
+      centerShareValue: true,
+      classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
+      _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
+    },
   });
   if (rows.length === 0) return [];
 
@@ -169,6 +190,23 @@ export async function loadReceptionSessions(
       acceptsCheckIn,
       canAttend: acceptsCheckIn && permissions.checkIn,
       end: !permissions.end || closed ? "hidden" : displayStatus === "LIVE" ? "enabled" : "disabled",
+      overtime:
+        permissions.hours && displayStatus === "LIVE"
+          ? {
+              session: sessionHoursView(row, {
+                live: true,
+                activePayments: row._count.payments,
+                canVoid: permissions.hours.voidPayments,
+                // Nothing to cut on a free session.
+                canChangeCut: permissions.hours.cut && row.priceSnapshot > 0,
+              }),
+              slot: {
+                teacherId: row.teacherId,
+                roomIds: effectiveRoomIds(row.room?.id ?? null, row.extraRooms.map((extra) => extra.room.id)),
+                classGroupId: row.classGroupId,
+              },
+            }
+          : null,
       canViewReceipt: closed,
     };
   });
@@ -219,8 +257,8 @@ export type ReceptionSessionCheck =
 /**
  * Session mode lives in the URL (`?session=<id>`), so the id is **untrusted
  * input on every request** and is re-validated here every time: it must be a
- * session of this centre, dated today in the centre's timezone, and not
- * cancelled, rescheduled or closed. A session id from another centre is
+ * session of this centre, dated today in the centre's timezone (or added
+ * today after its own date — AA5), and not cancelled, rescheduled or closed. A session id from another centre is
  * indistinguishable from one that does not exist (`notFound`).
  */
 export async function validateReceptionSession(
@@ -244,6 +282,7 @@ export async function validateReceptionSession(
       kind: true,
       priceSnapshot: true,
       timezone: true,
+      backdatedAt: true,
       gradeId: true,
       classGroup: { select: { active: true, gradeId: true } },
     },
@@ -254,8 +293,11 @@ export async function validateReceptionSession(
   if (row.closedAt || deriveSessionDisplayStatus(row, now, timeZone) === "COMPLETED") {
     return { ok: false, reason: "closed" };
   }
-  // "Today" for this session is its own frozen timezone's day (D-14).
-  if (dateKey(row.date) !== zonedClock(now, sessionTimeZone(row, timeZone)).dayKey) {
+  // "Today" for this session is its own frozen timezone's day (D-14); a
+  // backdated one is today's on the day it was added (AA5), so its students
+  // and payments are recorded from the session's page.
+  const zone = sessionTimeZone(row, timeZone);
+  if (dateKey(sessionOpenDay(row, zone)) !== zonedClock(now, zone).dayKey) {
     return { ok: false, reason: "notToday" };
   }
   if (row.classGroup && !row.classGroup.active) return { ok: false, reason: "inactive" };
@@ -286,8 +328,8 @@ export type ReceptionStudent = {
   userId: string;
   name: string;
   code: string;
-  /** A Storage path; the caller signs it. */
-  photoPath: string | null;
+  /** AA9 (T1): grade, system, this branch's phone, Linked / Not linked — in the desk's language. */
+  facts: StudentFacts;
   active: boolean;
 };
 
@@ -306,9 +348,7 @@ export type ResolveStudentResult =
 
 const MAX_CANDIDATES = 8;
 
-const studentInclude = { user: true } as const;
-
-type StudentRow = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
+type StudentRow = Prisma.StudentProfileGetPayload<{ include: ReturnType<typeof studentFactsInclude> }>;
 
 function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
   return {
@@ -316,7 +356,7 @@ function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
     userId: row.userId,
     name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
-    photoPath: row.photoUrl,
+    facts: studentFacts(locale, row),
     active: row.active,
   };
 }
@@ -338,7 +378,7 @@ export async function resolveStudentInput(
   const parsed = parseScannedStudentInput(raw);
 
   const byCode = (studentCode: string) =>
-    db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentInclude });
+    db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentFactsInclude(centerId) });
 
   const one = (row: StudentRow): ResolveStudentResult => {
     const student = toReceptionStudent(row, params.locale);
@@ -348,7 +388,7 @@ export async function resolveStudentInput(
   const search = async (text: string): Promise<ResolveStudentResult> => {
     const rows = await db.studentProfile.findMany({
       where: { AND: [{ centerId, active: true }, studentSearchWhere(text) ?? {}] },
-      include: studentInclude,
+      include: studentFactsInclude(centerId),
       orderBy: [{ studentCode: "asc" }],
       take: MAX_CANDIDATES,
     });
@@ -473,7 +513,6 @@ export type RecentCheckIn = {
   id: string;
   studentName: string;
   studentCode: string;
-  photoPath: string | null;
   status: AttendanceStatus;
   recordedAt: Date;
   /** Y11 — piastres off the active payment's price (0 = no discount, or unpaid). */
@@ -508,7 +547,6 @@ export async function recentCheckIns(
             id: row.id,
             studentName: localDisplayName(row.studentProfile, row.studentProfile.user, params.locale),
             studentCode: row.studentProfile.studentCode,
-            photoPath: row.studentProfile.photoUrl,
             status: row.attendanceStatus,
             recordedAt: row.recordedAt,
             discount: row.payments[0]?.discountSnapshot ?? 0,

@@ -8,6 +8,7 @@ import { normalizeEmail } from "../identity.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
 import { findLinkTarget, linkLoginToPerson } from "../db/account-link.ts";
+import { linkChildrenOfAccount } from "../db/family-auto-link.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import {
@@ -68,6 +69,9 @@ const metadataSchema = z.object({
   // values is dropped. It routes onboarding and authorises nothing.
   signup_intent: z.enum(["STUDENT", "PARENT", "TEACHER"]).optional().catch(undefined),
   phone: capped(20).optional(),
+  // AA4 (T35): a teacher's default subject, picked on the sign-up form — checked
+  // against the catalog before it is stored, and dropped when it is not on offer.
+  default_subject: z.string().trim().max(64).optional().catch(undefined),
 });
 
 export function profileFromMetadata(identity: AuthIdentity): {
@@ -79,6 +83,8 @@ export function profileFromMetadata(identity: AuthIdentity): {
   signupIntent: SignupIntent | null;
   /** Z13: E.164 (lib/phone.ts), or null when absent or not an Egyptian mobile. */
   phone: string | null;
+  /** AA4: a catalog subject id as sent — never trusted; only with the TEACHER intent. */
+  defaultSubjectId: string | null;
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
@@ -90,6 +96,7 @@ export function profileFromMetadata(identity: AuthIdentity): {
     firstNameAr: meta.first_name_ar || null,
     lastNameAr: meta.last_name_ar || null,
     phone: normalizePhone(meta.phone),
+    defaultSubjectId: (signupIntent === "TEACHER" && meta.default_subject) || null,
   };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
@@ -131,7 +138,11 @@ function isUniqueViolation(error: unknown): boolean {
  *    and the branch told). Ambiguous matches link nobody. Rate-limited with
  *    the identity-lookup limit (D-08): a limit hit makes a normal account.
  * 3. Otherwise a new `User` is created for the login — with the sign-up's
- *    phone when no one holds it. An email that only an unlinked person holds
+ *    phone when no one holds it.
+ * 4. AA9 (T8, D-AA9): either way, the account's phone then links it as the
+ *    parent of every child whose parent phone equals it
+ *    (`lib/db/family-auto-link.ts`, behind PARENT_PHONE_AUTOLINK), on the
+ *    same transaction. An email that only an unlinked person holds
  *    globally moves to the new account (it is its sign-in); one an account
  *    holds is `blocked`.
  */
@@ -161,6 +172,11 @@ export async function resolveAppIdentity(
   const mayLook = await checkRateLimits([{ name: "identityLookupPerUser", key: `signup-link:${identity.id}` }]);
   try {
     const run = async (tx: Prisma.TransactionClient): Promise<User> => {
+      // AA4 (T35): an unknown or deactivated subject is simply not kept — a
+      // preference never stands between a person and their account.
+      const subject = profile.defaultSubjectId
+        ? await tx.catalogSubject.findFirst({ where: { id: profile.defaultSubjectId, active: true }, select: { id: true } })
+        : null;
       // Rule 2: the automatic link.
       const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }) : null;
       if (target) {
@@ -173,7 +189,15 @@ export async function resolveAppIdentity(
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
         }, target);
-        if (linked) return linked;
+        if (linked) {
+          const person =
+            subject && !linked.defaultSubjectId
+              ? await tx.user.update({ where: { id: linked.id }, data: { defaultSubjectId: subject.id } })
+              : linked;
+          // AA9 (T8): a parent phone on a child's record equal to this account's phone links them.
+          await linkChildrenOfAccount(tx, { userId: person.id, via: "signup" });
+          return person;
+        }
       }
 
       // Rule 3: a new account. An email only an unlinked person held globally
@@ -185,7 +209,7 @@ export async function resolveAppIdentity(
       const phoneTaken = profile.phone
         ? await tx.user.findUnique({ where: { phone: profile.phone }, select: { id: true } })
         : null;
-      return tx.user.create({
+      const created = await tx.user.create({
         data: {
           authId: identity.id,
           email: emailHolder?.authId ? null : email,
@@ -197,8 +221,14 @@ export async function resolveAppIdentity(
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
           signupIntent: profile.signupIntent,
+          defaultSubjectId: subject?.id ?? null,
         },
       });
+      // AA9 (T8, D-AA9): every unlinked child whose parent phone is this
+      // account's phone is linked to it (lib/db/family-auto-link.ts) — the
+      // account's signupIntent is not changed.
+      await linkChildrenOfAccount(tx, { userId: created.id, via: "signup" });
+      return created;
     };
     // The link reads and writes a dozen rows (audit and notices per branch):
     // the shared write budget, not the 5-second default.

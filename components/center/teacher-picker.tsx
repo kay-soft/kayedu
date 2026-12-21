@@ -5,7 +5,14 @@ import { useTranslations } from "next-intl";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 
 /** A centre's teacher, as the pickers list them: the `User` id, the local name, the local phone. */
-export type TeacherOption = { value: string; label: string; phone: string | null; altLabel?: string | null };
+export type TeacherOption = {
+  value: string;
+  label: string;
+  phone: string | null;
+  altLabel?: string | null;
+  /** AA4 (T35) — the subject they usually teach: New class and New session pre-select it. */
+  defaultSubjectId?: string | null;
+};
 
 /**
  * The teacher picker for every class and session dialog (R6): the shared

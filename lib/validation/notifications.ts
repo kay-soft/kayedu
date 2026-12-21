@@ -12,13 +12,19 @@ export const openNotificationSchema = z.object({
   id: z.string().trim().min(1).max(64),
 });
 
-/** "Mark all as read" on the inbox. */
+/** "Delete" on one notice (AA1) — the same opaque id, resolved only among the reader's own. */
+export const dismissNotificationSchema = openNotificationSchema;
+
+/** "Mark all as read" and "Delete all read" on the inbox. */
 export const markAllNotificationsSchema = z.object({
   locale: localeSchema,
 });
 
-/** "Mark all as read"'s answer — every mutation answers (docs/04 §14.2). */
-export type NotificationActionState = { status?: "markedAllRead"; error?: "invalid" | "signedOut" } | null;
+/** The inbox's answers — every mutation answers (docs/04 §14.2). */
+export type NotificationActionState = {
+  status?: "markedAllRead" | "dismissed" | "dismissedRead";
+  error?: "invalid" | "signedOut";
+} | null;
 export const IDLE_NOTIFICATION_STATE: NotificationActionState = null;
 
 /** The inbox's page size (`/notifications`), and the bell panel's "latest 10". */

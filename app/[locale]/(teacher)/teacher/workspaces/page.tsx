@@ -12,6 +12,9 @@ import { isPremium, premiumStatus } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { listOwnedWorkspaces } from "@/lib/db/workspaces";
+import { nextWorkspaceColor, workspaceStripeClass } from "@/lib/workspace-colors";
+import { WorkspaceDot } from "@/components/shared/workspace-dot";
+import { cn } from "@/lib/utils";
 import { limitValue } from "@/lib/limits";
 import { formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -36,7 +39,7 @@ export default async function TeacherWorkspacesPage() {
   const [t, locale] = await Promise.all([getTranslations("Workspaces.list"), getLocale()]);
   const now = new Date();
   const premium = isPremium(session.user, now);
-  const status = premiumStatus(session.user.premiumUntil, now);
+  const status = premiumStatus(session.user, now);
   const [rows, cap] = await Promise.all([listOwnedWorkspaces(prisma, session.user.id), limitValue("workspaceActive")]);
   const active = rows.filter((row) => row.archivedAt === null).length;
   const full = active >= cap;
@@ -54,7 +57,11 @@ export default async function TeacherWorkspacesPage() {
               </p>
               <p className="text-xs text-text-secondary">{t("countHint")}</p>
             </div>
-            <NewWorkspaceButton disabled={full} disabledReason={t("capReached", { max: cap })} />
+            <NewWorkspaceButton
+              disabled={full}
+              disabledReason={t("capReached", { max: cap })}
+              defaultColor={nextWorkspaceColor(rows.map((row) => row.color))}
+            />
           </CardContent>
         </Card>
       ) : (
@@ -91,10 +98,17 @@ export default async function TeacherWorkspacesPage() {
             <li key={row.id}>
               <Link
                 href={ROUTES.teacherWorkspace(row.id)}
-                className="flex h-full min-h-24 flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-ui hover:border-border-strong hover:shadow-card-hover focus-ring"
+                // AA10 (T32): the workspace's colour as a stripe on the card's start edge.
+                className={cn(
+                  "flex h-full min-h-24 flex-col gap-3 rounded-xl border border-s-4 border-border bg-surface p-4 transition-ui hover:border-border-strong hover:shadow-card-hover focus-ring",
+                  workspaceStripeClass(row.color),
+                )}
               >
                 <div className="flex min-w-0 items-start justify-between gap-3">
-                  <span className="min-w-0 break-words text-base font-semibold text-text-primary">{row.name}</span>
+                  <span className="flex min-w-0 items-center gap-2 break-words text-base font-semibold text-text-primary">
+                    <WorkspaceDot color={row.color} />
+                    {row.name}
+                  </span>
                   <Badge variant={row.archivedAt ? "neutral" : "success"}>
                     {row.archivedAt ? t("statusArchived") : t("statusActive")}
                   </Badge>

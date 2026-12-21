@@ -92,6 +92,7 @@ export function UrlFilterForm({
   return (
     <UrlFilterSyncContext value={search}>
       <form
+        data-url-filter
         {...props}
         onSubmit={(event) => {
           onSubmit?.(event);

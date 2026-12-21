@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { attendanceStatusCounts, revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -124,7 +125,7 @@ export default async function CenterDashboardPage() {
           and the role is a fact, not an action (docs/04 §14.4). */}
       <PageHeader
         title={t("pageTitle")}
-        description={t("pageDescription", { center: ctx.center.name, date: formatDay(today, locale) })}
+        description={t("pageDescription", { center: branchName(ctx.center, locale), date: formatDay(today, locale) })}
         meta={<Badge variant="neutral">{tRoles(ctx.role)}</Badge>}
         action={
           /* SEC-2b (D-06): the audit trail, for whoever may read it. */

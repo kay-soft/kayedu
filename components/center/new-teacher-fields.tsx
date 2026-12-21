@@ -11,6 +11,7 @@ import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import { SectionHeader } from "@/components/shared/section-header";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import type { MatchCandidate } from "@/lib/validation/people";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The fields of "add a teacher", shared by the Add teacher dialog
@@ -35,7 +36,14 @@ export function NewTeacherFields({
   onPendingChange,
   pending,
   lookupBranchId,
+  openToRequests,
 }: {
+  /**
+   * AA2 (T52): the target branch takes requests from any teacher, so "Trusted
+   * teacher" shows on and cannot be changed here. What is stored is still the
+   * default (trusted), and decides once the setting is off.
+   */
+  openToRequests: boolean;
   /**
    * F1: the branch the Add teacher form targets, when it is not the active
    * one — the phone lookup runs there (the action re-resolves it).
@@ -52,11 +60,11 @@ export function NewTeacherFields({
 }) {
   const t = useTranslations("Teachers");
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
-  const [linkedMatch, setLinkedMatch] = useState<MatchCandidate | null>(null);
+  const [linkedMatch, setLinkedMatch] = useDraftState<MatchCandidate | null>(`${idPrefix}.linkedMatch`, null);
 
   const match = serverMatch && serverMatch.userId !== dismissedMatch ? serverMatch : null;
   const linkUserId = linkedMatch?.userId ?? match?.userId ?? null;
-  const [trusted, setTrusted] = useState(true);
+  const [trusted, setTrusted] = useDraftState(`${idPrefix}.trusted`, true);
   // The flag is written only when a membership is created; someone who already
   // teaches here keeps theirs, so the switch is not offered (U1).
   const linksExistingTeacher = (linkedMatch ?? match)?.existingHere === "teacher";
@@ -120,9 +128,10 @@ export function NewTeacherFields({
           <ToggleRow
             name={`${idPrefix}-trusted`}
             label={t("trusted.createLabel")}
-            description={t("trusted.createDescription")}
-            checked={trusted}
+            description={openToRequests ? t("trusted.openHint") : t("trusted.createDescription")}
+            checked={openToRequests || trusted}
             onCheckedChange={setTrusted}
+            disabled={openToRequests}
           />
         </>
       )}

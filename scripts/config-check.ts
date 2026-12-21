@@ -10,11 +10,13 @@
  * same zod schemas the settings Server Actions parse with and the same
  * tenant-scoping primitives lib/db/scoped.ts is built on. Then it asserts the
  * two configurations are independent, that neither center can see the other's
- * config rows, and that the center-cut split is right in both modes. The
+ * config rows, that the center-cut split is right in both modes, and where a
+ * form's default price and cut come from (AA4). The
  * permission matrix itself (M12) has its own dedicated gate, `check:permissions`.
  *
  * It needs a reachable database and cleans up after itself.
  */
+import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { Prisma } from "@prisma/client";
 import {
@@ -23,8 +25,10 @@ import {
   scopedWhere,
 } from "../lib/db/tenant-scope.ts";
 import { splitShare } from "../lib/money.ts";
+import { systemDefaults } from "../lib/catalog.ts";
 import {
   cardLayoutSchema,
+  catalogSelectionUpdateSchema,
   generalSettingsSchema,
   roomSchema,
 } from "../lib/validation/settings.ts";
@@ -84,8 +88,6 @@ async function configureCenter(centerId: string) {
     generalSettingsSchema,
     {
       locale: "en",
-      defaultShareType: "PERCENTAGE",
-      shareValue: "20",
       teacherTimeoutEnabled: "on",
       teacherTimeoutDays: "45",
       defaultLateThreshold: "15",
@@ -107,8 +109,6 @@ async function configureCenter(centerId: string) {
   const settingsRow = await prisma.centerSettings.upsert({
     where: { centerId },
     update: {
-      defaultShareType: general.defaultShareType,
-      defaultShareValue: general.defaultShareValue,
       teacherTimeoutDays: general.teacherTimeoutDays,
       defaultLateThreshold: general.defaultLateThreshold,
       timezone: general.timezone,
@@ -116,8 +116,6 @@ async function configureCenter(centerId: string) {
     },
     create: {
       centerId,
-      defaultShareType: general.defaultShareType,
-      defaultShareValue: general.defaultShareValue,
       teacherTimeoutDays: general.teacherTimeoutDays,
       defaultLateThreshold: general.defaultLateThreshold,
       timezone: general.timezone,
@@ -197,15 +195,47 @@ async function main() {
   );
 
   // ── 5. The schemas reject what the UI must not store ───────────────────
+  // AA4 (T20, D-AA4-10): the default cut is set per education system, on the
+  // branch's pick of it — the one place these rules now apply.
+  const systemRow = (fields: Record<string, string>) =>
+    catalogSelectionUpdateSchema.safeParse({ locale: "en", selectionId: "pick", ...fields });
+  const issue = (fields: Record<string, string>) => {
+    const result = systemRow(fields);
+    return result.success ? "" : result.error.issues.map((row) => row.message).join();
+  };
   check(
     "A percentage above 100 is rejected",
-    !generalSettingsSchema.safeParse({
-      locale: "en",
-      defaultShareType: "PERCENTAGE",
-      shareValue: "150",
-      defaultLateThreshold: "10",
-      timezone: "Africa/Cairo",
-    }).success,
+    !systemRow({ defaultShareType: "PERCENTAGE", shareValue: "150" }).success,
+  );
+  check(
+    "AA4: a fixed cut above the default price is rejected (fixedAbovePrice); with no price set there is nothing to compare",
+    issue({ basePrice: "100", defaultShareType: "FIXED", shareValue: "120" }) === "fixedAbovePrice" &&
+      systemRow({ basePrice: "", defaultShareType: "FIXED", shareValue: "120" }).success,
+  );
+  const typed = systemRow({ basePrice: "150", defaultShareType: "FIXED", shareValue: "40" });
+  const blank = systemRow({ basePrice: "", defaultShareType: "FIXED", shareValue: "" });
+  check(
+    "AA4: the default price and a fixed cut are stored as piastres; both blank store nothing at all",
+    typed.success && typed.data.defaults.basePrice === 15_000 && typed.data.defaults.defaultShareType === "FIXED" && typed.data.defaults.defaultShareValue === 4_000 &&
+      blank.success && blank.data.defaults.basePrice === null && blank.data.defaults.defaultShareType === null && blank.data.defaults.defaultShareValue === null,
+    JSON.stringify([typed, blank]),
+  );
+  // ── 6. AA4: where a form's default price and cut come from ─────────────
+  // OLD -> NEW (listed): "a new class's cut defaults from CenterSettings.defaultShare*"
+  // -> "from the branch's system selection, else the catalog system's defaultFixedCenterShare".
+  const system = { basePrice: null, defaultShareType: null, defaultShareValue: null, defaultFixedCenterShare: 5_000 };
+  const own = systemDefaults({ ...system, basePrice: 15_000, defaultShareType: "PERCENTAGE", defaultShareValue: 20 });
+  check("AA4: the branch's own price and cut for the system come first", own.price === 15_000 && own.cut?.type === "PERCENTAGE" && own.cut.value === 20, JSON.stringify(own));
+  const fallback = systemDefaults(system);
+  check("AA4: …else the cut is the catalog system's fixed amount, and the price is left to type", fallback.price === null && fallback.cut?.type === "FIXED" && fallback.cut.value === 5_000, JSON.stringify(fallback));
+  const nothing = systemDefaults({ ...system, defaultFixedCenterShare: 0 });
+  check("AA4: …else nothing is filled in", nothing.price === null && nothing.cut === null);
+  const zero = systemDefaults({ ...system, defaultShareType: "FIXED", defaultShareValue: 0 });
+  check("AA4: a branch's own cut of 0 is a choice, not a missing one", zero.cut?.type === "FIXED" && zero.cut.value === 0);
+  const configurationOnly = ["lib/db/payments.ts", "lib/db/settlements.ts", "lib/db/refunds.ts", "lib/money.ts"].map((file) => readFileSync(file, "utf8")).join("\n");
+  check(
+    "AA4: no payment, refund or settlement reads a default cut (configuration time only, CLAUDE.md rule 3)",
+    !/systemDefaults|defaultShareType|defaultShareValue|defaultFixedCenterShare|basePrice/.test(configurationOnly),
   );
   check(
     "A blank name is rejected",
@@ -228,8 +258,6 @@ async function main() {
     "Teacher timeout off is stored as null, not 0",
     generalSettingsSchema.safeParse({
       locale: "en",
-      defaultShareType: "FIXED",
-      shareValue: "15",
       defaultLateThreshold: "10",
       timezone: "Africa/Cairo",
     }).data?.teacherTimeoutDays === null,
@@ -238,8 +266,6 @@ async function main() {
     "Teacher edit-deadline off is stored as null, not 0 (M10)",
     generalSettingsSchema.safeParse({
       locale: "en",
-      defaultShareType: "FIXED",
-      shareValue: "15",
       defaultLateThreshold: "10",
       timezone: "Africa/Cairo",
     }).data?.teacherEditDeadlineHours === null,
@@ -248,8 +274,6 @@ async function main() {
     "Teacher edit-deadline on, with a value, is stored as that many hours (M10)",
     generalSettingsSchema.safeParse({
       locale: "en",
-      defaultShareType: "FIXED",
-      shareValue: "15",
       defaultLateThreshold: "10",
       timezone: "Africa/Cairo",
       teacherEditDeadlineEnabled: "on",

@@ -1,15 +1,17 @@
-import type { TermOption } from "@/components/center/class-period-fields";
 import type { RequestContact } from "@/components/teacher/request-contact-fields";
 import type { TenantContext } from "@/lib/auth/tenant";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabel } from "@/lib/catalog";
 import { buildCatalogPicker, type CatalogPickerData } from "@/lib/catalog-picker";
 import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { listCenterTerms } from "@/lib/db/terms";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
+import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { dateKey } from "@/lib/scheduling";
+import { classDisplayName } from "@/lib/session-label";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { termOption, type TermOption } from "@/lib/term-options";
 import { displayName } from "@/lib/person-name";
 
 /**
@@ -23,7 +25,7 @@ import { displayName } from "@/lib/person-name";
 
 const byLabel = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-/** The active global catalog, system → grade → subject (U3). */
+/** The active global catalog: every system, grade and subject — the branch's limits apply when it decides. */
 export async function globalRequestCatalog(locale: string): Promise<CatalogPickerData> {
   const [systems, subjects, grades] = await Promise.all([
     listCatalogEducationSystems(prisma),
@@ -32,6 +34,7 @@ export async function globalRequestCatalog(locale: string): Promise<CatalogPicke
   ]);
   const pick = <T extends { nameAr: string; nameEn: string }>(row: T) => ({
     ...row,
+    scopes: [],
     name: catalogLabel(locale, row),
     active: true,
     catalogActive: true,
@@ -58,26 +61,24 @@ export async function branchRequestCatalog(ctx: TenantContext, inactiveLabel: st
   return buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${inactiveLabel}`);
 }
 
-/** One branch's active terms and rooms — the period presets and the preferred-room list. */
+/** One branch's active terms and rooms — the period presets and the preferred-room list — and its today (AA5: no earlier day can be picked). */
 export async function branchRequestExtras(
   centerId: string,
-): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[] }> {
-  const [terms, rooms] = await Promise.all([
+): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[]; todayIso: string }> {
+  const [terms, rooms, settings] = await Promise.all([
     listCenterTerms(prisma, centerId, { activeOnly: true }),
     prisma.room.findMany({
       where: scopedWhere(centerId, { active: true }),
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    prisma.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
+  const today = todayInTimezone(centreTimeZone(settings));
   return {
-    terms: terms.map((term) => ({
-      id: term.id,
-      name: term.name,
-      startDate: dateKey(term.startDate),
-      endDate: dateKey(term.endDate),
-    })),
+    terms: terms.map((term) => termOption(term, today)),
     rooms: rooms.map((room) => ({ value: room.id, label: room.name })),
+    todayIso: dateKey(today),
   };
 }
 
@@ -86,17 +87,13 @@ export async function ownClassOptions(
   ctx: TenantContext,
   locale: string,
   noneLabel: string,
-): Promise<{ value: string; label: string }[]> {
+): Promise<{ value: string; label: string; price: string }[]> {
   const classes = await scoped(ctx).classGroups.list({ teacherId: ctx.user.id, active: true });
   return classes.map((classGroup) => ({
     value: classGroup.id,
-    label:
-      [
-        classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-        classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || noneLabel,
+    label: classDisplayName(locale, classGroup, noneLabel),
+    // AA4 (T55): an extra session is at the class's own price — shown, never asked.
+    price: formatMoney(classGroup.price, locale),
   }));
 }
 

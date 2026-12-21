@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { BookOpen } from "lucide-react";
+import { BookOpen, CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
@@ -11,7 +11,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import {
+  PICKER_RECENT_DAYS,
+  PICKER_UPCOMING_DAYS,
+  assessmentSessionChoices,
   findClassSessionForExam,
   findOwnClassForExam,
   findOwnSessionForHomework,
@@ -23,7 +27,7 @@ import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { addDays, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
 
 /**
@@ -38,6 +42,16 @@ import { sessionDisplayName } from "@/lib/session-label";
  *   the exam to one of that class's live sessions (D-W02: optional).
  * - `?type=EXAM` alone — first choose the class (every branch in view that
  *   grants `assessment.manage.own`).
+ *
+ * AA12 (T43, D-AA12-13): **New homework** and **New exam** on Exams & homework
+ * open the two pickers here — `?type=HOMEWORK` alone lists the teacher's own
+ * sessions to set it from (upcoming first, then the last
+ * `PICKER_RECENT_DAYS` — homework on a held session is allowed, D-W03), and
+ * `?type=EXAM` alone their active classes, each with its next sessions to link
+ * (optional, D-W02). Both read **every** branch where the teacher may build
+ * (`scope.contexts`, whatever the branch switcher picked) and every writable
+ * workspace they own, and name each row's place: "— Branch: …" or
+ * "— Workspace: …". The builder pages find the picked row the same way.
  *
  * W9 (D-W42 items 1, 5, 7): the teacher's own PERSONAL workspaces are sources
  * too — their classes are offered (named, tagged Private) only while the
@@ -56,7 +70,8 @@ export default async function NewAssessmentPage({
 
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
-  const branches = await assessmentBranches(scope.inView);
+  // AA12 (T43): every branch the teacher builds at, not only the switcher's pick — the picked row is still found only where it lives.
+  const branches = await assessmentBranches(scope.contexts);
   await requireAssessmentSources(scope, branches);
   const teacherAt = (centerId: string) => branches.find((branch) => branch.ctx.center.id === centerId)!;
   // The named branch is asked first; the row is still found only where it really lives.
@@ -64,16 +79,82 @@ export default async function NewAssessmentPage({
     ...branches.filter((branch) => branch.ctx.center.id === params.branch),
     ...branches.filter((branch) => branch.ctx.center.id !== params.branch),
   ];
-  const several = scope.inView.length > 1;
+  const several = scope.contexts.length > 1;
   const isPrivate = (branch: AssessmentBranch) => branch.ctx.center.kind === "PERSONAL";
   // A workspace is always named: it is never one of the branches in view.
-  const placeName = (branch: AssessmentBranch) => (several || isPrivate(branch) ? branch.ctx.center.name : null);
+  const placeName = (branch: AssessmentBranch) => (several || isPrivate(branch) ? branchName(branch.ctx.center, locale) : null);
   const readOnlyNotice = (branch: AssessmentBranch) => {
     const reason = assessmentReadOnlyReason(branch, now);
     return reason ? <FormMessage tone="warning">{t(`errors.${reason}`)}</FormMessage> : null;
   };
   const back = { href: ROUTES.teacherAssessments, label: t("builder.back") };
   const now = new Date();
+
+  // AA12 (T43): one place's sessions for the pickers — its own "today", its history floor.
+  const writableSources = branches.filter((branch) => assessmentReadOnlyReason(branch, now) === null);
+  const sessionsAt = async (branch: AssessmentBranch) => {
+    const today = todayInTimezone(branch.zone, now);
+    const recent = addDays(today, -PICKER_RECENT_DAYS);
+    const from = branch.history.floor && branch.history.floor > recent ? branch.history.floor : recent;
+    const rows = await assessmentSessionChoices(prisma, branch.teacher, { from, to: addDays(today, PICKER_UPCOMING_DAYS) });
+    return rows.map((row) => ({ branch, row, upcoming: row.date.getTime() >= today.getTime() }));
+  };
+  const placeLine = (branch: AssessmentBranch) =>
+    t(isPrivate(branch) ? "pick.placeWorkspace" : "pick.placeBranch", { name: branchName(branch.ctx.center, locale) });
+
+  if (type === "HOMEWORK" && !params.session) {
+    const all = (await Promise.all(writableSources.map(sessionsAt))).flat();
+    const upcoming = all.filter((entry) => entry.upcoming).sort((a, b) => a.row.date.getTime() - b.row.date.getTime() || a.row.startTime.localeCompare(b.row.startTime));
+    const past = all.filter((entry) => !entry.upcoming).sort((a, b) => b.row.date.getTime() - a.row.date.getTime() || b.row.startTime.localeCompare(a.row.startTime));
+    const item = ({ branch, row }: (typeof all)[number]) => (
+      <li key={row.id}>
+        <Link
+          href={`${ROUTES.teacherAssessmentNew}?type=HOMEWORK&branch=${encodeURIComponent(branch.ctx.center.id)}&session=${encodeURIComponent(row.id)}`}
+          className="flex min-h-11 flex-col gap-1 rounded-xl border border-border p-4 transition-ui hover:border-border-strong hover:shadow-card-hover"
+          data-pick-session
+        >
+          <span className="text-sm font-semibold text-text-primary">
+            {sessionDisplayName(locale, { classGroup: row.classGroup })} <span className="font-normal text-text-secondary" dir="auto">{placeLine(branch)}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+            <span>{`${formatDate(row.date, locale)} · ${formatTimeRange(row.startTime, row.endTime, locale)}`}</span>
+            {isPrivate(branch) ? <Badge variant="neutral">{t("privateTag")}</Badge> : null}
+          </span>
+        </Link>
+      </li>
+    );
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title={t("pick.homeworkTitle")} description={t("pick.homeworkDescription")} back={back} />
+        {all.length === 0 ? (
+          <Card>
+            <CardContent>
+              <EmptyState icon={<CalendarDays />} title={t("pick.homeworkEmpty")} description={t("pick.homeworkEmptyHint")} />
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            {upcoming.length > 0 ? (
+              <Card>
+                <CardContent className="flex flex-col gap-3">
+                  <h2 className="text-sm font-semibold text-text-primary">{t("pick.upcoming")}</h2>
+                  <ul className="flex flex-col gap-3">{upcoming.map(item)}</ul>
+                </CardContent>
+              </Card>
+            ) : null}
+            {past.length > 0 ? (
+              <Card>
+                <CardContent className="flex flex-col gap-3">
+                  <h2 className="text-sm font-semibold text-text-primary">{t("pick.recent")}</h2>
+                  <ul className="flex flex-col gap-3">{past.map(item)}</ul>
+                </CardContent>
+              </Card>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (type === "HOMEWORK") {
     if (!params.session) notFound();
@@ -168,13 +249,23 @@ export default async function NewAssessmentPage({
 
   // Choose the class first — the teacher's own active classes at each granting branch.
   // W9: a read-only workspace (lapsed, archived) offers no class to start from.
+  // AA12 (T43): each with its place, and its next sessions to link the exam to (optional, D-W02).
   const perBranch = await Promise.all(
-    branches.filter((branch) => assessmentReadOnlyReason(branch, now) === null).map(async (branch) => ({
+    writableSources.map(async (branch) => ({
       branch,
       classes: await scoped(branch.ctx).classGroups.list({ teacherId: branch.ctx.user.id, active: true }),
+      sessions: (await sessionsAt(branch)).filter((entry) => entry.upcoming),
     })),
   );
-  const choices = perBranch.flatMap(({ branch, classes }) => classes.map((classGroup) => ({ branch, classGroup })));
+  const choices = perBranch.flatMap(({ branch, classes, sessions }) =>
+    classes.map((classGroup) => ({
+      branch,
+      classGroup,
+      next: sessions.filter((entry) => entry.row.classGroupId === classGroup.id).slice(0, 3),
+    })),
+  );
+  const examHref = (branch: AssessmentBranch, classId: string, sessionId?: string) =>
+    `${ROUTES.teacherAssessmentNew}?type=EXAM&branch=${encodeURIComponent(branch.ctx.center.id)}&class=${encodeURIComponent(classId)}${sessionId ? `&session=${encodeURIComponent(sessionId)}` : ""}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -185,20 +276,36 @@ export default async function NewAssessmentPage({
             <EmptyState icon={<BookOpen />} title={t("pickClass.empty")} />
           ) : (
             <ul className="flex flex-col gap-3">
-              {choices.map(({ branch, classGroup }) => (
-                <li key={classGroup.id}>
+              {choices.map(({ branch, classGroup, next }) => (
+                <li key={classGroup.id} className="flex flex-col gap-2 rounded-xl border border-border p-4" data-pick-class>
                   <Link
-                    href={`${ROUTES.teacherAssessmentNew}?type=EXAM&branch=${encodeURIComponent(branch.ctx.center.id)}&class=${encodeURIComponent(classGroup.id)}`}
-                    className="flex min-h-11 flex-col gap-1 rounded-xl border border-border p-4 transition-ui hover:border-border-strong hover:shadow-card-hover"
+                    href={examHref(branch, classGroup.id)}
+                    className="flex min-h-11 flex-col gap-1 rounded-lg transition-ui hover:text-brand"
                   >
-                    <span className="text-sm font-semibold text-text-primary">{sessionDisplayName(locale, { classGroup })}</span>
-                    {placeName(branch) ? (
-                      <span className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-                        <span dir="auto">{placeName(branch)}</span>
-                        {isPrivate(branch) ? <Badge variant="neutral">{t("privateTag")}</Badge> : null}
-                      </span>
-                    ) : null}
+                    <span className="text-sm font-semibold text-text-primary">
+                      {sessionDisplayName(locale, { classGroup })} <span className="font-normal text-text-secondary" dir="auto">{placeLine(branch)}</span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                      <span>{t("pick.wholeClass")}</span>
+                      {isPrivate(branch) ? <Badge variant="neutral">{t("privateTag")}</Badge> : null}
+                    </span>
                   </Link>
+                  {next.length > 0 ? (
+                    <div className="flex flex-col gap-2 border-t border-border pt-2">
+                      <p className="text-xs text-text-secondary">{t("pick.forSession")}</p>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                        {next.map(({ row }) => (
+                          <Link
+                            key={row.id}
+                            href={examHref(branch, classGroup.id, row.id)}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-text-primary transition-ui hover:border-border-strong md:min-h-10"
+                          >
+                            {`${formatDate(row.date, locale)} · ${formatTimeRange(row.startTime, row.endTime, locale)}`}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

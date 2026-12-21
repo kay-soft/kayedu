@@ -30,7 +30,7 @@ import {
   type CardTextAlign,
 } from "./card-layout.ts";
 import { toAsciiDigits } from "./digits.ts";
-import { centerInitial, personInitials } from "./initials.ts";
+import { centerInitial } from "./initials.ts";
 import { qrMatrix } from "./qr.ts";
 
 /** Card face in layout units. 320 × 202 ≈ credit-card 85.6 × 54 mm. */
@@ -317,7 +317,6 @@ export type IdCardData = {
   brandColor: string;
   /** Inlined so a stored card never depends on an expiring signed URL. */
   logoDataUri?: string | null;
-  photoDataUri?: string | null;
   studentName: string;
   gradeName?: string | null;
   studentCode: string;
@@ -442,16 +441,10 @@ function paint(value: string | undefined, fallback: string): string {
   return normalizeHex(value) ?? fallback;
 }
 
-/** The photo placeholder's monogram — the one initials rule (`lib/initials.ts`, SYS). */
-function initials(name: string): string {
-  const [first = "", second = ""] = name.trim().split(/\s+/).filter(Boolean);
-  return personInitials(first, second);
-}
-
 /**
  * The card, as a standalone SVG document. Landscape credit-card proportions,
- * dark gradient surface, center logo + name, student photo, name, grade,
- * student code and a QR block (docs/04 §5).
+ * dark gradient surface, center logo + name, the student's name, grade,
+ * student code and a QR block (docs/04 §5). AA9 (T7): no student photo.
  */
 export function renderIdCardSvg(data: IdCardData): string {
   const { layout, dir } = data;
@@ -543,33 +536,6 @@ export function renderIdCardSvg(data: IdCardData): string {
         }),
       ),
     );
-  }
-
-  // ── Photo ───────────────────────────────────────────────────────────────
-  if (el.photo) {
-    const size = px(el.photo.width ?? 24, CARD_WIDTH);
-    const height = round(size * 1.2);
-    const { x, y } = place(el.photo, dir, size);
-    if (data.photoDataUri) {
-      parts.push(
-        group(
-          "photo",
-          `<image x="${x}" y="${y}" width="${size}" height="${height}" ` +
-            `preserveAspectRatio="xMidYMid slice" href="${escapeXml(data.photoDataUri)}"/>`,
-        ),
-      );
-    } else {
-      parts.push(
-        group(
-          "photo",
-          `<rect x="${x}" y="${y}" width="${size}" height="${height}" rx="6" ` +
-            `fill="#ffffff" fill-opacity="0.12"/>` +
-            `<text x="${round(x + size / 2)}" y="${round(y + height * 0.62)}" ` +
-            `font-size="${round(size * 0.42)}" font-weight="600" fill="#e2e8f0" ` +
-            `text-anchor="middle">${escapeXml(initials(data.studentName))}</text>`,
-        ),
-      );
-    }
   }
 
   if (el.studentName) {

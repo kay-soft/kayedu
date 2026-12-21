@@ -10,7 +10,16 @@
  */
 import type { AssessmentFinalisedBy } from "@prisma/client";
 
-import { assessmentClosesAt, attemptEnd, hasClosed, joinedAfterClose, percentage, type AssessmentTiming } from "./assessments.ts";
+import {
+  assessmentClosesAt,
+  attemptEnd,
+  hasClosed,
+  joinedAfterClose,
+  percentage,
+  type AssessmentTiming,
+  type GradingStatus,
+  type QuestionKind,
+} from "./assessments.ts";
 import { todayInTimezone } from "./scheduling.ts";
 
 // ── The history window (U6, D-W33) ─────────────────────────────────────────
@@ -56,6 +65,8 @@ export type RosterAttempt = {
   finalisedBy: AssessmentFinalisedBy | null;
   score: number | null;
   maxScore: number | null;
+  /** AA11: absent = NOT_NEEDED (an attempt read before AA11's columns, or a list that does not need it). */
+  gradingStatus?: GradingStatus;
 };
 
 export type ResultRow = {
@@ -76,6 +87,8 @@ export type ResultRow = {
   submittedAt: Date | null;
   /** Set only while in progress. */
   timeLeftMs: number | null;
+  /** AA11: a final attempt's marking (PENDING = waiting for the teacher's mark, no score yet); null with no attempt. */
+  gradingStatus: GradingStatus | null;
 };
 
 /**
@@ -113,6 +126,7 @@ export function buildResultRows(
       startedAt: attempt.startedAt,
       submittedAt: attempt.submittedAt,
       timeLeftMs: final ? null : Math.max(0, attemptEnd(assessment, attempt.startedAt).getTime() - now.getTime()),
+      gradingStatus: final ? (attempt.gradingStatus ?? "NOT_NEEDED") : null,
     };
   });
 
@@ -133,6 +147,7 @@ export function buildResultRows(
       startedAt: null,
       submittedAt: null,
       timeLeftMs: null,
+      gradingStatus: null,
     }));
 
   return [...fromAttempts, ...noAttempt];
@@ -147,10 +162,18 @@ export type ResultSummary = {
   inProgress: number;
   notStarted: number;
   missed: number;
-  /** Over submitted attempts only; null with none ("No submissions yet"). */
+  /**
+   * Over submitted attempts that have a score only; null with none ("No
+   * submissions yet"). AA11 (D-AA11-8): an attempt waiting for its essay mark
+   * has no score yet, so it is left out until marked — `awaitingMarks` says how many.
+   */
   averagePercentage: number | null;
   highestPercentage: number | null;
   lowestPercentage: number | null;
+  /** AA11: submitted attempts whose essays are not marked yet ("N waiting for marks"). */
+  awaitingMarks: number;
+  /** AA11: the attempts the averages are over (GRADED, or with no essay). */
+  scored: number;
 };
 
 export function summariseResults(rows: readonly ResultRow[]): ResultSummary {
@@ -168,6 +191,8 @@ export function summariseResults(rows: readonly ResultRow[]): ResultSummary {
     averagePercentage: exact.length > 0 ? Math.round(exact.reduce((sum, value) => sum + value, 0) / exact.length) : null,
     highestPercentage: percentages.length > 0 ? Math.max(...percentages) : null,
     lowestPercentage: percentages.length > 0 ? Math.min(...percentages) : null,
+    awaitingMarks: rows.filter((row) => row.status === "SUBMITTED" && row.gradingStatus === "PENDING").length,
+    scored: scored.length,
   };
 }
 
@@ -228,6 +253,8 @@ export type AnswerGroup = { questionId: string; optionId: string | null; isCorre
 
 export type AnalysisQuestion = {
   id: string;
+  /** AA11: an essay has no options and no correct count — its average mark instead. */
+  kind: QuestionKind;
   text: string;
   points: number;
   correctCount: number;
@@ -235,25 +262,58 @@ export type AnalysisQuestion = {
   correctPercentage: number | null;
   unanswered: number;
   options: { id: string; text: string; isCorrect: boolean; count: number }[];
+  /** AA11 (D-AA11-8): an essay's average mark over marked (GRADED) attempts, to one decimal; null with none. */
+  averageMark: number | null;
+  /** AA11: how many marked attempts the average is over. */
+  marked: number;
 };
+
+/** AA11: one essay's marks over GRADED attempts — their sum and how many. */
+export type EssayMarkGroup = { questionId: string; sum: number; count: number };
+
+/** An average mark to one decimal (3.4), or null with no mark. */
+export function averageMark(group: EssayMarkGroup | undefined): number | null {
+  if (!group || group.count === 0) return null;
+  return Math.round((group.sum * 10) / group.count) / 10;
+}
 
 export function analyseQuestions(
   questions: readonly {
     id: string;
+    kind?: QuestionKind;
     text: string;
     points: number;
     options: readonly { id: string; text: string; isCorrect: boolean }[];
   }[],
   groups: readonly AnswerGroup[],
   submitted: number,
+  essayMarks: readonly EssayMarkGroup[] = [],
 ): AnalysisQuestion[] {
   return questions.map((question) => {
+    if (question.kind === "ESSAY") {
+      const marks = essayMarks.find((group) => group.questionId === question.id);
+      return {
+        id: question.id,
+        kind: "ESSAY" as const,
+        text: question.text,
+        points: question.points,
+        correctCount: 0,
+        correctPercentage: null,
+        unanswered: 0,
+        options: [],
+        averageMark: averageMark(marks),
+        marked: marks?.count ?? 0,
+      };
+    }
     const own = groups.filter((group) => group.questionId === question.id);
     const correctCount = own.filter((group) => group.optionId !== null && group.isCorrect).reduce((sum, group) => sum + group.count, 0);
     return {
       id: question.id,
+      kind: "MULTIPLE_CHOICE" as const,
       text: question.text,
       points: question.points,
+      averageMark: null,
+      marked: 0,
       correctCount,
       correctPercentage: submitted > 0 ? percentage(correctCount, submitted) : null,
       unanswered: own.filter((group) => group.optionId === null).reduce((sum, group) => sum + group.count, 0),

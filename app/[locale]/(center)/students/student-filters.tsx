@@ -11,24 +11,28 @@ export type FilterOption = { value: string; label: string };
 
 /**
  * The Students list's filters (Y7, D-Y07): **Status** (Active by default,
- * Inactive, All) and **Grade** (the branch's grades, matched against the
- * grade on file only — never a past grade or the account grade). URL state
- * (`?status=`, `?grade=`), soft (T4); a sheet on a phone (`ListFilters`).
+ * Inactive, All), **Education system** (AA4) and **Grade** (the branch's own,
+ * matched against what it has on file only — never a past grade or the
+ * account's). URL state (`?status=`, `?system=`, `?grade=`), soft (T4); a sheet on a phone (`ListFilters`).
  * "Grade differs from account" is not here: it is the header's toggle chip.
  */
 export function StudentFilters({
   status,
   grade,
   grades,
+  system,
+  systems,
   resetHref,
 }: {
   status: ListStatus;
   grade: string;
   grades: FilterOption[];
+  system: string;
+  systems: FilterOption[];
   resetHref: string;
 }) {
   const t = useTranslations("People.listFilters");
-  const activeCount = (status !== "active" ? 1 : 0) + (grade ? 1 : 0);
+  const activeCount = (status !== "active" ? 1 : 0) + (grade ? 1 : 0) + (system ? 1 : 0);
 
   return (
     <ListFilters
@@ -42,6 +46,16 @@ export function StudentFilters({
               <option value="">{t("statusActive")}</option>
               <option value="inactive">{t("statusInactive")}</option>
               <option value="all">{t("statusAll")}</option>
+            </Select>
+          </FilterField>
+          <FilterField label={t("system")} htmlFor={`${prefix}-system`} className="md:min-w-52">
+            <Select id={`${prefix}-system`} name="system" defaultValue={system} submitOnChange>
+              <option value="">{t("allSystems")}</option>
+              {systems.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </Select>
           </FilterField>
           <FilterField label={t("grade")} htmlFor={`${prefix}-grade`} className="md:min-w-56">

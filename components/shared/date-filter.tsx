@@ -114,14 +114,20 @@ export function DateFilter({
 
   // Applying is a real form submit, fired from an effect so the hidden fields
   // below are already written when the form serialises — the page's other
-  // filters (teacher, status, class) then ride along untouched. The flag is a
-  // ref, not state, so arming it never costs an extra render.
-  const pendingApply = useRef(false);
+  // filters (teacher, status, class) then ride along untouched. AA1 (T15): the
+  // effect runs on a **request counter**, one per Apply or preset tap. It used
+  // to run on `[kind, draft]`, and a second range changes neither at the
+  // moment of Apply — `kind` is already "range" and the draft was written when
+  // the dates were picked — so nothing was submitted until Reset.
+  const [applyRequest, setApplyRequest] = useState(0);
   useEffect(() => {
-    if (!pendingApply.current) return;
-    pendingApply.current = false;
-    applyRef.current?.click();
-  }, [kind, draft]);
+    if (applyRequest > 0) applyRef.current?.click();
+  }, [applyRequest]);
+  const apply = (next: DateFilterValue["range"]) => {
+    setKind(next);
+    setOpen(false);
+    setApplyRequest((count) => count + 1);
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -182,10 +188,8 @@ export function DateFilter({
                   key={preset.kind}
                   type="button"
                   onClick={() => {
-                    setKind(preset.kind);
                     setDraft({ from: null, to: null });
-                    setOpen(false);
-                    pendingApply.current = true;
+                    apply(preset.kind);
                   }}
                   aria-current={kind === preset.kind ? true : undefined}
                   className={cn(
@@ -222,11 +226,7 @@ export function DateFilter({
                 <button
                   type="button"
                   disabled={!draft.from}
-                  onClick={() => {
-                    setKind(draft.to ? "range" : "date");
-                    setOpen(false);
-                    pendingApply.current = true;
-                  }}
+                  onClick={() => apply(draft.to ? "range" : "date")}
                   className={cn(
                     "flex h-9 shrink-0 items-center rounded-lg bg-brand px-4 text-sm font-medium text-brand-foreground",
                     "transition-ui focus-ring hover:bg-brand/90 active:translate-y-px",

@@ -13,6 +13,7 @@ import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
+import { PeopleImportButton } from "@/components/center/people-import-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import {
@@ -48,15 +49,22 @@ import { localDisplayName } from "@/lib/person-name";
 export default async function TeachersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; status?: string; subject?: string; grade?: string; current?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; status?: string; subject?: string; grade?: string; system?: string; current?: string }>;
 }) {
   const locale = await getLocale();
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "teacher.manage");
 
-  const { q, page: pageParam, status: statusParam, subject: subjectParam, grade: gradeParam, current: currentParam } =
-    await searchParams;
+  const {
+    q,
+    page: pageParam,
+    status: statusParam,
+    subject: subjectParam,
+    grade: gradeParam,
+    system: systemParam,
+    current: currentParam,
+  } = await searchParams;
   const status = parseListStatus(statusParam);
   const current = currentParam === "on";
   const query = (q ?? "").trim();
@@ -67,9 +75,10 @@ export default async function TeachersPage({
   const t = await getTranslations("Teachers");
   const tCommon = await getTranslations("Settings.common");
 
-  // The filter options: only subjects and grades a class at this branch has ever had.
-  const [taught, branchSubjects, branchGrades] = await Promise.all([
+  // The filter options: only what a class at this branch has ever had.
+  const [taught, branchSystems, branchSubjects, branchGrades] = await Promise.all([
     db.teachers.taughtSubjectAndGradeIds(),
+    db.educationSystems.list(),
     db.subjects.list(),
     db.grades.list(),
   ]);
@@ -79,7 +88,11 @@ export default async function TeachersPage({
   const gradeOptions = branchGrades
     .filter((row) => taught.gradeIds.has(row.id))
     .map((row) => ({ value: row.id, label: row.name }));
+  const systemOptions = branchSystems
+    .filter((row) => taught.systemIds.has(row.id))
+    .map((row) => ({ value: row.id, label: row.name }));
   // A stale or foreign id filters nothing.
+  const system = systemOptions.some((option) => option.value === systemParam) ? systemParam! : "";
   const subject = subjectOptions.some((option) => option.value === subjectParam) ? subjectParam! : "";
   const grade = gradeOptions.some((option) => option.value === gradeParam) ? gradeParam! : "";
 
@@ -87,12 +100,13 @@ export default async function TeachersPage({
     status,
     subjectId: subject || null,
     gradeId: grade || null,
+    educationSystemId: system || null,
     currentOnly: current,
     today: todayInTimezone(centreTimeZone(ctx.settings)),
   });
   const searchWhere = query.length > 0 ? teacherSearchWhere(query) : undefined;
   const where = { AND: [filterWhere, ...(searchWhere ? [searchWhere] : [])] };
-  const filtered = query.length > 0 || status !== "active" || subject !== "" || grade !== "" || current;
+  const filtered = query.length > 0 || status !== "active" || subject !== "" || grade !== "" || system !== "" || current;
 
   const [teachers, total, addBranches] = await Promise.all([
     db.teachers.search({
@@ -130,6 +144,7 @@ export default async function TeachersPage({
       if (status !== "active") params.set("status", status);
       if (subject) params.set("subject", subject);
       if (grade) params.set("grade", grade);
+      if (system) params.set("system", system);
       if (current) params.set("current", "on");
     }
     if (state.page && state.page > 1) params.set("page", String(state.page));
@@ -146,7 +161,13 @@ export default async function TeachersPage({
         title={t("title")}
         description={t("subtitle")}
         // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
-        action={<BottomActionBar>{addTeacher}</BottomActionBar>}
+        action={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* AA9 (T3): Import from Excel — teacher.manage at this branch. */}
+            {ctxCan(ctx, "teacher.manage") ? <PeopleImportButton kind="teachers" /> : null}
+            <BottomActionBar>{addTeacher}</BottomActionBar>
+          </div>
+        }
       />
 
       <Card>
@@ -167,6 +188,8 @@ export default async function TeachersPage({
             status={status}
             subject={subject}
             grade={grade}
+            system={system}
+            systems={systemOptions}
             current={current}
             subjects={subjectOptions}
             grades={gradeOptions}

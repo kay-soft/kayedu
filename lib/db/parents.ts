@@ -8,10 +8,11 @@ import type {
 // Relative imports on purpose — `npm run check:parent` and `check:security`
 // exercise this module directly, outside the Next.js runtime (same reasoning
 // as lib/db/student-portal.ts and lib/db/reservations.ts).
+import { type BilingualName } from "../branch-name.ts";
 import { FAMILY_CODE_ALPHABET, FAMILY_CODE_LENGTH, normalizeFamilyCode } from "../family-code.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
-import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import type { PersonNameFields } from "../person-name.ts";
 
@@ -21,10 +22,11 @@ import type { PersonNameFields } from "../person-name.ts";
  * read/write surface of parent access, and every rule lives here, on the
  * server, never in a form:
  *
- * 1. **Access needs a secret, never a phone.** A `FamilyLink` is created only
- *    by accepting a one-time code (`acceptFamilyCode`). Nothing matches,
- *    links or refuses on a phone; a declared parent phone is shown to staff,
- *    never used as a key.
+ * 1. **Access needs a secret — or, since AA9, the parent phone on file.** A
+ *    `FamilyLink` is created by accepting a one-time code (`acceptFamilyCode`)
+ *    or (AA9, T8 — behind PARENT_PHONE_AUTOLINK) by `lib/db/family-auto-link.ts`,
+ *    the only place a phone is read for it. Nothing in this module matches,
+ *    links or refuses on a phone; a declared parent phone is shown to staff.
  * 2. **Codes are stored as hashes only** (sha256 + a two-character hint),
  *    shown in full once, single use (a conditional PENDING → ACCEPTED
  *    update), revocable, with no time limit.
@@ -39,8 +41,14 @@ import type { PersonNameFields } from "../person-name.ts";
  *    by the student (a minor can't cut off their parent).
  * 6. **The parent portal reads only through `activeChildLinks`** — ACTIVE
  *    links, and per child only the active `StudentProfile`s at accessible
- *    centres (D-10), read with the student portal's own scoped functions.
+ *    branches (D-10) and, since AA9 (T49), at live PERSONAL workspaces — read
+ *    with the student portal's own scoped functions, never money from a
+ *    workspace. A per-child read through the child's own profile, not a
+ *    centre-wide listing (rule 13 holds).
  */
+
+/** AA9 (T49, D-AA9): where a child's profile is readable by their parent — an accessible branch or a live workspace. */
+export const CHILD_PROFILE_CENTER = { OR: [ACCESSIBLE_CENTER, LIVE_WORKSPACE] } satisfies Prisma.CenterWhereInput;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
@@ -81,12 +89,12 @@ export function familyCodeHint(code: string): string {
 const PENDING = "PENDING" as const;
 const ACTIVE = "ACTIVE" as const;
 
-/** Serializes every slot-counting write for one student. */
-async function lockStudent(tx: Tx, studentUserId: string) {
+/** Serializes every slot-counting write for one student (AA9: shared with lib/db/family-auto-link.ts). */
+export async function lockStudent(tx: Tx, studentUserId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`family-student:${studentUserId}`}, 0))`;
 }
 
-async function lockParent(tx: Tx, parentUserId: string) {
+export async function lockParent(tx: Tx, parentUserId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`family-parent:${parentUserId}`}, 0))`;
 }
 
@@ -527,9 +535,10 @@ export async function revokeFamilyLink(db: PrismaClient, input: RevokeLinkInput)
 /**
  * The **only** read any parent-portal page may build on: the parent's ACTIVE
  * links, each with the child's account and only the child's **active**
- * profiles at **accessible** centres (D-10: a suspended/archived centre or a
- * deactivated profile disappears). A pending invitation is not a link and
- * contributes nothing; a revoked link reads as nothing from the next request.
+ * profiles at **accessible** branches (D-10: a suspended/archived centre or a
+ * deactivated profile disappears) — and, since AA9 (T49), at the child's live
+ * PERSONAL workspaces. A pending invitation is not a link and contributes
+ * nothing; a revoked link reads as nothing from the next request.
  */
 export function activeChildLinks(db: Db, parentUserId: string) {
   return db.familyLink.findMany({
@@ -539,7 +548,7 @@ export function activeChildLinks(db: Db, parentUserId: string) {
       studentUser: {
         include: {
           studentProfiles: {
-            where: { active: true, center: ACCESSIBLE_CENTER },
+            where: { active: true, center: CHILD_PROFILE_CENTER },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             include: { center: true },
           },
@@ -550,7 +559,7 @@ export function activeChildLinks(db: Db, parentUserId: string) {
 }
 
 /** How a link came to exist, as the branch reads it. */
-export type LinkOrigin = "childInvite" | "thisBranch" | "otherBranch" | "legacy";
+export type LinkOrigin = "childInvite" | "thisBranch" | "otherBranch" | "legacy" | "parentPhone";
 
 export type BranchFamilyAccess = {
   links: {
@@ -608,11 +617,13 @@ export async function familyAccessForStudent(
       origin:
         link.source === "LEGACY_VERIFIED"
           ? "legacy"
-          : link.source === "STUDENT_INVITE"
-            ? "childInvite"
-            : link.invitation?.issuingCenterId === centerId
-              ? "thisBranch"
-              : "otherBranch",
+          : link.source === "PARENT_PHONE"
+            ? "parentPhone"
+            : link.source === "STUDENT_INVITE"
+              ? "childInvite"
+              : link.invitation?.issuingCenterId === centerId
+                ? "thisBranch"
+                : "otherBranch",
       since: link.createdAt,
       declaredParentName:
         [link.invitation?.declaredParentFirstName, link.invitation?.declaredParentLastName].filter(Boolean).join(" ") ||
@@ -629,7 +640,7 @@ export type AccountFamily = {
   showParentView: boolean;
   showStudentView: boolean;
   /** As a parent: ACTIVE links to children (account name, linked date, branch names). */
-  children: { linkId: string; firstName: string; lastName: string; since: Date; branches: string[] }[];
+  children: { linkId: string; firstName: string; lastName: string; since: Date; branches: BilingualName[] }[];
   /** As a student: ACTIVE parents (account name) — the student cannot remove them. */
   parents: { linkId: string; firstName: string; lastName: string; since: Date }[];
   /** As a student: pending codes (their own invitations and any branch's). */
@@ -641,7 +652,8 @@ export type AccountFamily = {
     declaredParentName: string | null;
     /** Z12 (D-Z12): the declared parent's name pair — shown through `displayName` in the reader's language. */
     declaredParent: PersonNameFields | null;
-    branchName: string | null;
+    /** The branch that issued the code — shown through `branchName` (lib/branch-name.ts). */
+    branch: BilingualName | null;
   }[];
   slotsUsed: number;
 };
@@ -653,7 +665,8 @@ export type AccountFamily = {
  * gets both, since nothing says yet which one they are.
  */
 export async function familyForAccount(db: Db, userId: string): Promise<AccountFamily> {
-  const accessible = ACCESSIBLE_CENTER;
+  // AA9 (T49): a child's workspace is named beside their branches.
+  const accessible = CHILD_PROFILE_CENTER;
   const [user, childLinks, parentRows, invitations, studentAccount, membership] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true } }),
     db.familyLink.findMany({
@@ -666,7 +679,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
             lastName: true,
             firstNameAr: true,
             lastNameAr: true,
-            studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true } } } },
+            studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true, nameEn: true } } } },
           },
         },
       },
@@ -679,7 +692,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
     db.familyInvitation.findMany({
       where: { studentUserId: userId, status: PENDING },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: { issuingCenter: { select: { name: true } } },
+      include: { issuingCenter: { select: { name: true, nameEn: true } } },
     }),
     isStudentAccount(db, userId),
     db.membership.findFirst({ where: { userId, active: true }, select: { id: true } }),
@@ -700,7 +713,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       firstNameAr: link.studentUser.firstNameAr,
       lastNameAr: link.studentUser.lastNameAr,
       since: link.createdAt,
-      branches: [...new Set(link.studentUser.studentProfiles.map((profile) => profile.center.name))],
+      branches: [...new Map(link.studentUser.studentProfiles.map(({ center }) => [center.name, center])).values()],
     })),
     parents: parentRows.map((link) => ({
       linkId: link.id,
@@ -717,7 +730,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       createdAt: row.createdAt,
       declaredParentName: [row.declaredParentFirstName, row.declaredParentLastName].filter(Boolean).join(" ") || null,
       declaredParent: declaredParentPair(row),
-      branchName: row.issuingCenter?.name ?? null,
+      branch: row.issuingCenter,
     })),
     slotsUsed: parentRows.length + invitations.length,
   };

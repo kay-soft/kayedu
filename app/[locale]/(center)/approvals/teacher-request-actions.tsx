@@ -3,10 +3,9 @@
 import { startTransition, useEffect, useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import { declineTeacherRequestAction } from "@/app/[locale]/(center)/approvals/request-actions";
-import { NewClassDialogContent, type ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
+import { NewClassDialogContent, type ClassFormDefaults, type ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
 import {
   NewSessionDialogContent,
   type NewSessionClassOption,
@@ -19,6 +18,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 import { IDLE_APPROVALS_STATE } from "@/lib/validation/approvals";
@@ -27,12 +27,12 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 /** What both approve dialogs share — read once by the page, passed to every card. */
 export type ApproveDialogData = {
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
   classes: NewSessionClassOption[];
-  defaults: { centerShareType: ShareType; centerShareValue: number; lateThresholdMinutes: number };
+  defaults: ClassFormDefaults;
   todayIso: string;
   noneLabel: string;
 };
@@ -60,6 +60,7 @@ export function TeacherRequestActions(props: Props) {
     <div className="grid grid-cols-2 gap-2 lg:w-64">
       <DeclineRequest id={props.prefill.id} member={member} onDeclined={() => setDeclined(true)} />
       <DialogLauncher
+        draft={`approve-${props.prefill.id}`}
         button={(openDialog) => (
           <Button type="button" className="h-11 w-full px-4" onClick={openDialog}>
             <Check className="size-4" aria-hidden />
@@ -73,7 +74,7 @@ export function TeacherRequestActions(props: Props) {
               request={props.prefill}
               teachers={[]}
               catalog={props.data.catalog}
-              educationSystemDefaultFixedShare={props.data.educationSystemDefaultFixedShare}
+              systemDefaults={props.data.systemDefaults}
               rooms={props.data.rooms}
               roomLinks={props.data.roomLinks}
               terms={props.data.terms}
@@ -89,7 +90,7 @@ export function TeacherRequestActions(props: Props) {
               catalog={props.data.catalog}
               rooms={props.data.rooms}
               roomLinks={props.data.roomLinks}
-              defaultCut={props.data.defaults}
+              systemDefaults={props.data.systemDefaults}
               todayIso={props.data.todayIso}
               noneLabel={props.data.noneLabel}
             />

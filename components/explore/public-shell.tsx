@@ -5,6 +5,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { PublicFooter } from "@/components/explore/public-footer";
 import { LinkButton } from "@/components/shared/link-button";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { ROUTES } from "@/lib/routes";
 
@@ -38,21 +39,26 @@ export async function PublicShell({
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4">
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
-            <KayEduLogo size="md" />
+            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3). */}
+            <KayEduLogo size="md" className="max-md:h-6 max-md:w-auto" />
           </Link>
 
           <LinkButton
             href={ROUTES.kayedu}
             variant="ghost"
             aria-current={onKayEdu ? "page" : undefined}
-            className="ms-auto px-3 md:ms-0"
+            className="ms-auto px-2 md:ms-0 md:px-3"
           >
             {t("about")}
           </LinkButton>
 
-          <LocaleToggle className="md:order-last" />
+          {/* AA3: light/dark beside the language, the two as one block. */}
+          <span className="flex items-center md:order-last">
+            <LocaleToggle />
+            <ThemeToggle />
+          </span>
 
           <nav
             aria-label={t("nav")}

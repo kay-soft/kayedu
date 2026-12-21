@@ -14,7 +14,8 @@ import { ACCESSIBLE_CENTER } from "./platform.ts";
  * direct replacement for the retired `permissionGrantsFromSettings()`.
  */
 export async function loadPermissionGrants(
-  db: PrismaClient,
+  // AA11: a transaction client too — the essay grader re-reads the cell inside its write.
+  db: PrismaClient | Prisma.TransactionClient,
   centerId: string,
   role: Role,
 ): Promise<PermissionGrants> {

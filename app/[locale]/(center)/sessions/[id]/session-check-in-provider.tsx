@@ -10,9 +10,7 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
-import { DialogShell } from "@/components/shared/dialog-shell";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
 import { useGradeChangedText } from "@/components/center/grade-warning-step";
@@ -59,6 +57,7 @@ export function SessionCheckInProvider({
   canBook,
   discount,
   workbooks,
+  backdated = false,
   children,
 }: {
   sessionId: string;
@@ -81,6 +80,8 @@ export function SessionCheckInProvider({
   discount?: PaymentDiscountSetup;
   /** Y14 — the workbooks the session offers (absent without workbook.sell + payment.record). */
   workbooks?: WorkbookOffer[];
+  /** AA5 — the session was added after its date: the panel offers "Arrived late". */
+  backdated?: boolean;
   children: React.ReactNode;
 }) {
   const t = useTranslations("Reception");
@@ -93,9 +94,6 @@ export function SessionCheckInProvider({
   const [target, setTarget] = useState<CheckInTarget | null>(null);
   const [generation, setGeneration] = useState(0);
   const [lastMethodId, setLastMethodId] = useState<string | null>(null);
-  // Z7 (D-Z07 item 5) — codes just sold stay on screen until closed (a toast would vanish).
-  const [soldCodes, setSoldCodes] = useState<{ title: string; codes: string[] }[] | null>(null);
-  const tCodes = useTranslations("Codes.sold");
 
   const requestCheckIn = useCallback<RequestCheckIn>((next) => {
     setTarget(next);
@@ -127,7 +125,6 @@ export function SessionCheckInProvider({
       );
       // Y14 — a ticked workbook that ran out was not sold; the rest was recorded.
       for (const line of workbooks.outOfStock) notify("info", line);
-      if (workbooks.codes.length > 0) setSoldCodes(workbooks.codes);
       // Y8 — after a grade change here: the account grade is the student's to change.
       if (result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
     },
@@ -163,26 +160,13 @@ export function SessionCheckInProvider({
               defaultMethodId={lastMethodId}
               discount={discount}
               workbooks={workbooks}
+              backdated={backdated}
               onSaved={(result, methodId) => saved(result, methodId, target.name)}
               onCancel={cancel}
             />
           ) : null}
         </DialogContent>
       </Dialog>
-      {soldCodes ? (
-        <DialogShell
-          open
-          onOpenChange={(next) => {
-            if (!next) setSoldCodes(null);
-          }}
-          size="narrow"
-          title={tCodes("dialogTitle")}
-          description={tCodes("dialogHint")}
-          cancelLabel={tCodes("done")}
-        >
-          <SoldCodesList groups={soldCodes} />
-        </DialogShell>
-      ) : null}
     </CheckInContext.Provider>
   );
 }

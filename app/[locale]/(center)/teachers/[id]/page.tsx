@@ -7,6 +7,7 @@ import {
   type BlockCandidate,
   type BlockedStudent,
 } from "@/app/[locale]/(center)/teachers/[id]/block-list";
+import { AddClassDialog } from "@/app/[locale]/(center)/classes/add-class-dialog";
 import { TeacherProfileForm } from "@/app/[locale]/(center)/teachers/[id]/teacher-profile-form";
 import {
   deleteTeacherAction,
@@ -26,7 +27,9 @@ import { Badge } from "@/components/ui/badge";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabelWithSelection, systemDefaultsById } from "@/lib/catalog";
+import { buildCatalogPicker } from "@/lib/catalog-picker";
+import { termOption } from "@/lib/term-options";
 import { prisma } from "@/lib/db/client";
 import { teacherWorkbookLine } from "@/lib/db/analytics";
 import { teacherRatingAverage } from "@/lib/db/ratings";
@@ -37,11 +40,13 @@ import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { centreTimeZone, dateKey, monthRangeUtc, todayInTimezone } from "@/lib/scheduling";
 import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName } from "@/lib/person-name";
+import { sessionLabelParts } from "@/lib/session-label";
 
 const MAX_BLOCK_CANDIDATES = 8;
 
@@ -64,6 +69,10 @@ const MAX_BLOCK_CANDIDATES = 8;
  * workbooks (from the month's start, or the data window's floor if later),
  * and what is owed now (a balance). Shown only for a teacher with a
  * workbook here; a deleted workbook keeps counting.
+ *
+ * AA5 (T4): with `class.manage`, the Classes card's **Add class** opens the
+ * Classes page's own dialog with this teacher chosen and not changeable (an
+ * active teacher only — a deactivated one takes no new class).
  */
 export default async function TeacherDetailPage({
   params,
@@ -97,7 +106,8 @@ export default async function TeacherDetailPage({
   // Rule 9: never before the data window's floor (a calendar day of this branch).
   const floorDay = db.visibilityFloor ? new Date(`${dateKey(db.visibilityFloor)}T00:00:00.000Z`) : null;
   const workbookFrom = floorDay && floorDay > month.start ? floorDay : month.start;
-  const [classes, blocks, rating, workbooks] = await Promise.all([
+  const canAddClass = ctxCan(ctx, "class.manage") && teacher.active;
+  const [classes, blocks, rating, workbooks, classDialog] = await Promise.all([
     db.classGroups.list({ teacherId: teacher.userId }),
     db.studentBlocks.list({ scope: "TEACHER", refId: teacher.userId }),
     // M17, spec §5 "Teacher ratings": platform-wide by the teacher's global
@@ -106,6 +116,17 @@ export default async function TeacherDetailPage({
     teacherRatingAverage(prisma, teacher.userId),
     ctxCan(ctx, "workbook.view")
       ? teacherWorkbookLine(prisma, ctx.center.id, teacher.userId, { from: workbookFrom, to: month.end }, timeZone)
+      : Promise.resolve(null),
+    // What the New class dialog offers — read only for who can open it.
+    canAddClass
+      ? Promise.all([
+          db.educationSystems.list(),
+          db.grades.list(),
+          db.subjects.list(),
+          db.rooms.list(),
+          db.roomLinks.list(),
+          db.terms.listActive(),
+        ]).then(([systems, grades, subjects, rooms, roomLinks, terms]) => ({ systems, grades, subjects, rooms, roomLinks, terms }))
       : Promise.resolve(null),
   ]);
 
@@ -192,10 +213,32 @@ export default async function TeacherDetailPage({
                   altPhone: teacher.altPhone ?? "",
                 }}
                 isTrustedTeacher={teacher.isTrustedTeacher}
+                openToRequests={openToTeacherRequests(ctx.settings)}
               />
             </DetailCard>
 
-            <DetailCard title={t("classesTitle")} description={t("classesDescription")}>
+            <DetailCard
+              title={t("classesTitle")}
+              description={t("classesDescription")}
+              action={
+                classDialog ? (
+                  <AddClassDialog
+                    lockedTeacher={{ userId: teacher.userId, name: personName }}
+                    teachers={[{ value: teacher.userId, label: personName, phone: teacher.phone, defaultSubjectId: teacher.user.defaultSubjectId }]}
+                    catalog={buildCatalogPicker(classDialog, (name) => `${name} · ${tCommon("inactive")}`)}
+                    systemDefaults={systemDefaultsById(classDialog.systems)}
+                    rooms={classDialog.rooms.map(({ id, name, capacity, active }) => ({ id, name, capacity, active }))}
+                    roomLinks={classDialog.roomLinks}
+                    terms={classDialog.terms.map((term) => termOption(term, todayInTimezone(timeZone)))}
+                    noneLabel={tCommon("none")}
+                    defaults={{
+                      lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
+                      openToRequests: openToTeacherRequests(ctx.settings),
+                    }}
+                  />
+                ) : undefined
+              }
+            >
               {classes.length === 0 ? (
                 <EmptyState
                   compact
@@ -217,7 +260,7 @@ export default async function TeacherDetailPage({
                         {classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : tCommon("none")}
                       </Link>
                       <span className="text-xs text-text-muted">
-                        {[classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null, classGroup.room?.name]
+                        {[sessionLabelParts(locale, { classGroup }).gradeName, classGroup.room?.name]
                           .filter(Boolean)
                           .join(" · ") || tCommon("none")}
                       </span>

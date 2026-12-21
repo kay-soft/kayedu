@@ -8,6 +8,7 @@ import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { prisma } from "@/lib/db/client";
 import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-requests";
 import { ROUTES } from "@/lib/routes";
+import { requestsAllowed } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { scheduleRequestSchema, withdrawRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
 
@@ -43,7 +44,7 @@ export async function fileScheduleRequestAction(
 
   const ctx = await teacherBranchContext(centerId);
   if (!ctx || !ctxCan(ctx, "changeRequest.create")) return FORBIDDEN;
-  if (!(ctx.membership?.isTrustedTeacher ?? false)) return NOT_TRUSTED;
+  if (!requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)) return NOT_TRUSTED;
 
   const result = await fileScheduleRequest(prisma, {
     centerId: ctx.center.id,
@@ -52,9 +53,8 @@ export async function fileScheduleRequestAction(
     request,
   });
   if (!result.ok) {
-    if (result.error === "pastDate") {
-      return { fieldErrors: { [request.type === "END_CLASS" ? "lastDate" : "date"]: "pastDate" } };
-    }
+    if (result.error === "pastDate") return { fieldErrors: { lastDate: "pastDate" } };
+    if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
     return { error: result.error };

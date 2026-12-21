@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/assessments/publish-controls";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assessmentClosesAt, hasClosed, totalPoints } from "@/lib/assessments";
 import type { TeacherAssessment } from "@/lib/db/assessments";
@@ -94,6 +95,17 @@ export async function AssessmentDetailBody({
                     <dt className="text-text-secondary">{t("preview.points")}</dt>
                     <dd className="font-medium tabular-nums text-text-primary">{formatNumber(totalPoints(row.questions), locale)}</dd>
                   </div>
+                  {/* AA11 (D-AA11-2, D-AA11-3): how the result shows, and the essays' word limit. */}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-text-secondary">{t("builder.scoreMode")}</dt>
+                    <dd className="text-end font-medium text-text-primary">{t(`builder.scoreModes.${row.scoreMode}.label`)}</dd>
+                  </div>
+                  {row.questions.some((question) => question.kind === "ESSAY") ? (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-text-secondary">{t("builder.wordLimit")}</dt>
+                      <dd className="font-medium tabular-nums text-text-primary">{formatNumber(row.essayWordLimit, locale)}</dd>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between gap-3">
                     <dt className="text-text-secondary">{t("published.started")}</dt>
                     <dd className="font-medium tabular-nums text-text-primary">{formatNumber(attempts, locale)}</dd>
@@ -108,10 +120,16 @@ export async function AssessmentDetailBody({
                   <Card>
                     <CardContent className="flex flex-col gap-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-                        <span>{t("builder.questionNumber", { n: index + 1 })}</span>
+                        <span className="flex flex-wrap items-center gap-2">
+                          {t("builder.questionNumber", { n: index + 1 })}
+                          {question.kind === "ESSAY" ? <Badge variant="neutral">{t("builder.kindEssay")}</Badge> : null}
+                        </span>
                         <span>{t("preview.pointsLabel", { count: question.points })}</span>
                       </div>
                       <p dir="auto" className="whitespace-pre-line break-words font-medium text-text-primary">{question.text}</p>
+                      {question.kind === "ESSAY" ? (
+                        <p className="text-xs text-text-secondary">{t("builder.essayHint", { limit: formatNumber(row.essayWordLimit, locale) })}</p>
+                      ) : null}
                       <ul className="flex flex-col gap-2">
                         {question.options.map((option) => (
                           <li key={option.id} className="flex items-start gap-2 text-sm">

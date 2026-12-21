@@ -129,6 +129,24 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
  * narrow per-role allowlist (`GRANTABLE_PERMISSIONS`), so a centre may now
  * grant, say, RECEPTIONIST `analytics.center.view` if it wants to.
  */
+/**
+ * The teacher portal's own cells (D-W30, Y13, AA9 — T5): a teacher's own exams
+ * and homework, own workbooks, own analytics ("View own analytics"), own class
+ * and session requests ("Submit class/session requests") and own class
+ * reservations ("Manage own class reservations"). TEACHER-only: above every
+ * centre staff role's ceiling, so the matrix shows them in the Teacher column
+ * only and a stored row for another role never takes effect (the AA9
+ * migration deleted those rows). OWNER is untouched — it holds every
+ * non-platform action (SEC-45) and acts in the teacher portal as TEACHER.
+ */
+export const TEACHER_ONLY_ACTIONS: readonly Permission[] = [
+  "assessment.manage.own",
+  "workbook.own.view",
+  "analytics.own.view",
+  "changeRequest.create",
+  "reservation.manage.own",
+];
+
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
   // Y13 (D-Y13): a teacher never reads the branch's workbook list (every
   // teacher's position) or sells/stocks one; their own is `workbook.own.view`.
@@ -143,9 +161,11 @@ const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
   ],
   // D-W30 / D-W11: centre staff never build, read or manage assessments.
   // Y13: `workbook.own.view` is the teacher portal's cell only.
-  MANAGER: ["assessment.manage.own", "workbook.own.view"],
-  RECEPTIONIST: ["assessment.manage.own", "workbook.own.view"],
-  ACCOUNTANT: ["assessment.manage.own", "workbook.own.view"],
+  // AA9 (T5, D-AA9): a teacher's own analytics, class/session requests and
+  // class reservations are TEACHER-only too — no other role has an "own" to see.
+  MANAGER: TEACHER_ONLY_ACTIONS,
+  RECEPTIONIST: TEACHER_ONLY_ACTIONS,
+  ACCOUNTANT: TEACHER_ONLY_ACTIONS,
 };
 
 /** Resolved-role actions that are not Memberships and never go through the matrix. */

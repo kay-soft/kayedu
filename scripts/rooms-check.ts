@@ -204,6 +204,9 @@ function staticChecks() {
   const writers = [
     "rescheduleSession",
     "updateSessionRooms",
+    // AA6 — Change hours / Overtime, at a branch and in a workspace.
+    "changeSessionHours",
+    "changeWorkspaceSessionHours",
     "resolveSessionRequest",
     // R4 — the class-sessions engine replaced the rolling-window generator.
     "createClassWithSessions",

@@ -8,6 +8,7 @@ import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { Field } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { useDraftState } from "@/lib/client/form-draft";
 import { weeklySlotsError, type BusyInterval, type WeeklySlotRow } from "@/lib/scheduling";
 import { MAX_WEEKLY_SLOT_ROWS } from "@/lib/validation/classes";
 
@@ -47,12 +48,12 @@ export function WeeklyScheduleRows({
   const tErrors = useTranslations("Classes.errors");
   const dayNames = tDays.raw("dayNames") as string[];
 
-  const [rows, setRows] = useState<Row[]>(() =>
+  const [rows, setRows] = useDraftState<Row[]>(`${idPrefix}.rows`, () =>
     (defaultRows && defaultRows.length > 0 ? defaultRows : [{ dayOfWeek: 6, startTime: "", endTime: "" }]).map(
       (row, index) => ({ key: index, ...row }),
     ),
   );
-  const [nextKey, setNextKey] = useState(rows.length);
+  const [nextKey, setNextKey] = useState(() => Math.max(...rows.map((row) => row.key)) + 1);
 
   function commit(next: Row[]) {
     setRows(next);

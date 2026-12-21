@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
+import { OvertimeButton } from "@/components/center/session-hours-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -36,6 +37,7 @@ export type SessionCardData = Pick<
   | "roomSeats"
   | "canAttend"
   | "end"
+  | "overtime"
   | "canViewReceipt"
   | "price"
   | "acceptsCheckIn"
@@ -66,7 +68,8 @@ function receptionHref(params: { session?: string | null; receipt?: string | nul
  * filters only hide cards, they never reorder them. Actions follow the R6
  * action-bar pattern (44px, same spacing): **Start attending** enters session
  * mode (`?session=`), **End session** is R2's own `EndSessionButton` (so one
- * dialog, one `endSessionAction`), and an ended card offers **View receipt**,
+ * dialog, one `endSessionAction`), with **Overtime** under it (AA6, T21), and an
+ * ended card offers **View receipt**,
  * which is a soft navigation to `?receipt=` — no page reload.
  */
 export function SessionCards({
@@ -257,6 +260,10 @@ export function SessionCards({
                     {/* Y11 — "Discount for this session", while it can still take payments. */}
                     {canSetDiscount && card.acceptsCheckIn && card.price > 0 ? (
                       <SessionDiscountButton sessionId={card.id} discount={card.discount} className="w-full" />
+                    ) : null}
+                    {/* AA6 (T21) — the teacher went on: the end moves, and the cut if it must. */}
+                    {card.overtime ? (
+                      <OvertimeButton session={card.overtime.session} slot={card.overtime.slot} className="sm:w-full" />
                     ) : null}
                     {card.canViewReceipt ? (
                       <LinkButton

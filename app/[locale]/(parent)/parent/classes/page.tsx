@@ -20,7 +20,8 @@ import { ROUTES } from "@/lib/routes";
  * that child's own branch profile, never a Leave button. The child is one of
  * `requireParentUser()`'s options (ACTIVE family links, active profiles at
  * accessible branches — F3), the `?child=` param re-checked against that list.
- * A child's private classes are not shown (backlog entry 57).
+ * AA9 (T49): a child's classes in a teacher's workspace are shown too, as
+ * private classes (backlog entry 57 is built).
  */
 export default async function ParentClassesPage({
   searchParams,
@@ -58,7 +59,8 @@ export default async function ParentClassesPage({
       centerName: selected.centerName,
       studentProfileId: selected.studentProfileId,
       timeZone: await centerTimeZone(prisma, selected.centerId),
-      privateClass: false,
+      // AA9 (T49): a child's workspace class is a private class.
+      privateClass: selected.workspace,
     },
     new Date(),
     locale,

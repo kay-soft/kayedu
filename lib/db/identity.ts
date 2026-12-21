@@ -258,6 +258,13 @@ export type LookupContext = {
   centerId: string;
   actorUserId: string | null;
   adding: "student" | "teacher";
+  /**
+   * AA9 (T3, D-AA9-12): "import" — the Excel import already spent its own
+   * budget for the whole file (`peopleImportPerUser` / `…PerCenter`, checked
+   * once per preview and per import), so its row lookups do not spend the
+   * per-minute lookup limit too. Only `lib/db/people-import.ts` passes it.
+   */
+  budget?: "import";
 };
 
 export async function resolveContact(
@@ -268,13 +275,15 @@ export async function resolveContact(
   const { email, phone } = normalizeContact(input);
   if (!email && !phone) return { kind: "none", others: [] };
 
-  const limits: { name: RateLimitName; key: string }[] = [
-    { name: "identityLookupPerCenter", key: context.centerId },
-  ];
-  if (context.actorUserId) {
-    limits.unshift({ name: "identityLookupPerUser", key: context.actorUserId });
+  if (context.budget !== "import") {
+    const limits: { name: RateLimitName; key: string }[] = [
+      { name: "identityLookupPerCenter", key: context.centerId },
+    ];
+    if (context.actorUserId) {
+      limits.unshift({ name: "identityLookupPerUser", key: context.actorUserId });
+    }
+    if (!(await checkRateLimits(limits))) return { kind: "rateLimited" };
   }
-  if (!(await checkRateLimits(limits))) return { kind: "rateLimited" };
 
   const people = await findPeopleByContact(input, db);
   if (people.length === 0) return { kind: "none", others: [] };

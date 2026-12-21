@@ -4,13 +4,14 @@ import type { Center, CenterKind, CenterLifecycleState, Prisma, PrismaClient, Ro
 // Relative imports on purpose — `npm run check:admin` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/payments.ts,
 // lib/db/approvals.ts, lib/db/analytics.ts).
+import { pickStarterGrades } from "./catalog.ts";
 import { provisionCenterBaseline } from "./provision.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { copyBranchSetup } from "./branches.ts";
 import { displayName, englishName } from "../person-name.ts";
-import { BRANCH_ONLY } from "./center-kind.ts";
+import { BRANCH_ONLY, PERSONAL_ONLY } from "./center-kind.ts";
 
 /**
  * Platform-admin data access (M9, docs/00-master-product-spec.md §4.4). This
@@ -73,6 +74,19 @@ export const ACCESSIBLE_CENTER = {
   ...BRANCH_ONLY,
   lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
   deletedAt: null,
+} satisfies Prisma.CenterWhereInput;
+
+/**
+ * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
+ * accessible lifecycle state. An archived workspace is still resolved — it is
+ * read-only, not gone (D-W28). Re-exported by `lib/db/workspaces.ts`; here
+ * since AA9 so the parent portal's `activeChildLinks` can read a child's
+ * workspace profiles without that module (T49).
+ */
+export const LIVE_WORKSPACE = {
+  ...PERSONAL_ONLY,
+  deletedAt: null,
+  lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
 } satisfies Prisma.CenterWhereInput;
 
 /** The same rule for a centre row already in hand (an invitation's, say). */
@@ -229,6 +243,9 @@ export async function provisionBranch(
     },
   });
   await provisionCenterBaseline(tx, created.id);
+  // AA4 (T11): the twelve grades, picked. "Copy setup from" replaces them with
+  // the source branch's own picks (`copyBranchSetup`).
+  await pickStarterGrades(tx, created.id);
   return created;
 }
 
@@ -868,7 +885,7 @@ export function listAccessibleCenters(db: Db) {
 
 /** Centre names by id (a cross-centre list the caller already scoped by identity). */
 export function centerNamesByIds(db: Db, ids: string[]) {
-  return db.center.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  return db.center.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, nameEn: true } });
 }
 
 /** A centre's stored logo key, for the signing route (`/api/logos/[centerId]`). */

@@ -20,6 +20,7 @@ import {
   classPeriodError,
   dateKey,
   decideConflicts,
+  earliestBackdate,
   findSessionConflicts,
   generateOccurrenceDates,
   parseTimeToMinutes,
@@ -30,7 +31,7 @@ import {
   type ExistingSession,
   type WeeklySlotsError,
 } from "../scheduling.ts";
-import { centerGradeById, centerSubjectById, isPairLinked } from "./catalog.ts";
+import { isOffered } from "./catalog.ts";
 import { resolveRoomSet, writeClassExtraRooms, writeSessionExtraRooms, type RoomSetError } from "./room-sets.ts";
 import {
   cancelSession,
@@ -59,6 +60,8 @@ import {
   writeConfirmedConflictAudit,
 } from "./slot-conflicts.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
+import { classTermLink } from "./terms.ts";
+import { DEFAULT_CENTER_VISIBILITY_DAYS } from "./visibility.ts";
 
 /**
  * The class-sessions engine (R4, docs/02-architecture.md §11,
@@ -95,6 +98,9 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  *   **never** pristine to the engine: no resync, period change, holiday or
  *   class edit deletes or rewrites it. Deactivating its class treats it by
  *   the normal rule (deleted if otherwise pristine, else cancelled).
+ *   AA5 (D-AA5-2): only a manual or one-time session may be **backdated** — up
+ *   to 7 days back, when its caller says so (`backdate`). The engine itself
+ *   never creates a session in the past.
  *
  * Every public write here takes `confirmConflicts` as a **required**
  * parameter (no default, no "missing means save") and runs in one
@@ -153,6 +159,8 @@ export type SessionDisqualifier =
   | "rescheduled"
   | "teacherChanged"
   | "roomsChanged"
+  /** AA6 (D-AA6-5) — its hours were changed in place by hand; it keeps them. */
+  | "hoursChanged"
   /** R5 — created by hand; the engine never deletes or rewrites it. */
   | "manual";
 
@@ -184,13 +192,17 @@ type CentreClock = { todayKey: string; today: Date; minutes: number };
 async function centreScheduling(
   db: Db,
   centerId: string,
-): Promise<{ timeZone: string; policy: ConflictPolicy }> {
+): Promise<{ timeZone: string; policy: ConflictPolicy; windowDays: number }> {
   const settings = await db.centerSettings.findUnique({
     where: { centerId },
-    select: { timezone: true },
+    select: { timezone: true, centerDataVisibilityDays: true },
   });
   // Z3 (D-Z03 item 4): the stored policy is never read — every branch warns.
-  return { timeZone: settings?.timezone ?? DEFAULT_TIMEZONE, policy: CONFLICT_POLICY };
+  return {
+    timeZone: settings?.timezone ?? DEFAULT_TIMEZONE,
+    policy: CONFLICT_POLICY,
+    windowDays: settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
+  };
 }
 
 function centreClock(now: Date, timeZone: string): CentreClock {
@@ -214,6 +226,8 @@ const SESSION_STATE_SELECT = {
   date: true,
   startTime: true,
   endTime: true,
+  // AA6 (D-AA6-5) — the slot it was made for, when its hours were changed since.
+  originalStartTime: true,
   status: true,
   closedAt: true,
   teacherId: true,
@@ -259,8 +273,9 @@ function sessionRoomIds(session: SessionState): string[] {
  * values before the edit), and — R5 — not created by hand (`isManual`) and —
  * F6 — no open (PENDING/CONFIRMED) booking, so a booked session is cancelled
  * (its bookings with it) rather than silently deleted — and, D-W31, no
- * assessment on it, so the homework keeps its session. The one definition
- * every caller shares.
+ * assessment on it, so the homework keeps its session — and, AA6, its hours
+ * not changed by hand, so an edit of the class never puts the old ones back.
+ * The one definition every caller shares.
  */
 export function sessionDisqualifiers(
   session: {
@@ -271,6 +286,8 @@ export function sessionDisqualifiers(
     teacherId: string;
     centerShareType: ShareType | null;
     centerShareValue: number | null;
+    /** Optional so a pure fixture predating AA6 can omit it (= null). */
+    originalStartTime?: string | null;
     description: string | null;
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
@@ -294,6 +311,7 @@ export function sessionDisqualifiers(
   if (session.rescheduledToId || session.rescheduledFrom) reasons.push("rescheduled");
   if (session.teacherId !== baseline.teacherId) reasons.push("teacherChanged");
   if (!sameRooms(roomIds, baseline.roomIds)) reasons.push("roomsChanged");
+  if (session.originalStartTime) reasons.push("hoursChanged");
   if (session.isManual) reasons.push("manual");
   return reasons;
 }
@@ -330,11 +348,13 @@ const NO_OVERRIDE = {
  * comparison, already decided), re-asserted inside every engine delete. A
  * check-in or payment that lands between the classification and the delete
  * makes the row no longer match, so it is kept instead of being deleted
- * under it. R5: a manual session never matches.
+ * under it. R5: a manual session never matches; AA6: nor one whose hours were
+ * changed by hand.
  */
 const STILL_PRISTINE = {
   ...NO_OVERRIDE,
   isManual: false,
+  originalStartTime: null,
 } satisfies Prisma.SessionWhereInput;
 
 /** A class's sessions that have not started yet, with their state. */
@@ -457,14 +477,20 @@ async function computeSync(
     // away or cancelled — the partial unique index would now accept a new row
     // at a moved slot, but the engine never recreates one: a moved or
     // cancelled occurrence stays moved or cancelled, however often the class
-    // is resynced (check:session-lifecycle asserts it).
+    // is resynced (check:session-lifecycle asserts it). AA6: nor one whose
+    // hours were changed in place — it still fills the slot it was made for.
     db.session.findMany({
       where: scopedWhere(centerId, { classGroupId: plan.classGroupId, date: { gte: clock.today } }),
-      select: { date: true, startTime: true },
+      select: { date: true, startTime: true, originalStartTime: true },
     }),
   ]);
   const desiredByKey = new Map(desired.map((occurrence) => [occurrenceKey(occurrence.date, occurrence.startTime), occurrence]));
-  const heldKeys = new Set(held.map((row) => occurrenceKey(row.date, row.startTime)));
+  const heldKeys = new Set(
+    held.flatMap((row) => [
+      occurrenceKey(row.date, row.startTime),
+      ...(row.originalStartTime ? [occurrenceKey(row.date, row.originalStartTime)] : []),
+    ]),
+  );
 
   const toDelete: string[] = [];
   const toUpdate: SessionState[] = [];
@@ -675,6 +701,9 @@ export async function materializeClassSessions(
   return resyncClassSessions(tx, centerId, current.plan, current.baseline, { ...rest, now: from }, "classGroup.materialize");
 }
 
+/** How long a class write may wait for a connection and run, in ms. */
+export type TransactionLimits = { maxWait: number; timeout: number };
+
 /**
  * Runs a class write and its resync in one transaction; a refused conflict
  * decision rolls it all back and comes back as the `ConflictRefusal`.
@@ -682,9 +711,10 @@ export async function materializeClassSessions(
 export async function inClassTransaction<T>(
   db: PrismaClient,
   fn: (tx: Tx) => Promise<T>,
+  limits: TransactionLimits = WRITE_TRANSACTION_OPTIONS,
 ): Promise<T | ConflictRefusal> {
   try {
-    return await db.$transaction(fn, WRITE_TRANSACTION_OPTIONS);
+    return await db.$transaction(fn, limits);
   } catch (error) {
     if (error instanceof ClassSessionsRefusedError) return error.refusal;
     throw error;
@@ -703,6 +733,7 @@ async function loadPlan(db: Db, centerId: string, classGroupId: string) {
       price: true,
       startDate: true,
       endDate: true,
+      termId: true,
       extraRooms: { select: { roomId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       schedules: { select: { dayOfWeek: true, startTime: true, endTime: true } },
     },
@@ -719,7 +750,7 @@ async function loadPlan(db: Db, centerId: string, classGroupId: string) {
     endDate: row.endDate,
     slots: row.schedules,
   };
-  return { active: row.active, plan, baseline: { teacherId: row.teacherId, roomIds: effectiveRoomIds(row.roomId, extraRoomIds) } };
+  return { active: row.active, termId: row.termId, plan, baseline: { teacherId: row.teacherId, roomIds: effectiveRoomIds(row.roomId, extraRoomIds) } };
 }
 
 async function audit(
@@ -774,6 +805,12 @@ export type ClassInput = {
   maxStudents?: number | null;
   startDate: Date;
   endDate: Date;
+  /**
+   * AA5 (D-AA5-1) — the term the dates came from. Stored only while the dates
+   * are that term's (`classTermLink`). On an edit, omitted keeps the class's
+   * own link unless its dates move, which clears it.
+   */
+  termId?: string | null;
 };
 
 export type CreateClassResult =
@@ -840,10 +877,12 @@ async function writeClassWithSessions(
   roomIds: readonly string[],
   options: ClassSessionsOptions,
 ): Promise<{ ok: true; classGroupId: string; report: SessionSyncReport }> {
-  const { slots, extraRoomIds, ...fields } = input;
+  const { slots, extraRoomIds, termId: askedTermId, ...fields } = input;
+  const termId = await classTermLink(tx, centerId, askedTermId, input);
   const row = await tx.classGroup.create({
     data: scopedData(centerId, {
       ...fields,
+      termId,
       sessionBookingMode: fields.sessionBookingMode ?? DEFAULT_SESSION_BOOKING_MODE,
     }),
   });
@@ -878,6 +917,7 @@ async function writeClassWithSessions(
       extraRoomIds,
       startDate: dateKey(input.startDate),
       endDate: dateKey(input.endDate),
+      ...(termId ? { termId } : {}),
       sessionBookingMode: input.sessionBookingMode ?? DEFAULT_SESSION_BOOKING_MODE,
       maxBookingSeats: input.maxBookingSeats ?? null,
       overCapacityEnabled: input.overCapacityEnabled ?? false,
@@ -902,8 +942,10 @@ export async function createClassWithSessions(
   centerId: string,
   input: ClassInput & { slots: ClassSlot[] },
   options: ClassSessionsOptions,
-  /** Y9: extra writes on the SAME transaction — approving a request (`lib/db/approvals.ts`). */
+  /** Y9: extra writes on the SAME transaction — approving a request (`lib/db/approvals.ts`), copying a class's students (AA5). */
   hooks?: WriteHooks,
+  /** AA5: a create that also enrols a whole roster takes longer than one that does not. */
+  limits: TransactionLimits = WRITE_TRANSACTION_OPTIONS,
 ): Promise<CreateClassResult> {
   const periodError = classPeriodError(input.startDate, input.endDate);
   if (periodError) return { ok: false, error: periodError };
@@ -921,7 +963,7 @@ export async function createClassWithSessions(
     const created = await writeClassWithSessions(tx, centerId, input, rooms.set.roomIds, options);
     await hooks?.after?.(tx, created.classGroupId);
     return created;
-  });
+  }, limits);
 }
 
 // ── Create, with a brand-new teacher (R6) ──────────────────────────────────
@@ -1230,16 +1272,22 @@ export async function updateClassWithSessions(
     startDate: input.startDate,
     endDate: input.endDate,
   };
+  // AA5: dates edited away from the term's leave the term (the class itself stays as typed).
+  const datesMoved =
+    dateKey(plan.startDate) !== dateKey(current.plan.startDate) || dateKey(plan.endDate) !== dateKey(current.plan.endDate);
+  const askedTermId = input.termId === undefined ? (datesMoved ? null : current.termId) : input.termId;
+  const keepsTerm = !datesMoved && askedTermId === current.termId;
+
   const shapeChanged =
     plan.teacherId !== current.plan.teacherId ||
     !sameRooms(rooms.set.roomIds, current.baseline.roomIds) ||
-    dateKey(plan.startDate) !== dateKey(current.plan.startDate) ||
-    dateKey(plan.endDate) !== dateKey(current.plan.endDate);
+    datesMoved;
 
   return inClassTransaction(db, async (tx) => {
     await hooks?.before?.(tx);
     const { extraRoomIds, ...fields } = input;
-    await tx.classGroup.updateMany({ where: scopedWhere(centerId, { id: classGroupId }), data: fields });
+    const termId = keepsTerm ? current.termId : await classTermLink(tx, centerId, askedTermId, input);
+    await tx.classGroup.updateMany({ where: scopedWhere(centerId, { id: classGroupId }), data: { ...fields, termId } });
     await writeClassExtraRooms(tx, centerId, classGroupId, extraRoomIds);
     const report =
       current.active && shapeChanged
@@ -1274,6 +1322,7 @@ export async function updateClassWithSessions(
         extraRoomIds,
         startDate: dateKey(input.startDate),
         endDate: dateKey(input.endDate),
+        ...(termId !== current.termId ? { termId } : {}),
         ...(input.sessionBookingMode !== undefined ? { sessionBookingMode: input.sessionBookingMode } : {}),
         ...(input.maxBookingSeats !== undefined ? { maxBookingSeats: input.maxBookingSeats } : {}),
         ...(input.overCapacityEnabled !== undefined ? { overCapacityEnabled: input.overCapacityEnabled } : {}),
@@ -1365,8 +1414,11 @@ export async function writeClassSlot(
 
 // ── Deactivate / reactivate ────────────────────────────────────────────────
 
+/** A future session deactivation left in place: it holds money (D-07 (c)) — void or refund, then cancel it. */
+export type SessionWithPayments = { sessionId: string; date: string; startTime: string };
+
 export type DeactivateClassResult =
-  | { ok: true; deleted: number; cancelled: number }
+  | { ok: true; deleted: number; cancelled: number; withPayments: SessionWithPayments[] }
   | { ok: false; error: "notFound" | "alreadyInactive" };
 
 /**
@@ -1374,7 +1426,9 @@ export type DeactivateClassResult =
  * future sessions deleted, every other future session CANCELLED through the
  * existing `cancelSession` rules (attendance and payments untouched).
  * Sessions that already started or closed are not touched. Enrolments stay
- * ACTIVE, so reactivating restores the class as it was. Audited.
+ * ACTIVE, so reactivating restores the class as it was. Audited. A future
+ * session holding an active payment is refused by `cancelSession` and stays as
+ * it is; `withPayments` names each one (AA5), so staff can be told.
  */
 export async function deactivateClass(
   db: PrismaClient,
@@ -1454,9 +1508,15 @@ async function writeDeactivation(
       ? await tx.session.findMany({ where: scopedWhere(centerId, { id: { in: pristine } }), select: { id: true } })
       : [];
     let cancelled = 0;
+    const withPayments: SessionWithPayments[] = [];
+    const byId = new Map(sessions.map((session) => [session.id, session]));
     for (const id of [...others.map((session) => session.id), ...survivors.map((row) => row.id)]) {
       const result = await cancelSession(tx, centerId, id, { now });
       if (result.ok) cancelled += 1;
+      else if (result.error === "hasPayments") {
+        const session = byId.get(id)!;
+        withPayments.push({ sessionId: id, date: dateKey(session.date), startTime: session.startTime });
+      }
     }
     await audit(tx, {
       centerId,
@@ -1467,7 +1527,7 @@ async function writeDeactivation(
       before: { active: true },
       after: { active: false, sessionsDeleted: deleted, sessionsCancelled: cancelled },
     });
-    return { ok: true as const, deleted, cancelled };
+    return { ok: true as const, deleted, cancelled, withPayments };
   }
 }
 
@@ -1750,8 +1810,11 @@ export async function classSessionCounts(
 //   Everyone attending is a drop-in; late threshold = the centre's default.
 //
 // Both are `isManual`, so the engine never deletes or rewrites them. Both
-// refuse a date before today in the centre's timezone (no backdating, ever —
-// a time earlier today is fine), take R3's confirmation contract with a
+// refuse a date before today in the centre's timezone (a time earlier today is
+// fine) — unless the caller says `backdate` (AA5, D-AA5-2: staff at the branch,
+// or a teacher in their own workspace, after the form's red warning), which
+// allows up to 7 days back, never before the branch's data window, and stamps
+// `backdatedAt`. An approved teacher request never backdates. Both take R3's confirmation contract with a
 // required `confirmConflicts`, and never refuse a holiday (the result says
 // one is there, for a non-blocking notice).
 
@@ -1801,6 +1864,8 @@ export type OneOffSessionInput = ManualSessionSlot & {
   title: string;
   subjectId: string | null;
   gradeId: string | null;
+  /** AA4 (D-AA4-4) — the session's own education system; every form requires it. */
+  educationSystemId?: string | null;
   /** Piastres. */
   price: number;
   centerShareType: ShareType;
@@ -1812,9 +1877,12 @@ export type ManualSessionError =
   | "invalidSeatLimit"
   | "invalidBookingCap"
   | "pastDate"
+  /** AA5 — further back than 7 days, or than the branch's data window. */
+  | "backdateTooFar"
   | "invalidTimeRange"
   | "classNotFound"
   | "teacherNotFound"
+  | "educationSystemNotFound"
   | "subjectNotFound"
   | "gradeNotFound"
   | "subjectNotInGrade"
@@ -1835,6 +1903,12 @@ export type CreateManualSessionResult =
 
 export type ManualSessionOptions = {
   confirmConflicts: boolean;
+  /**
+   * AA5 (D-AA5-2) — the person was shown "This session is in the past" and
+   * goes on. Without it a past date is refused (`pastDate`), so a form left
+   * open past midnight never backdates by accident.
+   */
+  backdate?: boolean;
   /** Y9: extra writes on the SAME transaction (approving a request). */
   hooks?: WriteHooks;
   actorUserId?: string | null;
@@ -1848,11 +1922,13 @@ type CheckedSlot = {
   conflicts: DatedConflict[];
   policy: ConflictPolicy;
   holiday: boolean;
+  /** AA5 — the date is before the branch's today (and was allowed to be). */
+  backdated: boolean;
 };
 
 /**
  * Everything both modes validate about the slot, read inside the write's own
- * transaction: the time range, no backdating (centre timezone), an active
+ * transaction: the time range, no past date unless `backdate` (centre timezone), an active
  * teacher of THIS centre, a valid room set of this centre, the slot not
  * already held by the class, the holiday flag, and the conflict list. A
  * manual session is checked against **every** booking that day — its own
@@ -1864,14 +1940,16 @@ async function checkManualSlot(
   centerId: string,
   slot: ManualSessionSlot,
   classGroupId: string | null,
-  options: { now?: Date; locale?: string },
+  options: { now?: Date; locale?: string; backdate?: boolean },
 ): Promise<{ ok: true; checked: CheckedSlot } | { ok: false; error: ManualSessionError }> {
   if (!isValidSlotTime(slot.startTime) || !isValidSlotTime(slot.endTime) || slot.startTime >= slot.endTime) {
     return { ok: false, error: "invalidTimeRange" };
   }
-  const { timeZone, policy } = await centreScheduling(db, centerId);
+  const { timeZone, policy, windowDays } = await centreScheduling(db, centerId);
   const clock = centreClock(options.now ?? new Date(), timeZone);
-  if (dateKey(slot.date) < clock.todayKey) return { ok: false, error: "pastDate" };
+  const backdated = dateKey(slot.date) < clock.todayKey;
+  if (backdated && !options.backdate) return { ok: false, error: "pastDate" };
+  if (backdated && slot.date < earliestBackdate(clock.today, windowDays)) return { ok: false, error: "backdateTooFar" };
   // U5: no extra or one-time session while the branch is paused today, nor
   // dated inside a current or upcoming pause.
   if (await branchPauseRefusal(db, centerId, { date: slot.date, whilePausedToday: true, now: options.now })) {
@@ -1911,7 +1989,7 @@ async function checkManualSlot(
 
   return {
     ok: true,
-    checked: { extraRoomIds: [...slot.extraRoomIds], conflicts, policy, holiday: holiday > 0 },
+    checked: { extraRoomIds: [...slot.extraRoomIds], conflicts, policy, holiday: holiday > 0, backdated },
   };
 }
 
@@ -1997,13 +2075,20 @@ async function writeManualSession(
 
       const check = await checkManualSlot(tx, centerId, slot, classGroupId, options);
       if (!check.ok) throw new ManualSessionRefusal(check);
-      const { conflicts, policy, holiday, extraRoomIds } = check.checked;
+      const { conflicts, policy, holiday, extraRoomIds, backdated } = check.checked;
       const decision = decideConflicts(conflicts.length, policy, options.confirmConflicts);
       if (decision === "needsConfirmation") {
         throw new ManualSessionRefusal({ ok: false, error: "conflictsNeedConfirmation", conflicts });
       }
 
-      const session = await tx.session.create({ data: { ...resolved.fields, centerId, isManual: true } });
+      const session = await tx.session.create({
+        data: {
+          ...resolved.fields,
+          centerId,
+          isManual: true,
+          ...(backdated ? { backdatedAt: options.now ?? new Date() } : {}),
+        },
+      });
       await writeSessionExtraRooms(tx, centerId, session.id, extraRoomIds);
       if (options.confirmConflicts && conflicts.length > 0) {
         await writeConfirmedConflictAudit(tx, {
@@ -2032,6 +2117,7 @@ async function writeManualSession(
           endTime: slot.endTime,
           priceSnapshot: resolved.fields.priceSnapshot ?? 0,
           holiday,
+          ...(backdated ? { backdated: true } : {}),
         },
       });
       await options.hooks?.after?.(tx, session.id);
@@ -2113,8 +2199,9 @@ export async function createManualSession(
 /**
  * **One-time** — a session that belongs to no class. Its title, price and
  * centre cut are its own (the invariant in lib/db/sessions.ts), its optional
- * subject and grade must be catalog entries THIS centre has selected and
- * keeps active, and its cut follows the class form's bounds (a whole percent
+ * subject and grade and its education system (AA4) must be catalog entries THIS
+ * centre has selected and keeps active (a workspace: any active entry —
+ * `isOffered`), and its cut follows the class form's bounds (a whole percent
  * 0–100, or FIXED piastres). The split itself stays lib/money.ts's.
  */
 export async function createOneOffSession(
@@ -2141,16 +2228,16 @@ export async function createOneOffSession(
       const cutError = centerCutError(input.price, input.centerShareType, value);
       if (cutError === "fixedAbovePrice") return { ok: false, error: "fixedAbovePrice" };
       if (cutError) return { ok: false, error: "invalidCut" };
-      if (input.subjectId) {
-        const subject = await centerSubjectById(tx, centerId, input.subjectId);
-        if (!subject || !subject.active || !subject.catalogActive) return { ok: false, error: "subjectNotFound" };
+      // Each part on its own first, so a refusal names the field; then the three
+      // together, against the branch's limits on the subject (AA4, D-AA4-5).
+      const educationSystemId = input.educationSystemId ?? null;
+      const { gradeId, subjectId } = input;
+      if (educationSystemId && !(await isOffered(tx, centerId, educationSystemId, null, null))) {
+        return { ok: false, error: "educationSystemNotFound" };
       }
-      if (input.gradeId) {
-        const grade = await centerGradeById(tx, centerId, input.gradeId);
-        if (!grade || !grade.active || !grade.catalogActive) return { ok: false, error: "gradeNotFound" };
-      }
-      // U3: both picked and active (above) and linked in the catalog.
-      if (input.subjectId && input.gradeId && !(await isPairLinked(tx, input.gradeId, input.subjectId))) {
+      if (subjectId && !(await isOffered(tx, centerId, null, null, subjectId))) return { ok: false, error: "subjectNotFound" };
+      if (gradeId && !(await isOffered(tx, centerId, null, gradeId, null))) return { ok: false, error: "gradeNotFound" };
+      if (!(await isOffered(tx, centerId, educationSystemId, gradeId, subjectId))) {
         return { ok: false, error: "subjectNotInGrade" };
       }
       if (input.revision) {
@@ -2165,6 +2252,7 @@ export async function createOneOffSession(
           zeroPrice: input.price === 0,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
+          educationSystemId,
           centerShareType: input.centerShareType,
           centerShareValue: value,
         },
@@ -2174,6 +2262,7 @@ export async function createOneOffSession(
           title,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
+          educationSystemId,
           teacherId: input.teacherId,
           roomId: input.roomId,
           date: input.date,
@@ -2201,7 +2290,7 @@ export async function previewManualSession(
   db: Db,
   centerId: string,
   slot: ManualSessionSlot & { classGroupId: string | null },
-  options: { now?: Date; locale?: string } = {},
+  options: { now?: Date; locale?: string; backdate?: boolean } = {},
 ): Promise<{ conflicts: DatedConflict[]; holiday: boolean }> {
   const check = await checkManualSlot(db, centerId, slot, slot.classGroupId, options);
   if (!check.ok) return { conflicts: [], holiday: false };

@@ -14,6 +14,7 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { hiddenPublicProfiles, publicBranchBySlug, publicRevisionById } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
+import { sessionLabelParts } from "@/lib/session-label";
 
 type Params = { params: Promise<{ slug: string; sessionId: string }> };
 
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const found = await load(slug, sessionId);
   if (!found) return {};
   const locale = await getLocale();
-  return { title: `${publicRevisionName(locale, found.revision)} · ${branchName(locale, found.branch)}` };
+  return { title: `${publicRevisionName(locale, found.revision)} · ${branchName(found.branch, locale)}` };
 }
 
 /**
@@ -49,7 +50,7 @@ export default async function ExploreRevisionPage({ params }: Params) {
   const locale = await getLocale();
   const t = await getTranslations("Revisions");
   const user = await getCurrentUser();
-  const name = branchName(locale, branch);
+  const name = branchName(branch, locale);
   const hidden = await hiddenPublicProfiles(prisma, [revision.teacherUserId]);
 
   return (
@@ -74,7 +75,7 @@ export default async function ExploreRevisionPage({ params }: Params) {
           rating: null,
         }}
         subjectName={catalogLabelWithSelection(locale, revision.subject)}
-        gradeName={catalogLabelWithSelection(locale, revision.grade)}
+        gradeName={sessionLabelParts(locale, revision).gradeName}
         date={revision.date}
         startTime={revision.startTime}
         endTime={revision.endTime}

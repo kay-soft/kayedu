@@ -33,15 +33,14 @@ export function AssistantWorkbookScope({
       create: NOT_OFFERED,
       update: NOT_OFFERED,
       stock: NOT_OFFERED,
-      addCodes: NOT_OFFERED,
-      removeCodes: NOT_OFFERED,
+      sellAt: NOT_OFFERED,
       sell: assistantWorkspaceSellWorkbookAction,
       voidSale: assistantWorkspaceVoidWorkbookSaleAction,
       deleteProduct: NOT_OFFERED,
       payTeacher: NOT_OFFERED,
       link: NOT_OFFERED,
-      checkBuyer: (workbookId, studentProfileId) =>
-        assistantWorkspaceCheckBuyerAction(teacherId, workspaceId, workbookId, studentProfileId),
+      checkBuyer: (workbookId, studentProfileId, sessionId) =>
+        assistantWorkspaceCheckBuyerAction(teacherId, workspaceId, workbookId, studentProfileId, sessionId),
       searchBuyers: (query) => assistantWorkspaceSearchBuyersAction(teacherId, workspaceId, query),
       hidden: { workspaceId, teacherId },
       receiptHref: null,

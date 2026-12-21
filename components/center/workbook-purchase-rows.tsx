@@ -9,13 +9,7 @@ import { Input } from "@/components/ui/input";
 import { toAsciiDigits } from "@/lib/digits";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import {
-  BUY_WORKBOOK_FIELD,
-  workbookAnywayField,
-  workbookPriceField,
-  workbookQuantityField,
-  type WorkbookBuyerRuleValue,
-} from "@/lib/validation/workbooks";
+import { BUY_WORKBOOK_FIELD, workbookPriceField, workbookQuantityField } from "@/lib/validation/workbooks";
 
 /** One workbook a session offers, as the "Bought <title>" row shows it. */
 export type WorkbookOffer = {
@@ -24,29 +18,7 @@ export type WorkbookOffer = {
   /** Piastres per copy, as the page read it — posted back (a moved price is refused). */
   price: number;
   onHand: number;
-  /** Z6 (D-Z06 item 4) — who may buy it. */
-  buyerRule: WorkbookBuyerRuleValue;
-  /** The workbook's class, named for the warning (null: attached to sessions only). */
-  className: string | null;
-  /** Attached to this very session: everyone checking in here counts as the class's. */
-  thisSession: boolean;
-  /** The class's students (profile ids) when the rule is not Anyone. */
-  classBuyers: string[] | null;
-  /** Z7 (D-Z07 item 5) — a workbook, or a codes product (one code per copy). */
-  kind: "WORKBOOK" | "CODE";
 };
-
-/**
- * Whether the buyer counts as one of the workbook's class's students on this
- * screen (D-Z06 item 4): the rule is Anyone, the workbook is attached to this
- * session (the check-in puts them on its roster), they are joining the
- * session's class now ("Enrol in the class"), or they are already the
- * class's. The server decides under the lock; this only warns first.
- */
-function inClass(offer: WorkbookOffer, buyerId: string | null, joiningClass: boolean): boolean {
-  if (offer.buyerRule === "ANYONE" || offer.thisSession || joiningClass) return true;
-  return buyerId !== null && (offer.classBuyers ?? []).includes(buyerId);
-}
 
 /**
  * The "Bought <title> (EGP x)" rows (Y14, D-Y14 item 2; docs/04 §11.45) under
@@ -59,36 +31,15 @@ function inClass(offer: WorkbookOffer, buyerId: string | null, joiningClass: boo
  * The line under the rows is copies × price only — no share is computed in
  * the browser (rule 3).
  *
- * **Z6 (D-Z06 item 4).** For a buyer outside the workbook's class, a
- * "This class's students only" workbook is shown but can't be ticked
- * ("Only for students of <class>"), and a "This class's students (warn)" one
- * says "Not a student of <class>" once ticked and needs **Sell anyway**
- * ticked too — without it the server refuses the confirm (`notClassStudent`)
- * and nothing is recorded.
- *
- * **Z7 (D-Z07 item 5).** A codes product is a row like a workbook's ("Bought
- * code: <title>", codes left, a count of codes); the codes it sells come
- * back in the answer and show once in the panel's confirmation
- * (`SoldCodesList`).
+ * **AA8 (D-AA8-1, D-AA8-4).** Whoever these rows sell to is on this
+ * session's roster, so "Students of this teacher" never stops them here (the
+ * server decides anyway); a codes product is never offered at a session.
  */
-export function WorkbookPurchaseRows({
-  offers,
-  idPrefix,
-  buyerId = null,
-  joiningClass = false,
-}: {
-  offers: WorkbookOffer[];
-  idPrefix: string;
-  /** The student the rows are for (their profile id). */
-  buyerId?: string | null;
-  /** The confirm also enrols them in the session's class ("Enrol in the class"). */
-  joiningClass?: boolean;
-}) {
+export function WorkbookPurchaseRows({ offers, idPrefix }: { offers: WorkbookOffer[]; idPrefix: string }) {
   const t = useTranslations("Workbooks.checkIn");
   const locale = useLocale();
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [copies, setCopies] = useState<Record<string, string>>({});
-  const [anyway, setAnyway] = useState<Record<string, boolean>>({});
 
   if (offers.length === 0) return null;
 
@@ -110,57 +61,39 @@ export function WorkbookPurchaseRows({
       </legend>
       {offers.map((offer) => {
         const out = offer.onHand < 1;
-        const outside = !inClass(offer, buyerId, joiningClass);
-        const blocked = outside && offer.buyerRule === "CLASS_ONLY";
-        const checked = Boolean(ticked[offer.id]) && !out && !blocked;
-        const warn = checked && outside && offer.buyerRule === "CLASS_WARN";
+        const checked = Boolean(ticked[offer.id]) && !out;
         const boxId = `${idPrefix}-wb-${offer.id}`;
         const qtyId = `${idPrefix}-wbq-${offer.id}`;
-        const anywayId = `${idPrefix}-wba-${offer.id}`;
-        const klass = offer.className ?? t("thisWorkbooksClass");
         return (
           <div
             key={offer.id}
-            className={cn(
-              "flex flex-col rounded-lg border px-3 py-1.5",
-              warn ? "border-warning/50 bg-warning-bg" : checked ? "border-brand/40 bg-brand/5" : "border-border",
-            )}
+            className={cn("flex flex-col rounded-lg border px-3 py-1.5", checked ? "border-brand/40 bg-brand/5" : "border-border")}
           >
           <div className="flex min-h-11 items-center gap-3 md:min-h-10">
             {checked ? (
               <>
                 <input type="hidden" name={BUY_WORKBOOK_FIELD} value={offer.id} />
                 <input type="hidden" name={workbookPriceField(offer.id)} value={String(offer.price)} />
-                {warn && anyway[offer.id] ? <input type="hidden" name={workbookAnywayField(offer.id)} value="on" /> : null}
               </>
             ) : null}
             <Checkbox
               id={boxId}
               checked={checked}
-              disabled={out || blocked}
+              disabled={out}
               onCheckedChange={(next) => setTicked((current) => ({ ...current, [offer.id]: Boolean(next) }))}
             />
-            <label htmlFor={boxId} className={cn("min-w-0 flex-1 cursor-pointer py-1", (out || blocked) && "cursor-default")}>
+            <label htmlFor={boxId} className={cn("min-w-0 flex-1 cursor-pointer py-1", out && "cursor-default")}>
               <span className="block text-sm break-words text-text-primary">
-                {t(offer.kind === "CODE" ? "boughtCode" : "bought", { title: offer.title, price: formatMoney(offer.price, locale) })}
+                {t("bought", { title: offer.title, price: formatMoney(offer.price, locale) })}
               </span>
-              <span
-                className={cn(
-                  "block text-xs",
-                  out ? "font-medium text-danger-fg" : blocked ? "font-medium text-text-secondary" : "text-text-muted",
-                )}
-              >
-                {out
-                  ? t("outOfStock")
-                  : blocked
-                    ? t("onlyClass", { class: klass })
-                    : t(offer.kind === "CODE" ? "codesOnHand" : "onHand", { onHand: formatNumber(offer.onHand, locale) })}
+              <span className={cn("block text-xs", out ? "font-medium text-danger-fg" : "text-text-muted")}>
+                {out ? t("outOfStock") : t("onHand", { onHand: formatNumber(offer.onHand, locale) })}
               </span>
             </label>
             {checked ? (
               <div className="flex shrink-0 items-center gap-1.5">
                 <label htmlFor={qtyId} className="text-xs text-text-secondary">
-                  {offer.kind === "CODE" ? t("codes") : t("copies")}
+                  {t("copies")}
                 </label>
                 <Input
                   id={qtyId}
@@ -176,19 +109,6 @@ export function WorkbookPurchaseRows({
               </div>
             ) : null}
           </div>
-          {warn ? (
-            <div className="flex flex-col gap-1 border-t border-warning/40 pt-1.5 pb-1">
-              <p className="text-xs font-medium text-warning-fg">{t("notClassStudent", { class: klass })}</p>
-              <label htmlFor={anywayId} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-primary md:min-h-10">
-                <Checkbox
-                  id={anywayId}
-                  checked={Boolean(anyway[offer.id])}
-                  onCheckedChange={(next) => setAnyway((current) => ({ ...current, [offer.id]: Boolean(next) }))}
-                />
-                {t("sellAnyway")}
-              </label>
-            </div>
-          ) : null}
           </div>
         );
       })}
@@ -212,13 +132,9 @@ export function useWorkbookOutcomeText() {
   const t = useTranslations("Workbooks.checkIn");
   const locale = useLocale();
   return (result: {
-    workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
+    workbooksSold?: { title: string; quantity: number }[];
     workbooksOutOfStock?: { title: string; onHand: number }[];
   }) => ({
-    // Z7 — the codes each codes product handed out, shown once to the seller.
-    codes: (result.workbooksSold ?? []).flatMap((row) =>
-      row.codes && row.codes.length > 0 ? [{ title: row.title, codes: row.codes }] : [],
-    ),
     sold:
       result.workbooksSold && result.workbooksSold.length > 0
         ? t("soldLine", {

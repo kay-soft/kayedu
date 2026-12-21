@@ -84,7 +84,7 @@ export default async function StudentDiscoverClassPage({
     isFull: !isEnrolled && isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row)),
     requiresConfirmation: row.requiresConfirmation,
   });
-  const name = branchName(locale, center);
+  const name = branchName(center, locale);
   // U5: "Paused until <date>" — enrolment stays open while it is paused.
   const pause = await currentBranchPause(prisma, center.id);
   const subject = catalogLabelWithSelection(locale, row.subject) ?? tExplore("class.untitled");
@@ -125,7 +125,7 @@ export default async function StudentDiscoverClassPage({
       <ClassDetail
         imageUrl={classImageSrc(center.id, row.id, { coverKey: row.coverKey, teacherPhotoKey: photoKeys.get(row.teacherId) })}
         gradeName={catalogLabelWithSelection(locale, row.grade)}
-        systemName={catalogLabelWithSelection(locale, row.grade?.educationSystem)}
+        systemName={catalogLabelWithSelection(locale, row.educationSystem)}
         branch={{ name, href: ROUTES.studentDiscoverBranch(center.id), logoUrl: centerLogoSrc(center), themeColor: center.themeColor, pausedUntil: pause?.endDate ?? null }}
         teacher={{
           name: names.get(row.teacherId) ?? "—",

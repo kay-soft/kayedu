@@ -8,6 +8,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { findTeacherAssessment, sessionZone } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { formatDate, formatTimeRange } from "@/lib/format";
@@ -63,7 +64,7 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
     <div className="flex flex-col gap-6">
       <PageHeader
         title={title}
-        description={[label, sessionLine, scope.inView.length > 1 || isPrivate ? branch.ctx.center.name : null].filter(Boolean).join(" · ")}
+        description={[label, sessionLine, scope.inView.length > 1 || isPrivate ? branchName(branch.ctx.center, locale) : null].filter(Boolean).join(" · ")}
         back={{ href: ROUTES.teacherAssessments, label: t("builder.back") }}
         action={
           published ? (

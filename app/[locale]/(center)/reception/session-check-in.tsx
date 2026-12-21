@@ -15,7 +15,6 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import {
   TypeAheadSearch,
@@ -43,8 +42,6 @@ type Panel =
       gradeChanged?: GradeChanged;
       sold?: string | null;
       outOfStock?: string[];
-      /** Z7 — the codes just sold, shown once here. */
-      codes?: { title: string; codes: string[] }[];
     };
 
 /**
@@ -277,8 +274,6 @@ export function SessionCheckIn({
             ))
           : null}
         {panel.kind === "done" && panel.gradeChanged ? <GradeChangedNote changed={panel.gradeChanged} /> : null}
-        {/* Z7 (D-Z07 item 5) — each code sold with this check-in. */}
-        {panel.kind === "done" && panel.codes && panel.codes.length > 0 ? <SoldCodesList groups={panel.codes} /> : null}
 
         {panel.kind === "candidates" ? (
           <div className="flex flex-col gap-2">

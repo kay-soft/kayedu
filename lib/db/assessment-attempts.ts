@@ -7,16 +7,23 @@ import {
   assessmentClosesAt,
   attemptEnd,
   attemptOrder,
+  awaitingMark,
+  essayMarksVisible,
+  essayTextRefusal,
   finalisationDue,
   gradeAnswers,
+  hasEssay,
   joinedAfterClose,
   percentage,
   revealAllowed,
   startRefusal,
   studentAssessmentState,
+  studentScoreVisible,
   toStudentAssessment,
   totalPoints,
   type AssessmentTiming,
+  type GradingStatus,
+  type ScoreMode,
   type StudentAssessmentState,
   type StudentQuestion,
 } from "../assessments.ts";
@@ -36,6 +43,14 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * behind `revealAllowed`. Every other read uses `STUDENT_ASSESSMENT_SELECT` /
  * `toStudentAssessment` and selects `AssessmentAnswer.questionId` and `.optionId`
  * only. `check:assessments` asserts it by direct call and statically.
+ *
+ * **Essays (AA11, D-AA11-4–D-AA11-8).** An essay is answered as `text` (autosave
+ * overwrites it; the word limit is counted here), never graded at finalisation:
+ * the attempt freezes `autoScore` (its multiple-choice points) and waits as
+ * PENDING with no score until the teacher marks it (lib/db/assessment-grading.ts).
+ * A student reads their own text always, and its mark and feedback only through
+ * `readEssayAnswers`, behind `essayMarksVisible` — never `gradedBy`, never
+ * another student's text.
  *
  * **Time is the server's (D-W09).** Every function takes `now`, the attempt's end
  * is derived from `startedAt`, and nothing the client sends moves it.
@@ -65,6 +80,26 @@ export async function resolveAssessmentStudent(db: Db, centerId: string, userId:
     select: { id: true },
   });
   return profile ? { centerId, studentProfileId: profile.id, userId } : null;
+}
+
+/**
+ * AA12 (T50, D-AA12-10): the child's student at one branch or workspace, for a
+ * parent's **read-only** view — the child's own ACTIVE profile there, re-read
+ * (never trusted). The caller takes `centerId` and `studentProfileId` from the
+ * parent's own options (`requireParentUser`: ACTIVE family links only). The
+ * result is handed only to the reads below (`listStudentAssessments`,
+ * `readStudentAssessment` with `readOnly`, `readAttemptReveal`,
+ * `readEssayAnswers`) — so the parent sees exactly what the child may see,
+ * under the child's reveal rules (rule 11). No attempt writer takes it: every
+ * attempt action resolves the signed-in person's own profile
+ * (`resolveAssessmentStudent`), which a parent does not have.
+ */
+export async function resolveChildAssessmentStudent(db: Db, centerId: string, studentProfileId: string): Promise<AssessmentStudent | null> {
+  const profile = await db.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId, active: true }),
+    select: { id: true, userId: true },
+  });
+  return profile ? { centerId, studentProfileId: profile.id, userId: profile.userId } : null;
 }
 
 const TIMING_SELECT = {
@@ -120,12 +155,13 @@ async function finaliseAttemptTx(
   });
   const questions = await tx.assessmentQuestion.findMany({
     where: scopedWhere(centerId, { assessmentId: attempt.assessmentId }),
-    select: { id: true, points: true, options: { select: { id: true, isCorrect: true } } },
+    select: { id: true, kind: true, points: true, options: { select: { id: true, isCorrect: true } } },
   });
   const saved = await tx.assessmentAnswer.findMany({
     where: scopedWhere(centerId, { attemptId }),
     select: { questionId: true, optionId: true },
   });
+  // AA11: only the multiple-choice questions are graded; an essay waits for its mark.
   const graded = gradeAnswers(questions, saved);
 
   // An unanswered question gets its row too, so the frozen record is complete.
@@ -136,6 +172,14 @@ async function finaliseAttemptTx(
       data: missing.map((answer) =>
         scopedData(centerId, { attemptId, questionId: answer.questionId, optionId: null, isCorrect: false, pointsAwarded: 0 }),
       ),
+      skipDuplicates: true,
+    });
+  }
+  // AA11: an essay left empty gets its row too (no text, no mark yet), so marking finds every essay.
+  const emptyEssays = questions.filter((question) => question.kind === "ESSAY" && !savedIds.has(question.id));
+  if (emptyEssays.length > 0) {
+    await tx.assessmentAnswer.createMany({
+      data: emptyEssays.map((question) => scopedData(centerId, { attemptId, questionId: question.id, optionId: null })),
       skipDuplicates: true,
     });
   }
@@ -158,9 +202,19 @@ async function finaliseAttemptTx(
       data: { isCorrect: true, pointsAwarded },
     });
   }
+  // AA11 (D-AA11-4): the multiple-choice points freeze as autoScore on every
+  // attempt. With no essay the score freezes with them, exactly as before
+  // (NOT_NEEDED). With an essay the score stays null until marked (PENDING);
+  // maxScore — every question's points — freezes either way.
+  const pending = graded.hasEssay;
   await tx.assessmentAttempt.updateMany({
     where: scopedWhere(centerId, { id: attemptId }),
-    data: { score: graded.score, maxScore: graded.maxScore },
+    data: {
+      score: pending ? null : graded.score,
+      maxScore: graded.maxScore,
+      autoScore: graded.score,
+      gradingStatus: pending ? "PENDING" : "NOT_NEEDED",
+    },
   });
 
   // A deadline or gap finalisation may be triggered by anyone's read, so it has
@@ -175,8 +229,10 @@ async function finaliseAttemptTx(
       assessmentId: attempt.assessmentId,
       studentProfileId: attempt.studentProfileId,
       finalisedBy: decision.finalisedBy,
-      score: graded.score,
+      score: pending ? null : graded.score,
       maxScore: graded.maxScore,
+      autoScore: graded.score,
+      gradingStatus: pending ? "PENDING" : "NOT_NEEDED",
     },
   });
   return true;
@@ -331,19 +387,29 @@ export async function startAttempt(db: Db, student: AssessmentStudent, assessmen
 
 // ── Autosave, heartbeat, submit ────────────────────────────────────────────
 
-export type SaveAnswerResult = { ok: true } | { ok: false; error: "notFound" | "submitted" | "invalidOption" };
+export type SaveAnswerResult =
+  | { ok: true }
+  | { ok: false; error: "notFound" | "submitted" | "invalidOption" | "tooManyWords" | "tooLong" };
+
+/** A multiple-choice pick (null clears it), or — AA11 — an essay's whole text ("" clears it). */
+export type AnswerInput = { questionId: string; optionId: string | null } | { questionId: string; text: string };
 
 /**
  * Saves one answer (D-W09). The option must belong to that question and the
  * question to this attempt's assessment; null clears it. Refused with
  * "submitted" once the attempt is final or due — and if due, finalised. The
  * result says nothing about correctness: `isCorrect` is set only at finalisation.
+ *
+ * AA11 (D-AA11-6): an essay's answer is its whole text, overwritten on every
+ * autosave. It must be an ESSAY question (and a pick a MULTIPLE_CHOICE one —
+ * else "invalidOption"), within the assessment's word limit, counted here
+ * ("tooManyWords"), and 20,000 characters ("tooLong").
  */
 export async function saveAnswer(
   db: Db,
   student: AssessmentStudent,
   attemptId: string,
-  input: { questionId: string; optionId: string | null },
+  input: AnswerInput,
   now: Date,
 ): Promise<SaveAnswerResult> {
   const { centerId } = student;
@@ -355,9 +421,22 @@ export async function saveAnswer(
 
     const question = await tx.assessmentQuestion.findFirst({
       where: scopedWhere(centerId, { id: input.questionId, assessmentId: touched.attempt.assessmentId }),
-      select: { id: true },
+      select: { id: true, kind: true, assessment: { select: { essayWordLimit: true } } },
     });
     if (!question) return { ok: false, error: "invalidOption" };
+    if ("text" in input) {
+      if (question.kind !== "ESSAY") return { ok: false, error: "invalidOption" };
+      const refused = essayTextRefusal(input.text, question.assessment.essayWordLimit);
+      if (refused) return { ok: false, error: refused };
+      const text = input.text.trim() === "" ? null : input.text;
+      await tx.assessmentAnswer.upsert({
+        where: { attemptId_questionId: { attemptId, questionId: question.id } },
+        create: scopedData(centerId, { attemptId, questionId: question.id, optionId: null, text }),
+        update: { text },
+      });
+      return { ok: true };
+    }
+    if (question.kind === "ESSAY") return { ok: false, error: "invalidOption" };
     if (input.optionId !== null) {
       const option = await tx.assessmentOption.findFirst({
         where: scopedWhere(centerId, { id: input.optionId, questionId: question.id }),
@@ -431,7 +510,7 @@ export async function submitAttempt(
 
 const classLabelSelect = (centerId: string) => {
   const catalog = sessionLabelSelect(centerId).classGroup.select.subject;
-  return { subject: catalog, grade: catalog } as const;
+  return { subject: catalog, grade: catalog, educationSystem: catalog } as const;
 };
 
 type ClassLabel = Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
@@ -450,7 +529,13 @@ function visibleTo(student: AssessmentStudent, extra: Prisma.AssessmentWhereInpu
   });
 }
 
-export type StudentScore = { score: number; maxScore: number; percentage: number };
+export type StudentScore = {
+  score: number;
+  maxScore: number;
+  percentage: number;
+  /** AA11 (D-AA11-2): how the teacher chose to show it — "78 %" or "39 / 50". */
+  mode: ScoreMode;
+};
 
 export type StudentAssessmentListItem = {
   id: string;
@@ -463,16 +548,29 @@ export type StudentAssessmentListItem = {
   deadline: Date | null;
   /** The session's frozen timezone; null = the branch's (an exam with no session). */
   timeZone: string | null;
-  /** Null unless the attempt is final and the teacher left showScore on. */
+  /** Null unless the attempt is final and the teacher left showScore on (AA11: and, with an essay, marked and closed). */
   score: StudentScore | null;
+  /** AA11: final, showScore on, and an essay still waiting for the teacher's mark. */
+  awaitingMark: boolean;
+  /** AA12 (T50): the session a homework is set from (an exam's linked one), else null — a schedule row's link. */
+  sessionId: string | null;
+  /** AA12 (T50): whether an attempt exists, and whether it is final — the parent's status, nothing more. */
+  attempt: "NONE" | "OPEN" | "FINAL";
 };
 
+/**
+ * The score a student may see, or null (`studentScoreVisible`, D-AA11-7): with no
+ * essay, as before; with an essay, only once marked, with showScore on, after it closed.
+ */
 function shownScore(
-  showScore: boolean,
-  attempt: { submittedAt: Date | null; score: number | null; maxScore: number | null } | null,
+  assessment: Pick<AssessmentTiming, "type" | "windowEnd" | "deadline"> & { showScore: boolean; scoreMode: ScoreMode },
+  attempt: { submittedAt: Date | null; score: number | null; maxScore: number | null; gradingStatus: GradingStatus } | null,
+  now: Date,
 ): StudentScore | null {
-  if (!showScore || !attempt?.submittedAt || attempt.score === null || attempt.maxScore === null) return null;
-  return { score: attempt.score, maxScore: attempt.maxScore, percentage: percentage(attempt.score, attempt.maxScore) };
+  if (!attempt || !studentScoreVisible(assessment, attempt, now)) return null;
+  const score = attempt.score!;
+  const maxScore = attempt.maxScore!;
+  return { score, maxScore, percentage: percentage(score, maxScore), mode: assessment.scoreMode };
 }
 
 /**
@@ -519,6 +617,8 @@ export async function listStudentAssessments(
       id: true,
       title: true,
       showScore: true,
+      scoreMode: true,
+      sessionId: true,
       ...TIMING_SELECT,
       session: { select: { timezone: true } },
       classGroup: {
@@ -527,7 +627,7 @@ export async function listStudentAssessments(
           enrollments: { where: { studentProfileId, status: "ACTIVE" as const }, select: { enrolledAt: true } },
         },
       },
-      attempts: { where: { studentProfileId }, select: { submittedAt: true, score: true, maxScore: true } },
+      attempts: { where: { studentProfileId }, select: { submittedAt: true, score: true, maxScore: true, gradingStatus: true } },
     },
     orderBy: [{ windowEnd: "asc" }, { deadline: "asc" }],
   });
@@ -544,12 +644,19 @@ export async function listStudentAssessments(
       type: row.type,
       title: row.title,
       state: studentAssessmentState(row, attempt, now),
-      classGroup: { subject: row.classGroup.subject, grade: row.classGroup.grade },
+      classGroup: {
+        subject: row.classGroup.subject,
+        grade: row.classGroup.grade,
+        educationSystem: row.classGroup.educationSystem,
+      },
       windowStart: row.windowStart,
       windowEnd: row.windowEnd,
       deadline: row.deadline,
       timeZone: row.session?.timezone ?? null,
-      score: shownScore(row.showScore, attempt),
+      score: shownScore(row, attempt, now),
+      awaitingMark: awaitingMark(row, attempt),
+      sessionId: row.sessionId,
+      attempt: attempt === null ? "NONE" : attempt.submittedAt === null ? "OPEN" : "FINAL",
     });
   }
   return items;
@@ -562,6 +669,10 @@ export type StudentTaking = {
   questions: StudentQuestion[];
   /** questionId → the saved option id. Never whether it is right. */
   answers: Record<string, string | null>;
+  /** AA11: questionId → the student's own saved essay text. */
+  texts: Record<string, string>;
+  /** AA11 (D-AA11-3): every essay answer's word limit. */
+  wordLimit: number;
   clock: AttemptClock;
 };
 
@@ -591,6 +702,14 @@ export type StudentAssessmentView = {
     submittedAt: Date;
     score: StudentScore | null;
     showCorrectAnswers: boolean;
+    /** AA11: the assessment has an essay question. */
+    hasEssay: boolean;
+    /** AA11: the assessment has a multiple-choice question (something for showCorrectAnswers to reveal). */
+    hasChoice: boolean;
+    /** AA11: showScore on and an essay still waiting for its mark ("Waiting for your teacher's mark"). */
+    awaitingMark: boolean;
+    /** AA11: marked, but the score shows only once it closes (D-AA11-7). */
+    markedShowsLater: boolean;
   } | null;
 };
 
@@ -604,7 +723,14 @@ export async function readStudentAssessment(
   student: AssessmentStudent,
   assessmentId: string,
   now: Date,
+  /**
+   * AA12 (T50, D-AA12-10): the parent's read — it never records "still here"
+   * (only the lazy finaliser runs, as any reader's may), never sends the
+   * questions of an attempt in progress, and never offers Start.
+   */
+  options: { readOnly?: boolean } = {},
 ): Promise<StudentAssessmentView | null> {
+  const readOnly = options.readOnly === true;
   const { centerId, studentProfileId } = student;
   const row = await db.assessment.findFirst({
     where: visibleTo(student, { id: assessmentId }),
@@ -612,6 +738,7 @@ export async function readStudentAssessment(
       ...STUDENT_ASSESSMENT_SELECT,
       showScore: true,
       showCorrectAnswers: true,
+      scoreMode: true,
       session: { select: { timezone: true } },
       classGroup: {
         select: {
@@ -627,25 +754,30 @@ export async function readStudentAssessment(
     where: scopedWhere(centerId, { assessmentId, studentProfileId }),
     select: { id: true, submittedAt: true },
   });
-  if (found && !found.submittedAt) await inTransaction(db, (tx) => studentTouch(tx, student, found.id, now));
+  if (found && !found.submittedAt) {
+    if (readOnly) await finaliseIfDue(db, centerId, found.id, now);
+    else await inTransaction(db, (tx) => studentTouch(tx, student, found.id, now));
+  }
   const attempt = found
     ? await db.assessmentAttempt.findFirstOrThrow({
         where: scopedWhere(centerId, { id: found.id }),
-        select: { id: true, startedAt: true, submittedAt: true, finalisedBy: true, score: true, maxScore: true },
+        select: { id: true, startedAt: true, submittedAt: true, finalisedBy: true, score: true, maxScore: true, gradingStatus: true },
       })
     : null;
 
   const state = studentAssessmentState(row, attempt, now);
   let taking: StudentTaking | null = null;
-  if (attempt && !attempt.submittedAt) {
+  if (attempt && !attempt.submittedAt && !readOnly) {
     const saved = await db.assessmentAnswer.findMany({
       where: scopedWhere(centerId, { attemptId: attempt.id }),
-      select: { questionId: true, optionId: true },
+      select: { questionId: true, optionId: true, text: true },
     });
     taking = {
       attemptId: attempt.id,
       questions: toStudentAssessment(row, row.shuffle ? attemptOrder(attempt.id, row) : undefined).questions,
       answers: Object.fromEntries(saved.map((answer) => [answer.questionId, answer.optionId])),
+      texts: Object.fromEntries(saved.flatMap((answer) => (answer.text !== null ? [[answer.questionId, answer.text]] : []))),
+      wordLimit: row.essayWordLimit,
       clock: { endsAtMs: attemptEnd(row, attempt.startedAt).getTime(), serverNowMs: now.getTime() },
     };
   }
@@ -655,7 +787,11 @@ export async function readStudentAssessment(
     type: row.type,
     title: row.title,
     instructions: row.instructions,
-    classGroup: { subject: row.classGroup.subject, grade: row.classGroup.grade },
+    classGroup: {
+      subject: row.classGroup.subject,
+      grade: row.classGroup.grade,
+      educationSystem: row.classGroup.educationSystem,
+    },
     windowStart: row.windowStart,
     windowEnd: row.windowEnd,
     deadline: row.deadline,
@@ -665,7 +801,7 @@ export async function readStudentAssessment(
     totalPoints: totalPoints(row.questions),
     timeZone: row.session?.timezone ?? null,
     state,
-    canStart: !attempt && state === "OPEN" && row.classGroup.enrollments.length > 0,
+    canStart: !readOnly && !attempt && state === "OPEN" && row.classGroup.enrollments.length > 0,
     taking,
     finished:
       attempt?.submittedAt && attempt.finalisedBy
@@ -673,8 +809,12 @@ export async function readStudentAssessment(
             attemptId: attempt.id,
             finalisedBy: attempt.finalisedBy,
             submittedAt: attempt.submittedAt,
-            score: shownScore(row.showScore, attempt),
+            score: shownScore(row, attempt, now),
             showCorrectAnswers: row.showCorrectAnswers,
+            hasEssay: hasEssay(row.questions),
+            hasChoice: row.questions.some((question) => question.kind !== "ESSAY"),
+            awaitingMark: awaitingMark(row, attempt),
+            markedShowsLater: row.showScore && attempt.gradingStatus === "GRADED" && !studentScoreVisible(row, attempt, now),
           }
         : null,
   };
@@ -697,6 +837,8 @@ export type RevealedQuestion = {
  * The only student read that carries correctness, and only when `revealAllowed`
  * says so: the attempt is final, the assessment has closed, and
  * showCorrectAnswers is on. Otherwise null, with nothing selected.
+ * AA11: multiple-choice questions only — an essay has no correct answer, and
+ * its mark is `readEssayAnswers`'s, under its own rule.
  */
 export async function readAttemptReveal(
   db: Db,
@@ -727,6 +869,7 @@ async function revealOf(db: Db, centerId: string, attemptId: string, assessmentI
       select: {
         id: true,
         position: true,
+        kind: true,
         text: true,
         points: true,
         options: { orderBy: { position: "asc" }, select: { id: true, position: true, text: true, isCorrect: true } },
@@ -757,7 +900,9 @@ async function revealOf(db: Db, centerId: string, attemptId: string, assessmentI
     },
     order,
   );
-  return shaped.questions.map((question) => {
+  // AA11: the order is drawn over every question (as the student took it); an
+  // essay is then left out — it has no correct answer to reveal.
+  return shaped.questions.filter((question) => question.kind !== "ESSAY").map((question) => {
     const answer = byQuestion.get(question.id);
     return {
       id: question.id,
@@ -770,4 +915,106 @@ async function revealOf(db: Db, centerId: string, attemptId: string, assessmentI
       options: question.options,
     };
   });
+}
+
+// ── The student's own essays (AA11, D-AA11-7) ──────────────────────────────
+
+export type StudentEssayAnswer = {
+  /** The question's id. */
+  id: string;
+  /** The question. */
+  text: string;
+  points: number;
+  /** The student's own answer; null when they left it empty. */
+  answer: string | null;
+  /** Null until `essayMarksVisible`: marked, showScore on, and closed. Never who marked it. */
+  mark: { points: number; feedback: string | null } | null;
+};
+
+/**
+ * The student's own essay answers on their own final attempt, in the
+ * assessment's order — their text always, the mark and feedback only when
+ * `essayMarksVisible` holds (the marks are not even selected otherwise). Null
+ * when it is not this student's final attempt. It never selects `gradedBy`,
+ * and it reads one attempt of one profile, so never another student's text.
+ */
+export async function readEssayAnswers(
+  db: Db,
+  student: AssessmentStudent,
+  attemptId: string,
+  now: Date,
+): Promise<StudentEssayAnswer[] | null> {
+  const { centerId, studentProfileId } = student;
+  await finaliseIfDue(db, centerId, attemptId, now);
+  const attempt = await db.assessmentAttempt.findFirst({
+    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: { classGroup: { active: true } } }),
+    select: {
+      id: true,
+      submittedAt: true,
+      gradingStatus: true,
+      assessment: { select: { id: true, type: true, windowEnd: true, deadline: true, showScore: true } },
+    },
+  });
+  if (!attempt || attempt.submittedAt === null) return null;
+  const marksShown = essayMarksVisible(attempt.assessment, attempt, now);
+  const [questions, answers] = await Promise.all([
+    db.assessmentQuestion.findMany({
+      where: scopedWhere(centerId, { assessmentId: attempt.assessment.id, kind: "ESSAY" as const }),
+      orderBy: { position: "asc" },
+      select: { id: true, text: true, points: true },
+    }),
+    marksShown
+      ? db.assessmentAnswer.findMany({
+          where: scopedWhere(centerId, { attemptId, question: { kind: "ESSAY" as const } }),
+          select: { questionId: true, text: true, gradedPoints: true, feedback: true },
+        })
+      : db.assessmentAnswer
+          .findMany({
+            where: scopedWhere(centerId, { attemptId, question: { kind: "ESSAY" as const } }),
+            select: { questionId: true, text: true },
+          })
+          .then((rows) => rows.map((row) => ({ ...row, gradedPoints: null, feedback: null }))),
+  ]);
+  const byQuestion = new Map(answers.map((answer) => [answer.questionId, answer]));
+  return questions.map((question) => {
+    const answer = byQuestion.get(question.id);
+    return {
+      id: question.id,
+      text: question.text,
+      points: question.points,
+      answer: answer?.text ?? null,
+      mark:
+        marksShown && answer && answer.gradedPoints !== null
+          ? { points: answer.gradedPoints, feedback: answer.feedback }
+          : null,
+    };
+  });
+}
+
+// ── The parent's view (AA12, T50, D-AA12-10) ───────────────────────────────
+
+/** What a parent reads about the child's work on one assessment. */
+export type ChildAssessmentStatus = "NOT_STARTED" | "IN_PROGRESS" | "SUBMITTED" | "WAITING_FOR_MARKS" | "GRADED";
+
+/** Semantic colours (rule 8): in progress / waiting amber, graded green, not started neutral. */
+export const CHILD_STATUS_BADGE = {
+  NOT_STARTED: "neutral",
+  IN_PROGRESS: "warning",
+  SUBMITTED: "info",
+  WAITING_FOR_MARKS: "warning",
+  GRADED: "success",
+} as const satisfies Record<ChildAssessmentStatus, "neutral" | "warning" | "info" | "success">;
+
+/**
+ * The child's status, from the child's own list item and nothing else — so a
+ * parent learns no more than the child: "Graded" only when the score is shown
+ * to the child (`studentScoreVisible`), "Waiting for marks" only when the child
+ * is told so (`awaitingMark`), otherwise "Submitted".
+ */
+export function childAssessmentStatus(item: Pick<StudentAssessmentListItem, "attempt" | "score" | "awaitingMark">): ChildAssessmentStatus {
+  if (item.attempt === "NONE") return "NOT_STARTED";
+  if (item.attempt === "OPEN") return "IN_PROGRESS";
+  if (item.score) return "GRADED";
+  if (item.awaitingMark) return "WAITING_FOR_MARKS";
+  return "SUBMITTED";
 }

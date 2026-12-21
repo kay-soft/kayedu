@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Cairo, Geist_Mono } from "next/font/google";
 import { notFound } from "next/navigation";
@@ -6,6 +7,9 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
+import { NavigationTrail } from "@/components/shell/navigation-trail";
+import { ThemeScript } from "@/components/shell/theme-script";
+import { UnsavedFormsWatcher } from "@/components/shell/unsaved-forms-watcher";
 import { appOrigin } from "@/lib/app-origin";
 import { noIndexDemo } from "@/lib/auth/auth-config";
 import { FORMATS } from "@/lib/i18n/formats";
@@ -45,7 +49,12 @@ export function generateMetadata(): Metadata {
 
 // The mobile browser's chrome takes the canvas colour (--bg-canvas), so the
 // page and the bar above it read as one surface (DES).
-export const viewport: Viewport = { themeColor: "#f5f6f8", colorScheme: "light" };
+export const viewport: Viewport = {
+  // AA3 (D-AA3-12): light until someone picks; `applyTheme` repaints the bar for
+  // a dark pick (the --bg-canvas of the light theme, which Next needs as a literal).
+  themeColor: "#f5f6f8",
+  colorScheme: "light",
+};
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -73,15 +82,24 @@ export default async function RootLayout({
       lang={locale}
       dir={dir}
       className={`${cairo.variable} ${geistMono.variable} h-full antialiased`}
+      // AA3: `ThemeScript` adds `dark` before React hydrates this element.
+      suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col">
         <NextIntlClientProvider messages={messages} formats={FORMATS}>
           <UiDirection direction={dir}>
+            <ThemeScript />
+            {/* AA3 (docs/02 §8): drafts and the unsaved-changes question. */}
+            <UnsavedFormsWatcher />
             {children}
             {/* One toast layer for every experience (docs/04 §14.2). */}
             <Toaster />
             {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
             <AccessNoticeToasts />
+            {/* AA1 (D-AA1): where the person came from, for the one Back control. */}
+            <Suspense fallback={null}>
+              <NavigationTrail />
+            </Suspense>
           </UiDirection>
         </NextIntlClientProvider>
       </body>

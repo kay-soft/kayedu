@@ -2,12 +2,14 @@ import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { formatDate, formatFullDate, formatTimeRange } from "../lib/format";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t, tPattern } from "./support/i18n";
-import { choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
+import { insertCopyableClass } from "./support/session-fixtures";
+import { SYSTEM_NAME, choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pastDateCell, pickDate, selectBranch, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -115,6 +117,8 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   // journey running at the same time may have just made its own throwaway account a Downtown teacher.
   // Z12 (D-Z12): the picker shows the name in the page's language.
   await choose(dialog, tr("Classes.fields.teacher"), locale === "ar" ? /ياسر عبد الرحمن/ : /Yasser Abdelrahman/);
+  // AA4: a one-time session names its education system.
+  await choose(dialog, tr("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), day);
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).fill("06:00");
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).press("Tab");
@@ -158,17 +162,64 @@ test("Classes and Sessions: one Filters button and the main action at the thumb 
 
   await page.goto(`/${appLocale}/sessions`);
   await expectHealthy(page, appLocale);
-  // The date stays in view at every width; the selects and "Show moved" go behind the button on a phone.
+  // The date stays in view at every width; the selects go behind the button on a phone.
   if (phone) {
     await expect(page.locator("#filters-status")).toBeHidden();
     await filtersButton.click();
     await expect(page.locator("#sheet-filters-status")).toBeVisible();
-    await expect(page.getByText(tr("Sessions.filters.showMoved")).last()).toBeVisible();
     await page.keyboard.press("Escape");
   } else {
     await expect(page.locator("#filters-status")).toBeVisible();
     await expect(page.locator("#filters-classGroupId")).toBeVisible();
   }
+});
+
+// AA1 (T15): a second range used to do nothing until Reset — the shared DateFilter,
+// on two of the pages that use it. Read-only.
+test("a date range applied over another one is applied", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  const trigger = page.getByRole("button", { name: new RegExp(`^${escapeRegExp(msg("Shared.dateFilter.groupLabel"))}`) });
+  const applyRange = async (from: number, to: number) => {
+    await trigger.click();
+    for (const offset of [from, to]) {
+      const cell = page.getByRole("gridcell", { name: formatFullDate(dayFromToday(offset), appLocale), exact: true });
+      for (let step = 0; step < 3 && !(await cell.isVisible()); step += 1) {
+        await page.getByRole("button", { name: msg("Shared.calendar.nextMonth") }).click();
+      }
+      await cell.click();
+    }
+    // The panel is portalled to the end of the page; the first "Apply" is the form's own hidden submit.
+    await page.getByRole("button", { name: msg("Shared.dateFilter.apply"), exact: true }).last().click();
+    await expect(page).toHaveURL(new RegExp(`range=range.*from=${isoDayFromToday(from)}.*to=${isoDayFromToday(to)}`));
+    // The trigger reads the server's own value: the list below was queried for this range.
+    await expect(trigger).toContainText(formatDate(dayFromToday(from), appLocale));
+    await expect(trigger).toContainText(formatDate(dayFromToday(to), appLocale));
+  };
+  for (const list of ["/sessions", "/expenses"]) {
+    await page.goto(`/${appLocale}${list}`);
+    await expectHealthy(page, appLocale);
+    await applyRange(1, 3);
+    await applyRange(8, 12);
+    await applyRange(14, 14 + 5);
+  }
+});
+
+// AA1 (T38): Back returns to the list as it was left; opened any other way, to the plain list.
+test("Back keeps the list's filters when the page was opened from it", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/students?status=all`);
+  await expectHealthy(page, appLocale);
+  await (await firstDetailLink(page, "/students")).click();
+  await page.waitForURL(/\/students\/[0-9a-f-]{36}/);
+  const back = page.locator("[data-back-link]");
+  await expect(back).toHaveText(msg("Students.backToList"));
+  await back.click();
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/students\\?status=all$`));
+
+  const href = await (await firstDetailLink(page, "/students")).getAttribute("href");
+  await page.goto(href!);
+  await page.locator("[data-back-link]").click();
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/students$`));
 });
 
 test("@write one-time session: create, reschedule, cancel (confirmed) — and a pristine one deletes", async ({ as, appLocale, msg }) => {
@@ -195,6 +246,52 @@ test("@write one-time session: create, reschedule, cancel (confirmed) — and a 
   // A pristine future one-time session can be deleted — behind a confirmation.
   const doomed = `${uniqueTag()} Delete me`;
   await createOneOffSession(page, appLocale, doomed, dayFromToday(4));
+  await page.getByRole("button", { name: msg("Sessions.deleteSession.button"), exact: true }).click();
+  await openDialog(page).getByRole("button", { name: msg("Sessions.deleteSession.confirm"), exact: true }).click();
+  await page.waitForURL(new RegExp(`/${appLocale}/sessions(\\?.*)?$`));
+});
+
+// AA6 (T17): 06:00–06:45 becomes 07:30–09:00 on the same session; three hours on is a reschedule, which the dialog opens.
+test("@write Change hours: the same session within two hours of its start; further, the dialog opens Reschedule on what was typed", async ({
+  as,
+  appLocale,
+  msg,
+}) => {
+  const page = await as("manager");
+  const title = `${uniqueTag()} Hours`;
+  await createOneOffSession(page, appLocale, title, dayFromToday(3));
+  const path = new URL(page.url()).pathname;
+  const open = () => page.getByRole("button", { name: msg("Sessions.hours.button"), exact: true }).click();
+  const times = async (start: string, end: string) => {
+    const dialog = openDialog(page);
+    for (const [label, value] of [["startTime", start], ["endTime", end]] as const) {
+      const input = dialog.getByLabel(msg(`Sessions.lifecycle.fields.${label}`), { exact: true });
+      await input.fill(value);
+      await input.press("Tab");
+    }
+    return dialog;
+  };
+
+  await open();
+  const dialog = await times("07:30", "09:00");
+  // Nobody has paid, so nothing is asked about payments.
+  await expect(dialog.locator("[data-payments-choice]")).toHaveCount(0);
+  await submitConfirmingConflicts(dialog, appLocale, msg("Sessions.hours.save"));
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(formatTimeRange("07:30", "09:00", appLocale)).first()).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(path);
+  await expect(page.getByText(msg("Sessions.status.SCHEDULED"), { exact: true }).first()).toBeVisible();
+
+  await open();
+  const tooFar = await times("10:30", "11:30");
+  await expect(tooFar.getByText(msg("Sessions.hours.isReschedule")).first()).toBeVisible();
+  await expect(tooFar.getByRole("button", { name: msg("Sessions.hours.save"), exact: true })).toBeDisabled();
+  await tooFar.getByRole("button", { name: msg("Sessions.hours.openReschedule"), exact: true }).click();
+  const move = openDialog(page);
+  await expect(move.getByRole("heading", { name: msg("Sessions.lifecycle.rescheduleTitle"), exact: true })).toBeVisible();
+  await expect(move.locator('input[name="startTime"]')).toHaveValue("10:30");
+  await move.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
+
   await page.getByRole("button", { name: msg("Sessions.deleteSession.button"), exact: true }).click();
   await openDialog(page).getByRole("button", { name: msg("Sessions.deleteSession.confirm"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/sessions(\\?.*)?$`));
@@ -262,7 +359,14 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await expect(overCapacity).not.toBeChecked();
   await expect(dialog.getByLabel(field(msg("Classes.fields.maxStudents")))).toHaveCount(0);
   await overCapacity.click();
-  await dialog.getByLabel(field(msg("Classes.fields.maxStudents"))).fill("0");
+  // AA1 (D-AA1): turning it on starts from 0 — no limit — with no typing; off and on again resets it.
+  const maximum = dialog.getByLabel(field(msg("Classes.fields.maxStudents")));
+  await expect(maximum).toHaveValue("0");
+  await maximum.fill("500");
+  await overCapacity.click();
+  await expect(maximum).toHaveCount(0);
+  await overCapacity.click();
+  await expect(maximum).toHaveValue("0");
 
   // Y5: a conflict line, when there is one, links to what clashes in a new tab.
   const conflictLinks = dialog.locator('a[target="_blank"][href*="/sessions/"], a[target="_blank"][href*="/classes/"]');
@@ -314,6 +418,7 @@ test("@write approvals: a non-member's class request is approved with an edited 
     const teacher = await db.user.create({
       data: { firstName: "Rana", lastName: `Requester ${tag}`, email: e2eEmail(tag, "teacher"), locale: "en" },
     });
+    const system = await db.catalogEducationSystem.findFirstOrThrow({ where: { nameEn: "Egyptian National" }, select: { id: true } });
     const day = dayFromToday(2);
     const request = await db.changeRequest.create({
       data: {
@@ -321,7 +426,7 @@ test("@write approvals: a non-member's class request is approved with an edited 
         type: "NEW_CLASS",
         requestedBy: teacher.id,
         payload: classRequestPayload({
-          educationSystemId: null,
+          educationSystemId: system.id,
           subjectId: null,
           gradeId: null,
           slots: [{ dayOfWeek: day.getUTCDay(), startTime: "05:00", endTime: "05:30" }],
@@ -350,6 +455,8 @@ test("@write approvals: a non-member's class request is approved with an edited 
     await expect(dialog.getByText(msg("Classes.request.teacherNew"), { exact: true })).toBeVisible();
     // The proposed price arrives prefilled; staff edit the time and pick a room.
     await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    // AA4 (D.2): …and the cut from the system — Downtown set none for Egyptian National, so the platform's 30 EGP.
+    await expect(dialog.locator("[name=shareValue]")).toHaveValue(/^30/);
     const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
     await start.fill("06:00");
     await start.press("Tab");
@@ -391,6 +498,38 @@ test("@write approvals: a non-member's class request is approved with an edited 
   }
 });
 
+// AA4 (T11, T20): the class dialog asks System, then Grade, then Subject, and
+// choosing the system fills in this branch's own price and cut — until someone
+// types. Nothing is saved.
+test("New class (AA4): System, Grade, Subject in order; the system prefills the price and the cut, and never overwrites a typed price", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/classes`);
+  await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
+  const dialog = openDialog(page);
+  const asked = await dialog
+    .locator("[id$=-educationSystemId], [id$=-gradeId], [id$=-subjectId]")
+    .evaluateAll((nodes) => nodes.map((node) => node.id.split("-").at(-1)));
+  expect(asked.filter((name, index) => asked.indexOf(name) === index)).toEqual(["educationSystemId", "gradeId", "subjectId"]);
+
+  const price = dialog.locator("[name=price]");
+  const cut = dialog.locator("[name=shareValue]");
+  // Downtown's own default for IGCSE (the seed): 240 EGP a session, 20 % of it.
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
+  await expect(price).toHaveValue(/^240/);
+  await expect(cut).toHaveValue("20");
+  // Every grade is offered in every system, and so is every subject.
+  await choose(dialog, msg("CatalogPicker.grade"), appLocale === "ar" ? "الصف الأول" : "Grade 1");
+  await choose(dialog, msg("CatalogPicker.subject"), /^(Geography|الجغرافيا)$/);
+  // Egyptian National: 120 EGP, and the platform's 30 EGP because the branch set no cut.
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+  await expect(price).toHaveValue(/^120/);
+  await expect(cut).toHaveValue(/^30/);
+  // A typed price stays.
+  await price.fill("99");
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
+  await expect(price).toHaveValue("99");
+});
+
 test("@write expense: add one, then void it with a reason", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
   const note = `${uniqueTag()} expense`;
@@ -404,4 +543,94 @@ test("@write expense: add one, then void it with a reason", async ({ as, appLoca
   await row.getByLabel(msg("Expenses.voidReason"), { exact: true }).fill("e2e clean-up");
   await row.getByRole("button", { name: msg("Expenses.voidYes"), exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: note }).first()).toContainText(msg("Expenses.voidedBadge"));
+});
+
+// AA5 (T13): Copy to next term — choose, check, copy. The class is made again at
+// the term's dates with its student; the old one is not touched.
+test("@write Classes: Copy to next term makes the class again with its student", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  let fixture: Awaited<ReturnType<typeof insertCopyableClass>> | null = null;
+  try {
+    fixture = await insertCopyableClass(db);
+    const { classId, target, studentId } = fixture;
+    const before = await db.classGroup.findUniqueOrThrow({ where: { id: classId }, include: { enrollments: true } });
+
+    const page = await as("manager");
+    await page.goto(`/${appLocale}/classes`);
+    await page.getByRole("button", { name: msg("Classes.copy.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    const check = dialog.getByRole("button", { name: msg("Classes.copy.check"), exact: true });
+    await expect(check).toBeDisabled();
+    await choose(dialog, msg("Classes.period.term"), new RegExp(`^${escapeRegExp(target.name)} ·`));
+    await dialog.locator(`label[for="copy-class-${classId}"]`).click();
+    await check.click();
+
+    // One class, nothing in its way: the button says how many go.
+    const copy = dialog.getByRole("button", { name: t(appLocale, "Classes.copy.copy", { count: 1 }), exact: true });
+    await expect(copy).toBeEnabled();
+    expect(await fixture.copies(), "checking writes nothing").toHaveLength(0);
+    await copy.click();
+    await expect(dialog.getByText(t(appLocale, "Classes.copy.finished", { done: 1, total: 1 }), { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: msg("Classes.copy.close"), exact: true }).click();
+
+    const made = await fixture.copies();
+    expect(made).toHaveLength(1);
+    expect(made[0].termId).toBe(target.id);
+    expect(made[0].endDate.getTime()).toBe(target.endDate.getTime());
+    expect(made[0].price).toBe(5_000);
+    expect(made[0].enrollments.map((row) => [row.studentProfileId, row.status])).toEqual([[studentId, "ACTIVE"]]);
+    const after = await db.classGroup.findUniqueOrThrow({ where: { id: classId }, include: { enrollments: true } });
+    expect(after, "the old class is as it was").toEqual(before);
+  } finally {
+    try {
+      await fixture?.remove();
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA5 (T4): the same New class dialog from a teacher's page, with that teacher fixed. Nothing is saved.
+test("A teacher's page: Add class opens the class dialog with the teacher chosen and not changeable", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/teachers`);
+  const link = await firstDetailLink(page, "/teachers");
+  await link.click();
+  await expect(page).toHaveURL(/\/teachers\/[^/]+$/);
+  const name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
+  await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
+  const dialog = openDialog(page);
+  await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+  await expect(dialog.locator('input[type="hidden"][name="teacherId"]')).toHaveCount(1);
+  await expect(dialog.locator("#class-create-teacherId")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true })).toHaveCount(0);
+});
+
+// AA5 (T53): yesterday can be picked, with a red warning; more than 7 days back cannot. Nothing is saved.
+test("New session: a past day shows the red warning, and 8 days back cannot be picked", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/sessions`);
+  await page.getByRole("button", { name: msg("Sessions.newSession.button"), exact: true }).click();
+  const dialog = openDialog(page);
+  const warning = dialog.getByText(msg("Sessions.newSession.backdateWarning"), { exact: true });
+  await expect(warning).toHaveCount(0);
+  const tooEarly = await pastDateCell(dialog, appLocale, msg("Sessions.newSession.date"), 8);
+  await expect(tooEarly).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await (await pastDateCell(dialog, appLocale, msg("Sessions.newSession.date"), 1)).click();
+  await expect(warning).toBeVisible();
+});
+
+// AA5 (T13): the confirmation counts the term's active classes and can be left. Nothing is ended.
+test("Settings → Terms: End its classes asks first, with the count", async ({ as, appLocale, msg }) => {
+  const page = await as("owner");
+  await selectBranch(page, appLocale);
+  await page.goto(`/${appLocale}/settings/terms`);
+  await expectHealthy(page, appLocale);
+  await page.getByRole("button", { name: msg("Settings.terms.endClasses.trigger"), exact: true }).and(page.locator(":enabled")).first().click();
+  const dialog = openDialog(page);
+  // "End 3 classes" — a number, whatever the seed holds.
+  await expect(dialog.locator('button[type="submit"]')).toHaveText(/[0-9٠-٩]|مجموعة|مجموعتين/);
+  await dialog.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });

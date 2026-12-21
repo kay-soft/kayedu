@@ -1,4 +1,4 @@
-import { FileQuestion, Plus } from "lucide-react";
+import { FileQuestion, Hourglass, Plus } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentFilters } from "@/app/[locale]/(teacher)/teacher/assessments/assessment-filters";
@@ -12,9 +12,11 @@ import { ResultsRegion } from "@/components/shared/results-region";
 import { Card, CardContent } from "@/components/ui/card";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { firstGranting, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
+import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
 
@@ -32,6 +34,13 @@ import { sessionDisplayName } from "@/lib/session-label";
  * named and tagged Private. A workspace-only teacher reaches the page
  * (`getTeacherWorkspaceScope`); the branch gate applies only when there is no
  * workspace and no granting branch.
+ *
+ * AA11 (D-AA11-10): a line says how many submissions wait for an essay mark
+ * across what is listed, and each such row offers Review.
+ *
+ * AA12 (T43): **New homework** beside **New exam** — each opens its picker
+ * (`new?type=HOMEWORK` / `new?type=EXAM`), which lists every branch and
+ * workspace where the teacher may build.
  */
 export default async function TeacherAssessmentsPage({
   searchParams,
@@ -72,7 +81,7 @@ export default async function TeacherAssessmentsPage({
   const all = perBranch.flatMap(({ branch, rows, progress }) =>
     rows.map((row) => ({
       row,
-      branchName: branch.ctx.center.name,
+      branchName: branchName(branch.ctx.center, locale),
       branchZone: branch.zone,
       progress: progress.get(row.id),
       isPrivate: branch.ctx.center.kind === "PERSONAL",
@@ -89,6 +98,7 @@ export default async function TeacherAssessmentsPage({
     .filter((entry) => !classFilter || entry.row.classGroupId === classFilter)
     .sort((a, b) => b.row.updatedAt.getTime() - a.row.updatedAt.getTime());
   const filtered = Boolean(type || classFilter || branchFilter);
+  const toGrade = entries.reduce((sum, entry) => sum + (entry.progress?.toGrade ?? 0), 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -98,10 +108,17 @@ export default async function TeacherAssessmentsPage({
         // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
         action={
           <BottomActionBar>
-            <LinkButton variant="default" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
-              <Plus className="size-4" aria-hidden />
-              {t("newExam")}
-            </LinkButton>
+            {/* AA12 (T43, D-AA12-13): pick the session (homework) or the class (exam) at any branch or workspace. */}
+            <div className="flex w-full gap-2 sm:w-auto">
+              <LinkButton variant="outline" className="flex-1 sm:flex-none" href={`${ROUTES.teacherAssessmentNew}?type=HOMEWORK`}>
+                <Plus className="size-4" aria-hidden />
+                {t("newHomework")}
+              </LinkButton>
+              <LinkButton variant="default" className="flex-1 sm:flex-none" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
+                <Plus className="size-4" aria-hidden />
+                {t("newExam")}
+              </LinkButton>
+            </div>
           </BottomActionBar>
         }
       />
@@ -111,10 +128,16 @@ export default async function TeacherAssessmentsPage({
             type={type ?? ""}
             classGroupId={classFilter}
             classes={classOptions}
-            branches={withSource ? granting.map((branch) => ({ id: branch.center.id, name: branch.center.name })) : []}
+            branches={withSource ? granting.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) })) : []}
             workspaces={withSource ? workspaceOptions : []}
             branch={branchFilter}
           />
+          {toGrade > 0 ? (
+            <p data-to-grade={toGrade} className="inline-flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg p-3 text-sm font-medium text-warning-fg">
+              <Hourglass className="size-4 shrink-0" aria-hidden />
+              {t("grading.toGradeLine", { count: toGrade, countText: formatNumber(toGrade, locale) })}
+            </p>
+          ) : null}
           <ResultsRegion className="flex flex-col gap-4">
             {entries.length === 0 ? (
               <EmptyState

@@ -138,7 +138,18 @@ parses("Classes: every filter on All", classListFilterSchema, {
   teacherId: "",
   subjectId: "",
   gradeId: "",
+  educationSystemId: "",
 });
+// AA4 (B.4): wherever Grade is a filter, System is one too.
+for (const [name, schema] of [["Sessions", sessionListFilterSchema], ["Classes", classListFilterSchema]] as const) {
+  // No range: Sessions' defaults to "day" ("today" is not one of its ranges); Classes has none.
+  const chosen = schema.safeParse({ gradeId: "g", educationSystemId: "s" });
+  check(
+    `AA4: ${name}: the education system and the grade are both read from the address`,
+    chosen.success && chosen.data.educationSystemId === "s" && chosen.data.gradeId === "g",
+    JSON.stringify(chosen),
+  );
+}
 
 // ── 2. Tolerating "" must not mean tolerating anything ────────────────────
 
@@ -147,6 +158,12 @@ console.log("\nA genuinely invalid filter value is still rejected");
 check(
   "Sessions: a bogus status is rejected",
   !sessionListFilterSchema.safeParse({ range: "day", status: "NONSENSE" }).success,
+);
+// AA1 (D-AA1): moved sessions are always listed; an old link's param is ignored, not an error.
+const oldMovedLink = sessionListFilterSchema.safeParse({ range: "week", moved: "on" });
+check(
+  "Sessions: an old ?moved=on link still parses, and the param is dropped",
+  oldMovedLink.success && oldMovedLink.data.range === "week" && !("moved" in oldMovedLink.data),
 );
 check(
   "Sessions: a bogus range is rejected",

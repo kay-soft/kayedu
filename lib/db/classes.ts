@@ -52,6 +52,14 @@ export function classListSelect(centerId: string) {
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
+    educationSystem: {
+      select: {
+        id: true,
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+      },
+    },
     // R3 — the class's room set (primary + extras) and the seats it adds up to.
     ...ROOM_SET_SELECT,
     _count: {
@@ -85,11 +93,13 @@ export function classListWhere(filters: {
   teacherId?: string | null;
   subjectId?: string | null;
   gradeId?: string | null;
+  educationSystemId?: string | null;
 }): Prisma.ClassGroupWhereInput | undefined {
   const where: Prisma.ClassGroupWhereInput = {};
   if (filters.teacherId) where.teacherId = filters.teacherId;
   if (filters.subjectId) where.subjectId = filters.subjectId;
   if (filters.gradeId) where.gradeId = filters.gradeId;
+  if (filters.educationSystemId) where.educationSystemId = filters.educationSystemId;
   return Object.keys(where).length > 0 ? where : undefined;
 }
 

@@ -19,6 +19,8 @@ const PRICING_ACTIONS = [
   "classGroup.update",
   "session.create",
   "session.shareOverride.update",
+  // AA6 (T21) — a session's own cut, changed with its recorded payments split again.
+  "session.cut.change",
   // Y11 (D-Y11) — discounts change what a session's payments collect.
   "session.discount.set",
   "session.discount.clear",
@@ -28,6 +30,7 @@ const PRICING_ACTIONS = [
   "workbook.update",
   "center.settings.update",
   "catalog.selection.update",
+  "catalog.scope.update",
 ];
 
 const FILTER_WHERE: Record<AuditCategory, Prisma.AuditLogWhereInput> = {

@@ -9,9 +9,11 @@ import {
 } from "@/app/[locale]/account/account-forms";
 import {
   AssistantSection,
+  DefaultSubjectSection,
   FamilySection,
   PremiumSection,
   PrivateClassSection,
+  SignatureSection,
   StudyDetailsSection,
   TeacherHistorySection,
 } from "@/app/[locale]/account/extension-points";
@@ -26,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { emailChangeMode } from "@/lib/auth/auth-config";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
 import { formatPhone } from "@/lib/phone";
@@ -120,7 +123,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
                   <li key={`${record.kind}-${record.id}`} className="min-w-0">
                     <RecordCard
                       record={record}
-                      title={tOnFile("title", { branch: record.centerName })}
+                      title={tOnFile("title", { branch: branchName({ name: record.centerName, nameEn: record.centerNameEn }, locale) })}
                       labels={{
                         role: tOnFile("role"),
                         name: tOnFile("name"),
@@ -145,10 +148,14 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             account it does not apply to, and an empty column gives up its width. */}
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            {/* AA7 (T29): a staff member's own signature, per branch. */}
+            <SignatureSection user={user} />
             {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
             <AssistantSection user={user} />
             {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
             {joinsPrivateClass ? <PrivateClassSection /> : null}
+            {/* AA4 (T35): the teacher's default subject. */}
+            <DefaultSubjectSection user={user} />
             <TeacherHistorySection user={user} />
             {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
             <PremiumSection user={user} />
@@ -185,6 +192,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // U1: from the branch hub there is no branch, so a neutral shell — no sidebar.
   if (!frame) {
     const hubUser: ShellUser = {
+      id: user.id,
       name: displayName(user, locale),
       email: user.email,
       initials: displayInitials(user, locale),

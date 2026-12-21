@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { onePerChild } from "@/app/[locale]/(parent)/parent/child-places";
 import { ChildSelector } from "@/app/[locale]/(parent)/parent/child-selector";
 import type { ParentChildOption } from "@/lib/auth/tenant";
 
@@ -9,13 +10,36 @@ import type { ParentChildOption } from "@/lib/auth/tenant";
  * one child's name and branch as plain text.
  */
 export async function ChildHeading({
-  options,
-  selected,
+  options: all,
+  selected: chosen,
+  perChild = false,
 }: {
   options: ParentChildOption[];
   selected: ParentChildOption;
+  /**
+   * AA12 (T50, T51): one choice per child (their first option), named by the
+   * child alone — for the pages that read every branch and workspace of the
+   * child together (Homework & exams, Performance).
+   */
+  perChild?: boolean;
 }) {
   const t = await getTranslations("ParentPortal");
+  const options = perChild ? onePerChild(all) : all;
+  const selected = perChild ? (options.find((option) => option.linkId === chosen.linkId) ?? chosen) : chosen;
+  if (perChild) {
+    return options.length > 1 ? (
+      <ChildSelector
+        options={options.map((child) => ({ id: child.studentProfileId, label: child.childName }))}
+        selectedId={selected.studentProfileId}
+        label={t("childOnlyLabel")}
+      />
+    ) : (
+      <div>
+        <p className="text-xs font-medium text-text-secondary">{t("childOnlyLabel")}</p>
+        <p className="text-sm text-text-primary">{selected.childName}</p>
+      </div>
+    );
+  }
   if (options.length > 1) {
     return (
       <ChildSelector

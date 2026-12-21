@@ -1,28 +1,42 @@
 "use client";
 
 import { startTransition, useState, type FormEvent } from "react";
-import { Ban, CalendarPlus, CalendarSync, Trash2 } from "lucide-react";
+import { Ban, CalendarPlus, CalendarSync, ClockPlus, Timer, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   cancelWorkspaceSessionAction,
+  changeWorkspaceSessionHoursAction,
   createWorkspaceSessionAction,
   deleteWorkspaceSessionAction,
   rescheduleWorkspaceSessionAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
+import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { PaidStudentsNotice } from "@/components/shared/paid-students-notice";
+import {
+  initialHoursDraft,
+  SessionHoursDialog,
+  type SessionHoursDraft,
+} from "@/components/shared/session-hours-dialog";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { CatalogPickerData } from "@/lib/catalog-picker";
+import { ROUTES } from "@/lib/routes";
+import type { SessionHoursView } from "@/lib/session-hours";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * A workspace's session controls (W8a, docs/04 §11.37) — the engine's own
@@ -30,30 +44,43 @@ import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
  * one-time session with a title and a price and the forced 0 cut),
  * reschedule (a new session, the original kept and linked — M15), cancel
  * (refused once it has records it cannot drop) and delete (an extra or
- * one-time session that never ran). The workspace's conflict policy is WARN:
- * a clash is listed and needs the one tick.
+ * one-time session that never ran). AA6 (T17, T21): **Change hours** before it
+ * starts and **Overtime** once it is live — the same session, no cut (a
+ * workspace's is 0). The workspace's conflict policy is WARN: a clash is listed
+ * and needs the one tick.
  */
 
 export type WorkspaceClassOption = { id: string; label: string };
 
 function dialogBanner(error: string | undefined): boolean {
-  return Boolean(error) && error !== "conflictsNeedConfirmation" && error !== "scheduleConflict";
+  return Boolean(error) && error !== "conflictsNeedConfirmation" && error !== "scheduleConflict" && error !== OWN_OVERLAP_ERROR;
 }
 
 export function NewWorkspaceSessionButton({
   workspaceId,
   classes,
+  catalog,
+  noneLabel,
+  defaultSubjectId,
   todayIso,
+  earliestIso,
   defaultClassId,
 }: {
   workspaceId: string;
   classes: WorkspaceClassOption[];
+  /** AA4 — a one-time session's own system, grade and subject. */
+  catalog: CatalogPickerData;
+  noneLabel: string;
+  defaultSubjectId?: string | null;
   todayIso: string;
+  /** AA5 — the earliest date a session may be added for (7 days back). */
+  earliestIso: string;
   defaultClassId?: string;
 }) {
   const t = useTranslations("Workspaces.sessions");
   return (
     <DialogLauncher
+      draft="new-session"
       button={(open) => (
         <Button type="button" variant={defaultClassId ? "outline" : "default"} onClick={open} className="h-11 w-full px-4 sm:w-fit">
           <CalendarPlus className="size-4" aria-hidden />
@@ -61,7 +88,17 @@ export function NewWorkspaceSessionButton({
         </Button>
       )}
       render={(dialog) => (
-        <NewSessionDialog {...dialog} workspaceId={workspaceId} classes={classes} todayIso={todayIso} defaultClassId={defaultClassId} />
+        <NewSessionDialog
+          {...dialog}
+          workspaceId={workspaceId}
+          classes={classes}
+          catalog={catalog}
+          noneLabel={noneLabel}
+          defaultSubjectId={defaultSubjectId}
+          todayIso={todayIso}
+          earliestIso={earliestIso}
+          defaultClassId={defaultClassId}
+        />
       )}
     />
   );
@@ -72,24 +109,41 @@ function NewSessionDialog({
   onOpenChange,
   workspaceId,
   classes,
+  catalog,
+  noneLabel,
+  defaultSubjectId,
   todayIso,
+  earliestIso,
   defaultClassId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   classes: WorkspaceClassOption[];
+  catalog: CatalogPickerData;
+  noneLabel: string;
+  defaultSubjectId?: string | null;
   todayIso: string;
+  earliestIso: string;
   defaultClassId?: string;
 }) {
   const t = useTranslations("Workspaces.sessions");
+  const tNew = useTranslations("Sessions.newSession");
   const tFields = useTranslations("Classes.fields");
   const message = useWorkspaceMessage();
   const locale = useLocale();
-  const [kind, setKind] = useState<"extra" | "oneOff">(defaultClassId || classes.length > 0 ? "extra" : "oneOff");
+  const [kind, setKind] = useDraftState<"extra" | "oneOff">("kind", defaultClassId || classes.length > 0 ? "extra" : "oneOff");
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  // AA10 (T32): the teacher's own sessions elsewhere at this time.
+  const own = useOwnOverlapConfirmation(state);
   const errors = state.fieldErrors ?? {};
+  // AA5 (D-AA5-2): the teacher's own workspace may be backdated like a branch,
+  // after the same red warning; a page older than the day still warns.
+  const [date, setDate] = useDraftState("sessionDate", "");
+  const [sentDate, setSentDate] = useState("");
+  const refusedAsPast = errors.date === "pastDate" && date === sentDate;
+  const past = date !== "" && (date < todayIso || refusedAsPast);
   useActionFeedback(state, {
     success: (status) => {
       if (status !== "created") return null;
@@ -100,7 +154,10 @@ function NewSessionDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    startTransition(() => dispatch(new FormData(event.currentTarget)));
+    setSentDate(date);
+    const formData = new FormData(event.currentTarget);
+    own.apply(formData);
+    startTransition(() => dispatch(formData));
   }
 
   return (
@@ -113,7 +170,7 @@ function NewSessionDialog({
       cancelLabel={t("cancel")}
       submitLabel={t("create")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -154,9 +211,33 @@ function NewSessionDialog({
             </Field>
           </FieldGrid>
         ) : null}
+        {/* AA4 (D-AA4-4): a session with no class names its own education system. */}
+        {kind === "oneOff" ? (
+          <FieldGrid cols={3}>
+            <CatalogPickerFields
+              idPrefix="ws-session"
+              data={catalog}
+              preferredSubjectId={defaultSubjectId}
+              noneLabel={noneLabel}
+              errors={{
+                educationSystemId: message(errors.educationSystemId),
+                gradeId: message(errors.gradeId),
+                subjectId: message(errors.subjectId),
+              }}
+            />
+          </FieldGrid>
+        ) : null}
         <FieldGrid cols={3}>
-        <Field id="ws-session-date" label={t("date")} error={message(errors.date)}>
-          <DatePicker id="ws-session-date" name="date" todayIso={todayIso} required />
+        <Field id="ws-session-date" label={t("date")} error={refusedAsPast ? undefined : message(errors.date)}>
+          <DatePicker
+            id="ws-session-date"
+            name="date"
+            defaultValue={date}
+            todayIso={todayIso}
+            minIso={earliestIso}
+            onValueChange={setDate}
+            required
+          />
         </Field>
         <TimeRangeFields
           idPrefix="ws-session"
@@ -167,6 +248,12 @@ function NewSessionDialog({
           className="@lg:col-span-2"
         />
         </FieldGrid>
+        {past ? (
+          <>
+            <input type="hidden" name="backdate" value="true" />
+            <FormMessage>{tNew("backdateWarning")}</FormMessage>
+          </>
+        ) : null}
         <SlotConflictNotice
           workspaceId={workspaceId}
           idPrefix="ws-session"
@@ -174,6 +261,7 @@ function NewSessionDialog({
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
+        <OwnScheduleNotice idPrefix="ws-session" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
       </div>
     </DialogShell>
   );
@@ -193,6 +281,7 @@ export function RescheduleWorkspaceSessionButton({
   const t = useTranslations("Workspaces.sessions");
   return (
     <DialogLauncher
+      draft={`reschedule-${sessionId}`}
       button={(open) => (
         <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
           <CalendarSync className="size-4" aria-hidden />
@@ -226,6 +315,7 @@ function RescheduleDialog({
   const locale = useLocale();
   const [state, dispatch, pending] = useGuardedActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  const own = useOwnOverlapConfirmation(state);
   const errors = state.fieldErrors ?? {};
   useActionFeedback(state, {
     success: (status) => {
@@ -237,7 +327,9 @@ function RescheduleDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    startTransition(() => dispatch(new FormData(event.currentTarget)));
+    const formData = new FormData(event.currentTarget);
+    own.apply(formData);
+    startTransition(() => dispatch(formData));
   }
 
   return (
@@ -250,14 +342,24 @@ function RescheduleDialog({
       cancelLabel={t("cancel")}
       submitLabel={t("reschedule")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <div className="flex flex-col gap-3">
-        {dialogBanner(state.error) ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error === "hasPayments" && state.paidStudents ? (
+          // AA6 (T17): D-07 stands — void or refund first — and this is who.
+          <PaidStudentsNotice
+            message={message("hasPayments") ?? ""}
+            students={state.paidStudents}
+            sessionHref={ROUTES.teacherWorkspaceSession(workspaceId, sessionId)}
+            onFollow={() => onOpenChange(false)}
+          />
+        ) : dialogBanner(state.error) ? (
+          <FormMessage>{message(state.error)}</FormMessage>
+        ) : null}
         <Field id={`ws-reschedule-date-${sessionId}`} label={t("date")} error={message(errors.date)}>
           <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} required />
         </Field>
@@ -277,8 +379,145 @@ function RescheduleDialog({
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
+        <OwnScheduleNotice
+          idPrefix={`ws-reschedule-${sessionId}`}
+          overlaps={own.overlaps}
+          total={own.total}
+          confirmed={own.confirmed}
+          onConfirmedChange={own.setConfirmed}
+        />
       </div>
     </DialogShell>
+  );
+}
+
+/**
+ * Change hours — or, on a live session, Overtime (AA6, T17, T21). A start moved
+ * too far, or another date, is a reschedule: the dialog says so and opens that
+ * one on what was typed.
+ */
+export function WorkspaceSessionHoursButton({
+  workspaceId,
+  session,
+  todayIso,
+}: {
+  workspaceId: string;
+  session: SessionHoursView;
+  todayIso: string;
+}) {
+  const t = useTranslations("Sessions.hours");
+  const mode = session.live ? "overtime" : "hours";
+  // What was typed here once it turned out to be a reschedule.
+  const [moving, setMoving] = useState<SessionHoursDraft | null>(null);
+  const Icon = session.live ? Timer : ClockPlus;
+  return (
+    <>
+      <DialogLauncher
+        button={(open) => (
+          <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
+            <Icon className="size-4" aria-hidden />
+            {session.live ? t("overtime") : t("button")}
+          </Button>
+        )}
+        render={(dialog) => (
+          <WorkspaceHoursDialog
+            {...dialog}
+            workspaceId={workspaceId}
+            session={session}
+            mode={mode}
+            onReschedule={(typed) => {
+              dialog.onOpenChange(false);
+              setMoving(typed);
+            }}
+          />
+        )}
+      />
+      {moving ? (
+        <RescheduleDialog
+          open
+          onOpenChange={(next) => (next ? undefined : setMoving(null))}
+          workspaceId={workspaceId}
+          sessionId={session.sessionId}
+          todayIso={todayIso}
+          defaults={moving}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function WorkspaceHoursDialog({
+  open,
+  onOpenChange,
+  workspaceId,
+  session,
+  mode,
+  onReschedule,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  workspaceId: string;
+  session: SessionHoursView;
+  mode: "hours" | "overtime";
+  onReschedule: (draft: SessionHoursDraft) => void;
+}) {
+  const t = useTranslations("Sessions.hours");
+  const message = useWorkspaceMessage();
+  const locale = useLocale();
+  const [draft, setDraft] = useState(() => initialHoursDraft(session, mode));
+  const [state, formAction, pending] = useGuardedActionState(changeWorkspaceSessionHoursAction, IDLE_WORKSPACE_STATE);
+  const conflicts = useRefusedSlotConflicts(state);
+  const own = useOwnOverlapConfirmation(state);
+  useActionFeedback(state, {
+    success: (status) => {
+      if (status !== "hoursChanged") return null;
+      onOpenChange(false);
+      return t("saved");
+    },
+  });
+  return (
+    <SessionHoursDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      mode={mode}
+      session={session}
+      draft={draft}
+      onDraftChange={setDraft}
+      formAction={(formData: FormData) => {
+        own.apply(formData);
+        formAction(formData);
+      }}
+      pending={pending}
+      hiddenFields={
+        <>
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="workspaceId" value={workspaceId} />
+        </>
+      }
+      errorText={(key) => message(key)}
+      error={state.error === OWN_OVERLAP_ERROR ? undefined : state.error}
+      fieldErrors={state.fieldErrors}
+      conflictsBlocked={conflicts.blocked || own.blocked}
+      conflictNotice={
+        <>
+          <SlotConflictNotice
+            workspaceId={workspaceId}
+            idPrefix={`ws-hours-${session.sessionId}`}
+            conflicts={conflicts.conflicts}
+            confirmed={conflicts.confirmed}
+            onConfirmedChange={conflicts.setConfirmed}
+          />
+          <OwnScheduleNotice
+            idPrefix={`ws-hours-${session.sessionId}`}
+            overlaps={own.overlaps}
+            total={own.total}
+            confirmed={own.confirmed}
+            onConfirmedChange={own.setConfirmed}
+          />
+        </>
+      }
+      onReschedule={onReschedule}
+    />
   );
 }
 

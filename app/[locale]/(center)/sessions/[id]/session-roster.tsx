@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -29,7 +29,6 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -56,7 +55,9 @@ import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/se
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
+import type { StudentFacts } from "@/lib/student-facts";
 
 const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" } as const;
 
@@ -71,7 +72,8 @@ export type RosterRowData = {
   /** On the class's active enrolments — what the confirm panel's Enrolled / Drop-in badge shows. */
   enrolled: boolean;
   /** A short-lived signed URL for the confirm panel; only an unmarked row carries one. */
-  photoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, account link — set on rows that can still be checked in. */
+  facts: StudentFacts | null;
   status: AttendanceStatusValue | null;
   /**
    * T5 — an ABSENT row that reads "Not arrived" (lib/attendance-rules.ts):
@@ -137,6 +139,10 @@ export type RosterRowData = {
  * `AttendeeRow`); Record payment, Void and Refund are dialogs opened from the
  * card's menu, and a "Find on this roster" box filters the cards. Same actions,
  * same Server Actions, same permission props.
+ *
+ * AA6 (T17): a link to `#void-<student>` or `#refund-<student>` — a move
+ * refused because students have paid lists them — brings that card into view and
+ * opens its dialog (`useMoneyRowLink`).
  */
 export function SessionRoster({
   sessionId,
@@ -173,6 +179,12 @@ export function SessionRoster({
   const t = useTranslations("Sessions.roster");
   const locale = useLocale();
   const [query, setQuery] = useState("");
+  // A link to one student's card must find it on the page.
+  useEffect(() => {
+    const showEveryone = () => setQuery("");
+    window.addEventListener("hashchange", showEveryone);
+    return () => window.removeEventListener("hashchange", showEveryone);
+  }, []);
 
   if (rows.length === 0) {
     return <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />;
@@ -338,6 +350,13 @@ function AttendeeRow({
     IDLE_SESSION_STATE,
   );
 
+  const cardRef = useRef<HTMLLIElement>(null);
+  const openMoneyDialog = useCallback(
+    (action: MoneyRowAction) => (action === "void" ? setVoidOpen(true) : setRefundOpen(true)),
+    [setVoidOpen, setRefundOpen],
+  );
+  useMoneyRowLink(row.studentProfileId, cardRef, openMoneyDialog);
+
   const alreadyMarked = row.status !== null;
   const payable = row.status === "PRESENT" || row.status === "LATE";
   // An active payment a switch to Absent would void (R2) — a refunded one
@@ -379,6 +398,7 @@ function AttendeeRow({
 
   return (
     <li
+      ref={cardRef}
       data-roster-row
       className={cn("flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3", pulse.className)}
       onAnimationEnd={pulse.onAnimationEnd}
@@ -424,7 +444,7 @@ function AttendeeRow({
                 id: row.studentProfileId,
                 name: row.name,
                 code: row.studentCode,
-                photoUrl: row.photoUrl,
+                facts: row.facts,
                 enrolled: row.enrolled,
               })
             }
@@ -557,13 +577,11 @@ function AttendeeRow({
         <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
       ) : null}
 
-      {/* Z7 (D-Z07 item 5) — each code sold with this payment. */}
       {paymentWorkbooks.outOfStock.map((line) => (
         <FormMessage key={line} tone="warning">
           {line}
         </FormMessage>
       ))}
-      <SoldCodesList groups={paymentWorkbooks.codes} />
 
       {/* Y14 — the workbooks this student bought here, each voided on its own. */}
       {row.workbooks.length > 0 ? (
@@ -662,7 +680,6 @@ function AttendeeRow({
               <WorkbookPurchaseRows
                 offers={workbookOffers}
                 idPrefix={`roster-${row.studentProfileId}`}
-                buyerId={row.studentProfileId}
               />
             ) : null}
             {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}

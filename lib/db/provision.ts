@@ -26,8 +26,8 @@ import { ensureDefaultPaymentMethods } from "./payment-methods.ts";
  * statically-asserted rule in `check:permissions` keeps both callers honest.
  *
  * What a new centre needs, and nothing more:
- *  1. its `CenterSettings` row (default cut 15%, 10-minute late threshold,
- *     Cairo time — the same defaults the M9 provisioning step always used);
+ *  1. its `CenterSettings` row (10-minute late threshold, Cairo time — AA4:
+ *     no default cut, which is per education system now);
  *  2. the baseline `PermissionGrant` rows — `DEFAULT_ROLE_GRANTS`, the one
  *     canonical list the M12 migration also backfilled from;
  *  3. the default payment methods (Cash / InstaPay / Vodafone Cash — a centre
@@ -35,7 +35,8 @@ import { ensureDefaultPaymentMethods } from "./payment-methods.ts";
  *
  * Deliberately **not** here: rooms, terms, catalog picks, expense categories,
  * staff, anything the centre authors itself (those are configuration, not the
- * floor a centre stands on).
+ * floor a centre stands on). The twelve grades a **new** branch starts with
+ * (AA4, T11) are picked by `provisionBranch`, once, when it is created.
  *
  * **Idempotent and non-destructive.** Every part only fills what is missing:
  * the settings row is created, never rewritten; a grant row that already
@@ -48,8 +49,6 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 /** The defaults a new centre's settings row starts from (docs/01 §2). */
 export const BASELINE_SETTINGS = {
-  defaultShareType: "PERCENTAGE",
-  defaultShareValue: 15,
   defaultLateThreshold: 10,
   timezone: "Africa/Cairo",
 } as const;

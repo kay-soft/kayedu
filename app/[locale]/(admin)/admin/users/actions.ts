@@ -131,11 +131,13 @@ export async function updateUserGradeAction(_prev: AdminUserActionState, formDat
   const admin = await requirePlatformAdmin();
   const parsed = adminUserGradeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, gradeId } = parsed.data;
-  const result = await setUserGradeByAdmin(prisma, { actorUserId: admin.id, userId, gradeId });
+  const { locale, userId, gradeId, educationSystemId } = parsed.data;
+  const result = await setUserGradeByAdmin(prisma, { actorUserId: admin.id, userId, gradeId, educationSystemId });
   if (!result.ok) {
     if (result.error === "classesRunning") return { error: "classesRunning", blockers: presentGradeBlockers(result.blockers, locale) };
-    return result.error === "notFound" ? { fieldErrors: { gradeId: "notFound" } } : { error: result.error };
+    return result.error === "notFound"
+      ? { fieldErrors: { [result.field ?? "gradeId"]: "notFound" } }
+      : { error: result.error };
   }
   revalidateUser(locale, userId);
   return { status: "gradeSaved" };

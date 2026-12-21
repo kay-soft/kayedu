@@ -1,38 +1,33 @@
-import { TeacherProductsView, withFigures } from "@/app/[locale]/(teacher)/teacher/workbooks/teacher-products-view";
+import { loadTeacherProducts } from "@/app/[locale]/(teacher)/teacher/workbooks/load-products";
+import { TeacherProductsView } from "@/app/[locale]/(teacher)/teacher/workbooks/teacher-products-view";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
-import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
-import { scoped } from "@/lib/db/scoped";
+import { firstGranting, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { prisma } from "@/lib/db/client";
+import { ownsAnyWorkspace } from "@/lib/db/workspaces";
+import { ROUTES } from "@/lib/routes";
 
 /**
- * **The teacher's Codes (Z7, D-Z07; docs/04 §11.54).** Their codes products per
- * branch — codes in stock and sold, earned, paid, and the position — the
- * Workbooks page's own view (`TeacherProductsView`) for the CODE kind only.
- * `workbook.own.view`, checked by the view as Workbooks checks it. Counts and
- * money only: never a code.
+ * **The teacher's Codes (Z7; AA8, T48).** The Workbooks page's own view
+ * (`TeacherProductsView`) for code-card products only — at every branch in
+ * view that grants `workbook.own.view` and in every workspace they own.
+ * Counts and money only: a code card has no text (AA8, D-AA8-5).
  */
 export default async function TeacherCodesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const scope = await getTeacherScope();
-  const ctx = firstGranting(scope, "workbook.own.view");
-  await requirePermission(ctx, "workbook.own.view");
-  const granting = scope.inView.filter((branch) => ctxCan(branch, "workbook.own.view"));
-  const withBranch = granting.length > 1;
-  const { branch: rawBranch } = await searchParams;
-  const listed = branchesInView({ ...scope, inView: granting }, rawBranch);
-  const branchFilter = withBranch && listed.length === 1 ? listed[0].center.id : null;
-
-  const perBranch = await Promise.all(
-    listed.map(async (branch) => withFigures(branch.center, await scoped(branch).workbooks.list({ teacherId: branch.user.id, kind: "CODE" }))),
-  );
-  return (
-    <TeacherProductsView
-      perBranch={perBranch}
-      granting={granting.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
-      branchFilter={branchFilter}
-      codesOnly
-    />
-  );
+  // AA8 (T48, D-AA8-10): the page also lists the teacher's own workspaces, so
+  // owning one opens it — a workspace-only account too (an empty branch scope);
+  // a branch that doesn't grant workbook.own.view is never read (the loader
+  // keeps only the granting ones).
+  const scope = await getTeacherWorkspaceScope();
+  if (scope.inView.length > 0) {
+    const ctx = firstGranting(scope, "workbook.own.view");
+    if (!ctxCan(ctx, "workbook.own.view") && !(await ownsAnyWorkspace(prisma, scope.user.id))) {
+      await requirePermission(ctx, "workbook.own.view");
+    }
+  }
+  const data = await loadTeacherProducts(await searchParams, { kind: "CODE" });
+  return <TeacherProductsView {...data} basePath={ROUTES.teacherCodes} codesOnly />;
 }

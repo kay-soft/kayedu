@@ -8,13 +8,15 @@ import { CancelBookingButton } from "@/components/center/cancel-booking-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ApprovalsActionState } from "@/lib/validation/approvals";
+import type { StudentFacts } from "@/lib/student-facts";
 
 export type BookedStudent = {
   bookingId: string;
   studentProfileId: string;
   name: string;
   studentCode: string;
-  photoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, account link. */
+  facts: StudentFacts | null;
 };
 
 /**
@@ -72,7 +74,7 @@ export function BookedNotArrived({
                         id: student.studentProfileId,
                         name: student.name,
                         code: student.studentCode,
-                        photoUrl: student.photoUrl,
+                        facts: student.facts,
                         enrolled: false,
                       })
                     }

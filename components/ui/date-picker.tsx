@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/popover";
 import { formatDate } from "@/lib/format";
 import { deviceTodayKey } from "@/lib/scheduling";
+import { draftName, useDraftState } from "@/lib/client/form-draft";
 import { useUrlFilterSync } from "@/lib/ui/url-filter-sync";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ export function DatePicker({
   name,
   defaultValue = "",
   todayIso,
+  minIso,
   required,
   disabled,
   clearable,
@@ -52,6 +54,8 @@ export function DatePicker({
    * cause a hydration mismatch.
    */
   todayIso?: string;
+  /** AA5 — the earliest day the calendar lets someone pick; the server decides anyway. */
+  minIso?: string;
   required?: boolean;
   disabled?: boolean;
   /** Adds an inline clear affordance for a filter that has an "any date" state. */
@@ -66,7 +70,8 @@ export function DatePicker({
 }) {
   const t = useTranslations("Shared.calendar");
   const locale = useLocale();
-  const [value, setValue] = React.useState(defaultValue);
+  // AA3: keeps its date inside a `FormDraft` (docs/02 §8).
+  const [value, setValue] = useDraftState(draftName(name, id), defaultValue);
   // Inside a URL filter form the picker re-seeds from the server's value
   // whenever the URL moves (Back, a reset) — see `lib/ui/url-filter-sync.ts`.
   const urlSync = useUrlFilterSync();
@@ -89,7 +94,9 @@ export function DatePicker({
   function commit(next: string) {
     setValue(next);
     onValueChange?.(next);
-    if (submitOnChange) pendingSubmit.current = true;
+    // Only for a real change (AA1): re-picking the same date renders nothing, so
+    // the armed flag would wait and submit on some later, unrelated re-seed.
+    if (submitOnChange && next !== value) pendingSubmit.current = true;
   }
 
   const parsed = value ? new Date(`${value}T00:00:00.000Z`) : null;
@@ -131,6 +138,7 @@ export function DatePicker({
               setOpen(false);
             }}
             todayIso={todayIso ?? fallbackToday}
+            minIso={minIso}
           />
         </PopoverContent>
       </Popover>

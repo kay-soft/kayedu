@@ -306,19 +306,20 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         }),
 
       /**
-       * Y7 — the subjects and grades any class at this branch has ever had
-       * (inactive and deactivated classes included): what the Teachers list's
-       * Subject and Grade filters offer. Ids only, this `centerId` only.
+       * Y7 — the subjects, grades and (AA4) education systems any class at this
+       * branch has ever had (inactive and deactivated classes included): what
+       * the Teachers list's filters offer. Ids only, this `centerId` only.
        */
       taughtSubjectAndGradeIds: async () => {
         const rows = await prisma.classGroup.findMany({
           where: scopedWhere(centerId),
-          distinct: ["subjectId", "gradeId"],
-          select: { subjectId: true, gradeId: true },
+          distinct: ["subjectId", "gradeId", "educationSystemId"],
+          select: { subjectId: true, gradeId: true, educationSystemId: true },
         });
         return {
           subjectIds: new Set(rows.flatMap((row) => (row.subjectId ? [row.subjectId] : []))),
           gradeIds: new Set(rows.flatMap((row) => (row.gradeId ? [row.gradeId] : []))),
+          systemIds: new Set(rows.flatMap((row) => (row.educationSystemId ? [row.educationSystemId] : []))),
         };
       },
 
@@ -393,6 +394,45 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           skip: args.skip,
         }),
 
+      /** The distinct education systems on file among the matching students (AA4 — the teacher's filter). */
+      systemsOf: (where: Prisma.StudentProfileWhereInput) =>
+        prisma.studentProfile
+          .findMany({
+            where: scopedWhere(centerId, { AND: [where, { educationSystemId: { not: null } }] }),
+            distinct: ["educationSystemId"],
+            select: {
+              educationSystem: {
+                select: {
+                  id: true,
+                  nameAr: true,
+                  nameEn: true,
+                  selections: { where: { centerId }, select: { displayNameAr: true, displayNameEn: true }, take: 1 },
+                },
+              },
+            },
+          })
+          .then((rows) => rows.flatMap((row) => (row.educationSystem ? [row.educationSystem] : []))),
+
+      /** The distinct grades on file among the matching students, with this centre's own names (AA2 — the teacher's Grade filter). */
+      gradesOf: (where: Prisma.StudentProfileWhereInput) =>
+        prisma.studentProfile
+          .findMany({
+            where: scopedWhere(centerId, { AND: [where, { gradeId: { not: null } }] }),
+            distinct: ["gradeId"],
+            select: {
+              grade: {
+                select: {
+                  id: true,
+                  nameAr: true,
+                  nameEn: true,
+                  sortOrder: true,
+                  selections: { where: { centerId }, select: { displayNameAr: true, displayNameEn: true }, take: 1 },
+                },
+              },
+            },
+          })
+          .then((rows) => rows.flatMap((row) => (row.grade ? [row.grade] : []))),
+
       findById: (id: string) =>
         scopedFindById(prisma.studentProfile, centerId, id),
 
@@ -402,6 +442,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             user: true,
             grade: { include: { selections: { where: { centerId } } } },
+            educationSystem: { include: { selections: { where: { centerId } } } },
           },
         }),
 
@@ -427,11 +468,15 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         return rows.map((row) => row.id);
       },
 
-      /** The exact-match lookup a scanned ID-card QR resolves through (M5). */
+      /** The exact-match lookup a scanned ID-card QR resolves through (M5). AA9: with the grade and system (the desk's facts). */
       findByCode: (studentCode: string) =>
         prisma.studentProfile.findFirst({
           where: scopedWhere(centerId, { studentCode }),
-          include: { user: true },
+          include: {
+            user: true,
+            grade: { include: { selections: { where: { centerId } } } },
+            educationSystem: { include: { selections: { where: { centerId } } } },
+          },
         }),
 
       requireById: (id: string) =>
@@ -567,6 +612,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
                 grade: { include: { selections: { where: { centerId } } } },
+                educationSystem: { include: { selections: { where: { centerId } } } },
                 teacher: true,
               },
             },
@@ -730,11 +776,13 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
                       include: {
                         subject: { include: { selections: { where: { centerId } } } },
                         grade: { include: { selections: { where: { centerId } } } },
+                        educationSystem: { include: { selections: { where: { centerId } } } },
                       },
                     },
                     // R5 — a one-time session's own subject/grade (no class).
                     subject: { include: { selections: { where: { centerId } } } },
                     grade: { include: { selections: { where: { centerId } } } },
+                    educationSystem: { include: { selections: { where: { centerId } } } },
                   },
                 },
               },
@@ -761,11 +809,13 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
                   include: {
                     subject: { include: { selections: { where: { centerId } } } },
                     grade: { include: { selections: { where: { centerId } } } },
+                    educationSystem: { include: { selections: { where: { centerId } } } },
                   },
                 },
                 // R5 — a one-time session's own subject/grade (no class).
                 subject: { include: { selections: { where: { centerId } } } },
                 grade: { include: { selections: { where: { centerId } } } },
+                educationSystem: { include: { selections: { where: { centerId } } } },
               },
             },
           },
@@ -1074,6 +1124,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             subject: { include: { selections: { where: { centerId } } } },
             grade: { include: { selections: { where: { centerId } } } },
+            educationSystem: { include: { selections: { where: { centerId } } } },
             room: true,
           },
         }),
@@ -1098,6 +1149,48 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         prisma.classGroup.findFirst({
           where: scopedWhere(centerId, { id }),
           include: classDetailInclude(centerId),
+        }),
+
+      /**
+       * AA5 (T13) — every class "Copy to next term" can pick, deactivated ones
+       * included: its name's parts, teacher, term, period and roster size.
+       */
+      listForTermCopy: () =>
+        prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            active: true,
+            teacherId: true,
+            gradeId: true,
+            educationSystemId: true,
+            termId: true,
+            startDate: true,
+            endDate: true,
+            subject: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            grade: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            educationSystem: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            _count: { select: { enrollments: { where: { status: "ACTIVE" } } } },
+          },
         }),
 
       /**
@@ -1126,6 +1219,13 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               },
             },
             grade: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            educationSystem: {
               select: {
                 nameAr: true,
                 nameEn: true,
@@ -1173,7 +1273,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
        * whole table (docs/02-architecture.md §14).
        *
        * U2: a session rescheduled away (`NOT_MOVED_SESSION`) is left out
-       * unless `includeMoved` — the staff list's "Show moved" toggle.
+       * unless `includeMoved` — the staff Sessions list, always (AA1).
        */
       search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean }) =>
         prisma.session.findMany({
@@ -1483,6 +1583,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
                 grade: { include: { selections: { where: { centerId } } } },
+                educationSystem: { include: { selections: { where: { centerId } } } },
               },
             },
           },
@@ -1509,6 +1610,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
                 grade: { include: { selections: { where: { centerId } } } },
+                educationSystem: { include: { selections: { where: { centerId } } } },
               },
             },
           },
@@ -1572,10 +1674,12 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
                 title: true,
                 subject: { include: { selections: { where: { centerId } } } },
                 grade: { include: { selections: { where: { centerId } } } },
+                educationSystem: { include: { selections: { where: { centerId } } } },
                 classGroup: {
                   select: {
                     subject: { include: { selections: { where: { centerId } } } },
                     grade: { include: { selections: { where: { centerId } } } },
+                    educationSystem: { include: { selections: { where: { centerId } } } },
                   },
                 },
               },

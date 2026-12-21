@@ -6,6 +6,7 @@ import {
   approveOwnBookingAction,
   declineOwnBookingAction,
 } from "@/app/[locale]/(teacher)/teacher/approvals/actions";
+import { OwnPendingRequests } from "@/app/[locale]/(teacher)/teacher/approvals/own-requests";
 import { BookingActions } from "@/components/center/booking-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -17,11 +18,11 @@ import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { branchName, type BilingualName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { classDisplayName, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
 /** The teacher's `?type=` tabs (F7); Enrolments is the bare URL. */
@@ -45,6 +46,10 @@ type TeacherApprovalsTab = (typeof TEACHER_APPROVALS_TABS)[number];
  * gate refused before — one scoped read per branch, unioned oldest first.
  * Each card names its branch and carries it to the action, which re-resolves
  * it and re-checks the grant there.
+ *
+ * AA2 (T54): above the queue, the teacher's **own** pending requests at every
+ * branch, each with Withdraw (`OwnPendingRequests`) — theirs to take back, so
+ * no grant is asked for and the Branch filter does not touch them.
  */
 export default async function TeacherApprovalsPage({
   searchParams,
@@ -93,11 +98,14 @@ export default async function TeacherApprovalsPage({
   const bookings = perBranch
     .flatMap((entry) => entry.bookings.map((booking) => ({ ...booking, branch: entry.branch })))
     .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
-  const branchDetail = (branch: { name: string }) => (withBranch ? [{ label: tScope("branch"), value: branch.name }] : []);
+  const branchDetail = (branch: BilingualName) =>
+    withBranch ? [{ label: tScope("branch"), value: branchName(branch, locale) }] : [];
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle", { count: counts.total })} />
+
+      <OwnPendingRequests teacherUserId={scope.user.id} />
 
       <QueueTabs
         tabs={TEACHER_APPROVALS_TABS.map((key) => ({
@@ -115,7 +123,7 @@ export default async function TeacherApprovalsPage({
 
       {withBranch ? (
         <BranchFilter
-          branches={granting.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
+          branches={granting.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) }))}
           value={branchFilter ?? ""}
         />
       ) : null}
@@ -134,16 +142,7 @@ export default async function TeacherApprovalsPage({
           />
         ) : (
           reservations.map((reservation) => {
-            const classLabel = [
-              reservation.classGroup.subject
-                ? catalogLabelWithSelection(locale, reservation.classGroup.subject)
-                : null,
-              reservation.classGroup.grade
-                ? catalogLabelWithSelection(locale, reservation.classGroup.grade)
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
+            const classLabel = classDisplayName(locale, reservation.classGroup, "");
 
             return (
               <RequestCard

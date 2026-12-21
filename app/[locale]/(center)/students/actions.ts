@@ -10,36 +10,24 @@ import { confirmGradePromotion, undoGradePromotion } from "@/lib/db/promotion";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import {
-  createPerson,
   deletePersonIfOrphaned,
   describeMatch,
   resolveContact,
   seedLocalName,
 } from "@/lib/db/identity";
+import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
+import { writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
-import {
-  claimStudentCode,
-  studentDeleteBlockers,
-  studentSearchWhere,
-} from "@/lib/db/students";
+import { studentDeleteBlockers, studentSearchWhere } from "@/lib/db/students";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
-import { scopedData } from "@/lib/db/tenant-scope";
-import {
-  removeStoredObject,
-  signedUrlFor,
-  uploadIdCard,
-  uploadStudentPhoto,
-} from "@/lib/db/storage";
+import { scopedWhere } from "@/lib/db/tenant-scope";
+import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
 import { redirect } from "@/lib/i18n/navigation";
 import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
-import {
-  AVATARS_BUCKET,
-  ID_CARDS_BUCKET,
-  studentIdCardPath,
-} from "@/lib/storage-paths";
+import { ID_CARDS_BUCKET, studentIdCardPath } from "@/lib/storage-paths";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   gradePromotionConfirmSchema,
@@ -48,7 +36,6 @@ import {
   studentActiveSchema,
   studentCreateSchema,
   studentGradeSchema,
-  studentPhotoSchema,
   studentUpdateSchema,
   type PeopleActionState,
   type PhoneLookupResult,
@@ -121,6 +108,18 @@ async function resolveGrade(
   if (!grade) return { ok: false };
   if (!grade.catalogActive && gradeId !== currentGradeId) return { ok: false };
   return { ok: true, id: gradeId };
+}
+
+/** The same rule for the student's education system (AA4). */
+async function resolveSystem(
+  db: ScopedDb,
+  educationSystemId: string | null,
+  currentId: string | null = null,
+): Promise<{ ok: true; id: string | null } | { ok: false }> {
+  if (educationSystemId === null) return { ok: true, id: null };
+  const system = await db.educationSystems.findById(educationSystemId);
+  if (!system || (!system.catalogActive && educationSystemId !== currentId)) return { ok: false };
+  return { ok: true, id: educationSystemId };
 }
 
 // ── Live type-ahead (M18, docs/04 §11.8) ────────────────────────────────────
@@ -218,6 +217,7 @@ export async function createStudentAction(
     phone,
     altPhone,
     gradeId,
+    educationSystemId,
     parentFirstName,
     parentLastName,
     parentFirstNameAr,
@@ -228,8 +228,12 @@ export async function createStudentAction(
   } = parsed.data;
   const centerId = scope.ctx.center.id;
 
-  const grade = await resolveGrade(scope.db, gradeId);
+  const [grade, system] = await Promise.all([
+    resolveGrade(scope.db, gradeId),
+    resolveSystem(scope.db, educationSystemId),
+  ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
+  if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
   const contact = { email, phone };
   const resolution = await resolveContact(
@@ -267,60 +271,32 @@ export async function createStudentAction(
   // either way, no lock.
   const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
-  // The code claim, the (possible) new person, and the profile all happen in
-  // one transaction: a rollback for any reason undoes the claim too, so a
-  // crash never burns a code into a permanent gap (docs/01 §6).
+  // AA9 (D-AA9): the one writer of a new student (lib/db/student-writes.ts),
+  // shared with the Excel import — the person, the code claim, the profile,
+  // its audit row and the parent-phone link (T8) in one transaction: a
+  // rollback for any reason undoes the claim too, so a crash never burns a
+  // code into a permanent gap (docs/01 §6).
   try {
-    const created = await prisma.$transaction(async (tx) => {
-      const personId =
-        userId ??
-        (
-          await createPerson(
-            { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale },
-            tx,
-          )
-        ).id;
-
-      const code = await claimStudentCode(tx, centerId);
-
-      return tx.studentProfile.create({
-        data: scopedData(centerId, {
-          userId: personId,
-          studentCode: code,
+    await prisma.$transaction((tx) =>
+      writeNewStudent(tx, {
+        centerId,
+        actorUserId: scope.ctx.user.id,
+        linkUserId: userId,
+        record: {
+          name,
+          typed: { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone },
           gradeId: grade.id,
-          firstName: name.firstName,
-          lastName: name.lastName,
-          firstNameAr: name.firstNameAr,
-          lastNameAr: name.lastNameAr,
-          email,
-          phone,
-          altPhone,
+          educationSystemId: system.id,
           parentFirstName,
           parentLastName,
           parentFirstNameAr,
           parentLastNameAr,
           parentPhone,
           parentAltPhone,
-          // A receptionist fills the same fields a self-registering student
-          // would later complete themselves (M18, spec §4.3 item 4) — this
-          // profile is already whole, so it never triggers that one-time gate.
-          profileCompletedAt: new Date(),
-        }),
-      });
-    });
-
-    await writeAuditLog({
-      centerId,
-      actorUserId: scope.ctx.user.id,
-      action: "student.create",
-      entityType: "StudentProfile",
-      entityId: created.id,
-      after: {
-        userId: created.userId,
-        studentCode: created.studentCode,
-        linked: resolution.kind === "matched",
-      },
-    });
+          locale,
+        },
+      }),
+    );
 
     revalidateStudentList(locale);
     return { status: "created" };
@@ -360,6 +336,7 @@ export async function updateStudentAction(
     phone,
     altPhone,
     gradeId,
+    educationSystemId,
     parentFirstName,
     parentLastName,
     parentFirstNameAr,
@@ -371,31 +348,44 @@ export async function updateStudentAction(
   const student = await scope.db.students.findDetailById(studentProfileId);
   if (!student) return NOT_FOUND;
 
-  const grade = await resolveGrade(scope.db, gradeId, student.gradeId);
+  const [grade, system] = await Promise.all([
+    resolveGrade(scope.db, gradeId, student.gradeId),
+    resolveSystem(scope.db, educationSystemId, student.educationSystemId),
+  ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
+  if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
   // This center's own record — name included — is always editable, with no
   // lock of any kind (docs/01 §6). The student code is never part of this
   // form; it was assigned once, at creation.
-  await scope.db.students.update(student.id, {
-    firstName,
-    lastName,
-    firstNameAr,
-    lastNameAr,
-    gradeId: grade.id,
-    email,
-    phone,
-    altPhone,
-    parentFirstName,
-    parentLastName,
-    parentFirstNameAr,
-    parentLastNameAr,
-    parentPhone,
-    parentAltPhone,
+  // AA9 (T8, D-AA9): saving a parent phone links the account that holds it
+  // (lib/db/family-auto-link.ts), on the save's own transaction. Changing or
+  // clearing the phone ends nothing — only explicit, audited revocation does.
+  await prisma.$transaction(async (tx) => {
+    await tx.studentProfile.updateMany({
+      where: scopedWhere(scope.ctx.center.id, { id: student.id }),
+      data: {
+        firstName,
+        lastName,
+        firstNameAr,
+        lastNameAr,
+        gradeId: grade.id,
+        educationSystemId: system.id,
+        email,
+        phone,
+        altPhone,
+        parentFirstName,
+        parentLastName,
+        parentFirstNameAr,
+        parentLastNameAr,
+        parentPhone,
+        parentAltPhone,
+      },
+    });
+    if (parentPhone || parentAltPhone) {
+      await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
+    }
   });
-
-  // F3: the parent phone on this record is contact data only — changing it
-  // touches no family link (only explicit, audited revocation ends one).
 
   revalidateStudentDetail(locale, student.id);
   revalidateStudentPrintables(locale, student.id);
@@ -453,15 +443,9 @@ export async function deleteStudentAction(
     return { error: "studentInUse" };
   }
 
-  // Their files go with the record; both paths are re-checked against this
-  // center before anything is removed.
-  if (student.photoUrl) {
-    await removeStoredObject(
-      ctx.center.id,
-      AVATARS_BUCKET,
-      student.photoUrl,
-    ).catch(logBestEffort("deleted student's photo clean-up"));
-  }
+  // The ID card goes with the record; its path is re-checked against this
+  // center before anything is removed. AA9 (T7): `photoUrl` is DEPRECATED and
+  // never read — an old photo's object stays until docs/05's photo line decides.
   await removeStoredObject(
     ctx.center.id,
     ID_CARDS_BUCKET,
@@ -643,96 +627,6 @@ export async function applyAccountGradeAction(
   revalidateStudentList(locale);
   revalidateStudentDetail(locale, studentProfileId);
   return { status: "saved" };
-}
-
-// ── Photo (Supabase Storage) ───────────────────────────────────────────────
-
-export async function uploadStudentPhotoAction(
-  _state: PeopleActionState,
-  formData: FormData,
-): Promise<PeopleActionState> {
-  const scope = await studentScope();
-  if (isPickBranch(scope)) return scope;
-  if (!scope) return FORBIDDEN;
-
-  const parsed = studentPhotoSchema.safeParse({
-    locale: formData.get("locale"),
-    studentProfileId: formData.get("studentProfileId"),
-  });
-  if (!parsed.success) return NOT_FOUND;
-
-  const student = await scope.db.students.findById(parsed.data.studentProfileId);
-  if (!student) return NOT_FOUND;
-
-  const file = formData.get("photo");
-  if (!(file instanceof File) || file.size === 0) return { error: "photoMissing" };
-
-  const uploaded = await uploadStudentPhoto(
-    scope.ctx.center.id,
-    student.id,
-    file,
-  );
-  if (!uploaded.ok) return { error: uploaded.error };
-
-  const previous = student.photoUrl;
-  await scope.db.students.update(student.id, { photoUrl: uploaded.path });
-  if (previous && previous !== uploaded.path) {
-    await removeStoredObject(scope.ctx.center.id, AVATARS_BUCKET, previous).catch(
-      logBestEffort("replaced photo clean-up"),
-    );
-  }
-
-  // D-28: the photo is reception's anti-impersonation check (§5.1), so every
-  // change to it is audited — who, when, and whether one was replaced. No
-  // storage path goes into the log.
-  await writeAuditLog({
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    action: "student.photo.update",
-    entityType: "StudentProfile",
-    entityId: student.id,
-    before: { hadPhoto: Boolean(previous) },
-    after: { hasPhoto: true },
-  });
-
-  revalidateStudentPrintables(parsed.data.locale, student.id);
-  return { status: "saved" };
-}
-
-export async function removeStudentPhotoAction(
-  _state: PeopleActionState,
-  formData: FormData,
-): Promise<PeopleActionState> {
-  const scope = await studentScope();
-  if (isPickBranch(scope)) return scope;
-  if (!scope) return FORBIDDEN;
-
-  const parsed = studentActionSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return NOT_FOUND;
-
-  const student = await scope.db.students.findById(parsed.data.studentProfileId);
-  if (!student) return NOT_FOUND;
-  if (!student.photoUrl) return { status: "saved" };
-
-  await removeStoredObject(
-    scope.ctx.center.id,
-    AVATARS_BUCKET,
-    student.photoUrl,
-  ).catch(logBestEffort("removed photo clean-up"));
-  await scope.db.students.update(student.id, { photoUrl: null });
-
-  await writeAuditLog({
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    action: "student.photo.remove",
-    entityType: "StudentProfile",
-    entityId: student.id,
-    before: { hadPhoto: true },
-    after: { hasPhoto: false },
-  });
-
-  revalidateStudentPrintables(parsed.data.locale, student.id);
-  return { status: "deleted" };
 }
 
 // ── ID card generation ─────────────────────────────────────────────────────

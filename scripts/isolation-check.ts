@@ -317,13 +317,12 @@ async function checkSessionBookingIsolation(centerAId: string, centerBId: string
 async function checkGradePromotionIsolation(centerAId: string, centerBId: string, actorId: string) {
   console.log("\nF4 - grade promotion across branches");
   const sibling = await prisma.center.findUniqueOrThrow({ where: { slug: SLUG_A2 } });
-  // Y7 (D-Y07): To is always From's next grade — so the grades sit in one
-  // ordered system, From (1) → To (2) → Third (3), and every move below is a
-  // valid next-grade move that only the branch boundary can refuse.
-  const system = await prisma.catalogEducationSystem.create({ data: { nameAr: "Isolation-Check System", nameEn: "Isolation-Check System" } });
-  const gFrom = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check From", nameEn: "Isolation-Check From", educationSystemId: system.id, sortOrder: 1 } });
-  const gTo = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check To", nameEn: "Isolation-Check To", educationSystemId: system.id, sortOrder: 2 } });
-  const gThird = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check Third", nameEn: "Isolation-Check Third", educationSystemId: system.id, sortOrder: 3 } });
+  // Y7 (D-Y07), AA4: To is always From's next grade in the one shared list — so
+  // these three sit together after every real grade, From → To → Third, and every
+  // move below is a valid next-grade move that only the branch boundary can refuse.
+  const gFrom = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check From", nameEn: "Isolation-Check From", sortOrder: 90_001 } });
+  const gTo = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check To", nameEn: "Isolation-Check To", sortOrder: 90_002 } });
+  const gThird = await prisma.catalogGrade.create({ data: { nameAr: "Isolation-Check Third", nameEn: "Isolation-Check Third", sortOrder: 90_003 } });
   for (const centerId of [centerAId, centerBId, sibling.id]) {
     for (const grade of [gFrom, gTo, gThird]) {
       await prisma.centerCatalogSelection.create({ data: { centerId, kind: "GRADE", gradeId: grade.id } });

@@ -18,6 +18,8 @@ export function newPayload(type: AssessmentType, deadline: Date | null, zone: st
     shuffle: defaults.shuffle,
     showScore: defaults.showScore,
     showCorrectAnswers: defaults.showCorrectAnswers,
+    scoreMode: defaults.scoreMode,
+    essayWordLimit: String(defaults.essayWordLimit),
     questions: [],
   };
 }
@@ -35,7 +37,10 @@ export function payloadFromRow(row: TeacherAssessment, zone: string): Assessment
     shuffle: row.shuffle,
     showScore: row.showScore,
     showCorrectAnswers: row.showCorrectAnswers,
+    scoreMode: row.scoreMode,
+    essayWordLimit: String(row.essayWordLimit),
     questions: row.questions.map((question) => ({
+      kind: question.kind,
       text: question.text,
       points: question.points,
       options: question.options.map((option) => ({ text: option.text, isCorrect: option.isCorrect })),

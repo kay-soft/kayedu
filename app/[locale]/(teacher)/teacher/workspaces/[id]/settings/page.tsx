@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import {
   ArchiveWorkspaceButton,
   RenameWorkspaceForm,
+  WorkspaceColorForm,
   UnarchiveWorkspaceButton,
 } from "@/components/teacher/workspaces/workspace-controls";
 import { PageSection } from "@/components/shared/page-section";
@@ -45,7 +46,16 @@ export default async function WorkspaceSettingsPage({ params }: { params: Promis
       <PageSection title={t("nameTitle")} description={t("nameDescription")}>
         <Card>
           <CardContent>
-            <RenameWorkspaceForm workspaceId={ctx.center.id} name={ctx.center.name} disabled={!workspaceOffersWrites(ctx)} />
+            <RenameWorkspaceForm workspaceId={ctx.center.id} name={ctx.center.name /* raw: the stored value is what is edited */} disabled={!workspaceOffersWrites(ctx)} />
+          </CardContent>
+        </Card>
+      </PageSection>
+
+      {/* AA10 (T32, D-AA10-1): the colour that tells this workspace's sessions apart. */}
+      <PageSection title={t("colorTitle")} description={t("colorDescription")}>
+        <Card>
+          <CardContent>
+            <WorkspaceColorForm workspaceId={ctx.center.id} color={ctx.center.color} disabled={!workspaceOffersWrites(ctx)} />
           </CardContent>
         </Card>
       </PageSection>

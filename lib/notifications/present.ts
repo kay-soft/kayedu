@@ -1,7 +1,7 @@
 import type { Notification, NotificationKind } from "@prisma/client";
 import { getTranslations } from "next-intl/server";
 
-import { branchName } from "@/lib/branch-name";
+import { branchName, orgName } from "@/lib/branch-name";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
@@ -74,7 +74,7 @@ export async function presentNotifications(
   return rows.map((row) => {
     const payload = isIdsOnlyPayload(row.kind, row.payload) ? row.payload : {};
     const branchRow = row.centerId ? subjects.branches.get(row.centerId) : undefined;
-    const branch = branchRow ? branchName(locale, branchRow) : fallback;
+    const branch = branchRow ? branchName(branchRow, locale) : fallback;
     let text: string;
     let detail: PresentedNotification["detail"];
     switch (row.kind) {
@@ -95,6 +95,11 @@ export async function presentNotifications(
       case "SESSION_RESCHEDULED": {
         const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
         const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        // AA6 (D-AA6-7): the same session with new hours — its time as it is now.
+        if (payload.sessionId && payload.sessionId === payload.newSessionId) {
+          text = t("sessionHoursChanged", { branch, className: to.name, date: to.date, time: to.time });
+          break;
+        }
         text = t("kinds.SESSION_RESCHEDULED", {
           branch,
           className: from.name,
@@ -110,7 +115,9 @@ export async function presentNotifications(
       case "ASSESSMENT_PUBLISHED":
       case "ASSESSMENT_EXTENDED":
       case "ASSESSMENT_OPENS_SOON":
-      case "ASSESSMENT_DUE_SOON": {
+      case "ASSESSMENT_DUE_SOON":
+      // AA11 (D-AA11-9): the essays are marked — the same title, class and branch.
+      case "ASSESSMENT_GRADED": {
         const assessment = subjects.assessments.get(payload.assessmentId ?? "");
         const zone = assessment?.session?.timezone ?? branchRow?.timeZone;
         const when = (at: Date | null | undefined) => (at && zone ? formatDateTime(at, locale, zone) : fallback);
@@ -129,7 +136,7 @@ export async function presentNotifications(
         const teacher = row.centerId ? subjects.workspaceTeachers.get(row.centerId) : undefined;
         text = t("kinds.WORKSPACE_INVITATION", {
           teacher: teacher ? isolate(teacher) : fallback,
-          workspace: branchRow ? isolate(branchRow.name) : fallback,
+          workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback,
         });
         break;
       }
@@ -164,7 +171,7 @@ export async function presentNotifications(
       case "SUBSCRIPTION_OVERDUE": {
         const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
         text = t(`kinds.${row.kind}`, {
-          organization: organization ? isolate(branchName(locale, organization)) : fallback,
+          organization: organization ? isolate(orgName(organization, locale)) : fallback,
           date: billingDate(payload.day),
           when: payload.day && payload.day < today ? "past" : "future",
         });
@@ -195,6 +202,21 @@ export async function presentNotifications(
       case "ACCOUNT_LINKED_BRANCH": {
         const name = row.centerId && payload.userId ? subjects.linkedPeople.get(`${row.centerId}:${payload.userId}`) : undefined;
         text = t("kinds.ACCOUNT_LINKED_BRANCH", { name: name ? isolate(name) : fallback, branch });
+        break;
+      }
+      // AA9 (D-AA9, T8): a parent phone linked a parent and a child — each is
+      // told the other's account name, read now (ids only in the row).
+      case "FAMILY_AUTO_LINKED":
+      case "FAMILY_AUTO_LINKED_STUDENT": {
+        const otherId = row.kind === "FAMILY_AUTO_LINKED" ? payload.studentUserId : payload.parentUserId;
+        const other = otherId ? subjects.accounts.get(otherId) : undefined;
+        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback });
+        break;
+      }
+      // AA10 (T33): "<name> joined <workspace> through your registration link".
+      case "WORKSPACE_JOINED": {
+        const name = row.centerId && payload.studentProfileId ? subjects.workspaceProfiles.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        text = t("kinds.WORKSPACE_JOINED", { name: name ? isolate(name) : fallback, workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback });
         break;
       }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's

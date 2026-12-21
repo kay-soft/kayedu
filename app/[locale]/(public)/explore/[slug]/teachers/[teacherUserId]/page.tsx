@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug, teacherUserId } = await params;
   const found = await load(slug, teacherUserId);
   if (!found) return {};
-  return { title: `${found.teacher.name} · ${branchName(await getLocale(), found.branch)}` };
+  return { title: `${found.teacher.name} · ${branchName(found.branch, await getLocale())}` };
 }
 
 /**
@@ -50,7 +50,7 @@ export default async function ExploreTeacherPage({ params }: Params) {
   const locale = await getLocale();
   const t = await getTranslations("Explore");
   const user = await getCurrentUser();
-  const name = branchName(locale, branch);
+  const name = branchName(branch, locale);
   // Y16 (D-Y16): their whole profile, across branches, unless they hid it.
   const profileShown = !(await hiddenPublicProfiles(prisma, [teacher.teacherUserId])).has(teacher.teacherUserId);
   const tProfile = await getTranslations("TeacherPublicProfile");
@@ -95,7 +95,7 @@ export default async function ExploreTeacherPage({ params }: Params) {
                   imageUrl={item.imageUrl}
                   teacherRating={item.teacherRating}
                   gradeName={catalogLabelWithSelection(locale, item.grade)}
-                  systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
+                  systemName={catalogLabelWithSelection(locale, item.educationSystem)}
                   schedules={item.schedules}
                   price={item.price}
                   badge={await seatBadge(item.seats)}

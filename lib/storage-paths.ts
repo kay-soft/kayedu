@@ -16,9 +16,11 @@ export const AVATARS_BUCKET = "avatars";
 export const ID_CARDS_BUCKET = "id-cards";
 /** Centre logos (SEC-2a, D-25 (b)) — private like the others, served signed. */
 export const LOGOS_BUCKET = "logos";
+/** A staff member's signature at one branch (AA7) — private like the others, served signed. */
+export const SIGNATURES_BUCKET = "signatures";
 
 export type PeopleBucket = typeof AVATARS_BUCKET | typeof ID_CARDS_BUCKET;
-export type StorageBucket = PeopleBucket | typeof LOGOS_BUCKET;
+export type StorageBucket = PeopleBucket | typeof LOGOS_BUCKET | typeof SIGNATURES_BUCKET;
 
 export class StoragePathError extends Error {
   readonly path: string;
@@ -109,6 +111,13 @@ export function sniffImageType(bytes: Uint8Array): RasterImageType | null {
   return null;
 }
 
+/** A PNG's pixel size, from its header; null when the bytes are not a PNG. */
+export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 24 || sniffImageType(bytes) !== "image/png") return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
 /** Extension for an accepted photo upload, or null if the type is not allowed. */
 export function photoExtensionFor(mimeType: string): string | null {
   switch (mimeType) {
@@ -133,23 +142,6 @@ export const MAX_PHOTO_BYTES = 1000 * 1024;
 
 /** A centre logo (D-25): small, raster, uploaded by a platform admin. */
 export const MAX_LOGO_BYTES = 512 * 1024;
-
-/**
- * A student's photo. The filename stem is the StudentProfile id, which is what
- * the storage read policy matches on so a student can read their own file.
- * The suffix busts the CDN/browser cache when a photo is replaced.
- */
-export function studentPhotoPath(
-  centerId: string,
-  studentProfileId: string,
-  extension: string,
-  version: string,
-): string {
-  return centerObjectPath(
-    centerId,
-    `${studentProfileId}.${version}.${extension}`,
-  );
-}
 
 /** A centre's logo; the version suffix busts any cached copy when replaced. */
 export function centerLogoPath(centerId: string, extension: string, version: string): string {
@@ -195,6 +187,21 @@ export function classCoverPath(
   version: string,
 ): string {
   return centerObjectPath(centerId, `cover.${classGroupId}.${version}.${extension}`);
+}
+
+/** A signature (AA7): a small trimmed PNG. */
+export const MAX_SIGNATURE_BYTES = 200 * 1024;
+/** The longest side a signature may have: 200 KB of PNG can otherwise unpack into a huge picture. */
+export const MAX_SIGNATURE_EDGE = 2000;
+
+/**
+ * A staff member's signature at one branch (AA7, D-AA7-2) — in the
+ * `signatures` bucket, under the branch's own folder; the stem is the
+ * Membership id, PNG only. Replaced, it gets a new version, so an old link
+ * never shows the new one.
+ */
+export function membershipSignaturePath(centerId: string, membershipId: string, version: string): string {
+  return centerObjectPath(centerId, `${membershipId}.${version}.png`);
 }
 
 /** The object's file name — it carries the version suffix, so it busts the cache when replaced. */

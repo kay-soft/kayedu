@@ -7,15 +7,18 @@ import { teacherRatingAverages } from "./ratings.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { displayName, localPersonName } from "../person-name.ts";
+import { openToTeacherRequests, pastRequestRefusal, type PastRequestRefusal } from "../teacher-requests.ts";
+import { centerTimeZone } from "./session-lifecycle.ts";
 
 /**
  * Y9 (D-Y09) — **who may send a branch a class or session request**, the
  * branch's block list, and what staff see about a requester.
  *
  * The rule (one place, every request writer calls it):
- * - a **member** — an active `TEACHER` membership here — requests while the
- *   branch trusts them (`Membership.isTrustedTeacher`, the per-teacher switch,
- *   default on), whatever the branch-wide setting says;
+ * - a **member** — an active `TEACHER` membership here — always requests while
+ *   the branch is open to any teacher (AA2, D-AA2-1); while it is not, the
+ *   per-teacher switch decides (`Membership.isTrustedTeacher`, default on).
+ *   The gate of a member's own forms is the same rule (`requestsAllowed`);
  * - **anyone else** with a teacher account requests only while the branch is
  *   open to it (`CenterSettings.openToTeacherRequests`, default on) and has not
  *   blocked them (`TeacherRequestBlock`).
@@ -29,7 +32,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 const TEACHER: Role = "TEACHER";
 
 export type RequestStanding = {
-  center: { id: string; name: string };
+  center: { id: string; name: string; nameEn: string | null };
   /** An active TEACHER membership here. */
   member: boolean;
   /** The member's own switch (false for a non-member). */
@@ -50,7 +53,7 @@ export async function teacherRequestStanding(
 ): Promise<RequestStanding | null> {
   const center = await db.center.findFirst({
     where: { id: centerId, ...ACCESSIBLE_CENTER },
-    select: { id: true, name: true, settings: { select: { openToTeacherRequests: true } } },
+    select: { id: true, name: true, nameEn: true, settings: { select: { openToTeacherRequests: true } } },
   });
   if (!center) return null;
   const [membership, block] = await Promise.all([
@@ -61,11 +64,11 @@ export async function teacherRequestStanding(
     db.teacherRequestBlock.findFirst({ where: scopedWhere(centerId, { userId }), select: { id: true } }),
   ]);
   return {
-    center: { id: center.id, name: center.name },
+    center: { id: center.id, name: center.name, nameEn: center.nameEn },
     member: Boolean(membership),
     trusted: membership?.isTrustedTeacher ?? false,
     // A branch provisioned without a settings row is open — the column's default.
-    open: center.settings?.openToTeacherRequests ?? true,
+    open: openToTeacherRequests(center.settings),
     blocked: Boolean(block),
   };
 }
@@ -73,15 +76,38 @@ export async function teacherRequestStanding(
 /** The one rule — null means the account may request here. */
 export function requestRefusal(standing: RequestStanding | null): RequestRefusal | null {
   if (!standing) return "notFound";
-  if (standing.member) return standing.trusted ? null : "notTrusted";
+  if (standing.member) return standing.trusted || standing.open ? null : "notTrusted";
   if (!standing.open) return "closed";
   if (standing.blocked) return "blocked";
   return null;
 }
 
+/**
+ * AA5 (T53, D-AA5-5) — a `NEW_SESSION` or `NEW_CLASS` request dated in the
+ * branch's past is refused (`pastRequestRefusal`, the one rule). Every path
+ * that files one asks here: the teacher's own forms, "teach here" and an
+ * assistant. A class request with no period proposed has nothing to check.
+ */
+export async function newRequestPastRefusal(
+  db: Db,
+  centerId: string,
+  details: { date: string; startTime: string } | { startDate: string | null },
+  now: Date = new Date(),
+): Promise<PastRequestRefusal | null> {
+  const when =
+    "date" in details
+      ? { day: details.date, startTime: details.startTime }
+      : details.startDate
+        ? { day: details.startDate, startTime: null }
+        : null;
+  return when ? pastRequestRefusal(when, now, await centerTimeZone(db, centerId)) : null;
+}
+
 export type RequestBranch = {
   id: string;
+  /** Both names — shown through `branchName` (lib/branch-name.ts). */
   name: string;
+  nameEn: string | null;
   logoPath: string | null;
   themeColor: string;
   member: boolean;
@@ -104,6 +130,7 @@ export async function listRequestBranches(db: Db, userId: string): Promise<Reque
       select: {
         id: true,
         name: true,
+        nameEn: true,
         logoPath: true,
         themeColor: true,
         settings: { select: { openToTeacherRequests: true } },
@@ -121,15 +148,16 @@ export async function listRequestBranches(db: Db, userId: string): Promise<Reque
   return centers.map((center) => {
     const membership = membershipByCenter.get(center.id);
     const standing: RequestStanding = {
-      center: { id: center.id, name: center.name },
+      center: { id: center.id, name: center.name, nameEn: center.nameEn },
       member: Boolean(membership),
       trusted: membership?.isTrustedTeacher ?? false,
-      open: center.settings?.openToTeacherRequests ?? true,
+      open: openToTeacherRequests(center.settings),
       blocked: blocked.has(center.id),
     };
     return {
       id: center.id,
       name: center.name,
+      nameEn: center.nameEn,
       logoPath: center.logoPath,
       themeColor: center.themeColor,
       member: standing.member,

@@ -11,7 +11,7 @@ import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
 import { AUDIT_CATEGORIES, type AuditCategory } from "../audit-categories.ts";
-import { premiumEndDayError } from "../auth/premium.ts";
+import { premiumEndDayError, premiumStartDayError } from "../auth/premium.ts";
 import { SUPPORT_REASON_MAX } from "../support-mode.ts";
 import { visibilityWindowField } from "./settings.ts";
 import {
@@ -201,19 +201,10 @@ const catalogEntryFields = {
   kind: catalogKind,
   nameAr: catalogNameField,
   nameEn: catalogNameField,
-  /** "" (the "none" option) means no parent. */
-  parentId: z
-    .string()
-    .trim()
-    .max(64, "parentNotFound")
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
   defaultFixedCenterShare: catalogShareEgp,
   /** Y18 — an education system's school-year end (month 1–12, day 1–31; both empty = none). */
   yearEndMonth: catalogYearEndPart,
   yearEndDay: catalogYearEndPart,
-  /** A subject's grades (U3), posted as repeated `gradeIds` fields — the action reads them with `getAll`. */
-  gradeIds: z.array(z.string().trim().min(1, "gradeNotFound").max(64, "gradeNotFound")).max(500).default([]),
 };
 
 export const catalogEntryCreateSchema = z.object(catalogEntryFields);
@@ -326,11 +317,27 @@ export const premiumLookupSchema = z.object({
   email: z.string({ error: "emailRequired" }).trim().min(1, "emailRequired").max(254, "emailRequired"),
 });
 
-export const premiumGrantSchema = z.object({
-  locale: localeSchema,
-  userId: premiumUserId,
-  endDay: premiumEndDay,
-});
+/**
+ * Grant and Extend. `startDay` (AA2) is optional: left out, a grant starts
+ * today and an extension keeps the stored start. The rule beside the end day is
+ * `premiumStartDayError`, the writer's own.
+ */
+export const premiumGrantSchema = z
+  .object({
+    locale: localeSchema,
+    userId: premiumUserId,
+    startDay: z
+      .string()
+      .trim()
+      .max(10, "invalidStartDate")
+      .optional()
+      .transform((value) => value || undefined),
+    endDay: premiumEndDay,
+  })
+  .superRefine((value, ctx) => {
+    const error = value.startDay ? premiumStartDayError(value.startDay, value.endDay) : null;
+    if (error) ctx.addIssue({ code: "custom", path: ["startDay"], message: error });
+  });
 
 export const premiumRevokeSchema = z.object({
   locale: localeSchema,
@@ -372,20 +379,30 @@ export const adminUserProfileSchema = z.object({
   preferredLocale: localeSchema,
 });
 
+const optionalCatalogEntry = z
+  .string()
+  .trim()
+  .max(64, "notFound")
+  .optional()
+  .transform((value) => (value && value.length > 0 ? value : null));
+
+/** AA4: the account's grade and its education system — either may be empty. */
 export const adminUserGradeSchema = z.object({
   locale: localeSchema,
   userId: userIdField,
-  gradeId: z
-    .string()
-    .trim()
-    .max(64, "notFound")
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
+  gradeId: optionalCatalogEntry,
+  educationSystemId: optionalCatalogEntry,
 });
 
 // ── Support mode (Y20, D-Y20) ───────────────────────────────────────────────
 
 /** "Open as support" on /admin/centers/[id]: the branch and a required reason. */
+/** AA10 (T37): Exit from a workspace view — back to the teacher's user page. */
+export const workspaceViewExitSchema = z.object({
+  locale: localeSchema,
+  teacherId: z.string().trim().min(1).max(64),
+});
+
 export const supportStartSchema = z.object({
   locale: localeSchema,
   id: centerId,

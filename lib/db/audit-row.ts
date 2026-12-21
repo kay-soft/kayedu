@@ -85,6 +85,9 @@ export const FORBIDDEN_AUDIT_KEYS: ReadonlySet<string> = new Set([
   "methodLabelSnapshot",
   "displayNameAr",
   "displayNameEn",
+  // AA11 (D-AA11-5): an essay's answer and a mark's feedback are free text.
+  "answerText",
+  "feedback",
 ]);
 
 /** Actions whose rows are platform reference data, not a centre's audit trail. */

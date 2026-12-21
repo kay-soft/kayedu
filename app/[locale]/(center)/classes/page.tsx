@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { BookOpen, SearchX } from "lucide-react";
 
 import { AddClassDialog } from "@/app/[locale]/(center)/classes/add-class-dialog";
+import { CopyToTermDialog } from "@/app/[locale]/(center)/classes/copy-to-term-dialog";
 import {
   ClassRow,
   type ClassRowData,
@@ -21,7 +22,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { termOption } from "@/lib/term-options";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
@@ -31,10 +33,10 @@ import { prisma } from "@/lib/db/client";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { formatDayRange } from "@/lib/format";
-import { dateKey } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabelWithSelection, systemDefaultsById } from "@/lib/catalog";
 import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
@@ -55,6 +57,7 @@ export default async function ClassesPage({
     teacherId?: string;
     subjectId?: string;
     gradeId?: string;
+    educationSystemId?: string;
     page?: string;
   }>;
 }) {
@@ -62,11 +65,12 @@ export default async function ClassesPage({
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "class.manage");
 
-  const { teacherId, subjectId, gradeId, page: pageParam } = await searchParams;
+  const { teacherId, subjectId, gradeId, educationSystemId, page: pageParam } = await searchParams;
   const page = parsePageParam(pageParam);
   const pageSize = DEFAULT_PAGE_SIZE;
 
   const db = scoped(ctx);
+  const today = todayInTimezone(centreTimeZone(ctx.settings));
   const locale = await getLocale();
   const t = await getTranslations("Classes");
   const tCommon = await getTranslations("Settings.common");
@@ -75,9 +79,10 @@ export default async function ClassesPage({
     teacherId: teacherId || null,
     subjectId: subjectId || null,
     gradeId: gradeId || null,
+    educationSystemId: educationSystemId || null,
   });
 
-  const [classes, total, teachers, subjects, grades, educationSystems, rooms, roomLinks, holidays, terms] =
+  const [classes, total, teachers, subjects, grades, educationSystems, rooms, roomLinks, holidays, allTerms] =
     await Promise.all([
       db.classGroups.search({
         where,
@@ -92,8 +97,9 @@ export default async function ClassesPage({
       db.rooms.list(),
       db.roomLinks.list(),
       db.holidays.list(),
-      db.terms.listActive(),
+      db.terms.list(),
     ]);
+  const terms = allTerms.filter((term) => term.active);
   const sessionCounts = await classSessionCounts(
     prisma,
     ctx.center.id,
@@ -114,6 +120,7 @@ export default async function ClassesPage({
       teacherName: teacherByUserId.get(classGroup.teacherId) ?? tCommon("none"),
       subjectName: classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
       gradeName: classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
+      systemName: catalogLabelWithSelection(locale, classGroup.educationSystem),
       roomName: roomSet.rooms.map((room) => room.name).join(" + ") || null,
       price: classGroup.price,
       seats: roomSet.capacity,
@@ -131,13 +138,13 @@ export default async function ClassesPage({
     altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
+    defaultSubjectId: teacher.user.defaultSubjectId,
   }));
   // The list filter keeps every entry (an existing class may use one the
   // platform has since deactivated); the New class dialog offers only the
-  // entries still on offer (R8) — system → grade → subject, a subject only
-  // under a grade it links to (U3).
+  // entries still on offer (R8), a subject only where this branch teaches it (AA4).
   const inactiveLabel = (name: string) => `${name} · ${tCommon("inactive")}`;
-  const filterCatalog = buildCatalogFilter({ grades, subjects }, inactiveLabel);
+  const filterCatalog = buildCatalogFilter({ systems: educationSystems, grades, subjects }, inactiveLabel);
   const pickerCatalog = buildCatalogPicker({ systems: educationSystems, grades, subjects }, inactiveLabel);
   const roomOptions = rooms.map((room) => ({
     id: room.id,
@@ -145,15 +152,13 @@ export default async function ClassesPage({
     capacity: room.capacity,
     active: room.active,
   }));
-  const educationSystemDefaultFixedShare = Object.fromEntries(
-    educationSystems.map((system) => [system.id, system.defaultFixedCenterShare]),
-  );
 
   const buildHref = (targetPage: number) => {
     const params = new URLSearchParams();
     if (teacherId) params.set("teacherId", teacherId);
     if (subjectId) params.set("subjectId", subjectId);
     if (gradeId) params.set("gradeId", gradeId);
+    if (educationSystemId) params.set("educationSystemId", educationSystemId);
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
     return qs ? `${ROUTES.centerClasses}?${qs}` : ROUTES.centerClasses;
@@ -172,27 +177,29 @@ export default async function ClassesPage({
               date: dateKey(holiday.date),
               name: holiday.name,
             }))}
-            todayIso={dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date()))}
+            todayIso={dateKey(today)}
+          />
+          {/* AA5 (T13): the classes that go on next term, made again there with their students. */}
+          <CopyToTermDialog
+            teachers={teacherOptions}
+            catalog={filterCatalog}
+            allTerms={allTerms.map((term) => ({ value: term.id, label: term.name }))}
+            targetTerms={terms.filter((term) => term.endDate >= today).map((term) => termOption(term, today))}
+            todayIso={dateKey(today)}
           />
           {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
           <BottomActionBar>
           <AddClassDialog
             teachers={teacherOptions}
             catalog={pickerCatalog}
-            educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+            systemDefaults={systemDefaultsById(educationSystems)}
             rooms={roomOptions}
             roomLinks={roomLinks}
-            terms={terms.map((term) => ({
-              id: term.id,
-              name: term.name,
-              startDate: dateKey(term.startDate),
-              endDate: dateKey(term.endDate),
-            }))}
+            terms={terms.map((term) => termOption(term, today))}
             noneLabel={tCommon("none")}
             defaults={{
-              centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
-              centerShareValue: ctx.settings?.defaultShareValue ?? 15,
               lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
+              openToRequests: openToTeacherRequests(ctx.settings),
             }}
           />
           </BottomActionBar>
@@ -210,16 +217,16 @@ export default async function ClassesPage({
             teacherId={teacherId ?? ""}
             subjectId={subjectId ?? ""}
             gradeId={gradeId ?? ""}
+            educationSystemId={educationSystemId ?? ""}
             teachers={teacherOptions}
-            subjects={filterCatalog.subjects}
-            grades={filterCatalog.grades}
+            catalog={filterCatalog}
             allLabel={t("filters.all")}
             resetHref={ROUTES.centerClasses}
           />
 
           <ResultsRegion className="flex flex-col gap-4">
             {rows.length === 0 ? (
-              teacherId || subjectId || gradeId ? (
+              teacherId || subjectId || gradeId || educationSystemId ? (
                 <EmptyState
                   icon={<SearchX />}
                   tone="warning"

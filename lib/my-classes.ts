@@ -10,6 +10,7 @@ import {
   type StudentActiveClass,
 } from "@/lib/db/student-classes";
 import { todayInTimezone, type WeeklySlotRow } from "@/lib/scheduling";
+import { sessionLabelParts } from "@/lib/session-label";
 
 /**
  * **My classes (Y17, D-Y17)** — one profile's classes, shaped for the list and
@@ -28,6 +29,7 @@ export type MyClassItem = {
   classGroupId: string;
   /** "English · Grade 10" — null parts dropped; empty when the class has neither. */
   subjectName: string | null;
+  /** With its education system (AA4): "Grade 10 · IGCSE". */
   gradeName: string | null;
   /** The branch's name, or the workspace's for a private class. */
   centerName: string;
@@ -67,7 +69,7 @@ function toItem(
     centerId: profile.centerId,
     classGroupId: row.id,
     subjectName: catalogLabelWithSelection(locale, row.subject),
-    gradeName: catalogLabelWithSelection(locale, row.grade),
+    gradeName: sessionLabelParts(locale, { classGroup: row }).gradeName,
     centerName: profile.centerName,
     privateClass: profile.privateClass,
     teacherName: names.get(row.teacherId) ?? "—",

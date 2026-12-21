@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { NextPathInput } from "@/components/shell/next-path-input";
 import { Card, CardContent } from "@/components/ui/card";
 import { getOwnerOrgGroups, type TenantContext } from "@/lib/auth/tenant";
+import { branchName, orgGroupName } from "@/lib/branch-name";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -26,7 +27,7 @@ export async function PickBranchScreen({ ctx }: { ctx: TenantContext }) {
   ]);
   // `getTenantContext` only sets `rollupOrganizationId` after finding it here.
   const group = orgGroups.find((item) => item.organizationId === ctx.rollupOrganizationId);
-  const organization = group?.organizationName ?? "";
+  const organization = group ? orgGroupName(group, locale) : "";
 
   return (
     <Card>
@@ -49,7 +50,7 @@ export async function PickBranchScreen({ ctx }: { ctx: TenantContext }) {
                       <input type="hidden" name="selectionId" value={branch.id} />
                       <NextPathInput />
                       <SubmitButton variant="outline" className="w-full min-w-0 sm:w-auto">
-                        <span className="truncate">{branch.name}</span>
+                        <span className="truncate">{branchName(branch, locale)}</span>
                       </SubmitButton>
                     </form>
                   </li>

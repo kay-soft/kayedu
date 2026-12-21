@@ -1,4 +1,5 @@
 import { studentBranches, type StudentBranch } from "@/app/[locale]/(student)/student/assessments/scope";
+import { branchName } from "@/lib/branch-name";
 import { listStudentAssessments } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
 import { myClassDetailAt, myClassesAt, type MyClassDetail, type MyClassItem, type ProfileAt } from "@/lib/my-classes";
@@ -16,23 +17,23 @@ import { centreTimeZone } from "@/lib/scheduling";
  * profile: one `centerId` and that profile's id (rule 1), unioned in memory.
  */
 
-function profileOf({ ctx, student }: StudentBranch): ProfileAt {
+function profileOf({ ctx, student }: StudentBranch, locale: string): ProfileAt {
   return {
     centerId: ctx.center.id,
-    centerName: ctx.center.name,
+    centerName: branchName(ctx.center, locale),
     studentProfileId: student.studentProfileId,
     timeZone: centreTimeZone(ctx.settings),
     privateClass: ctx.center.kind === "PERSONAL",
   };
 }
 
-async function studentProfiles(userId: string): Promise<ProfileAt[]> {
-  return (await studentBranches(userId)).map(profileOf);
+async function studentProfiles(userId: string, locale: string): Promise<ProfileAt[]> {
+  return (await studentBranches(userId)).map((branch) => profileOf(branch, locale));
 }
 
 /** Every running class this student is ACTIVE in, across every branch and private class, soonest next session first. */
 export async function loadMyClasses(userId: string, now: Date, locale: string): Promise<MyClassItem[]> {
-  const profiles = await studentProfiles(userId);
+  const profiles = await studentProfiles(userId, locale);
   const perProfile = await Promise.all(profiles.map((profile) => myClassesAt(profile, now, locale)));
   return perProfile.flat().sort(byNextSession);
 }
@@ -71,7 +72,7 @@ export async function loadMyClass(
   now: Date,
   locale: string,
 ): Promise<{ detail: MyClassDetail; exams: MyClassAssessment[]; homework: MyClassAssessment[] } | null> {
-  const profile = (await studentProfiles(userId)).find((entry) => entry.centerId === centerId);
+  const profile = (await studentProfiles(userId, locale)).find((entry) => entry.centerId === centerId);
   if (!profile) return null;
   const detail = await myClassDetailAt(profile, classGroupId, now, locale);
   if (!detail) return null;

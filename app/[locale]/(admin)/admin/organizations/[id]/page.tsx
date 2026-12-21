@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { AdminNotesSection } from "@/components/admin/admin-notes-section";
+import { branchName, orgName } from "@/lib/branch-name";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { platformDeletedBranches } from "@/lib/db/branch-admin";
 import { prisma } from "@/lib/db/client";
@@ -52,7 +53,7 @@ export default async function AdminOrganizationDetailPage({
     listAdminNotes(prisma, { actorUserId: admin.id, subject: { organizationId: organization.id } }),
   ]);
   const used = branches.filter((branch) => branch.lifecycleState !== "ARCHIVED").length;
-  const name = locale === "en" && organization.nameEn ? organization.nameEn : organization.name;
+  const name = orgName(organization, locale);
 
   return (
     <div className="flex flex-col gap-6">
@@ -87,8 +88,8 @@ export default async function AdminOrganizationDetailPage({
               <Card className="h-full">
                 <CardContent className="flex h-full flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <BrandAvatar name={branch.name} themeColor={branch.themeColor} size="sm" />
-                    <span className="min-w-0 flex-1 truncate font-medium text-text-primary">{branch.name}</span>
+                    <BrandAvatar name={branchName(branch, locale)} themeColor={branch.themeColor} size="sm" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-text-primary">{branchName(branch, locale)}</span>
                     <Badge variant={LIFECYCLE_BADGE_VARIANT[branch.lifecycleState]}>
                       {tCenters(`lifecycle.${branch.lifecycleState}`)}
                     </Badge>
@@ -116,7 +117,7 @@ export default async function AdminOrganizationDetailPage({
       <DeletedBranches
         rows={deletedBranches.map((branch) => ({
           id: branch.id,
-          name: branch.name,
+          name: branchName(branch, locale),
           themeColor: branch.themeColor,
           deletedAt: branch.deletedAt!,
           restorableUntil: branch.restorableUntil,

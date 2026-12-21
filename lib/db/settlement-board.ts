@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient, SettlementStatus } from "@prisma/client";
 // module directly, outside the Next.js runtime.
 import { sessionLabelSelect } from "../session-label.ts";
 import { moneyNumber } from "./money-sums.ts";
-import { localPersonName } from "../person-name.ts";
+import { payerAt, type Payer } from "./signatures.ts";
 
 /**
  * The settlements **day view** (Y12, D-Y12) — what a branch owes each
@@ -19,8 +19,8 @@ import { localPersonName } from "../person-name.ts";
  *
  * - **collected** — non-voided, non-refunded payments' `amount` (the receipt's
  *   "collected, net of refunds");
- * - **discounts** by bearer — the frozen parts on non-voided payments (D-Y11
- *   item 7: the receipt's own rule);
+ * - **discounts** by bearer — the frozen parts on payments neither voided nor
+ *   refunded (D-AA7-1: the receipt's own rule);
  * - **branch share / teacher share** — the non-voided, non-refunded payments'
  *   frozen shares, so branch + teacher = collected;
  * - **payable** — the teacher share no live claim holds yet: exactly what
@@ -150,8 +150,8 @@ export async function settlementBoardRows(
         p."sessionId" AS "sessionId",
         (COUNT(*) FILTER (WHERE NOT p."voided"))::int AS "paidCount",
         COALESCE(SUM(p."amount") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "collected",
-        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountBranch",
-        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountTeacher",
+        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountBranch",
+        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountTeacher",
         COALESCE(SUM(p."centerShareSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "branchShare",
         COALESCE(SUM(p."teacherShareSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "teacherShare",
         COALESCE(SUM(p."teacherShareSnapshot") FILTER (
@@ -276,23 +276,10 @@ export async function settlementSlip(
   db: Db,
   centerId: string,
   session: BoardSession,
-): Promise<{ row: BoardRow; settlement: BoardSettlementRef; paidByName: { firstName: string; lastName: string } | null } | null> {
+): Promise<{ row: BoardRow; settlement: BoardSettlementRef; payer: Payer | null } | null> {
   const [row] = await settlementBoardRows(db, centerId, [session]);
   if (!row || row.state !== "settled" || !row.settlement) return null;
-  // The payer's name at this branch (rule 4: the relationship's own name),
-  // falling back to the account's default name.
-  const payerId = row.settlement.paidBy;
-  let paidByName: { firstName: string; lastName: string } | null = null;
-  if (payerId) {
-    const [membership, user] = await Promise.all([
-      db.membership.findFirst({
-        where: { centerId, userId: payerId },
-        select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
-        orderBy: { createdAt: "asc" },
-      }),
-      db.user.findUnique({ where: { id: payerId }, select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } }),
-    ]);
-    if (user) paidByName = localPersonName(membership ?? { firstName: null, lastName: null }, user);
-  }
-  return { row, settlement: row.settlement, paidByName };
+  // The payer's name at this branch (rule 4), and their signature here (AA7).
+  const payer = row.settlement.paidBy ? await payerAt(db, centerId, row.settlement.paidBy) : null;
+  return { row, settlement: row.settlement, payer };
 }

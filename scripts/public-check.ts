@@ -287,6 +287,8 @@ console.log("\nListing, logos, noindex, shell");
 
 check("only ACTIVE and GRACE are listable", [...PUBLIC_LIFECYCLE_STATES].sort().join(",") === "ACTIVE,GRACE");
 check("a listed branch also needs publicListing", /settings:\s*\{\s*is:\s*\{\s*publicListing:\s*true\s*\}\s*\}/.test(CATALOG));
+// AA1 (D-AA1): the setup checklist never holds a branch back — its state and its own switch decide, nothing else.
+check("Explore never reads the setup checklist or branch health", !/branch-health|CHECKLIST_ITEMS|setupIncomplete/.test(CATALOG));
 check("a listed class is active, accepts new students and has not ended", /active:\s*true/.test(CATALOG) && /acceptsNewStudents:\s*true/.test(CATALOG) && /endDate:\s*\{\s*gte:\s*todayInTimezone\(/.test(CATALOG));
 check("page sizes: branches 12, classes 20", EXPLORE_BRANCH_PAGE_SIZE === 12 && EXPLORE_CLASS_PAGE_SIZE === 20);
 

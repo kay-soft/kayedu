@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
+import { draftName, useDraftForm, useDraftState } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
 /**
@@ -19,8 +20,14 @@ import { cn } from "@/lib/utils";
  */
 function Switch({
   className,
+  checked,
+  defaultChecked,
+  onCheckedChange,
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+  // AA3: an uncontrolled, named switch keeps its state inside a `FormDraft` (docs/02 §8).
+  const kept = useDraftForm() !== null && checked === undefined && props.name !== undefined;
+  const [on, setOn] = useDraftState(kept ? draftName(props.name!, props.id) : null, defaultChecked ?? false);
   return (
     <SwitchPrimitive.Root
       className={cn(
@@ -33,10 +40,16 @@ function Switch({
         className,
       )}
       {...props}
+      checked={kept ? on : checked}
+      defaultChecked={kept ? undefined : defaultChecked}
+      onCheckedChange={(next, details) => {
+        if (kept) setOn(next);
+        onCheckedChange?.(next, details);
+      }}
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          "absolute top-1/2 size-[18px] -translate-y-1/2 rounded-full bg-white shadow-card",
+          "absolute top-1/2 size-[18px] -translate-y-1/2 rounded-full bg-thumb shadow-card",
           "transition-[inset-inline-start] duration-(--motion-quick) ease-(--ease-spring)",
           // A logical inset, so the thumb slides toward the end edge in
           // Arabic exactly as it does in English (docs/04 §7).

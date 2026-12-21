@@ -335,7 +335,8 @@ async function main() {
     const victimAfter = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
     const emailAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: victim.id, centerId: orgCenter.id } });
     const personNotice = await prisma.notification.count({ where: { userId: victim.id, kind: "ACCOUNT_LINKED", centerId: orgCenter.id } });
-    const branchNotice = await prisma.notification.findFirst({ where: { userId: manager.id, kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
+    // AA1 (D-AA1, approved old → new): the branch's OWNERs and MANAGERs are told nothing.
+    const branchNotices = await prisma.notification.count({ where: { kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
 
     // 2. Never a relink: another login with the same email, or the same phone.
     const again = await signUp({ id: randomUUID(), email: victimEmail });
@@ -381,6 +382,11 @@ async function main() {
     await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: staffOnly.id, role: "RECEPTIONIST" as const, phone: phoneS }) });
     const byStaffPhone = await signUp({ id: randomUUID(), email: EMAIL("staff-s"), user_metadata: { phone: phoneS } });
     const unlinkedAfter = await prisma.user.findMany({ where: { id: { in: [child.id, staffOnly.id] } }, select: { authId: true } });
+    // AA9 (T8, OLD -> NEW): the sign-up link of a person never uses parentPhone
+    // (unchanged) — the separate family auto-link does.
+    const parentPhoneLink = byParentPhone.kind === "user"
+      ? await prisma.familyLink.findFirst({ where: { parentUserId: byParentPhone.user.id, studentUserId: child.id } })
+      : null;
 
     // 7. Staff fix it by hand: Unlink (the login keeps working as a blank
     //    account, the record stays), refused from a centre that doesn't hold
@@ -422,7 +428,7 @@ async function main() {
     return [
       ["email: the sign-up becomes the staff-created person at once", byEmail.kind === "user" && byEmail.user.id === victim.id && victimAfter.authId === authByEmail.id],
       ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
-      ["the person is told, and the branch's MANAGER is told with the person's id only", personNotice === 1 && (branchNotice?.payload as { userId?: string } | null)?.userId === victim.id],
+      ["the person is told; a link writes no branch notice (AA1)", personNotice === 1 && branchNotices === 0],
       ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
       ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
       ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],
@@ -431,6 +437,7 @@ async function main() {
       ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
       ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
       ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
+      ["AA9: the separate family auto-link makes that sign-up the child's parent (source PARENT_PHONE) — never the child", parentPhoneLink?.status === "ACTIVE" && parentPhoneLink.source === "PARENT_PHONE"],
       ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
       ["a spent lookup budget makes a normal account, never an error", /mayLook \? await findLinkTarget/.test(identitySource) && /identityLookupPerUser/.test(identitySource)],
       ["no AccountClaim is ever written", !/accountClaim\.(create|upsert|update)/.test(identitySource + linkSource)],
@@ -1246,9 +1253,12 @@ async function main() {
     ];
   });
 
+  // AA9 (T7): students have no photo — the student photo form is gone; the
+  // teacher photo (and every other picture) goes through the shared upload form.
   await assertSec("SEC-64", "photos are capped at about 1 MB and shrunk in the browser first (D-27)", () => [
     ["MAX_PHOTO_BYTES fits under the 1 MiB Server Action body", MAX_PHOTO_BYTES <= 1000 * 1024],
-    ["the photo form shrinks before sending", /shrinkImageForUpload\(photo, MAX_PHOTO_BYTES\)/.test(read("app/[locale]/(center)/students/[id]/photo-form.tsx"))],
+    ["the shared picture form shrinks before sending", /shrinkImageForUpload\(file, maxBytes, maxEdge\)/.test(read("components/shared/image-upload-form.tsx"))],
+    ["AA9: the student photo form is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/photo-form.tsx"))],
   ]);
 
   await assertSec("SEC-65", "photo changes are audited (D-28)", () => {
@@ -2138,13 +2148,14 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
   });
 
   await assertSec("SEC-22", "a FIXED centre cut above the price is refused, at configuration and when a price is lowered (D-15)", async () => {
-    const base = { locale: "en", teacherId: "t", roomId: "r", startDate: "2026-10-09", endDate: "2027-04-01", lateThresholdMinutes: "10" };
+    // AA4: the forms ask for an education system too — in the inputs only, so each refusal is still the cut's.
+    const base = { locale: "en", teacherId: "t", educationSystemId: "sys", roomId: "r", startDate: "2026-10-09", endDate: "2027-04-01", lateThresholdMinutes: "10" };
     const issue = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
       result.success ? null : result.error!.issues.map((i) => `${i.path.join(".")}:${i.message}`).join(",");
     const classAbove = issue(classGroupSchema.safeParse({ ...base, price: "100", centerShareType: "FIXED", shareValue: "500" }));
     const lowered = issue(classGroupUpdateSchema.safeParse({ ...base, id: "c", price: "10", centerShareType: "FIXED", shareValue: "15" }));
     const oneOff = issue(newOneOffSessionSchema.safeParse({
-      locale: "en", mode: "oneOff", title: "x", teacherId: "t", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
+      locale: "en", mode: "oneOff", title: "x", teacherId: "t", educationSystemId: "sys", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
       price: "100", centerShareType: "FIXED", shareValue: "500",
     }));
     const s = await session(today, 10_000);
@@ -2269,7 +2280,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
 
   await assertSec("SEC-58", "a free one-time session needs an explicit confirmation and is flagged (D-26)", async () => {
     const input = {
-      locale: "en", mode: "oneOff", title: "Free", teacherId: "t", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
+      locale: "en", mode: "oneOff", title: "Free", teacherId: "t", educationSystemId: "sys", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
       price: "0", centerShareType: "PERCENTAGE", shareValue: "0",
     };
     const unconfirmed = newOneOffSessionSchema.safeParse(input);

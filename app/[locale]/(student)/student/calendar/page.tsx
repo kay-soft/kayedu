@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SessionCalendar, type CalendarEntry } from "@/components/shared/session-calendar";
 import { studentCalendarEntry } from "@/components/shared/student-calendar-entry";
 import { getStudentScheduleContexts, requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import {
   ASSESSMENT_CALENDAR_TONES,
   STUDENT_CALENDAR_TONES,
@@ -86,7 +87,7 @@ export default async function StudentCalendarPage({
         const teachers = isPrivate
           ? await teacherDisplayNames(prisma, ctx.center.id, [...new Set(entries.map((row) => row.teacherId))], await getLocale())
           : null;
-        return { branch: ctx.center.name, entries, teachers };
+        return { branch: branchName(ctx.center, locale), entries, teachers };
       }),
     ),
     studentBookedUpcoming(prisma, session.user.id, now),
@@ -95,7 +96,7 @@ export default async function StudentCalendarPage({
       const teachers = await privateTeacherNames(branches);
       return Promise.all(
         branches.map(async ({ ctx, student }) => ({
-          branch: ctx.center.name,
+          branch: branchName(ctx.center, locale),
           teacher: teachers.get(ctx.center.id) ?? null,
           zone: centreTimeZone(ctx.settings),
           items: await listStudentAssessments(prisma, student, now, { within: assessmentCalendarWindow(range) }),
@@ -105,7 +106,9 @@ export default async function StudentCalendarPage({
   ]);
 
   const enrolledIds = new Set(perBranch.flatMap((entry) => entry.entries.map((row) => row.sessionId)));
-  const branchName = new Map(booked.map((entry) => [entry.centerId, entry.centerName]));
+  const branchNames = new Map(
+    booked.map((entry) => [entry.centerId, branchName({ name: entry.centerName, nameEn: entry.centerNameEn }, locale)]),
+  );
   // U8 — the student's own undo on a day-list row: leave an enrolled class,
   // cancel a booking that has not started. The parent's calendar shares the
   // entry but never this step.
@@ -134,7 +137,7 @@ export default async function StudentCalendarPage({
       }),
     ),
     ...bookedCalendarEntries(booked, range, enrolledIds, now).map((row) =>
-      withActions(row, studentCalendarEntry(row, branchName.get(row.centerId) ?? null, locale, tCommon("none"))),
+      withActions(row, studentCalendarEntry(row, branchNames.get(row.centerId) ?? null, locale, tCommon("none"))),
     ),
     ...assessments.flatMap(({ branch, teacher, zone: branchZone, items }) =>
       items.flatMap((item) => {

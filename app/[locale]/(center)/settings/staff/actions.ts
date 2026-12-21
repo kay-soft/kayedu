@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { branchName } from "@/lib/branch-name";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -84,7 +85,7 @@ export async function createInvitationAction(
   revalidatePath(staffPath(locale));
   return {
     token,
-    ...(target.center.id !== ctx.center.id ? { branchName: target.center.name } : {}),
+    ...(target.center.id !== ctx.center.id ? { branchName: branchName(target.center, locale) } : {}),
   };
 }
 

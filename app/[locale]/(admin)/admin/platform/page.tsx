@@ -214,7 +214,7 @@ export default async function AdminPlatformPage() {
                         href={ROUTES.adminCenter(row.centerId)}
                         className="inline-flex min-h-11 items-center truncate text-sm font-medium text-text-primary hover:underline md:min-h-0"
                       >
-                        {branchName(locale, row)}
+                        {branchName(row, locale)}
                       </Link>
                       <span className="text-xs text-text-secondary">
                         {t("mostActive.figures", { sessions: count(row.sessionsHeld), payments: count(row.payments) })}

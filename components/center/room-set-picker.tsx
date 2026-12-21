@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
+import { useDraftState } from "@/lib/client/form-draft";
 import { effectiveCapacity, linkedRoomIds, type RoomLinkPair } from "@/lib/rooms";
 
 export type RoomOption = {
@@ -53,8 +53,8 @@ export function RoomSetPicker({
 }) {
   const t = useTranslations("RoomSets");
   const tCommon = useTranslations("Settings.common");
-  const [roomId, setRoomId] = useState(defaultRoomId);
-  const [extraIds, setExtraIds] = useState<string[]>(defaultExtraIds);
+  const [roomId, setRoomId] = useDraftState(`${idPrefix}.roomId`, defaultRoomId);
+  const [extraIds, setExtraIds] = useDraftState<string[]>(`${idPrefix}.extraRoomIds`, defaultExtraIds);
 
   const stored = new Set([defaultRoomId, ...defaultExtraIds]);
   const offerable = (room: RoomOption) => room.active || stored.has(room.id);

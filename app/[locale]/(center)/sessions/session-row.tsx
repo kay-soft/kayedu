@@ -26,7 +26,7 @@ export type SessionRowData = {
   attendeeCount: number;
   enrolledCount: number;
   displayStatus: SessionDisplayStatus;
-  /** U2 — set on a session rescheduled away ("Show moved"): its replacement's slot. */
+  /** U2 — set on a session rescheduled away: its replacement's slot. */
   movedTo: { date: string; time: string } | null;
   /** U2 — set on a replacement: the slot it was moved from. */
   movedFrom: { date: string; time: string } | null;
@@ -62,7 +62,7 @@ export function SessionRow({ session, locale }: { session: SessionRowData; local
     <li
       className={cn(
         "grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:transition-ui md:hover:bg-surface-hover",
-        // U2 — a moved original is history: listed greyed, only under "Show moved".
+        // U2 — a moved original is history: listed greyed (always, since AA1).
         session.movedTo && "bg-surface-subtle text-text-secondary opacity-70",
       )}
     >

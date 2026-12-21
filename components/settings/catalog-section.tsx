@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import { Inbox, Pencil, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -21,6 +21,7 @@ import { Field } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -31,8 +32,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
-import { CATALOG_NAME_MAX } from "@/lib/catalog";
-import { formatMoney } from "@/lib/format";
+import { CATALOG_NAME_MAX, type SystemCut } from "@/lib/catalog";
+import { formatMoney, formatPercent } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -57,18 +58,27 @@ export type CatalogSelectionItem = {
   active: boolean;
   /** False once the platform has deactivated the entry: it keeps resolving in history but cannot be picked again. */
   catalogActive: boolean;
-  /** Piastres — only meaningful for kind EDUCATION_SYSTEM. */
-  basePrice?: number;
-  /** e.g. the parent education system's name, for a grade row. */
-  parentName?: string | null;
+  /** An education system's defaults (AA4, T20): piastres, and the branch's own cut or null. */
+  basePrice?: number | null;
+  ownCut?: SystemCut | null;
+  /** What a form fills in when the branch set no cut: the catalog's fixed amount, or null. */
+  catalogCut?: SystemCut | null;
+  /** A subject's limit (AA4): the two lists, both empty = everywhere. */
+  scope?: { gradeIds: string[]; educationSystemIds: string[] };
+  /** The limit in words ("Only Grade 10, Grade 11 · IGCSE"), or "Every grade and system". */
+  scopeSummary?: string;
 };
 
 export type CatalogPickOption = { value: string; label: string };
 
+/** What "Where we teach it" offers: this branch's own picks. */
+export type SubjectScopeOptions = { grades: CatalogPickOption[]; systems: CatalogPickOption[] };
+
 /**
  * One academic-catalog section (Education Systems / Grades / Subjects, M13)
  * on `/settings/catalog`: this centre's own picks (rename-for-itself in both
- * languages + price, deactivate, deselect) and a picker for anything active in
+ * languages, deactivate, deselect; AA4 — a system's default price and cut, and
+ * where a subject is taught) and a picker for anything active in
  * the global catalog not yet selected. Nothing here ever writes to the
  * canonical catalog row, only to this centre's own `CenterCatalogSelection`
  * rows. There is no "suggest" control (R8): a centre that needs an entry the
@@ -76,15 +86,16 @@ export type CatalogPickOption = { value: string; label: string };
  */
 export function CatalogSection({
   kind,
-  hasPricing,
   items,
   pickOptions,
+  scopeOptions,
   labels,
 }: {
   kind: CatalogEntryKind;
-  hasPricing: boolean;
   items: CatalogSelectionItem[];
   pickOptions: CatalogPickOption[];
+  /** Subjects only. */
+  scopeOptions?: SubjectScopeOptions;
   labels: {
     title: string;
     description: string;
@@ -97,7 +108,8 @@ export function CatalogSection({
   const tCommon = useTranslations("Settings.common");
   const tErrors = useTranslations("Settings.errors");
   const locale = useLocale();
-  const showDetails = hasPricing || items.some((item) => item.parentName);
+  const hasPricing = kind === "EDUCATION_SYSTEM";
+  const showDetails = kind !== "GRADE";
 
   const [pickState, pickFormAction] = useGuardedActionState(selectCatalogEntryAction, IDLE_ACTION_STATE);
   const tToast = useTranslations("Toasts");
@@ -132,22 +144,6 @@ export function CatalogSection({
               </Select>
             </Field>
 
-            {hasPricing ? (
-              <Field id={`${kind}-pick-price`} label={t("fields.basePrice")} className="sm:w-40">
-                <Input
-                  id={`${kind}-pick-price`}
-                  name="basePrice"
-                  type="number"
-                  dir="ltr"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  defaultValue="0.00"
-                  placeholder="1500.00"
-                />
-              </Field>
-            ) : null}
-
             <SubmitButton className="sm:w-auto">
               <Plus className="size-4" />
               {t("select")}
@@ -177,6 +173,7 @@ export function CatalogSection({
                 key={item.selectionId}
                 hasPricing={hasPricing}
                 showDetails={showDetails}
+                scopeOptions={scopeOptions}
                 item={item}
               />
             ))}
@@ -187,13 +184,153 @@ export function CatalogSection({
   );
 }
 
+/**
+ * AA4 (T20) — an education system's "Default price" and "Branch cut": what a
+ * new class or session on this system starts from. Blank = none set; with no
+ * cut of its own the branch starts from the catalog's amount, named in the hint.
+ */
+function SystemDefaultFields({
+  idPrefix,
+  price,
+  cut,
+  catalogCut,
+  errors,
+}: {
+  idPrefix: string;
+  price: number | null;
+  cut: SystemCut | null;
+  catalogCut: SystemCut | null;
+  errors?: Record<string, string>;
+}) {
+  const t = useTranslations("Settings.catalog");
+  const tErrors = useTranslations("Settings.errors");
+  const locale = useLocale();
+  const [type, setType] = useState<SystemCut["type"]>(cut?.type ?? "FIXED");
+  const error = (name: string) => (errors?.[name] ? tErrors(errors[name]) : undefined);
+  return (
+    <div className="grid gap-3 sm:basis-full sm:grid-cols-3">
+      <Field id={`${idPrefix}-price`} label={t("fields.defaultPrice")} hint={t("fields.defaultPriceHint")} optional error={error("basePrice")}>
+        <Input
+          id={`${idPrefix}-price`}
+          name="basePrice"
+          type="number"
+          dir="ltr"
+          inputMode="decimal"
+          min={0}
+          step="0.01"
+          defaultValue={price ? piastresToInputValue(price) : ""}
+          aria-invalid={errors?.basePrice ? true : undefined}
+        />
+      </Field>
+      <Field id={`${idPrefix}-cut-type`} label={t("fields.cutType")}>
+        <Select
+          id={`${idPrefix}-cut-type`}
+          name="defaultShareType"
+          value={type}
+          onValueChange={(next) => setType(next as SystemCut["type"])}
+        >
+          <option value="FIXED">{t("fields.cutFixed")}</option>
+          <option value="PERCENTAGE">{t("fields.cutPercent")}</option>
+        </Select>
+      </Field>
+      <Field
+        id={`${idPrefix}-cut-value`}
+        label={type === "FIXED" ? t("fields.cutValueEgp") : t("fields.cutValuePct")}
+        hint={
+          catalogCut
+            ? t("fields.cutHintCatalog", { amount: formatMoney(catalogCut.value, locale) })
+            : t("fields.cutHintNone")
+        }
+        optional
+        error={error("shareValue")}
+      >
+        <Input
+          id={`${idPrefix}-cut-value`}
+          name="shareValue"
+          type="number"
+          dir="ltr"
+          inputMode="decimal"
+          min={0}
+          {...(type === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
+          defaultValue={cut ? (cut.type === "FIXED" ? piastresToInputValue(cut.value) : String(cut.value)) : ""}
+          aria-invalid={errors?.shareValue ? true : undefined}
+        />
+      </Field>
+    </div>
+  );
+}
+
+/**
+ * AA4 (T11) — "Where we teach it": everywhere (the default), or only in chosen
+ * grades and/or systems. Grades and systems both chosen mean those grades **of**
+ * those systems.
+ */
+function SubjectScopeFields({
+  idPrefix,
+  scope,
+  options,
+  error,
+}: {
+  idPrefix: string;
+  scope: { gradeIds: string[]; educationSystemIds: string[] };
+  options: SubjectScopeOptions;
+  error?: string;
+}) {
+  const t = useTranslations("Settings.catalog.scope");
+  const limited = scope.gradeIds.length > 0 || scope.educationSystemIds.length > 0;
+  const [mode, setMode] = useState<"all" | "chosen">(limited ? "chosen" : "all");
+
+  const group = (name: string, legend: string, list: CatalogPickOption[], chosen: string[]) => (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium text-text-primary">{legend}</legend>
+      {list.length === 0 ? <p className="text-xs text-text-muted">{t("nonePicked")}</p> : null}
+      <div className="grid grid-cols-2 gap-x-2 @md:grid-cols-3">
+        {list.map((option) => {
+          const id = `${idPrefix}-${name}-${option.value}`;
+          return (
+            <label key={option.value} htmlFor={id} className="flex min-h-11 md:dense:min-h-9 cursor-pointer items-center gap-2 text-sm text-text-primary">
+              <Checkbox id={id} name={name} value={option.value} defaultChecked={chosen.includes(option.value)} />
+              <span className="min-w-0 break-words">{option.label}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+
+  return (
+    <div className="@container flex flex-col gap-3 sm:basis-full">
+      <Field id={`${idPrefix}-scope`} label={t("label")} hint={mode === "all" ? t("allHint") : t("chosenHint")} error={error}>
+        <Select
+          id={`${idPrefix}-scope`}
+          name="scopeMode"
+          value={mode}
+          onValueChange={(next) => setMode(next as "all" | "chosen")}
+          className="sm:max-w-sm"
+        >
+          <option value="all">{t("all")}</option>
+          <option value="chosen">{t("chosen")}</option>
+        </Select>
+      </Field>
+      {mode === "chosen" ? (
+        <div className="grid gap-4 rounded-xl border border-border bg-surface p-3 @2xl:grid-cols-2">
+          {group("scopeGradeId", t("grades"), options.grades, scope.gradeIds)}
+          {group("scopeSystemId", t("systems"), options.systems, scope.educationSystemIds)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CatalogRow({
   hasPricing,
   showDetails,
+  scopeOptions,
   item,
 }: {
   hasPricing: boolean;
   showDetails: boolean;
+  scopeOptions?: SubjectScopeOptions;
   item: CatalogSelectionItem;
 }) {
   const t = useTranslations("Settings.catalog");
@@ -222,33 +359,26 @@ function CatalogRow({
   if (editing) {
     return (
       <li className="rounded-xl border border-brand/30 bg-surface-subtle p-3">
-        <form action={updateFormAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        {/* Submitted without `<form action>`, which empties the fields after a refusal. */}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => updateFormAction(formData));
+          }}
+          noValidate
+          className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
+        >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="selectionId" value={item.selectionId} />
 
           {updateState.error ? (
             <div className="sm:basis-full">
-              <FormMessage>{tErrors(updateState.error)}</FormMessage>
+              <FormMessage>{tErrors(updateState.error, updateState.errorValues)}</FormMessage>
             </div>
           ) : null}
 
           <div className="grid gap-3 sm:basis-full sm:grid-cols-2">
-            <Field
-              id={`edit-${item.selectionId}-name-ar`}
-              label={t("fields.displayNameAr")}
-              hint={t("fields.displayNameHint")}
-              optional
-            >
-              <Input
-                id={`edit-${item.selectionId}-name-ar`}
-                name="displayNameAr"
-                dir="rtl"
-                lang="ar"
-                defaultValue={item.displayNameAr ?? ""}
-                placeholder={item.nameAr}
-                maxLength={CATALOG_NAME_MAX}
-              />
-            </Field>
             <Field
               id={`edit-${item.selectionId}-name-en`}
               label={t("fields.displayNameEn")}
@@ -265,21 +395,40 @@ function CatalogRow({
                 maxLength={CATALOG_NAME_MAX}
               />
             </Field>
+            <Field
+              id={`edit-${item.selectionId}-name-ar`}
+              label={t("fields.displayNameAr")}
+              hint={t("fields.displayNameHint")}
+              optional
+            >
+              <Input
+                id={`edit-${item.selectionId}-name-ar`}
+                name="displayNameAr"
+                dir="rtl"
+                lang="ar"
+                defaultValue={item.displayNameAr ?? ""}
+                placeholder={item.nameAr}
+                maxLength={CATALOG_NAME_MAX}
+              />
+            </Field>
           </div>
 
           {hasPricing ? (
-            <Field id={`edit-${item.selectionId}-price`} label={t("fields.basePrice")} className="sm:w-40">
-              <Input
-                id={`edit-${item.selectionId}-price`}
-                name="basePrice"
-                type="number"
-                dir="ltr"
-                inputMode="decimal"
-                min={0}
-                step="0.01"
-                defaultValue={piastresToInputValue(item.basePrice ?? 0)}
-              />
-            </Field>
+            <SystemDefaultFields
+              idPrefix={`edit-${item.selectionId}`}
+              price={item.basePrice ?? null}
+              cut={item.ownCut ?? null}
+              catalogCut={item.catalogCut ?? null}
+              errors={updateState.fieldErrors}
+            />
+          ) : null}
+          {scopeOptions && item.scope ? (
+            <SubjectScopeFields
+              idPrefix={`edit-${item.selectionId}`}
+              scope={item.scope}
+              options={scopeOptions}
+              error={updateState.fieldErrors?.scope ? tErrors(updateState.fieldErrors.scope) : undefined}
+            />
           ) : null}
 
           <div className="flex gap-2">
@@ -293,9 +442,18 @@ function CatalogRow({
     );
   }
 
-  const details = [item.parentName, hasPricing ? formatMoney(item.basePrice ?? 0, locale) : null]
-    .filter(Boolean)
-    .join(" · ");
+  // AA4: what a form starts from on this system, or where the subject is taught.
+  const cut = item.ownCut ?? item.catalogCut ?? null;
+  const details = hasPricing
+    ? [
+        item.basePrice ? t("summary.price", { amount: formatMoney(item.basePrice, locale) }) : t("summary.noPrice"),
+        cut
+          ? t(item.ownCut ? "summary.cut" : "summary.cutCatalog", {
+              cut: cut.type === "FIXED" ? formatMoney(cut.value, locale) : formatPercent(cut.value, locale),
+            })
+          : t("summary.noCut"),
+      ].join(" · ")
+    : (item.scopeSummary ?? "");
 
   return (
     <SettingsListRow
@@ -323,7 +481,7 @@ function CatalogRow({
                 // The price is money: formatted with its currency in the
                 // locale's digits — it had been a bare "200.00".
                 content: (
-                  <span className="truncate text-sm text-text-secondary">{details || "—"}</span>
+                  <span className="min-w-0 break-words text-sm text-text-secondary">{details || "—"}</span>
                 ),
               },
             ]
@@ -389,7 +547,9 @@ function CatalogRow({
       }
       notice={
         deselectState.error || toggleState.error ? (
-          <FormMessage>{tErrors((deselectState.error ?? toggleState.error)!)}</FormMessage>
+          <FormMessage>
+            {tErrors((deselectState.error ?? toggleState.error)!, deselectState.errorValues)}
+          </FormMessage>
         ) : null
       }
     />

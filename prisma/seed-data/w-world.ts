@@ -12,7 +12,7 @@
  * `acceptWorkspaceInvitation` / `enrolWorkspaceStudent`, `workspaceCheckIn` /
  * `workspaceRecordPayment` (the live session, real clock), the class engine,
  * and `createAssessment` / `publishAssessment` / `startAttempt` /
- * `saveAnswer` / `submitAttempt`. The direct writes — each commented where it
+ * `saveAnswer` / `submitAttempt` / `gradeAttempt` (AA11: an essay marked). The direct writes — each commented where it
  * happens — are the ones with no writer: the two fixed-plaintext dev codes
  * (and the renewal of their expiry), past workspace sessions, the student
  * profiles and enrolments a desk would type, and multi.experience's family
@@ -27,12 +27,14 @@
  * re-expired; nothing is deleted to make a re-run work.
  */
 import type { PrismaClient, Room, User } from "@prisma/client";
+import { nextWorkspaceColor } from "../../lib/workspace-colors.ts";
 
 import { isPremium } from "../../lib/auth/premium.ts";
 import { assessmentDefaults, type AssessmentDraft, type AssessmentSettings } from "../../lib/assessments.ts";
 import { ASSISTANT_LIMITS, detectPreset, sortPermissions, type AssistantPermission } from "../../lib/assistant-catalog.ts";
 import { createAssessment, homeworkDeadlineFor, publishAssessment, type AssessmentTeacher } from "../../lib/db/assessments.ts";
 import { resolveAssessmentStudent, saveAnswer, startAttempt, submitAttempt } from "../../lib/db/assessment-attempts.ts";
+import { gradeAttempt } from "../../lib/db/assessment-grading.ts";
 import {
   ASSISTANT_AUDIT_ACTIONS,
   assistantSlotsInUse,
@@ -52,7 +54,8 @@ import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
-import { workspaceAddCodes, workspaceCreateWorkbook, workspaceSellWorkbook } from "../../lib/db/workspace-workbooks.ts";
+import { workspaceCreateWorkbook, workspaceSellWorkbook } from "../../lib/db/workspace-workbooks.ts";
+import { workbookFiguresFor } from "../../lib/db/workbooks.ts";
 import { claimStudentCode } from "../../lib/db/students.ts";
 import { workspaceCheckIn, workspacePaymentMethod, workspaceRecordPayment } from "../../lib/db/workspace-attendance.ts";
 import { WORKSPACE_CODE_AUDIT } from "../../lib/db/workspace-share-codes.ts";
@@ -144,7 +147,7 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
  * — never re-granted, and no payment is invented for it.
  */
 async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
-  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumUntil: true } });
+  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumFrom: true, premiumUntil: true } });
   if (user.premiumUntil !== null) {
     return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
@@ -176,7 +179,7 @@ type DowntownStudent = { key: string; userId: string; profileId: string; login: 
  */
 async function ensureDowntownProfile(
   ctx: Ctx,
-  spec: { key: string; userId: string; first: string; last: string; email: string | null; gradeId: string; phone: string | null; parentFirst: string; parentLast: string },
+  spec: { key: string; userId: string; first: string; last: string; email: string | null; gradeId: string; educationSystemId: string; phone: string | null; parentFirst: string; parentLast: string },
 ): Promise<string> {
   const centerId = ctx.downtown.centerId;
   const existing = await ctx.prisma.studentProfile.findFirst({ where: { centerId, userId: spec.userId }, select: { id: true } });
@@ -190,6 +193,7 @@ async function ensureDowntownProfile(
         centerId,
         studentCode,
         gradeId: spec.gradeId,
+        educationSystemId: spec.educationSystemId,
         ...bilingualName(spec.first, spec.last),
         email: spec.email?.toLowerCase() ?? null,
         phone: spec.phone,
@@ -213,8 +217,8 @@ async function ensureDowntownProfile(
   return profile.id;
 }
 
-/** The new non-login Secondary 2 students of teacher.premium's Downtown class (generated, deterministic). */
-async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<DowntownStudent[]> {
+/** The new non-login Grade 11 students of teacher.premium's Downtown class (generated, deterministic). */
+async function ensureNewDowntownStudents(ctx: Ctx, place: { gradeId: string; educationSystemId: string }): Promise<DowntownStudent[]> {
   const rng = makeRng(hashString("x1:downtown-physics"));
   const taken = new Set<string>();
   const out: DowntownStudent[] = [];
@@ -247,7 +251,8 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
       first: person.firstName,
       last: person.lastName,
       email,
-      gradeId,
+      gradeId: place.gradeId,
+      educationSystemId: place.educationSystemId,
       phone: phone.canonical,
       parentFirst: parent.name,
       parentLast: person.lastName,
@@ -259,12 +264,18 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
 
 // ── teacher.premium's Downtown class (FIXED cut, no history) ───────────────
 
-async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<{ id: string; gradeId: string }> {
+async function ensurePremiumDowntownClass(
+  ctx: Ctx,
+  teacherId: string,
+): Promise<{ id: string; gradeId: string; educationSystemId: string }> {
   const def = PREMIUM_DOWNTOWN_CLASS;
   const centerId = ctx.downtown.centerId;
-  const { subjectId, gradeId } = ctx.catalog.pair(def.system, def.grade, def.subject);
-  const existing = await ctx.prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, teacherId }, select: { id: true } });
-  if (existing) return { id: existing.id, gradeId };
+  const { subjectId, gradeId, educationSystemId } = ctx.catalog.place(def.system, def.grade, def.subject);
+  const existing = await ctx.prisma.classGroup.findFirst({
+    where: { centerId, subjectId, gradeId, educationSystemId, teacherId },
+    select: { id: true },
+  });
+  if (existing) return { id: existing.id, gradeId, educationSystemId };
   // Sessions from tomorrow on: nothing of it is history, nothing is paid.
   const created = await createClassWithSessions(
     ctx.prisma,
@@ -273,7 +284,7 @@ async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<
       teacherId,
       subjectId,
       gradeId,
-      educationSystemId: ctx.catalog.systemIds[def.system],
+      educationSystemId,
       roomId: ctx.downtown.rooms[def.room].id,
       extraRoomIds: [],
       price: def.price,
@@ -291,7 +302,7 @@ async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<
     { confirmConflicts: true, actorUserId: ctx.downtown.actorId, now: ctx.now },
   );
   if (!created.ok) failed("teacher.premium's Downtown class", created);
-  return { id: created.classGroupId, gradeId };
+  return { id: created.classGroupId, gradeId, educationSystemId };
 }
 
 /**
@@ -330,7 +341,13 @@ type AssessmentSpec = {
   publish: boolean;
   /** The clock the create and publish run on (backdated for a closed exam). */
   clock: Date;
+  /** AA11 (T46): one essay question (5 points) after the multiple-choice ones. */
+  essay?: boolean;
 };
+
+/** AA11: the seeded essay question, and the answer a seeded student writes. */
+const ESSAY_QUESTION = { text: "Explain, in your own words, why a series circuit stops when one bulb fails.", points: 5 };
+const ESSAY_ANSWER = "In a series circuit there is only one path for the current, so a broken bulb opens the circuit and no current flows.";
 
 const QUESTION_BANK = [
   { text: "Which unit measures force?", options: ["Newton", "Joule", "Watt", "Pascal"] },
@@ -348,11 +365,15 @@ function draftFor(spec: AssessmentSpec): AssessmentDraft {
     windowEnd: spec.type === "EXAM" ? (spec.windowEnd ?? null) : null,
     deadline: spec.type === "HOMEWORK" ? (spec.deadline ?? null) : null,
     // The first option is the correct one; `shuffle` (an exam's default) reorders it for the student.
-    questions: QUESTION_BANK.map((question) => ({
-      text: question.text,
-      points: 1,
-      options: question.options.map((text, index) => ({ text, isCorrect: index === 0 })),
-    })),
+    questions: [
+      ...QUESTION_BANK.slice(0, spec.essay ? 2 : QUESTION_BANK.length).map((question) => ({
+        kind: "MULTIPLE_CHOICE" as const,
+        text: question.text,
+        points: spec.essay ? 2 : 1,
+        options: question.options.map((text, index) => ({ text, isCorrect: index === 0 })),
+      })),
+      ...(spec.essay ? [{ kind: "ESSAY" as const, text: ESSAY_QUESTION.text, points: ESSAY_QUESTION.points, options: [] }] : []),
+    ],
   };
 }
 
@@ -401,6 +422,12 @@ async function ensureAttempt(ctx: Ctx, centerId: string, assessmentId: string, u
     include: { options: { orderBy: { position: "asc" } } },
   });
   for (const [index, question] of questions.entries()) {
+    // AA11: an essay is answered in words.
+    if (question.kind === "ESSAY") {
+      const saved = await saveAnswer(ctx.prisma, student, started.attemptId, { questionId: question.id, text: ESSAY_ANSWER }, new Date(startedAt.getTime() + (index + 1) * MINUTE));
+      if (!saved.ok) failed("save essay", saved);
+      continue;
+    }
     const correct = question.options.find((option) => option.isCorrect) ?? question.options[0];
     const wrong = question.options.find((option) => !option.isCorrect) ?? question.options[0];
     const saved = await saveAnswer(
@@ -557,8 +584,16 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
 // ── Workspaces ──────────────────────────────────────────────────────────────
 
 async function ensureWorkspace(ctx: Ctx, ownerId: string, name: string, now: Date): Promise<string> {
-  const existing = await ctx.prisma.center.findFirst({ where: { ...ownedWorkspaceWhere(ownerId), name }, select: { id: true } });
-  if (existing) return existing.id;
+  const existing = await ctx.prisma.center.findFirst({ where: { ...ownedWorkspaceWhere(ownerId), name }, select: { id: true, color: true } });
+  if (existing) {
+    // AA10 (T32): a workspace seeded before colours existed takes the first one its teacher does not use.
+    if (!existing.color) {
+      const used = await ctx.prisma.center.findMany({ where: ownedWorkspaceWhere(ownerId), select: { color: true } });
+      await ctx.prisma.center.update({ where: { id: existing.id }, data: { color: nextWorkspaceColor(used.map((row) => row.color)) } });
+    }
+    return existing.id;
+  }
+  // AA10 (T32): `createWorkspace` gives a new workspace the first colour its teacher does not use yet.
   const created = await createWorkspace(ctx.prisma, ownerId, { name }, now);
   if (!created.ok) failed(`workspace "${name}"`, created);
   return created.workspaceId;
@@ -571,17 +606,20 @@ async function ensureWorkspaceClass(
   def: Pick<WorkspaceClassDef, "system" | "grade" | "subject" | "price" | "start" | "end">,
   period: { startDate: Date; endDate: Date; day: number },
   now: Date,
-): Promise<{ id: string; gradeId: string; price: number }> {
-  const { subjectId, gradeId } = ctx.catalog.pair(def.system, def.grade, def.subject);
-  const existing = await ctx.prisma.classGroup.findFirst({ where: { centerId: workspaceId, subjectId, gradeId }, select: { id: true } });
-  if (existing) return { id: existing.id, gradeId, price: def.price };
+): Promise<{ id: string; gradeId: string; educationSystemId: string; price: number }> {
+  const { subjectId, gradeId, educationSystemId } = ctx.catalog.place(def.system, def.grade, def.subject);
+  const existing = await ctx.prisma.classGroup.findFirst({
+    where: { centerId: workspaceId, subjectId, gradeId, educationSystemId },
+    select: { id: true },
+  });
+  if (existing) return { id: existing.id, gradeId, educationSystemId, price: def.price };
   // The cut is never posted: the writer forces PERCENTAGE 0 (D-W24, rule 15).
   const created = await createWorkspaceClass(
     ctx.prisma,
     ownerId,
     workspaceId,
     {
-      educationSystemId: ctx.catalog.systemIds[def.system],
+      educationSystemId,
       gradeId,
       subjectId,
       price: def.price,
@@ -593,7 +631,7 @@ async function ensureWorkspaceClass(
     { confirmConflicts: true, now },
   );
   if (!created.ok) failed(`workspace class ${def.subject} ${def.grade}`, created);
-  return { id: created.classGroupId, gradeId, price: def.price };
+  return { id: created.classGroupId, gradeId, educationSystemId, price: def.price };
 }
 
 /** A typed workspace student, found by its phone in this workspace, or added through the W8b writer. */
@@ -601,7 +639,7 @@ async function ensureWorkspaceStudent(
   ctx: Ctx,
   ownerId: string,
   workspaceId: string,
-  input: { first: string; last: string; phone: { raw: string; canonical: string }; gradeId: string },
+  input: { first: string; last: string; phone: { raw: string; canonical: string }; gradeId: string; educationSystemId: string },
   now: Date,
 ): Promise<string> {
   const existing = await ctx.prisma.studentProfile.findFirst({
@@ -613,7 +651,7 @@ async function ensureWorkspaceStudent(
     ctx.prisma,
     ownerId,
     workspaceId,
-    { ...bilingualName(input.first, input.last), phone: input.phone.raw, gradeId: input.gradeId },
+    { ...bilingualName(input.first, input.last), phone: input.phone.raw, gradeId: input.gradeId, educationSystemId: input.educationSystemId },
     { now },
   );
   if (!added.ok) failed(`workspace student ${input.first}`, added);
@@ -827,14 +865,14 @@ async function seedWorkspaceSession(
  * Z8 (D-Z08) — teacher.premium's own workbook and codes product in Premium
  * Physics, through the real writers, idempotent and resumable (each step
  * looks for what it would write first):
- *  - the workbook (the Secondary 3 class's, 20 copies, `workspaceCreateWorkbook`
+ *  - the workbook (the Grade 12 class's, 20 copies, `workspaceCreateWorkbook`
  *    at the forced 0 cut);
  *  - a sale at a check-in on a closed extra session two days back: the
  *    check-in, then one transaction of the payment and the workbook sale
  *    (Y14's `sellSessionWorkbooksOrThrow`, backdated like the history), then
  *    the close — the workspace's own engine, as at a branch;
  *  - a sale from the product's page (`workspaceSellWorkbook`);
- *  - the codes product, five codes (`workspaceAddCodes`) and one code sold.
+ *  - the code-card product, five cards received at creation and one sold.
  */
 async function seedZ8WorkspaceProducts(
   ctx: Ctx,
@@ -946,7 +984,7 @@ async function seedZ8WorkspaceProducts(
       prisma,
       actor,
       workspaceId,
-      { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.page) }, expectedUnitPrice: plan.workbook.price, sessionId: null, outsideBuyerConfirmed: false },
+      { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.page) }, expectedUnitPrice: plan.workbook.price, sessionId: null },
       ctx.now,
     );
     if (!sold.ok) failed("Z8 page sale", sold);
@@ -954,30 +992,32 @@ async function seedZ8WorkspaceProducts(
   const bookSales = await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: bookId, voided: false } });
   out.push(`workbook "${plan.workbook.title}": ${plan.workbook.copies} received, ${bookSales} sold (one at a check-in), cut 0`);
 
-  // The codes product.
+  // The code-card product (AA8, T28): its cards received at creation, a quantity.
   let codes = await prisma.workbook.findFirst({ where: { centerId: workspaceId, title: plan.codes.title, deletedAt: null }, select: { id: true } });
   if (!codes) {
-    const made = await workspaceCreateWorkbook(prisma, actor, workspaceId, { title: plan.codes.title, price: plan.codes.price, classGroupId: null, kind: "CODE" }, ctx.now);
+    const made = await workspaceCreateWorkbook(
+      prisma,
+      actor,
+      workspaceId,
+      { title: plan.codes.title, price: plan.codes.price, classGroupId: null, kind: "CODE", initialCopies: plan.codes.quantity },
+      ctx.now,
+    );
     if (!made.ok) failed("Z8 workspace codes product", made);
     codes = { id: made.workbookId };
   }
   const codesId = codes.id;
-  if ((await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
-    const added = await workspaceAddCodes(prisma, actor, workspaceId, { workbookId: codesId, codes: plan.codes.codes, note: null, restock: null }, ctx.now);
-    if (!added.ok) failed("Z8 add codes", added);
-  }
   if ((await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
     const sold = await workspaceSellWorkbook(
       prisma,
       actor,
       workspaceId,
-      { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.code) }, expectedUnitPrice: plan.codes.price, sessionId: null, outsideBuyerConfirmed: false },
+      { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.code) }, expectedUnitPrice: plan.codes.price, sessionId: null },
       ctx.now,
     );
     if (!sold.ok) failed("Z8 code sale", sold);
   }
-  const inStock = await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId, saleId: null, outMovementId: null } });
-  out.push(`codes "${plan.codes.title}": ${plan.codes.codes.length} added, ${inStock} in stock`);
+  const { onHand } = await workbookFiguresFor(prisma, workspaceId, codesId);
+  out.push(`codes "${plan.codes.title}": ${plan.codes.quantity} cards received, ${onHand} on hand`);
   return out;
 }
 
@@ -1082,7 +1122,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
 
   // ── teacher.premium at Downtown: the FIXED-cut class, its roster ─────────
   const downtownClass = await ensurePremiumDowntownClass(ctx, premiumId);
-  const newStudents = await ensureNewDowntownStudents(ctx, downtownClass.gradeId);
+  const newStudents = await ensureNewDowntownStudents(ctx, downtownClass);
   const invitedProfileId = await ensureDowntownProfile(ctx, {
     key: W_PEOPLE.invited.key,
     userId: invitedId,
@@ -1090,6 +1130,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     last: W_PEOPLE.invited.last,
     email: W_PEOPLE.invited.email,
     gradeId: downtownClass.gradeId,
+    educationSystemId: downtownClass.educationSystemId,
     phone: ctx.phones.forKey(W_PEOPLE.invited.key).canonical,
     parentFirst: "Hoda",
     parentLast: W_PEOPLE.invited.last,
@@ -1101,13 +1142,14 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     last: W_PEOPLE.multi.last,
     email: W_PEOPLE.multi.email,
     gradeId: downtownClass.gradeId,
+    educationSystemId: downtownClass.educationSystemId,
     phone: ctx.phones.forKey(W_PEOPLE.multi.key).canonical,
     parentFirst: "Sherif",
     parentLast: W_PEOPLE.multi.last,
   });
   const roster = [ctx.downtown.youssefProfileId, ...newStudents.map((s) => s.profileId), invitedProfileId, multiProfileId];
   const enrolled = await enrolDowntown(ctx, downtownClass.id, roster);
-  line(`  Downtown: Physics · Secondary 2 (teacher.premium, FIXED 30 EGP of 150): ${roster.length} enrolled (${enrolled} new), upcoming sessions only`);
+  line(`  Downtown: Physics · Grade 11 (teacher.premium, FIXED 30 EGP of 150): ${roster.length} enrolled (${enrolled} new), upcoming sessions only`);
 
   // ── multi.experience: student.new's parent (a FIXTURE) ────────────────────
   // FIXTURE the writer would refuse: `acceptFamilyCode` refuses a student
@@ -1134,7 +1176,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
   const wsRoomId = await workspaceRoomId(prisma, wsId);
   if (!wsRoomId) throw new Error("The workspace has no hidden room");
   const historyStart = addDays(ctx.today, -PREMIUM_WORKSPACE.historyDays);
-  const wsClasses = new Map<string, { id: string; gradeId: string; price: number; def: WorkspaceClassDef }>();
+  const wsClasses = new Map<string, { id: string; gradeId: string; educationSystemId: string; price: number; def: WorkspaceClassDef }>();
   for (const def of PREMIUM_WORKSPACE.classes) {
     const row = await ensureWorkspaceClass(ctx, premiumId, wsId, def, { startDate: historyStart, endDate: ctx.fullYearEnd, day: def.day }, ctx.now);
     wsClasses.set(def.key, { ...row, def });
@@ -1151,7 +1193,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
       if (!user.phone) throw new Error(`${def.account} has no User.phone to be invited by`);
       phone = { raw: user.phone, canonical: user.phone };
     }
-    const profileId = await ensureWorkspaceStudent(ctx, premiumId, wsId, { first: def.first, last: def.last, phone, gradeId: klass.gradeId }, ctx.now);
+    const profileId = await ensureWorkspaceStudent(ctx, premiumId, wsId, { first: def.first, last: def.last, phone, gradeId: klass.gradeId, educationSystemId: klass.educationSystemId }, ctx.now);
     wsProfiles.set(def.key, profileId);
     if (accountId) {
       const state = await settleInvitation(ctx, premiumId, wsId, profileId, accountId, def.account === "wsStudent");
@@ -1249,6 +1291,44 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     if (await ensureAttempt(ctx, downtownId, optics.id, userId, new Date(at(-5.5).getTime() + index * 20 * MINUTE), [2, 1, 3][index])) attempts += 1;
   }
   branch.push(`closed "Waves exam" (revealed) ${waves.state}`, `closed "Optics exam" (hidden) ${optics.state}`, `${attempts} new attempt(s)`);
+  // AA11 (T46): a closed exam with an essay, results in points — student.downtown's
+  // essay marked 3 / 5 by the teacher (through `gradeAttempt`), another still waiting.
+  const essayExam = await ensureAssessment(ctx, branchTeacher, {
+    title: "Circuits essay exam",
+    type: "EXAM",
+    classGroupId: downtownClass.id,
+    windowStart: at(-4),
+    windowEnd: at(-3),
+    settings: { showScore: true, showCorrectAnswers: true, scoreMode: "POINTS" },
+    essay: true,
+    publish: true,
+    clock: at(-5),
+  });
+  let essayAttempts = 0;
+  for (const [index, userId] of [takers[0], takers[1]].entries()) {
+    if (await ensureAttempt(ctx, downtownId, essayExam.id, userId, new Date(at(-3.5).getTime() + index * 20 * MINUTE), 2)) essayAttempts += 1;
+  }
+  const youssefEssay = await prisma.assessmentAttempt.findFirst({
+    where: { centerId: downtownId, assessmentId: essayExam.id, studentProfile: { userId: youssefUserId }, gradingStatus: "PENDING" },
+    select: { id: true },
+  });
+  if (youssefEssay) {
+    const essayQuestion = await prisma.assessmentQuestion.findFirstOrThrow({ where: { centerId: downtownId, assessmentId: essayExam.id, kind: "ESSAY" }, select: { id: true } });
+    const marked = await gradeAttempt(
+      prisma,
+      { userId: premiumId },
+      branchTeacher,
+      {
+        assessmentId: essayExam.id,
+        attemptId: youssefEssay.id,
+        marks: [{ questionId: essayQuestion.id, points: 3, feedback: "Right idea — name the open circuit and the single path." }],
+        finish: true,
+      },
+      ctx.now,
+    );
+    if (!marked.ok) failed("grade essay", marked);
+  }
+  branch.push(`closed "Circuits essay exam" (points, one marked) ${essayExam.state}`, `${essayAttempts} essay attempt(s)`);
   line(`  Downtown assessments: ${branch.join("; ")}`);
 
   // ── Assessments in the workspace (W9) ─────────────────────────────────────
@@ -1298,7 +1378,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
   const tick = (minutes: number) => new Date(clock.getTime() + minutes * MINUTE);
   const clockDay = todayInTimezone(TZ, clock);
 
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: expiredId }, select: { premiumUntil: true } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: expiredId }, select: { premiumFrom: true, premiumUntil: true } });
   const ownsOne = (await prisma.center.count({ where: ownedWorkspaceWhere(expiredId) })) > 0;
   let premiumState: string;
   if (user.premiumUntil === null && !ownsOne) {
@@ -1324,7 +1404,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
     tick(2),
   );
   const phone = ctx.phones.forKey(def.student.key);
-  const profileId = await ensureWorkspaceStudent(ctx, expiredId, wsId, { first: def.student.first, last: def.student.last, phone, gradeId: klass.gradeId }, tick(3));
+  const profileId = await ensureWorkspaceStudent(ctx, expiredId, wsId, { first: def.student.first, last: def.student.last, phone, gradeId: klass.gradeId, educationSystemId: klass.educationSystemId }, tick(3));
   await ensureWorkspaceEnrolment(ctx, expiredId, wsId, klass.id, profileId, tick(4));
 
   // Its one past session (the class engine made it on the backdated clock): checked in, paid, closed.

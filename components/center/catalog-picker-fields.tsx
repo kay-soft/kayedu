@@ -5,11 +5,8 @@ import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
 import { Select } from "@/components/ui/select";
-import {
-  gradesForSystem,
-  subjectsForGrade,
-  type CatalogPickerData,
-} from "@/lib/catalog-picker";
+import { subjectsOffered, type CatalogPickerData } from "@/lib/catalog-picker";
+import { useDraftState } from "@/lib/client/form-draft";
 
 export type CatalogPickerValues = {
   educationSystemId: string;
@@ -18,20 +15,21 @@ export type CatalogPickerValues = {
 };
 
 /**
- * The education system → grade → subject picker every catalog form shares
- * (U3, docs/04-design-system.md §5 "Catalog pickers"): class create/edit, the
- * one-time session, and both teacher class requests.
+ * The education system → grade → subject picker every catalog form shares (U3;
+ * AA4, docs/04-design-system.md §5 "Catalog pickers"): class create/edit, the
+ * one-time session, both teacher requests and the workspace class.
  *
- * - The system narrows the grades (no system = every grade). Changing it
- *   clears a grade that is not in it, and with it the subject.
- * - The subject is disabled until a grade is chosen and lists only the
- *   subjects linked to that grade and offered here; changing the grade clears
- *   a subject that is no longer valid. Picking a grade with no system chosen
- *   fills in the grade's system.
- * - `systemName` null = the system is a narrowing aid only and posts nothing
- *   (a one-time session and a teacher request store no system).
+ * - The three lists are independent: grades are shared by every system, and a
+ *   subject is offered everywhere unless the branch limits it — then it leaves
+ *   the list for a grade or a system outside its limit, and a subject already
+ *   chosen is cleared with a word under the field.
+ * - The system is **required** (D-AA4-4): two classes with the same grade and
+ *   subject in different systems are different classes.
+ * - `preferredSubjectId` (T35) fills an **empty** subject: the teacher's
+ *   default on their own forms, the chosen teacher's on the branch's. It
+ *   follows a change of teacher until someone picks a subject themselves.
  *
- * The server re-checks the pair either way (`isPairOffered`, refused as
+ * The server re-checks the three either way (`isOffered`, refused as
  * `subjectNotInGrade`). Renders three `Field`s as siblings — the caller owns
  * the grid.
  */
@@ -39,7 +37,7 @@ export function CatalogPickerFields({
   idPrefix,
   data,
   defaultValues,
-  systemName = "educationSystemId",
+  preferredSubjectId = null,
   noneLabel,
   errors,
   onSystemChange,
@@ -47,65 +45,78 @@ export function CatalogPickerFields({
   idPrefix: string;
   data: CatalogPickerData;
   defaultValues?: Partial<CatalogPickerValues>;
-  systemName?: string | null;
+  preferredSubjectId?: string | null;
   noneLabel: string;
   errors?: Partial<Record<keyof CatalogPickerValues, string | undefined>>;
   onSystemChange?: (educationSystemId: string) => void;
 }) {
   const t = useTranslations("CatalogPicker");
-  const [systemId, setSystemId] = useState(defaultValues?.educationSystemId ?? "");
-  const [gradeId, setGradeId] = useState(defaultValues?.gradeId ?? "");
-  const [subjectId, setSubjectId] = useState(defaultValues?.subjectId ?? "");
+  const [systemId, setSystemId] = useDraftState(`${idPrefix}.systemId`, defaultValues?.educationSystemId ?? "");
+  const [gradeId, setGradeId] = useDraftState(`${idPrefix}.gradeId`, defaultValues?.gradeId ?? "");
+  const offeredFor = (nextSystemId: string, nextGradeId: string) =>
+    subjectsOffered(data.subjects, nextSystemId, nextGradeId);
+  const preferred = (nextSystemId: string, nextGradeId: string) =>
+    preferredSubjectId && offeredFor(nextSystemId, nextGradeId).some((option) => option.value === preferredSubjectId)
+      ? preferredSubjectId
+      : "";
 
-  const narrowed = gradesForSystem(data.grades, systemId);
-  // A record whose grade sits outside its system (pre-U3 data) still shows it.
-  const currentGrade = data.grades.find((grade) => grade.value === gradeId);
-  const gradeOptions =
-    currentGrade && !narrowed.includes(currentGrade) ? [...narrowed, currentGrade] : narrowed;
-  const subjectOptions = subjectsForGrade(data.subjects, gradeId);
-  const linked = (nextGradeId: string, nextSubjectId: string) =>
-    subjectsForGrade(data.subjects, nextGradeId).some((subject) => subject.value === nextSubjectId);
+  const [subjectId, setSubjectId] = useDraftState(
+    `${idPrefix}.subjectId`,
+    defaultValues?.subjectId || preferred(systemId, gradeId),
+  );
+  // A subject someone picked (or a record already had) is never replaced by a default.
+  const [touched, setTouched] = useDraftState(`${idPrefix}.subjectTouched`, Boolean(defaultValues?.subjectId));
+  const [cleared, setCleared] = useState(false);
 
-  function changeSystem(next: string) {
-    setSystemId(next);
-    onSystemChange?.(next);
-    const grade = data.grades.find((option) => option.value === gradeId);
-    if (next && grade && grade.systemId !== next) {
-      setGradeId("");
+  // Adjusted while rendering, like every "reset when a prop changes" here: the
+  // default belongs to the teacher now chosen.
+  const [seenPreferred, setSeenPreferred] = useState(preferredSubjectId);
+  if (seenPreferred !== preferredSubjectId) {
+    setSeenPreferred(preferredSubjectId);
+    if (!touched) setSubjectId(preferred(systemId, gradeId));
+  }
+
+  const subjectOptions = offeredFor(systemId, gradeId);
+  function narrow(nextSystemId: string, nextGradeId: string) {
+    const stays = offeredFor(nextSystemId, nextGradeId).some((option) => option.value === subjectId);
+    if (subjectId && !stays) {
       setSubjectId("");
+      setTouched(false);
+      setCleared(true);
+    } else if (!subjectId && !touched) {
+      setSubjectId(preferred(nextSystemId, nextGradeId));
     }
   }
 
-  function changeGrade(next: string) {
-    setGradeId(next);
-    if (subjectId && !linked(next, subjectId)) setSubjectId("");
-    const grade = data.grades.find((option) => option.value === next);
-    if (!systemId && grade?.systemId && data.systems.some((system) => system.value === grade.systemId)) {
-      setSystemId(grade.systemId);
-      onSystemChange?.(grade.systemId);
-    }
-  }
-
-  // A legacy record with a subject and no grade keeps its subject posted.
-  const subjectDisabled = gradeId === "" && subjectId === "";
-  const subjectHint =
-    gradeId === "" ? t("chooseGradeFirst") : subjectOptions.length === 0 ? t("noSubjectsForGrade") : undefined;
+  const subjectHint = cleared
+    ? t("subjectCleared")
+    : subjectOptions.length === 0 && data.subjects.length > 0
+      ? t("noSubjectsHere")
+      : undefined;
 
   return (
     <>
       <Field
         id={`${idPrefix}-educationSystemId`}
         label={t("educationSystem")}
-        optional
+        hint={data.systems.length === 0 ? t("noSystems") : undefined}
         error={errors?.educationSystemId}
       >
         <Select
           id={`${idPrefix}-educationSystemId`}
-          name={systemName ?? undefined}
+          name="educationSystemId"
           value={systemId}
-          onValueChange={changeSystem}
+          onValueChange={(next) => {
+            setSystemId(next);
+            narrow(next, gradeId);
+            onSystemChange?.(next);
+          }}
+          required
+          aria-invalid={errors?.educationSystemId ? true : undefined}
         >
-          <option value="">{systemName ? noneLabel : t("anySystem")}</option>
+          <option value="" disabled>
+            {t("chooseSystem")}
+          </option>
           {data.systems.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -115,9 +126,17 @@ export function CatalogPickerFields({
       </Field>
 
       <Field id={`${idPrefix}-gradeId`} label={t("grade")} optional error={errors?.gradeId}>
-        <Select id={`${idPrefix}-gradeId`} name="gradeId" value={gradeId} onValueChange={changeGrade}>
+        <Select
+          id={`${idPrefix}-gradeId`}
+          name="gradeId"
+          value={gradeId}
+          onValueChange={(next) => {
+            setGradeId(next);
+            narrow(systemId, next);
+          }}
+        >
           <option value="">{noneLabel}</option>
-          {gradeOptions.map((option) => (
+          {data.grades.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -125,19 +144,16 @@ export function CatalogPickerFields({
         </Select>
       </Field>
 
-      <Field
-        id={`${idPrefix}-subjectId`}
-        label={t("subject")}
-        optional
-        hint={subjectHint}
-        error={errors?.subjectId}
-      >
+      <Field id={`${idPrefix}-subjectId`} label={t("subject")} optional hint={subjectHint} error={errors?.subjectId}>
         <Select
           id={`${idPrefix}-subjectId`}
           name="subjectId"
           value={subjectId}
-          onValueChange={setSubjectId}
-          disabled={subjectDisabled}
+          onValueChange={(next) => {
+            setSubjectId(next);
+            setTouched(true);
+            setCleared(false);
+          }}
         >
           <option value="">{noneLabel}</option>
           {subjectOptions.map((option) => (
@@ -145,15 +161,6 @@ export function CatalogPickerFields({
               {option.label}
             </option>
           ))}
-          {subjectId && !subjectOptions.some((option) => option.value === subjectId)
-            ? data.subjects
-                .filter((option) => option.value === subjectId)
-                .map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))
-            : null}
         </Select>
       </Field>
     </>

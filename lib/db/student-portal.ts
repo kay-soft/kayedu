@@ -11,9 +11,18 @@ import type {
 // lib/db/teacher-portal.ts and lib/db/discover.ts).
 import { EXCLUDE_DROP_IN_NO_SHOWS, attendanceDisplay } from "../attendance-rules.ts";
 import { CATALOG_OVERRIDE_SELECT, type CatalogNameOverride } from "../catalog.ts";
-import { DEFAULT_TIMEZONE, addDays, earliestTodayAnywhere, startOfUtcDay, todayInTimezone } from "../scheduling.ts";
-import { expectedAt } from "../expected-at.ts";
-import { ACCESSIBLE_CENTER } from "./platform.ts";
+import {
+  DEFAULT_TIMEZONE,
+  addDays,
+  dateKey,
+  earliestTodayAnywhere,
+  parseTimeToMinutes,
+  startOfUtcDay,
+  todayInTimezone,
+  zonedDateTimeToUtc,
+} from "../scheduling.ts";
+import { expectedAt, sessionStartsAt } from "../expected-at.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -117,7 +126,7 @@ export async function listReservationsForStudent(db: Db, studentUserId: string) 
     where: { studentId: studentUserId, center: { deletedAt: null } },
     orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
     include: {
-      center: { select: { id: true, name: true, logoPath: true, themeColor: true } },
+      center: { select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true } },
       classGroup: { select: CROSS_CENTRE_CLASS_LABEL_SELECT },
     },
   });
@@ -131,8 +140,10 @@ const CROSS_CENTRE_CLASS_LABEL_SELECT = {
   centerId: true,
   subjectId: true,
   gradeId: true,
+  educationSystemId: true,
   subject: { select: { nameAr: true, nameEn: true } },
   grade: { select: { nameAr: true, nameEn: true } },
+  educationSystem: { select: { nameAr: true, nameEn: true } },
 } satisfies Prisma.ClassGroupSelect;
 
 type CrossCentreClassLabel = Prisma.ClassGroupGetPayload<{ select: typeof CROSS_CENTRE_CLASS_LABEL_SELECT }>;
@@ -144,16 +155,16 @@ type CrossCentreClassLabel = Prisma.ClassGroupGetPayload<{ select: typeof CROSS_
  * `lib/catalog.ts`'s `catalogLabelWithSelection` reads it back identically.
  */
 async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) {
-  type Pair = { kind: "SUBJECT" | "GRADE"; centerId: string; catalogId: string };
+  type Pair = { kind: "SUBJECT" | "GRADE" | "EDUCATION_SYSTEM"; centerId: string; catalogId: string };
   const pairsByKey = new Map<string, Pair>();
   for (const row of classes) {
-    if (row.subjectId) {
-      const pair: Pair = { kind: "SUBJECT", centerId: row.centerId, catalogId: row.subjectId };
-      pairsByKey.set(`${pair.kind}:${pair.centerId}:${pair.catalogId}`, pair);
-    }
-    if (row.gradeId) {
-      const pair: Pair = { kind: "GRADE", centerId: row.centerId, catalogId: row.gradeId };
-      pairsByKey.set(`${pair.kind}:${pair.centerId}:${pair.catalogId}`, pair);
+    const named = [
+      ["SUBJECT", row.subjectId],
+      ["GRADE", row.gradeId],
+      ["EDUCATION_SYSTEM", row.educationSystemId],
+    ] as const;
+    for (const [kind, catalogId] of named) {
+      if (catalogId) pairsByKey.set(`${kind}:${row.centerId}:${catalogId}`, { kind, centerId: row.centerId, catalogId });
     }
   }
   const pairs = [...pairsByKey.values()];
@@ -164,16 +175,25 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
           OR: pairs.map((pair) =>
             pair.kind === "SUBJECT"
               ? { kind: "SUBJECT" as const, centerId: pair.centerId, subjectId: pair.catalogId }
-              : { kind: "GRADE" as const, centerId: pair.centerId, gradeId: pair.catalogId },
+              : pair.kind === "GRADE"
+                ? { kind: "GRADE" as const, centerId: pair.centerId, gradeId: pair.catalogId }
+                : { kind: "EDUCATION_SYSTEM" as const, centerId: pair.centerId, educationSystemId: pair.catalogId },
           ),
         },
-        select: { centerId: true, kind: true, subjectId: true, gradeId: true, ...CATALOG_OVERRIDE_SELECT },
+        select: {
+          centerId: true,
+          kind: true,
+          subjectId: true,
+          gradeId: true,
+          educationSystemId: true,
+          ...CATALOG_OVERRIDE_SELECT,
+        },
       })
     : [];
 
   const overrideByKey = new Map<string, CatalogNameOverride>();
   for (const selection of selections) {
-    const catalogId = selection.kind === "SUBJECT" ? selection.subjectId : selection.gradeId;
+    const catalogId = selection.subjectId ?? selection.gradeId ?? selection.educationSystemId;
     if (catalogId) {
       overrideByKey.set(`${selection.kind}:${selection.centerId}:${catalogId}`, {
         displayNameAr: selection.displayNameAr,
@@ -183,7 +203,7 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
   }
 
   const withDisplayName = (
-    kind: "SUBJECT" | "GRADE",
+    kind: "SUBJECT" | "GRADE" | "EDUCATION_SYSTEM",
     centerId: string,
     catalogId: string | null,
   ): CatalogNameOverride[] => {
@@ -198,6 +218,9 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
       : null,
     grade: row.grade
       ? { ...row.grade, selections: withDisplayName("GRADE", row.centerId, row.gradeId) }
+      : null,
+    educationSystem: row.educationSystem
+      ? { ...row.educationSystem, selections: withDisplayName("EDUCATION_SYSTEM", row.centerId, row.educationSystemId) }
       : null,
   }));
 }
@@ -263,10 +286,11 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
 function studentUpcomingSessionInclude(centerId: string) {
   const withSelection = { include: { selections: { where: { centerId } } } } as const;
   return {
-    classGroup: { include: { subject: withSelection, grade: withSelection, room: true } },
+    classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection, room: true } },
     // R5 — a one-time session's own subject/grade (no class).
     subject: withSelection,
     grade: withSelection,
+    educationSystem: withSelection,
     room: true,
     // U2 — "Moved from <date, time>" on a replacement.
     rescheduledFrom: { select: { date: true, startTime: true } },
@@ -337,6 +361,7 @@ export type BookedUpcomingSession = {
   bookingStatus: "PENDING" | "CONFIRMED";
   centerId: string;
   centerName: string;
+  centerNameEn: string | null;
   session: Prisma.SessionGetPayload<{ include: ReturnType<typeof studentUpcomingSessionInclude> }>;
 };
 
@@ -363,10 +388,16 @@ async function bookedUpcoming(
     where: {
       ...bookingWhere,
       status: { in: SCHEDULE_BOOKING_STATUSES },
-      center: ACCESSIBLE_CENTER,
+      // AA10 (D-AA10-6): a booking made through a workspace's registration
+      // link shows too — in a live workspace, where a one-time session can be
+      // booked (it is booked like a revision, `linkBookSession`).
+      OR: [
+        { center: ACCESSIBLE_CENTER, session: BOOKABLE_SESSION },
+        { center: LIVE_WORKSPACE, session: { status: "SCHEDULED" as const, closedAt: null, rescheduledToId: null } },
+      ],
       // Bookings across branches: a floor safe in any frozen zone; each row
       // is then judged in its own session's zone below.
-      session: { ...BOOKABLE_SESSION, date: { gte: earliestTodayAnywhere(now) } },
+      session: { date: { gte: earliestTodayAnywhere(now) } },
     },
     orderBy: [{ session: { date: "asc" } }, { session: { startTime: "asc" } }],
     take: 100,
@@ -374,7 +405,7 @@ async function bookedUpcoming(
       id: true,
       centerId: true,
       status: true,
-      center: { select: { name: true } },
+      center: { select: { name: true, nameEn: true } },
       session: {
         select: { id: true, ...BOOKABLE_NOW_SELECT },
       },
@@ -397,7 +428,7 @@ async function bookedUpcoming(
   return shown.flatMap((row) => {
     const session = sessions.get(row.session.id);
     return session
-      ? [{ bookingId: row.id, bookingStatus: row.status as "PENDING" | "CONFIRMED", centerId: row.centerId, centerName: row.center.name, session }]
+      ? [{ bookingId: row.id, bookingStatus: row.status as "PENDING" | "CONFIRMED", centerId: row.centerId, centerName: row.center.name, centerNameEn: row.center.nameEn, session }]
       : [];
   });
 }
@@ -438,7 +469,6 @@ export function studentPastAttendance(
   // U7: the calendar's month start — a bounded read of the same rows.
   options: { fromDate?: Date } = {},
 ) {
-  const withSelection = { include: { selections: { where: { centerId } } } } as const;
   return db.sessionAttendee.findMany({
     where: scopedWhere(centerId, {
       studentProfileId,
@@ -448,15 +478,9 @@ export function studentPastAttendance(
       ...EXCLUDE_DROP_IN_NO_SHOWS,
     }),
     include: {
-      session: {
-        include: {
-          classGroup: { include: { subject: withSelection, grade: withSelection } },
-          // R5 — a one-time session's own subject/grade (no class).
-          subject: withSelection,
-          grade: withSelection,
-          room: true,
-        },
-      },
+      // AA12: the same session shape the upcoming rows read (a one-time
+      // session's own subject/grade, R5; the class's room; the note for students).
+      session: { include: studentUpcomingSessionInclude(centerId) },
       payments: { where: { voided: false }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], take: 1 },
     },
     orderBy: { session: { date: "desc" } },
@@ -581,4 +605,147 @@ export function bookedCalendarEntries(
       // Until the session starts — the same rule `cancelBookingByStudent` re-checks.
       canCancel: isBookableNow(entry.session, now),
     }));
+}
+
+// ── AA12 (T51): Now and Past — a session that has started is never lost ─────
+
+/** How many days back an enrolled session with no attendance row yet still shows under Past ("Not marked yet"). */
+export const UNMARKED_LOOKBACK_DAYS = 7;
+
+/** Where a session is in its own day: not started, running (start ≤ now < end), or over (past its end, or closed). */
+export type SessionPhase = "UPCOMING" | "LIVE" | "ENDED";
+
+/**
+ * AA12 (T51, D-AA12-8): the one rule for a schedule's three lists. Closed
+ * (ended early, or the day's close) is ENDED; otherwise the session's start
+ * and end in its own frozen timezone (D-14) decide — so a session closed
+ * before its end time, or past its end time and not closed yet, is ENDED.
+ * Pure: the gates call it with a pinned `now`.
+ */
+export function sessionPhase(
+  session: { date: Date; startTime: string; endTime: string; closedAt: Date | null; timezone?: string | null },
+  centreZone: string,
+  now: Date,
+): SessionPhase {
+  if (session.closedAt) return "ENDED";
+  const zone = session.timezone ?? centreZone;
+  if (now.getTime() < sessionStartsAt(session, zone).getTime()) return "UPCOMING";
+  const end = zonedDateTimeToUtc(dateKey(session.date), parseTimeToMinutes(session.endTime), zone);
+  return now.getTime() < end.getTime() ? "LIVE" : "ENDED";
+}
+
+/** What a started session shows for this student: the attendance, or "not marked yet" (T5: never "Absent" before the close). */
+export type ScheduleStatus = "PRESENT" | "LATE" | "ABSENT" | "NOT_MARKED";
+
+export function scheduleStatus(
+  row: { isDropIn: boolean; attendanceStatus: "PRESENT" | "LATE" | "ABSENT" } | null,
+  sessionClosed: boolean,
+): ScheduleStatus {
+  if (!row) return "NOT_MARKED";
+  const shown = attendanceDisplay(row, sessionClosed);
+  return shown === "NOT_ARRIVED" ? "NOT_MARKED" : shown;
+}
+
+export type ScheduleSessionRow = Prisma.SessionGetPayload<{ include: ReturnType<typeof studentUpcomingSessionInclude> }>;
+
+/** A session that has started (or ended), with this student's attendance in it. */
+export type StartedScheduleEntry = {
+  session: ScheduleSessionRow;
+  /** The student's own row — null when nothing is recorded yet. */
+  attendeeId: string | null;
+  isDropIn: boolean;
+  status: ScheduleStatus;
+  /** Running now: start ≤ now < end, not closed — it is also in "Now". */
+  live: boolean;
+  /** The latest non-voided payment on the row (a branch shows it; a workspace never does). */
+  payments: { amount: number }[];
+};
+
+/**
+ * AA12 (T51, D-AA12-8): one branch's (or workspace's) schedule for a student,
+ * split by `sessionPhase` — the student's page and the parent's mirror both
+ * read it, so the two can never differ:
+ * - **upcoming**: the sessions they are expected at (`studentUpcomingSessions`)
+ *   that have not started;
+ * - **started**: everything that has started — each enrolled session from
+ *   today (and, unmarked, up to `UNMARKED_LOOKBACK_DAYS` back) and every
+ *   attendance row (`studentPastAttendance`, today's included) — with its
+ *   status: Present / Late / Absent, or **Not marked yet** while nothing is
+ *   recorded (or only a live session's "not arrived"). A live one is flagged
+ *   for "Now". Never missing from both lists.
+ * Booked single sessions are the caller's (`splitBookedSessions`).
+ */
+export async function studentScheduleAt(
+  db: Db,
+  centerId: string,
+  studentProfileId: string,
+  centreZone: string,
+  now: Date,
+): Promise<{ upcoming: ScheduleSessionRow[]; started: StartedScheduleEntry[] }> {
+  const today = todayInTimezone(centreZone, now);
+  // Two bounded reads, so the lookback never eats into the upcoming list's 100 rows.
+  const [recent, fromToday, history] = await Promise.all([
+    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1) }),
+    studentUpcomingSessions(db, centerId, studentProfileId, today),
+    studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1)),
+  ]);
+  const enrolled = [...recent, ...fromToday];
+  const rowBySession = new Map(history.map((row) => [row.sessionId, row]));
+  const upcoming: ScheduleSessionRow[] = [];
+  const started = new Map<string, StartedScheduleEntry>();
+
+  for (const session of enrolled) {
+    const phase = sessionPhase(session, centreZone, now);
+    if (phase === "UPCOMING") {
+      upcoming.push(session);
+      continue;
+    }
+    const row = rowBySession.get(session.id) ?? null;
+    started.set(session.id, {
+      session,
+      attendeeId: row?.id ?? null,
+      isDropIn: row?.isDropIn ?? false,
+      status: scheduleStatus(row, session.closedAt !== null),
+      live: phase === "LIVE",
+      payments: row?.payments ?? [],
+    });
+  }
+  for (const row of history) {
+    if (started.has(row.sessionId)) continue;
+    // U2 — a moved original never shows; a cancelled one is never "attended".
+    if (row.session.rescheduledToId !== null || row.session.status === CANCELLED_STATUS) continue;
+    const phase = sessionPhase(row.session, centreZone, now);
+    // Checked in before the start: still Upcoming (an enrolled one is listed there already).
+    if (phase === "UPCOMING") continue;
+    started.set(row.sessionId, {
+      session: row.session,
+      attendeeId: row.id,
+      isDropIn: row.isDropIn,
+      status: scheduleStatus(row, row.session.closedAt !== null),
+      live: phase === "LIVE",
+      payments: row.payments,
+    });
+  }
+  return { upcoming, started: [...started.values()] };
+}
+
+/**
+ * AA12 (T51): the single sessions a student booked, split the same way — a
+ * booking whose session has started moves from Upcoming to Past ("Not marked
+ * yet" until it is recorded) and, while it runs, to "Now". `started` sessions
+ * already listed (an attendance row, an enrolment) are the caller's to drop.
+ */
+export function splitBookedSessions(
+  booked: BookedUpcomingSession[],
+  now: Date,
+): { upcoming: BookedUpcomingSession[]; started: (BookedUpcomingSession & { live: boolean })[] } {
+  const upcoming: BookedUpcomingSession[] = [];
+  const started: (BookedUpcomingSession & { live: boolean })[] = [];
+  for (const entry of booked) {
+    const phase = sessionPhase(entry.session, entry.session.timezone ?? DEFAULT_TIMEZONE, now);
+    if (phase === "UPCOMING") upcoming.push(entry);
+    // A request (PENDING) that was never confirmed is not a session they are booked for.
+    else if (entry.bookingStatus === "CONFIRMED") started.push({ ...entry, live: phase === "LIVE" });
+  }
+  return { upcoming, started };
 }

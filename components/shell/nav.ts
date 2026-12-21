@@ -159,6 +159,8 @@ const STUDENT_NAV: NavDef[] = [
   { href: ROUTES.studentClasses, labelKey: "myClasses", icon: "classes" },
   { href: ROUTES.studentCalendar, labelKey: "calendar", icon: "calendar" },
   { href: ROUTES.studentAssessments, labelKey: "assessments", icon: "assessments" },
+  // AA12 (T51, D-AA12-12): the last sessions, exams and homework, against the ones before.
+  { href: ROUTES.studentPerformance, labelKey: "performance", icon: "analytics" },
   { href: ROUTES.studentDiscover, labelKey: "discover", icon: "discover" },
   { href: ROUTES.studentReservations, labelKey: "reservations", icon: "sessions" },
 ];
@@ -172,6 +174,9 @@ const PARENT_NAV: NavDef[] = [
   { href: ROUTES.parentHome, labelKey: "schedule", icon: "schedule" },
   { href: ROUTES.parentClasses, labelKey: "myClasses", icon: "classes" },
   { href: ROUTES.parentCalendar, labelKey: "calendar", icon: "calendar" },
+  // AA12 (T50, T51 — re-decides D-W11 for parents): the child's homework and exams, read-only, and Performance.
+  { href: ROUTES.parentAssessments, labelKey: "assessments", icon: "assessments" },
+  { href: ROUTES.parentPerformance, labelKey: "performance", icon: "analytics" },
 ];
 
 const ADMIN_NAV: NavDef[] = [

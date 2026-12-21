@@ -25,6 +25,8 @@ import {
 } from "@/lib/format";
 import { dateKey } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
+import { workspaceStripeClass } from "@/lib/workspace-colors";
+import { WorkspaceDot } from "@/components/shared/workspace-dot";
 
 type BadgeVariant = "success" | "warning" | "danger" | "info" | "neutral" | "brand";
 
@@ -62,6 +64,14 @@ export type CalendarEntry = {
   privateClass?: { label: string; teacher?: string };
   /** Y16 (D-Y16): a revision session on the teacher's calendar — its "Revision" tag. */
   revisionLabel?: string;
+  /**
+   * AA10 (T32, D-AA10-3): the teacher's own workspace session — its stored
+   * colour (lib/workspace-colors.ts). The grid's dot takes the workspace's
+   * colour instead of the tone's, and the day row a stripe; the row's text
+   * badge still says the status (never colour alone). Branch sessions leave it
+   * unset and keep the tone colours.
+   */
+  workspaceColor?: string | null;
   /**
    * W3b (D-W32): this row is an exam or a homework. `tone` is its type, and its
    * text badge reads so; these add the class, the state badge and, for a
@@ -133,6 +143,7 @@ export async function SessionCalendar({
   todayKey,
   entries,
   legend,
+  workspaceLegend = [],
   emptyMonthHint,
   region = true,
 }: {
@@ -146,6 +157,8 @@ export async function SessionCalendar({
   entries: CalendarEntry[];
   /** The tones this calendar can show, in legend order. */
   legend: CalendarTone[];
+  /** AA10 (T32): the teacher's workspaces shown this month — a legend line each, with its colour. */
+  workspaceLegend?: { id: string; name: string; color: string | null }[];
   /** Shown under the grid when the month has nothing at all. */
   emptyMonthHint: string;
   /**
@@ -254,9 +267,13 @@ export async function SessionCalendar({
                     >
                       <span className="text-sm leading-none tabular-nums">{formatDayOfMonth(day, locale)}</span>
                       <span className="flex h-2.5 items-center justify-center gap-0.5">
-                        {list.slice(0, CALENDAR_DOTS).map((entry) => (
-                          <Dot key={entry.id} tone={entry.tone} />
-                        ))}
+                        {list.slice(0, CALENDAR_DOTS).map((entry) =>
+                          entry.workspaceColor !== undefined ? (
+                            <WorkspaceDot key={entry.id} color={entry.workspaceColor} className="size-2" />
+                          ) : (
+                            <Dot key={entry.id} tone={entry.tone} />
+                          ),
+                        )}
                         {extra > 0 ? (
                           <span className="text-[10px] leading-none text-text-secondary">
                             {t("more", { count: extra, formatted: formatNumber(extra, locale) })}
@@ -275,6 +292,12 @@ export async function SessionCalendar({
               <li key={tone} className="flex items-center gap-1.5">
                 <Dot tone={tone} />
                 <span className={cn(tone === "cancelled" && "line-through")}>{t(`tone.${tone}`)}</span>
+              </li>
+            ))}
+            {workspaceLegend.map((workspace) => (
+              <li key={workspace.id} className="flex items-center gap-1.5">
+                <WorkspaceDot color={workspace.color} className="size-2" />
+                <span>{workspace.name}</span>
               </li>
             ))}
           </ul>
@@ -336,7 +359,11 @@ function DayRow({
   const body = (
     <>
       <div className="flex min-w-0 items-start gap-3">
-        <Dot tone={entry.tone} className="mt-1.5" />
+        {entry.workspaceColor !== undefined ? (
+          <WorkspaceDot color={entry.workspaceColor} className="mt-1.5 size-2" />
+        ) : (
+          <Dot tone={entry.tone} className="mt-1.5" />
+        )}
         <div className="min-w-0">
           <p
             dir={entry.assessment ? "auto" : undefined}
@@ -374,7 +401,11 @@ function DayRow({
       </div>
     </>
   );
-  const frame = "flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between";
+  const frame = cn(
+    "flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between",
+    // AA10: a workspace session's colour as a stripe on the start edge.
+    entry.workspaceColor !== undefined && cn("border-s-4", workspaceStripeClass(entry.workspaceColor)),
+  );
   return entry.href ? (
     <Link href={entry.href} className={cn(frame, "min-h-11 transition-ui focus-ring hover:border-border-strong hover:shadow-card-hover")}>
       {body}

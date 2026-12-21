@@ -12,10 +12,13 @@ import { nameClashes } from "../like.ts";
  * periods and centre terms", docs/01-data-model.md "Config layer"). The only
  * writer of `CenterTerm`.
  *
- * A term is a **preset**, nothing more: the class form copies its dates onto
- * the class, and no row ever points back at it. So renaming or redating a
- * term moves no class, and a delete is always a hard delete — nothing can be
- * orphaned. Terms may overlap ("Full year" and "Semester 1" legitimately do).
+ * A term is a **preset**: the class form copies its dates onto the class, so
+ * renaming or redating a term moves no class. Since AA5 (D-AA5-1) the class
+ * also keeps the term's id (`ClassGroup.termId`) — **for grouping only**: copy
+ * a term's classes into the next, end a term's classes
+ * (`lib/db/term-classes.ts`). No period is ever read through it, and a delete is
+ * still always a hard delete (the link is SET NULL, the class untouched).
+ * Terms may overlap ("Full year" and "Semester 1" legitimately do).
  *
  * Two rules, both here:
  * - **Name unique per centre, case-insensitively** ("Semester 1" and
@@ -45,6 +48,42 @@ export function listCenterTerms(
     where: scopedWhere(centerId, options.activeOnly ? { active: true } : {}),
     orderBy: [{ active: "desc" }, { startDate: "asc" }, { name: "asc" }],
   });
+}
+
+/**
+ * Is this class period the term's (AA5)? It ends on the term's last day and
+ * starts inside the term — a class made after the term began starts on that
+ * day, never in the past (`termOption`, lib/term-options.ts).
+ */
+export function periodFitsTerm(
+  period: { startDate: Date; endDate: Date },
+  term: { startDate: Date; endDate: Date },
+): boolean {
+  return (
+    period.endDate.getTime() === term.endDate.getTime() &&
+    period.startDate.getTime() >= term.startDate.getTime() &&
+    period.startDate.getTime() <= term.endDate.getTime()
+  );
+}
+
+/**
+ * The `termId` a class may store (AA5, D-AA5-1): the term asked for, when it
+ * is this centre's and the class's dates are still its dates — else null. The
+ * one place a class is linked to a term; a term id from another centre, or one
+ * whose dates were typed over, links nothing and refuses nothing.
+ */
+export async function classTermLink(
+  db: Db,
+  centerId: string,
+  termId: string | null | undefined,
+  period: { startDate: Date; endDate: Date },
+): Promise<string | null> {
+  if (!termId) return null;
+  const term = await db.centerTerm.findFirst({
+    where: scopedWhere(centerId, { id: termId }),
+    select: { id: true, startDate: true, endDate: true },
+  });
+  return term && periodFitsTerm(period, term) ? term.id : null;
 }
 
 async function lockCenter(tx: Prisma.TransactionClient, centerId: string): Promise<void> {
@@ -108,7 +147,7 @@ export async function setTermActive(
   return { ok: true, before };
 }
 
-/** Always a hard delete: classes copied the dates, nothing references a term. */
+/** Always a hard delete: classes copied the dates, and their link to the term is SET NULL (AA5). */
 export async function deleteTerm(
   db: Db,
   centerId: string,

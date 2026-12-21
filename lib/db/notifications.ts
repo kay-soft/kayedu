@@ -12,10 +12,12 @@ import type {
 // Relative imports on purpose — `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/reservations.ts and lib/db/student-portal.ts).
-import { finalisationDue } from "../assessments.ts";
+import { finalisationDue, studentScoreVisible } from "../assessments.ts";
 import {
+  ASSESSMENT_GRADED_LOOKBACK_DAYS,
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
+  HIDDEN_NOTICE_KINDS,
   REQUESTER_KINDS,
   SELF_KINDS,
   assessmentSoonBounds,
@@ -47,6 +49,10 @@ import { localDisplayName } from "../person-name.ts";
  *    (`visibleWhere`): a notice whose branch the reader no longer reaches is
  *    hidden, never deleted (`lib/notifications/kinds.ts`, `audience`).
  * 3. **Mark read** — one, or all the reader can see.
+ * 4. **Dismiss** (AA1, D-AA1) — the inbox's "Delete": one, or every read one.
+ *    The row stays with `dismissedAt` set and no read shows it again, for
+ *    every kind alike: `dedupeKey` is still taken, so a notice computed on
+ *    read is never inserted a second time. Not audited (not a sensitive record).
  *
  * Rows carry ids only (D-20): the text is rendered at read time, and the names
  * it needs are loaded then through per-branch scoped reads
@@ -219,6 +225,31 @@ export async function notifySessionRescheduled(
   );
 }
 
+/**
+ * AA6 (D-AA6-7) — the same session at new hours (`changeSessionHours`), told
+ * to the people a reschedule tells. The notice names the session twice, which
+ * is what says "same session" (`lib/notifications/present.ts`), and shows its
+ * time as it is when read. Never for a session that already started.
+ */
+export async function notifySessionHoursChanged(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  sessionId: string,
+  changedAt: Date,
+): Promise<number> {
+  const audience = await sessionAudience(tx, centerId, sessionId);
+  return notify(
+    tx,
+    audience.map((userId) => ({
+      userId,
+      kind: "SESSION_RESCHEDULED" as const,
+      centerId,
+      payload: { sessionId, newSessionId: sessionId },
+      dedupeKey: dedupeKeys.sessionHoursChanged(sessionId, changedAt),
+    })),
+  );
+}
+
 // ── Assessment notices (W3b, D-W32) ─────────────────────────────────────────
 
 /**
@@ -235,7 +266,10 @@ async function enrolledInClass(tx: Db, centerId: string, classGroupId: string) {
       classGroupId,
       status: ACTIVE_ENROLLMENT,
       classGroup: { active: true },
-      ...(linkedOnly ? { studentProfile: { user: { authId: { not: null } } } } : {}),
+      // AA12 (T36, D-AA12-6): an ACTIVE profile only — the one `resolveAssessmentStudent`
+      // and the "soon" notices read — so a deactivated profile is never told about an
+      // assessment it cannot open. W9: in a workspace, a linked one too.
+      studentProfile: { active: true, ...(linkedOnly ? { user: { authId: { not: null } } } : {}) },
     }),
     select: { studentProfileId: true, studentProfile: { select: { userId: true } } },
   });
@@ -291,6 +325,43 @@ export async function notifyAssessmentExtended(
       dedupeKey: dedupeKeys.assessmentExtended(assessment.id, newEnd),
     })),
   );
+}
+
+/**
+ * AA11 (D-AA11-9): "Finish grading" tells the student — in its transaction — only
+ * when the score is already visible to them (`studentScoreVisible`: showScore on
+ * and the assessment closed). Otherwise `syncAssessmentGradedNotices` rings it
+ * on read once it is. In a PERSONAL workspace only a linked profile (its User
+ * holds a login) is told, the W9 rule; a branch is unchanged.
+ */
+export async function notifyAssessmentGraded(
+  tx: Prisma.TransactionClient,
+  input: {
+    assessment: { id: string; centerId: string; type: "EXAM" | "HOMEWORK"; windowEnd: Date | null; deadline: Date | null; showScore: boolean };
+    attempt: { studentProfileId: string; submittedAt: Date | null; score: number | null; maxScore: number | null };
+  },
+  now: Date,
+): Promise<number> {
+  const { assessment, attempt } = input;
+  if (!studentScoreVisible(assessment, { ...attempt, gradingStatus: "GRADED" }, now)) return 0;
+  const centre = await tx.center.findUnique({ where: { id: assessment.centerId }, select: { kind: true } });
+  const profile = await tx.studentProfile.findFirst({
+    where: scopedWhere(assessment.centerId, {
+      id: attempt.studentProfileId,
+      ...(centre?.kind === "PERSONAL" ? { user: { authId: { not: null } } } : {}),
+    }),
+    select: { userId: true },
+  });
+  if (!profile) return 0;
+  return notify(tx, [
+    {
+      userId: profile.userId,
+      kind: "ASSESSMENT_GRADED" as const,
+      centerId: assessment.centerId,
+      payload: { assessmentId: assessment.id },
+      dedupeKey: dedupeKeys.assessmentGraded(assessment.id),
+    },
+  ]);
 }
 
 /** Deleting an assessment deletes its notices, in the delete's transaction (every kind, every recipient). */
@@ -398,6 +469,67 @@ export async function syncAssessmentSoonNotices(
   return notify(db as Prisma.TransactionClient, wanted.filter((row) => !have.has(row.dedupeKey)));
 }
 
+/** The read stays bounded: at most this many marked attempts per branch per read. */
+const GRADED_ROWS_PER_BRANCH = 50;
+
+/**
+ * AA11 (D-AA11-9): the "marked" notice for a score that became visible after it
+ * was marked — the essays were marked before the close, so "Finish grading"
+ * could not ring it. Computed on read like the "soon" notices (rule 12): one
+ * bounded read per branch this person is a student at, for their GRADED
+ * attempts on a published assessment with showScore on that closed within the
+ * last `ASSESSMENT_GRADED_LOOKBACK_DAYS`, then an insert of the missing keys.
+ * One key per assessment, so a correction rings nothing.
+ */
+export async function syncAssessmentGradedNotices(
+  db: Db,
+  userId: string,
+  studentCenterIds: readonly string[],
+  now: Date,
+): Promise<number> {
+  const since = new Date(now.getTime() - ASSESSMENT_GRADED_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const perBranch = await Promise.all(
+    studentCenterIds.map(async (centerId) => {
+      const rows = await db.assessmentAttempt.findMany({
+        where: scopedWhere(centerId, {
+          gradingStatus: "GRADED" as const,
+          // W9: in a PERSONAL workspace only a linked profile; a branch is unchanged.
+          studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] },
+          assessment: {
+            status: "PUBLISHED" as const,
+            showScore: true,
+            classGroup: { active: true },
+            OR: [
+              { type: "EXAM" as const, windowEnd: { gte: since, lte: now } },
+              { type: "HOMEWORK" as const, deadline: { gte: since, lte: now } },
+            ],
+          },
+        }),
+        select: { assessmentId: true },
+        orderBy: { id: "asc" },
+        take: GRADED_ROWS_PER_BRANCH,
+      });
+      return rows.map(
+        (row): NotificationInput => ({
+          userId,
+          kind: "ASSESSMENT_GRADED",
+          centerId,
+          payload: { assessmentId: row.assessmentId },
+          dedupeKey: dedupeKeys.assessmentGraded(row.assessmentId),
+        }),
+      );
+    }),
+  );
+  const wanted = perBranch.flat();
+  if (wanted.length === 0) return 0;
+  const existing = await db.notification.findMany({
+    where: { userId, dedupeKey: { in: wanted.map((row) => row.dedupeKey) } },
+    select: { dedupeKey: true },
+  });
+  const have = new Set(existing.map((row) => row.dedupeKey));
+  return notify(db as Prisma.TransactionClient, wanted.filter((row) => !have.has(row.dedupeKey)));
+}
+
 /** What the re-check needs to know about one assessment, for one student. */
 export type AssessmentNoticeSubject = Parameters<typeof finalisationDue>[0] & {
   id: string;
@@ -421,6 +553,11 @@ export function assessmentNoticeHidden(
   now: Date,
 ): boolean {
   if (!assessment) return true;
+  // AA11 (D-AA11-9): a "marked" notice follows the attempt, not the enrolment —
+  // a student who left after taking it still reads their own result.
+  if (notice.kind === "ASSESSMENT_GRADED") {
+    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null;
+  }
   if (assessment.status !== "PUBLISHED" || !assessment.classActive || !assessment.enrolled) return true;
   if (
     notice.kind === "ASSESSMENT_PUBLISHED" &&
@@ -605,11 +742,16 @@ export type NotificationReach = {
   invitationCenterIds?: string[];
 };
 
-/** The reader's own notices that pass the access re-check — one `where`, every read. */
+/**
+ * The reader's own notices that pass the access re-check — one `where`, every
+ * read. AA1 (D-AA1): never one they dismissed, nor a retired kind.
+ */
 export function visibleWhere(userId: string, reach: NotificationReach): Prisma.NotificationWhereInput {
   const hidden = reach.hiddenNoticeIds ?? [];
   return {
     userId,
+    dismissedAt: null,
+    kind: { notIn: [...HIDDEN_NOTICE_KINDS] },
     ...(hidden.length > 0 ? { id: { notIn: hidden } } : {}),
     OR: [
       { centerId: null },
@@ -680,6 +822,44 @@ export async function markAllNotificationsRead(
   return count;
 }
 
+/**
+ * "Delete" on one notice (AA1, D-AA1): dismissed, never removed, so a notice
+ * computed on read cannot come back. The reader's own visible rows only —
+ * another person's id, or a hidden one, answers false and changes nothing.
+ */
+export async function dismissNotification(
+  db: Db,
+  userId: string,
+  reach: NotificationReach,
+  id: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const { count } = await db.notification.updateMany({
+    where: { AND: [visibleWhere(userId, reach), { id }] },
+    data: { dismissedAt: now },
+  });
+  return count === 1;
+}
+
+/** "Delete all read" (AA1) — every read notice the reader can see; unread and hidden ones are left alone. */
+export async function dismissReadNotifications(
+  db: Db,
+  userId: string,
+  reach: NotificationReach,
+  now: Date = new Date(),
+): Promise<number> {
+  const { count } = await db.notification.updateMany({
+    where: { AND: [visibleWhere(userId, reach), { readAt: { not: null } }] },
+    data: { dismissedAt: now },
+  });
+  return count;
+}
+
+/** How many read notices "Delete all read" would clear — the button shows only when there is one. */
+export function countRead(db: Db, userId: string, reach: NotificationReach): Promise<number> {
+  return db.notification.count({ where: { AND: [visibleWhere(userId, reach), { readAt: { not: null } }] } });
+}
+
 // ── What the text names (read time) ─────────────────────────────────────────
 
 /** A session's label source and slot, as `lib/session-label.ts` reads it. */
@@ -691,7 +871,7 @@ export type NotificationSession = {
 } & Prisma.SessionGetPayload<{ select: ReturnType<typeof sessionLabelSelect> }>;
 
 export type NotificationClass = Prisma.ClassGroupGetPayload<{
-  select: { id: true; subject: ReturnType<typeof sessionLabelSelect>["subject"]; grade: ReturnType<typeof sessionLabelSelect>["grade"] };
+  select: { id: true } & ReturnType<typeof sessionLabelSelect>["classGroup"]["select"];
 }>;
 
 export type NotificationAssessment = Prisma.AssessmentGetPayload<{
@@ -703,9 +883,7 @@ export type NotificationAssessment = Prisma.AssessmentGetPayload<{
     windowEnd: true;
     deadline: true;
     session: { select: { timezone: true } };
-    classGroup: {
-      select: { subject: ReturnType<typeof sessionLabelSelect>["subject"]; grade: ReturnType<typeof sessionLabelSelect>["grade"] };
-    };
+    classGroup: ReturnType<typeof sessionLabelSelect>["classGroup"];
   };
 }>;
 
@@ -721,8 +899,8 @@ export type NotificationSubjects = {
   educationSystems: Map<string, { nameAr: string; nameEn: string }>;
   /** Y21: an organization's current names, for a billing reminder (the admin's or its Owner's own). */
   organizations: Map<string, { name: string; nameEn: string | null }>;
-  /** Y21: a premium teacher's platform name, for the admin's billing reminder. */
-  accounts: Map<string, { firstName: string; lastName: string }>;
+  /** Y21: a premium teacher's platform name, for the admin's billing reminder. AA9: the other person of a family notice. */
+  accounts: Map<string, { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null }>;
   /** Y22: an announcement's text, both languages — the reader's is picked at render. */
   announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
   /**
@@ -731,6 +909,8 @@ export type NotificationSubjects = {
    * reader's language; read through that branch's scope only.
    */
   linkedPeople: Map<string, string>;
+  /** AA10: a WORKSPACE_JOINED notice's person — `<centerId>:<studentProfileId>`, the workspace's own record. */
+  workspaceProfiles: Map<string, string>;
 };
 
 /**
@@ -782,7 +962,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -791,8 +971,11 @@ export async function loadNotificationSubjects(
       sessionIds: new Set<string>(),
       assessmentIds: new Set<string>(),
       linkedUserIds: new Set<string>(),
+      profileIds: new Set<string>(),
     };
     const payload = row.payload;
+    // AA10 (T33): the workspace's own record of who joined through a link.
+    if (row.kind === "WORKSPACE_JOINED" && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
@@ -824,12 +1007,16 @@ export async function loadNotificationSubjects(
     ),
   ];
   const organizationIds = payloadIds("organizationId");
-  // Y21's premium-teacher name only — a Z13 link notice's person is named by the branch's record.
+  // Y21's premium-teacher name — a Z13 link notice's person is named by the
+  // branch's record — and AA9's family notices: the other person's account name.
   const accountIds = [
     ...new Set(
       rows
         .filter((row) => row.kind !== ACCOUNT_LINKED_BRANCH && isIdsOnlyPayload(row.kind, row.payload))
-        .map((row) => (row.payload as Record<string, string>).userId)
+        .flatMap((row) => {
+          const payload = row.payload as Record<string, string>;
+          return [payload.userId, payload.studentUserId, payload.parentUserId];
+        })
         .filter((value): value is string => typeof value === "string"),
     ),
   ];
@@ -846,11 +1033,11 @@ export async function loadNotificationSubjects(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
         const linkedIds = [...wanted.linkedUserIds];
-        const [classes, sessions, assessments, linkedProfiles, linkedMemberships] = await Promise.all([
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
-                select: { id: true, subject: label.subject, grade: label.grade },
+                select: { id: true, ...label.classGroup.select },
               })
             : Promise.resolve([]),
           wanted.sessionIds.size
@@ -871,7 +1058,7 @@ export async function loadNotificationSubjects(
                   windowEnd: true,
                   deadline: true,
                   session: { select: { timezone: true } },
-                  classGroup: { select: { subject: label.subject, grade: label.grade } },
+                  classGroup: label.classGroup,
                 },
               })
             : Promise.resolve([]),
@@ -888,12 +1075,20 @@ export async function loadNotificationSubjects(
                 select: { userId: true, ...LOCAL_NAME_SELECT },
               })
             : Promise.resolve([]),
+          wanted.profileIds.size
+            ? db.studentProfile.findMany({
+                where: scopedWhere(centerId, { id: { in: [...wanted.profileIds] } }),
+                select: { id: true, ...LOCAL_NAME_SELECT },
+              })
+            : Promise.resolve([]),
         ]);
         const linked = new Map<string, string>();
         for (const record of [...linkedMemberships, ...linkedProfiles]) {
           linked.set(`${centerId}:${record.userId}`, localDisplayName(record, record.user, locale));
         }
-        return { classes, sessions, assessments, linked };
+        const profiles = new Map<string, string>();
+        for (const record of joinedProfiles) profiles.set(`${centerId}:${record.id}`, localDisplayName(record, record.user, locale));
+        return { classes, sessions, assessments, linked, profiles };
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds, locale),
@@ -930,6 +1125,8 @@ export async function loadNotificationSubjects(
     accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
+    // AA10: "<centerId>:<studentProfileId>" → the workspace's own record's name.
+    workspaceProfiles: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
   };
 }
 

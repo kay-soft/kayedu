@@ -71,6 +71,9 @@ import { discoverClassesForCenter } from "../lib/db/discover.ts";
 import { confirmReservation, reserveOrEnroll } from "../lib/db/reservations.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
+import { termOption } from "../lib/term-options.ts";
+import { MAX_CLASSES_PER_COPY } from "../lib/db/term-classes.ts";
+import { COPY_CLASSES_LIMIT } from "../lib/validation/class-copy.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -189,6 +192,8 @@ function staticChecks() {
   const writers: [string, string][] = [
     ["lib/db/sessions.ts", "rescheduleSession"],
     ["lib/db/sessions.ts", "updateSessionRooms"],
+    // AA6 — the same session at new hours.
+    ["lib/db/session-hours.ts", "changeSessionHours"],
     ["lib/db/approvals.ts", "resolveSessionRequest"],
     ["lib/db/class-sessions.ts", "createClassWithSessions"],
     ["lib/db/class-sessions.ts", "updateClassWithSessions"],
@@ -217,17 +222,25 @@ function staticChecks() {
     loose.map(([file, name]) => `${file} → ${name}`).join("; "),
   );
 
-  // Terms are a tenant table like any other; classes copy dates, never link.
+  // Terms are a tenant table like any other; classes copy the dates. AA5
+  // (D-AA5-1) re-decided "and NO term reference": the class also keeps the
+  // term's id, SET NULL, for grouping — its cases are check:classes'.
   const schema = readSource("prisma/schema.prisma");
   // The block ends at the first line that is only "}" — NOT the first "}",
   // which a field comment can contain (U9's `{centerId}/` cut it short).
   const classGroupModel = /^model ClassGroup \{[\s\S]*?^\}/m.exec(schema)?.[0];
   if (!classGroupModel) throw new Error("class-periods-check: could not find `model ClassGroup { … }` in prisma/schema.prisma");
   check(
-    "ClassGroup has startDate/endDate and NO term reference (dates are copied, not linked)",
+    "ClassGroup has its own startDate/endDate; its term is an optional link for grouping (SET NULL), never where the dates come from",
     /^\s*startDate\s+DateTime\s*$/m.test(classGroupModel) &&
       /^\s*endDate\s+DateTime\s*$/m.test(classGroupModel) &&
-      !/term/i.test(classGroupModel.replace(/\/\/.*$/gm, "")),
+      /^\s*termId\s+String\?\s*$/m.test(classGroupModel) &&
+      /^\s*term\s+CenterTerm\?\s+@relation\([^)]*onDelete: SetNull\)/m.test(classGroupModel) &&
+      !/term: \{ select|term\.(startDate|endDate)/.test(readSource("lib/db/class-sessions.ts")),
+  );
+  check(
+    "AA5: the copy dialog and its actions take the same number of classes at most",
+    COPY_CLASSES_LIMIT === MAX_CLASSES_PER_COPY,
   );
   check("CenterTerm is exposed through lib/db/scoped.ts", /terms:\s*\{/.test(readSource("lib/db/scoped.ts")));
   // SEC-30 (SEC-2a): the hand-listed M10 script is gone — it named tables
@@ -283,6 +296,7 @@ function pureChecks() {
   const base = {
     locale: "en",
     teacherId: "t",
+    educationSystemId: "sys", // AA4: every class form names one
     price: "120",
     centerShareType: "PERCENTAGE",
     shareValue: "15",
@@ -324,6 +338,7 @@ function pureChecks() {
     description: null as string | null,
     rescheduledToId: null as string | null,
     rescheduledFrom: null as { id: string } | null,
+    originalStartTime: null as string | null,
     _count: { attendees: 0, payments: 0, settlements: 0, ratings: 0, assessments: 0 },
   };
   const baseline = { teacherId: "t1", roomIds: ["r1", "r2"] };
@@ -343,6 +358,7 @@ function pureChecks() {
   check("rescheduled from → rescheduled", only({ rescheduledFrom: { id: "x" } }) === "rescheduled");
   check("another teacher → teacherChanged", only({ teacherId: "t2" }) === "teacherChanged");
   check("another room set → roomsChanged", only({}, ["r1"]) === "roomsChanged");
+  check("AA6: hours changed in place → hoursChanged", only({ originalStartTime: "18:00" }) === "hoursChanged");
 }
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -596,6 +612,12 @@ async function main() {
       (await prisma.centerTerm.findUnique({ where: { id: sem1.term.id } }))?.name === "SEMESTER 1",
   );
   check("Centre B cannot read Centre A's term by id", (await scopedFindById(prisma.centerTerm, B, sem1.term.id)) === null);
+
+  // AA1 (D-AA1): choosing a term starts the class today when the term has begun.
+  const offered = (today: string) => termOption({ id: "t", name: "T", startDate: day("2026-09-01"), endDate: day("2027-01-31") }, day(today));
+  check("A term that has begun starts the class on the branch's today, and keeps its end", offered("2026-12-15").classStart === "2026-12-15" && offered("2026-12-15").endDate === "2027-01-31");
+  check("A term still ahead starts the class on the term's first day", offered("2026-08-01").classStart === "2026-09-01");
+  check("The term's last day still counts; a term that is over keeps its own start", offered("2027-01-31").classStart === "2027-01-31" && offered("2027-02-01").classStart === "2026-09-01");
 
   // A class picks Semester 1 — its dates are copied onto the class.
   const t3 = await makeTeacher(A, "t3");

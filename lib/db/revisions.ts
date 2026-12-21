@@ -59,12 +59,14 @@ function revisionSelect(centerId: string) {
     extraRooms: { select: { room: { select: { capacity: true } } } },
     subject: catalogRefSelect(centerId),
     grade: catalogRefSelect(centerId),
+    educationSystem: catalogRefSelect(centerId),
     classGroup: {
       select: {
         id: true,
         teacherId: true,
         subject: catalogRefSelect(centerId),
         grade: catalogRefSelect(centerId),
+        educationSystem: catalogRefSelect(centerId),
       },
     },
   } satisfies Prisma.SessionSelect;
@@ -90,6 +92,7 @@ export type RevisionListing = {
   /** The session's own (one-time) or its class's subject / grade, with this branch's names. */
   subject: CatalogRef;
   grade: CatalogRef;
+  educationSystem: CatalogRef;
   teacherUserId: string;
   /** Piastres — the revision's own price (`priceSnapshot`). */
   price: number;
@@ -100,6 +103,8 @@ export type RevisionListing = {
 export type RevisionFilters = {
   subjectId?: string;
   gradeId?: string;
+  /** AA4 */
+  educationSystemId?: string;
   /** One day (a UTC-midnight day marker, like `Session.date`); else every upcoming day. */
   date?: Date;
   /** Only this teacher's revisions (a teacher profile). */
@@ -119,6 +124,10 @@ function revisionWhere(centerId: string, timeZone: string, now: Date, filters: R
   }
   if (filters.gradeId) {
     and.push({ OR: [{ classGroupId: null, gradeId: filters.gradeId }, { classGroup: { gradeId: filters.gradeId } }] });
+  }
+  if (filters.educationSystemId) {
+    const { educationSystemId } = filters;
+    and.push({ OR: [{ classGroupId: null, educationSystemId }, { classGroup: { educationSystemId } }] });
   }
   return scopedWhere(centerId, {
     kind: "REVISION",
@@ -149,6 +158,7 @@ function toListing(centerId: string, row: RevisionRow, seats: SeatStatus): Revis
     title: row.classGroup ? null : row.title,
     subject: row.classGroup ? row.classGroup.subject : row.subject,
     grade: row.classGroup ? row.classGroup.grade : row.grade,
+    educationSystem: row.classGroup ? row.classGroup.educationSystem : row.educationSystem,
     teacherUserId: row.teacherId,
     price: row.priceSnapshot,
     bookingMode: row.bookingMode ?? "OFF",

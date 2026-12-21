@@ -14,11 +14,12 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 /**
  * **The year-end prompt and the account-grade rule (Y18, D-Y18).**
  *
- * - `pendingYearPrompt` — whether this student is to be asked, now: their
- *   account grade (`User.gradeId`, the two-layer rule's student side) is in an
- *   active education system with a year end, the current year key has no
- *   decision of theirs for that system, and the grade has an active next grade
- *   (Y7's `nextGrade`). Computed on every read, never stored (rule 12: no cron).
+ * - `pendingYearPrompt` — whether this student is to be asked, now: their own
+ *   education system (`User.educationSystemId`, AA4 — it was the account
+ *   grade's) is active and has a year end, the current year key has no decision
+ *   of theirs for that system, and their account grade (`User.gradeId`) has an
+ *   active next grade in the shared list (`nextGrade`). An account with no
+ *   system is never asked. Computed on every read, never stored (rule 12: no cron).
  * - `recordYearDecision` — "Move to <next>" (the account grade changes, on the
  *   same transaction as the decision) or "Stay in <grade>". "Remind me later"
  *   writes nothing and never reaches this module.
@@ -51,16 +52,12 @@ export async function pendingYearPrompt(db: Db, userId: string, now: Date): Prom
   const user = await db.user.findUnique({
     where: { id: userId },
     select: {
-      grade: {
-        select: {
-          ...GRADE_NAME,
-          educationSystem: { select: { id: true, active: true, yearEndMonth: true, yearEndDay: true } },
-        },
-      },
+      grade: { select: GRADE_NAME },
+      educationSystem: { select: { id: true, active: true, yearEndMonth: true, yearEndDay: true } },
     },
   });
   const grade = user?.grade;
-  const system = grade?.educationSystem;
+  const system = user?.educationSystem;
   if (!grade || !system || !system.active) return null;
   const yearKey = currentYearKey(yearEndOf(system), now);
   if (yearKey === null) return null;
@@ -79,7 +76,7 @@ export async function pendingYearPrompt(db: Db, userId: string, now: Date): Prom
   };
 }
 
-/** This year's decision for the user's current account grade's system, if any — Account → Study details. */
+/** This year's decision for the user's own education system, if any — Account → Study details. */
 export async function currentYearDecision(
   db: Db,
   userId: string,
@@ -87,9 +84,9 @@ export async function currentYearDecision(
 ): Promise<{ systemId: string; yearKey: number; decision: YearDecision; at: Date } | null> {
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { grade: { select: { educationSystem: { select: { id: true, yearEndMonth: true, yearEndDay: true } } } } },
+    select: { educationSystem: { select: { id: true, yearEndMonth: true, yearEndDay: true } } },
   });
-  const system = user?.grade?.educationSystem;
+  const system = user?.educationSystem;
   if (!system) return null;
   const yearKey = currentYearKey(yearEndOf(system), now);
   if (yearKey === null) return null;
@@ -109,7 +106,7 @@ export type GradeChangeBlocker = {
   privateClass: boolean;
   classGroupId: string;
   classGroup: Prisma.ClassGroupGetPayload<{
-    select: { subject: ReturnType<typeof sessionLabelSelect>["subject"]; grade: ReturnType<typeof sessionLabelSelect>["grade"] };
+    select: ReturnType<typeof sessionLabelSelect>["classGroup"]["select"];
   }>;
 };
 
@@ -156,7 +153,7 @@ export async function gradeChangeBlockers(
           status: "ACTIVE" as const,
           classGroup: { active: true, gradeId, endDate: { gte: today } },
         }),
-        select: { classGroup: { select: { id: true, subject: label.subject, grade: label.grade } } },
+        select: { classGroup: { select: { id: true, ...label.classGroup.select } } },
         orderBy: { enrolledAt: "asc" },
       });
       return rows.map(
@@ -166,7 +163,11 @@ export async function gradeChangeBlockers(
           centerNameEn: profile.center.nameEn,
           privateClass: profile.center.kind === "PERSONAL",
           classGroupId: row.classGroup.id,
-          classGroup: { subject: row.classGroup.subject, grade: row.classGroup.grade },
+          classGroup: {
+            subject: row.classGroup.subject,
+            grade: row.classGroup.grade,
+            educationSystem: row.classGroup.educationSystem,
+          },
         }),
       );
     }),
@@ -233,26 +234,20 @@ class YearDecisionRace extends Error {
 }
 
 /**
- * When the student sets their account grade themselves (Study details or
- * onboarding), that answers the current year's prompt for the new grade's
- * system — recorded as CHANGED unless a decision is already there. A new
- * sign-up is therefore not asked about a year end that came before their
- * first grade. In the caller's transaction; a system with no year end records
- * nothing.
+ * When the student sets their account grade or education system themselves
+ * (Study details or onboarding), that answers the current year's prompt for the
+ * system they are now in — recorded as CHANGED unless a decision is already
+ * there. A new sign-up is therefore not asked about a year end that came before
+ * their first grade. Run **after** the account is written, in the caller's
+ * transaction; no grade, no system, or a system with no year end records nothing.
  */
-export async function recordSelfGradeChange(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  newGradeId: string | null,
-  now: Date,
-): Promise<boolean> {
-  if (!newGradeId) return false;
-  const grade = await tx.catalogGrade.findUnique({
-    where: { id: newGradeId },
-    select: { educationSystem: { select: { id: true, yearEndMonth: true, yearEndDay: true } } },
+export async function recordSelfGradeChange(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<boolean> {
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { gradeId: true, educationSystem: { select: { id: true, yearEndMonth: true, yearEndDay: true } } },
   });
-  const system = grade?.educationSystem;
-  if (!system) return false;
+  const system = user?.educationSystem;
+  if (!user?.gradeId || !system) return false;
   const yearKey = currentYearKey(yearEndOf(system), now);
   if (yearKey === null) return false;
   const written = await tx.studentYearDecision.createMany({

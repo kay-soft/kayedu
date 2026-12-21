@@ -1,9 +1,11 @@
 "use server";
 
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
+import { adoptTheme, leaveTheme } from "@/lib/auth/theme-cookie";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
@@ -160,6 +162,8 @@ export async function signInAction(
     redirect({ href: restrictedPath(restriction), locale: preferredLocale(identity.user, locale) });
     return {};
   }
+  // AA3 (D-AA3-8): light or dark comes with the person.
+  await adoptTheme(identity.user);
 
   const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
 
@@ -184,6 +188,9 @@ export async function signUpAction(
   const { firstName, lastName, firstNameAr, lastNameAr, phone, email, password, locale, next } = parsed.data;
   const invite = "invite" in parsed.data ? parsed.data.invite : null;
   const signupIntent = "signupIntent" in parsed.data ? parsed.data.signupIntent : undefined;
+  // AA4 (T35): only a teacher's sign-up carries one.
+  const defaultSubjectId =
+    "defaultSubjectId" in parsed.data && signupIntent === "TEACHER" ? parsed.data.defaultSubjectId : undefined;
 
   if (invite) {
     // The invitation is bound to its email (D-01): the field is read-only on
@@ -228,6 +235,8 @@ export async function signUpAction(
         phone,
         locale,
         signup_intent: signupIntent,
+        // AA4: stored on the account at first sight, if it is still on offer.
+        default_subject: defaultSubjectId,
       },
     },
   });
@@ -253,6 +262,9 @@ export async function signUpAction(
       : { error: "signUpFailed" };
   }
 
+  // AA3 (D-AA3-8): a pick made on the sign-up page is the account's from now on.
+  await adoptTheme(identity.user);
+
   // F3 (OD-6 decided): a sign-up never originates parent access — a parent
   // links with a one-time code at `/family/join` (lib/db/parents.ts).
 
@@ -263,7 +275,7 @@ export async function signUpAction(
     const result = await acceptInvitationFor(prisma, identity.user, invite, {
       requireEmailConfirmation: requireEmailConfirmation(),
     });
-    if (result.ok) return landInAcceptedBranch(result);
+    if (result.ok) return landInAcceptedBranch(result, locale);
     redirect({ href: ROUTES.invite(invite), locale });
     return {};
   }
@@ -278,10 +290,10 @@ export async function signUpAction(
  * After an accepted invitation (Y3): the branch is made active, the hub's
  * "Last used" names it, and the client is told where to go and what to say.
  */
-async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>): Promise<AuthFormState> {
+async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>, locale: string): Promise<AuthFormState> {
   await setActiveCenterId(result.centerId);
   await setLastExperienceCookie({ key: staffExperienceKey(result.centerId), centerId: result.centerId });
-  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: result.centerName } };
+  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
 }
 
 /**
@@ -326,6 +338,7 @@ export async function signOutAction(formData: FormData): Promise<void> {
   await supabase.auth.signOut();
   await clearActiveCenterId();
   await setTeacherBranchId(null);
+  await leaveTheme();
 
   // Y3: "Sign out and continue" on an invitation signed in as another email
   // comes back to it after the next sign-in (a same-origin path only).
@@ -516,7 +529,7 @@ export async function acceptInvitationAction(
     requireEmailConfirmation: requireEmailConfirmation(),
   });
   if (!result.ok) return { error: result.error };
-  return landInAcceptedBranch(result);
+  return landInAcceptedBranch(result, locale);
 }
 
 // ── The default view (Y3, D-Y03) ─────────────────────────────────────────────

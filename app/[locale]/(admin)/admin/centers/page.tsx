@@ -1,6 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { CreateCenterForm } from "@/app/[locale]/(admin)/admin/centers/create-center-form";
+import { CreateCenterButtons } from "@/app/[locale]/(admin)/admin/centers/create-center-form";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -10,6 +10,7 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { branchName, orgName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { platformCenterList, platformOrganizationList } from "@/lib/db/platform";
 import { CHECKLIST_ITEMS, platformBranchHealth, type BranchHealth } from "@/lib/db/branch-health";
@@ -23,7 +24,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Center tenant management (spec §4.4, M9): create a new Center + its
- * CenterSettings row in one flow, and list every tenant with basic stats and
+ * CenterSettings row in one flow (since AA2 from two dialogs opened by the
+ * header's **Create center** and **Create branch**), and list every tenant with basic stats and
  * its lifecycle state (M19). Lifecycle transitions happen on the detail page
  * — a card grid has no room for up to three valid next-state buttons per
  * tile, so this list stays read-only on that front. Platform-scoped by
@@ -62,26 +64,28 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
         title={t("title")}
         description={t("subtitle")}
         action={
-          // F1: organizations are reached from here, not from the sidebar.
-          <LinkButton href={ROUTES.adminOrganizations} variant="outline">
-            <Network className="size-4" />
-            {t("organizationsLink")}
-          </LinkButton>
+          // AA2 (T56): creating is two buttons beside the centers link, each a
+          // dialog; the page itself is the list.
+          <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:max-w-80 sm:flex-wrap sm:justify-end lg:max-w-none">
+            {/* F1: organizations are reached from here, not from the sidebar. */}
+            <LinkButton href={ROUTES.adminOrganizations} variant="outline">
+              <Network className="size-4" />
+              {t("organizationsLink")}
+            </LinkButton>
+            <CreateCenterButtons
+              organizations={organizations.map((organization) => ({
+                id: organization.id,
+                label: orgName(organization, locale),
+                usedBranches: organization.usedBranches,
+                maxBranches: organization.maxBranches,
+                // U5: what "Copy setup from" may offer — this organization's branches.
+                branches: centers
+                  .filter((center) => center.organizationId === organization.id)
+                  .map((center) => ({ id: center.id, name: branchName(center, locale) })),
+              }))}
+            />
+          </div>
         }
-      />
-
-      <CreateCenterForm
-        organizations={organizations.map((organization) => ({
-          id: organization.id,
-          name: organization.name,
-          nameEn: organization.nameEn,
-          usedBranches: organization.usedBranches,
-          maxBranches: organization.maxBranches,
-          // U5: what "Copy setup from" may offer — this organization's branches.
-          branches: centers
-            .filter((center) => center.organizationId === organization.id)
-            .map((center) => ({ id: center.id, name: center.name })),
-        }))}
       />
 
       <SectionHeader title={t("listTitle")} description={tHealth("description", { days: 14 })} />
@@ -106,7 +110,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <BrandAvatar
-                    name={center.name}
+                    name={branchName(center, locale)}
                     themeColor={center.themeColor}
                     size="sm"
                   />
@@ -114,7 +118,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                     href={ROUTES.adminCenter(center.id)}
                     className="min-w-0 flex-1 truncate hover:underline"
                   >
-                    {center.name}
+                    {branchName(center, locale)}
                   </Link>
                   <Badge variant={LIFECYCLE_BADGE_VARIANT[center.lifecycleState]}>
                     {t(`lifecycle.${center.lifecycleState}`)}

@@ -14,6 +14,7 @@ import {
   ReceiptText,
   Sparkles,
   UserPlus,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -39,6 +40,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   ASSESSMENT_EXTENDED: { icon: CalendarClock, tone: "bg-info-bg text-info-fg" },
   ASSESSMENT_OPENS_SOON: { icon: Clock, tone: "bg-warning-bg text-warning-fg" },
   ASSESSMENT_DUE_SOON: { icon: Clock, tone: "bg-warning-bg text-warning-fg" },
+  // AA11: the essays are marked and the result is there to read.
+  ASSESSMENT_GRADED: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
   // W8b: an invitation waits for the student's answer — pending, amber.
   WORKSPACE_INVITATION: { icon: UserPlus, tone: "bg-warning-bg text-warning-fg" },
   // Y2: a change to the reader's own access — information, blue.
@@ -60,6 +63,11 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   // Z13: an account linked to a branch's record — done, green.
   ACCOUNT_LINKED: { icon: Link2, tone: "bg-success-bg text-success-fg" },
   ACCOUNT_LINKED_BRANCH: { icon: Link2, tone: "bg-success-bg text-success-fg" },
+  // AA9: a parent linked to a child by the parent phone — done, green.
+  FAMILY_AUTO_LINKED: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  FAMILY_AUTO_LINKED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  // AA10: someone joined the teacher's workspace through a registration link — done, green.
+  WORKSPACE_JOINED: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
 };
 
 /**

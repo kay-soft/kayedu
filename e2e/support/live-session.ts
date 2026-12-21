@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures";
 import { t, type AppLocale } from "./i18n";
-import { choose, dayFromToday, field, fillNamePair, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./ui";
+import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./ui";
 
 /**
  * A live one-time session at the desk — shared by `reception.spec.ts` (where
@@ -33,6 +33,8 @@ export async function createLiveOneOff(page: Page, locale: AppLocale, title: str
   // teacher accounts stay free of e2e sessions and money.
   // Z12 (D-Z12): the picker shows the name in the page's language.
   await choose(dialog, tr("Classes.fields.teacher"), locale === "ar" ? /ياسر عبد الرحمن/ : /Yasser Abdelrahman/);
+  // AA4: a one-time session names its education system.
+  await choose(dialog, tr("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), dayFromToday(0));
   const start = dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true });
   await start.fill(cairoTime(-15));

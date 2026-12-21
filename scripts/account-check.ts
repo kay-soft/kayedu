@@ -30,11 +30,11 @@ import {
 } from "../lib/auth/experiences.ts";
 import type { CenterRelation } from "../lib/auth/relations.ts";
 import { profileFromMetadata } from "../lib/auth/identity-link.ts";
-import { accountProfileSchema } from "../lib/validation/account.ts";
+import { accountProfileSchema, studyDetailsSchema } from "../lib/validation/account.ts";
 import { inviteSignUpSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { onboardingPath } from "../lib/auth/onboarding.ts";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow, undoDeadline } from "../lib/promotion.ts";
-import { gradePickerData } from "../lib/student-grade-options.ts";
+import { studyPickerData } from "../lib/student-grade-options.ts";
 import { currentYearKey, isValidYearEnd, schoolYearLabel, yearEndDateKey, yearEndOf } from "../lib/school-year.ts";
 import {
   allowUnverifiedEmailChange,
@@ -112,6 +112,17 @@ check(
 console.log("\nThe account writes only its own User");
 const profileWrite = exportedBody("lib/db/account.ts", "updateAccountProfile");
 check("updateAccountProfile writes the user row only", /tx\.user\.update\(/.test(profileWrite) && !/membership|studentProfile/i.test(profileWrite));
+// AA3 (D-AA3-8): the light/dark pick, like the language: own row, one column, no audit.
+const themeWrite = exportedBody("lib/db/account.ts", "saveUserTheme");
+check(
+  "AA3: saveUserTheme writes the person's own User.theme alone, and no audit row",
+  /user\.updateMany\(\{ where: \{ id: userId \}, data: \{ theme \} \}\)/.test(themeWrite) && !/audit/i.test(themeWrite),
+);
+const themeAction = exportedBody("app/[locale]/account/theme-actions.ts", "saveOwnThemeAction");
+check(
+  "AA3: the toggle's action takes the person from the session, never the client, and a guest saves nothing",
+  /themeSchema\.safeParse\(theme\)/.test(themeAction) && /getCurrentUser\(\)/.test(themeAction) && /if \(!user\) return \{ saved: false \}/.test(themeAction) && /saveUserTheme\(prisma, user\.id,/.test(themeAction),
+);
 check("updateAccountProfile never writes email or altPhone", !/\b(altPhone|email)\s*:/.test(profileWrite));
 check(
   "Z13: updateAccountProfile writes User.phone, refusing one another person holds (phoneInUse)",
@@ -346,7 +357,7 @@ check("the register form requires an intent (a required radio group)", /name="si
 console.log("\nF4 - the account grade never reaches a branch record");
 const study = code("lib/db/account-study.ts");
 const setGrade = functionBody("lib/db/account-study.ts", "setAccountGrade");
-check("setAccountGrade writes User.gradeId and nothing else", /user\.update(Many)?\(/.test(setGrade) && !/studentProfile|enrollment|payment/i.test(setGrade));
+check("setAccountGrade writes User.gradeId and User.educationSystemId (AA4) and nothing else", /user\.update(Many)?\(/.test(setGrade) && !/studentProfile|enrollment|payment/i.test(setGrade));
 check(
   "the only branch write in account-study is the explicit, audited applyAccountGrade (student.grade.account), scoped by centerId",
   (study.match(/studentProfile\.(update|updateMany|create|delete)\w*\(/g) ?? []).length === 1 &&
@@ -390,12 +401,55 @@ check(
     isWithinUndoWindow(new Date(0), undoDeadline(new Date(0))) &&
     !isWithinUndoWindow(new Date(0), new Date(undoDeadline(new Date(0)).getTime() + 1000)),
 );
-const catalogGrade = { id: "a", nameAr: "ا", nameEn: "A", active: true, educationSystemId: null, educationSystem: null };
-check(
-  "the grade picker invents no order: grades are listed by name, never a guessed 'next grade'",
-  !/next(Grade)?\b/i.test(code("lib/student-grade-options.ts")) &&
-    gradePickerData("en", [catalogGrade], null, { noSystem: "Other", inactive: "Off" }).systems[0].value === "none",
-);
+// AA4 (D-AA4-1, D-AA4-8): one list of grades for every system, and the student's own system beside it.
+{
+  const row = (id: string, nameEn: string, active = true) => ({ id, nameAr: nameEn, nameEn, active });
+  const picker = studyPickerData(
+    "en",
+    { grades: [row("g10", "Grade 10"), row("g9", "Grade 9"), row("g8", "Grade 8", false)], systems: [row("s2", "IGCSE"), row("s1", "American"), row("s3", "Old", false)] },
+    { gradeId: null, educationSystemId: "s3" },
+    "Off",
+  );
+  check(
+    "the study picker guesses no 'next grade': grades keep the order they are given, systems are listed by name",
+    !/next(Grade)?\b/i.test(code("lib/student-grade-options.ts")) &&
+      picker.grades.map((option) => option.value).join() === "g10,g9" &&
+      picker.systems.map((option) => option.value).join() === "s1,s2,s3",
+  );
+  check(
+    "AA4: an entry the platform switched off is offered only to the student who already has it, and says so",
+    picker.systems.find((option) => option.value === "s3")?.label === "Old · Off" && !picker.grades.some((option) => option.value === "g8"),
+  );
+  const study = { locale: "en", gradeId: "", educationSystemId: "" };
+  const refused = studyDetailsSchema.safeParse({ ...study, signUp: "true" });
+  const keys = refused.success ? [] : refused.error.issues.map((issue) => issue.message).sort();
+  check("AA4: signing up as a student asks for the grade and the system — both required", keys.join() === "gradeRequired,systemRequired", keys.join());
+  check("AA4: …while Account → Study details may leave either empty", studyDetailsSchema.safeParse(study).success);
+  check("AA4: the sign-up page's study form says it is the sign-up one", /name="signUp"/.test(sources.filter((file) => /onboarding|study/.test(file)).map(code).join("\n")));
+}
+// ── AA4 (T35, D-AA4-14): a teacher's default subject ───────────────────────
+{
+  const metadata = (signup_intent: string) =>
+    profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: { first_name: "Mona", last_name: "Hassan", signup_intent, default_subject: "subject-1" } });
+  check(
+    "AA4: a default subject travels only with the TEACHER intent",
+    metadata("TEACHER").defaultSubjectId === "subject-1" && metadata("STUDENT").defaultSubjectId === null && metadata("PARENT").defaultSubjectId === null,
+  );
+  const base = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678", email: "a@b.co", password: "Passw0rd!x", confirmPassword: "Passw0rd!x", locale: "en" };
+  const without = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER" });
+  const withOne = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER", defaultSubjectId: "subject-1" });
+  check("AA4: …and is optional at sign-up", without.success && without.data.defaultSubjectId === undefined && withOne.success && withOne.data.defaultSubjectId === "subject-1");
+  check(
+    "AA4: the id in the metadata is looked up in the catalog (active) before it is stored",
+    /catalogSubject\.findFirst\(\{ where: \{ id: profile\.defaultSubjectId, active: true \}/.test(code("lib/auth/identity-link.ts")),
+  );
+  check(
+    "AA4: changing it on Account acts as the session's user and writes only that column",
+    /getCurrentUser\(\)/.test(code("app/[locale]/account/default-subject-actions.ts")) &&
+      !/formData\.get\("userId"\)/.test(code("app/[locale]/account/default-subject-actions.ts")) &&
+      !/membership|studentProfile|classGroup\.update/i.test(functionBody("lib/db/account.ts", "setDefaultSubject")),
+  );
+}
 
 // ── Y18 (D-Y18): the school year's end and the account-grade change rule.
 // Pure and static here; the same rules against real rows (refused with the
@@ -474,7 +528,7 @@ console.log("\nW5 - the role switcher's list and its cookie");
       relation("b-2", "org-1", ["OWNER", "TEACHER"]),
       relation("b-3", "org-2", ["RECEPTIONIST", "STUDENT"]),
     ],
-    orgGroups: [{ organizationId: "org-1", organizationName: "Org One", branches: [center("b-1", "org-1"), center("b-2", "org-1")] }],
+    orgGroups: [{ organizationId: "org-1", organizationName: "Org One", organizationNameEn: null, branches: [center("b-1", "org-1"), center("b-2", "org-1")] }],
     hasLinkedChild: true,
     isPlatformAdmin: true,
     organizationNames: new Map([["org-1", "Org One"], ["org-2", "Org Two"]]),

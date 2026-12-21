@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { StudentBlockForm } from "@/app/[locale]/(teacher)/teacher/students/[id]/block-form";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -13,17 +15,18 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { sessionDisplayName } from "@/lib/session-label";
-import { studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
+import { enrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { LinkButton } from "@/components/shared/link-button";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { localDisplayName } from "@/lib/person-name";
+import { studentFacts } from "@/lib/student-facts";
+import { DetailRow } from "@/components/shared/field";
 
 const ATTENDANCE_BADGE = {
   PRESENT: "success",
@@ -38,7 +41,10 @@ const ATTENDANCE_BADGE = {
  * the student's full cross-teacher record, which would leak other teachers'
  * sessions. Access itself is scoped the same way: a student profile id this
  * teacher has never had an attendance record with 404s here, exactly like a
- * foreign center's id would.
+ * foreign center's id would — unless the student is enrolled now in one of
+ * their active classes (AA2, T39: the Class filter lists them before their
+ * first session). Then the page shows the name, code and grade that list
+ * already shows and no sessions; blocking still needs a student they taught.
  *
  * U7: a student profile belongs to one branch; it is found by the same scoped
  * lookup at each branch in view, and everything below reads at that branch.
@@ -58,12 +64,15 @@ export default async function TeacherStudentDetailPage({
 
   // U6: a student taught only before the teacher's history floor reads as not found.
   const sessions = await studentSessionsWithTeacher(prisma, ctx.center.id, ctx.user.id, id, teacherPortalHistoryFloor(ctx));
-  if (sessions.length === 0) notFound();
+  if (sessions.length === 0 && !(await enrolledWithTeacher(prisma, ctx.center.id, ctx.user.id, id))) notFound();
 
   const t = await getTranslations("TeacherStudents");
   const tAttendance = await getTranslations("Sessions.attendance");
   const tCommon = await getTranslations("Settings.common");
+  const tFacts = await getTranslations("StudentFacts");
   const locale = await getLocale();
+  // AA9 (T1, D-AA9-2): no phone in the teacher's view.
+  const facts = studentFacts(locale, student, { withPhone: false });
 
   const blocks = await db.studentBlocks.list({
     scope: "TEACHER",
@@ -73,21 +82,21 @@ export default async function TeacherStudentDetailPage({
   const activeBlock = blocks[0]
     ? { id: blocks[0].id, reason: blocks[0].reason }
     : null;
+  // The block action refuses a student this teacher has not taught yet.
+  const mayBlock = sessions.length > 0 || activeBlock !== null;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title={localDisplayName(student, student.user, locale)}
         description={t("detailSubtitle")}
+        back={{ href: ROUTES.teacherStudents, label: t("backToList") }}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {showsBranches(scope) ? <span className="text-sm text-text-secondary">{ctx.center.name}</span> : null}
+            {showsBranches(scope) ? <span className="text-sm text-text-secondary">{branchName(ctx.center, locale)}</span> : null}
             <span className="text-sm text-text-muted" dir="ltr">
               {student.studentCode}
             </span>
-            <LinkButton href={ROUTES.teacherStudents}>
-              {t("backToList")}
-            </LinkButton>
           </div>
         }
       />
@@ -99,6 +108,7 @@ export default async function TeacherStudentDetailPage({
             <CardDescription>{t("sessionsDescription")}</CardDescription>
           </CardHeader>
           <CardContent>
+            {sessions.length === 0 ? <EmptyState compact icon={<CalendarDays />} title={t("sessionsEmpty")} /> : null}
             <ul className="flex flex-col gap-2">
               {sessions.map((attendee) => (
                 <li
@@ -129,17 +139,25 @@ export default async function TeacherStudentDetailPage({
         </Card>
 
         <div className="flex flex-col gap-6">
+          {/* AA9 (T1): grade, education system and whether a KayEdu account is
+              behind the record — never the phone (a teacher never sees a
+              student's phone, D-AA9-2). */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("fields.grade")}</CardTitle>
+              <CardTitle>{t("detailsTitle")}</CardTitle>
             </CardHeader>
-            <CardContent className="text-sm text-text-primary">
-              {student.grade ? catalogLabelWithSelection(locale, student.grade) : tCommon("none")}
+            <CardContent className="flex flex-col gap-1 text-sm">
+              <DetailRow label={t("fields.grade")} value={facts.grade ?? tCommon("none")} />
+              <DetailRow label={tFacts("system")} value={facts.system ?? tCommon("none")} />
+              <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span className="text-text-secondary">{tFacts("account")}</span>
+                <Badge variant={facts.linked ? "success" : "neutral"}>{facts.linked ? tFacts("linked") : tFacts("notLinked")}</Badge>
+              </div>
             </CardContent>
           </Card>
 
           {/* SEC-15: shown only while the matrix grants TEACHER student.block. */}
-          {ctxCan(ctx, "student.block") ? (
+          {mayBlock && ctxCan(ctx, "student.block") ? (
             <Card>
               <CardHeader>
                 <CardTitle>{t("block.title")}</CardTitle>

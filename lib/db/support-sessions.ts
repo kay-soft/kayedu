@@ -52,8 +52,8 @@ export const SUPPORT_AUDIT_ACTIONS = {
 
 /**
  * The money writes support mode refuses — each one's audit action. The
- * database trigger `AuditLog_support_mode` (migration
- * `20261202140000_y20_support_mode`) holds the same list; `check:admin`
+ * database trigger `AuditLog_support_mode` (its function last replaced by the
+ * migration `20261217090000_aa6_session_cut_change`) holds the same list; `check:admin`
  * asserts they match. Every `settlement.*` action is refused too.
  */
 export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
@@ -63,6 +63,8 @@ export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
   "payment.discount",
   "session.discount.set",
   "session.discount.clear",
+  // AA6 (T21): a session's cut change voids and records payments again.
+  "session.cut.change",
   "expense.create",
   "expense.void",
   "workbook.sale",
@@ -163,11 +165,12 @@ export async function startSupportSession(
 
 /**
  * Closes every open session of this admin (there is at most one — the
- * partial unique index `SupportSession_one_open_per_admin`), each with a
+ * partial unique index `SupportSession_one_open_per_admin`; AA10: a branch's
+ * support session or a workspace view, either one), each with a
  * `platform.support.end` row. One already past its end is recorded EXPIRED at
  * its own `endsAt`; the others take `reason` now. Returns what was closed.
  */
-async function closeOpenSessions(
+export async function closeOpenSessions(
   tx: Prisma.TransactionClient,
   adminUserId: string,
   reason: Exclude<SupportSessionEnd, "EXPIRED">,
@@ -242,7 +245,7 @@ export type PlatformAuditRow = {
   entityId: string;
   actorKind: AuditActorKind;
   actor: { id: string; firstName: string; lastName: string } | null;
-  center: { id: string; name: string } | null;
+  center: { id: string; name: string; nameEn: string | null } | null;
   /** On a support row: the session, with its reason (KayEdu's own record). */
   support: { id: string; reason: string; startedAt: Date; endsAt: Date; endedAt: Date | null } | null;
   before: Prisma.JsonValue | null;
@@ -295,7 +298,7 @@ export async function listPlatformAudit(
       skip: (page - 1) * PLATFORM_AUDIT_PAGE_SIZE,
       include: {
         actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
     db.auditLog.count({ where }),
@@ -361,7 +364,7 @@ export async function platformAuditFilterOptions(
         })
       : Promise.resolve([]),
     input.withBranches
-      ? db.center.findMany({ where: PLATFORM_CENTER, select: { id: true, name: true }, orderBy: { name: "asc" } })
+      ? db.center.findMany({ where: PLATFORM_CENTER, select: { id: true, name: true, nameEn: true }, orderBy: { name: "asc" } })
       : Promise.resolve([]),
   ]);
   return { admins, branches };

@@ -37,8 +37,6 @@ export default async function GeneralSettingsPage() {
         values={{
           // Defaults mirror the schema, so an unconfigured center opens on the
           // documented starting point rather than on blanks.
-          defaultShareType: settings?.defaultShareType ?? "PERCENTAGE",
-          defaultShareValue: settings?.defaultShareValue ?? 15,
           teacherTimeoutDays: settings?.teacherTimeoutDays ?? null,
           defaultLateThreshold: settings?.defaultLateThreshold ?? 10,
           timezone: settings?.timezone ?? "Africa/Cairo",

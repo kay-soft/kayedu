@@ -2,16 +2,15 @@ import { notFound } from "next/navigation";
 import { getLocale } from "next-intl/server";
 
 import { getProductText } from "@/components/workbooks/product-text-server";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { DetailRow } from "@/components/shared/field";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
-import { saleCodes } from "@/lib/db/workbooks";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
@@ -24,8 +23,8 @@ import { displayName, localDisplayName } from "@/lib/person-name";
  * the total, the method (the hidden Cash), the buyer, who recorded it and
  * when — every figure from the sale's frozen snapshots. The owner only
  * (`getWorkspaceContext`; anyone else, an assistant too, is not-found),
- * through the windowed scoped read. A codes sale lists its codes in full —
- * the owner sold them (D-Z07 item 4); a voided sale shows none.
+ * through the windowed scoped read. AA8 (D-AA8-5): a codes sale is a count
+ * of cards like a workbook's — no code is shown.
  */
 export default async function WorkspaceWorkbookReceiptPage({
   params,
@@ -40,13 +39,11 @@ export default async function WorkspaceWorkbookReceiptPage({
   if (!sale || sale.workbookId !== bookId) notFound();
 
   const isCodes = sale.workbook.kind === "CODE";
-  const [t, locale, names, codesBySale] = await Promise.all([
+  const [t, locale, names] = await Promise.all([
     getProductText(sale.workbook.kind, "receipt"),
     getLocale(),
     actorNames(prisma, ctx.center.id, [sale.recordedBy]),
-    isCodes && !sale.voided ? saleCodes(prisma, ctx.center.id, [sale.id]) : Promise.resolve(null),
   ]);
-  const codes = (codesBySale?.get(sale.id) ?? []).map((row) => row.code);
   const timeZone = centreTimeZone(ctx.settings);
   const recorder = names.get(sale.recordedBy);
   const buyer = sale.studentProfile
@@ -77,7 +74,7 @@ export default async function WorkspaceWorkbookReceiptPage({
 
       <div className="mx-auto w-full max-w-md p-4 sm:p-8 print:max-w-none print:p-0">
         <header className="flex flex-col gap-1 border-b border-border pb-3 text-center">
-          <p className="text-base font-bold text-text-primary">{ctx.center.name}</p>
+          <p className="text-base font-bold text-text-primary">{branchName(ctx.center, locale)}</p>
           <h2 className="text-sm font-semibold text-text-secondary">{t("title")}</h2>
           {sale.voided ? (
             <Badge variant="danger" className="mx-auto mt-1">
@@ -91,12 +88,6 @@ export default async function WorkspaceWorkbookReceiptPage({
             <DetailRow key={row.label} label={row.label} value={row.value} />
           ))}
         </section>
-
-        {codes.length > 0 ? (
-          <section className="mt-4">
-            <SoldCodesList groups={[{ codes }]} />
-          </section>
-        ) : null}
 
         <section className="mt-4 flex items-center justify-between gap-4 rounded-xl border-2 border-text-primary px-4 py-3">
           <span className="text-sm font-semibold text-text-primary">{t("total")}</span>

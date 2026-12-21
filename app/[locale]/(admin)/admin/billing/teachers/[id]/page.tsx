@@ -85,7 +85,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
             <div className="flex flex-col gap-1">
               <dt className="text-xs text-text-secondary">{t("teacherPage.premium")}</dt>
               <dd>
-                <PremiumStatusBadge status={premiumStatus(row.premiumUntil, now)} />
+                <PremiumStatusBadge status={premiumStatus(row, now)} />
               </dd>
             </div>
             <div className="flex flex-col gap-0.5">

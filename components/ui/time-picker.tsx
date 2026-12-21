@@ -5,6 +5,7 @@ import { Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { draftName, useDraftState } from "@/lib/client/form-draft";
 import { formatNumber, formatTime, formatTwoDigits } from "@/lib/format";
 import { busyToneAt, isValidTime, parseTimeToMinutes, type BusyInterval } from "@/lib/scheduling";
 import {
@@ -114,7 +115,11 @@ export function TimePicker({
 }) {
   const t = useTranslations("Shared.timePicker");
   const locale = useLocale();
-  const [uncontrolled, setUncontrolled] = React.useState(defaultValue);
+  // AA3: keeps its time inside a `FormDraft` (docs/02 §8).
+  const [uncontrolled, setUncontrolled] = useDraftState(
+    controlledValue === undefined ? draftName(name, id) : null,
+    defaultValue,
+  );
   const value = controlledValue ?? uncontrolled;
   const [text, setText] = React.useState(() => (value ? formatTime(value, locale) : ""));
   const [parseError, setParseError] = React.useState<TimeParseError | null>(null);

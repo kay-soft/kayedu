@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ texts: [] }, { headers });
 
   const rows = await prisma.notification.findMany({
-    where: { id: { in: parsed.data.ids }, userId: user.id, kind: "ACCESS_CHANGED" },
+    where: { id: { in: parsed.data.ids }, userId: user.id, kind: "ACCESS_CHANGED", dismissedAt: null },
     orderBy: { createdAt: "asc" },
   });
   const presented = await presentNotifications(rows, parsed.data.locale);

@@ -7,15 +7,19 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getStudentScheduleContexts, requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { isBookableNow } from "@/lib/db/session-seats";
 import { teacherDisplayNames } from "@/lib/db/discover";
 import {
+  splitBookedSessions,
   studentBookedUpcoming,
-  studentPastAttendance,
-  studentUpcomingSessions,
+  studentScheduleAt,
   type BookedUpcomingSession,
+  type ScheduleStatus,
 } from "@/lib/db/student-portal";
+import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
+import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ScheduleDateFilter } from "./schedule-date-filter";
@@ -28,6 +32,8 @@ const ATTENDANCE_BADGE = {
   PRESENT: "success",
   LATE: "warning",
   ABSENT: "danger",
+  // AA12 (T51): started, nothing recorded yet — neutral, never red (T5).
+  NOT_MARKED: "neutral",
 } as const;
 
 type UpcomingRow = {
@@ -52,21 +58,29 @@ type UpcomingRow = {
   movedFrom?: { date: Date; startTime: string } | null;
   /** W8b (D-W39 item 8): a PERSONAL workspace's class — tagged "Private class". */
   privateClass?: boolean;
+  /** AA12 (T36): the teacher's note for students (the dot and its detail). */
+  note: string | null;
 };
 
 type PastRow = {
   centerId: string;
   centerName: string;
-  attendeeId: string;
+  /** AA12: the session — a started session with no attendance row yet has no attendee. */
+  sessionId: string;
   date: Date;
   startTime: string;
+  endTime: string;
   subjectName: string | null;
   gradeName: string | null;
-  attendanceStatus: "PRESENT" | "LATE" | "ABSENT";
+  /** AA12 (T51): Present / Late / Absent, or Not marked yet. */
+  attendanceStatus: ScheduleStatus;
   isDropIn: boolean;
   paidAmount: number | null;
   teacherName: string;
   privateClass?: boolean;
+  /** AA12 (T51): running now — also shown under "Now". */
+  live: boolean;
+  note: string | null;
 };
 
 async function loadCenterSchedule(
@@ -78,22 +92,20 @@ async function loadCenterSchedule(
   locale: string,
   privateClass: boolean,
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[] }> {
-  // R7b: each centre's own calendar day splits its upcoming from its past.
-  const today = todayInTimezone(timeZone, now);
-  const [futureSessions, history] = await Promise.all([
-    studentUpcomingSessions(prisma, centerId, studentProfileId, today),
-    studentPastAttendance(prisma, centerId, studentProfileId, today),
-  ]);
+  // AA12 (T51, D-AA12-8): one split for the student and the parent — what has
+  // not started is upcoming; what has (live, closed early, past its end) is
+  // past, with its status. R7b: each centre's own calendar day and zone.
+  const schedule = await studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now);
 
   const teacherIds = [
     ...new Set([
-      ...futureSessions.map((row) => row.teacherId),
-      ...history.map((row) => row.session.teacherId),
+      ...schedule.upcoming.map((row) => row.teacherId),
+      ...schedule.started.map((row) => row.session.teacherId),
     ]),
   ];
   const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
 
-  const upcoming = futureSessions.map((row) => ({
+  const upcoming = schedule.upcoming.map((row) => ({
     centerId,
     centerName,
     sessionId: row.id,
@@ -107,23 +119,27 @@ async function loadCenterSchedule(
     teacherName: names.get(row.teacherId) ?? "—",
     movedFrom: row.rescheduledFrom,
     privateClass,
+    note: row.studentNote,
   }));
 
-  const past = history.map((row) => ({
+  const past = schedule.started.map((row) => ({
     centerId,
     centerName,
-    attendeeId: row.id,
+    sessionId: row.session.id,
     date: row.session.date,
     startTime: row.session.startTime,
+    endTime: row.session.endTime,
     // R5 — a one-time (drop-in only) session shows its own title here.
     ...sessionLabelParts(locale, row.session),
-    attendanceStatus: row.attendanceStatus,
+    attendanceStatus: row.status,
     isDropIn: row.isDropIn,
     // W8c (D-W40 item 10): a Private class row shows attendance, never money —
     // a branch row keeps its paid amount, as before.
     paidAmount: privateClass ? null : (row.payments[0]?.amount ?? null),
     teacherName: names.get(row.session.teacherId) ?? "—",
     privateClass,
+    live: row.live,
+    note: row.session.studentNote,
   }));
 
   return { upcoming, past };
@@ -152,9 +168,9 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
       ),
     ),
   );
-  return booked.map(({ bookingId, centerId, centerName, bookingStatus, session: row }) => ({
+  return booked.map(({ bookingId, centerId, centerName, centerNameEn, bookingStatus, session: row }) => ({
     centerId,
-    centerName,
+    centerName: branchName({ name: centerName, nameEn: centerNameEn }, locale),
     sessionId: row.id,
     bookingId,
     canCancel: isBookableNow(row, now),
@@ -165,6 +181,7 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
     roomName: row.room?.name ?? row.classGroup?.room?.name ?? null,
     teacherName: namesByCenter.get(centerId)?.get(row.teacherId) ?? "—",
     bookingStatus,
+    note: row.studentNote,
   }));
 }
 
@@ -196,6 +213,7 @@ export default async function StudentSchedulePage({
   const tCommon = await getTranslations("Settings.common");
   const tSessions = await getTranslations("Sessions");
   const tPrivate = await getTranslations("WorkspaceStudents.student");
+  const tNow = await getTranslations("ScheduleNow");
   const locale = await getLocale();
 
   const now = new Date();
@@ -207,7 +225,7 @@ export default async function StudentSchedulePage({
         .map((ctx) =>
           loadCenterSchedule(
             ctx.center.id,
-            ctx.center.name,
+            branchName(ctx.center, locale),
             ctx.studentProfile!.id,
             centreTimeZone(ctx.settings),
             now,
@@ -218,7 +236,11 @@ export default async function StudentSchedulePage({
     ),
     // F6: single sessions booked or requested. Identity-scoped like My
     // requests, because a PENDING booking can sit at a branch with no profile yet.
-    studentBookedUpcoming(prisma, session.user.id, now).then((booked) => loadBookedRows(booked, locale, now)),
+    // AA12 (T51): split like the enrolled ones — a started booking moves to Past.
+    studentBookedUpcoming(prisma, session.user.id, now).then(async (booked) => {
+      const split = splitBookedSessions(booked, now);
+      return { upcoming: await loadBookedRows(split.upcoming, locale, now), started: await loadBookedRows(split.started, locale, now), live: new Set(split.started.filter((entry) => entry.live).map((entry) => entry.session.id)) };
+    }),
   ]);
 
   // The date picker's "today" marker is the one combined value on this page.
@@ -238,12 +260,44 @@ export default async function StudentSchedulePage({
   const enrolledSessionIds = new Set(perCenter.flatMap((entry) => entry.upcoming.map((row) => row.sessionId)));
   const upcoming = [
     ...perCenter.flatMap((entry) => entry.upcoming),
-    ...bookedRows.filter((row) => !enrolledSessionIds.has(row.sessionId)),
+    ...bookedRows.upcoming.filter((row) => !enrolledSessionIds.has(row.sessionId)),
   ]
     .sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
-  const past = perCenter
-    .flatMap((entry) => entry.past)
-    .sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
+  // AA12 (T51): a booked session that has started is past too — "Not marked yet" until recorded.
+  const startedIds = new Set(perCenter.flatMap((entry) => entry.past.map((row) => row.sessionId)));
+  const past = [
+    ...perCenter.flatMap((entry) => entry.past),
+    ...bookedRows.started
+      .filter((row) => !startedIds.has(row.sessionId))
+      .map((row): PastRow => ({
+        centerId: row.centerId,
+        centerName: row.centerName,
+        sessionId: row.sessionId,
+        date: row.date,
+        startTime: row.startTime,
+        endTime: row.endTime,
+        subjectName: row.subjectName,
+        gradeName: row.gradeName,
+        attendanceStatus: "NOT_MARKED",
+        isDropIn: false,
+        paidAmount: null,
+        teacherName: row.teacherName,
+        live: bookedRows.live.has(row.sessionId),
+        note: row.note,
+      })),
+  ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
+  const nowRows: NowRow[] = past
+    .filter((row) => row.live)
+    .map((row) => ({
+      key: row.sessionId,
+      title: [row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none"),
+      details: [row.centerName, row.teacherName],
+      startTime: row.startTime,
+      endTime: row.endTime,
+      status: row.attendanceStatus,
+      note: row.note,
+      extra: row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : undefined,
+    }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
   const pastFiltered = dateFilter ? past.filter((row) => dateKey(row.date) === dateFilter) : past;
@@ -251,6 +305,9 @@ export default async function StudentSchedulePage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
+
+      {/* AA12 (T51, D-AA12-9): a session running now, at the top. */}
+      <ScheduleNow rows={nowRows} heading="student" />
 
       <ScheduleDateFilter
         date={dateFilter}
@@ -295,6 +352,7 @@ export default async function StudentSchedulePage({
                         })}
                       </p>
                     ) : null}
+                    <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
@@ -330,7 +388,7 @@ export default async function StudentSchedulePage({
             ) : (
               pastFiltered.map((row) => (
                 <div
-                  key={row.attendeeId}
+                  key={row.sessionId}
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
@@ -345,11 +403,13 @@ export default async function StudentSchedulePage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
                     </p>
+                    <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
+                    {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
-                      {tAttendance(row.attendanceStatus)}
+                      {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
                     </Badge>
                   </div>
                 </div>

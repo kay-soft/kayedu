@@ -11,6 +11,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * Edit one teacher's record at this center.
@@ -24,16 +26,19 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * are two titled groups of the one form, saved together by the one Save; the
  * Delete control moved to the page's danger zone (`DeleteRecordCard`).
  */
-export function TeacherProfileForm({
+function TeacherProfileFormFields({
   membershipId,
   name,
   contact,
   isTrustedTeacher,
+  openToRequests,
 }: {
   membershipId: string;
   name: PersonValues;
   contact: ContactValues;
   isTrustedTeacher: boolean;
+  /** AA2 (T52): the branch takes requests from any teacher — the switch shows on, read-only, and the stored value is kept. */
+  openToRequests: boolean;
 }) {
   const t = useTranslations("Teachers");
   const tSections = useTranslations("Teachers.addSections");
@@ -45,9 +50,11 @@ export function TeacherProfileForm({
     updateTeacherAction,
     IDLE_PEOPLE_STATE,
   );
+  useDraftSaved(state.status ? state : null);
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="membershipId" value={membershipId} />
 
@@ -74,12 +81,21 @@ export function TeacherProfileForm({
       </FormGroup>
 
       <FormGroup title={t("settingsTitle")}>
-        <ToggleRow
-          name="isTrustedTeacher"
-          label={t("trusted.label")}
-          description={t("trusted.description")}
-          defaultChecked={isTrustedTeacher}
-        />
+        {openToRequests ? (
+          <>
+            {/* The stored value travels unchanged: if the setting was turned off
+                since this page was drawn, saving must not switch the teacher off. */}
+            <input type="hidden" name="isTrustedTeacher" value={isTrustedTeacher ? "true" : "false"} />
+            <ToggleRow name="trusted-open" label={t("trusted.label")} description={t("trusted.openHint")} checked disabled />
+          </>
+        ) : (
+          <ToggleRow
+            name="isTrustedTeacher"
+            label={t("trusted.label")}
+            description={t("trusted.description")}
+            defaultChecked={isTrustedTeacher}
+          />
+        )}
       </FormGroup>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -88,5 +104,14 @@ export function TeacherProfileForm({
         </SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function TeacherProfileForm(props: Parameters<typeof TeacherProfileFormFields>[0]) {
+  return (
+    <FormDraft form="teacher-profile">
+      <TeacherProfileFormFields {...props} />
+    </FormDraft>
   );
 }

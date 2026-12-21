@@ -17,7 +17,8 @@ import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
-import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema } from "../lib/validation/teacher.ts";
+import { classRequestPayload, readClassRequest, readSessionRequest, requestsAllowed, sessionRequestPayload } from "../lib/teacher-requests.ts";
+import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema, ALL_WORKSPACES_PLACE } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -29,6 +30,9 @@ import {
 import { teacherCalendarTone } from "../lib/calendar.ts";
 import {
   combineTeacherSummaries,
+  enrolledInClassWhere,
+  enrolledNowCount,
+  enrolledWithTeacher,
   sessionAttendanceCounts,
   studentSessionsWithTeacher,
   teacherCenterSummary,
@@ -37,7 +41,7 @@ import {
 } from "../lib/db/teacher-portal.ts";
 import { can } from "../lib/auth/permissions.ts";
 import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
-import { startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
+import { addDays, startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
 
@@ -183,6 +187,45 @@ function checkClassesTabsAndScheduleRequests(): void {
   );
 }
 
+/**
+ * AA5 (T42, T53) — static: "Request a class" on both Classes tabs, and no
+ * request path that skips the past-date rule (`newRequestPastRefusal`,
+ * `pastRequestRefusal` — their cases are check:approvals').
+ */
+function checkRequestButtonAndPastDates(): void {
+  console.log("\nAA5 — Request a class on the Classes tab; no request for the past (static)");
+  const read = (path: string) => readFileSync(path, "utf8");
+  const page = read("app/[locale]/(teacher)/teacher/classes/page.tsx");
+  check(
+    "The Classes page offers Request a class on My classes and on My requests (one action, both headers)",
+    (page.match(/action=\{requestAction\}/g) ?? []).length === 2 && (page.match(/<ClassRequestDialog/g) ?? []).length === 1,
+  );
+  const newRequests = [
+    "app/[locale]/(teacher)/teacher/classes/actions.ts",
+    "app/[locale]/(teacher)/teacher/sessions/actions.ts",
+    "app/[locale]/(teacher)/teacher/centers/actions.ts",
+    "lib/db/assistant-requests.ts",
+  ];
+  const unguarded = newRequests.filter((file) => {
+    const source = read(file);
+    const guard = source.search(/await newRequestPastRefusal\(/);
+    const write = source.search(/changeRequests?\.create\(/);
+    return guard === -1 || write === -1 || guard > write;
+  });
+  check("Every path that files a new class or session request refuses a past date first", unguarded.length === 0, unguarded.join(", "));
+  check("Moving a session through a request asks the same rule", /pastRequestRefusal\(/.test(read("lib/db/schedule-requests.ts")));
+  const pickers = [
+    "app/[locale]/(teacher)/teacher/classes/class-request-form.tsx",
+    "app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx",
+    "components/teacher/schedule-request-dialog.tsx",
+  ];
+  check("Every request form's date picker stops at the branch's today (minIso)", pickers.every((file) => /minIso=\{/.test(read(file))));
+  check(
+    "Approving a request never backdates: no approval passes `backdate`",
+    !/backdate/.test(read("lib/db/approvals.ts")) && !/backdate/.test(read("app/[locale]/(center)/approvals/request-actions.ts")),
+  );
+}
+
 function checkRequestDirectoryAndForms(): void {
   console.log("\nY9 — the directory for every teacher; the full request forms");
   const read = (path: string) => readFileSync(path, "utf8");
@@ -205,12 +248,25 @@ function checkRequestDirectoryAndForms(): void {
   );
   const classForm = read("app/[locale]/(teacher)/teacher/classes/class-request-form.tsx");
   const sessionForm = read("app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx");
+  const priceField = read("components/teacher/request-price-field.tsx");
   check(
-    "The class form proposes rows, a period, a price, joining options and a note — never a room set or a centre cut",
-    /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /name="proposedPrice"/.test(classForm) &&
+    "The class form proposes rows, a period, a price (RequestPriceField, AA4), joining options and a note — never a room set or a centre cut",
+    /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /<RequestPriceField/.test(classForm) && /name="proposedPrice"/.test(priceField) &&
       /name="requiresConfirmation"/.test(classForm) && /name="sessionBookingMode"/.test(classForm) && /name="maxBookingSeats"/.test(classForm) &&
-      ![classForm, sessionForm].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
+      ![classForm, sessionForm, priceField].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
   );
+  // AA4 (T20, T55): the price is required, the split is the server's, a class session shows its class's price.
+  const termsAction = read("app/[locale]/(teacher)/teacher/request-terms-action.ts");
+  check(
+    "AA4: the price field is required and never works the split out itself (no lib/money split or percent in the browser)",
+    /\brequired\b/.test(priceField) && /requestTermsAction\(/.test(priceField) && !/splitShare|centerCutError|\/ 100|lib\/money/.test(priceField),
+  );
+  check(
+    "AA4: the preview is answered only where this request could be sent (requestRefusal, or the assistant's requests.manage branches)",
+    /getCurrentUser\(\)/.test(termsAction) && /requestRefusal\(await teacherRequestStanding\(prisma, centerId, user\.id\)\)/.test(termsAction) &&
+      /scopeBranches\(scope, "requests\.manage"\)/.test(termsAction),
+  );
+  check("AA4: a session on an existing class shows that class's price, read-only", /classPrice/.test(sessionForm));
   check(
     "A non-member's form shows their contact (name and email read-only, an editable phone)",
     /RequestContactFields/.test(classForm) && /RequestContactFields/.test(sessionForm) &&
@@ -223,6 +279,7 @@ function checkRequestDirectoryAndForms(): void {
     startDate: "2027-01-02",
     endDate: "2027-03-01",
     proposedPrice: "150",
+    educationSystemId: "sys",
     requiresConfirmation: "true",
     sessionBookingMode: "APPROVAL",
     maxBookingSeats: "4",
@@ -237,21 +294,50 @@ function checkRequestDirectoryAndForms(): void {
       full.data.details.contactPhone === "+201012345678" && !("roomId" in full.data.details) && !("centerShareValue" in full.data.details),
     full.success ? JSON.stringify(full.data) : JSON.stringify(full.error.issues),
   );
-  const halfPeriod = classRequestSchema.safeParse({ locale: "en", centerId: "c", slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }]), startDate: "2027-01-02" });
+  const weekly = { locale: "en", centerId: "c", slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }]) };
+  const halfPeriod = classRequestSchema.safeParse({ ...weekly, proposedPrice: "150", educationSystemId: "sys", startDate: "2027-01-02" });
   check("A period is never half given (endDate required once startDate is)", !halfPeriod.success);
-  const oneOff = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", mode: "oneOff", title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00", proposedPrice: "90" });
+  // AA4 (T55, D-AA4-13), OLD -> NEW (listed): "proposedPrice optional" -> "required for NEW_CLASS and one-time NEW_SESSION".
+  const messages = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
+    result.success ? "" : (result.error?.issues ?? []).map((issue) => issue.message).sort().join();
+  const once = { locale: "en", centerId: "c", mode: "oneOff", title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00" };
+  check(
+    "AA4: a new class and a one-time session need a price above 0 and an education system (priceRequired, systemRequired)",
+    messages(classRequestSchema.safeParse(weekly)) === "priceRequired,systemRequired" &&
+      messages(sessionRequestSchema.safeParse(once)) === "priceRequired,systemRequired" &&
+      messages(classRequestSchema.safeParse({ ...weekly, educationSystemId: "sys", proposedPrice: "0" })) === "priceRequired" &&
+      messages(sessionRequestSchema.safeParse({ ...once, educationSystemId: "sys", proposedPrice: "0" })) === "priceRequired",
+  );
+  const refusedByBuilder = (build: () => unknown) => {
+    try {
+      build();
+      return false;
+    } catch (error) {
+      return (error as { error?: string }).error === "priceRequired";
+    }
+  };
+  const blankClass = readClassRequest({ slots: [{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }] });
+  const blankSession = readSessionRequest({ title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00" });
+  check(
+    "AA4: the payload builders refuse a missing price too — and an extra session on a class carries none",
+    refusedByBuilder(() => classRequestPayload(blankClass)) && refusedByBuilder(() => sessionRequestPayload(blankSession)) &&
+      !refusedByBuilder(() => classRequestPayload({ ...blankClass, proposedPrice: 1 })) &&
+      !refusedByBuilder(() => sessionRequestPayload({ ...blankSession, classGroupId: "g" })),
+  );
+  const oneOff = sessionRequestSchema.safeParse({ ...once, educationSystemId: "sys", proposedPrice: "90" });
   const classSession = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", date: "2027-01-05", startTime: "10:00", endTime: "11:00", classGroupId: "g" });
   check(
     "sessionRequestSchema: a one-time session (title, price) or — a pre-Y9 post with no mode — a session on a class",
     oneOff.success && oneOff.data.details.classGroupId === null && oneOff.data.details.proposedPrice === 9_000 &&
-      classSession.success && classSession.data.mode === "class" && classSession.data.details.classGroupId === "g",
+      classSession.success && classSession.data.mode === "class" && classSession.data.details.classGroupId === "g" &&
+      classSession.data.details.proposedPrice === null,
   );
 }
 
 /**
  * Z9 (D-Z09) — static (no database). Old -> new (allowed by Z9): the Sessions
  * page's student search and date / range / status / grade filters are removed;
- * it opens on Today, then Upcoming (14 days), then Past. The session page offers
+ * it opens on Today, then Next 30 days (key `upcoming`; 14 days until AA2), then Past. The session page offers
  * "Add exam for this session" beside "Add homework", under the same gate; the
  * nav item reads "Centers profile".
  */
@@ -260,13 +346,41 @@ function checkSessionsTabsAndSessionEntries(): void {
   const read = (path: string) => readFileSync(path, "utf8");
   const page = read("app/[locale]/(teacher)/teacher/sessions/page.tsx");
   check(
-    "Z9: the tabs are Today, Upcoming, Past in that order; no tab (or an unknown one) is Today; Upcoming is 14 days",
+    "Z9, AA2 (T30): the tabs are Today, Next 30 days, Past in that order; no tab (or an unknown one) is Today; the window is a rolling 30 days",
     TEACHER_SESSION_TABS.join(",") === "today,upcoming,past" && teacherSessionTabSchema.parse({}).tab === "today" &&
-      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 14,
+      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 30 &&
+      /upcoming: \{ from: addDays\(today, 1\), to: addDays\(today, TEACHER_UPCOMING_DAYS\) \}/.test(page),
+  );
+  // AA10 (T32) OLD -> NEW (not protected — a UI filter): "no date, range, status
+  // or grade filter" -> "no date, range or status filter, and no student search";
+  // Grade and System came back with the Place filter (D-AA10-2).
+  check(
+    "Z9, AA10: the Sessions page has no student search and no date, range or status filter (Grade and System are AA10's)",
+    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|studentQuery|name="(date|range|status)"/.test(page),
+  );
+  // AA10 (T32, D-AA10-2): All lists branch and workspace sessions together — a
+  // union of per-place reads, each workspace under its own context.
+  const placeFilters = read("components/teacher/session-place-filters.tsx");
+  check(
+    "AA10: the Sessions list unions the branches in view and the teacher's own workspaces (getWorkspaceContext, per place — never one query across centres)",
+    /getTeacherWorkspaceScope\(\)/.test(page) && /listOwnedWorkspaces\(prisma, scope\.user\.id\)/.test(page) &&
+      /getWorkspaceContext\(workspace\.id\)/.test(page) && /places\.map\(async \(\{ ctx, workspace \}\)/.test(page) && /scoped\(ctx\)/.test(page) &&
+      !/centerId: \{ in:/.test(page),
   );
   check(
-    "Z9: the Sessions page has no student search and no date, range, status or grade filter",
-    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|gradeId|studentQuery|name="(date|range|status)"/.test(page),
+    "AA10: Place is All · each branch · My workspaces · each workspace; Grade and System filter it; every value is re-checked against what the teacher holds",
+    /name="place"/.test(placeFilters) && /name="grade"/.test(placeFilters) && /name="system"/.test(placeFilters) && /ALL_WORKSPACES_PLACE/.test(placeFilters) &&
+      /placeIsBranch = scope\.inView\.some/.test(page) && /placeIsWorkspace = owned\.some/.test(page) &&
+      /educationSystemId: systemId/.test(page) && ALL_WORKSPACES_PLACE === "workspaces",
+  );
+  check(
+    "AA10: a workspace row links to the workspace's own session page and carries its colour and the Private tag",
+    /ROUTES\.teacherWorkspaceSession\(workspace\.id, row\.id\)/.test(page) && /workspaceStripeClass\(workspace\.color\)/.test(page) && /<WorkspaceDot/.test(page),
+  );
+  const calendar = read("app/[locale]/(teacher)/teacher/calendar/page.tsx");
+  check(
+    "AA10: the calendar colours workspace sessions, exams and homework by their workspace (workspaceColor) and lists each in the legend; branch rows keep their tones",
+    (calendar.match(/workspaceColor: workspace\.color/g) ?? []).length === 2 && /workspaceLegend=/.test(calendar),
   );
   check(
     "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)",
@@ -294,12 +408,36 @@ function checkSessionsTabsAndSessionEntries(): void {
     "Z9: the teacher nav's Profile item reads Centers profile / ملف المراكز (same route)",
     profileItem?.labelKey === "profile" && en.Nav.profile === "Centers profile" && ar.Nav.profile === "ملف المراكز",
   );
+  check(
+    "AA2 (T30): the second tab reads Next 30 days / الثلاثون يومًا القادمة",
+    en.TeacherSessions.tabs.upcoming === "Next 30 days" && ar.TeacherSessions.tabs.upcoming === "الثلاثون يومًا القادمة",
+  );
+  const studentsPage = read("app/[locale]/(teacher)/teacher/students/page.tsx");
+  check(
+    "AA2 (T39): the Students filters are the shared ListFilters (Branch, Grade, Class), and a workspace's students are searched on their own record only",
+    /<ListFilters/.test(read("app/[locale]/(teacher)/teacher/students/student-filters.tsx")) &&
+      /enrolledInClassWhere\(/.test(studentsPage) && /ownRecordOnly: workspace/.test(studentsPage),
+  );
+  const approvalsPage = read("app/[locale]/(teacher)/teacher/approvals/page.tsx");
+  const ownRequests = read("app/[locale]/(teacher)/teacher/approvals/own-requests.tsx");
+  check(
+    "AA2 (T54): Approvals lists the teacher's own pending requests, withdrawn by the Y10 action with its confirmation",
+    /<OwnPendingRequests teacherUserId=\{scope\.user\.id\}/.test(approvalsPage) && /WithdrawRequestButton/.test(ownRequests) && /withdrawRequestAction/.test(ownRequests),
+  );
+  const open = { openToTeacherRequests: true };
+  const closed = { openToTeacherRequests: false };
+  check(
+    "AA2 (T52): a branch's own teacher may send requests while it is open to any teacher, whatever their switch; with that off the switch decides; no membership is never enough",
+    requestsAllowed(false, open) && requestsAllowed(true, open) && requestsAllowed(false, null) &&
+      requestsAllowed(true, closed) && !requestsAllowed(false, closed) && !requestsAllowed(undefined, open),
+  );
 }
 
 async function main() {
   checkSessionsTabsAndSessionEntries();
   checkRequestDirectoryAndForms();
   checkClassesTabsAndScheduleRequests();
+  checkRequestButtonAndPastDates();
   await cleanup();
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry
@@ -411,6 +549,78 @@ async function main() {
     isDropIn: true,
     recordedBy: teacher.id,
   }, { historicalBackfill: true, status: "ABSENT" });
+
+  // ── 0. Enrolled now and the Class filter (AA2, T31, T39) ─────────────────
+  // A1 came and is enrolled; A2 came but was removed; A3 is enrolled and has
+  // never come; A4 is enrolled in a class that ended yesterday only.
+  const studentA3 = await makeStudent(centerA.id, "TPA003");
+  const studentA4 = await makeStudent(centerA.id, "TPA004");
+  const endedClass = await prisma.classGroup.create({
+    data: scopedData(centerA.id, {
+      startDate: new Date("2026-01-01"),
+      endDate: addDays(today, -1),
+      teacherId: teacher.id,
+      subjectId: subjectA.id,
+      price: 10_000,
+      centerShareType: "FIXED",
+      centerShareValue: 1_000,
+    }),
+  });
+  const secondClass = await prisma.classGroup.create({
+    data: scopedData(centerA.id, {
+      startDate: new Date("2026-01-01"),
+      endDate: today,
+      teacherId: teacher.id,
+      subjectId: subjectA.id,
+      price: 10_000,
+      centerShareType: "FIXED",
+      centerShareValue: 1_000,
+    }),
+  });
+  const enrol = (centerId: string, studentProfileId: string, classGroupId: string, status: "ACTIVE" | "REMOVED" = "ACTIVE") =>
+    prisma.enrollment.create({ data: scopedData(centerId, { studentProfileId, classGroupId, status }) });
+  const aa2Enrolments = [
+    await enrol(centerA.id, studentA1.profile.id, classA.id),
+    await enrol(centerA.id, studentA1.profile.id, secondClass.id),
+    await enrol(centerA.id, studentA2.profile.id, classA.id, "REMOVED"),
+    await enrol(centerA.id, studentA3.profile.id, classA.id),
+    await enrol(centerA.id, studentA4.profile.id, endedClass.id),
+    await enrol(centerB.id, studentB1.profile.id, classB.id),
+  ];
+  check(
+    "AA2: enrolled now counts each student once (two classes = one), never a removed enrolment or an ended class; a class ending today still counts",
+    (await enrolledNowCount(prisma, centerA.id, teacher.id, today)) === 2,
+  );
+  check("AA2: …and each branch counts its own students only", (await enrolledNowCount(prisma, centerB.id, teacher.id, today)) === 1);
+  check("AA2: …and only this teacher's classes", (await enrolledNowCount(prisma, centerA.id, studentA1.user.id, today)) === 0);
+  await prisma.classGroup.update({ where: { id: secondClass.id }, data: { active: false } });
+  check("AA2: …a deactivated class adds nobody", (await enrolledNowCount(prisma, centerA.id, teacher.id, today)) === 2);
+  const inClassA = await prisma.studentProfile.findMany({
+    where: scopedWhere(centerA.id, enrolledInClassWhere(centerA.id, classA.id)),
+    select: { studentCode: true },
+    orderBy: { studentCode: "asc" },
+  });
+  check(
+    "AA2: the Class filter lists exactly the ACTIVE enrolments of that class — with who has not come yet, without who was removed",
+    inClassA.map((row) => row.studentCode).join(",") === "TPA001,TPA003",
+    JSON.stringify(inClassA),
+  );
+  check(
+    "AA2: the Class filter never crosses a branch",
+    (await prisma.studentProfile.count({ where: scopedWhere(centerB.id, enrolledInClassWhere(centerB.id, classA.id)) })) === 0,
+  );
+  check(
+    "AA2: a student's page opens before their first session only while they are enrolled with this teacher",
+    (await enrolledWithTeacher(prisma, centerA.id, teacher.id, studentA3.profile.id)) &&
+      !(await enrolledWithTeacher(prisma, centerA.id, teacher.id, studentA2.profile.id)) &&
+      !(await enrolledWithTeacher(prisma, centerB.id, teacher.id, studentA3.profile.id)),
+  );
+  // AA2's enrolments and its two extra classes are taken away again (AA-FINAL):
+  // the checks below were written for a world with no enrolment and one class
+  // per branch — the student search would match a student enrolled in the
+  // class, and My classes would list the extra classes.
+  await prisma.enrollment.deleteMany({ where: { id: { in: aa2Enrolments.map((row) => row.id) } } });
+  await prisma.classGroup.deleteMany({ where: { id: { in: [secondClass.id, endedClass.id] } } });
 
   // ── 1. Per-center session queries never cross ────────────────────────────
   const sessionsA = await prisma.session.findMany({

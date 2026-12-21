@@ -1,6 +1,6 @@
 // Relative imports on purpose: the gates read these payloads outside the
 // Next.js runtime (`check:approvals`, `check:teacher-portal`, the seed).
-import type { WeeklySlotRow } from "./scheduling.ts";
+import { parseTimeToMinutes, zonedClock, type WeeklySlotRow } from "./scheduling.ts";
 
 /**
  * Y9 (D-Y09) — what a teacher's class or session request carries, and the one
@@ -21,6 +21,47 @@ import type { WeeklySlotRow } from "./scheduling.ts";
  */
 
 export const REQUEST_PAYLOAD_VERSION = 2;
+
+/** The branch-wide "Any teacher can send class and session requests" — on when a branch has no settings row (the column's default). */
+export function openToTeacherRequests(settings: { openToTeacherRequests: boolean } | null | undefined): boolean {
+  return settings?.openToTeacherRequests ?? true;
+}
+
+/**
+ * AA2 (T52, D-AA2-1) — may a teacher **of this branch** send it requests?
+ * While the branch is open to any teacher, every one of its own may, whatever
+ * their "Trusted teacher" switch holds; with that off, the switch decides.
+ * The stored switch is never changed by the setting, so turning it off brings
+ * each teacher's own choice back. No membership (`undefined`) is false: an
+ * outsider's standing is `requestRefusal`'s.
+ */
+export function requestsAllowed(
+  isTrustedTeacher: boolean | null | undefined,
+  settings: { openToTeacherRequests: boolean } | null | undefined,
+): boolean {
+  if (isTrustedTeacher === null || isTrustedTeacher === undefined) return false;
+  return isTrustedTeacher || openToTeacherRequests(settings);
+}
+
+/**
+ * AA5 (T53, D-AA5-5) — **a teacher never asks for the past.** A session
+ * request (new, or an existing one moved) names a day and a start time that
+ * have not come yet in the branch's timezone; a class request starts today or
+ * later. Only the branch adds a session that already happened. `day` is
+ * "YYYY-MM-DD"; `startTime` null = the day alone (a class's start date).
+ */
+export type PastRequestRefusal = "pastDateNotAllowed";
+
+export function pastRequestRefusal(
+  when: { day: string; startTime: string | null },
+  now: Date,
+  timeZone: string,
+): PastRequestRefusal | null {
+  const clock = zonedClock(now, timeZone);
+  if (when.day !== clock.dayKey) return when.day < clock.dayKey ? "pastDateNotAllowed" : null;
+  if (when.startTime === null) return null;
+  return parseTimeToMinutes(when.startTime) <= clock.minutes ? "pastDateNotAllowed" : null;
+}
 
 export type RequestBookingMode = "OFF" | "INSTANT" | "APPROVAL";
 
@@ -50,6 +91,9 @@ export type SessionRequestDetails = {
   title: string | null;
   subjectId: string | null;
   gradeId: string | null;
+  /** AA4 — a one-time session's education system (null on an older request, and on an extra session: its class's). */
+  educationSystemId: string | null;
+  /** Piastres. AA4 (T55): required on a one-time request; null on an extra session, whose price is its class's. */
   proposedPrice: number | null;
   /** "YYYY-MM-DD". */
   date: string;
@@ -127,6 +171,7 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
     title: text(row.title),
     subjectId: text(row.subjectId),
     gradeId: text(row.gradeId),
+    educationSystemId: text(row.educationSystemId),
     proposedPrice: int(row.proposedPrice),
     date: text(row.date) ?? "",
     startTime: text(row.startTime) ?? "",
@@ -138,13 +183,33 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
   };
 }
 
+/**
+ * AA4 (T55, D-AA4-13) — a teacher names their price: a new class and a one-time
+ * session are never sent without one above 0 (the form's schema refuses it as
+ * `priceRequired`; this is the last line, for a caller that skipped it). An
+ * extra session on a class carries none: the class's price applies.
+ */
+export class RequestPriceRequired extends Error {
+  readonly error = "priceRequired";
+  constructor() {
+    super("A new class or a one-time session request needs a proposed price above 0.");
+    this.name = "RequestPriceRequired";
+  }
+}
+
+export function requestPriceMissing(proposedPrice: number | null): boolean {
+  return proposedPrice === null || !Number.isInteger(proposedPrice) || proposedPrice <= 0;
+}
+
 /** The stored shape of a new class request (what `readClassRequest` reads back). */
 export function classRequestPayload(details: ClassRequestDetails): Record<string, unknown> {
+  if (requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
 
 /** The stored shape of a new session request. */
 export function sessionRequestPayload(details: SessionRequestDetails): Record<string, unknown> {
+  if (details.classGroupId === null && requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
 

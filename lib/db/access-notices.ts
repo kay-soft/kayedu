@@ -94,7 +94,7 @@ export function unseenAccessNotices(
   take = 5,
 ) {
   return db.notification.findMany({
-    where: { userId, kind: "ACCESS_CHANGED", createdAt: { gt: since } },
+    where: { userId, kind: "ACCESS_CHANGED", createdAt: { gt: since }, dismissedAt: null },
     orderBy: { createdAt: "asc" },
     take,
   });

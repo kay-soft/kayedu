@@ -52,6 +52,8 @@ export const ROUTES = {
    * fragment (`workspaceJoinUrl`), never a query.
    */
   workspaceJoin: "/workspace-join",
+  // AA10 (T33): a workspace registration link — the token is the link itself.
+  joinLink: (token: string) => `/join/${encodeURIComponent(token)}`,
   invite: (token: string) => `/invite/${token}`,
   /**
    * Z14 (D-Z14): "What is KayEdu?" — the one public page about the product, for
@@ -140,9 +142,13 @@ export const ROUTES = {
   teacherAssessmentPreview: (id: string) => `/teacher/assessments/${id}/preview`,
   teacherAssessmentResults: (id: string) => `/teacher/assessments/${id}/results`,
   teacherAssessmentAttempt: (id: string, attemptId: string) => `/teacher/assessments/${id}/results/${attemptId}`,
+  // AA11 (D-AA11-5): the essay-marking queue of one published assessment.
+  teacherAssessmentReview: (id: string) => `/teacher/assessments/${id}/review`,
   teacherApprovals: "/teacher/approvals",
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
+  /** AA7 (T47) — the slip the branch printed, for the teacher's own settled session. */
+  teacherSettlementSlip: (sessionId: string) => `/teacher/settlements/${sessionId}/slip`,
   // Y13 (D-Y13 item 6): the teacher's own workbooks per branch, read-only.
   teacherWorkbooks: "/teacher/workbooks",
   // Z7 (D-Z07): the teacher's own codes products per branch, read-only.
@@ -207,6 +213,8 @@ export const ROUTES = {
     `/student/classes/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
   studentAssessments: "/student/assessments",
   studentAssessment: (id: string) => `/student/assessments/${id}`,
+  // AA12 (T51): the student's Performance tab.
+  studentPerformance: "/student/performance",
   /** Not a page: the beacon a one-sitting exam sends when it closes (no locale prefix). */
   assessmentAttemptClose: (attemptId: string) => `/api/assessment-attempts/${attemptId}/close`,
   studentProfile: "/student/profile",
@@ -217,6 +225,10 @@ export const ROUTES = {
   // Y17 (D-Y17 item 4): the selected child's classes, read-only (`?child=` carries the child).
   parentClasses: "/parent/classes",
   parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
+  // AA12 (T50, T51): the selected child's homework and exams (read-only), one of them, and Performance.
+  parentAssessments: "/parent/assessments",
+  parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,
+  parentPerformance: "/parent/performance",
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
   // Y20 (D-Y20): everything audited at one branch, support rows marked.
@@ -232,6 +244,8 @@ export const ROUTES = {
   // page, every Owner with their organization, and the self-service watch.
   adminUsers: "/admin/users",
   adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
+  // AA10 (T37): KayEdu's read-only view of one teacher's workspace (a support session).
+  adminWorkspace: (id: string) => `/admin/workspaces/${encodeURIComponent(id)}`,
   adminOwners: "/admin/owners",
   adminWatch: "/admin/watch",
   // Y20 (D-Y20): every platform.* row and every support-mode row.
@@ -266,6 +280,7 @@ export function assessmentRoutes(surface: AssessmentSurface) {
       preview: ROUTES.teacherAssessmentPreview,
       results: ROUTES.teacherAssessmentResults,
       attempt: ROUTES.teacherAssessmentAttempt,
+      review: ROUTES.teacherAssessmentReview,
       klass: ROUTES.teacherClass,
       session: ROUTES.teacherSession as ((id: string) => string) | null,
     };
@@ -278,6 +293,7 @@ export function assessmentRoutes(surface: AssessmentSurface) {
     preview: (id: string) => `${base}/${id}/preview`,
     results: (id: string) => `${base}/${id}/results`,
     attempt: (id: string, attemptId: string) => `${base}/${id}/results/${attemptId}`,
+    review: (id: string) => `${base}/${id}/review`,
     klass: (id: string) => ROUTES.assistantClass(surface.teacherId, id),
     // The assistant has no session page; a homework's back link goes to its class list.
     session: null,
@@ -325,6 +341,11 @@ export function workspaceJoinUrl(origin: string, locale: "ar" | "en", code: stri
  * The WhatsApp share for a join link (W10, D-W43 item 2): `wa.me` with the
  * text only — never a phone number, so WhatsApp asks whom to send it to.
  */
+/** AA10 (T33): a workspace registration link, absolute — `/{locale}/join/<token>` on this origin. */
+export function joinLinkUrl(origin: string, locale: "ar" | "en", token: string): string {
+  return `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.joinLink(token)}`;
+}
+
 export function whatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

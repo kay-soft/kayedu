@@ -3,7 +3,6 @@
 import { startTransition, useEffect, useState, type FormEvent } from "react";
 import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import {
   createClassAction,
@@ -27,10 +26,11 @@ import { useBusyTimes } from "@/components/center/use-busy-times";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
-import { piastresToInputValue } from "@/lib/money";
+import { useDraftState } from "@/lib/client/form-draft";
+import type { SystemDefaults } from "@/lib/catalog";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
@@ -38,9 +38,9 @@ import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classe
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type ClassFormDefaults = {
-  centerShareType: ShareType;
-  centerShareValue: number;
   lateThresholdMinutes: number;
+  /** AA2 (T52): "Any teacher can send class and session requests" — the inline New teacher's switch reads on. */
+  openToRequests: boolean;
 };
 
 /** Errors the conflict notice already lists — shown in the banner as a pointer, not twice. */
@@ -81,29 +81,36 @@ export type ClassRequestPrefill = {
  *
  * The form keeps everything typed after a refusal: it submits through
  * `startTransition` rather than a `<form action>`, which React resets.
- * Defaults come from the centre's own general settings (docs/04 §5 "Dialog").
+ * The price and the cut start from the chosen education system's defaults (AA4,
+ * T20); everything else from the centre's general settings (docs/04 §5 "Dialog").
  */
 export function NewClassDialogContent({
   open,
   onOpenChange,
   teachers,
   catalog,
-  educationSystemDefaultFixedShare,
+  systemDefaults,
   rooms,
   roomLinks,
   terms,
   noneLabel,
   defaults,
   request,
+  lockedTeacher,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Y9 — approve a teacher's request with this class (see `ClassRequestPrefill`). */
   request?: ClassRequestPrefill;
+  /**
+   * AA5 (T4) — opened from a teacher's own page: the class is theirs. They are
+   * shown, not picked, and "New teacher" is not offered.
+   */
+  lockedTeacher?: { userId: string; name: string };
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
@@ -130,12 +137,13 @@ export function NewClassDialogContent({
   const state: ClassActionState = request ? approveState : submittedMode === "new" ? newState : selectState;
   const pending = selectPending || newPending || approvePending;
 
-  const [mode, setMode] = useState<TeacherMode>("select");
-  const [teacherId, setTeacherId] = useState("");
-  const [rows, setRows] = useState<WeeklySlotRow[]>(
+  const [mode, setMode] = useDraftState<TeacherMode>("teacherMode", "select");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", lockedTeacher?.userId ?? "");
+  const [rows, setRows] = useDraftState<WeeklySlotRow[]>(
+    "rows",
     request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
   );
-  const [placement, setPlacement] = useState<ClassPlacementInputs>({
+  const [placement, setPlacement] = useDraftState<ClassPlacementInputs>("placement", {
     roomId: null,
     extraRoomIds: [],
     startDate: request?.values.startDate ?? "",
@@ -212,6 +220,13 @@ export function NewClassDialogContent({
     : null;
   const classFailed = state.part === "class" || Object.keys(state.fieldErrors ?? {}).length > 0;
   const classReason = classFailed ? (state.error ? tErrors(state.error) : tNew("checkFields")) : null;
+  const requestTerm = request
+    ? terms.find(
+        (term) =>
+          term.endDate === request.values.endDate &&
+          (term.startDate === request.values.startDate || term.classStart === request.values.startDate),
+      )
+    : undefined;
   const plainError =
     state.error && !state.part && !CONFLICT_ERRORS.has(state.error) ? tErrors(state.error) : null;
 
@@ -230,7 +245,18 @@ export function NewClassDialogContent({
     </div>
   ) : null;
 
-  const teacherSection = requestTeacherSection ?? (
+  const lockedTeacherSection = lockedTeacher ? (
+    <div className="flex flex-col gap-1">
+      <input type="hidden" name="teacherId" value={lockedTeacher.userId} />
+      <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+        <span className="text-xs font-medium text-text-muted">{t("fields.teacher")}</span>
+        <span className="font-medium text-text-primary">{lockedTeacher.name}</span>
+      </div>
+      {fieldError("teacherId") ? <FieldError>{fieldError("teacherId")}</FieldError> : null}
+    </div>
+  ) : null;
+
+  const teacherSection = requestTeacherSection ?? lockedTeacherSection ?? (
     <div className="flex flex-col gap-3">
       <div
         role="group"
@@ -289,6 +315,7 @@ export function NewClassDialogContent({
           </div>
         ) : null}
         <NewTeacherFields
+          openToRequests={defaults.openToRequests}
           idPrefix="class-teacher"
           fieldErrors={state.teacherFieldErrors}
           serverMatch={state.status === "matchFound" ? (state.match ?? null) : null}
@@ -331,12 +358,10 @@ export function NewClassDialogContent({
             educationSystemId: "",
             roomId: "",
             extraRoomIds: [],
-            price: "0.00",
-            centerShareType: defaults.centerShareType,
-            centerShareValue:
-              defaults.centerShareType === "FIXED"
-                ? piastresToInputValue(defaults.centerShareValue)
-                : String(defaults.centerShareValue),
+            // AA4: empty until a system fills them in (or the request proposed a price).
+            price: "",
+            centerShareType: "FIXED",
+            centerShareValue: "",
             lateThresholdMinutes: String(defaults.lateThresholdMinutes),
             acceptsNewStudents: true,
             requiresConfirmation: false,
@@ -349,9 +374,14 @@ export function NewClassDialogContent({
             endDate: "",
             // Y9: what the teacher proposed; staff edit any of it.
             ...request?.values,
+            // AA5: a teacher who asked for a term's dates asked for that term.
+            ...(requestTerm ? { termId: requestTerm.id } : {}),
           }}
           catalog={catalog}
-          educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+          systemDefaults={systemDefaults}
+          preferredSubjectId={
+            !request && mode === "select" ? (teachers.find((teacher) => teacher.value === teacherId)?.defaultSubjectId ?? null) : null
+          }
           rooms={rooms}
           roomLinks={roomLinks}
           terms={terms}

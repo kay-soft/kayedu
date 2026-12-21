@@ -14,8 +14,16 @@ const recordId = z.string().trim().min(1).max(64);
 
 export const startAttemptSchema = z.object({ locale: localeSchema, assessmentId: recordId });
 
-/** `(attemptId, questionId, optionId | null)` */
-export const saveAnswerArgs = z.tuple([recordId, recordId, recordId.nullable()]);
+/**
+ * `(attemptId, questionId, optionId | null)`, or — AA11 (D-AA11-6) — an essay's
+ * whole text `(attemptId, questionId, { text })`. The word limit is counted on
+ * the server (`saveAnswer`); 20,000 characters is the most a post may carry.
+ */
+export const saveAnswerArgs = z.tuple([
+  recordId,
+  recordId,
+  z.union([recordId.nullable(), z.object({ text: z.string().max(20_000) }).strict()]),
+]);
 /** `(attemptId)` */
 export const heartbeatArgs = z.tuple([recordId]);
 /** `(locale, attemptId)` */

@@ -248,7 +248,7 @@ export function invitationProblem(
 export type AcceptInvitationError = InvitationProblem | "inviteEmailMismatch" | "emailNotConfirmed";
 
 export type AcceptInvitationResult =
-  | { ok: true; centerId: string; centerName: string; role: Role; membershipId: string }
+  | { ok: true; centerId: string; centerName: string; centerNameEn: string | null; role: Role; membershipId: string }
   | { ok: false; error: AcceptInvitationError };
 
 class InvitationNoLongerPending extends Error {}
@@ -327,6 +327,7 @@ export async function acceptInvitationFor(
     ok: true,
     centerId: invitation.centerId,
     centerName: invitation.center.name,
+    centerNameEn: invitation.center.nameEn,
     role: invitation.role,
     membershipId: membership.id,
   };

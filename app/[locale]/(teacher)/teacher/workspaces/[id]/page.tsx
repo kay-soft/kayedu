@@ -52,7 +52,7 @@ export default async function WorkspaceClassesPage({ params }: { params: Promise
     <PageSection
       title={t("title")}
       description={t("description")}
-      action={writable ? <WorkspaceClassButton workspaceId={ctx.center.id} catalog={catalog} noneLabel={tCommon("none")} /> : undefined}
+      action={writable ? <WorkspaceClassButton workspaceId={ctx.center.id} catalog={catalog} noneLabel={tCommon("none")} defaultSubjectId={ctx.user.defaultSubjectId} /> : undefined}
     >
       {classes.length === 0 ? (
         <EmptyState icon={<BookOpen />} title={t("empty")} description={writable ? t("emptyHint") : undefined} />

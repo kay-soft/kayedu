@@ -68,8 +68,24 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope } from "../lib/auth/branch-scope.ts";
+import { brandColors, contrast, readableOn } from "../lib/brand-color.ts";
+import { WORKSPACE_COLORS } from "../lib/workspace-colors.ts";
+import {
+  DRAFT_MAX_AGE_MS,
+  DRAFT_PREFIX,
+  changedFields,
+  draftKey,
+  mayStore,
+  pathWithoutLocale,
+  readDraft,
+  removeAllDrafts,
+  writeDraft,
+  type DraftStorage,
+} from "../lib/client/draft-store.ts";
 import { ERROR_BOUNDARIES } from "../lib/error-boundaries.ts";
 import { centerInitial, nameInitial, personInitials } from "../lib/initials.ts";
+import { THEME_COOKIE, THEME_SCRIPT, parseTheme, themeFromCookies } from "../lib/theme.ts";
+import { EMPTY_TRAIL, backStep, nextTrail, type Visit } from "../lib/ui/nav-trail.ts";
 import { mergeFilterParams } from "../lib/ui/url-filter-params.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -156,11 +172,18 @@ function checkDensity() {
     ].every((file) => /h-11[^"`]*md:dense:h-10|md:dense:h-10[^"`]*h-11|size-11 md:dense:size-10/.test(read(file))),
   );
 
-  // Wide (56rem) is for the class and session forms only.
+  // Wide (56rem) is for the class forms, and the two list-heavy dialogs that
+  // show a class or a file row per card: Copy to next term (AA5) and Import
+  // from Excel (AA9) — docs/04 §11.15 and §15.
   const wideUsers = FILES.filter((file) => /size="wide"/.test(stripComments(read(file))));
-  const allowedWide = ["classes/class-form.tsx", "classes/[id]/class-profile-form.tsx"];
+  const allowedWide = [
+    "classes/class-form.tsx",
+    "classes/[id]/class-profile-form.tsx",
+    "classes/copy-to-term-dialog.tsx",
+    "components/center/people-import-dialog.tsx",
+  ];
   check(
-    'size="wide" is used only by the class forms',
+    'size="wide" is used only by the class forms, Copy to next term and Import from Excel',
     wideUsers.every((file) => allowedWide.some((allowed) => norm(file).endsWith(allowed))),
     wideUsers.join(", "),
   );
@@ -285,8 +308,10 @@ const TOKEN_DURATION = /duration-(?:\(--motion-|\[var\(--motion-)/;
 
 function checkMotion() {
   console.log("\nMotion and phone density (Z16)");
-  const css = read("app/globals.css");
-  const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+  const css = stripComments(read("app/globals.css"));
+  // AA3: the light block is `:root, .theme-light`.
+  const rootAt = css.search(/:root,\s*\.theme-light\s*\{/);
+  const root = css.slice(rootAt, css.indexOf("}", rootAt));
 
   // 1. The tokens, with the decided values.
   const token = (name: string) => root.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
@@ -454,7 +479,47 @@ const Z17_LIST_FILTERS = [
   "app/[locale]/(center)/workbooks/workbook-filters.tsx",
   "app/[locale]/(teacher)/teacher/assessments/assessment-filters.tsx",
   "app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx",
+  // AA2 (T39)
+  "app/[locale]/(teacher)/teacher/students/student-filters.tsx",
 ];
+
+/** AA2 (D-AA2; docs/04 §5 "Filter row", §11.33). */
+function checkAA2Layouts() {
+  console.log("\nAA2 — the builder's side column, the filter row's action slot, the create dialogs");
+  const builder = stripComments(read("app/[locale]/(teacher)/teacher/assessments/builder.tsx"));
+  check(
+    "T44: from lg the builder's side column sticks, is never taller than what is above the action bar, and scrolls inside itself",
+    /lg:sticky lg:top-20/.test(builder) && /lg:max-h-\[calc\(100dvh-6rem-var\(--builder-bar,4\.5rem\)\)\]/.test(builder) && /lg:overflow-y-auto/.test(builder),
+  );
+  check(
+    "T44: the action bar measures itself into --builder-bar, and the page's scroll padding reads it",
+    /setProperty\("--builder-bar"/.test(builder) && /data-builder-bar/.test(builder) &&
+      /html:has\(\[data-builder-bar\]\)\s*\{\s*scroll-padding-bottom: calc\(var\(--builder-bar/.test(read("app/globals.css")),
+  );
+  check(
+    "T44: below lg Ready to publish folds behind one button (aria-expanded), and an early Publish opens it",
+    /aria-expanded=\{readyOpen\}/.test(builder) && /aria-controls="builder-ready"/.test(builder) && /setReadyOpen\(true\)/.test(builder),
+  );
+  const premium = stripComments(read("app/[locale]/(admin)/admin/teachers/premium-console.tsx"));
+  check(
+    "T34: Find and Grant / Extend sit in the filter row's action slot (44px, full width under the fields on a phone)",
+    (premium.match(/<FilterBarAction>/g) ?? []).length === 2 && (premium.match(/FILTER_ROW_CLASS/g) ?? []).length === 3 &&
+      /\[&>\*\]:h-11 \[&>\*\]:w-full sm:\[&>\*\]:w-auto/.test(read("components/shared/filter-bar.tsx")),
+  );
+  const create = stripComments(read("app/[locale]/(admin)/admin/centers/create-center-form.tsx"));
+  check(
+    "T56: Create center and Create branch open the form in the shared dialog, and it keeps what was typed on a refusal",
+    /<DialogLauncher/.test(create) && /<DialogShell/.test(create) && /startTransition\(\(\) => formAction\(formData\)\)/.test(create) &&
+      !/<Card\b/.test(create) && /<CreateCenterButtons/.test(read("app/[locale]/(admin)/admin/centers/page.tsx")),
+  );
+  for (const file of ["components/center/new-teacher-fields.tsx", "app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx"]) {
+    check(`T52: ${file} shows Trusted teacher on and read-only, with the hint, while the branch is open to any teacher`, /trusted\.openHint/.test(read(file)) && /disabled/.test(stripComments(read(file))));
+  }
+  check(
+    "T52: saving a teacher never rewrites the stored switch while it is read-only",
+    /openToTeacherRequests\(scope\.ctx\.settings\) \? \{\} : \{ isTrustedTeacher \}/.test(read("app/[locale]/(center)/teachers/actions.ts")),
+  );
+}
 
 function checkPageSweepZ17() {
   console.log("\nThe page sweep (Z17)");
@@ -595,8 +660,9 @@ function checkBrand() {
   const appShell = stripComments(read("components/shell/app-shell.tsx"));
   check("A branch's sidebar keeps its BrandAvatar and ends with Powered by KayEdu", /brand\.platform \?/.test(appShell) && /<BrandAvatar\b/.test(appShell) && /<PoweredByKayEdu\b/.test(appShell));
   // Print: a credit in the footer of receipts and slips, never on the ID card.
+  // AA7: the slip's sheet is a component now, shared with the teacher's own view of it.
   for (const file of [
-    "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx",
+    "components/shared/settlement-slip-sheet.tsx",
     "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx",
     "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx",
     "components/shared/session-print-sheet.tsx",
@@ -677,6 +743,242 @@ function checkLocaleToggle() {
   }
 }
 
+// ── AA3. Light and dark (T19) ───────────────────────────────────────────────
+
+/** Tokens whose one value serves both themes, each with the reason. */
+const SAME_IN_BOTH = new Set([
+  "--brand", // the default blue reads on both; a branch's own is adjusted by brandColors
+  "--brand-fg",
+  "--text-on-dark", // the sidebar and the auth panel are navy in both themes
+  "--text-on-dark-strong",
+  "--text-on-dark-muted",
+  "--sidebar-accent-foreground",
+  "--danger-strong", // solid red and what is written on it
+  "--danger-on",
+  "--thumb",
+  "--logo-plate", // branch logos are drawn for white paper
+]);
+
+/** `--name: value` pairs of the block that opens at `marker`. */
+function tokensAt(css: string, marker: RegExp): Map<string, string> {
+  const start = css.search(marker);
+  const open = css.indexOf("{", start);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === "{") depth += 1;
+    if (css[end] === "}" && (depth -= 1) === 0) break;
+  }
+  return new Map([...css.slice(open + 1, end).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
+}
+
+function checkTheme() {
+  console.log("\nAA3 — light and dark");
+  const css = stripComments(read("app/globals.css"));
+  const light = tokensAt(css, /:root,\s*\.theme-light\s*\{/);
+  const darkOnly = tokensAt(css, /\n\s*\.dark\s*\{/);
+  const dark = new Map([...light, ...darkOnly]);
+
+  const colour = /^#[0-9a-f]{3,8}$|^rgb|^0 /i;
+  const missing = [...light].filter(([name, value]) => colour.test(value) && !darkOnly.has(name) && !SAME_IN_BOTH.has(name)).map(([name]) => name);
+  check("Every colour token has a dark value (or is listed as the same in both)", light.size > 60 && darkOnly.size > 30 && missing.length === 0, missing.join(", "));
+  const unknown = [...darkOnly.keys()].filter((name) => !light.has(name));
+  check("The dark set names only tokens the light set has", unknown.length === 0, unknown.join(", "));
+  check("Dark is screen-only, so paper always takes the light set", /@media screen \{\s*\.dark \{/.test(css) && /@custom-variant dark \{\s*@media screen \{\s*&:is\(\.dark \*\):not\(\.theme-light \*\)/.test(css));
+
+  const value = (set: Map<string, string>, name: string): string => {
+    const raw = set.get(name) ?? "";
+    const alias = /^var\((--[\w-]+)\)$/.exec(raw);
+    return alias ? value(set, alias[1]) : raw;
+  };
+  // Text 4.5:1, an edge or a dot 3:1 (WCAG 2.2 AA). Light is measured with the
+  // same list, so neither theme can drift.
+  const pairs: [string, string[], number][] = [
+    ...["--text-primary", "--text-secondary", "--text-muted"].map((text): [string, string[], number] => [text, ["--bg-canvas", "--bg-surface", "--bg-subtle", "--bg-hover"], 4.5]),
+    ["--text-placeholder", ["--bg-surface"], 4.5],
+    ["--brand-text", ["--bg-canvas", "--bg-surface"], 4.5],
+    ...["success", "warning", "danger", "info"].map((status): [string, string[], number] => [`--${status}-fg`, ["--bg-surface", `--${status}-bg`], 4.5]),
+    ["--danger-on", ["--danger", "--danger-strong"], 4.5],
+    ["--brand-fg", ["--brand"], 4.5],
+    ["--border-control", ["--bg-surface"], 3],
+    ["--text-on-dark", ["--bg-sidebar", "--bg-sidebar-hover"], 4.5],
+    ["--text-on-dark-muted", ["--bg-sidebar"], 4.5],
+  ];
+  for (const [theme, set] of [["light", light], ["dark", dark]] as const) {
+    const low = pairs.flatMap(([text, backgrounds, least]) =>
+      backgrounds.flatMap((background) => {
+        const measured = contrast(value(set, text), value(set, background));
+        return measured >= least ? [] : [`${text} on ${background} ${measured.toFixed(2)} < ${least}`];
+      }),
+    );
+    check(`Every ${theme} pair passes WCAG AA (text 4.5:1, a field's edge 3:1)`, low.length === 0, low.join(" | "));
+  }
+  const dots = ["success", "warning", "danger", "info"].filter((status) => contrast(value(dark, `--${status}`), value(dark, "--bg-surface")) < 3);
+  check("The four status colours stand out on the dark surface (3:1)", dots.length === 0, dots.join(", "));
+
+  // AA10 (T32, D-AA10-1): the ten workspace colours — a dot or a stripe — 3:1 on the surface in both themes,
+  // and the tokens hold exactly the palette's values (the stored one is the light value).
+  const workspaceLow = WORKSPACE_COLORS.flatMap((color, index) =>
+    (["light", "dark"] as const).flatMap((theme) => {
+      const set = theme === "light" ? light : dark;
+      const measured = contrast(value(set, `--ws-${index + 1}`), value(set, "--bg-surface"));
+      return measured >= 3 ? [] : [`--ws-${index + 1} ${theme} ${measured.toFixed(2)} < 3`];
+    }),
+  );
+  check(
+    "AA10: the ten workspace colours stand out on the surface in both themes (3:1) and the tokens are lib/workspace-colors.ts's values",
+    workspaceLow.length === 0 &&
+      WORKSPACE_COLORS.every((color, index) => value(light, `--ws-${index + 1}`).toLowerCase() === color.hex && value(dark, `--ws-${index + 1}`).toLowerCase() === color.dark),
+    workspaceLow.join(" | "),
+  );
+
+  // The branch's own colour.
+  const branches = ["#2563eb", "#0D9488", "#7C3AED", "#F59E0B", "#DC2626", "#16A34A", "#0f172a", "#fff59d"];
+  const unreadable = branches.flatMap((hex) =>
+    (["light", "dark"] as const).flatMap((theme) => {
+      const colours = brandColors(hex, theme);
+      const surface = value(theme === "light" ? light : dark, "--bg-surface");
+      const fine =
+        contrast(colours.on, colours.fill) >= 4.5 && contrast(colours.text, surface) >= 4.5 && (theme === "light" || contrast(colours.fill, surface) >= 3);
+      return fine ? [] : [`${hex} ${theme}`];
+    }),
+  );
+  check("A branch's colour reads in both themes: on its own fill, as text, and as a fill on the dark surface", unreadable.length === 0, unreadable.join(", "));
+  check("In light the fill is the branch's own colour, unchanged", branches.every((hex) => brandColors(hex, "light").fill === hex.toLowerCase()));
+  check("The default brand text is what brandColors gives for the default blue", value(light, "--brand-text") === brandColors("#2563eb", "light").text && value(dark, "--brand-text") === brandColors("#2563eb", "dark").text);
+  check("readableOn picks white wherever it passes AA, ink otherwise", readableOn("#2563eb") === "#ffffff" && readableOn("#f59e0b") === "#0f172a");
+  check("The shell hands the branch's colour over in both themes ([data-brand])", /data-brand style=\{brandStyle\(brand\.themeColor\)\}/.test(read("components/shell/app-shell.tsx")) && /\.dark \[data-brand\]/.test(css));
+
+  // The pick: one cookie, the same answer before React and in it.
+  check("parseTheme: light and dark are picks, anything else is none", parseTheme("dark") === "dark" && parseTheme("light") === "light" && parseTheme(null) === null && parseTheme("system") === null);
+  check("With no pick the app is light", themeFromCookies("") === "light" && themeFromCookies(`${THEME_COOKIE}=system`) === "light");
+  const run = (cookie: string): boolean => {
+    let on = false;
+    const page = { cookie, documentElement: { classList: { toggle: (_name: string, force: boolean) => (on = force) } } };
+    // A dark device throughout: it must make no difference.
+    new Function("document", "matchMedia", THEME_SCRIPT)(page, () => ({ matches: true }));
+    return on;
+  };
+  const cookies = ["", `${THEME_COOKIE}=dark`, `a=1; ${THEME_COOKIE}=light; b=2`, `${THEME_COOKIE}=system`, `x${THEME_COOKIE}=dark`];
+  check(
+    "The script in <head> and themeFromCookies() agree for every cookie, whatever the device",
+    cookies.every((cookie) => run(cookie) === (themeFromCookies(cookie) === "dark")),
+  );
+  const layout = stripComments(read("app/[locale]/layout.tsx"));
+  check("The root layout mounts ThemeScript and reads no cookie (the static /kayedu page, Z14)", /<ThemeScript \/>/.test(layout) && /suppressHydrationWarning/.test(layout) && !/cookies\(/.test(layout));
+  check("The theme is never read in render: both faces are drawn and `dark:` shows one", /dark:hidden/.test(read("components/shared/theme-toggle.tsx")) && !/useState|useEffect/.test(read("components/shared/theme-toggle.tsx")));
+
+  for (const file of [
+    "components/shell/app-shell.tsx",
+    "components/shell/hub-shell.tsx",
+    "components/shared/public-header.tsx",
+    "components/explore/public-shell.tsx",
+    "app/[locale]/(auth)/layout.tsx",
+    "app/[locale]/(restricted)/layout.tsx",
+  ]) {
+    check(`${file} has the light/dark toggle right after the language toggle`, /<LocaleToggle\b[^>]*\/>\s*<ThemeToggle\b/.test(stripComments(read(file))));
+  }
+  check("A restricted account saves neither pick (persist={false})", /<LocaleToggle persist=\{false\} \/>\s*<ThemeToggle persist=\{false\} \/>/.test(read("app/[locale]/(restricted)/layout.tsx")));
+  check("The print routes stay light on screen", /className="theme-light /.test(read("app/[locale]/(print)/layout.tsx")));
+  const darkUtilities = FILES.filter((file) => file.endsWith(".tsx") && /["'\s]dark:(?!hidden|block|inline|sr-only)[\w[-]/.test(stripComments(read(file))));
+  check("No component restyles itself for dark (`dark:` only shows or hides): colours come from the tokens", darkUtilities.length === 0, darkUtilities.join(", "));
+}
+
+// ── AA3. Switching language keeps what was typed (T45) ──────────────────────
+
+/** A long or multi-step form, and where it opts in to a draft. */
+const DRAFTED_FORMS: [string, RegExp][] = [
+  ["app/[locale]/(teacher)/teacher/assessments/builder.tsx", /<FormDraft form=\{`assessment-/],
+  ["app/[locale]/(center)/classes/add-class-dialog.tsx", /draft="new-class"/],
+  ["app/[locale]/(center)/classes/[id]/class-profile-form.tsx", /draft="edit-class"/],
+  ["app/[locale]/(center)/classes/copy-to-term-dialog.tsx", /draft="copy-to-term"/],
+  ["app/[locale]/(center)/sessions/new-session-dialog.tsx", /draft="new-session"/],
+  ["app/[locale]/(center)/approvals/teacher-request-actions.tsx", /draft=\{`approve-/],
+  ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft="new-student"/],
+  ["app/[locale]/(center)/students/[id]/student-profile-form.tsx", /<FormDraft form="student-profile">/],
+  ["app/[locale]/(center)/teachers/add-teacher-dialog.tsx", /draft="new-teacher"/],
+  ["app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx", /<FormDraft form="teacher-profile">/],
+  ["components/teacher/request-dialog.tsx", /draft="request"/],
+  ["components/teacher/schedule-request-dialog.tsx", /draft=\{`\$\{target\.kind\}-/],
+  ["components/workbooks/workbook-dialogs.tsx", /draft=\{initial \? `workbook-/],
+  ["app/[locale]/(center)/expenses/expense-form.tsx", /<FormDraft form="expense">/],
+  ["app/[locale]/(center)/settings/general-form.tsx", /<FormDraft form="general-settings">/],
+  ["app/[locale]/(center)/settings/permissions/permissions-form.tsx", /<FormDraft form="permissions">/],
+  ["app/[locale]/(center)/settings/card/card-form.tsx", /<FormDraft form="card-layout">/],
+  ["app/[locale]/(center)/settings/rooms/rooms-manager.tsx", /draft="new-room"/],
+  ["components/settings/entity-manager.tsx", /draft="new-entry"/],
+  ["app/[locale]/(auth)/register/register-form.tsx", /<FormDraft form="register">/],
+  ["app/[locale]/(student)/student/onboarding/onboarding-flow.tsx", /<FormDraft form="onboarding">/],
+  ["app/[locale]/account/account-forms.tsx", /<FormDraft form="account-profile">/],
+  ["app/[locale]/(admin)/admin/announcements/announcement-dialogs.tsx", /draft="new-announcement"/],
+];
+
+function checkDrafts() {
+  console.log("\nAA3 — switching language keeps what was typed");
+  for (const [file, pattern] of DRAFTED_FORMS) check(`${file} keeps a draft`, pattern.test(read(file)));
+
+  const toggle = stripComments(read("components/shared/locale-toggle.tsx"));
+  check("The toggle stores every draft before it navigates, and asks first when something would be lost", /flushDrafts\(true\)/.test(toggle) && /onClickCapture=\{[\s\S]*?losesTypedData\(\)[\s\S]*?preventDefault\(\)/.test(toggle));
+  check("The toggle replaces the address and keeps the scroll", (toggle.match(/\breplace\b\s+scroll=\{false\}/g) ?? []).length === 2);
+  const shell = stripComments(read("components/shared/dialog-shell.tsx"));
+  check("A drafted dialog carries the language toggle and the note, and closing it forgets the draft", /draft \? <LocaleToggle/.test(shell) && /draft\?\.restored \? <DraftNote/.test(shell) && /if \(!next\) session\?\.discard\(\)/.test(shell));
+  for (const file of ["input", "textarea", "select", "combobox", "date-picker", "time-picker", "switch", "checkbox"]) {
+    check(`components/ui/${file}.tsx keeps itself inside a FormDraft`, /useDraft(Text|State)\(/.test(read(`components/ui/${file}.tsx`)));
+  }
+  check("Signing out clears every draft", ["components/shell/sign-out-button.tsx", "components/shell/user-menu.tsx"].every((file) => /onSubmit=\{clearDrafts\}/.test(read(file))));
+  check("A draft belongs to the person and their branch (DraftOwner in both signed-in shells)", /<DraftOwner id=\{`\$\{user\.id\}:\$\{scope\?\.activeId \?\? ""\}`\}>/.test(read("components/shell/app-shell.tsx")) && /<DraftOwner id=\{userId\}>/.test(read("components/shell/hub-shell.tsx")));
+
+  // What may never be stored.
+  const refused: [string, string?][] = [["password", "password"], ["currentPassword"], ["confirmPassword"], ["photo", "file"], ["id", "hidden"], ["code"], ["codes"], ["joinCode"], ["token"], ["paymentMethodId"], ["paymentAmount"], ["refundReason"], ["discountValue"]];
+  const allowed: [string, string?][] = [["firstName"], ["phone", "tel"], ["price", "number"], ["amount", "number"], ["note"], ["email", "email"], ["title"]];
+  check("A password, a code, a token, a file, a hidden field and a payment field are never stored", refused.every(([name, type]) => !mayStore(name, type)), refused.filter(([name, type]) => mayStore(name, type)).map(([name]) => name).join(", "));
+  check("…and an ordinary field is", allowed.every(([name, type]) => mayStore(name, type)));
+
+  const kept = new Map<string, string>();
+  const storage: DraftStorage = {
+    get length() {
+      return kept.size;
+    },
+    key: (index) => [...kept.keys()][index] ?? null,
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, text) => void kept.set(key, text),
+    removeItem: (key) => void kept.delete(key),
+  };
+  const key = draftKey("u1:c1", "/en/classes", "new-class");
+  check("The key is the same in both languages, and another branch's is not", key === draftKey("u1:c1", "/ar/classes", "new-class") && key !== draftKey("u1:c2", "/ar/classes", "new-class") && key.startsWith(DRAFT_PREFIX));
+  check("pathWithoutLocale drops only a locale segment", pathWithoutLocale("/ar") === "/" && pathWithoutLocale("/en/arabic") === "/arabic" && pathWithoutLocale("/areas") === "/areas");
+  check("Only what differs from the form's start is kept", JSON.stringify(changedFields([["a", { value: "1", baseline: "1" }], ["b", { value: ["x"], baseline: [] }]])) === '{"b":["x"]}');
+  writeDraft(storage, key, { fields: { price: "150" }, reopen: true }, 1_000);
+  const found = readDraft(storage, key, 2_000);
+  check("A draft is read back with its reopen mark", found?.fields.price === "150" && found.reopen === true);
+  check("A draft older than 12 hours is dropped", readDraft(storage, key, 1_000 + DRAFT_MAX_AGE_MS) === null && kept.size === 0);
+  writeDraft(storage, key, { fields: { price: "150" } }, 1_000);
+  writeDraft(storage, key, { fields: {} }, 1_000);
+  check("Back to the form's start = no draft", kept.size === 0);
+  kept.set("other", "1");
+  writeDraft(storage, key, { fields: { price: "150" } }, 1_000);
+  removeAllDrafts(storage);
+  check("Clearing removes the drafts and nothing else", kept.size === 1 && kept.has("other"));
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read(`messages/${locale}.json`));
+    check(`messages/${locale}.json has the note, the question and the theme labels`, Boolean(messages.Shared?.draft?.restored && messages.LocaleToggle?.unsavedTitle && messages.LocaleToggle?.switchAnyway && messages.ThemeToggle?.toDark && messages.ThemeToggle?.toLight));
+  }
+}
+
+// ── AA3. "enroll" (T33) ─────────────────────────────────────────────────────
+
+function checkSpelling() {
+  console.log("\nAA3 — enroll, enrollment");
+  const values: string[] = [];
+  const collect = (node: unknown): void => {
+    if (typeof node === "string") values.push(node);
+    else if (node && typeof node === "object") Object.values(node).forEach(collect);
+  };
+  collect(JSON.parse(read("messages/en.json")));
+  const old = values.filter((text) => /\benrol(s|ment|ments)?\b/i.test(text));
+  check("messages/en.json says enroll and enrollment, never enrol or enrolment", old.length === 0, old.slice(0, 5).join(" | "));
+}
+
 // ── 2. No "Soon" / disabled nav ─────────────────────────────────────────────
 
 function checkNav() {
@@ -721,7 +1023,18 @@ const HEX_ALLOWLIST: Record<string, string> = {
   "app/[locale]/(center)/settings/card/card-style-controls.tsx":
     "ID-card colour swatches and fallbacks — a centre's own card colours are user content, not UI chrome",
   "app/[locale]/layout.tsx":
-    "the viewport themeColor for the mobile browser's chrome — the --bg-canvas token's value, which Next needs as a literal (DES)",
+    "the viewport themeColor for the mobile browser's chrome — the --bg-canvas token's value in each theme, which Next needs as literals (DES, AA3)",
+};
+
+/**
+ * AA3 (D-AA3-10): files allowed a `white` or `black` utility. Everywhere else a
+ * fixed white or black is wrong in one of the two themes: a surface is
+ * `bg-surface`, text on navy is `text-text-on-dark-strong`, text on solid red
+ * is `text-danger-on`, a switch's thumb is `bg-thumb`.
+ */
+const WHITE_BLACK_ALLOWLIST: Record<string, string> = {
+  "app/[locale]/(center)/settings/card/card-form.tsx":
+    "the ID-card editor's selection frame, drawn over the branch's own card, whose colours no theme changes",
 };
 
 const COLOUR_UTILITIES = "bg|text|border|ring|outline|divide|fill|stroke|from|to|via|shadow|accent|caret|decoration|placeholder";
@@ -753,6 +1066,17 @@ function checkTokens() {
     baseStatusText.length === 0,
     baseStatusText.join(", "),
   );
+  // AA3: a fixed white or black is right in one theme only.
+  const whiteBlack = FILES.filter(
+    (file) =>
+      file.endsWith(".tsx") &&
+      !(file in WHITE_BLACK_ALLOWLIST) &&
+      new RegExp(`\\b(${COLOUR_UTILITIES})-(white|black)\\b`).test(stripComments(read(file))),
+  );
+  check("AA3: no bg-white / text-black (any white or black utility) outside the allowlist", whiteBlack.length === 0, whiteBlack.join(", "));
+  for (const [file, reason] of Object.entries(WHITE_BLACK_ALLOWLIST)) {
+    check(`Allowlisted file still exists: ${file}`, existsSync(join(ROOT, file)), reason);
+  }
   check("No arbitrary colour class (bg-[#…], text-[rgb(…)])", arbitrary.length === 0, arbitrary.join(", "));
   check("No palette-scale colour class (bg-green-500, text-slate-900, …)", palette.length === 0, palette.join(", "));
 
@@ -797,6 +1121,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/family/join/page.tsx": "auth screen (F3, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/assistant-join/page.tsx": "auth screen (W7a, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/workspace-join/page.tsx": "auth screen (W10, guests too) — AuthCard carries the heading",
+  "app/[locale]/(auth)/join/[token]/page.tsx": "auth screen (AA10 registration link, guests too) — AuthCard carries the heading",
   "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
@@ -804,6 +1129,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
+  "app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (AA7, the teacher's own slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
   "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };
@@ -887,7 +1213,8 @@ function checkShellBrandName() {
   // (two lines at 375px, an ellipsis below it) instead of bare text — same rule, new markup.
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
-    /\{brand\.platform \? \(\s*<KayEduLogo size="sm" \/>\s*\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm" \/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the
@@ -1012,6 +1339,54 @@ function checkPersonNames() {
   );
 }
 
+/**
+ * AA1 (D-AA1) — a branch's or a center's name rendered raw: `center.name` or
+ * `organization.name` (any path ending in one) in a `.tsx` shows one language
+ * in both locales. The one exception is a form that edits the stored value,
+ * marked on the spot: `name={center.name /* raw: … *\/}`.
+ */
+const RAW_BRANCH_NAME = /\b(?:center|organization|org)\??\.name\b(?!\s*\/\* raw:)/;
+
+export function rawBranchName(source: string): string | null {
+  return source.match(RAW_BRANCH_NAME)?.[0] ?? null;
+}
+
+function checkBranchNames() {
+  console.log("\nBranch and center names (AA1)");
+  const flagged = [
+    "<CardTitle>{ctx.center.name}</CardTitle>",
+    "title={organization.name}",
+    "branch: row.center?.name",
+    "label: org.name,",
+  ];
+  const fine = [
+    "<p>{branchName(ctx.center, locale)}</p>",
+    "{orgName(organization, locale)}",
+    "name={center.name /* raw: the stored value is what is edited */}",
+    "<span>{center.nameEn}</span>",
+  ];
+  check(
+    "The raw branch-name rule flags center.name / organization.name and passes the resolvers and a marked edit field",
+    flagged.every((line) => rawBranchName(line) !== null) && fine.every((line) => rawBranchName(line) === null),
+    `missed: ${flagged.filter((line) => rawBranchName(line) === null).join(" | ")}; false: ${fine.filter((line) => rawBranchName(line) !== null).join(" | ")}`,
+  );
+  // Line and doc comments are dropped; an inline `/* raw: … *\/` marker must stay readable here.
+  const withoutProse = (source: string) => source.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const offenders = FILES.filter((file) => file.endsWith(".tsx"))
+    .map((file) => ({ file, hit: rawBranchName(withoutProse(read(file))) }))
+    .filter((row) => row.hit !== null);
+  check(
+    "No .tsx renders a branch's or a center's raw name — every display goes through lib/branch-name.ts",
+    offenders.length === 0,
+    offenders.map((row) => `${row.file}: ${row.hit}`).join("; "),
+  );
+  const resolver = read("lib/branch-name.ts");
+  check(
+    "branchName and orgName need nameEn in the type, so a query that forgot it does not compile",
+    /export type BilingualName = \{ name: string; nameEn: string \| null \};/.test(resolver),
+  );
+}
+
 // ── 9. Detail pages ─────────────────────────────────────────────────────────
 
 const DETAIL_PAGES = [
@@ -1020,6 +1395,38 @@ const DETAIL_PAGES = [
   "app/[locale]/(center)/teachers/[id]/page.tsx",
   "app/[locale]/(center)/students/[id]/page.tsx",
 ];
+
+/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list. */
+const NO_BACK = [/\(print\)\//, /\(auth\)\//];
+/** A detail page whose Back is drawn by the one view it renders. */
+const BACK_IN_VIEW = /<WorkbookDetailView\b/;
+
+/** AA1 (D-AA1): a page at `…/[id]` (its last segment an id) always has the Back control. */
+function checkBackLinks() {
+  const visit = (path: string, href = path): Visit => ({ path, href, raw: `/en${href}` });
+  const list = nextTrail(nextTrail(EMPTY_TRAIL, visit("/dashboard"), false), visit("/students", "/students?grade=g1"), false);
+  const detail = nextTrail(list, visit("/students/1"), false);
+  check("Back from a page opened from its list steps back in history (filters kept)", backStep(detail, "/students")?.kind === "history");
+  const tabbed = nextTrail(detail, visit("/students/1", "/students/1?tab=payments"), false);
+  const step = backStep(tabbed, "/students");
+  check("…after a tab on the page itself, it opens the list at its remembered address", step?.kind === "href" && step.href === "/students?grade=g1");
+  const popped = backStep(nextTrail(list, visit("/students/1"), true), "/students");
+  check("…and never steps back when the page was reached with the browser's own Back or Forward", popped?.kind === "href");
+  check(
+    "Back from anywhere else, or after a reload, is the list's plain URL",
+    backStep(detail, "/teachers") === null && backStep(nextTrail(EMPTY_TRAIL, visit("/students/1"), false), "/students") === null,
+  );
+  const missing = FILES.filter((file) => /\/\[(?!\.)[^/\]]+\]\/page\.tsx$/.test(file) && !/\[(?:locale|teacherId)\]\/page\.tsx$/.test(file))
+    .filter((file) => !NO_BACK.some((pattern) => pattern.test(file)))
+    .filter((file) => {
+      const source = stripComments(read(file));
+      if (/\bback=|<BackLink\b/.test(source) || BACK_IN_VIEW.test(source)) return false;
+      // A section drawn under a layout that already has the Back control (a workspace's first tab).
+      const layout = file.replace(/page\.tsx$/, "layout.tsx");
+      return !(existsSync(join(ROOT, layout)) && /\bback=/.test(read(layout)));
+    });
+  check("Every detail page has the one Back control (PageHeader back, or BackLink)", missing.length === 0, missing.join(", "));
+}
 
 function checkDetailPages() {
   console.log("\nDetail pages");
@@ -1055,7 +1462,10 @@ function checkDetailPages() {
     "PageHeader supports back / leading / meta",
     /\bback\b/.test(header) && /\bleading\b/.test(header) && /\bmeta\b/.test(header),
   );
-  check("PageHeader's back arrow mirrors in Arabic", /rtl:-scale-x-100/.test(header));
+  // AA1 (D-AA1, old → new): the arrow moved into the one Back control PageHeader renders.
+  check("PageHeader's back is the shared BackLink", /<BackLink\b/.test(header));
+  check("BackLink's arrow mirrors in Arabic", /rtl:-scale-x-100/.test(read("components/shared/back-link.tsx")));
+  checkBackLinks();
 
   // Delete is a danger zone at the foot, not a button beside Save.
   for (const form of [
@@ -1247,6 +1657,8 @@ const VOID_ACTION_ALLOWLIST: Record<string, string> = {
   selectTeacherBranchAction: "ends in redirect() back into the teacher portal (U7)",
   switchExperienceAction: "ends in redirect() into the chosen experience's landing page (W5)",
   exitSupportAction: "ends in redirect() to the branch's admin page (Y20); the banner's Exit has nothing to report back",
+  exitWorkspaceViewAction:
+    "ends in redirect() to the teacher's admin page (AA10, D-AA10-11) — the read-only workspace view's Exit, like exitSupportAction; nothing to report back",
   remindYearLaterAction:
     "sets this sign-in's cookie only (Y18, D-Y18): it writes no row and has no refusal to report; the page re-renders without the dialog, or redirects to `next`",
 };
@@ -1320,6 +1732,8 @@ const URL_STATE_CONTROLS = [
   // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
   "<StudentFilters",
   "<TeacherFilters",
+  // AA2 (T39) — the teacher's Students filters (ListFilters → FilterBar).
+  "<TeacherStudentFilters",
   // Y9 — the Approvals Teacher filter and sort (ListFilters → FilterBar).
   "<ApprovalFilters",
   "<DiscoverFilters",
@@ -1719,10 +2133,14 @@ checkNativeSelect();
 console.log("\nTokens");
 checkTokens();
 checkNoDecorativeAccents();
+checkTheme();
+checkDrafts();
+checkSpelling();
 checkPages();
 checkShellBrandName();
 checkInitials();
 checkPersonNames();
+checkBranchNames();
 checkDetailPages();
 checkAddDialogs();
 console.log("\nDensity (Y4)");
@@ -1730,6 +2148,7 @@ checkDensity();
 checkLayoutZ15();
 checkMotion();
 checkPageSweepZ17();
+checkAA2Layouts();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");

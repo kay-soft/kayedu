@@ -1,26 +1,34 @@
-import { formatMoney } from "@/lib/format";
+import { PrismaClient } from "@prisma/client";
+import type { Locator, Page } from "@playwright/test";
+
+import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
-import { t, tPattern } from "./support/i18n";
+import { t, tPattern, type AppLocale } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname } from "./support/ui";
+import { insertSellAtFixture } from "./support/session-fixtures";
+import { choose, dayFromToday, escapeRegExp, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
  * search, confirm, auto Present/Late), add a student, the roster's
  * absent-switch that voids a payment, End session, and the receipt + print.
  * The profit denial (spec §7 criterion 9) by URL. Y8: a one-time session's
- * confirm panel offers no "Enrol in the class" (always this session only), and
+ * confirm panel offers no "Enroll in the class" (always this session only), and
  * enrolling a student of another grade stops at the grade warning step first.
  * Y14: a workbook attached to a one-off is bought at check-in in the same
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
  * Z6: a workbook created with copies, restocked at a new price, sold out
  * (Out of stock), settled, then deleted from its page.
- * Z7: a codes product on /codes — Add codes by paste (a repeated line named
- * first), masked until Show, a sale whose done screen shows its code, a void
- * as "already used" (written off), and the rest returned to the teacher.
+ * AA8 (replaces Z7's code-text journey): a code-card product on /codes with
+ * its quantity received at creation, two cards sold from the desk's Sell to a
+ * walk-in, 3 on hand, no code shown anywhere; and "Sell at" — a workbook sold
+ * at a chosen session shows on that session only.
+ * AA6: Overtime on a live card moves the end and, with a new branch cut, splits
+ * the recorded payment again — one line on the receipt, no void listed — and a
+ * refused reschedule links to the paid student's own Void.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -61,9 +69,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const add = openDialog(desk);
   await fillNamePair(add, { first: "Eetoo", last });
   await add.getByLabel(field(msg("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
-  // Y8: Primary 4 — a grade Downtown offers but no Downtown class teaches, so
+  // Y8: Grade 4 — a grade Downtown offers but no Downtown class teaches, so
   // enrolling this student in any class below meets the grade warning.
-  await choose(add, msg("Students.fields.grade"), /^(Primary 4|الصف الرابع الابتدائي)$/);
+  await choose(add, msg("Students.fields.grade"), /^(Grade 4|الصف الرابع)$/);
   await add.getByRole("button", { name: msg("Students.add"), exact: true }).click();
   await expect(add).toBeHidden();
 
@@ -75,7 +83,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const input = desk.getByPlaceholder(msg("Reception.sessionMode.placeholder"));
   await input.fill(last);
   await desk.getByText(shownSurname(last)).first().click();
-  // Y8: a one-time session has no class — the panel offers no "Enrol in the class".
+  // Y8: a one-time session has no class — the panel offers no "Enroll in the class".
   await expect(desk.getByRole("button", { name: msg("Reception.submit"), exact: true })).toBeVisible();
   await expect(desk.getByRole("button", { name: msg("Reception.joinChoice.enrol"), exact: true })).toHaveCount(0);
   await desk.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
@@ -106,11 +114,18 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await desk.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true }).first().click();
   await openDialog(desk).getByRole("button", { name: msg("Sessions.endSession.confirm"), exact: true }).click();
   await expect(desk.getByText(msg("Sessions.closure.locked")).first()).toBeVisible();
+  // AA7 old → new: the receipt opens on the short one — the void is one line under Changes;
+  // the Voided payments section is the Details tab's.
+  await expect(desk.locator("[data-receipt-short-changes]").first()).toContainText("e2e: checked in by mistake");
+  await openReceiptDetails(desk, appLocale);
   await expect(desk.getByText(new RegExp(t(appLocale, "Sessions.receipt.voidsTitle"))).first()).toBeVisible();
 
-  // The print view renders on its own.
+  // The print view renders on its own: the short receipt, the two signature lines, no Details.
   await desk.goto(`${sessionPath}/print`.replace(`/${appLocale}/sessions`, `/${appLocale}/sessions`));
   await expectHealthy(desk, appLocale);
+  await expect(desk.locator("[data-receipt-short-changes]")).toContainText("e2e: checked in by mistake");
+  await expect(desk.locator("[data-print-signatures]")).toContainText(msg("SessionPrint.teacherSignature"));
+  await expect(desk.locator("[data-receipt-details]")).toHaveCount(0);
 
   // Y8: the manager enrols the new student from their page — a class of another
   // grade stops at "Is this the right student?" before anything is written.
@@ -118,15 +133,15 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await manager.getByRole("link", { name: shownSurname(last) }).first().click();
   await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
   const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
-  // A seeded class of another grade (Secondary 3), never "the first": a journey running at the same
+  // A seeded class of another grade (Grade 12), never "the first": a journey running at the same
   // time may have just made a class with no grade, which warns about nothing.
-  await choose(manager, msg("Students.enrol.classLabel"), appLocale === "ar" ? /الثالث الثانوي/ : /Secondary 3/);
+  await choose(manager, msg("Students.enrol.classLabel"), appLocale === "ar" ? /الثاني عشر/ : /Grade 12/);
   await manager.getByRole("button", { name: msg("Students.enrol.submit"), exact: true }).click();
   const warning = manager.getByRole("alertdialog");
   // exact: the body ends with the title's sentence too (CP2 item 8).
   await expect(warning.getByText(msg("Reception.gradeWarning.title"), { exact: true })).toBeVisible();
   await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
-  // No class of Primary 4 holds them, so changing their grade here is offered.
+  // No class of Grade 4 holds them, so changing their grade here is offered.
   await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeEnabled();
   // Z4 (D-Z04): "Move them to …" is offered only while they hold classes of their grade here — none yet.
   await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.move") })).toHaveCount(0);
@@ -221,11 +236,16 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
     const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
     await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
   }
-  // Z5 (D-Z05 item 3) — the receipt reads at a glance: the summary block
-  // first (Collected, large; a Discounts figure), then the totals table with
-  // a bold Collected row — gross, the discounts each side bore.
-  await expect(manager.locator("[data-receipt-collected]").first()).toBeVisible();
-  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(msg("Sessions.receipt.summaryDiscounts"));
+  // AA7 (T18, T22) — the short receipt first: Collected, the two shares straight
+  // under it, and the discounts given with each side's part.
+  const shortTotals = manager.locator("[data-receipt-short] [data-receipt-summary]").first();
+  await expect(shortTotals.locator("[data-receipt-collected]")).toBeVisible();
+  for (const key of ["centerShare", "teacherShare", "short.discounts"]) {
+    await expect(shortTotals).toContainText(msg(`Sessions.receipt.${key}`));
+  }
+  // Z5 (D-Z05 item 3) — the Details tab: the totals table with a bold Collected
+  // row — gross, the discounts each side bore.
+  await openReceiptDetails(manager, appLocale);
   await expect(manager.locator("[data-receipt-total-row]").first()).toContainText(msg("Sessions.receipt.collected"));
   await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
@@ -268,7 +288,12 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
   // exact: the payment's own "Void — recorded by mistake" sits on the same row.
   await expect(row.getByRole("button", { name: msg("Workbooks.void.button"), exact: true })).toBeVisible();
-  // The receipt: a Workbooks section apart from the attendance money, with its own total.
+  // AA7: the short receipt names the workbook beside whoever bought it, and its money apart.
+  const short = manager.locator("[data-receipt-short]").first();
+  await expect(short.locator("[data-receipt-students]")).toContainText(tPattern(appLocale, "Sessions.receipt.short.bought"));
+  await expect(short.locator("[data-receipt-summary]")).toContainText(msg("Sessions.receipt.short.workbooksApart"));
+  // The Details tab: a Workbooks section apart from the attendance money, with its own total.
+  await openReceiptDetails(manager, appLocale);
   // In the page itself: the sidebar's Workbooks item has the same words (a closed drawer below lg).
   await expect(manager.locator("main").getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
   await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
@@ -328,14 +353,12 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await expect(manager.getByRole("link", { name: title })).toHaveCount(0);
 });
 
-test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), sell one (its code shown), void as already used, return the rest", async ({ as, appLocale, msg }) => {
-  // Z7 (D-Z07) on the Codes pages; the race, the triggers and the audit
-  // rows are check:workbooks' (section 12). A product of our own, so the
-  // run can sell and void it.
+test("@write AA8 code cards: a code product with its quantity received, two sold at the desk's Sell, no code text anywhere", async ({ as, appLocale, msg }) => {
+  // AA8 (T25, T28; D-AA8-4..7) on the Codes pages and the desk; the race, the
+  // triggers and the audit rows are check:workbooks' (section 12). A product of
+  // our own, so the run can sell it.
   const manager = await as("manager");
-  const tag = uniqueTag();
-  const title = `${tag} Z7 codes`;
-  const codes = [1, 2, 3].map((n) => `${tag}-CODE-${n}`);
+  const title = `${uniqueTag()} AA8 cards`;
 
   await manager.goto(`/${appLocale}/codes`);
   await expectHealthy(manager, appLocale);
@@ -344,49 +367,159 @@ test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), s
   await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
   await create.getByLabel(field(msg("Codes.form.price"))).fill("150");
   await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
-  // A codes product takes no "copies received now".
-  await expect(create.getByLabel(field(msg("Workbooks.form.initialCopies")))).toHaveCount(0);
+  // A codes product has no class (D-AA8-4); it takes the quantity received now (T28).
+  await expect(create.getByLabel(field(msg("Workbooks.form.class")))).toHaveCount(0);
+  await create.getByLabel(field(msg("Codes.form.initialCopies"))).fill("5");
   await create.getByRole("button", { name: msg("Codes.form.create"), exact: true }).click();
   await expect(manager.getByText(msg("Codes.toasts.created"), { exact: true }).first()).toBeVisible();
 
-  // Its page under /codes: Add codes — a repeated line is named before posting.
+  // The desk's Sell: the product among the choices, two cards to a walk-in.
+  const desk = await as("receptionist");
+  await desk.goto(`/${appLocale}/reception`);
+  await expectHealthy(desk, appLocale);
+  await desk.getByRole("button", { name: msg("Workbooks.deskSell.button"), exact: true }).click();
+  const sell = desk.getByRole("dialog");
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.titleDesk"), exact: true })).toBeVisible();
+  await choose(sell, msg("Workbooks.sell.product"), new RegExp(escapeRegExp(title)));
+  await sell.getByLabel(field(msg("Codes.sell.quantity"))).fill("2");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: msg("Workbooks.sell.confirm", { total: formatMoney(30_000, appLocale) }), exact: true }).click();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(desk.locator(":not([data-type])"))).toBeVisible();
+  await desk.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+
+  // Its page: one RECEIVED of 5, 3 on hand, one sale of 2 cards — and no code anywhere.
+  await manager.goto(`/${appLocale}/codes`);
   await manager.getByRole("link", { name: title }).first().click();
   await expect(manager).toHaveURL(new RegExp(`/${appLocale}/codes/`));
-  await manager.getByRole("button", { name: msg("Codes.addDialog.button"), exact: true }).click();
-  const add = manager.getByRole("dialog");
-  const box = add.getByLabel(field(msg("Codes.addDialog.codes")));
-  await box.fill([codes[0], codes[0]].join("\n"));
-  await expect(add.getByText(msg("Codes.errors.badLines.lead"), { exact: false })).toBeVisible();
-  await box.fill(codes.join("\n"));
-  await add.getByRole("button", { name: tPattern(appLocale, "Codes.addDialog.confirmCount") }).click();
-  await expect(manager.getByText(msg("Codes.inStock.title"), { exact: true }).first()).toBeVisible();
-  // Masked until Show (the manager holds workbook.manage).
-  await expect(manager.getByText(codes[0], { exact: true })).toHaveCount(0);
-  await manager.getByRole("button", { name: msg("Codes.inStock.show"), exact: true }).first().click();
-  await expect(manager.getByText(codes[0], { exact: true }).first()).toBeVisible();
-
-  // Sell one to a walk-in: the done screen shows the oldest code, copyable.
-  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
-  const sell = manager.getByRole("dialog");
-  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
-  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
-  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
-  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
-  await expect(sell.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible(); // CP-B: the page behind lists it too
-  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
-
-  // Void it as already used: written off, not back in stock (2 left).
-  await manager.getByRole("button", { name: msg("Workbooks.void.button"), exact: true }).first().click();
-  const voidDialog = manager.getByRole("dialog");
-  await voidDialog.getByLabel(field(msg("Workbooks.void.reason"))).fill("E2E used");
-  await voidDialog.getByText(msg("Codes.void.used"), { exact: true }).click();
-  await voidDialog.getByRole("button", { name: msg("Workbooks.void.confirm"), exact: true }).click();
-  await expect(manager.getByText(msg("Codes.toasts.voidedUsed"), { exact: true }).first()).toBeVisible();
-  await expect(manager.getByText(msg("Codes.stock.usedOnVoid"), { exact: true }).first()).toBeVisible();
-
-  // Return the two left to the teacher: nothing in stock.
-  await manager.getByText(msg("Codes.inStock.selectAll"), { exact: true }).click();
-  await manager.getByRole("button", { name: tPattern(appLocale, "Codes.remove.button.RETURNED") }).click();
-  await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
-  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true }).first()).toBeVisible(); // CP-B: the disabled Sell says the same
+  await expect(manager.getByText(msg("Codes.stock.atPrice", { price: formatMoney(15_000, appLocale) })).first()).toBeVisible();
+  await expect(manager.getByText(formatMoney(30_000, appLocale), { exact: true }).first()).toBeVisible();
+  await expect(manager.getByRole("button", { name: msg("Codes.stockDialog.button.RECEIVED"), exact: true })).toBeVisible();
+  await expect(manager.locator("[data-sold-codes]")).toHaveCount(0);
 });
+
+test("@write AA8 Sell at: a workbook sold at chosen sessions shows only on the session chosen", async ({ as, appLocale, msg }) => {
+  // AA8 (T26, D-AA8-3). A class with two coming sessions and its workbook,
+  // made directly (staging-guarded); the choice itself is made on the page.
+  const db = new PrismaClient();
+  const fixture = await insertSellAtFixture(db, uniqueTag());
+  try {
+    const manager = await as("manager");
+    // By default every session of the class offers it.
+    await manager.goto(`/${appLocale}/sessions/${fixture.other.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toBeVisible();
+
+    await manager.goto(`/${appLocale}/workbooks/${fixture.workbookId}`);
+    await expectHealthy(manager, appLocale);
+    await manager.getByRole("button", { name: msg("Workbooks.sellAt.button"), exact: true }).click();
+    const dialog = manager.getByRole("dialog");
+    await dialog.getByRole("button", { name: msg("Workbooks.sellAt.chosenSessions"), exact: true }).click();
+    const label = `${formatDate(fixture.chosen.date, appLocale)} · ${formatTimeRange(fixture.chosen.startTime, fixture.chosen.endTime, appLocale)}`;
+    // CP-B: by role — the label also names Base UI's hidden (aria-hidden) input.
+    await dialog.getByRole("checkbox", { name: label }).check();
+    await dialog.getByRole("button", { name: msg("Workbooks.sellAt.save"), exact: true }).click();
+    await expect(manager.getByText(msg("Workbooks.sellAt.saved"), { exact: true }).first()).toBeVisible();
+
+    // The chosen session offers it ("This session"); the other no longer does.
+    await manager.goto(`/${appLocale}/sessions/${fixture.chosen.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toBeVisible();
+    await expect(manager.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true }).first()).toBeVisible();
+    await manager.goto(`/${appLocale}/sessions/${fixture.other.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toHaveCount(0);
+  } finally {
+    await fixture.remove();
+    await db.$disconnect();
+  }
+});
+
+test("@write AA6 overtime: the end and the branch cut change on the live session, the receipt says it in one line; a paid session's reschedule leads to the payment", async ({
+  as,
+  appLocale,
+  msg,
+}) => {
+  const nowCairo = cairoTime(0);
+  test.skip(nowCairo > "22:50", "the session must be able to run an hour over before Cairo midnight");
+  test.setTimeout(6 * 60_000);
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Over`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+  const last = nameTag(uniqueTag("Ovt"));
+  await registerStudent(manager, appLocale, last);
+  await openDeskPanel(manager, appLocale, title, last);
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The receptionist may not change a session's hours: no Overtime on the same card.
+  const desk = await as("receptionist");
+  await desk.goto(`/${appLocale}/reception`);
+  const deskCard = desk.getByRole("listitem").filter({ hasText: title }).first();
+  await expect(deskCard.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true })).toBeVisible();
+  await expect(deskCard.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true })).toHaveCount(0);
+
+  // Overtime: an hour more is already filled in; the cut becomes 60 EGP.
+  await manager.goto(`/${appLocale}/reception`);
+  const card = manager.getByRole("listitem").filter({ hasText: title }).first();
+  await card.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true }).click();
+  const dialog = openDialog(manager);
+  await expect(dialog.getByText(msg("Sessions.hours.liveNote"))).toBeVisible();
+  await expect(dialog.getByLabel(msg("Sessions.lifecycle.fields.startTime"), { exact: true })).toHaveCount(0);
+  // Someone has paid: the red question, with Keep chosen; voiding asks why first.
+  const payments = dialog.locator("[data-payments-choice]");
+  await expect(payments.getByRole("radio", { name: msg("Sessions.hours.keep") })).toBeChecked();
+  await payments.getByText(msg("Sessions.hours.void"), { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: msg("Sessions.hours.saveVoid"), exact: true })).toBeDisabled();
+  await payments.getByText(msg("Sessions.hours.keep"), { exact: true }).click();
+  await choose(dialog, msg("Classes.fields.shareType"), msg("Classes.fields.fixed"));
+  await dialog.getByLabel(msg("Classes.fields.shareValueEgp"), { exact: true }).fill("60");
+  await expect(dialog.getByText(tPattern(appLocale, "Sessions.hours.cutResplit"))).toBeVisible();
+  await submitConfirmingConflicts(dialog, appLocale, msg("Sessions.hours.save"));
+  await expect(dialog).toBeHidden();
+
+  // The same session, still live: the student is there and has paid, and the receipt has one line for the cut.
+  await manager.goto(sessionPath);
+  await expect(manager.getByText(msg("Sessions.status.LIVE"), { exact: true }).first()).toBeVisible();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
+  await expect(row.getByText(tPattern(appLocale, "Sessions.roster.paid")).first()).toBeVisible();
+  // AA7: the short receipt says it too, under Changes.
+  await expect(manager.locator("[data-receipt-short-changes]").first()).toContainText(formatMoney(6_000, appLocale));
+  await openReceiptDetails(manager, appLocale);
+  const cutLines = manager.locator("[data-receipt-cut-changes]").getByRole("listitem");
+  await expect(cutLines).toHaveCount(1);
+  await expect(cutLines).toContainText(formatMoney(6_000, appLocale));
+  await expect(manager.getByRole("heading", { name: msg("Sessions.receipt.voidsTitle"), exact: true })).toHaveCount(0);
+  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(formatMoney(4_000, appLocale));
+
+  // Moving it to another day is still refused (D-07); now it says who paid, and Void opens their own.
+  await manager.getByRole("button", { name: msg("Sessions.lifecycle.reschedule"), exact: true }).click();
+  const move = openDialog(manager);
+  await pickDate(move, appLocale, msg("Sessions.lifecycle.fields.date"), dayFromToday(1));
+  await submitOnce(move, appLocale, msg("Sessions.lifecycle.save"));
+  const paidList = move.getByRole("list", { name: msg("Sessions.paidStudents.listLabel") });
+  await expect(paidList.getByText(shownSurname(last))).toBeVisible();
+  await paidList.getByRole("link", { name: tPattern(appLocale, "Sessions.paidStudents.voidFor") }).click();
+  const voidDialog = openDialog(manager);
+  await expect(voidDialog.getByText(shownSurname(last)).or(voidDialog.getByText(msg("Sessions.roster.voidHelp"))).first()).toBeVisible();
+  await voidDialog.getByPlaceholder(msg("Sessions.roster.voidReasonPlaceholder")).fill("e2e: moved");
+  await voidDialog.getByRole("button", { name: msg("Sessions.roster.confirmVoid"), exact: true }).click();
+  await expect(row.getByText(msg("Sessions.attendance.NOT_ARRIVED"), { exact: true })).toBeVisible();
+});
+
+/** AA7 — the receipt opens on its short view; the long one is the Details tab. */
+async function openReceiptDetails(page: Page, locale: AppLocale) {
+  await page.getByRole("tab", { name: t(locale, "Sessions.receipt.tabs.details"), exact: true }).first().click();
+  await expect(page.locator("[data-receipt-details]").first()).toBeVisible();
+}
+
+/** Presses a slot dialog's submit, ticking a clash if one is listed, and stays in the dialog to read its refusal. */
+async function submitOnce(dialog: Locator, locale: AppLocale, submitName: string) {
+  const submit = dialog.getByRole("button", { name: submitName, exact: true });
+  const confirm = dialog.locator("#reschedule-confirm-conflicts");
+  // The clash preview is debounced: give it its moment before deciding.
+  await dialog.page().waitForTimeout(2_000);
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  await submit.click();
+  await expect(dialog.getByText(t(locale, "Sessions.errors.hasPayments"))).toBeVisible();
+}

@@ -70,7 +70,6 @@ import {
   teacherPhotoSrc,
   photoExtensionFor,
   studentIdCardPath,
-  studentPhotoPath,
 } from "../lib/storage-paths.ts";
 import {
   CARD_HEIGHT,
@@ -87,6 +86,7 @@ import {
   teacherCreateSchema,
 } from "../lib/validation/people.ts";
 import { readSource } from "./lib/source.ts";
+import { noStudentPhotoCases, peopleImportCases } from "./lib/aa9-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -664,25 +664,26 @@ async function checkGradePromotion(
 ): Promise<void> {
   console.log("\nF4 — grade promotion (preview, partial, undo, isolation)");
 
-  // Y7 (D-Y07): grades have an order, and To is always From's next grade.
-  // System 1: From (1) → To (2) → Third (3). System 2: FromU (1) → Unoffered
-  // (2, never picked by the branches). System 3: FromR (1) → Retired (2,
-  // switched off by the platform, the system's last grade). Other has no system.
+  // Y7 (D-Y07), AA4 (D-AA4-1) — OLD -> NEW (listed): "nextGrade stays inside the
+  // system" -> "the next of the one shared list". To is always From's next grade.
+  // The list ends, after every real grade: From → To → Third → Other → FromU →
+  // Unoffered (never picked by the branches) → FromR → Retired (switched off by
+  // the platform, the last of all).
   const system = (tag: string) =>
     prisma.catalogEducationSystem.create({ data: { nameAr: `People-Check F4 ${tag}`, nameEn: `People-Check F4 ${tag}` } });
-  const grade = (name: string, educationSystemId: string | null, sortOrder: number, active = true) =>
-    prisma.catalogGrade.create({ data: { nameAr: `People-Check F4 ${name}`, nameEn: `People-Check F4 ${name}`, educationSystemId, sortOrder, active } });
+  let place = 80_000;
+  const grade = (name: string, active = true) =>
+    prisma.catalogGrade.create({ data: { nameAr: `People-Check F4 ${name}`, nameEn: `People-Check F4 ${name}`, sortOrder: (place += 1), active } });
   const sys1 = await system("System 1");
   const sys2 = await system("System 2");
-  const sys3 = await system("System 3");
-  const gFrom = await grade("From", sys1.id, 1);
-  const gTo = await grade("To", sys1.id, 2);
-  const gThird = await grade("Third", sys1.id, 3);
-  const gOther = await grade("Other", null, 1);
-  const gFromU = await grade("FromU", sys2.id, 1);
-  const gUnoffered = await grade("Unoffered", sys2.id, 2);
-  const gFromR = await grade("FromR", sys3.id, 1);
-  const gRetired = await grade("Retired", sys3.id, 2, false);
+  const gFrom = await grade("From");
+  const gTo = await grade("To");
+  const gThird = await grade("Third");
+  const gOther = await grade("Other");
+  const gFromU = await grade("FromU");
+  const gUnoffered = await grade("Unoffered");
+  const gFromR = await grade("FromR");
+  const gRetired = await grade("Retired", false);
   for (const centerId of [centerA.id, centerB.id]) {
     for (const offered of [gFrom, gTo, gThird, gOther, gFromU, gFromR, gRetired]) {
       await prisma.centerCatalogSelection.create({ data: { centerId, kind: "GRADE", gradeId: offered.id } });
@@ -744,17 +745,39 @@ async function checkGradePromotion(
       preview.find((row) => row.id === s2.profileId)?.activeEnrollments === 0,
   );
 
+  // AA4: grades are shared, so the page can preview one education system's students.
+  await prisma.studentProfile.update({ where: { id: s1.profileId }, data: { educationSystemId: sys1.id } });
+  await prisma.studentProfile.update({ where: { id: s2.profileId }, data: { educationSystemId: sys2.id } });
+  const bySystem = async (educationSystemId: string | null) =>
+    (await promotionPreview(prisma, centerA.id, gFrom.id, educationSystemId)).map((row) => row.id).sort().join();
+  check(
+    "AA4: the preview can be narrowed to one education system on file at this branch; with none chosen it is everyone",
+    (await bySystem(sys1.id)) === s1.profileId && (await bySystem(sys2.id)) === s2.profileId &&
+      (await bySystem(null)) === [s1.profileId, s2.profileId, s3.profileId].sort().join(),
+  );
+  check(
+    "AA4: the Students list's System filter is the same record, and both filters narrow together",
+    (
+      await prisma.studentProfile.findMany({
+        where: scopedWhere(centerA.id, studentListFilterWhere({ status: "active", gradeId: gFrom.id, educationSystemId: sys1.id })),
+        select: { id: true },
+      })
+    )
+      .map((row) => row.id)
+      .join() === s1.profileId,
+  );
+
   // ── Refusals before anything is written ─────────────────────────────────
   check("Promoting into the same grade is refused", (await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gFrom.id, studentIds: [s1.profileId] })).ok === false);
   // Y7: To is From's next grade, never a free choice.
   const skipping = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gThird.id, studentIds: [s1.profileId] });
   check("A To grade two years ahead is refused (notNextGrade) — one year at a time", !skipping.ok && skipping.error === "notNextGrade");
   const sideways = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gOther.id, studentIds: [s1.profileId] });
-  check("A To grade of another system is refused (notNextGrade)", !sideways.ok && sideways.error === "notNextGrade");
+  check("A To grade that is not the next one is refused (notNextGrade), however it is named", !sideways.ok && sideways.error === "notNextGrade");
   const backwards = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gTo.id, toGradeId: gFrom.id, studentIds: [s1.profileId] });
   check("Promoting backwards is refused (notNextGrade)", !backwards.ok && backwards.error === "notNextGrade");
   const last = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gRetired.id, toGradeId: gFrom.id, studentIds: [s1.profileId] });
-  check("The last grade of a system has no promotion (noNextGrade)", !last.ok && last.error === "noNextGrade");
+  check("The last grade of the list has no promotion (noNextGrade)", !last.ok && last.error === "noNextGrade");
   const unoffered = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFromU.id, toGradeId: gUnoffered.id, studentIds: [s1.profileId] });
   check("A next grade this branch never picked is refused (notFound)", !unoffered.ok && unoffered.error === "notFound");
   const retired = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFromR.id, toGradeId: gRetired.id, studentIds: [s1.profileId] });
@@ -1367,18 +1390,18 @@ async function main() {
   await checkListFilters(centerA, centerB);
 
   // ── 6. Storage paths are the tenant boundary for files ─────────────────
-  const photoPath = studentPhotoPath(centerA.id, inA.profileId, "png", "abc");
+  // AA9 (T7, OLD -> NEW): students have no photo, so the student photo path
+  // is gone; the ID card is the student object every check below uses.
   const cardPath = studentIdCardPath(centerA.id, inA.profileId);
 
   check(
     "Every object path is namespaced by centerId",
-    photoPath.startsWith(`${centerA.id}/`) &&
-      cardPath === `${centerA.id}/${inA.profileId}.svg`,
-    photoPath,
+    cardPath === `${centerA.id}/${inA.profileId}.svg`,
+    cardPath,
   );
   check(
     "The filename stem stays the profile id, so the read policy still matches",
-    photoPath.split("/")[1].split(".")[0] === inA.profileId,
+    cardPath.split("/")[1].split(".")[0] === inA.profileId,
   );
   check(
     "A path built for one center is refused by another",
@@ -1855,16 +1878,22 @@ async function main() {
       issue(studentCreateSchema.safeParse({ ...both, lastName: " " }), "lastName") === "required",
     );
     check(
-      "Z12: the English name takes Latin letters, spaces, hyphens and apostrophes only",
+      "Z12/AA1: the English name takes Latin letters, spaces, hyphens, apostrophes and dots only",
       issue(studentCreateSchema.safeParse({ ...both, firstName: "منى" }), "firstName") === "nameLatinOnly" &&
         issue(studentCreateSchema.safeParse({ ...both, firstName: "Mona2" }), "firstName") === "nameLatinOnly" &&
-        studentCreateSchema.safeParse({ ...both, firstName: "Mary-Ann", lastName: "O'Neil Smith" }).success,
+        studentCreateSchema.safeParse({ ...both, firstName: "Mary-Ann", lastName: "O'Neil Smith" }).success &&
+        studentCreateSchema.safeParse({ ...both, firstName: "J.", lastName: "St. John" }).success &&
+        nameScriptError("...", "latin") === "nameLatinOnly" &&
+        nameScriptError("Mona منى", "latin") === "nameLatinOnly",
     );
     check(
-      "Z12: the Arabic name takes Arabic letters and spaces only",
+      "Z12/AA1: the Arabic name takes Arabic letters, spaces and hyphens only",
       issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "Mona" }), "firstNameAr") === "nameArabicOnly" &&
         issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "منى٢" }), "firstNameAr") === "nameArabicOnly" &&
         studentCreateSchema.safeParse({ ...both, firstNameAr: "عبد الرحمن" }).success &&
+        studentCreateSchema.safeParse({ ...both, lastNameAr: "أبو-زيد" }).success &&
+        nameScriptError("منى2", "arabic") === "nameArabicOnly" &&
+        nameScriptError("منى.", "arabic") === "nameArabicOnly" &&
         nameScriptError("مُنى", "arabic") === null,
     );
     check(
@@ -1987,6 +2016,10 @@ async function main() {
   );
 
   await checkExperiences();
+
+  // AA9 (T3, T7): Import from Excel, and no student photo anywhere.
+  noStudentPhotoCases(check);
+  await peopleImportCases(prisma, check);
 }
 
 main()

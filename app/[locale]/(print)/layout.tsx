@@ -41,7 +41,8 @@ export default async function PrintLayout({
   if (!printable && !(await ownsAnyWorkspace(prisma, user!.id))) redirect({ href: "/", locale });
 
   return (
-    <div className="min-h-dvh bg-canvas text-text-primary print:min-h-0 print:bg-white">
+    // AA3: what is on this page is what comes out on paper, so it stays light in dark mode.
+    <div className="theme-light min-h-dvh bg-canvas text-text-primary print:min-h-0 print:bg-surface">
       {children}
     </div>
   );

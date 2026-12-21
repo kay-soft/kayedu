@@ -9,6 +9,7 @@ import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
+import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
@@ -38,8 +39,9 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * 5. The link is one transaction: `authId` (and the login's email) set on the
  *    person, their phone kept; audited `account.link` at each branch that holds
  *    their record (ids and the matched field only, never the value); the person
- *    told "Your account is linked to <branch>'s record", and each branch's
- *    OWNERs and MANAGERs "<name> signed up and was linked to their record".
+ *    told "Your account is linked to <branch>'s record". The branch is told
+ *    nothing (AA1, D-AA1 — reverses Z13's notice to its OWNERs and MANAGERs):
+ *    the person's page shows the linked account.
  *
  * Staff fix a link by hand (decision 4): `unlinkAccount` and
  * `linkAccountByHand`, both scoped to the acting branch's own record.
@@ -115,57 +117,24 @@ export async function linkedBranchIds(db: Db, userId: string): Promise<string[]>
 }
 
 /**
- * The people a branch's link notice goes to: its active MANAGERs (their own
- * membership there or a branch grant to it) and its organization's active
- * OWNERs — never the linked person themselves.
+ * The notice of a link (decision 2) — to the linked person only, one per
+ * branch, ids only; the branch's name is read at render. AA1 (D-AA1): nobody
+ * at the branch is told, so `ACCOUNT_LINKED_BRANCH` has no writer any more
+ * (`HIDDEN_NOTICE_KINDS`, lib/notifications/kinds.ts).
  */
-async function branchLeadIds(db: Db, centerId: string, exceptUserId: string): Promise<string[]> {
-  const center = await db.center.findUnique({ where: { id: centerId }, select: { organizationId: true } });
-  if (!center) return [];
-  const live = { active: true, removedAt: null };
-  const rows = await db.membership.findMany({
-    where: {
-      ...live,
-      userId: { not: exceptUserId },
-      OR: [
-        { role: "OWNER", center: { organizationId: center.organizationId, deletedAt: null } },
-        { role: "MANAGER", centerId },
-        { role: "MANAGER", branchGrants: { some: { centerId } } },
-      ],
-    },
-    select: { userId: true },
-  });
-  return [...new Set(rows.map((row) => row.userId))];
-}
-
-/** The two notices of a link (decision 2) — ids only; the names are read at render. */
 async function linkNotices(
   tx: Prisma.TransactionClient,
   userId: string,
   centerIds: readonly string[],
   at: Date,
-  options: { tellBranch: boolean },
 ): Promise<void> {
-  const inputs: NotificationInput[] = [];
-  for (const centerId of centerIds) {
-    inputs.push({
-      userId,
-      kind: "ACCOUNT_LINKED",
-      centerId,
-      payload: {},
-      dedupeKey: dedupeKeys.accountLinked(centerId, at),
-    });
-    if (!options.tellBranch) continue;
-    for (const leadId of await branchLeadIds(tx, centerId, userId)) {
-      inputs.push({
-        userId: leadId,
-        kind: "ACCOUNT_LINKED_BRANCH",
-        centerId,
-        payload: { userId },
-        dedupeKey: dedupeKeys.accountLinkedBranch(userId, at),
-      });
-    }
-  }
+  const inputs: NotificationInput[] = centerIds.map((centerId) => ({
+    userId,
+    kind: "ACCOUNT_LINKED" as const,
+    centerId,
+    payload: {},
+    dedupeKey: dedupeKeys.accountLinked(centerId, at),
+  }));
   await notify(tx, inputs);
 }
 
@@ -239,7 +208,7 @@ export async function linkLoginToPerson(
       after: { linked: true, matchedOn: target.matchedOn, via: "signup" },
     });
   }
-  await linkNotices(tx, person.id, centerIds, now, { tellBranch: true });
+  await linkNotices(tx, person.id, centerIds, now);
   return tx.user.findUniqueOrThrow({ where: { id: person.id } });
 }
 
@@ -493,7 +462,10 @@ export async function linkAccountByHand(
       before: { linked: false },
       after: { linked: true, matchedOn: params.lookup.kind, via: "staff" },
     });
-    await linkNotices(tx, person.id, [params.centerId], now, { tellBranch: false });
+    await linkNotices(tx, person.id, [params.centerId], now);
+    // AA9 (T8): the person now has a login and the account's phone — a child
+    // whose parent phone it is gets them as a parent, as on a phone change.
+    await linkChildrenOfAccount(tx, { userId: person.id, via: "phoneChange" });
     return { ok: true, userId: person.id } as const;
   }, WRITE_TRANSACTION_OPTIONS);
 }

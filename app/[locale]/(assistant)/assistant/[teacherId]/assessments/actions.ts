@@ -19,6 +19,8 @@ import {
   type AssessmentWriteResult,
 } from "@/lib/db/assessments";
 import { publishBlocker } from "@/lib/assessments";
+import { gradeAttempt } from "@/lib/db/assessment-grading";
+import { nextPendingAttempt } from "@/lib/db/assessment-results";
 import { prisma } from "@/lib/db/client";
 import { redirect } from "@/lib/i18n/navigation";
 import { assessmentRoutes } from "@/lib/routes";
@@ -26,10 +28,13 @@ import {
   assessmentDeleteSchema,
   assessmentExtendSchema,
   assessmentFormSchema,
+  assessmentGradeSchema,
   assessmentPayloadSchema,
   draftFromPayload,
   instantFromFields,
+  marksFromForm,
   type AssessmentActionState,
+  type GradeActionState,
 } from "@/lib/validation/assessments";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 
@@ -47,7 +52,8 @@ import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
  * their own transaction (`assistantMayAt`), auditing both people (D-W18).
  */
 
-const FORBIDDEN: AssessmentActionState = { error: "forbidden" };
+// AA11: one refusal for the builder's actions and the marking action alike.
+const FORBIDDEN = { error: "forbidden" } as const satisfies AssessmentActionState & GradeActionState;
 const NOT_FOUND: AssessmentActionState = { error: "notFound" };
 
 function refusal(result: Extract<AssessmentWriteResult, { ok: false }>): AssessmentActionState {
@@ -246,4 +252,47 @@ export async function assistantExtendAssessmentAction(
   if (!result.ok) return { error: result.error };
   revalidateAssistant(locale, teacherId, assessmentId);
   return { status: "extended" };
+}
+
+/**
+ * AA11 (T46, D-AA11-5): marking one attempt's essays on the teacher's behalf.
+ * The teacher is the route's, re-resolved with the session's user
+ * (`assistantActionScope`); the branch is found from **the row**, among the
+ * places where `assistantCan` grants `assessments.review` (the Results key —
+ * Manage covers it) — a posted `centerId` is never read. `gradeAttempt` re-checks
+ * the assistant inside its own transaction and audits both people (rule 14).
+ */
+export async function assistantGradeAttemptAction(_state: GradeActionState, formData: FormData): Promise<GradeActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  const parsed = assessmentGradeSchema.safeParse(entries);
+  if (!who.success || !parsed.success) return { error: "notFound" };
+  const marks = marksFromForm(formData);
+  if (!marks) return { error: "invalid" };
+  const { teacherId } = who.data;
+  const { locale, assessmentId, attemptId, intent } = parsed.data;
+
+  const scope = await assistantActionScope(teacherId);
+  if (!scope) return FORBIDDEN;
+  const branches = await assistantAssessmentBranches(scope, "assessments.review");
+  for (const branch of branches) {
+    const result = await gradeAttempt(prisma, { userId: scope.user.id }, branch.teacher, {
+      assessmentId,
+      attemptId,
+      marks,
+      finish: intent === "finish",
+    });
+    if (!result.ok && result.error === "notFound") continue;
+    if (!result.ok) return { error: result.error, markErrors: result.errors };
+    const routes = assessmentRoutes({ kind: "assistant", teacherId });
+    revalidatePath(`/${locale}${routes.list}`);
+    revalidatePath(`/${locale}${routes.results(assessmentId)}`, "layout");
+    revalidatePath(`/${locale}${routes.review(assessmentId)}`);
+    if (result.status === "graded") {
+      const next = await nextPendingAttempt(prisma, branch.teacher, assessmentId, attemptId);
+      redirect({ href: next ? `${routes.attempt(assessmentId, next)}?graded=1` : `${routes.review(assessmentId)}?graded=1`, locale });
+    }
+    return { status: result.status, savedAt: Date.now() };
+  }
+  return { error: "notFound" };
 }

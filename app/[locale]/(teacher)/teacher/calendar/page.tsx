@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SessionCalendar, type CalendarEntry } from "@/components/shared/session-calendar";
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { branchesInView, getTeacherWorkspaceScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import {
   ASSESSMENT_CALENDAR_TONES,
   TEACHER_CALENDAR_TONES,
@@ -47,6 +48,10 @@ import { sessionDisplayName } from "@/lib/session-label";
  * may manage them: the list's own read, limited to the month and the same history
  * floor, drafts included and labelled. A draft exam with no window has no day yet.
  * Started and submitted are read for the selected day's published rows only.
+ *
+ * AA10 (T32, D-AA10-3): a workspace's sessions, exams and homework carry its
+ * colour (the grid's dot, the day row's stripe, a legend line); branch
+ * sessions keep the existing tone colours.
  *
  * W9 (D-W42 item 7): each owned workspace adds its own exams and homework the
  * same way — under its own context, `resolveAssessmentTeacher` deciding by
@@ -185,7 +190,7 @@ export default async function TeacherCalendarPage({
       time: formatTimeRange(row.startTime, row.endTime, locale),
       startTime: row.startTime,
       title: sessionDisplayName(locale, row) || tCommon("none"),
-      branch: withBranch ? ctx.center.name : null,
+      branch: withBranch ? branchName(ctx.center, locale) : null,
       room: row.room?.name ?? null,
       href: ROUTES.teacherSession(row.id),
       counts: counts.get(row.id),
@@ -201,7 +206,7 @@ export default async function TeacherCalendarPage({
         locale,
         labels,
         className: sessionDisplayName(locale, { classGroup: row.classGroup }) || tCommon("none"),
-        branch: withBranch ? ctx.center.name : null,
+        branch: withBranch ? branchName(ctx.center, locale) : null,
         href: row.status === "PUBLISHED" ? ROUTES.teacherAssessmentResults(row.id) : ROUTES.teacherAssessment(row.id),
         state: { label: tAssessments(`status.${row.status}`), variant: row.status === "DRAFT" ? "neutral" : "info" },
         attempts:
@@ -237,6 +242,8 @@ export default async function TeacherCalendarPage({
               : undefined,
         }),
         privateClass: { label: t("privateTag") },
+        // AA10 (T32): coloured by its workspace.
+        workspaceColor: workspace.color,
       });
     }
     for (const row of rows) {
@@ -253,6 +260,8 @@ export default async function TeacherCalendarPage({
         href: ROUTES.teacherWorkspaceSession(workspace.id, row.id),
         counts: counts.get(row.id),
         privateClass: { label: t("privateTag") },
+        // AA10 (T32, D-AA10-3): coloured by its workspace; branch sessions keep the tone colours.
+        workspaceColor: workspace.color,
       });
     }
   }
@@ -263,7 +272,7 @@ export default async function TeacherCalendarPage({
 
       {withBranch ? (
         <BranchFilter
-          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name }))}
+          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
           value={branchFilter ?? ""}
         />
       ) : null}
@@ -277,6 +286,9 @@ export default async function TeacherCalendarPage({
         todayKey={dateKey(today)}
         entries={entries}
         legend={[...TEACHER_CALENDAR_TONES, ...ASSESSMENT_CALENDAR_TONES]}
+        workspaceLegend={perWorkspace
+          .filter((entry) => entry.rows.length > 0 || entry.assessments.length > 0)
+          .map(({ workspace }) => ({ id: workspace.id, name: workspace.name, color: workspace.color }))}
         emptyMonthHint={t("teacherEmpty")}
       />
     </div>

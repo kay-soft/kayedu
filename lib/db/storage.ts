@@ -7,13 +7,17 @@ import {
   MAX_COVER_BYTES,
   MAX_LOGO_BYTES,
   MAX_PHOTO_BYTES,
+  MAX_SIGNATURE_BYTES,
+  MAX_SIGNATURE_EDGE,
+  SIGNATURES_BUCKET,
   assertPathInCenter,
   centerLogoPath,
   classCoverPath,
+  membershipSignaturePath,
   photoExtensionFor,
+  pngSize,
   sniffImageType,
   studentIdCardPath,
-  studentPhotoPath,
   teacherPhotoPath,
   type StorageBucket,
 } from "../storage-paths.ts";
@@ -54,28 +58,6 @@ export async function readRasterImage(
   const extension = type ? photoExtensionFor(type) : null;
   if (!type || !extension) return { ok: false, error: "photoType" };
   return { ok: true, bytes, type, extension };
-}
-
-export async function uploadStudentPhoto(
-  centerId: string,
-  studentProfileId: string,
-  file: File,
-): Promise<{ ok: true; path: string } | { ok: false; error: UploadRefusal }> {
-  const image = await readRasterImage(file, MAX_PHOTO_BYTES);
-  if (!image.ok) return image;
-  const { bytes, type, extension } = image;
-
-  // The version suffix busts any cached copy of a replaced photo; the filename
-  // stem stays the profile id, which is what the read policy matches on.
-  const path = studentPhotoPath(
-    centerId,
-    studentProfileId,
-    extension,
-    Date.now().toString(36),
-  );
-
-  const stored = await storage().upload(AVATARS_BUCKET, path, bytes, type);
-  return stored ? { ok: true, path } : { ok: false, error: "storage" };
 }
 
 /**
@@ -131,6 +113,29 @@ export async function uploadClassCover(
   const path = classCoverPath(centerId, classGroupId, image.extension, Date.now().toString(36));
   const stored = await storage().upload(LOGOS_BUCKET, path, image.bytes, image.type);
   return stored ? { ok: true, path } : { ok: false, error: "storage" };
+}
+
+/** Reads a signature (AA7): a PNG by its bytes, at most 200 KB and 2000 pixels a side. */
+export async function readSignatureImage(
+  file: File,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: "signatureType" | "signatureTooLarge" }> {
+  if (file.size > MAX_SIGNATURE_BYTES) return { ok: false, error: "signatureTooLarge" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength > MAX_SIGNATURE_BYTES) return { ok: false, error: "signatureTooLarge" };
+  const size = pngSize(bytes);
+  if (!size || size.width === 0 || size.height === 0) return { ok: false, error: "signatureType" };
+  if (Math.max(size.width, size.height) > MAX_SIGNATURE_EDGE) return { ok: false, error: "signatureTooLarge" };
+  return { ok: true, bytes };
+}
+
+/** Writes a checked signature under the branch's folder in the private `signatures` bucket. */
+export async function storeMembershipSignature(
+  centerId: string,
+  membershipId: string,
+  bytes: Uint8Array,
+): Promise<string | null> {
+  const path = membershipSignaturePath(centerId, membershipId, Date.now().toString(36));
+  return (await storage().upload(SIGNATURES_BUCKET, path, bytes, "image/png")) ? path : null;
 }
 
 /** Writes the generated card. Deterministic path — regenerating replaces it. */

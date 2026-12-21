@@ -1,3 +1,7 @@
+import { saveStaffStudentNoteAction } from "@/app/[locale]/(center)/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import { notFound } from "next/navigation";
 import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -13,13 +17,16 @@ import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/re
 import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
 import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
 import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
+import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
 import { sessionDiscountStamp, sessionDiscountView } from "@/lib/db/discounts";
@@ -34,11 +41,13 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { sessionHoursView } from "@/lib/db/session-hours";
+import { moneyReadOnly } from "@/lib/auth/support";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
 import { studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import {
   formatDate,
   formatDateTime,
@@ -52,10 +61,9 @@ import { effectiveCapacity } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { displayName, localDisplayName } from "@/lib/person-name";
+import { studentFacts, type StudentFacts } from "@/lib/student-facts";
 
 const MAX_CANDIDATES = 8;
 
@@ -74,7 +82,7 @@ const STATUS_BADGE = {
  *
  * R10b layout (docs/04 §5 "Detail page"): the header carries the name, kind and
  * status badges, time and rooms, and **all of the session's verbs as one
- * action bar** (End session · Reschedule · Edit rooms · Cancel · Delete —
+ * action bar** (End session · Reschedule · Change hours · Edit rooms · Cancel · Delete —
  * each still shown only to who may use it, and none once the session is
  * closed, cancelled or rescheduled); the closed banner (R2) sits under it; the
  * roster is the main column; the details and the receipt are the side column,
@@ -145,7 +153,8 @@ export default async function SessionDetailPage({
     // F6 — students who booked this one session online.
     db.sessionBookings.listConfirmedForSession(session.id),
     workbookCardShown ? offeredWorkbooks(prisma, ctx.center.id, session) : Promise.resolve([]),
-    canManageWorkbooks ? db.workbooks.list({ active: true }) : Promise.resolve([]),
+    // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
+    canManageWorkbooks ? db.workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
   ]);
   // A booking names the global User; its branch profile exists from
   // confirmation on (`ensureStudentProfile`).
@@ -199,22 +208,21 @@ export default async function SessionDetailPage({
 
   const rosterMap = new Map<string, RosterRowData>();
 
-  // Storage paths of the photos the confirm panel may show (signed below, once
-  // we know which rows can still be checked in).
-  const photoPathByStudentId = new Map<string, string>();
+  // AA9 (T1): what the confirm panel shows under a name — set below on the
+  // rows that can still be checked in (no photo any more, T7).
+  const factsByStudentId = new Map<string, StudentFacts>();
 
   const toRow = (
     studentProfileId: string,
-    profile: {
+    profile: Parameters<typeof studentFacts>[1] & {
       firstName: string | null;
       lastName: string | null;
       studentCode: string;
-      photoUrl: string | null;
-      user: { firstName: string; lastName: string };
+      user: { firstName: string; lastName: string; authId: string | null };
     },
     enrolled: boolean,
   ): RosterRowData => {
-    if (profile.photoUrl) photoPathByStudentId.set(studentProfileId, profile.photoUrl);
+    factsByStudentId.set(studentProfileId, studentFacts(locale, profile));
     const attendee = attendeeByStudentId.get(studentProfileId);
     // The row's payment is its active one — neither voided nor refunded (T5:
     // a refund frees the slot, so a student checked in again pays anew). A
@@ -231,7 +239,7 @@ export default async function SessionDetailPage({
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
       enrolled,
-      photoUrl: null,
+      facts: null,
       status: attendee?.attendanceStatus ?? null,
       // T5 — an ABSENT row on a live session, or a drop-in's: "Not arrived".
       notArrived: attendee ? attendanceDisplay(attendee, closed) === "NOT_ARRIVED" : false,
@@ -328,7 +336,7 @@ export default async function SessionDetailPage({
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
-    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered, locale) : [];
+    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered) : [];
   // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
   // session" (`session.discount`, while the session can still take payments),
   // and the discount line of every payment form here. A free session has none.
@@ -347,43 +355,33 @@ export default async function SessionDetailPage({
   // The confirm panel's photo (the anti-impersonation control, spec §5.1) must
   // be on the page before the panel opens — nothing is fetched on click. Only
   // rows that can still be checked in, and the search candidates, get one.
-  const signPhoto = (path: string | null | undefined) =>
-    path && storageConfigured() ? signedUrlFor(ctx.center.id, AVATARS_BUCKET, path) : Promise.resolve(null);
   const candidateRows = canAdd && !rosterReadOnly ? (candidateProfiles ?? []) : [];
   const canCheckInHere = canCheckIn && !rosterReadOnly;
   // T7 — cancelling a booked no-show is the same gate as confirming it.
   const canCancelBooking = ctxCan(ctx, "approvals.manage") && !rosterReadOnly;
-  const [, candidates, bookedNotArrived] = await Promise.all([
-    Promise.all(
-      roster
-        // T5 — a "Not arrived" row can be checked in again: it needs the photo too.
-        .filter((row) => canCheckIn && !rosterReadOnly && (row.status === null || row.notArrived))
-        .map(async (row) => {
-          row.photoUrl = await signPhoto(photoPathByStudentId.get(row.studentProfileId));
-        }),
-    ),
-    Promise.all(
-      candidateRows.map(
-        async (profile): Promise<AttendeeCandidate> => ({
-          studentProfileId: profile.id,
-          name: localDisplayName(profile, profile.user, locale),
-          studentCode: profile.studentCode,
-          photoUrl: await signPhoto(profile.photoUrl),
-        }),
-      ),
-    ),
-    Promise.all(
-      notArrivedProfiles.map(
-        async (profile): Promise<BookedStudent> => ({
-          bookingId: bookingIdByUserId.get(profile.userId)!,
-          studentProfileId: profile.id,
-          name: localDisplayName(profile, profile.user, locale),
-          studentCode: profile.studentCode,
-          photoUrl: canCheckInHere ? await signPhoto(profile.photoUrl) : null,
-        }),
-      ),
-    ),
-  ]);
+  // T5 — a "Not arrived" row can be checked in again: it gets the facts too.
+  for (const row of roster) {
+    if (canCheckIn && !rosterReadOnly && (row.status === null || row.notArrived)) {
+      row.facts = factsByStudentId.get(row.studentProfileId) ?? null;
+    }
+  }
+  const candidates = candidateRows.map(
+    (profile): AttendeeCandidate => ({
+      studentProfileId: profile.id,
+      name: localDisplayName(profile, profile.user, locale),
+      studentCode: profile.studentCode,
+      facts: studentFacts(locale, profile),
+    }),
+  );
+  const bookedNotArrived = notArrivedProfiles.map(
+    (profile): BookedStudent => ({
+      bookingId: bookingIdByUserId.get(profile.userId)!,
+      studentProfileId: profile.id,
+      name: localDisplayName(profile, profile.user, locale),
+      studentCode: profile.studentCode,
+      facts: canCheckInHere ? studentFacts(locale, profile) : null,
+    }),
+  );
   const tClosure = await getTranslations("Sessions.closure");
   const tEnd = await getTranslations("Sessions.endSession");
 
@@ -394,22 +392,50 @@ export default async function SessionDetailPage({
   const hasActions =
     canEnd || canDelete || canSetSessionDiscount || (!rosterReadOnly && (canCancelSession || canReschedule));
 
+  // AA6 (T17, T21) — "Change hours": its new hours, its own cut (money, so never
+  // in support mode, and nothing to cut on a free session), its payments.
+  const canVoid = ctxCan(ctx, "payment.void") && !moneyReadOnly(ctx);
+  const hours = sessionHoursView(session, {
+    live: displayStatus === "LIVE",
+    activePayments: session.attendees.reduce(
+      (count, attendee) => count + attendee.payments.filter((payment) => !payment.voided && !payment.refunded).length,
+      0,
+    ),
+    canVoid,
+    canChangeCut: canReschedule && priced && !moneyReadOnly(ctx),
+  });
+
   const receiptCard = (
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
-      <SessionReceipt
-        totals={receipt.totals}
-        attendance={receipt.attendance}
-        showProfit={ctxCan(ctx, "center.profit.view")}
-        locale={locale}
-        timeZone={timeZone}
-        closure={receipt.closure}
-        changes={receipt.changes}
-        voids={receipt.voids}
-        refunds={receipt.refunds}
-        unpaid={receipt.unpaid}
-        discounts={receipt.discounts}
-        workbooks={receipt.workbooks}
-        showOpenNote={!closed && !rosterReadOnly}
+      {/* AA7 (T18): the receipt that prints first; the full log is its Details tab. */}
+      <ReceiptTabs
+        receipt={
+          <SessionReceiptShort
+            receipt={receipt}
+            showProfit={ctxCan(ctx, "center.profit.view")}
+            locale={locale}
+            timeZone={timeZone}
+            showOpenNote={!closed && !rosterReadOnly}
+          />
+        }
+        details={
+          <SessionReceipt
+            totals={receipt.totals}
+            attendance={receipt.attendance}
+            showProfit={ctxCan(ctx, "center.profit.view")}
+            locale={locale}
+            timeZone={timeZone}
+            closure={receipt.closure}
+            changes={receipt.changes}
+            cutChanges={receipt.cutChanges}
+            voids={receipt.voids}
+            refunds={receipt.refunds}
+            unpaid={receipt.unpaid}
+            discounts={receipt.discounts}
+            workbooks={receipt.workbooks}
+            showOpenNote={!closed && !rosterReadOnly}
+          />
+        }
       />
       {closed ? (
         <LinkButton href={ROUTES.centerSessionPrint(session.id)} className="w-full sm:w-fit">
@@ -471,6 +497,7 @@ export default async function SessionDetailPage({
           <>
             <SessionKindBadge kind={kind} />
             <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
+            {session.backdatedAt ? <Badge variant="warning">{t("backdated.badge")}</Badge> : null}
             {session.priceSnapshot === 0 ? <Badge variant="warning">{t("zeroPriced")}</Badge> : null}
             {sessionDiscount ? <SessionDiscountBadge discount={sessionDiscount} /> : null}
             <span className="inline-flex items-center gap-1.5 tabular-nums">
@@ -519,6 +546,9 @@ export default async function SessionDetailPage({
                 locked={rosterReadOnly}
                 canCancel={canCancelSession}
                 canReschedule={canReschedule}
+                hours={hours}
+                canVoid={canVoid}
+                canRefund={ctxCan(ctx, "payment.refund") && !moneyReadOnly(ctx)}
                 roomSet={{
                   rooms: rooms.map((room) => ({
                     id: room.id,
@@ -567,6 +597,9 @@ export default async function SessionDetailPage({
             <p className="text-text-secondary">{tClosure("locked")}</p>
           </div>
         </div>
+      ) : session.backdatedAt && !rosterReadOnly ? (
+        // AA5 (D-AA5-2) — open because it was added today, not because it is today's.
+        <FormMessage tone="warning">{t("backdated.notice")}</FormMessage>
       ) : canEnd || canDelete ? (
         // What the bar's destructive verbs do, in one place under the header.
         <div className="flex flex-col gap-1 text-xs text-text-muted">
@@ -593,6 +626,7 @@ export default async function SessionDetailPage({
             canBook={canBook}
             discount={discountSetup}
             workbooks={purchaseOffers}
+            backdated={session.backdatedAt !== null}
           >
           <BranchWorkbookScope>
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
@@ -667,20 +701,18 @@ export default async function SessionDetailPage({
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
                 <SessionWorkbooksCard
                   sessionId={session.id}
-                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup, kind }) => ({
+                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule }) => ({
                     id,
                     title,
                     price,
                     onHand,
                     active,
                     source,
-                    buyerRule,
-                    className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
-                    kind,
+                    buyerRule: buyerRuleValue(buyerRule),
                   }))}
                   attachable={branchWorkbooks
                     .filter((workbook) => !offered.some((row) => row.id === workbook.id))
-                    .map((workbook) => ({ value: workbook.id, label: workbook.title, kind: workbook.kind }))}
+                    .map((workbook) => ({ value: workbook.id, label: workbook.title }))}
                   methods={paymentMethods.map(({ id, name }) => ({ value: id, label: name }))}
                   canManage={canManageWorkbooks && !rosterReadOnly}
                   canSell={canSellWorkbooks && !rosterReadOnly && !future}
@@ -688,6 +720,16 @@ export default async function SessionDetailPage({
                 />
               </DetailCard>
             ) : null}
+            {/* AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts. */}
+            <StudentNoteCard
+              note={session.studentNote}
+              lock={studentNoteLock(session, timeZone, new Date())}
+              startsAt={sessionStartsAt(session, timeZone)}
+              timeZone={timeZone}
+              action={saveStaffStudentNoteAction}
+              hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+              canWrite={canReschedule}
+            />
             <DetailCard title={t("context.title")} contentClassName="gap-0">
               {/* `stacked`: in the one-third column a side label left the value
                   too narrow, so a combined room set or a long time range wrapped

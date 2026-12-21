@@ -29,6 +29,7 @@ import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped, scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
+import { expenseCategoryLabel } from "@/lib/expense-category";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import {
@@ -111,7 +112,7 @@ export default async function ExpensesPage({
     return {
       id: expense.id,
       date: dateKey(expense.date),
-      categoryName: expense.category?.name ?? null,
+      categoryName: expense.category ? expenseCategoryLabel(expense.category, locale) : null,
       amount: expense.amount,
       note: expense.note,
       voided: expense.voided
@@ -126,10 +127,13 @@ export default async function ExpensesPage({
 
   const categoryOptions = categories
     .filter((category) => category.active)
-    .map((category) => ({ value: category.id, label: category.name }));
+    .map((category) => ({ value: category.id, label: expenseCategoryLabel(category, locale) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
 
   const categoryFields: EntityField[] = [
-    { name: "name", kind: "text", label: t("categories.fields.name"), required: true },
+    // AA1 (D-AA1): English first. Free text in either script, so each field follows what is typed.
+    { name: "nameEn", kind: "text", label: t("categories.fields.nameEn"), required: true, dir: "auto" },
+    { name: "nameAr", kind: "text", label: t("categories.fields.nameAr"), required: true, dir: "auto" },
   ];
   // Delete is offered only for a category no expense uses - counted however
   // old the expense (the integrity opt-out, SEC-62), the same rule the delete
@@ -141,8 +145,8 @@ export default async function ExpensesPage({
   const categoryRecords: EntityRecord[] = categories.map((category, index) => ({
     id: category.id,
     active: category.active,
-    values: { name: category.name },
-    cells: [category.name],
+    values: { nameEn: category.nameEn ?? category.name, nameAr: category.nameAr ?? category.name },
+    cells: [category.nameEn ?? category.name, category.nameAr ?? category.name],
     deletable: usage[index] === 0,
   }));
 

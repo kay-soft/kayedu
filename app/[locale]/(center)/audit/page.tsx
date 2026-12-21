@@ -22,10 +22,11 @@ import {
 import { schedulePruneAfterResponse } from "@/lib/db/audit-prune-after";
 import { prisma } from "@/lib/db/client";
 import { visibilityWindowFloor } from "@/lib/db/visibility";
-import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatPercent, formatTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, isValidTime, todayInTimezone } from "@/lib/scheduling";
+import { CUT_CHANGED_REASON } from "@/lib/session-hours";
 import { auditRangeBounds, auditTrailDefaultFloor, firstParam, parseAuditFilterParams } from "@/lib/validation/audit";
 import { cn } from "@/lib/utils";
 import { parsePageParam } from "@/lib/validation/people";
@@ -39,6 +40,9 @@ const DIFF_KEYS = [
   "price",
   // Y20 (D-Y20): a room edit shows its capacity before → after.
   "capacity",
+  // AA6 (D-AA6) — a session's new hours, and its new cut.
+  "startTime",
+  "endTime",
   "centerShareType",
   "centerShareValue",
   "defaultShareType",
@@ -60,6 +64,8 @@ const DIFF_KEYS = [
   // Z6 (D-Z06 item 4) — who may buy a workbook.
   "buyerRule",
 ] as const;
+
+const TIME_KEYS = new Set(["startTime", "endTime"]);
 
 const MONEY_KEYS = new Set([
   "price",
@@ -84,8 +90,8 @@ const MONEY_KEYS = new Set([
  * come from the records they name. Stacked cards at every width — nothing
  * scrolls sideways (docs/04 §6).
  *
- * Z10 (D-Z10): a Discounts tab; a person filter (this branch's staff and
- * teachers) and a date-and-time range in the branch's timezone, all in the
+ * Z10 (D-Z10): a Discounts tab; a person filter (this branch's staff —
+ * AA1: never its teachers, whose rows still show unfiltered) and a date-and-time range in the branch's timezone, all in the
  * URL and combined with the tab. With no From the trail shows the last 30
  * days; a From reaches further back, to what the retention prune kept
  * (routine rows 30 days, money and security rows 5 years). Reading the page
@@ -155,10 +161,15 @@ export default async function AuditPage({
 
   // DES: a status or cut-type value is translated — the trail had shown the
   // raw enum ("CANCELLED"), in English inside the Arabic UI.
-  const diffValue = (key: string, value: unknown): string =>
-    typeof value === "number" && MONEY_KEYS.has(key)
+  // AA6: a cut is money or a percent — the type beside it says which.
+  const diffValue = (key: string, value: unknown, row: Record<string, unknown> | null): string =>
+    typeof value === "number" && (MONEY_KEYS.has(key) || (key === "centerShareValue" && row?.centerShareType === "FIXED"))
       ? formatMoney(value, locale)
-      : value === null || value === undefined
+      : typeof value === "number" && key === "centerShareValue" && row?.centerShareType === "PERCENTAGE"
+        ? formatPercent(value, locale)
+        : typeof value === "string" && TIME_KEYS.has(key) && isValidTime(value)
+          ? formatTime(value, locale)
+          : value === null || value === undefined
         ? "—"
         : typeof value === "string" && t.has(`status.${value}`)
           ? t(`status.${value}`)
@@ -262,7 +273,12 @@ export default async function AuditPage({
                     <p className="text-sm text-text-primary" dir="auto">{displayName(entry.subjectName, locale)}</p>
                   ) : null}
                   {entry.reason ? (
-                    <p className="text-xs text-text-secondary">{t("reason", { reason: entry.reason })}</p>
+                    <p className="text-xs text-text-secondary">
+                      {/* AA6: the fixed key of a void a cut change wrote, in words. */}
+                      {t("reason", {
+                        reason: entry.reason === CUT_CHANGED_REASON ? t("cutChangedReason") : entry.reason,
+                      })}
+                    </p>
                   ) : null}
                   {changed.length > 0 ? (
                     <ul className="flex flex-col gap-0.5 text-xs text-text-secondary">
@@ -271,12 +287,12 @@ export default async function AuditPage({
                           {entry.before?.[key] === undefined || entry.before?.[key] === null
                             ? t("diffSet", {
                                 field: t.has(`fields.${key}`) ? t(`fields.${key}`) : key,
-                                after: diffValue(key, entry.after?.[key]),
+                                after: diffValue(key, entry.after?.[key], entry.after),
                               })
                             : t("diff", {
                                 field: t.has(`fields.${key}`) ? t(`fields.${key}`) : key,
-                                before: diffValue(key, entry.before?.[key]),
-                                after: diffValue(key, entry.after?.[key]),
+                                before: diffValue(key, entry.before?.[key], entry.before),
+                                after: diffValue(key, entry.after?.[key], entry.after),
                               })}
                         </li>
                       ))}

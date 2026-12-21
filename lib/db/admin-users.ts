@@ -13,7 +13,7 @@ import {
 } from "../admin-user-filters.ts";
 import { endEverySession } from "../auth/session-cutoff.ts";
 import { generateTemporaryPassword } from "../auth/temporary-password.ts";
-import { PREMIUM_ENDING_SOON_DAYS } from "../auth/premium.ts";
+import { PREMIUM_ENDING_SOON_DAYS, premiumNowWhere, premiumScheduledWhere } from "../auth/premium.ts";
 import { LIMITS, type LimitKey } from "../limits.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, zonedDateTimeToUtc } from "../scheduling.ts";
 import { likeSearchToken } from "../like.ts";
@@ -145,10 +145,15 @@ function kindWhere(kind: UserKind): Prisma.UserWhereInput {
 function premiumWhere(filter: PremiumFilter, now: Date): Prisma.UserWhereInput {
   switch (filter) {
     case "active":
-      return { premiumUntil: { gt: now } };
+      return premiumNowWhere(now);
+    case "scheduled":
+      return premiumScheduledWhere(now);
     case "endingSoon":
       // Premium now and ending within the card's own "ending soon" window (one constant).
-      return { premiumUntil: { gt: now, lte: new Date(now.getTime() + (PREMIUM_ENDING_SOON_DAYS + 1) * 86_400_000) } };
+      return {
+        ...premiumNowWhere(now),
+        premiumUntil: { gt: now, lte: new Date(now.getTime() + (PREMIUM_ENDING_SOON_DAYS + 1) * 86_400_000) },
+      };
     case "expired":
       return { premiumUntil: { lte: now } };
     case "never":
@@ -180,6 +185,7 @@ const LIST_SELECT = {
   contactPhone: true,
   createdAt: true,
   isPlatformAdmin: true,
+  premiumFrom: true,
   premiumUntil: true,
   bannedAt: true,
   memberships: { where: { OR: [LIVE_STAFF, LIVE_TEACHER] }, select: { role: true } },
@@ -197,6 +203,7 @@ export type AdminUserRow = {
   phone: string | null;
   contactPhone: string | null;
   createdAt: Date;
+  premiumFrom: Date | null;
   premiumUntil: Date | null;
   bannedAt: Date | null;
   kinds: UserKind[];
@@ -224,6 +231,7 @@ function toRow(row: Prisma.UserGetPayload<{ select: typeof LIST_SELECT }>): Admi
     phone: row.phone,
     contactPhone: row.contactPhone,
     createdAt: row.createdAt,
+    premiumFrom: row.premiumFrom,
     premiumUntil: row.premiumUntil,
     bannedAt: row.bannedAt,
     kinds: kindsOf(row),
@@ -289,13 +297,16 @@ const DETAIL_SELECT = {
   createdAt: true,
   locale: true,
   isPlatformAdmin: true,
+  premiumFrom: true,
   premiumUntil: true,
   bannedAt: true,
   bannedReason: true,
   bannedBy: true,
   mustChangePassword: true,
   gradeId: true,
-  grade: { select: { id: true, nameAr: true, nameEn: true, educationSystem: { select: { nameAr: true, nameEn: true } } } },
+  grade: { select: { id: true, nameAr: true, nameEn: true } },
+  educationSystemId: true,
+  educationSystem: { select: { id: true, nameAr: true, nameEn: true } },
   memberships: {
     where: { removedAt: null },
     orderBy: { createdAt: "asc" },
@@ -764,24 +775,39 @@ export async function updateUserByAdmin(
 }
 
 /**
- * **The account grade**, set by a platform admin through the one writer,
- * `setAccountGrade` (Y18's rule holds: refused while running classes of the
- * current grade remain, with the list), audited `platform.user.update`
- * `{ fields: ["gradeId"] }` on the change's own transaction.
+ * **The account's study details**, set by a platform admin through the one
+ * writer, `setAccountGrade` (Y18's rule holds: a grade change is refused while
+ * running classes of the current grade remain, with the list), audited
+ * `platform.user.update` `{ fields: ["gradeId"] }` — and / or
+ * `"educationSystemId"` (AA4) — on the change's own transaction.
  */
 export async function setUserGradeByAdmin(
   db: PrismaClient,
-  input: { actorUserId: string | null | undefined; userId: string; gradeId: string | null; now?: Date },
+  input: {
+    actorUserId: string | null | undefined;
+    userId: string;
+    gradeId: string | null;
+    /** AA4 — absent leaves the account's system as it is. */
+    educationSystemId?: string | null;
+    now?: Date;
+  },
 ): Promise<AccountGradeResult | { ok: false; error: "forbidden" }> {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
-  return setAccountGrade(db, input.userId, input.gradeId, input.now, async (tx) => {
-    await writeAuditRow(tx, {
-      centerId: null,
-      actorUserId: input.actorUserId!,
-      action: ADMIN_USER_AUDIT_ACTIONS.update,
-      entityType: "User",
-      entityId: input.userId,
-      after: { fields: ["gradeId"] },
-    });
-  });
+  return setAccountGrade(
+    db,
+    input.userId,
+    input.gradeId,
+    input.now,
+    async (tx, changed) => {
+      await writeAuditRow(tx, {
+        centerId: null,
+        actorUserId: input.actorUserId!,
+        action: ADMIN_USER_AUDIT_ACTIONS.update,
+        entityType: "User",
+        entityId: input.userId,
+        after: { fields: changed },
+      });
+    },
+    input.educationSystemId,
+  );
 }

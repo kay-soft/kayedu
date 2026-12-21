@@ -3,16 +3,15 @@
 import type { ReactNode } from "react";
 
 import {
-  addWorkbookCodesAction,
   checkWorkbookBuyerAction,
   createWorkbookAction,
   deleteWorkbookAction,
   payWorkbookTeacherAction,
   recordWorkbookStockAction,
-  removeWorkbookCodesAction,
   searchWorkbookBuyersAction,
   sellWorkbookAction,
   sessionWorkbookLinkAction,
+  setWorkbookSellAtAction,
   updateWorkbookAction,
   voidWorkbookSaleAction,
 } from "@/app/[locale]/(center)/workbooks/actions";
@@ -32,8 +31,7 @@ const BRANCH_WORKBOOK_SCOPE: WorkbookScope = {
   create: createWorkbookAction,
   update: updateWorkbookAction,
   stock: recordWorkbookStockAction,
-  addCodes: addWorkbookCodesAction,
-  removeCodes: removeWorkbookCodesAction,
+  sellAt: setWorkbookSellAtAction,
   sell: sellWorkbookAction,
   voidSale: voidWorkbookSaleAction,
   deleteProduct: deleteWorkbookAction,

@@ -2,7 +2,7 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
-import { ROUTES } from "../routes.ts";
+import { ROUTES, accountPath } from "../routes.ts";
 import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
 /** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
@@ -91,7 +91,8 @@ export const NOTIFICATION_KINDS = {
     href: () => ROUTES.studentSchedule,
   },
   SESSION_RESCHEDULED: {
-    // The original session (kept, linked) and the one it moved to.
+    // The original session (kept, linked) and the one it moved to. AA6
+    // (D-AA6-7): the same id twice = the same session, its hours changed.
     ids: ["sessionId", "newSessionId"],
     audience: "relation",
     href: () => ROUTES.studentSchedule,
@@ -218,13 +219,46 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.selectCenter,
   },
-  // Z13: to a branch's OWNERs and MANAGERs — the linked person's User id; the
-  // name is read at render from this branch's own record of them. `relation`:
-  // seen while the reader still reaches the branch. Opens the dashboard.
+  // Z13's notice to a branch's OWNERs and MANAGERs. **No longer written or
+  // shown since AA1 (D-AA1)** — only the linked person is told. The kind stays
+  // for the rows already there, which `HIDDEN_NOTICE_KINDS` hides on read.
   ACCOUNT_LINKED_BRANCH: {
     ids: ["userId"],
     audience: "relation",
     href: () => ROUTES.centerDashboard,
+  },
+  // AA9 (D-AA9, T8): a parent phone on a child's record linked this account as
+  // the child's parent — "You are now <child>'s parent on KayEdu". The child's
+  // account name is read at render. Always the reader's own (self).
+  FAMILY_AUTO_LINKED: {
+    ids: ["studentUserId"],
+    audience: "self",
+    href: () => ROUTES.parentHome,
+  },
+  // …and the child, when they have a login: "<parent> is linked to your
+  // account as your parent" — the parent's account name, read at render.
+  FAMILY_AUTO_LINKED_STUDENT: {
+    ids: ["parentUserId"],
+    audience: "self",
+    href: () => accountPath("student"),
+  },
+  // AA10 (T33, D-AA10): someone joined the teacher's workspace through a
+  // registration link — to the workspace's owner, "<name> joined <workspace>
+  // through your registration link". The name is the workspace's own record,
+  // read at render. The owner's own workspace, so `self` (a workspace is never
+  // a relation); it opens the workspace's Students.
+  WORKSPACE_JOINED: {
+    ids: ["studentProfileId"],
+    audience: "self",
+    href: () => ROUTES.teacherWorkspaces,
+  },
+  // AA11 (D-AA11-9): the student's essays are marked and their score is
+  // visible to them — written by "Finish grading" when it already is, else
+  // computed on read once it is. The re-check is `assessmentNoticeHidden`.
+  ASSESSMENT_GRADED: {
+    ids: ["assessmentId"],
+    audience: "relation",
+    href: (payload) => ROUTES.studentAssessment(payload.assessmentId),
   },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
@@ -241,6 +275,12 @@ export const BILLING_NOTICE_KINDS = [
 ] as const satisfies readonly NotificationKind[];
 
 export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
+
+/**
+ * AA1 (D-AA1): kinds nothing writes any more, whose old rows no read shows —
+ * hidden by `visibleWhere`, never deleted.
+ */
+export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
 
 /** Y2: the kinds about the reader's own access — always theirs to see. */
 export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");
@@ -262,7 +302,15 @@ export const ASSESSMENT_NOTICE_KINDS = [
   "ASSESSMENT_EXTENDED",
   "ASSESSMENT_OPENS_SOON",
   "ASSESSMENT_DUE_SOON",
+  // AA11 (D-AA11-9).
+  "ASSESSMENT_GRADED",
 ] as const satisfies readonly NotificationKind[];
+
+/**
+ * AA11 (D-AA11-9): how far back a marked score that became visible at the
+ * close is still rung on read — the assessment closed at most this long ago.
+ */
+export const ASSESSMENT_GRADED_LOOKBACK_DAYS = 30;
 
 /** The two computed on read; hidden once the student has a final attempt. */
 export const ASSESSMENT_SOON_KINDS = [
@@ -354,6 +402,8 @@ export const dedupeKeys = {
     `booking-${outcome}:${bookingId}:${requestedAt.getTime()}`,
   sessionCancelled: (sessionId: string) => `session-cancelled:${sessionId}`,
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
+  // AA6: a session's hours can change more than once — one notice per change.
+  sessionHoursChanged: (sessionId: string, at: Date) => `session-hours:${sessionId}:${at.getTime()}`,
   // W8b: one notice per invitation row ("Invite again" writes a new row).
   workspaceInvitation: (invitationId: string) => `workspace-invitation:${invitationId}`,
   // Y2: one notice per change — the branch, what access is now, and when.
@@ -375,6 +425,11 @@ export const dedupeKeys = {
   // relink after an unlink is a new notice.
   accountLinked: (centerId: string, at: Date) => `account-linked:${centerId}:${at.getTime()}`,
   accountLinkedBranch: (userId: string, at: Date) => `account-linked-branch:${userId}:${at.getTime()}`,
+  // AA9: one notice per link — the other person and the moment it was made.
+  familyAutoLinked: (studentUserId: string, at: Date) => `family-auto-linked:${studentUserId}:${at.getTime()}`,
+  familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
+  // AA10: one notice per registration — the joining record and the moment.
+  workspaceJoined: (studentProfileId: string, at: Date) => `workspace-joined:${studentProfileId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,
@@ -383,4 +438,6 @@ export const dedupeKeys = {
   assessmentExtended: (assessmentId: string, newEnd: Date) => `assessment:${assessmentId}:extended:${newEnd.getTime()}`,
   assessmentSoon: (assessmentId: string, kind: AssessmentSoonKind, at: Date) =>
     `assessment:${assessmentId}:${kind}:${at.getTime()}`,
+  // AA11: one per student per assessment — a later correction rings nothing.
+  assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

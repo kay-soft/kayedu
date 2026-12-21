@@ -14,14 +14,14 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAssistantScope, scopeBranches } from "@/lib/auth/assistant-context";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { listTeacherRequestsAt } from "@/lib/db/assistant-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
+import { formatDate, formatDay, formatMoney, formatTimeRange } from "@/lib/format";
 import { isScheduleRequestType, readClassRequest, readSessionRequest, scheduleRequestTarget } from "@/lib/teacher-requests";
 import { branchRequestExtras } from "@/lib/teacher-request-options";
+import { classDisplayName } from "@/lib/session-label";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.work.requests");
@@ -84,15 +84,11 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
         catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
         subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
         gradeNameById: new Map(grades.map((grade) => [grade.id, grade.name])),
+        systemNameById: new Map(systems.map((system) => [system.id, system.name])),
         classes: classes.map((classGroup) => ({
           value: classGroup.id,
-          label:
-            [
-              classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-              classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-            ]
-              .filter(Boolean)
-              .join(" · ") || tCommon("none"),
+          label: classDisplayName(locale, classGroup, tCommon("none")),
+          price: formatMoney(classGroup.price, locale),
         })),
         requests,
         extras,
@@ -124,6 +120,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 classes: entry.classes,
                 catalog: entry.catalog,
                 rooms: entry.extras.rooms,
+                todayIso: entry.extras.todayIso,
               }))}
             />
           </CardContent>
@@ -142,6 +139,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 member: true,
                 catalog: entry.catalog,
                 terms: entry.extras.terms,
+                todayIso: entry.extras.todayIso,
               }))}
             />
           </CardContent>
@@ -172,6 +170,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                   : [
                       klass?.subjectId ? entry.subjectNameById.get(klass.subjectId) : undefined,
                       klass?.gradeId ? entry.gradeNameById.get(klass.gradeId) : undefined,
+                      klass?.educationSystemId ? entry.systemNameById.get(klass.educationSystemId) : undefined,
                     ]
                       .filter(Boolean)
                       .join(" · ") || tCommon("none");

@@ -55,6 +55,12 @@ export async function choose(scope: Page | Locator, label: string | RegExp, opti
   await page.getByRole("option", { name: option, exact: typeof option === "string", disabled: false }).first().click();
 }
 
+/** AA4: the seeded education systems, as a picker names them in either language. */
+export const SYSTEM_NAME = {
+  egyptian: /^(Egyptian National|المنهج المصري)$/,
+  igcse: /IGCSE/,
+} as const;
+
 /**
  * A calendar day `offset` days from today (UTC day marker), as the picker
  * labels it. "Today" is the **centre's** day, Cairo's - not the UTC day or the
@@ -88,6 +94,20 @@ export async function pickDate(scope: Page | Locator, locale: AppLocale, label: 
     await page.getByRole("button", { name: t(locale, "Shared.calendar.nextMonth") }).click();
   }
   await cell.click();
+}
+
+/**
+ * Opens the DatePicker labelled `label` and returns the cell of a day up to a
+ * week back (AA5), stepping to the month before when it is not shown.
+ */
+export async function pastDateCell(scope: Page | Locator, locale: AppLocale, label: string, daysBack: number): Promise<Locator> {
+  const page = "page" in scope ? scope.page() : scope;
+  await scope.getByLabel(field(label)).first().click();
+  const cell = page.getByRole("gridcell", { name: formatFullDate(dayFromToday(-daysBack), locale), exact: true });
+  await expect(page.getByRole("grid")).toBeVisible();
+  if (!(await cell.isVisible())) await page.getByRole("button", { name: t(locale, "Shared.calendar.previousMonth") }).click();
+  await expect(cell).toBeVisible();
+  return cell;
 }
 
 /** The list row (an `li`) that contains `text`. */
@@ -156,8 +176,8 @@ export async function submitConfirmingConflicts(dialog: Locator, locale: AppLoca
 
 /**
  * Z12 (D-Z12): types a person's name in English and in Arabic — the shared
- * `NamePairFields` block, located by the inputs' names (both groups use the
- * labels "First name" / "Last name"). `parent` fills the parent's four fields.
+ * `NamePairFields` block, located by the inputs' names (AA1: the
+ * labels name their language, "First name (English)"). `parent` fills the parent's four fields.
  * The Arabic first name defaults to a fixed fictional one, the Arabic surname to
  * `arabicTag(last)` — unique per run, so `shownSurname(last)` finds the row on an
  * Arabic page too.

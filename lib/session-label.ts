@@ -26,11 +26,20 @@ import {
 
 type CatalogRef = CatalogWithSelection | null | undefined;
 
+/**
+ * AA4 (T11, D-AA4-4): the same subject and grade in two education systems are
+ * two different classes, so the system is part of the name. `educationSystem`
+ * is required here on purpose — a read that forgets to fetch it does not
+ * compile, instead of quietly showing two classes under one name.
+ */
+export type ClassLabelSource = { subject?: CatalogRef; grade?: CatalogRef; educationSystem: CatalogRef };
+
 export type SessionLabelSource = {
   title?: string | null;
   subject?: CatalogRef;
   grade?: CatalogRef;
-  classGroup?: { subject?: CatalogRef; grade?: CatalogRef } | null;
+  educationSystem?: CatalogRef;
+  classGroup?: ClassLabelSource | null;
 };
 
 /**
@@ -53,35 +62,43 @@ export function sessionKind(session: {
   return session.isManual ? "extra" : "class";
 }
 
-/** "Math · Grade 10" for a class session; "Revision day · Physics" for a one-time one. */
+/** Subject · grade · system — the one order, for a class and for a proposal that is not one yet. */
+function catalogParts(locale: string, source: SessionLabelSource | ClassLabelSource): (string | null)[] {
+  return [source.subject, source.grade, source.educationSystem].map((entry) => catalogLabelWithSelection(locale, entry));
+}
+
+/** "Physics · Grade 10 · IGCSE" for a class session; "Revision day · Physics · IGCSE" for a one-time one. */
 export function sessionDisplayName(locale: string, session: SessionLabelSource): string {
   const parts = session.classGroup
-    ? [
-        catalogLabelWithSelection(locale, session.classGroup.subject),
-        catalogLabelWithSelection(locale, session.classGroup.grade),
-      ]
-    : [
-        session.title?.trim() || null,
-        catalogLabelWithSelection(locale, session.subject),
-        catalogLabelWithSelection(locale, session.grade),
-      ];
+    ? catalogParts(locale, session.classGroup)
+    : [session.title?.trim() || null, ...catalogParts(locale, session)];
   return parts.filter(Boolean).join(" · ") || "—";
+}
+
+/** A class's own name, or `untitled` for one with no catalog entry at all (AA4 — every class list and heading). */
+export function classDisplayName(locale: string, classGroup: ClassLabelSource, untitled = "—"): string {
+  return catalogParts(locale, classGroup).filter(Boolean).join(" · ") || untitled;
 }
 
 /**
  * The same name split in two, for cards that show a subject line and a grade
  * line (the student's and parent's schedule/history): a class session's
- * subject and grade; a one-time session's title (plus its own subject) and
- * its own grade.
+ * subject, and its grade with the system ("Grade 10 · IGCSE"); a one-time
+ * session's title (plus its own subject) and its own grade and system.
  */
 export function sessionLabelParts(
   locale: string,
   session: SessionLabelSource,
 ): { subjectName: string | null; gradeName: string | null } {
+  const gradeLine = (source: SessionLabelSource | ClassLabelSource) =>
+    [source.grade, source.educationSystem]
+      .map((entry) => catalogLabelWithSelection(locale, entry))
+      .filter(Boolean)
+      .join(" · ") || null;
   if (session.classGroup) {
     return {
       subjectName: catalogLabelWithSelection(locale, session.classGroup.subject),
-      gradeName: catalogLabelWithSelection(locale, session.classGroup.grade),
+      gradeName: gradeLine(session.classGroup),
     };
   }
   return {
@@ -89,7 +106,7 @@ export function sessionLabelParts(
       [session.title?.trim() || null, catalogLabelWithSelection(locale, session.subject)]
         .filter(Boolean)
         .join(" · ") || null,
-    gradeName: catalogLabelWithSelection(locale, session.grade),
+    gradeName: gradeLine(session),
   };
 }
 
@@ -110,7 +127,7 @@ export function sessionCatalogIds(session: {
 
 /**
  * The Prisma `select` fragment every reader adds to label a session: the
- * session's own title/subject/grade and its class's subject/grade, each
+ * session's own title/subject/grade/system and its class's, each
  * catalog entry with this centre's display-name override. A plain object
  * (no Prisma import), spread into a `select`.
  */
@@ -128,6 +145,7 @@ export function sessionLabelSelect(centerId: string) {
     classGroupId: true,
     subject: catalog,
     grade: catalog,
-    classGroup: { select: { subject: catalog, grade: catalog } },
+    educationSystem: catalog,
+    classGroup: { select: { subject: catalog, grade: catalog, educationSystem: catalog } },
   } as const;
 }

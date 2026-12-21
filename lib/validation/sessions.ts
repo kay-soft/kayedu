@@ -92,11 +92,10 @@ const optionalSessionStatus = z
 export const sessionListFilterSchema = dateFilterSchema.extend({
   teacherId: optionalRef,
   subjectId: optionalRef,
+  gradeId: optionalRef,
+  educationSystemId: optionalRef,
   classGroupId: optionalRef,
   status: optionalSessionStatus,
-  // U2 — "Show moved": sessions rescheduled away, listed greyed. Off unless
-  // the switch posts its "on".
-  moved: z.preprocess((value) => value === "on", z.boolean()),
 });
 
 // ── Attendance (check in / correct) ─────────────────────────────────────────
@@ -244,6 +243,11 @@ export const sessionRoomsSchema = z.object({
 /** A manual session needs a primary room in both modes (R3 room set). */
 const requiredSessionRoom = z.string().trim().min(1, "roomRequired").max(64, "notFound");
 
+const checkbox = z
+  .string()
+  .optional()
+  .transform((value) => value === "on" || value === "true");
+
 const newSessionSlotFields = {
   ...base,
   teacherId: z.string().trim().min(1, "teacherRequired").max(64, "notFound"),
@@ -253,6 +257,8 @@ const newSessionSlotFields = {
   // clock and is decided by the data layer (lib/db/class-sessions.ts), so a
   // direct call is refused exactly like the form.
   date: sessionDate,
+  /** AA5 (D-AA5-2) — posted only while the form shows "This session is in the past". */
+  backdate: checkbox,
   startTime: sessionTime,
   endTime: sessionTime,
   confirmConflicts: confirmConflictsField,
@@ -260,11 +266,6 @@ const newSessionSlotFields = {
 
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
-
-const checkbox = z
-  .string()
-  .optional()
-  .transform((value) => value === "on" || value === "true");
 
 /** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
 const optionalSeats = (message: string) =>
@@ -348,6 +349,7 @@ export const newClassSessionSchema = z
       roomId: value.roomId,
       extraRoomIds: value.extraRoomIds,
       date: value.date,
+      backdate: value.backdate,
       startTime: value.startTime,
       endTime: value.endTime,
       confirmConflicts: value.confirmConflicts,
@@ -370,6 +372,8 @@ export const newOneOffSessionSchema = z
     ...revisionFields,
     mode: z.literal("oneOff"),
     title: z.string().trim().min(1, "titleRequired").max(80, "tooLong"),
+    // AA4 (D-AA4-4): a session with no class has no system to inherit.
+    educationSystemId: z.string().trim().min(1, "systemRequired").max(64, "notFound"),
     subjectId: optionalRef,
     gradeId: optionalRef,
     price: z.string().trim().min(1, "priceRequired"),
@@ -397,12 +401,14 @@ export const newOneOffSessionSchema = z
       locale: value.locale,
       mode: value.mode,
       title: value.title,
+      educationSystemId: value.educationSystemId,
       subjectId: value.subjectId,
       gradeId: value.gradeId,
       teacherId: value.teacherId,
       roomId: value.roomId,
       extraRoomIds: value.extraRoomIds,
       date: value.date,
+      backdate: value.backdate,
       startTime: value.startTime,
       endTime: value.endTime,
       price,
@@ -419,54 +425,65 @@ export const deleteSessionSchema = z.object({
   sessionId: recordId,
 });
 
-// ── Per-session centre-cut override (M13, spec §5.1 "Center cut") ─────────
+// ── Change hours / Overtime (AA6, T17, T21) ────────────────────────────────
 
 /**
- * `override` unchecked clears this session back to inheriting the class's
- * own cut; checked applies `centerShareType`/`shareValue` as this one
- * session's override — the same FIXED-piastres/PERCENTAGE-percent resolution
- * `classGroupFields` uses in `lib/validation/classes.ts`, just for one row.
+ * "Same session, new hours" — the dialog of the session page and the desk.
+ * - `date` is the date the dialog shows: another one is not a change of hours,
+ *   so it is only compared with the session's (`isReschedule`), never written.
+ * - The two cut fields are posted only when the person changed them, so saving
+ *   new hours never turns a class's cut into this session's own.
+ * - `paymentsChoice` — what happens to the payments already on it; `void`
+ *   needs a reason (the data layer asks again, under its lock).
+ * The two-hour rule, the length and "live: only the end" need the session and
+ * the clock, so the data layer decides them (`lib/session-hours.ts`).
  */
-export const sessionShareOverrideSchema = z
+export const sessionHoursSchema = z
   .object({
     ...base,
     sessionId: recordId,
-    override: z
+    date: z.string().trim().max(10, "invalidDate").optional(),
+    startTime: sessionTime,
+    endTime: sessionTime,
+    centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).optional(),
+    shareValue: z.string().trim().max(20, "invalidAmount").optional(),
+    paymentsChoice: z.enum(["keep", "void"]).default("keep"),
+    reason: z
       .string()
+      .trim()
+      .max(200, "tooLong")
       .optional()
-      .transform((value) => value === "on" || value === "true"),
-    centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }),
-    shareValue: z.string().trim().default("0"),
+      .transform((value) => (value && value.length > 0 ? value : null)),
+    confirmConflicts: confirmConflictsField,
+  })
+  .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" })
+  .refine((value) => value.paymentsChoice !== "void" || value.reason !== null, {
+    path: ["reason"],
+    message: "reasonRequired",
   })
   .transform((value, ctx) => {
-    if (!value.override) {
-      return { locale: value.locale, sessionId: value.sessionId, override: null };
-    }
-    if (value.centerShareType === "PERCENTAGE") {
-      const percent = Number(value.shareValue);
-      if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-        ctx.addIssue({ code: "custom", path: ["shareValue"], message: "invalidPercent" });
-        return z.NEVER;
-      }
-      return {
-        locale: value.locale,
-        sessionId: value.sessionId,
-        override: { centerShareType: value.centerShareType, centerShareValue: percent },
-      };
-    }
-    // The session's own price is the data layer's to compare (D-15,
-    // `updateSessionShareOverride` refuses `fixedAbovePrice`); here only the cap.
-    const piastres = parseEgpToPiastres(value.shareValue, MAX_PRICE_PIASTRES);
-    if (piastres === null) {
-      ctx.addIssue({ code: "custom", path: ["shareValue"], message: "invalidAmount" });
+    const { centerShareType: type, shareValue, ...rest } = value;
+    if (type === undefined || shareValue === undefined) return { ...rest, cut: null };
+    // Its price is the data layer's to compare (D-15); here the shape alone.
+    const parsed =
+      type === "PERCENTAGE"
+        ? /^\d{1,3}$/.test(shareValue) && Number(shareValue) <= 100
+          ? Number(shareValue)
+          : null
+        : parseEgpToPiastres(shareValue, MAX_PRICE_PIASTRES);
+    if (parsed === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["shareValue"],
+        message: type === "PERCENTAGE" ? "invalidPercent" : "invalidAmount",
+      });
       return z.NEVER;
     }
-    return {
-      locale: value.locale,
-      sessionId: value.sessionId,
-      override: { centerShareType: value.centerShareType, centerShareValue: piastres },
-    };
+    return { ...rest, cut: { type, value: parsed } };
   });
+
+/** AA6 (T17) — a student whose payment keeps a session from being moved, for the dialog to name. */
+export type PaidStudent = { studentProfileId: string; name: string; amount: number };
 
 /**
  * The centre-cut field of a one-time session, against its price — the one cut
@@ -495,6 +512,12 @@ export const receptionCheckInSchema = z.object({
   studentProfileId: recordId,
   /** Decided server-side from the clock (R2) — a client-sent status is refused. */
   status: noClientStatus,
+  /**
+   * AA5 (D-AA5-4) — "Arrived late", on a session added after its date: the
+   * clock cannot tell there, so everyone is Present unless this says so. The
+   * data layer ignores it on every other session.
+   */
+  arrivedLate: checkbox,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */
@@ -549,13 +572,18 @@ export type SessionActionState = SlotConflictState & {
     | "refunded"
     | "cancelled"
     | "rescheduled"
-    | "shareUpdated"
+    // AA6 — the session's hours (and its cut) changed in place.
+    | "hoursChanged"
     | "roomsUpdated"
     | "closed"
     // Y11 (D-Y11) — the session-wide discount was set / cleared.
     | "discountSet"
     | "discountCleared";
   match?: SessionMatchCandidate;
+  /** AA6 — the students an error is about, joined for the page's language ("discountExceedsShare"). */
+  errorNames?: string;
+  /** AA6 — with `hasPayments`: who has paid, to void or refund first. */
+  paidStudents?: PaidStudent[];
   /** The replacement session a reschedule created (M15) — for a link to it. */
   newSessionId?: string;
   /** Reception check-in (R7): the status the server stored — decided from the clock (R2), never client-sent. */

@@ -130,7 +130,7 @@ export function SettingsListRow({
       <div
         className={cn(
           "col-span-2 grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2",
-          "md:flex md:shrink-0 md:justify-end",
+          "md:flex md:shrink-0 md:flex-wrap md:justify-end",
           ACTIONS_WIDTH[actionsSize],
         )}
       >

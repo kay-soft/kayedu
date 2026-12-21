@@ -7,6 +7,7 @@ import {
   countUnread,
   hiddenAssessmentNoticeIds,
   hiddenYearEndNoticeIds,
+  syncAssessmentGradedNotices,
   syncAssessmentSoonNotices,
   syncYearEndNotice,
   type NotificationReach,
@@ -105,6 +106,8 @@ export async function notificationReach(
  * The computed notices, once per request: called before a read of the bell or
  * the inbox. Never a job, a timer or a poll (rule 12).
  * - the "soon" notices (W3b, D-W32), only for a person with a student profile;
+ *   AA11 (D-AA11-9): and the "marked" notice of a score that became visible at
+ *   the close (`syncAssessmentGradedNotices`);
  *   W9 (D-W42 item 6): a linked workspace profile counts, through the opt-in
  *   resolver's input;
  * - Y18 (D-Y18): the year-end notice, for anyone whose account grade is owed a
@@ -128,6 +131,8 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
   const now = new Date();
   await Promise.all([
     studentCenterIds.length > 0 ? syncAssessmentSoonNotices(prisma, userId, studentCenterIds, now) : null,
+    // AA11 (D-AA11-9): a marked score that became visible at the close.
+    studentCenterIds.length > 0 ? syncAssessmentGradedNotices(prisma, userId, studentCenterIds, now) : null,
     syncYearEndNotice(prisma, userId, now),
     billingReader(userId).then((reader) => syncBillingNotices(prisma, reader, now)),
     readerAccount(userId).then((account) =>

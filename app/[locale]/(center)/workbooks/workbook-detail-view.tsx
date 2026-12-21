@@ -4,10 +4,9 @@ import { KeyRound, NotebookText, Printer } from "lucide-react";
 
 import { getProductText } from "@/components/workbooks/product-text-server";
 import {
-  AddCodesButton,
-  CodesInStockList,
   DeleteWorkbookButton,
   PayTeacherButton,
+  SellAtButton,
   SellButton,
   StockButton,
   VoidSaleButton,
@@ -29,26 +28,14 @@ import { redirect } from "@/lib/i18n/navigation";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
-import {
-  attachedSessionCount,
-  codesInStock,
-  deleteBlocker,
-  saleCodes,
-  usedCodeWriteOffs,
-  workbookCodeCounts,
-  workbookFiguresFor,
-} from "@/lib/db/workbooks";
-import { maskCode } from "@/lib/workbook-codes";
-import type { WorkbookKindValue } from "@/lib/validation/workbooks";
-import { SoldCodesList } from "@/components/center/sold-codes";
-import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
+import { sellAtSessions } from "@/lib/db/session-workbooks";
+import { deleteBlocker, usedCodeWriteOffs, workbookFiguresFor } from "@/lib/db/workbooks";
+import { buyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
 import { displayName, localDisplayName } from "@/lib/person-name";
-
-/** The most codes in stock the product page lists (oldest first). */
-const CODES_LISTED = 200;
 
 /**
  * **One workbook, or one codes product (Y13, D-Y13 item 3; Z7, D-Z07; docs/04
@@ -57,12 +44,13 @@ const CODES_LISTED = 200;
  * render this with their `kind`; a product opened under the other kind's
  * route is redirected to its own.
  *
- * Z7 (D-Z07) — a codes product: **Add codes** instead of Receive copies;
- * **Codes in stock** (oldest first, masked; `workbook.manage` gets each in
- * full behind **Show**, and ticks codes to return to the teacher or write
- * off); each sale row shows its codes to `workbook.sell` / `workbook.manage`
- * (masked for anyone else); Void offers "This code was already used".
- * Settlement and Delete are the workbook's.
+ * Z7 (D-Z07) / AA8 (D-AA8-4, D-AA8-5) — a codes product: the workbook's page
+ * in the words of code cards — Receive, Return to teacher and Adjust move a
+ * quantity, sales are counts, and no code text is shown anywhere. It has no
+ * class and no "Sell at". (An old Z7 used-code write-off keeps its label.)
+ *
+ * AA8 (D-AA8-3) — a workbook with a class has **Sell at** beside its
+ * details: every session of the class, or chosen sessions.
  *
  * **One workbook (Y13, D-Y13 item 3; docs/04 §11.44).** Its details; the
  * stock movements (Receive copies, Return to teacher, Adjust); the sales
@@ -135,27 +123,21 @@ export async function WorkbookDetailView({
       : ROUTES.centerWorkbooks;
   const receiptHref = (saleId: string) =>
     workspace ? ROUTES.teacherWorkspaceWorkbookReceipt(workspace.id, book.id, saleId) : ROUTES.centerWorkbookReceipt(book.id, saleId);
-  const [t, tCodes, locale, figures, movements, sales, payments, methods, attachedSessions] = await Promise.all([
+  // AA8 (D-AA8-3): "Sell at" — a workbook with a class only.
+  const hasSellAt = !isCodes && book.classGroupId !== null;
+  const [t, tCodes, tSellAt, locale, figures, movements, sales, payments, methods, sellAtRows] = await Promise.all([
     getProductText(book.kind),
     getTranslations("Codes"),
+    getTranslations("Workbooks.sellAt"),
     getLocale(),
     workbookFiguresFor(prisma, ctx.center.id, book.id),
     db.workbookStockMovements.listForWorkbook(book.id),
     db.workbookSales.listForWorkbook(book.id),
     db.workbookTeacherPayments.listForWorkbook(book.id),
     canSell && !workspace ? db.paymentMethods.listActive() : Promise.resolve([]),
-    canManage ? attachedSessionCount(prisma, ctx.center.id, book.id) : Promise.resolve(0),
+    hasSellAt ? sellAtSessions(prisma, ctx.center.id, book.id) : Promise.resolve([]),
   ]);
-  // Z7 (D-Z07 item 4): the codes — in full only where the rule allows.
-  const seeSoldCodes = canSell || canManage;
-  const [stockCodes, codeCounts, codesBySale] = isCodes
-    ? await Promise.all([
-        codesInStock(prisma, ctx.center.id, book.id, CODES_LISTED),
-        workbookCodeCounts(prisma, ctx.center.id, book.id),
-        saleCodes(prisma, ctx.center.id, sales.map((sale) => sale.id)),
-      ])
-    : [[], null, new Map<string, { code: string; writtenOff: boolean }[]>()];
-  // The ADJUSTMENT rows a used-code void wrote (D-Z07 item 3).
+  // The ADJUSTMENT rows a Z7 used-code void wrote (old history; no code is read).
   const usedWriteOffs = isCodes
     ? await usedCodeWriteOffs(prisma, ctx.center.id, book.id, movements.map((row) => row.id))
     : new Set<string>();
@@ -191,7 +173,16 @@ export async function WorkbookDetailView({
       <PageHeader
         headingLevel={workspace ? 2 : 1}
         title={book.title}
-        description={workspace ? (klass ?? t("noClass")) : [teacherName, klass ?? t("noClass")].join(" · ")}
+        description={
+          // AA8 (D-AA8-4): a codes product has no class to name.
+          isCodes
+            ? workspace
+              ? undefined
+              : teacherName
+            : workspace
+              ? (klass ?? t("noClass"))
+              : [teacherName, klass ?? t("noClass")].join(" · ")
+        }
         back={{ href: listHref, label: t("back") }}
         meta={!book.active ? <Badge variant={outOfStock ? "danger" : "neutral"}>{statusLabel}</Badge> : undefined}
         action={
@@ -216,8 +207,7 @@ export async function WorkbookDetailView({
                     centerShareType: book.centerShareType,
                     centerShareValue: book.centerShareValue,
                     active: book.active,
-                    buyerRule: book.buyerRule,
-                    attachedSessions,
+                    buyerRule: buyerRuleValue(book.buyerRule),
                   }}
                 />
               ) : null}
@@ -227,8 +217,7 @@ export async function WorkbookDetailView({
                   title={book.title}
                   unitPrice={book.price}
                   onHand={figures.onHand}
-                  buyerRule={book.buyerRule}
-                  className={klass}
+                  buyerRule={buyerRuleValue(book.buyerRule)}
                   methods={methods.map((method) => ({ value: method.id, label: method.name }))}
                   disabledReason={sellBlocked}
                   kind={book.kind}
@@ -265,11 +254,39 @@ export async function WorkbookDetailView({
       {/* Y23 (D-Y23): the five fact rows are a narrow card beside the stock
           movements from xl, instead of a full-width card of short rows. */}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <PageSection title={t("details.title")}>
+        <PageSection
+          title={t("details.title")}
+          action={
+            canManage && hasSellAt ? (
+              <SellAtButton
+                workbookId={book.id}
+                sessionsOnly={book.sessionsOnly}
+                options={sellAtRows.map((row) => ({
+                  id: row.id,
+                  label: `${formatDate(row.date, locale)} · ${formatTimeRange(row.startTime, row.endTime, locale)}`,
+                  chosen: row.chosen,
+                }))}
+              />
+            ) : undefined
+          }
+        >
           <Card>
             <CardContent>
               {workspace ? null : <DetailRow label={t("details.teacher")} value={teacherName} />}
-              <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />
+              {isCodes ? null : <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />}
+              {hasSellAt ? (
+                <DetailRow
+                  label={tSellAt("label")}
+                  value={
+                    book.sessionsOnly
+                      ? tSellAt("chosenCount", {
+                          count: sellAtRows.filter((row) => row.chosen).length,
+                          countLabel: formatNumber(sellAtRows.filter((row) => row.chosen).length, locale),
+                        })
+                      : tSellAt("everySession")
+                  }
+                />
+              ) : null}
               <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
               {showProfit ? (
                 <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:justify-between sm:gap-4">
@@ -279,7 +296,7 @@ export async function WorkbookDetailView({
                   </span>
                 </div>
               ) : null}
-              <DetailRow label={t("details.buyerRule")} value={t(`buyerRule.${book.buyerRule}`, { class: klass ?? t("noClass") })} />
+              <DetailRow label={t("details.buyerRule")} value={t(`buyerRule.${buyerRuleValue(book.buyerRule)}`)} />
               <DetailRow label={t("details.status")} value={statusLabel} />
               <DetailRow label={t("details.created")} value={formatDate(book.createdAt, locale)} />
             </CardContent>
@@ -290,22 +307,13 @@ export async function WorkbookDetailView({
           title={t("stock.title")}
           description={t("stock.description")}
           action={
-            canManage && isCodes ? (
-              <AddCodesButton
-                workbookId={book.id}
-                onHand={figures.onHand}
-                restock={{
-                  price: book.price,
-                  centerShareType: book.centerShareType,
-                  centerShareValue: book.centerShareValue,
-                  inactive: !book.active,
-                }}
-              />
-            ) : canManage ? (
+            canManage ? (
+              // AA8 (D-AA8-5): a codes product's cards move like copies.
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                 <StockButton
                   workbookId={book.id}
                   kind="RECEIVED"
+                  product={book.kind}
                   onHand={figures.onHand}
                   restock={{
                     price: book.price,
@@ -314,8 +322,8 @@ export async function WorkbookDetailView({
                     inactive: !book.active,
                   }}
                 />
-                <StockButton workbookId={book.id} kind="RETURNED" onHand={figures.onHand} disabled={figures.onHand < 1} />
-                <StockButton workbookId={book.id} kind="ADJUSTMENT" onHand={figures.onHand} disabled={figures.onHand < 1} />
+                <StockButton workbookId={book.id} kind="RETURNED" product={book.kind} onHand={figures.onHand} disabled={figures.onHand < 1} />
+                <StockButton workbookId={book.id} kind="ADJUSTMENT" product={book.kind} onHand={figures.onHand} disabled={figures.onHand < 1} />
               </div>
             ) : undefined
           }
@@ -355,33 +363,6 @@ export async function WorkbookDetailView({
           </Card>
         </PageSection>
       </div>
-
-      {isCodes && codeCounts ? (
-        // Z7 (D-Z07 item 4) — masked; Show and the ticks for workbook.manage only.
-        <PageSection
-          title={tCodes("inStock.title")}
-          description={tCodes("inStock.description", {
-            sold: formatNumber(codeCounts.sold, locale),
-            out: formatNumber(codeCounts.out, locale),
-          })}
-        >
-          <Card>
-            <CardContent>
-              <CodesInStockList
-                workbookId={book.id}
-                canManage={canManage}
-                total={codeCounts.inStock}
-                codes={stockCodes.map((row) => ({
-                  id: row.id,
-                  masked: maskCode(row.code),
-                  code: canManage ? row.code : null,
-                  voidedBack: row.voidedBack,
-                }))}
-              />
-            </CardContent>
-          </Card>
-        </PageSection>
-      ) : null}
 
       <PageSection title={t("sales.title")} description={t("sales.description")}>
         <Card>
@@ -438,18 +419,6 @@ export async function WorkbookDetailView({
                         </LinkButton>
                         {canSell && !sale.voided ? <VoidSaleButton saleId={sale.id} kind={book.kind} /> : null}
                       </div>
-                      {isCodes ? (
-                        <SaleCodesLine
-                          codes={codesBySale.get(sale.id) ?? []}
-                          voided={sale.voided}
-                          full={seeSoldCodes}
-                          labels={{
-                            hidden: tCodes("saleCodes.hidden"),
-                            writtenOff: tCodes("saleCodes.writtenOff"),
-                            returned: tCodes("saleCodes.returned"),
-                          }}
-                        />
-                      ) : null}
                       {sale.voided ? (
                         <p className="text-xs text-text-secondary md:basis-full">
                           {t("sales.voidedMeta", {
@@ -522,47 +491,5 @@ export async function WorkbookDetailView({
         </Card>
       </PageSection>
     </div>
-  );
-}
-
-/**
- * Z7 (D-Z07 item 4) — a sale row's codes: in full to `workbook.sell` /
- * `workbook.manage` on a live sale (copyable), masked for anyone else. A
- * voided sale shows none in full: its codes went back in stock (and may be
- * someone else's now) or were written off as used.
- */
-function SaleCodesLine({
-  codes,
-  voided,
-  full,
-  labels,
-}: {
-  codes: { code: string; writtenOff: boolean }[];
-  voided: boolean;
-  full: boolean;
-  labels: { hidden: string; writtenOff: string; returned: string };
-}) {
-  if (voided) {
-    const writtenOff = codes.filter((row) => row.writtenOff);
-    return (
-      <p className="text-xs text-text-secondary md:basis-full">
-        {writtenOff.length > 0 ? labels.writtenOff : labels.returned}
-        {writtenOff.length > 0 ? (
-          <span dir="ltr" className="ms-1 font-mono">
-            {writtenOff.map((row) => maskCode(row.code)).join(" ")}
-          </span>
-        ) : null}
-      </p>
-    );
-  }
-  if (codes.length === 0) return null;
-  if (full) return <SoldCodesList groups={[{ codes: codes.map((row) => row.code) }]} className="md:basis-full" />;
-  return (
-    <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary md:basis-full">
-      <span dir="ltr" className="font-mono text-sm text-text-primary">
-        {codes.map((row) => maskCode(row.code)).join(" ")}
-      </span>
-      <span>{labels.hidden}</span>
-    </p>
   );
 }

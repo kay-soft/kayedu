@@ -2,6 +2,7 @@ import type { CenterLifecycleState, Prisma, PrismaClient, Role, SessionBookingMo
 // Relative imports on purpose — `npm run check:student-portal` exercises this
 // module directly, outside the Next.js runtime (same as lib/db/discover.ts).
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
+import { centerSubjectScopes } from "./catalog.ts";
 import { seatStatus, type SeatStatus } from "../capacity.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
 import { classSeatLimit, effectiveCapacity } from "../rooms.ts";
@@ -201,15 +202,15 @@ function publicClassSelect(centerId: string) {
         nameAr: true,
         nameEn: true,
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
-        // Y15 (D-Y15) — the grade's education system, with this branch's own name for it.
-        educationSystem: {
-          select: {
-            id: true,
-            nameAr: true,
-            nameEn: true,
-            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
-          },
-        },
+      },
+    },
+    // Y15 (D-Y15), AA4 — the class's own education system, with this branch's name for it.
+    educationSystem: {
+      select: {
+        id: true,
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
     // Capacity only (R3: the room set's summed capacity) — never a room name.
@@ -242,8 +243,9 @@ export type PublicClass = {
    */
   imageUrl: string | null;
   subject: CatalogRef;
-  /** Y15 — with its education system (and the branch's own name for it). */
-  grade: PublicClassRow["grade"];
+  grade: CatalogRef;
+  /** Y15, AA4 — the class's own system, by the branch's own name for it. */
+  educationSystem: CatalogRef;
   schedules: PublicClassRow["schedules"];
   startDate: Date;
   endDate: Date;
@@ -258,7 +260,13 @@ export type PublicClass = {
 export type PublicClassWithBranch = PublicClass & { branch: PublicBranch };
 
 /** Y15 — `branch` is a listed branch's slug: the search reads that branch only. */
-export type PublicClassFilters = { subjectId?: string; gradeId?: string; day?: number; branch?: string };
+export type PublicClassFilters = {
+  subjectId?: string;
+  gradeId?: string;
+  educationSystemId?: string;
+  day?: number;
+  branch?: string;
+};
 
 /**
  * A class is listed when it is active, still accepts new students, and has
@@ -317,6 +325,7 @@ function toPublicClasses(
         }),
         subject: row.subject,
         grade: row.grade,
+        educationSystem: row.educationSystem,
         schedules: row.schedules,
         startDate: row.startDate,
         endDate: row.endDate,
@@ -338,6 +347,7 @@ function classRowsAt(db: Db, branch: PublicBranch, now: Date, filters: PublicCla
     where: publicClassWhere(branch, now, {
       ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
       ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
+      ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
     }),
     select: publicClassSelect(branch.id),
     orderBy: [{ createdAt: "desc" }],
@@ -571,22 +581,28 @@ export async function publicBranchOptions(db: Db): Promise<{ slug: string; name:
 const CATALOG_OPTION_SELECT = { id: true, nameAr: true, nameEn: true } as const;
 
 /**
- * The active global catalog, for the grade → subject filters (M13: one id means
- * the same everywhere). Each subject once, with the grades it links to (U3).
+ * The active global catalog, for the system → grade → subject filters (M13: one
+ * id means the same everywhere): grades in their order, each subject once. With
+ * a listed branch chosen (`branchSlug`), each subject carries that branch's
+ * limits (AA4), so the filter never offers what it does not teach there.
  */
-export async function publicFilterOptions(db: Db) {
-  const [subjects, grades] = await Promise.all([
-    db.catalogSubject.findMany({
+export async function publicFilterOptions(db: Db, branchSlug?: string) {
+  const branch = branchSlug
+    ? await db.center.findFirst({ where: publicBranchWhere({ slug: branchSlug }), select: { id: true } })
+    : null;
+  const [systems, subjects, grades, scopes] = await Promise.all([
+    db.catalogEducationSystem.findMany({ where: { active: true }, select: CATALOG_OPTION_SELECT }),
+    db.catalogSubject.findMany({ where: { active: true }, select: CATALOG_OPTION_SELECT }),
+    db.catalogGrade.findMany({
       where: { active: true },
-      select: { ...CATALOG_OPTION_SELECT, gradeLinks: { select: { gradeId: true } } },
+      select: CATALOG_OPTION_SELECT,
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     }),
-    db.catalogGrade.findMany({ where: { active: true }, select: CATALOG_OPTION_SELECT }),
+    branch ? centerSubjectScopes(db, branch.id) : null,
   ]);
   return {
-    subjects: subjects.map(({ gradeLinks, ...subject }) => ({
-      ...subject,
-      gradeIds: gradeLinks.map((link) => link.gradeId),
-    })),
+    systems,
+    subjects: subjects.map((subject) => ({ ...subject, scopes: scopes?.get(subject.id) ?? [] })),
     grades,
   };
 }
@@ -608,6 +624,7 @@ export type PublicRevision = {
   title: string | null;
   subject: RevisionListing["subject"];
   grade: RevisionListing["grade"];
+  educationSystem: RevisionListing["educationSystem"];
   teacherUserId: string;
   teacherName: string;
   /** Piastres — the revision's own price. */
@@ -618,7 +635,7 @@ export type PublicRevision = {
 
 export type PublicRevisionWithBranch = PublicRevision & { branch: PublicBranch };
 
-export type PublicRevisionFilters = Pick<RevisionFilters, "subjectId" | "gradeId" | "date" | "teacherId"> & {
+export type PublicRevisionFilters = Pick<RevisionFilters, "subjectId" | "gradeId" | "educationSystemId" | "date" | "teacherId"> & {
   /** A listed branch's slug: that branch only. */
   branch?: string;
 };
@@ -634,6 +651,7 @@ function toPublicRevisions(rows: RevisionListing[], teachers: Map<string, Teache
       title: row.title,
       subject: row.subject,
       grade: row.grade,
+      educationSystem: row.educationSystem,
       teacherUserId: row.teacherUserId,
       teacherName: teachers.get(row.teacherUserId)?.name ?? "",
       price: row.price,

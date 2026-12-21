@@ -46,7 +46,7 @@ async function toast(page: Page, text: string) {
 
 /**
  * Starts watching for a toast *before* the click that causes it: an info
- * toast lives ~5 s (docs/04 §14.2), and a slow redirect could otherwise
+ * toast lives ~6 s (docs/04 §14.2), and a slow redirect could otherwise
  * outlast it before the test starts looking.
  */
 function watchToast(page: Page, text: string): Promise<void> {

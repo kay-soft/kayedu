@@ -11,6 +11,8 @@ import {
   setWorkspaceClassActiveAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -49,6 +51,8 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
   const dayNames = tDays.raw("dayNames") as string[];
   const [state, dispatch, pending] = useGuardedActionState(addWorkspaceSlotAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  // AA10 (T32): the teacher's own sessions elsewhere on that weekday and time.
+  const own = useOwnOverlapConfirmation(state);
   const [formKey, setFormKey] = useState(0);
   useActionFeedback(state, {
     success: (status, current) => {
@@ -61,11 +65,13 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
+    own.apply(formData);
     startTransition(() => dispatch(formData));
   }
 
   const errors = state.fieldErrors ?? {};
-  const showBanner = state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict";
+  const showBanner =
+    state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict" && state.error !== OWN_OVERLAP_ERROR;
   return (
     <form key={formKey} onSubmit={submit} noValidate className="flex flex-col gap-4 rounded-xl border border-border p-3 sm:p-4">
       <input type="hidden" name="locale" value={locale} />
@@ -97,7 +103,8 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
         confirmed={conflicts.confirmed}
         onConfirmedChange={conflicts.setConfirmed}
       />
-      <Button type="submit" disabled={pending || conflicts.blocked} className="h-11 w-full px-4 sm:w-fit">
+      <OwnScheduleNotice idPrefix="ws-slot" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
+      <Button type="submit" disabled={pending || conflicts.blocked || own.blocked} className="h-11 w-full px-4 sm:w-fit">
         <Plus className="size-4" aria-hidden />
         {t("addSlot")}
       </Button>

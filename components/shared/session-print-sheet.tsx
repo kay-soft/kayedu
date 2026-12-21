@@ -1,186 +1,96 @@
 import { getTranslations } from "next-intl/server";
 
-import type { SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
-import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import type { ReceiptPayer, SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
+import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
-import { Ltr } from "@/components/shared/ltr";
-import { formatDate, formatNumber, formatTimeRange } from "@/lib/format";
-import { todayInTimezone } from "@/lib/scheduling";
-import type { AttendanceDisplay } from "@/lib/attendance-rules";
-
-export type PrintRosterRow = {
-  id: string;
-  name: string;
-  studentCode: string;
-  /** T5 — `attendanceDisplay` (lib/attendance-rules.ts): "Not arrived" is never Absent. */
-  status: AttendanceDisplay;
-};
+import { SignatureLine } from "@/components/shared/signature-line";
+import { branchName } from "@/lib/branch-name";
+import { formatDate, formatDateTime, formatTimeRange } from "@/lib/format";
+import { centerLogoSrc } from "@/lib/storage-paths";
 
 /**
- * The printable A4 session sheet — header, session context, the receipt and
- * the roster. One layout for both print routes: a teacher printing their own
- * session (`/teacher/sessions/[id]/print`, M7) and centre staff printing a
- * closed session's receipt (`/sessions/[id]/print`, R2). The receipt block is
- * the on-screen `SessionReceipt` itself, fed by `loadSessionReceiptView` —
- * the totals, the close and the "Changes during session" section print
- * exactly as they render, never through a second implementation.
+ * The printed session receipt (AA7, T18 + T29; docs/04 §5 "Session receipt"):
+ * one A4 page, two at most for a big class. The branch's logo and name, what
+ * the session was, `SessionReceiptShort` — the very receipt the session page
+ * opens on — then who paid the teacher, with their signature when they have
+ * one here, and an empty line for the teacher's pen.
  *
- * Z5 (D-Z05 item 3) — one A4 page for a normal session (up to ~40 roster
- * lines): the session context in two columns, the receipt's **summary and
- * totals first** (`part="summary"`), then the roster, then the receipt's
- * named lists (`part="details"`, only when there is one). Printed spacing and
- * type are a step tighter than on screen; a long sheet runs on, with the
- * totals always on page one.
+ * One layout for both print routes: the branch's (`/sessions/[id]/print`) and
+ * the teacher's own (`/teacher/sessions/[id]/print`). The long view is never
+ * printed; it is the session page's Details tab.
  */
 export async function SessionPrintSheet({
-  centerName,
+  center,
   className,
   session,
-  contextRows,
+  teacherName,
+  roomNames,
   receipt,
+  payer,
   showProfit,
-  roster,
   locale,
   timeZone,
   teacherView = false,
 }: {
-  centerName: string;
+  center: { id: string; name: string; nameEn: string | null; logoPath: string | null; themeColor: string };
+  /** The session's own name: class · grade · system, or a one-time session's title. */
   className: string;
   session: { date: Date; startTime: string; endTime: string };
-  contextRows: { label: string; value: string }[];
+  teacherName: string;
+  roomNames: string | null;
   receipt: SessionReceiptView;
+  /** Null until the teacher has been paid: both the name and the line stay blank. */
+  payer: ReceiptPayer | null;
   showProfit: boolean;
-  roster: PrintRosterRow[];
   locale: string;
   timeZone: string;
-  /** Y11 — the teacher's own sheet: "Discounts you bore". */
   teacherView?: boolean;
 }) {
   const t = await getTranslations("SessionPrint");
-  const tAttendance = await getTranslations("Sessions.attendance");
-  // Sorted here, not by each route, so the teacher's sheet and the staff
-  // sheet print the same order (the teacher's had been unsorted).
-  const rows = [...roster].sort((a, b) => a.name.localeCompare(b.name, locale));
-  const workbooks = teacherView ? undefined : receipt.workbooks;
-  const hasDetails =
-    (workbooks?.lines.length ?? 0) > 0 ||
-    receipt.unpaid.length > 0 ||
-    receipt.discounts.length > 0 ||
-    receipt.voids.length > 0 ||
-    receipt.refunds.length > 0 ||
-    receipt.changes.length > 0;
-  const receiptProps = {
-    totals: receipt.totals,
-    attendance: receipt.attendance,
-    showProfit,
-    locale,
-    timeZone,
-    closure: receipt.closure,
-    changes: receipt.changes,
-    voids: receipt.voids,
-    refunds: receipt.refunds,
-    unpaid: receipt.unpaid,
-    discounts: receipt.discounts,
-    // Y14 — the centre's sheet lists the workbooks sold here; the
-    // teacher's sheet leaves them to their own Workbooks page.
-    workbooks,
-    teacherView,
-  };
+  const branch = branchName(center, locale);
+  const facts = [
+    formatDate(session.date, locale),
+    formatTimeRange(session.startTime, session.endTime, locale),
+    t("teacherFact", { name: teacherName }),
+    roomNames ? t("roomFact", { room: roomNames }) : null,
+  ].filter(Boolean);
 
   return (
-    <div className="mx-auto w-full max-w-3xl p-4 sm:p-8 print:max-w-none print:p-0">
-      <header className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between print:flex-row print:items-start print:justify-between print:pb-2">
-        <div className="min-w-0">
-          <p className="text-xs text-text-secondary">{centerName}</p>
-          <h2 className="text-xl font-bold text-text-primary">{className}</h2>
-          <p className="mt-1 text-sm text-text-secondary">
-            {formatDate(session.date, locale)} ·{" "}
-            {formatTimeRange(session.startTime, session.endTime, locale)}
-          </p>
+    <div
+      data-session-print
+      className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 sm:p-8 print:max-w-none print:gap-3 print:p-0"
+    >
+      <header className="flex flex-col gap-2 border-b border-border pb-3 print:pb-2">
+        <div className="flex items-center gap-3">
+          <BrandAvatar name={branch} logoUrl={centerLogoSrc(center)} themeColor={center.themeColor} size="lg" />
+          <p className="min-w-0 flex-1 text-base font-semibold break-words text-text-primary">{branch}</p>
+          <p className="shrink-0 text-xs text-text-secondary">{t("receiptTitle")}</p>
         </div>
-        <p className="text-xs text-text-secondary">
-          {t("printedOn", { date: formatDate(todayInTimezone(timeZone), locale) })}
-        </p>
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold break-words text-text-primary">{className}</h2>
+          <p className="text-sm break-words text-text-secondary">{facts.join(" · ")}</p>
+        </div>
       </header>
 
-      <section className="mt-6 print:mt-3">
-        <h3 className="text-sm font-semibold text-text-primary">{t("sessionTitle")}</h3>
-        {/* Two columns from sm and on paper: four short facts, two lines. */}
-        <dl className="mt-2 grid grid-cols-1 gap-x-6 text-sm sm:grid-cols-2 print:grid-cols-2 print:text-xs">
-          {contextRows.map((row) => (
-            <div
-              key={row.label}
-              className="flex items-baseline justify-between gap-3 border-b border-border-subtle py-1.5 print:py-1"
-            >
-              <dt className="min-w-0 break-words text-text-secondary">{row.label}</dt>
-              <dd className="min-w-0 break-words text-end font-medium text-text-primary">{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      <SessionReceiptShort
+        receipt={receipt}
+        showProfit={showProfit}
+        locale={locale}
+        timeZone={timeZone}
+        teacherView={teacherView}
+      />
 
-      {/* D-Z05 item 3 — the summary and totals come before the roster, so
-          they are always on the first page. Rows and cards never split
-          (globals.css, print). */}
-      <section className="mt-6 print:mt-3">
-        <h3 className="mb-2 text-sm font-semibold text-text-primary">{t("receiptTitle")}</h3>
-        <SessionReceipt {...receiptProps} part="summary" />
+      <section data-print-signatures className="mt-2 grid grid-cols-2 gap-8 break-inside-avoid">
+        <SignatureLine label={t("paidBy")} name={payer?.name} signatureUrl={payer?.signatureUrl} />
+        {/* Always blank: the teacher signs by hand. */}
+        <SignatureLine label={t("teacherSignature")} />
       </section>
-
-      <section className="mt-6 print:mt-3">
-        <h3 className="text-sm font-semibold text-text-primary">{t("rosterTitle")}</h3>
-        {rows.length === 0 ? (
-          <p className="mt-2 text-sm text-text-secondary">{t("rosterEmpty")}</p>
-        ) : (
-          // A real table: a header row that repeats on every printed page,
-          // and columns that line up down the sheet (DES, docs/04 §14.10).
-          <table className="mt-2 w-full border-collapse text-sm print:mt-1 print:text-xs">
-            <thead className="table-header-group">
-              <tr className="border-b border-border text-xs text-text-secondary">
-                <th scope="col" className="w-10 py-2 pe-3 text-start font-medium print:py-1">
-                  {t("columns.number")}
-                </th>
-                <th scope="col" className="py-2 pe-3 text-start font-medium print:py-1">
-                  {t("columns.name")}
-                </th>
-                <th scope="col" className="py-2 pe-3 text-start font-medium print:py-1">
-                  {t("columns.code")}
-                </th>
-                <th scope="col" className="py-2 text-start font-medium print:py-1">
-                  {t("columns.status")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, index) => (
-                <tr key={row.id} className="border-b border-border-subtle last:border-0">
-                  <td className="py-2 pe-3 align-top tabular-nums text-text-secondary print:py-0.5">
-                    {formatNumber(index + 1, locale)}
-                  </td>
-                  <td className="py-2 pe-3 align-top font-medium text-text-primary print:py-0.5">{row.name}</td>
-                  <td className="py-2 pe-3 align-top text-text-secondary print:py-0.5">
-                    <Ltr>{row.studentCode}</Ltr>
-                  </td>
-                  <td className="py-2 align-top text-text-primary print:py-0.5">{tAttendance(row.status)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      {/* The receipt's named lists — workbooks, unpaid, discounts, voids,
-          refunds, changes — after the roster, only when there is one. */}
-      {hasDetails ? (
-        <section className="mt-6 print:mt-3">
-          <h3 className="mb-2 text-sm font-semibold text-text-primary">{t("detailsTitle")}</h3>
-          <SessionReceipt {...receiptProps} part="details" />
-        </section>
-      ) : null}
 
       {/* Y23 (D-Y23): the small credit in the footer of every printed sheet
           that carries a receipt (the centre's and the teacher's). */}
-      <footer className="mt-8 flex justify-center border-t border-border-subtle pt-3 print:mt-4 print:pt-2">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2 text-xs text-text-secondary">
+        <span>{t("printedAt", { time: formatDateTime(new Date(), locale, timeZone) })}</span>
         <PoweredByKayEdu />
       </footer>
     </div>

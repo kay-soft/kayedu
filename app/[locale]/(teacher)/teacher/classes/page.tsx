@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, ClipboardList } from "lucide-react";
 
 import { ClassRequestDialog, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -18,8 +19,8 @@ import {
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
+import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
-import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { prisma } from "@/lib/db/client";
 import { teacherClassOverview } from "@/lib/db/assistant-reads";
 import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
@@ -30,8 +31,9 @@ import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { sessionDisplayName } from "@/lib/session-label";
-import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, scheduleRequestTarget } from "@/lib/teacher-requests";
+import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, requestsAllowed, scheduleRequestTarget } from "@/lib/teacher-requests";
 import {
+  branchRequestCatalog,
   branchRequestExtras,
   globalRequestCatalog,
   requestContactFor,
@@ -66,8 +68,10 @@ const TABS = ["classes", "requests"] as const;
  *   branches — class requests and the Y10 schedule requests — each with its
  *   status and, while pending, **Withdraw**.
  *
- * The form's Branch select lists the branches that grant the cell and trust
- * the teacher, plus (Y9) every other branch open to requests.
+ * **Request a class** (AA5, T42) is the page's main action on **both** tabs,
+ * as "Request a session" is on Sessions. Its Branch select lists the branches
+ * that grant the cell and take this teacher's requests (their own picks),
+ * plus (Y9) every other branch open to requests (the global catalog).
  */
 export default async function TeacherClassesPage({
   searchParams,
@@ -148,15 +152,66 @@ export default async function TeacherClassesPage({
 
   const branchFilterControl = withBranch ? (
     <BranchFilter
-      branches={scope.inView.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
+      branches={scope.inView.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) }))}
       value={branchFilter ?? ""}
     />
   ) : null;
 
+  // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
+  // they teach at that take their requests, and every other branch open to
+  // requests (the branch decides at approval). The action re-resolves it.
+  const trusted = granting.filter((ctx) => requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings));
+  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
+  const others = (await listRequestBranches(prisma, scope.user.id)).filter(
+    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
+  );
+  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
+  const requestBranches: ClassRequestBranch[] = [
+    ...(await Promise.all(
+      trusted.map(async (ctx) => {
+        const { terms, todayIso } = await branchRequestExtras(ctx.center.id);
+        return {
+          id: ctx.center.id,
+          name: branchName(ctx.center, locale),
+          member: true,
+          catalog: await branchRequestCatalog(ctx, tCommon("inactive")),
+          terms,
+          todayIso,
+        };
+      }),
+    )),
+    ...(await Promise.all(
+      others.map(async (branch) => {
+        const { terms, todayIso } = await branchRequestExtras(branch.id);
+        return { id: branch.id, name: branchName(branch, locale), member: false, catalog: globalCatalog!, terms, todayIso };
+      }),
+    )),
+  ];
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
+  const requestAction =
+    requestBranches.length > 0 ? (
+      // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+      <BottomActionBar>
+        <ClassRequestDialog
+          label={t("request.button")}
+          title={t("request.title")}
+          description={t("request.description")}
+          cancelLabel={tCommon("cancel")}
+          branches={requestBranches}
+          defaultSubjectId={scope.user.defaultSubjectId}
+          contact={contact}
+        />
+      </BottomActionBar>
+    ) : undefined;
+
   if (tab === "classes") {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title={t("title")} description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: scope.inView[0].center.name })} />
+        <PageHeader
+          title={t("title")}
+          description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: branchName(scope.inView[0].center, locale) })}
+          action={requestAction}
+        />
         {tabs}
         {branchFilterControl}
         <ResultsRegion>
@@ -168,14 +223,14 @@ export default async function TeacherClassesPage({
               <li key={row.id}>
                 <Link
                   href={ROUTES.teacherClass(row.id)}
-                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-ui hover:bg-surface-muted focus-ring md:flex-row md:items-center md:gap-6"
+                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-ui hover:bg-surface-hover focus-ring md:flex-row md:items-center md:gap-6"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-text-primary">{sessionDisplayName(locale, { classGroup: row })}</span>
                       <Badge variant={CLASS_BADGE[status]}>{t(`classStatus.${status}`)}</Badge>
                     </p>
-                    {withBranch ? <p className="mt-1 text-xs font-medium text-text-secondary">{ctx.center.name}</p> : null}
+                    {withBranch ? <p className="mt-1 text-xs font-medium text-text-secondary">{branchName(ctx.center, locale)}</p> : null}
                     <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
                       {row.schedules.length === 0 ? (
                         <span>{t("noWeeklySlots")}</span>
@@ -247,51 +302,20 @@ export default async function TeacherClassesPage({
         if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
       }
       const targets = await scheduleRequestTargets(prisma, branch.center.id, ids);
-      // The form offers only entries still on offer — system → grade → subject, a
-      // subject only under a grade it links to (U3); a past request keeps naming
-      // the entry it asked for even if the platform has since deactivated it (R8),
-      // so the history lookup reads the full lists — each branch's own names.
+      // A past request keeps naming the entry it asked for even if the platform
+      // has since deactivated it (R8), so this reads the full lists — each
+      // branch's own names. (The form above offers only what is still on offer.)
       return {
         branch,
-        catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
         subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
         gradeNameById: new Map(grades.map((grade) => [grade.id, grade.name])),
+        systemNameById: new Map(systems.map((system) => [system.id, system.name])),
         requests,
         targets,
       };
     }),
   );
 
-  // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
-  // they teach at that trust them (their own picks), and every other branch
-  // open to requests (the global catalog; the branch decides at approval).
-  const trusted = perBranch.filter((entry) => entry.branch.membership?.isTrustedTeacher ?? false);
-  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
-  const others = (await listRequestBranches(prisma, scope.user.id)).filter(
-    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
-  );
-  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
-  const requestBranches: ClassRequestBranch[] = [
-    ...(await Promise.all(
-      trusted.map(async (entry) => ({
-        id: entry.branch.center.id,
-        name: entry.branch.center.name,
-        member: true,
-        catalog: entry.catalog,
-        terms: (await branchRequestExtras(entry.branch.center.id)).terms,
-      })),
-    )),
-    ...(await Promise.all(
-      others.map(async (branch) => ({
-        id: branch.id,
-        name: branch.name,
-        member: false,
-        catalog: globalCatalog!,
-        terms: (await branchRequestExtras(branch.id)).terms,
-      })),
-    )),
-  ];
-  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
   const requests = perBranch
     .flatMap((entry) => entry.requests.map((request) => ({ request, entry })))
     .sort((a, b) => b.request.createdAt.getTime() - a.request.createdAt.getTime());
@@ -301,19 +325,8 @@ export default async function TeacherClassesPage({
       {/* Z3 (D-Z03 item 6): the request form opens in a dialog from the header. */}
       <PageHeader
         title={t("title")}
-        description={withBranch ? t("subtitleAll") : t("subtitle", { center: scope.inView[0].center.name })}
-        action={
-          requestBranches.length > 0 ? (
-            <ClassRequestDialog
-              label={t("request.button")}
-              title={t("request.title")}
-              description={t("request.description")}
-              cancelLabel={tCommon("cancel")}
-              branches={requestBranches}
-              contact={contact}
-            />
-          ) : undefined
-        }
+        description={withBranch ? t("subtitleAll") : t("subtitle", { center: branchName(scope.inView[0].center, locale) })}
+        action={requestAction}
       />
       {tabs}
 
@@ -335,7 +348,12 @@ export default async function TeacherClassesPage({
                   : null;
                 const payload = schedule ? null : readClassRequest(request.payload);
                 const subject = payload?.subjectId ? entry.subjectNameById.get(payload.subjectId) : undefined;
-                const grade = payload?.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined;
+                const grade = [
+                  payload?.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined,
+                  payload?.educationSystemId ? entry.systemNameById.get(payload.educationSystemId) : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
                 const headline = schedule
                   ? schedule.target ?? tRequests("targetGone")
                   : [subject, grade].filter(Boolean).join(" · ") || tCommon("none");
@@ -351,7 +369,7 @@ export default async function TeacherClassesPage({
                         {request.viaAssistant ? <Badge variant="neutral">{tRequests("viaAssistant")}</Badge> : null}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        {withBranch ? <span className="font-medium text-text-secondary">{entry.branch.center.name}</span> : null}
+                        {withBranch ? <span className="font-medium text-text-secondary">{branchName(entry.branch.center, locale)}</span> : null}
                         {schedule?.current ? <span>{schedule.current}</span> : null}
                         {schedule?.proposed ? <span>{tRequests("proposedLine", { slot: schedule.proposed })}</span> : null}
                         {schedule?.lastDate ? <span>{tRequests("lastDateLine", { date: schedule.lastDate })}</span> : null}

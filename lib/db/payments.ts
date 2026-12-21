@@ -2,7 +2,7 @@ import type { Payment, Prisma, PrismaClient, SessionAttendanceChange } from "@pr
 // Relative imports on purpose — `npm run check:payments` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/sessions.ts and lib/validation/classes.ts).
-import { attendanceDisplay } from "../attendance-rules.ts";
+import { attendanceDisplay, type AttendanceDisplay } from "../attendance-rules.ts";
 import { discountedSplit, type DiscountError, type DiscountInput } from "../money.ts";
 import { resetAttendanceAfterReversal } from "./attendance-change.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -19,6 +19,7 @@ import {
   type AdjustedSettlement,
 } from "./settlements.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
+import { CUT_CHANGED_REASON, type SessionCut } from "../session-hours.ts";
 
 /**
  * The financial ledger's write path (M5, docs/01-data-model.md §3 — read that
@@ -113,6 +114,43 @@ export function sessionDiscountInput(row: SessionDiscountRow): DiscountInput | n
   };
 }
 
+/**
+ * AA6 (D-AA6-3) — a recorded payment's discount **as it was entered**: its
+ * kind, value, who bears it, the split as typed, the reason and where it came
+ * from — what a re-split hands back to `discountedSplit` under the new cut.
+ * Null when the payment had none. Who bears it is read from the frozen parts
+ * (all the branch's, all the teacher's, else a split; a split from before Z5
+ * has no split kind, so its frozen branch part is the amount it was typed as).
+ */
+export function recordedDiscount(
+  payment: Pick<
+    Payment,
+    | "discountSnapshot"
+    | "discountCenterPartSnapshot"
+    | "discountTeacherPartSnapshot"
+    | "discountKind"
+    | "discountValue"
+    | "discountSource"
+    | "discountReason"
+    | "discountSplitKind"
+    | "discountSplitValue"
+  >,
+): { input: DiscountInput; reason: string; source: "STUDENT" | "SESSION" } | null {
+  if (payment.discountSnapshot === 0 || !payment.discountKind || payment.discountValue === null) return null;
+  const entered = { kind: payment.discountKind, value: payment.discountValue };
+  const input: DiscountInput =
+    payment.discountSplitKind === "PERCENT"
+      ? { ...entered, bearer: "SPLIT", branchPercent: payment.discountSplitValue }
+      : payment.discountSplitKind === "AMOUNT"
+        ? { ...entered, bearer: "SPLIT", branchPart: payment.discountSplitValue }
+        : payment.discountTeacherPartSnapshot === 0
+          ? { ...entered, bearer: "BRANCH" }
+          : payment.discountCenterPartSnapshot === 0
+            ? { ...entered, bearer: "TEACHER" }
+            : { ...entered, bearer: "SPLIT", branchPart: payment.discountCenterPartSnapshot };
+  return { input, reason: payment.discountReason ?? "", source: payment.discountSource ?? "STUDENT" };
+}
+
 /** The stamp a desk sends back for the session discount it saw ("" = never set). */
 export function sessionDiscountStamp(row: { discountSetAt: Date | null }): string {
   return row.discountSetAt ? row.discountSetAt.toISOString() : "";
@@ -131,7 +169,7 @@ export function sessionCut(session: {
   centerShareValue: number | null;
   classCenterShareType: CutType | null;
   classCenterShareValue: number | null;
-}): { type: CutType; value: number } | null {
+}): SessionCut | null {
   const cut =
     session.classGroupId === null
       ? { type: session.centerShareType, value: session.centerShareValue }
@@ -191,6 +229,13 @@ export function sessionCut(session: {
  *   rejects the statement (`check:security` asserts it against the
  *   migration) — so even a path that skipped the lock gets `alreadyPaid`,
  *   never a second row and never a thrown error.
+ * - **`replaces` (AA6, D-AA6-3)** — only `changeSessionHours`
+ *   (lib/db/session-hours.ts) passes it, under the session's exclusive lock and
+ *   after voiding that payment: the new row keeps its price, its method (the
+ *   same id and frozen label, even if the method was renamed or switched off
+ *   since), its discount as entered, and freezes the shares under the
+ *   session's cut now. A payment of another attendee, branch or price is a
+ *   programming error and throws.
  */
 export async function recordPayment(
   tx: Db,
@@ -198,13 +243,14 @@ export async function recordPayment(
   attendeeId: string,
   paymentMethodId: string,
   recordedBy: string,
-  options: SessionWriteOptions & { discount?: PaymentDiscountChoice } = {},
+  options: SessionWriteOptions & { discount?: PaymentDiscountChoice; replaces?: Payment } = {},
 ): Promise<RecordPaymentResult> {
   // One unlocked read carries everything this payment needs from the
-  // session — the closure guard's own fields (passed to it as `peeked`, so it
-  // costs no extra round trip) and the price/cut the payment freezes. The
-  // money fields are read "right now", which is the instant the split is
-  // decided (CLAUDE.md rule 2).
+  // session before any lock — the closure guard's own fields, passed to it as
+  // `peeked` so it costs no extra round trip. The price and the cut the
+  // payment freezes are NOT taken from it: they are read again under the locks
+  // (`lockAttendeeRow`), which is the instant the split is decided
+  // (CLAUDE.md rule 2).
   const session = await loadGateSessionForAttendee(tx, centerId, attendeeId);
   if (!session) return { ok: false, error: "notFound" };
 
@@ -232,18 +278,28 @@ export async function recordPayment(
   }
   if (roster.hasActivePayment) return { ok: false, error: "alreadyPaid" };
 
-  const method = await findActivePaymentMethod(tx, centerId, paymentMethodId);
+  const replaces = options.replaces ?? null;
+  const method = replaces
+    ? { id: replaces.paymentMethodId, name: replaces.methodLabelSnapshot }
+    : await findActivePaymentMethod(tx, centerId, paymentMethodId);
   if (!method) return { ok: false, error: "invalidMethod" };
 
   // The session's price as read under the locks (`lockAttendeeRow`), not the
   // unlocked peek above: a class price edit may have repriced this open
   // session in between (SYS price decision, docs/00 §5.1).
   const amount = roster.sessionPrice;
+  if (
+    replaces &&
+    (replaces.centerId !== centerId || replaces.sessionAttendeeId !== attendeeId || replaces.priceSnapshot !== amount)
+  ) {
+    throw new Error(`recordPayment: payment ${replaces.id} is not this attendee's at this price.`);
+  }
   // A session's own override (M13) wins when set; otherwise the class's
-  // current cut. Both are read fresh, right now — this is the instant the
-  // split is decided and frozen (CLAUDE.md rule 2). A one-time session (R5)
-  // has no class: its own two fields ARE the cut, and both must be present.
-  const cut = sessionCut(session);
+  // current cut. Both are read fresh, right now — under the same locks as the
+  // price (AA6) — and this is the instant the split is decided and frozen
+  // (CLAUDE.md rule 2). A one-time session (R5) has no class: its own two
+  // fields ARE the cut, and both must be present.
+  const cut = sessionCut({ classGroupId: session.classGroupId, ...roster });
   if (!cut) return { ok: false, error: "missingCut" };
 
   // Y11 (D-Y11) — the discount, then the one split (lib/money.ts). The
@@ -252,7 +308,9 @@ export async function recordPayment(
   // payment or wholly after.
   const choice = options.discount ?? { mode: "session" };
   let discount: { input: DiscountInput; reason: string; source: "STUDENT" | "SESSION" } | null = null;
-  if (choice.mode === "custom") {
+  if (replaces) {
+    discount = recordedDiscount(replaces);
+  } else if (choice.mode === "custom") {
     discount = { input: choice.input, reason: choice.reason.trim(), source: "STUDENT" };
   } else if (choice.mode === "session") {
     const rows = await tx.$queryRaw<SessionDiscountRow[]>`
@@ -427,6 +485,10 @@ export async function lockPaymentRow(
  * implementation, two entry points). Also live-adjusts any unpaid
  * settlement whose total had counted this payment (R2 item 10, the same
  * rule a refund already followed since M14).
+ *
+ * AA6: a typed reason equal to the reserved key `cutChanged` is refused like
+ * an empty one — the receipt leaves those voids out, so only a cut change
+ * (`voidPaymentForCutChange`) may ever write it.
  */
 export async function voidPaymentRow(
   tx: Db,
@@ -435,7 +497,33 @@ export async function voidPaymentRow(
   reason: string,
   voidedBy: string,
 ): Promise<VoidPaymentResult> {
-  if (reason.trim().length === 0) return { ok: false, error: "reasonRequired" };
+  const typed = reason.trim();
+  if (typed.length === 0 || typed === CUT_CHANGED_REASON) return { ok: false, error: "reasonRequired" };
+  return writeVoid(tx, centerId, paymentId, typed, voidedBy);
+}
+
+/**
+ * AA6 (D-AA6-3) — voids a payment only to record it again under a new cut
+ * (`changeSessionHours`, which holds the session's exclusive lock). The same
+ * void, with the fixed reason key and **no attendance reset**: the student was
+ * there and still has paid; only the split is corrected.
+ */
+export function voidPaymentForCutChange(
+  tx: Db,
+  centerId: string,
+  paymentId: string,
+  voidedBy: string,
+): Promise<VoidPaymentResult> {
+  return writeVoid(tx, centerId, paymentId, CUT_CHANGED_REASON, voidedBy);
+}
+
+async function writeVoid(
+  tx: Db,
+  centerId: string,
+  paymentId: string,
+  reason: string,
+  voidedBy: string,
+): Promise<VoidPaymentResult> {
   const payment = await lockPaymentRow(tx, centerId, paymentId);
   if (!payment) return { ok: false, error: "notFound" };
   if (payment.voided) return { ok: false, error: "alreadyVoided" };
@@ -446,7 +534,7 @@ export async function voidPaymentRow(
     where: { id: paymentId, centerId, voided: false, refunded: false },
     data: {
       voided: true,
-      voidReason: reason.trim(),
+      voidReason: reason,
       voidedAt: new Date(),
       voidedBy,
     },
@@ -544,8 +632,14 @@ export type SessionReceiptTotals = {
   sessionClosed: boolean;
   /** Refunds on this session's payments (SEC-19). */
   refundedCount: number;
+  /** AA7 — how many students those refunds went to (one student can be refunded twice). */
+  refundedStudents: number;
   refundedAmount: number;
-  /** Voided payments (SEC-07, D-06 (a)) — never counted, always shown. */
+  /**
+   * Voided payments (SEC-07, D-06 (a)) — never counted, always shown. AA6: not
+   * the ones a cut change voided and recorded again; the receipt says that in
+   * one line (`SessionReceiptLines.cutChanges`).
+   */
   voidedCount: number;
   voidedAmount: number;
   /** PRESENT/LATE attendees holding no active (neither voided nor refunded) payment (SEC-07, T5). */
@@ -553,9 +647,11 @@ export type SessionReceiptTotals = {
   /** A session priced at 0 (D-26 (b)) — flagged on the receipt. */
   zeroPriced: boolean;
   /**
-   * Y11 (D-Y11 item 8) — non-voided payments, refunded ones included (the
-   * discount was given; a refund reverses only what was collected):
-   * gross − discountCenter − discountTeacher − refundedAmount = collected.
+   * Y11 (D-Y11 item 8), AA7 (D-AA7-1) — the payments that stand: neither voided
+   * **nor refunded**. A refund gives the whole collected amount back, so that
+   * payment's discount was never a cost, and its price is out with it:
+   * gross − discountCenter − discountTeacher = collected. Refunds are their
+   * own figures above.
    */
   gross: number;
   discountCount: number;
@@ -593,21 +689,22 @@ export async function sessionReceiptTotals(
       }[]
     >`
       SELECT
-        COALESCE(SUM(p."priceSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "gross",
-        (COUNT(*) FILTER (WHERE NOT p."voided" AND p."discountSnapshot" > 0))::int AS "discountCount",
-        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountCenter",
-        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountTeacher",
+        COALESCE(SUM(p."priceSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "gross",
+        (COUNT(*) FILTER (WHERE NOT p."voided" AND NOT p."refunded" AND p."discountSnapshot" > 0))::int AS "discountCount",
+        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountCenter",
+        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountTeacher",
         COALESCE(SUM(p."amount") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paid",
         COALESCE(SUM(p."centerShareSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paidCenter",
         COALESCE(SUM(p."teacherShareSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paidTeacher",
         (COUNT(*) FILTER (WHERE NOT p."voided"))::int AS "paidCount",
-        (COUNT(*) FILTER (WHERE p."voided"))::int AS "voidedCount",
-        COALESCE(SUM(p."amount") FILTER (WHERE p."voided"), 0)::bigint AS "voidedAmount"
+        (COUNT(*) FILTER (WHERE p."voided" AND p."voidReason" IS DISTINCT FROM ${CUT_CHANGED_REASON}))::int AS "voidedCount",
+        COALESCE(SUM(p."amount") FILTER (WHERE p."voided" AND p."voidReason" IS DISTINCT FROM ${CUT_CHANGED_REASON}), 0)::bigint AS "voidedAmount"
       FROM "Payment" p
       WHERE p."centerId" = ${centerId} AND p."sessionId" = ${sessionId}`,
-    db.$queryRaw<{ count: number; amount: bigint; center: bigint; teacher: bigint }[]>`
+    db.$queryRaw<{ count: number; students: number; amount: bigint; center: bigint; teacher: bigint }[]>`
       SELECT
         COUNT(*)::int AS "count",
+        (COUNT(DISTINCT p."studentProfileId"))::int AS "students",
         COALESCE(SUM(r."amount"), 0)::bigint AS "amount",
         COALESCE(SUM(r."centerShareReversed"), 0)::bigint AS "center",
         COALESCE(SUM(r."teacherShareReversed"), 0)::bigint AS "teacher"
@@ -654,6 +751,7 @@ export async function sessionReceiptTotals(
     notArrivedCount: counts.NOT_ARRIVED,
     sessionClosed: closed,
     refundedCount: refunds.count,
+    refundedStudents: refunds.students,
     refundedAmount: moneyNumber(refunds.amount),
     voidedCount: paid.voidedCount,
     voidedAmount: moneyNumber(paid.voidedAmount),
@@ -706,11 +804,23 @@ export type ReceiptDiscountLine = {
   splitValue: number | null;
   /** What was collected: price − discount. */
   amount: number;
-  /** Given back since (the discount stays on the line; the refund is listed under Refunds). */
+  /** Given back since: the line stays, marked, but is in no discount total (D-AA7-1). */
   refunded: boolean;
 };
 
+/** AA6 (D-AA6-4) — one change of the session's branch cut, however many payments it re-recorded. */
+export type ReceiptCutChangeLine = {
+  id: string;
+  from: SessionCut;
+  to: SessionCut;
+  paymentsResplit: number;
+  changedAt: Date;
+  changedByName: PersonName | null;
+};
+
 export type SessionReceiptLines = {
+  /** AA6 — in order; the voids they caused are not in `voids`. */
+  cutChanges: ReceiptCutChangeLine[];
   voids: ReceiptVoidLine[];
   refunds: ReceiptRefundLine[];
   unpaid: ReceiptUnpaidLine[];
@@ -720,7 +830,9 @@ export type SessionReceiptLines = {
 /**
  * The receipt's named lines (SEC-07, D-06 (a), SEC-19): every voided payment
  * (who, how much, by whom, when, why), every refund, and every PRESENT/LATE
- * attendee with no payment. Names resolve as everywhere (CLAUDE.md rule 4):
+ * attendee with no payment. AA6: a void whose reason is the key `cutChanged`
+ * is not listed — the session's `SessionCutChange` rows say it in one line
+ * each. Names resolve as everywhere (CLAUDE.md rule 4):
  * the student's centre-local name over their global default, the actor's
  * centre-local `Membership` name over theirs.
  */
@@ -736,9 +848,14 @@ export async function sessionReceiptLines(
     lastNameAr: true,
     user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
   } as const;
-  const [voided, refunds, unpaid, discounted] = await Promise.all([
+  const [voided, refunds, unpaid, discounted, cutChanges] = await Promise.all([
     db.payment.findMany({
-      where: { centerId, sessionId, voided: true },
+      where: {
+        centerId,
+        sessionId,
+        voided: true,
+        OR: [{ voidReason: null }, { voidReason: { not: CUT_CHANGED_REASON } }],
+      },
       orderBy: [{ voidedAt: "asc" }, { id: "asc" }],
       select: {
         id: true,
@@ -789,12 +906,17 @@ export async function sessionReceiptLines(
         studentProfile: { select: studentSelect },
       },
     }),
+    db.sessionCutChange.findMany({
+      where: { centerId, sessionId },
+      orderBy: [{ changedAt: "asc" }, { id: "asc" }],
+    }),
   ]);
 
   const actorIds = [
     ...new Set([
       ...voided.map((row) => row.voidedBy).filter((id): id is string => Boolean(id)),
       ...refunds.map((row) => row.refundedBy),
+      ...cutChanges.map((row) => row.changedBy),
     ]),
   ];
   const names = await actorNames(db, centerId, actorIds);
@@ -803,6 +925,14 @@ export async function sessionReceiptLines(
   ): PersonName => localPersonName(profile, profile?.user);
 
   return {
+    cutChanges: cutChanges.map((row) => ({
+      id: row.id,
+      from: { type: row.fromType, value: row.fromValue },
+      to: { type: row.toType, value: row.toValue },
+      paymentsResplit: row.paymentsResplit,
+      changedAt: row.changedAt,
+      changedByName: names.get(row.changedBy) ?? null,
+    })),
     voids: voided.map((row) => ({
       paymentId: row.id,
       studentName: student(row.studentProfile),
@@ -837,6 +967,51 @@ export async function sessionReceiptLines(
       refunded: row.refunded,
     })),
   };
+}
+
+/** AA7 — one student on the one-page receipt. */
+export type ReceiptStudentLine = {
+  attendeeId: string;
+  studentProfileId: string;
+  studentName: PersonName;
+  status: AttendanceDisplay;
+  /** What they paid, net of their discount: the payment that stands, else null. */
+  paid: number | null;
+};
+
+/** Everyone on the session's roster, with what stands of their payment (AA7, T18). */
+export async function sessionReceiptStudents(
+  db: Db,
+  centerId: string,
+  sessionId: string,
+  closed: boolean,
+): Promise<ReceiptStudentLine[]> {
+  const rows = await db.sessionAttendee.findMany({
+    where: { centerId, sessionId, studentProfileId: { not: null } },
+    select: {
+      id: true,
+      studentProfileId: true,
+      attendanceStatus: true,
+      isDropIn: true,
+      studentProfile: {
+        select: {
+          firstName: true,
+          lastName: true,
+          firstNameAr: true,
+          lastNameAr: true,
+          user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+        },
+      },
+      payments: { where: { centerId, voided: false, refunded: false }, select: { amount: true }, take: 1 },
+    },
+  });
+  return rows.map((row) => ({
+    attendeeId: row.id,
+    studentProfileId: row.studentProfileId!,
+    studentName: localPersonName(row.studentProfile, row.studentProfile?.user),
+    status: attendanceDisplay(row, closed),
+    paid: row.payments[0]?.amount ?? null,
+  }));
 }
 
 /** Staff names at this centre: the local `Membership` name over the global one. */

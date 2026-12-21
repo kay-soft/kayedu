@@ -66,8 +66,10 @@ import type { WorkbookPurchase } from "../validation/workbooks.ts";
  *   `onBehalfOfUserId` = the teacher (D-W18), on the same transaction.
  * - **Enrolled students only** (D-W40 item 4): a student with no ACTIVE
  *   enrolment in the session's class is refused (`notEnrolled`) — there are
- *   no drop-ins in a workspace, so a one-time session (no class) takes no
- *   check-in at all.
+ *   no walk-ins in a workspace. **Re-decided at AA10 (D-AA10-6):** a student
+ *   registered for the session through the workspace's registration link (a
+ *   CONFIRMED booking) is checked in too, as a drop-in on that one session —
+ *   which is how a one-time session takes a check-in at all.
  * - The payment method is the workspace's one hidden "Cash"
  *   (`WORKSPACE_PAYMENT_METHOD_NAME`), resolved here — never posted.
  *
@@ -214,6 +216,24 @@ export function workspacePaymentMethod(db: Db, centerId: string) {
 
 // ── Check-in ───────────────────────────────────────────────────────────────
 
+/**
+ * AA10 (D-AA10-6): the student holds a CONFIRMED booking for this session —
+ * the only booking a workspace has, made through its registration link
+ * (`linkBookSession`). Scoped by the workspace's centre; the booking is the
+ * account's, the profile the workspace's record of that account.
+ */
+async function hasConfirmedBooking(db: Db, centerId: string, sessionId: string, studentProfileId: string): Promise<boolean> {
+  const profile = await db.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId, active: true }),
+    select: { userId: true },
+  });
+  if (!profile) return false;
+  const count = await db.sessionBooking.count({
+    where: scopedWhere(centerId, { sessionId, studentId: profile.userId, status: "CONFIRMED" as const }),
+  });
+  return count > 0;
+}
+
 export type WorkspaceCheckInResult =
   | { ok: true; attendee: SessionAttendee }
   | { ok: false; error: WorkspaceSessionError };
@@ -238,7 +258,9 @@ export async function workspaceCheckIn(
   const centerId = auth.access.centerId;
   const session = await findWorkspaceSession(db, centerId, input.sessionId);
   if (!session || (auth.floor && session.date < auth.floor)) return { ok: false, error: "notFound" };
-  // No drop-ins (D-W40 item 4): an ACTIVE enrolment in this session's class, or nothing.
+  // D-W40 item 4: an ACTIVE enrolment in this session's class — or, since
+  // AA10 (D-AA10-6), a CONFIRMED booking for this very session, made through
+  // the workspace's registration link. Nobody else: still no walk-in.
   const enrollment = session.classGroupId
     ? await db.enrollment.findFirst({
         where: scopedWhere(centerId, {
@@ -250,7 +272,8 @@ export async function workspaceCheckIn(
         select: { id: true },
       })
     : null;
-  if (!enrollment) return { ok: false, error: "notEnrolled" };
+  const booked = enrollment ? false : await hasConfirmedBooking(db, centerId, session.id, input.studentProfileId);
+  if (!enrollment && !booked) return { ok: false, error: "notEnrolled" };
 
   const existing = await findAttendee(db, centerId, session.id, input.studentProfileId);
   if (existing) {
@@ -270,8 +293,9 @@ export async function workspaceCheckIn(
         centerId,
         sessionId: session.id,
         studentProfileId: input.studentProfileId,
-        enrollmentId: enrollment.id,
-        isDropIn: false,
+        // A booked student is a drop-in on this one session; the engine links the booking (`sessionAttendeeId`).
+        enrollmentId: enrollment?.id ?? null,
+        isDropIn: !enrollment,
         recordedBy: actor.actorUserId,
       },
       { now },
@@ -580,13 +604,17 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       closeMode: true,
       closedBy: true,
       timezone: true,
+      backdatedAt: true,
       title: true,
       isManual: true,
       classGroupId: true,
       priceSnapshot: true,
+      // AA12 (T36): the note for students (the teacher's and the assistant's session pages).
+      studentNote: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
-      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, active: true } },
+      educationSystem: CATALOG_NAME,
+      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, educationSystem: CATALOG_NAME, active: true } },
       rescheduledFrom: { select: { date: true, startTime: true } },
     },
   });
@@ -604,8 +632,10 @@ export type WorkspaceSessionRosterRow = {
   firstNameAr: string | null;
   lastNameAr: string | null;
   studentCode: string;
-  /** Still ACTIVE in the class — only they can be checked in (D-W40 item 4). */
+  /** Still ACTIVE in the class — they can be checked in (D-W40 item 4). */
   enrolled: boolean;
+  /** AA10 (D-AA10-6): registered for this session through a link (a CONFIRMED booking) — they can be checked in too. */
+  booked: boolean;
   status: AttendanceStatus | null;
   /** T5 — an ABSENT row that reads "Not arrived" (every one on a live session). */
   notArrived: boolean;
@@ -637,7 +667,7 @@ export async function workspaceSessionRoster(
   const withPhones = options.withPhones === true;
   const profileSelect = { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true, phone: withPhones } as const;
   const zone = sessionTimeZone(session, null);
-  const [enrollments, attendees] = await Promise.all([
+  const [enrollments, attendees, bookings] = await Promise.all([
     session.classGroupId
       ? db.enrollment
           .findMany({
@@ -659,7 +689,19 @@ export async function workspaceSessionRoster(
         },
       },
     }),
+    // AA10: who registered for this session through a link — their profile here, by account.
+    db.sessionBooking.findMany({
+      where: scopedWhere(centerId, { sessionId: session.id, status: "CONFIRMED" as const }),
+      select: { studentId: true },
+    }),
   ]);
+  const bookedProfiles =
+    bookings.length > 0
+      ? await db.studentProfile.findMany({
+          where: scopedWhere(centerId, { userId: { in: bookings.map((row) => row.studentId) }, active: true }),
+          select: profileSelect,
+        })
+      : [];
   const closed = session.closedAt !== null;
   const enrolledIds = new Set(enrollments.map((row) => row.studentProfile.id));
   const byStudent = new Map(attendees.map((row) => [row.studentProfile!.id, row]));
@@ -677,6 +719,8 @@ export async function workspaceSessionRoster(
   >();
   for (const row of enrollments) if (expectedAt(row, session, zone)) profiles.set(row.studentProfile.id, row.studentProfile);
   for (const row of attendees) if (row.studentProfile) profiles.set(row.studentProfile.id, row.studentProfile);
+  const bookedIds = new Set(bookedProfiles.map((profile) => profile.id));
+  for (const profile of bookedProfiles) if (!profiles.has(profile.id)) profiles.set(profile.id, profile);
 
   const rows = [...profiles.values()].map((profile): WorkspaceSessionRosterRow => {
     const attendee = byStudent.get(profile.id);
@@ -691,6 +735,7 @@ export async function workspaceSessionRoster(
       lastNameAr: profile.lastNameAr ?? "",
       studentCode: profile.studentCode,
       enrolled: enrolledIds.has(profile.id),
+      booked: !enrolledIds.has(profile.id) && bookedIds.has(profile.id),
       status: attendee?.attendanceStatus ?? null,
       notArrived: attendee ? attendanceDisplay(attendee, closed) === "NOT_ARRIVED" : false,
       payment: payment

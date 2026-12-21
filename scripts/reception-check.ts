@@ -340,7 +340,7 @@ function staticChecks() {
       checkIn.lastIndexOf("runGradeStep(ctx") < checkIn.indexOf("createAttendance(prisma"),
   );
   check(
-    "Y8: \"Enrol in the class\" needs class.manage (and payment.record to take money), and is ONE transaction in lib/db/staff-add.ts",
+    "Y8: \"Enroll in the class\" needs class.manage (and payment.record to take money), and is ONE transaction in lib/db/staff-add.ts",
     /joinAs === "enrol"[\s\S]*?ctxCan\(ctx, "class\.manage"\)[\s\S]*?ctxCan\(ctx, "payment\.record"\)[\s\S]*?enrolAndCheckIn\(prisma/.test(checkIn) &&
       /export async function enrolAndCheckIn[\s\S]*?db\.\$transaction\(/.test(staffAdd),
   );
@@ -788,7 +788,9 @@ async function main() {
     "Without session.close the End control is hidden everywhere; without attendance.record no card offers Start attending",
     [...noEnd.values()].every((card) => card.end === "hidden") &&
       [...noCheckIn.values()].every((card) => card.canAttend === false) &&
-      noCheckIn.get(S_live.id)?.end === "enabled",
+      noCheckIn.get(S_live.id)?.end === "enabled" &&
+      // AA6 (T21): no Overtime for whoever may not change a session's hours.
+      [...noEnd.values(), ...noCheckIn.values()].every((card) => card.overtime === null),
   );
   check(
     "Defaults: a receptionist holds session.close, attendance.record and reception.use; an accountant does not hold session.close",

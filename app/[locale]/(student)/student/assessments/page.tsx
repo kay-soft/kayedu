@@ -8,6 +8,7 @@ import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import {
   STUDENT_STATE_BADGE,
   STUDENT_STATE_ORDER,
@@ -43,7 +44,7 @@ export default async function StudentAssessmentsPage() {
   const perBranch = await Promise.all(
     branches.map(async ({ ctx, student }) => ({
       centerId: ctx.center.id,
-      branch: ctx.center.name,
+      branch: branchName(ctx.center, locale),
       teacher: teachers.get(ctx.center.id) ?? null,
       zone: centreTimeZone(ctx.settings),
       items: await listStudentAssessments(prisma, student, now),
@@ -109,7 +110,10 @@ export default async function StudentAssessmentsPage() {
                             </span>
                             <span className="text-xs text-text-muted">{timeLine(item, group.zone)}</span>
                             {item.score ? (
-                              <ScoreDisplay score={item.score.score} maxScore={item.score.maxScore} size="sm" className="mt-1" />
+                              <ScoreDisplay score={item.score.score} maxScore={item.score.maxScore} size="sm" mode={item.score.mode} className="mt-1" />
+                            ) : item.awaitingMark ? (
+                              // AA11 (D-AA11-7): an essay waits for the teacher's mark.
+                              <span className="text-xs font-medium text-warning-fg">{t("result.awaitingMark")}</span>
                             ) : null}
                           </Link>
                         </li>

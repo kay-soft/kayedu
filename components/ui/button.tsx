@@ -11,26 +11,26 @@ const buttonVariants = cva(
   // pointer events so a pending submit cannot be double-fired. Z16 (docs/04
   // §17.2): `pressable` squeezes it to 0.96 while pressed and springs it back
   // (not on a popup trigger; nothing under reduced motion).
-  "group/button pressable inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-ui outline-2 outline-offset-2 outline-transparent select-none focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button pressable inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-ui outline-2 outline-offset-2 outline-transparent select-none focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
           "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:bg-primary/80",
         outline:
-          "border-border-control bg-surface shadow-xs hover:border-border-control-hover hover:bg-surface-hover hover:text-foreground active:bg-surface-active aria-expanded:bg-surface-hover aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border-control bg-surface shadow-xs hover:border-border-control-hover hover:bg-surface-hover hover:text-foreground active:bg-surface-active aria-expanded:bg-surface-hover aria-expanded:text-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-surface-hover active:bg-surface-active aria-expanded:bg-surface-hover aria-expanded:text-secondary-foreground",
         ghost:
-          "hover:bg-surface-hover hover:text-foreground active:bg-surface-active aria-expanded:bg-surface-hover aria-expanded:text-foreground dark:hover:bg-muted/50",
+          "hover:bg-surface-hover hover:text-foreground active:bg-surface-active aria-expanded:bg-surface-hover aria-expanded:text-foreground",
         destructive:
           // Text in the darker -fg shade so it reads on the tint (DES, §2).
           "bg-destructive/10 text-danger-fg hover:bg-destructive/15 active:bg-destructive/25 focus-visible:outline-danger",
         // The committing action of a destructive confirmation (docs/04 §14.1a):
         // solid, so it outweighs "Keep it". The soft tint above opens it.
         "danger-solid":
-          "bg-danger text-white shadow-xs hover:bg-danger-fg active:bg-danger-fg/90 focus-visible:outline-danger",
-        link: "text-primary underline-offset-4 hover:underline active:text-primary/80",
+          "bg-danger text-danger-on shadow-xs hover:bg-danger-strong active:bg-danger-strong/90 focus-visible:outline-danger",
+        link: "text-brand underline-offset-4 hover:underline active:opacity-80",
       },
       size: {
         // DES (docs/04 §14.1): the default is the 44px touch target — it had

@@ -39,7 +39,7 @@ export type TermKey = "T1" | "T2" | "FULL";
 export type ClassDef = {
   key: string;
   system: SystemKey;
-  /** English grade name within the system, e.g. "Secondary 2". */
+  /** English grade name within the system, e.g. "Grade 11". */
   grade: string;
   /** English subject name, e.g. "Mathematics". */
   subject: string;
@@ -92,8 +92,15 @@ export type BranchDef = {
   name: string;
   themeColor: string;
   lifecycle: "ACTIVE" | "ONBOARDING" | "SUSPENDED";
-  /** Catalog systems this centre picks (every grade and subject under them). */
+  /** Catalog systems this centre picks — with the twelve grades and every subject (AA4). */
   systems: SystemKey[];
+  /**
+   * AA4 (T20): this branch's own default cut for a system — a percent, or
+   * piastres for FIXED. A system not named starts from the catalog's amount.
+   */
+  cuts?: Partial<Record<SystemKey, { type: "FIXED" | "PERCENTAGE"; value: number }>>;
+  /** AA4 (T11): where it limits a subject ("Where we teach it"), through the real writer. */
+  scopes?: { subject: string; grades?: string[]; systems?: SystemKey[] }[];
   /** U6: the centre window; the teacher window is seeded as min(this, 30). */
   centerDataVisibilityDays: number;
   staff: StaffDef[];
@@ -196,6 +203,8 @@ const DOWNTOWN: BranchDef = {
   themeColor: "#2563EB",
   lifecycle: "ACTIVE",
   systems: ["EG", "US", "IG"],
+  // AA4: the branch's own cut for IGCSE. The other two fall back to the platform's.
+  cuts: { IG: { type: "PERCENTAGE", value: 20 } },
   centerDataVisibilityDays: 30,
   customMethod: "Bank transfer",
   staff: [
@@ -230,48 +239,48 @@ const DOWNTOWN: BranchDef = {
   ],
   classes: [
     // On the combined Hall A + Hall B (50 seats).
-    { key: "dt-math-s2", system: "EG", grade: "Secondary 2", subject: "Mathematics", teacher: "hesham", room: 3, extraRooms: [4], day: 6, start: "16:00", end: "18:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
-    { key: "dt-math-p3", system: "EG", grade: "Preparatory 3", subject: "Mathematics", teacher: "hesham", room: 0, day: 1, start: "15:00", end: "16:30", price: 12_000, share: { type: "FIXED", value: 3_000 }, term: "T1" },
+    { key: "dt-math-s2", system: "EG", grade: "Grade 11", subject: "Mathematics", teacher: "hesham", room: 3, extraRooms: [4], day: 6, start: "16:00", end: "18:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
+    { key: "dt-math-p3", system: "EG", grade: "Grade 9", subject: "Mathematics", teacher: "hesham", room: 0, day: 1, start: "15:00", end: "16:30", price: 12_000, share: { type: "FIXED", value: 3_000 }, term: "T1" },
     // Asks the centre to confirm every request.
-    { key: "dt-arabic-s3", system: "EG", grade: "Secondary 3", subject: "Arabic", teacher: "mona", room: 1, day: 0, start: "17:00", end: "19:00", price: 16_000, share: { type: "PERCENTAGE", value: 20 }, term: "FULL", requiresConfirmation: true },
-    { key: "dt-arabic-p6", system: "EG", grade: "Primary 6", subject: "Arabic", teacher: "mona", room: 0, day: 2, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
+    { key: "dt-arabic-s3", system: "EG", grade: "Grade 12", subject: "Arabic", teacher: "mona", room: 1, day: 0, start: "17:00", end: "19:00", price: 16_000, share: { type: "PERCENTAGE", value: 20 }, term: "FULL", requiresConfirmation: true },
+    { key: "dt-arabic-p6", system: "EG", grade: "Grade 6", subject: "Arabic", teacher: "mona", room: 0, day: 2, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
     // U3 — the two bookable Downtown classes (single-session attendance, F6):
     // INSTANT capped at 3 bookings per session, and INSTANT with no cap.
-    { key: "dt-english-p6", system: "EG", grade: "Primary 6", subject: "English", teacher: "karim", room: 1, day: 3, start: "16:00", end: "17:30", price: 10_000, share: { type: "FIXED", value: 3_000 }, term: "FULL", sessionBookingMode: "INSTANT", maxBookingSeats: 3 },
+    { key: "dt-english-p6", system: "EG", grade: "Grade 6", subject: "English", teacher: "karim", room: 1, day: 3, start: "16:00", end: "17:30", price: 10_000, share: { type: "FIXED", value: 3_000 }, term: "FULL", sessionBookingMode: "INSTANT", maxBookingSeats: 3 },
     { key: "dt-english-us10", system: "US", grade: "Grade 10", subject: "English", teacher: "karim", room: 0, day: 4, start: "17:00", end: "19:00", price: 20_000, share: { type: "FIXED", value: 4_000 }, term: "FULL", sessionBookingMode: "INSTANT" },
-    { key: "dt-physics-s3", system: "EG", grade: "Secondary 3", subject: "Physics", teacher: "yasser", room: 2, day: 6, start: "18:30", end: "20:30", price: 18_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
+    { key: "dt-physics-s3", system: "EG", grade: "Grade 12", subject: "Physics", teacher: "yasser", room: 2, day: 6, start: "18:30", end: "20:30", price: 18_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
     // Full: takes no new students.
-    { key: "dt-physics-ig10", system: "IG", grade: "Year 10", subject: "Physics", teacher: "yasser", room: 1, day: 1, start: "18:00", end: "19:30", price: 25_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
+    { key: "dt-physics-ig10", system: "IG", grade: "Grade 10", subject: "Physics", teacher: "yasser", room: 1, day: 1, start: "18:00", end: "19:30", price: 25_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
     // Deactivated at the end of the seed — its history stays.
-    { key: "dt-chem-s2", system: "EG", grade: "Secondary 2", subject: "Chemistry", teacher: "dina", room: 3, day: 2, start: "17:00", end: "19:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", deactivate: true },
+    { key: "dt-chem-s2", system: "EG", grade: "Grade 11", subject: "Chemistry", teacher: "dina", room: 3, day: 2, start: "17:00", end: "19:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", deactivate: true },
     // Y6 (D-Y06): accepts more students than its room holds (Studio, 20) — up to 30;
-    // every Secondary 1 student joins it, 22 of them.
-    { key: "dt-arabic-s1", system: "EG", grade: "Secondary 1", subject: "Arabic", teacher: "mona", room: 5, day: 6, start: "13:00", end: "14:30", price: 11_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", overCapacity: { maxStudents: 30 } },
+    // every Grade 10 student joins it, 22 of them.
+    { key: "dt-arabic-s1", system: "EG", grade: "Grade 10", subject: "Arabic", teacher: "mona", room: 5, day: 6, start: "13:00", end: "14:30", price: 11_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", overCapacity: { maxStudents: 30 } },
     // Next term's intake: no sessions yet.
-    { key: "dt-cs-p2", system: "EG", grade: "Preparatory 2", subject: "Computer Science", teacher: "tamer", room: 2, day: 3, start: "14:00", end: "15:30", price: 8_000, share: { type: "PERCENTAGE", value: 10 }, term: "T2" },
+    { key: "dt-cs-p2", system: "EG", grade: "Grade 8", subject: "Computer Science", teacher: "tamer", room: 2, day: 3, start: "14:00", end: "15:30", price: 8_000, share: { type: "PERCENTAGE", value: 10 }, term: "T2" },
   ],
   specials: [
-    { key: "dt-youssef", first: "Youssef", last: "Hassan", system: "EG", grade: "Secondary 2", email: mail("student.downtown"), locale: "en" },
-    { key: "dt-yara", first: "Yara", last: "Kamel", system: "EG", grade: "Primary 6", parent: "family" },
-    { key: "dt-mazen", first: "Mazen", last: "Kamel", system: "EG", grade: "Secondary 1", parent: "family" },
-    { key: "dt-farida", first: "Farida", last: "Salah", system: "EG", grade: "Secondary 2", email: mail("student.both"), parent: "nokhba", locale: "en" },
+    { key: "dt-youssef", first: "Youssef", last: "Hassan", system: "EG", grade: "Grade 11", email: mail("student.downtown"), locale: "en" },
+    { key: "dt-yara", first: "Yara", last: "Kamel", system: "EG", grade: "Grade 6", parent: "family" },
+    { key: "dt-mazen", first: "Mazen", last: "Kamel", system: "EG", grade: "Grade 10", parent: "family" },
+    { key: "dt-farida", first: "Farida", last: "Salah", system: "EG", grade: "Grade 11", email: mail("student.both"), parent: "nokhba", locale: "en" },
   ],
   mix: [
-    { system: "EG", grade: "Secondary 2", count: 8 },
-    { system: "EG", grade: "Preparatory 3", count: 6 },
-    { system: "EG", grade: "Secondary 3", count: 7 },
-    { system: "EG", grade: "Primary 6", count: 8 },
+    { system: "EG", grade: "Grade 11", count: 8 },
+    { system: "EG", grade: "Grade 9", count: 6 },
+    { system: "EG", grade: "Grade 12", count: 7 },
+    { system: "EG", grade: "Grade 6", count: 8 },
     { system: "US", grade: "Grade 10", count: 5 },
-    { system: "IG", grade: "Year 10", count: 4 },
-    { system: "EG", grade: "Preparatory 2", count: 4 },
-    { system: "EG", grade: "Primary 4", count: 1 },
-    { system: "EG", grade: "Preparatory 1", count: 1 },
+    { system: "IG", grade: "Grade 10", count: 4 },
+    { system: "EG", grade: "Grade 8", count: 4 },
+    { system: "EG", grade: "Grade 4", count: 1 },
+    { system: "EG", grade: "Grade 7", count: 1 },
     // Y6: 21 here + Mazen = 22 in dt-arabic-s1, more than its Studio holds (20).
-    { system: "EG", grade: "Secondary 1", count: 21 },
+    { system: "EG", grade: "Grade 10", count: 21 },
   ],
   renames: [
-    { system: "EG", grade: "Secondary 2", subject: "Mathematics", ar: "الرياضيات البحتة", en: "Pure Mathematics" },
-    { system: "EG", grade: "Secondary 3", subject: "Physics", ar: "الفيزياء (مستوى متقدم)" },
+    { system: "EG", grade: "Grade 11", subject: "Mathematics", ar: "الرياضيات البحتة", en: "Pure Mathematics" },
+    { system: "EG", grade: "Grade 12", subject: "Physics", ar: "الفيزياء (مستوى متقدم)" },
   ],
 };
 
@@ -304,34 +313,34 @@ const NASR_CITY: BranchDef = {
   classes: [
     // Combined Studio 1 + Studio 2 (60 seats).
     // U3 — the bookable Nasr City class: each booking waits for approval (F6).
-    { key: "nc-math-s3", system: "EG", grade: "Secondary 3", subject: "Mathematics", teacher: "hesham", room: 3, extraRooms: [4], day: 0, start: "15:00", end: "17:00", price: 17_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", sessionBookingMode: "APPROVAL" },
+    { key: "nc-math-s3", system: "EG", grade: "Grade 12", subject: "Mathematics", teacher: "hesham", room: 3, extraRooms: [4], day: 0, start: "15:00", end: "17:00", price: 17_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", sessionBookingMode: "APPROVAL" },
     { key: "nc-math-us11", system: "US", grade: "Grade 11", subject: "Mathematics", teacher: "hesham", room: 0, day: 3, start: "18:00", end: "19:30", price: 20_000, share: { type: "FIXED", value: 4_000 }, term: "FULL" },
-    { key: "nc-english-ig10", system: "IG", grade: "Year 10", subject: "English", teacher: "salma", room: 0, day: 6, start: "16:00", end: "17:30", price: 24_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
-    { key: "nc-english-s2", system: "EG", grade: "Secondary 2", subject: "English", teacher: "salma", room: 1, day: 2, start: "16:00", end: "17:30", price: 12_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
-    { key: "nc-physics-s2", system: "EG", grade: "Secondary 2", subject: "Physics", teacher: "mahmoud", room: 1, day: 1, start: "17:00", end: "19:00", price: 16_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
-    { key: "nc-physics-ig11", system: "IG", grade: "Year 11", subject: "Physics", teacher: "mahmoud", room: 2, day: 4, start: "16:00", end: "18:00", price: 26_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", requiresConfirmation: true },
-    { key: "nc-arabic-p3", system: "EG", grade: "Preparatory 3", subject: "Arabic", teacher: "rania", room: 1, day: 6, start: "14:00", end: "15:30", price: 10_000, share: { type: "PERCENTAGE", value: 20 }, term: "T1" },
-    { key: "nc-bio-s3", system: "EG", grade: "Secondary 3", subject: "Biology", teacher: "omar", room: 3, day: 2, start: "18:00", end: "20:00", price: 17_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
-    { key: "nc-history-s3", system: "EG", grade: "Secondary 3", subject: "History", teacher: "nourhan", room: 2, day: 3, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 10 }, term: "FULL" },
-    { key: "nc-geo-s2", system: "EG", grade: "Secondary 2", subject: "Geography", teacher: "nourhan", room: 0, day: 4, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 10 }, term: "FULL" },
+    { key: "nc-english-ig10", system: "IG", grade: "Grade 10", subject: "English", teacher: "salma", room: 0, day: 6, start: "16:00", end: "17:30", price: 24_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
+    { key: "nc-english-s2", system: "EG", grade: "Grade 11", subject: "English", teacher: "salma", room: 1, day: 2, start: "16:00", end: "17:30", price: 12_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
+    { key: "nc-physics-s2", system: "EG", grade: "Grade 11", subject: "Physics", teacher: "mahmoud", room: 1, day: 1, start: "17:00", end: "19:00", price: 16_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
+    { key: "nc-physics-ig11", system: "IG", grade: "Grade 11", subject: "Physics", teacher: "mahmoud", room: 2, day: 4, start: "16:00", end: "18:00", price: 26_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", requiresConfirmation: true },
+    { key: "nc-arabic-p3", system: "EG", grade: "Grade 9", subject: "Arabic", teacher: "rania", room: 1, day: 6, start: "14:00", end: "15:30", price: 10_000, share: { type: "PERCENTAGE", value: 20 }, term: "T1" },
+    { key: "nc-bio-s3", system: "EG", grade: "Grade 12", subject: "Biology", teacher: "omar", room: 3, day: 2, start: "18:00", end: "20:00", price: 17_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
+    { key: "nc-history-s3", system: "EG", grade: "Grade 12", subject: "History", teacher: "nourhan", room: 2, day: 3, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 10 }, term: "FULL" },
+    { key: "nc-geo-s2", system: "EG", grade: "Grade 11", subject: "Geography", teacher: "nourhan", room: 0, day: 4, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 10 }, term: "FULL" },
   ],
   specials: [
-    { key: "nc-mariam", first: "Mariam", last: "Ibrahim", system: "EG", grade: "Secondary 3", email: mail("student.nasrcity"), locale: "en" },
-    { key: "nc-ziad", first: "Ziad", last: "Kamel", system: "EG", grade: "Preparatory 3", parent: "family" },
+    { key: "nc-mariam", first: "Mariam", last: "Ibrahim", system: "EG", grade: "Grade 12", email: mail("student.nasrcity"), locale: "en" },
+    { key: "nc-ziad", first: "Ziad", last: "Kamel", system: "EG", grade: "Grade 9", parent: "family" },
   ],
   mix: [
-    { system: "EG", grade: "Secondary 3", count: 9 },
+    { system: "EG", grade: "Grade 12", count: 9 },
     { system: "US", grade: "Grade 11", count: 4 },
-    { system: "IG", grade: "Year 10", count: 5 },
-    { system: "EG", grade: "Secondary 2", count: 9 },
-    { system: "IG", grade: "Year 11", count: 5 },
-    { system: "EG", grade: "Preparatory 3", count: 6 },
-    { system: "EG", grade: "Primary 5", count: 2 },
-    { system: "EG", grade: "Primary 4", count: 2 },
-    { system: "EG", grade: "Preparatory 1", count: 2 },
-    { system: "EG", grade: "Secondary 1", count: 1 },
+    { system: "IG", grade: "Grade 10", count: 5 },
+    { system: "EG", grade: "Grade 11", count: 9 },
+    { system: "IG", grade: "Grade 11", count: 5 },
+    { system: "EG", grade: "Grade 9", count: 6 },
+    { system: "EG", grade: "Grade 5", count: 2 },
+    { system: "EG", grade: "Grade 4", count: 2 },
+    { system: "EG", grade: "Grade 7", count: 2 },
+    { system: "EG", grade: "Grade 10", count: 1 },
   ],
-  renames: [{ system: "EG", grade: "Secondary 2", subject: "Physics", en: "Physics (Advanced)" }],
+  renames: [{ system: "EG", grade: "Grade 11", subject: "Physics", en: "Physics (Advanced)" }],
 };
 
 const NOKHBA: BranchDef = {
@@ -342,6 +351,8 @@ const NOKHBA: BranchDef = {
   themeColor: "#7C3AED",
   lifecycle: "ACTIVE",
   systems: ["EG", "IG"],
+  // AA4: Arabic only for Egyptian National; everything else in every system.
+  scopes: [{ subject: "Arabic", systems: ["EG"] }],
   centerDataVisibilityDays: 30,
   staff: [
     { key: "owner-nk", role: "OWNER", first: "Hisham", last: "Badawy", email: mail("owner.nokhba"), locale: "en" },
@@ -355,18 +366,18 @@ const NOKHBA: BranchDef = {
   ],
   roomLinks: [[0, 1]],
   classes: [
-    { key: "nk-physics-ig10", system: "IG", grade: "Year 10", subject: "Physics", teacher: "mahmoud", room: 2, day: 0, start: "17:00", end: "19:00", price: 22_000, share: { type: "FIXED", value: 5_000 }, term: "FULL" },
-    { key: "nk-math-s2", system: "EG", grade: "Secondary 2", subject: "Mathematics", teacher: "sameh", room: 0, day: 1, start: "16:00", end: "18:00", price: 14_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
-    { key: "nk-english-s2", system: "EG", grade: "Secondary 2", subject: "English", teacher: "heba", room: 1, day: 3, start: "16:00", end: "17:30", price: 11_000, share: { type: "PERCENTAGE", value: 20 }, term: "FULL" },
-    { key: "nk-arabic-p6", system: "EG", grade: "Primary 6", subject: "Arabic", teacher: "heba", room: 1, day: 4, start: "15:00", end: "16:30", price: 8_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
+    { key: "nk-physics-ig10", system: "IG", grade: "Grade 10", subject: "Physics", teacher: "mahmoud", room: 2, day: 0, start: "17:00", end: "19:00", price: 22_000, share: { type: "FIXED", value: 5_000 }, term: "FULL" },
+    { key: "nk-math-s2", system: "EG", grade: "Grade 11", subject: "Mathematics", teacher: "sameh", room: 0, day: 1, start: "16:00", end: "18:00", price: 14_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
+    { key: "nk-english-s2", system: "EG", grade: "Grade 11", subject: "English", teacher: "heba", room: 1, day: 3, start: "16:00", end: "17:30", price: 11_000, share: { type: "PERCENTAGE", value: 20 }, term: "FULL" },
+    { key: "nk-arabic-p6", system: "EG", grade: "Grade 6", subject: "Arabic", teacher: "heba", room: 1, day: 4, start: "15:00", end: "16:30", price: 8_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
   ],
   specials: [
-    { key: "nk-farida", first: "Farida", last: "Salah", system: "EG", grade: "Secondary 2", email: mail("student.both"), parent: "nokhba", locale: "en" },
+    { key: "nk-farida", first: "Farida", last: "Salah", system: "EG", grade: "Grade 11", email: mail("student.both"), parent: "nokhba", locale: "en" },
   ],
   mix: [
-    { system: "EG", grade: "Secondary 2", count: 9 },
-    { system: "IG", grade: "Year 10", count: 5 },
-    { system: "EG", grade: "Primary 6", count: 6 },
+    { system: "EG", grade: "Grade 11", count: 9 },
+    { system: "IG", grade: "Grade 10", count: 5 },
+    { system: "EG", grade: "Grade 6", count: 6 },
   ],
 };
 
@@ -486,25 +497,25 @@ export const DEV_Y_HOLIDAY = { branch: "downtown" as BranchKey, name: "Founders'
 /** Y6 (D-Y06): the over-capacity class (its room holds 20, it takes 30). */
 /**
  * Y8 (D-Y08): a Downtown student who shows the grade warning — the
- * lowest-numbered generated Secondary 1 student, enrolled in Arabic ·
- * Secondary 1 like every Secondary 1 student, whose own account grade is set
- * (through the real writer) to Secondary 2. Enrolling them in Physics ·
- * Secondary 3 warns (both grades differ), and "Change their grade here" is
- * refused while Arabic · Secondary 1 is active.
+ * lowest-numbered generated Grade 10 student, enrolled in Arabic ·
+ * Grade 10 like every Grade 10 student, whose own account grade is set
+ * (through the real writer) to Grade 11. Enrolling them in Physics ·
+ * Grade 12 warns (both grades differ), and "Change their grade here" is
+ * refused while Arabic · Grade 10 is active.
  */
 export const DEV_Y_GRADE_WARNING = {
   branch: "downtown" as BranchKey,
   system: "EG",
-  branchGrade: "Secondary 1",
-  accountGrade: "Secondary 2",
+  branchGrade: "Grade 10",
+  accountGrade: "Grade 11",
   classKey: "dt-physics-s3",
   holdingClassKey: "dt-arabic-s1",
 } as const;
 
 /**
  * Z4 (D-Z04): a Downtown student who joined a running class two weeks into the
- * seeded history — the highest-numbered generated Primary 6 student, whose
- * English · Primary 6 enrolment (`activeSince` and `enrolledAt`) begins
+ * seeded history — the highest-numbered generated Grade 6 student, whose
+ * English · Grade 6 enrolment (`activeSince` and `enrolledAt`) begins
  * `joinedAfterDays` after the history's first day. The class's sessions
  * before that day show nothing for them (no Absent, no check-in, not in the
  * expected count); the ones after do. Their other classes are unchanged.
@@ -512,7 +523,7 @@ export const DEV_Y_GRADE_WARNING = {
 export const DEV_Z_LATE_JOINER = {
   branch: "downtown" as BranchKey,
   system: "EG",
-  grade: "Primary 6",
+  grade: "Grade 6",
   classKey: "dt-english-p6",
   joinedAfterDays: 14,
 } as const;
@@ -521,8 +532,8 @@ export const DEV_Y_OVER_CAPACITY ={ branch: "downtown" as BranchKey, classKey: "
 
 /**
  * Y17 (D-Y17): a Downtown class that clashes with student.downtown's own
- * schedule — English · Secondary 2 (Karim, Room 1) at the same weekday and
- * time as Mathematics · Secondary 2 (`dt-math-s2`, Saturdays 16:00–18:00),
+ * schedule — English · Grade 11 (Karim, Room 1) at the same weekday and
+ * time as Mathematics · Grade 11 (`dt-math-s2`, Saturdays 16:00–18:00),
  * which Youssef is enrolled in. Instant enrolment, open, and enrolled by no
  * one, so Enrol on Discover shows the clash warning. Created by the real
  * writer (`createClassWithSessions`) from tomorrow to the full-year term's
@@ -531,9 +542,9 @@ export const DEV_Y_OVER_CAPACITY ={ branch: "downtown" as BranchKey, classKey: "
 /**
  * Y18 (D-Y18): the Egyptian National school year ends on 30 June — already past
  * at any seed time (the latest 30 June on or before today is the current year
- * end), so `student.downtown` (account grade Secondary 2, still in running
- * Secondary 2 classes) is owed the year-end prompt and its Move is refused with
- * those classes; `student.both` (Farida, Secondary 2) chose Stay this year.
+ * end), so `student.downtown` (account grade Grade 11, still in running
+ * Grade 11 classes) is owed the year-end prompt and its Move is refused with
+ * those classes; `student.both` (Farida, Grade 11) chose Stay this year.
  * Both account grades are set through the student's own writer **before** the
  * year end is set, so neither counts as "set their grade themselves" (CHANGED).
  */
@@ -541,14 +552,14 @@ export const DEV_Y_YEAR_END = {
   system: "EG",
   month: 6,
   day: 30,
-  prompted: { email: "student.downtown", grade: "Secondary 2" },
-  stayed: { email: "student.both", grade: "Secondary 2" },
+  prompted: { email: "student.downtown", grade: "Grade 11" },
+  stayed: { email: "student.both", grade: "Grade 11" },
 } as const;
 
 export const DEV_Y_CLASH = {
   branch: "downtown" as BranchKey,
   system: "EG",
-  grade: "Secondary 2",
+  grade: "Grade 11",
   subject: "English",
   teacher: "karim",
   room: 0,
@@ -647,7 +658,7 @@ export const MULTI_DEFAULT_EXPERIENCE = "teacher";
  */
 export const PREMIUM_DOWNTOWN_CLASS = {
   system: "EG" as SystemKey,
-  grade: "Secondary 2",
+  grade: "Grade 11",
   subject: "Physics",
   /** Index into Downtown's rooms: the Lab (12 seats). */
   room: 2,
@@ -656,7 +667,7 @@ export const PREMIUM_DOWNTOWN_CLASS = {
   end: "16:30",
   price: 15_000,
   share: { type: "FIXED" as ShareType, value: 3_000 },
-  /** New non-login Secondary 2 students enrolled here only (plus student.downtown, student.invited, multi.experience). */
+  /** New non-login Grade 11 students enrolled here only (plus student.downtown, student.invited, multi.experience). */
   newStudents: 8,
 };
 
@@ -689,8 +700,8 @@ export const PREMIUM_WORKSPACE = {
   /** The past this workspace has, in days (closed sessions with check-ins and payments). */
   historyDays: 45,
   classes: [
-    { key: "ws-physics-s3", system: "EG", grade: "Secondary 3", subject: "Physics", price: 20_000, day: 0, start: "19:00", end: "20:30" },
-    { key: "ws-physics-s2", system: "EG", grade: "Secondary 2", subject: "Physics", price: 15_000, day: 3, start: "19:00", end: "20:30" },
+    { key: "ws-physics-s3", system: "EG", grade: "Grade 12", subject: "Physics", price: 20_000, day: 0, start: "19:00", end: "20:30" },
+    { key: "ws-physics-s2", system: "EG", grade: "Grade 11", subject: "Physics", price: 15_000, day: 3, start: "19:00", end: "20:30" },
   ] satisfies WorkspaceClassDef[],
   students: [
     { key: "ws:01", first: "Youssef", last: "Mahran", classKey: "ws-physics-s3", kind: "placeholder" },
@@ -708,9 +719,9 @@ export const PREMIUM_WORKSPACE = {
 /**
  * Z8 (D-Z08) — teacher.premium's own products in Premium Physics, through
  * the real workspace writers (`lib/db/workspace-workbooks.ts`): a workbook
- * of the Secondary 3 class with 20 copies and two sales (one at a check-in on
- * a closed session two days back, one from its page), and a codes product
- * with five codes and one sale. The cut is the workspace's forced 0.
+ * of the Grade 12 class with 20 copies and two sales (one at a check-in on
+ * a closed session two days back, one from its page), and a code-card
+ * product with five cards and one sale. The cut is the workspace's forced 0.
  */
 export const Z8_WORKSPACE_PRODUCTS = {
   workbook: { title: "Physics S3 revision booklet", price: 5_000, copies: 20, classKey: "ws-physics-s3" },
@@ -718,7 +729,8 @@ export const Z8_WORKSPACE_PRODUCTS = {
   checkInSession: { daysAgo: 2, start: "16:00", end: "17:00" },
   /** Who bought: at the check-in, from the page, the code. */
   buyers: { checkIn: "ws:01", page: "ws:02", code: "ws:student" },
-  codes: { title: "Physics online sessions (access codes)", price: 8_000, codes: ["PP-PHY-0001", "PP-PHY-0002", "PP-PHY-0003", "PP-PHY-0004", "PP-PHY-0005"] },
+  /** AA8 (T28): code cards, a quantity received at creation — no code text. */
+  codes: { title: "Physics online sessions (access codes)", price: 8_000, quantity: 5 },
 };
 
 /**
@@ -737,7 +749,7 @@ export const DEV_Z_LINK_TARGETS = {
 /** teacher.expired's workspace: one class with one past session, one student. */
 export const EXPIRED_WORKSPACE = {
   name: "Chemistry Circle",
-  class: { key: "ws-chem-s3", system: "EG" as SystemKey, grade: "Secondary 3", subject: "Chemistry", price: 12_000, start: "17:00", end: "18:30" },
+  class: { key: "ws-chem-s3", system: "EG" as SystemKey, grade: "Grade 12", subject: "Chemistry", price: 12_000, start: "17:00", end: "18:30" },
   student: { key: "wsx:01", first: "Salma", last: "Abouzeid" },
   /** The backdated clock everything of this teacher was written on: this many days before the seed run. */
   clockDaysAgo: 50,
@@ -846,8 +858,5 @@ export const DEV_Z_MEDIA = {
     { branch: "downtown", classKey: "dt-math-s2", file: "cover-math.png" },
     { branch: "downtown", classKey: "dt-physics-s3", file: "cover-physics.png" },
   ],
-  studentPhotos: [
-    { branch: "downtown", studentKey: "dt-youssef", file: "student-youssef.png" },
-    { branch: "downtown", studentKey: "dt-yara", file: "student-yara.png" },
-  ],
+  // AA9 (T7): no student photos — students have none any more.
 } as const;

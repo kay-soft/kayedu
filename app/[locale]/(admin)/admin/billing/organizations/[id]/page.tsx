@@ -47,7 +47,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
     getTranslations("AdminBilling.cycles"),
     getTranslations("AdminCenters.lifecycle"),
   ]);
-  const name = branchName(locale, row);
+  const name = branchName(row, locale);
 
   const facts: { label: string; value: string }[] = row.plan
     ? [
@@ -77,7 +77,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
               <SuspendOrganizationButton
                 organizationId={row.organizationId}
                 organizationName={name}
-                branches={row.branches.map((branch) => ({ id: branch.id, name: branchName(locale, branch), suspendable: suspendable(branch) }))}
+                branches={row.branches.map((branch) => ({ id: branch.id, name: branchName(branch, locale), suspendable: suspendable(branch) }))}
               />
             ) : null}
           </div>
@@ -150,7 +150,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
             <ul className="flex flex-col gap-2">
               {row.branches.map((branch) => (
                 <li key={branch.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm text-text-primary">{branchName(locale, branch)}</span>
+                  <span className="text-sm text-text-primary">{branchName(branch, locale)}</span>
                   <Badge variant={LIFECYCLE_BADGE_VARIANT[branch.lifecycleState]}>{tLifecycle(branch.lifecycleState)}</Badge>
                 </li>
               ))}

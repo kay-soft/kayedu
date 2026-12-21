@@ -16,25 +16,31 @@ import { NewPasswordField } from "@/components/shared/new-password-field";
 import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const initialState: AuthFormState = {};
 
-export function RegisterForm({
+function RegisterFormFields({
   next,
   defaultEmail,
   defaultIntent = null,
+  subjects = [],
   invite,
 }: {
   next?: string;
   defaultEmail?: string;
   /** Pre-ticked only (a parent arriving from a join link) — still the person's choice to confirm. */
   defaultIntent?: SignupIntentValue | null;
+  /** AA4 (T35): the catalog's subjects, for a teacher's optional "Subject you teach". */
+  subjects?: { value: string; label: string }[];
   /**
    * Y3 (D-Y03): a sign-up from a staff invitation — the invitation replaces
    * "I'm joining as", and its email is fixed (the invitation is bound to it).
@@ -46,6 +52,7 @@ export function RegisterForm({
   const tRoles = useTranslations("Roles");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
+  useDraftSaved(state.status ? state : null);
   const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
@@ -69,6 +76,7 @@ export function RegisterForm({
 
   return (
     <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
       {invite ? <input type="hidden" name="invite" value={invite.token} /> : null}
@@ -87,6 +95,26 @@ export function RegisterForm({
           error={fieldError("signupIntent")}
         />
       )}
+
+      {/* AA4 (T35): only a teacher is asked, and may leave it for later. */}
+      {!invite && intent === "TEACHER" && subjects.length > 0 ? (
+        <Field
+          id="defaultSubjectId"
+          label={t("register.subject")}
+          hint={t("register.subjectHint")}
+          optional
+          error={fieldError("defaultSubjectId")}
+        >
+          <Select id="defaultSubjectId" name="defaultSubjectId" defaultValue="">
+            <option value="">{t("register.subjectNone")}</option>
+            {subjects.map((subject) => (
+              <option key={subject.value} value={subject.value}>
+                {subject.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
 
       {/* Z12 (D-Z12): the name in English and in Arabic, both required. */}
       <NamePairFields
@@ -180,5 +208,14 @@ export function RegisterForm({
         </Link>
       </p>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function RegisterForm(props: Parameters<typeof RegisterFormFields>[0]) {
+  return (
+    <FormDraft form="register">
+      <RegisterFormFields {...props} />
+    </FormDraft>
   );
 }

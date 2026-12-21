@@ -4,7 +4,7 @@ import { z } from "zod";
 // (`npm run check:workspaces`) parse through the real schemas.
 import { localeSchema } from "./auth.ts";
 import { optionalPhone } from "./phone-schema.ts";
-import { PERSON_NAME_MAX_LENGTH, personNameFields } from "./person-name.ts";
+import { PERSON_NAME_MAX_LENGTH, parentNameFields, personNameFields, refineParentName } from "./person-name.ts";
 
 /**
  * W8b (D-W39) form schemas: adding a workspace student, copying one from
@@ -21,7 +21,7 @@ export const WORKSPACE_STUDENT_NAME_MAX_LENGTH = PERSON_NAME_MAX_LENGTH;
 /** Required here: a workspace student is added by phone (D-W27). */
 const requiredPhone = optionalPhone.refine((value): value is string => value !== null, "phoneRequired");
 
-const optionalGrade = z
+const optionalCatalogId = z
   .string()
   .trim()
   .max(64, "notFound")
@@ -30,13 +30,34 @@ const optionalGrade = z
 
 const base = { locale: localeSchema, workspaceId: recordId };
 
-export const workspaceStudentAddSchema = z.object({
-  ...base,
-  // Z12 (D-Z12): English + Arabic, both required.
-  ...personNameFields,
-  phone: requiredPhone,
-  gradeId: optionalGrade,
-});
+/**
+ * AA9 (T49, D-AA9): the optional parent block — the same fields and rule as a
+ * branch's student (English and Arabic names, all four once any is typed;
+ * phone and alt phone through lib/phone.ts).
+ */
+export const workspaceParentFields = {
+  ...parentNameFields,
+  parentPhone: optionalPhone,
+  parentAltPhone: optionalPhone,
+};
+
+export const workspaceStudentAddSchema = z
+  .object({
+    ...base,
+    // Z12 (D-Z12): English + Arabic, both required.
+    ...personNameFields,
+    phone: requiredPhone,
+    gradeId: optionalCatalogId,
+    // AA4: the student's education system, optional like the grade.
+    educationSystemId: optionalCatalogId,
+    ...workspaceParentFields,
+  })
+  .superRefine(refineParentName);
+
+/** AA9 (T49): editing a workspace student's parent block from their card. */
+export const workspaceStudentParentSchema = z
+  .object({ ...base, studentProfileId: recordId, ...workspaceParentFields })
+  .superRefine(refineParentName);
 
 export const workspaceStudentCopySchema = z.object({
   ...base,
@@ -67,7 +88,7 @@ export const workspaceInvitationResponseSchema = z.object({ locale: localeSchema
 export type WorkspaceStudentActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "added" | "invited" | "cancelled" | "enrolled" | "removed" | "accepted" | "declined";
+  status?: "added" | "invited" | "cancelled" | "enrolled" | "removed" | "accepted" | "declined" | "saved";
 };
 
 export const IDLE_WORKSPACE_STUDENT_STATE: WorkspaceStudentActionState = {};

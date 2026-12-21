@@ -9,6 +9,7 @@ import { can, type Permission, type PermissionGrants } from "../auth/permissions
 import { findEffectiveAssistantLink, type EffectiveAssistantLink } from "./assistants.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { centreTimeZone } from "../scheduling.ts";
+import { requestsAllowed } from "../teacher-requests.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
   DEFAULT_TEACHER_VISIBILITY_DAYS,
@@ -55,8 +56,11 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type AssistantActingBranch = {
   centerId: string;
   centerName: string;
+  /** The English name; `getAssistantScope` folds it into `centerName` in the page's language (AA1). */
+  centerNameEn?: string | null;
   /** The teacher's ACTIVE TEACHER membership at this branch. */
   teacherMembershipId: string;
+  /** The teacher may send this branch requests: trusted there, or the branch is open to any teacher (`requestsAllowed`, AA2). */
   isTrustedTeacher: boolean;
   /** The branch's stored TEACHER cells — the teacher's own centre authority here. */
   teacherGrants: PermissionGrants;
@@ -252,9 +256,11 @@ export async function resolveAssistantActing(
           select: {
             id: true,
             name: true,
+            nameEn: true,
             settings: {
               select: {
                 allowTeacherAssistants: true,
+                openToTeacherRequests: true,
                 centerDataVisibilityDays: true,
                 teacherDataVisibilityDays: true,
                 timezone: true,
@@ -305,8 +311,9 @@ export async function resolveAssistantActing(
       return {
         centerId: membership.center.id,
         centerName: membership.center.name,
+        centerNameEn: membership.center.nameEn,
         teacherMembershipId: membership.id,
-        isTrustedTeacher: membership.isTrustedTeacher,
+        isTrustedTeacher: requestsAllowed(membership.isTrustedTeacher, membership.center.settings),
         teacherGrants,
         settings: {
           centerDataVisibilityDays: settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,

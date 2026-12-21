@@ -2,7 +2,15 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* AA3 (docs/04 §2 "Dark mode"): on screen only — paper is always light — and
+   never inside a surface that stays light (`theme-light`, a print page). */
+@custom-variant dark {
+  @media screen {
+    &:is(.dark *):not(.theme-light *) {
+      @slot;
+    }
+  }
+}
 /* Y4 (docs/04 §15 "Density"): a compact surface — a dialog, or a card-grid page
    that opts in with `dense` — whose controls may be 40px from `md`
    (`md:dense:h-10`). Below `md` every control stays 44px (the touch floor). */
@@ -45,6 +53,8 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-brand: var(--brand);
+  /* AA3: the branch colour as *text* is its own token, measured per theme. */
+  --text-color-brand: var(--brand-text);
   --color-brand-foreground: var(--brand-fg);
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
@@ -57,6 +67,7 @@
   --color-text-placeholder: var(--text-placeholder);
   --color-text-on-dark: var(--text-on-dark);
   --color-text-on-dark-muted: var(--text-on-dark-muted);
+  --color-text-on-dark-strong: var(--text-on-dark-strong);
   --color-border-control: var(--border-control);
   --color-border-control-hover: var(--border-control-hover);
   --color-success: var(--success);
@@ -65,12 +76,27 @@
   --color-warning-bg: var(--warning-bg);
   --color-danger: var(--danger);
   --color-danger-bg: var(--danger-bg);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-on: var(--danger-on);
+  --color-thumb: var(--thumb);
+  --color-logo-plate: var(--logo-plate);
   --color-info: var(--info);
   --color-info-bg: var(--info-bg);
   --color-success-fg: var(--success-fg);
   --color-warning-fg: var(--warning-fg);
   --color-danger-fg: var(--danger-fg);
   --color-info-fg: var(--info-fg);
+  /* AA10: a PERSONAL workspace's colour (lib/workspace-colors.ts). */
+  --color-ws-1: var(--ws-1);
+  --color-ws-2: var(--ws-2);
+  --color-ws-3: var(--ws-3);
+  --color-ws-4: var(--ws-4);
+  --color-ws-5: var(--ws-5);
+  --color-ws-6: var(--ws-6);
+  --color-ws-7: var(--ws-7);
+  --color-ws-8: var(--ws-8);
+  --color-ws-9: var(--ws-9);
+  --color-ws-10: var(--ws-10);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -88,12 +114,15 @@
   --shadow-dialog: var(--elevation-4);
 }
 
-:root {
+:root,
+/* A page that stays light whatever the theme — the print routes (AA3). */
+.theme-light {
   /* ── KayEdu design tokens — docs/04-design-system.md §2 ──────────────
      `--brand` is the only value overridden per center at runtime
-     (docs/02-architecture.md §9); everything else is fixed. */
+     (docs/02-architecture.md §9); everything else is fixed per theme. */
   --brand: #2563eb;
   --brand-fg: #ffffff;
+  --brand-text: #2563eb; /* the brand as text — AA on every light surface */
 
   --bg-canvas: #f5f6f8;
   --bg-surface: #ffffff;
@@ -114,6 +143,7 @@
      an empty field looked already filled in. */
   --text-placeholder: #64748b;
   --text-on-dark: #e2e8f0;
+  --text-on-dark-strong: #ffffff; /* a name or heading on the navy panel */
   /* The muted line on the navy sidebar / auth panel (6.96:1 there). */
   --text-on-dark-muted: #94a3b8;
   /* The scrollbar thumb on the navy sidebar: low contrast at rest, one step
@@ -127,6 +157,8 @@
   --warning-bg: #fef3c7;
   --danger: #dc2626;
   --danger-bg: #fee2e2;
+  --danger-strong: #b91c1c; /* a solid red button under the pointer */
+  --danger-on: #ffffff; /* what is written on solid red */
   --info: #3b82f6;
   --info-bg: #dbeafe;
   /* DES: the same hues one shade darker, for text and icons drawn in a status
@@ -135,6 +167,21 @@
   --warning-fg: #b45309;
   --danger-fg: #b91c1c;
   --info-fg: #1d4ed8;
+  /* AA10 (T32): the ten workspace colours — a dot or a stripe, 3:1 on the
+     surface in both themes (check:design). The stored value is the light one. */
+  --ws-1: #2563eb;
+  --ws-2: #0f766e;
+  --ws-3: #7c3aed;
+  --ws-4: #b45309;
+  --ws-5: #e11d48;
+  --ws-6: #15803d;
+  --ws-7: #4f46e5;
+  --ws-8: #0e7490;
+  --ws-9: #c026d3;
+  --ws-10: #475569;
+
+  --thumb: #ffffff; /* a switch's thumb, on either track */
+  --logo-plate: #ffffff; /* behind a branch's own logo: most are drawn for white paper */
 
   /* ── Motion (docs/04 §17, Z16 — D-Z16) ──────────────────────────────
      Every duration, curve and distance in the product is one of these;
@@ -208,6 +255,93 @@
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: #1e293b;
   --sidebar-ring: var(--brand);
+
+  color-scheme: light;
+}
+
+/* ── Dark mode (AA3, T19; docs/04 §2) ──────────────────────────────────
+   The same tokens, a second set of values. `dark` is on <html> before the
+   first paint (`lib/theme.ts`). Screen only: anything printed takes the light
+   set above. Every pair was measured (WCAG AA), and the four status hues keep
+   their meaning — green present/paid, amber late/pending, red absent/void,
+   blue upcoming. */
+@media screen {
+  .dark {
+    --brand-text: #7ca1f3;
+
+    --bg-canvas: #0e1422;
+    --bg-surface: #182032;
+    --bg-sidebar: #0a0f1a;
+    --bg-sidebar-hover: #1a2336;
+    --bg-subtle: #131a29;
+    --bg-hover: #24304a;
+    --bg-active: #2e3c59;
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #b8c3d3;
+    --text-muted: #9aa8bd;
+    --text-placeholder: #94a3b8;
+    --sidebar-scrollbar: #2e3c59;
+    --sidebar-scrollbar-hover: #42516d;
+
+    --success: #22c55e;
+    --success-bg: #12321f;
+    --warning: #f59e0b;
+    --warning-bg: #3b2b0c;
+    --danger: #dc2626;
+    --danger-bg: #431a1e;
+    --info: #3b82f6;
+    --info-bg: #172c54;
+    --success-fg: #6ee7a0;
+    --warning-fg: #fcd34d;
+    --danger-fg: #fca5a5;
+    --info-fg: #93c5fd;
+    /* AA10: the workspace colours, lighter on navy. */
+    --ws-1: #60a5fa;
+    --ws-2: #2dd4bf;
+    --ws-3: #a78bfa;
+    --ws-4: #fbbf24;
+    --ws-5: #fb7185;
+    --ws-6: #4ade80;
+    --ws-7: #818cf8;
+    --ws-8: #22d3ee;
+    --ws-9: #e879f9;
+    --ws-10: #94a3b8;
+
+    /* A shadow is barely seen on navy: depth is the lighter surface and its
+       border, and the shadow only separates what floats. */
+    --elevation-1: 0 1px 3px rgb(0 0 0 / 0.3);
+    --elevation-2: 0 4px 12px rgb(0 0 0 / 0.36);
+    --elevation-3: 0 12px 32px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+    --elevation-4: 0 24px 48px -12px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.36);
+
+    --border: #2b374e;
+    --border-subtle: #222d42;
+    --border-strong: #42516d;
+    --border-control: #70809b;
+    --border-control-hover: #94a3b8;
+    --chart-3: #a78bfa;
+    --chart-5: #fb7185;
+    --ring: var(--brand-text);
+    --sidebar-border: #1a2336;
+
+    color-scheme: dark;
+  }
+}
+
+/* The branch's colour (docs/02 §9): the shell hands over both themes' values
+   (`brandStyle`, lib/brand-color.ts) and this picks, so there is no flash. */
+[data-brand] {
+  --brand: var(--brand-light);
+  --brand-fg: var(--brand-light-on);
+  --brand-text: var(--brand-light-text);
+}
+@media screen {
+  .dark [data-brand] {
+    --brand: var(--brand-dark);
+    --brand-fg: var(--brand-dark-on);
+    --brand-text: var(--brand-dark-text);
+  }
 }
 
 @layer base {
@@ -221,7 +355,6 @@
     @apply font-sans;
     /* The sticky 64px app bar must never cover the focused element (DES). */
     scroll-padding-top: 5rem;
-    color-scheme: light;
   }
   /* Arabic needs a little more room to breathe (docs/04 §3). */
   html[dir="rtl"] body {
@@ -250,6 +383,15 @@
     body:has([data-bottom-action-bar]) {
       padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
     }
+  }
+
+  /* AA2 (T44; docs/04 §11.33): the exam and homework builder's action bar
+     sticks to the foot of the screen at every width. It is in the page's flow
+     (sticky, not fixed), so it keeps its own height free at the end of the form
+     and nothing ends under it; a field reached by keyboard or an error link
+     stops above it too. The bar measures itself into --builder-bar. */
+  html:has([data-builder-bar]) {
+    scroll-padding-bottom: calc(var(--builder-bar, 4.5rem) + 1rem);
   }
 }
 
@@ -458,7 +600,7 @@
   outline: 2px solid transparent;
   outline-offset: 2px;
   &:focus-visible {
-    outline-color: var(--brand-fg);
+    outline-color: var(--text-on-dark-strong);
   }
 }
 
@@ -525,7 +667,8 @@
    lighter text tokens darken on paper; a heading stays with what follows it,
    and a list row, a table row or a receipt card never splits across pages. */
 @media print {
-  :root {
+  :root,
+  .theme-light {
     --text-secondary: #1e293b;
     --text-muted: #334155;
   }

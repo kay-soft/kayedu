@@ -9,7 +9,7 @@
  *
  * What it reads: every key in `Center.logoPath`, `ClassGroup.coverKey`
  * (bucket `logos`), `Membership.photoKey`, `StudentProfile.photoUrl` (bucket
- * `avatars`), and each student's ID card (`id-cards`, `{centerId}/{id}.svg` —
+ * `avatars`), `Membership.signatureKey` (bucket `signatures`, AA7), and each student's ID card (`id-cards`, `{centerId}/{id}.svg` —
  * a profile without a card is not "missing"). A key outside its row's centre
  * folder is refused, never copied.
  *
@@ -31,6 +31,7 @@ import {
   AVATARS_BUCKET,
   ID_CARDS_BUCKET,
   LOGOS_BUCKET,
+  SIGNATURES_BUCKET,
   isPathInCenter,
   sniffImageType,
   studentIdCardPath,
@@ -101,6 +102,9 @@ async function collect(): Promise<Item[]> {
   }
   for (const row of await prisma.membership.findMany({ where: { photoKey: { not: null } }, select: { centerId: true, photoKey: true } })) {
     add("teacher photos", AVATARS_BUCKET, row.centerId, row.photoKey);
+  }
+  for (const row of await prisma.membership.findMany({ where: { signatureKey: { not: null } }, select: { centerId: true, signatureKey: true } })) {
+    add("signatures", SIGNATURES_BUCKET, row.centerId, row.signatureKey);
   }
   for (const row of await prisma.studentProfile.findMany({ select: { id: true, centerId: true, photoUrl: true } })) {
     add("student photos", AVATARS_BUCKET, row.centerId, row.photoUrl);

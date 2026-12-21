@@ -16,7 +16,7 @@ export async function SupportBanner({ branch, endsAt, timeZone }: { branch: stri
   const t = await getTranslations("AdminSupport");
   const locale = await getLocale();
   return (
-    <div role="status" className="bg-danger text-white">
+    <div role="status" className="bg-danger text-danger-on">
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 sm:px-6">
         <LifeBuoy className="size-4 shrink-0" aria-hidden />
         <p className="min-w-0 flex-1 text-sm font-medium">
@@ -27,7 +27,7 @@ export async function SupportBanner({ branch, endsAt, timeZone }: { branch: stri
           <input type="hidden" name="locale" value={locale} />
           <button
             type="submit"
-            className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-white/60 px-3 text-sm font-semibold transition-ui hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:h-9"
+            className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-danger-on/60 px-3 text-sm font-semibold transition-ui hover:bg-danger-on/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger-on md:h-9"
           >
             <LogOut className="size-4" aria-hidden />
             {t("exit")}

@@ -8,7 +8,7 @@ import { assistantActionScope, scopeCan, scopeWorkspace, type AssistantScope } f
 import { prisma } from "@/lib/db/client";
 import type { WorkspaceActor } from "@/lib/db/workspace-attendance";
 import {
-  isWorkspaceClassBuyer,
+  isWorkspaceTeacherStudent,
   searchWorkspaceBuyers,
   workspaceSellWorkbook,
   workspaceVoidWorkbookSale,
@@ -36,7 +36,7 @@ import { displayName } from "@/lib/person-name";
  * transaction — the link, `assistantCan`, the teacher's capability, premium,
  * not archived, the assistant's window, a session on every sale and void —
  * and records actor = the assistant, onBehalfOf = the teacher on every audit
- * row (D-W18). Managing products (create, stock, codes, delete, attach) has
+ * row (D-W18). Managing products (create, stock, delete, attach, Sell at) has
  * no assistant action at all. Nothing here is the boundary.
  */
 
@@ -62,7 +62,7 @@ export async function assistantWorkspaceSellWorkbookAction(
   const parsed = workspaceWorkbookSaleSchema.safeParse(entries);
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { teacherId } = who.data;
-  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, outsideBuyerConfirmed } =
+  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
     parsed.data;
   if (!sessionId) return FORBIDDEN;
 
@@ -76,11 +76,10 @@ export async function assistantWorkspaceSellWorkbookAction(
     buyer: buyerKind === "student" && studentProfileId ? { kind: "student", studentProfileId } : { kind: "walkIn", name: buyerName },
     expectedUnitPrice,
     sessionId,
-    outsideBuyerConfirmed,
   });
   if (!result.ok) return saleRefusal(result);
   revalidateSession(locale, teacherId, workspace.centerId, sessionId);
-  return { status: "sold", saleId: result.sale.id, workbookId, ...(result.codes.length > 0 ? { codes: result.codes } : {}) };
+  return { status: "sold", saleId: result.sale.id, workbookId };
 }
 
 export async function assistantWorkspaceVoidWorkbookSaleAction(
@@ -93,32 +92,33 @@ export async function assistantWorkspaceVoidWorkbookSaleAction(
   const parsed = workspaceWorkbookSaleVoidSchema.safeParse(entries);
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { teacherId } = who.data;
-  const { locale, workspaceId, saleId, reason, codesUsed } = parsed.data;
+  const { locale, workspaceId, saleId, reason } = parsed.data;
 
   const scope = await assistantActionScope(teacherId);
   if (!scope) return FORBIDDEN;
   const workspace = scopeWorkspace(scope, workspaceId);
   if (!workspace) return NOT_FOUND;
-  const result = await workspaceVoidWorkbookSale(prisma, actorOf(scope), workspace.centerId, { saleId, reason, codesUsed });
+  const result = await workspaceVoidWorkbookSale(prisma, actorOf(scope), workspace.centerId, { saleId, reason });
   if (!result.ok) return result.error === "reasonRequired" ? { fieldErrors: { reason: "required" } } : { error: result.error };
   revalidateSession(locale, teacherId, workspace.centerId, result.sessionId);
   return { status: "voided" };
 }
 
-/** The Sell dialog's "is this one of the class's students?" — `payments.workspace` only; a boolean. */
+/** The Sell dialog's "may this student buy it?" (D-AA8-1) — `payments.workspace` only; a boolean. */
 export async function assistantWorkspaceCheckBuyerAction(
   teacherId: string,
   workspaceId: string,
   workbookId: string,
   studentProfileId: string,
+  sessionId: string | null = null,
 ): Promise<boolean | null> {
-  const args = parseActionArgs(workspaceWorkbookBuyerArgs, [workspaceId, workbookId, studentProfileId]);
+  const args = parseActionArgs(workspaceWorkbookBuyerArgs, [workspaceId, workbookId, studentProfileId, sessionId]);
   if (!args) return null;
   const scope = await assistantActionScope(teacherId);
   if (!scope) return null;
   const workspace = scopeWorkspace(scope, args[0]);
   if (!workspace || !scopeCan(scope, "payments.workspace", workspace.centerId)) return null;
-  return isWorkspaceClassBuyer(prisma, workspace.centerId, args[1], args[2]);
+  return isWorkspaceTeacherStudent(prisma, workspace.centerId, args[1], args[2], args[3]);
 }
 
 /** The Sell dialog's buyer search — the workspace's students by name or code, never a phone. */

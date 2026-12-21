@@ -9,6 +9,7 @@ import { writeAuditRow } from "./audit-row.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
 import { withoutAssistantId } from "./request-view.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { newRequestPastRefusal } from "./teacher-requests.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -38,7 +39,7 @@ export type OnBehalfRequest =
   | { type: "NEW_SESSION"; details: SessionRequestDetails }
   | { type: "NEW_CLASS"; details: ClassRequestDetails };
 
-export type OnBehalfRequestResult = { ok: true; id: string } | { ok: false; error: "forbidden" | "notFound" | "branchPaused" };
+export type OnBehalfRequestResult = { ok: true; id: string } | { ok: false; error: "forbidden" | "notFound" | "branchPaused" | "pastDateNotAllowed" };
 
 export async function fileRequestOnBehalf(
   db: PrismaClient,
@@ -50,6 +51,9 @@ export async function fileRequestOnBehalf(
     if (!(await assistantMayAt(tx, { assistantUserId, teacherUserId, centerId, permission: "requests.manage", now }))) {
       return { ok: false, error: "forbidden" };
     }
+    // AA5 (T53): the teacher's own rule — never the branch's past.
+    const past = await newRequestPastRefusal(tx, centerId, request.details, now);
+    if (past) return { ok: false, error: past };
     let classGroupId: string | null = null;
     if (request.type === "NEW_SESSION") {
       // Y9: a one-time session names no class; a class session must be the teacher's own.

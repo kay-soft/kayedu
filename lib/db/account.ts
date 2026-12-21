@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient, Role } from "@prisma/client";
 // module outside the Next.js runtime (same reasoning as lib/db/payments.ts).
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { linkChildrenOfAccount } from "./family-auto-link.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -40,8 +41,10 @@ export type AccountProfileResult = { ok: true } | { ok: false; fieldErrors: { ph
  * sign-up typed. Unique: a number any other person holds there (an account,
  * or a person a branch created) is refused, and nothing is written. A change
  * is audited `account.phone.change` on the same transaction — whether a
- * phone is set, never the number (D-20). It never links anyone: a phone links
- * only a new sign-up (`lib/db/account-link.ts`).
+ * phone is set, never the number (D-20). It never links a person to a branch
+ * record: that is a new sign-up's (`lib/db/account-link.ts`). AA9 (T8): a new
+ * phone does link the account as the parent of a child whose parent phone it
+ * is (`lib/db/family-auto-link.ts`), on the same transaction.
  */
 export async function updateAccountProfile(
   db: PrismaClient,
@@ -76,6 +79,10 @@ export async function updateAccountProfile(
         before: { set: current.phone !== null },
         after: { set: input.phone !== null },
       });
+      // AA9 (T8, D-AA9): the new phone links this account as the parent of
+      // every child whose parent phone equals it. A phone removed or changed
+      // away ends no link (only explicit, audited revocation does).
+      if (input.phone) await linkChildrenOfAccount(tx, { userId, via: "phoneChange" });
     }
     return { ok: true } as const;
   });
@@ -101,6 +108,15 @@ export async function saveUserLocale(db: Db, userId: string, locale: "ar" | "en"
   await db.user.updateMany({ where: { id: userId, NOT: { locale } }, data: { locale } });
 }
 
+/**
+ * The light/dark toggle's write (AA3, D-AA3-8): the person's own `User.theme`
+ * alone. Own row only, never
+ * audited, like `saveUserLocale`.
+ */
+export async function saveUserTheme(db: Db, userId: string, theme: "light" | "dark"): Promise<void> {
+  await db.user.updateMany({ where: { id: userId }, data: { theme } });
+}
+
 /** One branch's record of this person — read-only on the account page. */
 export type RecordOnFile = {
   id: string;
@@ -108,6 +124,7 @@ export type RecordOnFile = {
   role: Role | "STUDENT";
   centerId: string;
   centerName: string;
+  centerNameEn: string | null;
   /** The local name, null where it was never seeded (falls back to the User's). */
   firstName: string | null;
   lastName: string | null;
@@ -134,7 +151,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         firstNameAr: true,
         lastNameAr: true,
         phone: true,
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
     db.studentProfile.findMany({
@@ -146,7 +163,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         firstNameAr: true,
         lastNameAr: true,
         phone: true,
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
   ]);
@@ -158,6 +175,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       role: row.role,
       centerId: row.center.id,
       centerName: row.center.name,
+      centerNameEn: row.center.nameEn,
       firstName: row.firstName,
       lastName: row.lastName,
       firstNameAr: row.firstNameAr,
@@ -170,6 +188,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       role: "STUDENT" as const,
       centerId: row.center.id,
       centerName: row.center.name,
+      centerNameEn: row.center.nameEn,
       firstName: row.firstName,
       lastName: row.lastName,
       firstNameAr: row.firstNameAr,
@@ -192,6 +211,41 @@ export async function hasTeacherMembership(db: Db, userId: string): Promise<bool
     where: { userId, role: "TEACHER", active: true, center: ACCESSIBLE_CENTER },
   });
   return count > 0;
+}
+
+// ── Default subject (AA4, T35) ──────────────────────────────────────────────
+
+/**
+ * Who has a "My subject": an account that signed up as a teacher, or holds an
+ * active TEACHER membership anywhere — a branch or a workspace of their own.
+ */
+export async function hasDefaultSubject(
+  db: Db,
+  user: { id: string; signupIntent: "STUDENT" | "PARENT" | "TEACHER" | null },
+): Promise<boolean> {
+  if (user.signupIntent === "TEACHER") return true;
+  return (await db.membership.count({ where: { userId: user.id, role: "TEACHER", active: true } })) > 0;
+}
+
+/**
+ * Sets (or clears) the person's own `User.defaultSubjectId`. A subject the
+ * platform deactivated can be kept but not newly chosen (R8). A preference: it
+ * writes that one column, is not audited, and decides nothing.
+ */
+export async function setDefaultSubject(
+  db: Db,
+  userId: string,
+  subjectId: string | null,
+): Promise<{ ok: true } | { ok: false; error: "notFound" }> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { defaultSubjectId: true } });
+  if (!user) return { ok: false, error: "notFound" };
+  if (subjectId === user.defaultSubjectId) return { ok: true };
+  if (subjectId !== null) {
+    const subject = await db.catalogSubject.findFirst({ where: { id: subjectId, active: true }, select: { id: true } });
+    if (!subject) return { ok: false, error: "notFound" };
+  }
+  await db.user.update({ where: { id: userId }, data: { defaultSubjectId: subjectId } });
+  return { ok: true };
 }
 
 export type TeacherHistoryResult = { ok: true } | { ok: false; error: "forbidden" };

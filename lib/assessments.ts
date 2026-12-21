@@ -14,6 +14,9 @@
 import type { AssessmentFinalisedBy, AssessmentType } from "@prisma/client";
 
 import { dateKey, parseTimeToMinutes, zonedDateTimeToUtc } from "./scheduling.ts";
+import { ESSAY_MAX_CHARS, countWords } from "./word-count.ts";
+
+export { countWords };
 
 // ── Limits (D-W04, the W2 prompt's validation list) ────────────────────────
 
@@ -32,7 +35,44 @@ export const ASSESSMENT_LIMITS = {
   instructions: 2_000,
   minDuration: 1,
   maxDuration: 600,
+  /** AA11 (D-AA11-3): one word limit for every essay answer of an assessment. */
+  minWordLimit: 1,
+  maxWordLimit: 2_000,
+  defaultWordLimit: 200,
+  /** AA11: an essay answer's characters, whatever its words (a CHECK backs it). */
+  essayChars: ESSAY_MAX_CHARS,
+  /** AA11: a mark's feedback (a CHECK backs it). */
+  feedback: 1_000,
 } as const;
+
+// ── Question kinds and how a result is shown (AA11, T46) ───────────────────
+
+/** D-AA11-1: multiple choice (graded at finalisation) or an essay (marked by the teacher). */
+export const QUESTION_KINDS = ["MULTIPLE_CHOICE", "ESSAY"] as const;
+export type QuestionKind = (typeof QUESTION_KINDS)[number];
+
+/** D-AA11-2: "78 %" or "39 / 50" — a display choice; the stored score is points either way. */
+export const SCORE_MODES = ["PERCENT", "POINTS"] as const;
+export type ScoreMode = (typeof SCORE_MODES)[number];
+
+/** A question with no `kind` (every row before AA11, and the W2 drafts) is multiple choice. */
+export function questionKind(question: { kind?: QuestionKind | null }): QuestionKind {
+  return question.kind ?? "MULTIPLE_CHOICE";
+}
+
+export function isEssay(question: { kind?: QuestionKind | null }): boolean {
+  return questionKind(question) === "ESSAY";
+}
+
+export function hasEssay(questions: readonly { kind?: QuestionKind | null }[]): boolean {
+  return questions.some(isEssay);
+}
+
+/** Why an essay answer cannot be saved, or null: over the word limit, or over the character cap. */
+export function essayTextRefusal(text: string, wordLimit: number): "tooManyWords" | "tooLong" | null {
+  if (text.length > ASSESSMENT_LIMITS.essayChars) return "tooLong";
+  return countWords(text) > wordLimit ? "tooManyWords" : null;
+}
 
 export const EXAM_DEFAULT_DURATION_MINUTES = 30;
 /** D-W03: the default deadline is the next session's start minus this. */
@@ -51,12 +91,17 @@ export type AssessmentSettings = {
   shuffle: boolean;
   showScore: boolean;
   showCorrectAnswers: boolean;
+  /** AA11 (D-AA11-2): Percent for both types. */
+  scoreMode: ScoreMode;
+  /** AA11 (D-AA11-3): 200 words for both types. */
+  essayWordLimit: number;
 };
 
 export function assessmentDefaults(type: AssessmentType): AssessmentSettings {
+  const essays = { scoreMode: "PERCENT" as const, essayWordLimit: ASSESSMENT_LIMITS.defaultWordLimit };
   return type === "EXAM"
-    ? { durationMinutes: EXAM_DEFAULT_DURATION_MINUTES, oneSitting: false, shuffle: true, showScore: false, showCorrectAnswers: false }
-    : { durationMinutes: null, oneSitting: false, shuffle: false, showScore: true, showCorrectAnswers: true };
+    ? { durationMinutes: EXAM_DEFAULT_DURATION_MINUTES, oneSitting: false, shuffle: true, showScore: false, showCorrectAnswers: false, ...essays }
+    : { durationMinutes: null, oneSitting: false, shuffle: false, showScore: true, showCorrectAnswers: true, ...essays };
 }
 
 // ── The default homework deadline (D-W03) ──────────────────────────────────
@@ -108,7 +153,8 @@ export function defaultHomeworkDeadline(input: {
 // ── A draft and its validation (saved on every "Save draft") ───────────────
 
 export type DraftOption = { text: string; isCorrect: boolean };
-export type DraftQuestion = { text: string; points: number; options: DraftOption[] };
+/** AA11: `kind` absent = multiple choice (`questionKind`). An essay has no options. */
+export type DraftQuestion = { kind?: QuestionKind; text: string; points: number; options: DraftOption[] };
 
 export type AssessmentDraft = AssessmentSettings & {
   title: string;
@@ -119,8 +165,10 @@ export type AssessmentDraft = AssessmentSettings & {
   questions: DraftQuestion[];
 };
 
-export function newDraftQuestion(): DraftQuestion {
+export function newDraftQuestion(kind: QuestionKind = "MULTIPLE_CHOICE"): DraftQuestion {
+  if (kind === "ESSAY") return { kind, text: "", points: ASSESSMENT_LIMITS.defaultPoints, options: [] };
   return {
+    kind,
     text: "",
     points: ASSESSMENT_LIMITS.defaultPoints,
     options: Array.from({ length: ASSESSMENT_LIMITS.defaultOptions }, () => ({ text: "", isCorrect: false })),
@@ -141,7 +189,13 @@ export type DraftErrorCode =
   | "windowOrder"
   | "durationLongerThanWindow"
   | "deadlineRequired"
-  | "fieldsForType";
+  | "fieldsForType"
+  /** AA11: an essay question has no options. */
+  | "essayOptions"
+  /** AA11: the essay word limit is a whole number from 1 to 2,000. */
+  | "wordLimitRange"
+  /** AA11: Percent or Points. */
+  | "scoreMode";
 
 /** `path` is "title", "durationMinutes", "questions.3", "questions.3.options.1" … */
 export type DraftError = { path: string; code: DraftErrorCode };
@@ -157,6 +211,16 @@ export function draftErrors(type: AssessmentType, draft: AssessmentDraft): Draft
   if (draft.title.trim() === "") errors.push({ path: "title", code: "titleRequired" });
   else if (draft.title.length > L.title) errors.push({ path: "title", code: "titleTooLong" });
   if ((draft.instructions ?? "").length > L.instructions) errors.push({ path: "instructions", code: "instructionsTooLong" });
+
+  // AA11 (D-AA11-2, D-AA11-3): the result's display and the one essay word limit.
+  if (!(SCORE_MODES as readonly string[]).includes(draft.scoreMode)) errors.push({ path: "scoreMode", code: "scoreMode" });
+  if (
+    !Number.isInteger(draft.essayWordLimit) ||
+    draft.essayWordLimit < L.minWordLimit ||
+    draft.essayWordLimit > L.maxWordLimit
+  ) {
+    errors.push({ path: "essayWordLimit", code: "wordLimitRange" });
+  }
 
   if (draft.durationMinutes !== null) {
     const d = draft.durationMinutes;
@@ -192,6 +256,11 @@ export function draftErrors(type: AssessmentType, draft: AssessmentDraft): Draft
     if (!Number.isInteger(question.points) || question.points < L.minPoints || question.points > L.maxPoints) {
       errors.push({ path: `${at}.points`, code: "pointsRange" });
     }
+    // AA11: an essay is its text and points — no option, so no correct one either.
+    if (isEssay(question)) {
+      if (question.options.length > 0) errors.push({ path: `${at}.options`, code: "essayOptions" });
+      return;
+    }
     if (question.options.length < L.minOptions || question.options.length > L.maxOptions) {
       errors.push({ path: `${at}.options`, code: "optionCount" });
     }
@@ -220,11 +289,15 @@ export function readiness(
     { key: "hasQuestions", ok: questions.length > 0 },
     {
       key: "allTextFilled",
-      ok: questions.length > 0 && questions.every((q) => q.text.trim() !== "" && q.options.every((o) => o.text.trim() !== "")),
+      ok:
+        questions.length > 0 &&
+        questions.every((q) => q.text.trim() !== "" && (isEssay(q) || q.options.every((o) => o.text.trim() !== ""))),
     },
+    // AA11 (D-AA11-1): every multiple-choice question still needs exactly one
+    // correct option; an essay needs only its text and points.
     {
       key: "oneCorrectEach",
-      ok: questions.length > 0 && questions.every((q) => q.options.filter((o) => o.isCorrect).length === 1),
+      ok: questions.length > 0 && questions.every((q) => isEssay(q) || q.options.filter((o) => o.isCorrect).length === 1),
     },
   ];
   if (type === "EXAM") {
@@ -279,11 +352,13 @@ export const STUDENT_ASSESSMENT_SELECT = {
   durationMinutes: true,
   oneSitting: true,
   shuffle: true,
+  essayWordLimit: true,
   questions: {
     orderBy: { position: "asc" },
     select: {
       id: true,
       position: true,
+      kind: true,
       text: true,
       points: true,
       options: { orderBy: { position: "asc" }, select: { id: true, position: true, text: true } },
@@ -292,7 +367,8 @@ export const STUDENT_ASSESSMENT_SELECT = {
 } as const;
 
 export type StudentOption = { id: string; text: string };
-export type StudentQuestion = { id: string; text: string; points: number; options: StudentOption[] };
+/** AA11: an essay has `kind` ESSAY and no options. */
+export type StudentQuestion = { id: string; kind: QuestionKind; text: string; points: number; options: StudentOption[] };
 export type StudentAssessment = {
   id: string;
   type: AssessmentType;
@@ -303,6 +379,8 @@ export type StudentAssessment = {
   deadline: Date | null;
   durationMinutes: number | null;
   oneSitting: boolean;
+  /** AA11 (D-AA11-3): every essay answer's word limit. */
+  essayWordLimit: number;
   totalPoints: number;
   questions: StudentQuestion[];
 };
@@ -318,9 +396,13 @@ export type StudentAssessmentSource = {
   deadline: Date | null;
   durationMinutes: number | null;
   oneSitting: boolean;
+  /** AA11: absent = the default (200). */
+  essayWordLimit?: number;
   questions: readonly {
     id: string;
     position: number;
+    /** AA11: absent = multiple choice. */
+    kind?: QuestionKind;
     text: string;
     points: number;
     options: readonly { id: string; position: number; text: string }[];
@@ -345,6 +427,7 @@ export function toStudentAssessment(
   };
   const questions = arrange(byPosition(source.questions), order?.questions).map((question) => ({
     id: question.id,
+    kind: questionKind(question),
     text: question.text,
     points: question.points,
     options: arrange(byPosition(question.options), order?.options[question.id]).map((option) => ({
@@ -362,6 +445,7 @@ export function toStudentAssessment(
     deadline: source.deadline,
     durationMinutes: source.durationMinutes,
     oneSitting: source.oneSitting,
+    essayWordLimit: source.essayWordLimit ?? ASSESSMENT_LIMITS.defaultWordLimit,
     totalPoints: totalPoints(questions),
     questions,
   };
@@ -519,18 +603,121 @@ export function percentage(score: number, maxScore: number): number {
   return maxScore > 0 ? Math.round((score * 100) / maxScore) : 0;
 }
 
+// ── Marking and what a student sees of it (AA11, D-AA11-4–D-AA11-8) ────────
+
+/** A final attempt's marking: no essay, an essay waiting for its mark, or marked. */
+export type GradingStatus = "NOT_NEEDED" | "PENDING" | "GRADED";
+
+type RevealClock = Pick<AssessmentTiming, "type" | "windowEnd" | "deadline"> & { showScore: boolean };
+
+/**
+ * D-AA11-7 (rule 11): when a student or parent may read the score. With no
+ * essay (NOT_NEEDED) nothing changes: the frozen score shows on submit when
+ * showScore is on (D-W06). With an essay the score exists only once GRADED,
+ * and shows only when showScore is on **and** the assessment has closed — the
+ * same moment the essay marks and feedback show (`essayMarksVisible`).
+ */
+export function studentScoreVisible(
+  assessment: RevealClock,
+  attempt: { submittedAt: Date | null; score: number | null; maxScore: number | null; gradingStatus?: GradingStatus | null },
+  now: Date,
+): boolean {
+  if (!assessment.showScore || attempt.submittedAt === null || attempt.score === null || attempt.maxScore === null) return false;
+  const status = attempt.gradingStatus ?? "NOT_NEEDED";
+  if (status === "NOT_NEEDED") return true;
+  return status === "GRADED" && hasClosed(assessment, now);
+}
+
+/**
+ * D-AA11-7: an essay's mark and feedback reach the student only when ALL hold —
+ * the attempt is final and GRADED, showScore is on, and the assessment has
+ * closed (an extension moves it). Never who marked it. showCorrectAnswers plays
+ * no part: an essay has no correct answer.
+ */
+export function essayMarksVisible(
+  assessment: RevealClock,
+  attempt: { submittedAt: Date | null; gradingStatus: GradingStatus | null },
+  now: Date,
+): boolean {
+  return attempt.submittedAt !== null && attempt.gradingStatus === "GRADED" && assessment.showScore && hasClosed(assessment, now);
+}
+
+/** "Waiting for your teacher's mark": a final attempt still PENDING, on an assessment whose score the student will see. */
+export function awaitingMark(
+  assessment: { showScore: boolean },
+  attempt: { submittedAt: Date | null; gradingStatus: GradingStatus | null } | null,
+): boolean {
+  return assessment.showScore && attempt !== null && attempt.submittedAt !== null && attempt.gradingStatus === "PENDING";
+}
+
+export type EssayMark = { questionId: string; points: number | null; feedback: string | null };
+export type MarkErrorCode = "pointsRange" | "feedbackTooLong" | "unmarked" | "unknownQuestion";
+export type MarkError = { questionId: string; code: MarkErrorCode };
+
+/**
+ * D-AA11-5: the marks typed for one attempt's essays. Each is a whole number
+ * from 0 to the question's points (empty = not marked yet), feedback up to
+ * 1,000 characters. `complete` ("Finish grading", or a correction of a graded
+ * attempt) needs every essay marked. Empty array = savable.
+ */
+export function markErrors(
+  essays: readonly { id: string; points: number }[],
+  marks: readonly EssayMark[],
+  complete: boolean,
+): MarkError[] {
+  const errors: MarkError[] = [];
+  const byId = new Map(essays.map((essay) => [essay.id, essay]));
+  const given = new Map(marks.map((mark) => [mark.questionId, mark]));
+  for (const mark of marks) {
+    const essay = byId.get(mark.questionId);
+    if (!essay) {
+      errors.push({ questionId: mark.questionId, code: "unknownQuestion" });
+      continue;
+    }
+    if (mark.points !== null && (!Number.isInteger(mark.points) || mark.points < 0 || mark.points > essay.points)) {
+      errors.push({ questionId: mark.questionId, code: "pointsRange" });
+    }
+    if ((mark.feedback ?? "").length > ASSESSMENT_LIMITS.feedback) errors.push({ questionId: mark.questionId, code: "feedbackTooLong" });
+  }
+  if (complete) {
+    for (const essay of essays) {
+      const mark = given.get(essay.id);
+      if (!mark || mark.points === null) errors.push({ questionId: essay.id, code: "unmarked" });
+    }
+  }
+  return errors;
+}
+
+/** D-AA11-5: the marked score — the frozen multiple-choice points plus every essay's mark. */
+export function markedScore(autoScore: number, essayPoints: readonly number[]): number {
+  return essayPoints.reduce((sum, points) => sum + points, autoScore);
+}
+
 // ── Grading (D-W09) ────────────────────────────────────────────────────────
 
-export type GradableQuestion = { id: string; points: number; options: readonly { id: string; isCorrect: boolean }[] };
+export type GradableQuestion = {
+  id: string;
+  /** AA11: absent = multiple choice. */
+  kind?: QuestionKind;
+  points: number;
+  options: readonly { id: string; isCorrect: boolean }[];
+};
 export type GradedAnswer = { questionId: string; optionId: string | null; isCorrect: boolean; pointsAwarded: number };
 
-/** Grades the saved answers. A question with no saved option scores 0. */
+/**
+ * Grades the saved answers. A question with no saved option scores 0.
+ *
+ * AA11 (D-AA11-4): only the multiple-choice questions are graded here — `score`
+ * is their points (the attempt's `autoScore`) and `answers` holds them alone;
+ * an essay is never marked right or wrong. `maxScore` is every question's
+ * points, essays included. `hasEssay` says whether the attempt waits for marks.
+ */
 export function gradeAnswers(
   questions: readonly GradableQuestion[],
   saved: readonly { questionId: string; optionId: string | null }[],
-): { score: number; maxScore: number; answers: GradedAnswer[] } {
+): { score: number; maxScore: number; answers: GradedAnswer[]; hasEssay: boolean } {
   const chosen = new Map(saved.map((answer) => [answer.questionId, answer.optionId]));
-  const answers = questions.map((question): GradedAnswer => {
+  const answers = questions.filter((question) => !isEssay(question)).map((question): GradedAnswer => {
     const optionId = chosen.get(question.id) ?? null;
     const isCorrect = optionId !== null && question.options.some((option) => option.id === optionId && option.isCorrect);
     return { questionId: question.id, optionId, isCorrect, pointsAwarded: isCorrect ? question.points : 0 };
@@ -539,6 +726,7 @@ export function gradeAnswers(
     score: answers.reduce((sum, answer) => sum + answer.pointsAwarded, 0),
     maxScore: totalPoints(questions),
     answers,
+    hasEssay: hasEssay(questions),
   };
 }
 

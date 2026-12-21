@@ -3,16 +3,17 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose: `ensureStudentProfile` (lib/db/reservations.ts)
 // and the gates (`check:student-portal`, `check:people`) run this outside
 // Next, so what a new branch profile is seeded with is the REAL rule.
-import { centerGradeById } from "./catalog.ts";
+import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { gradeChangeBlockers, recordSelfGradeChange, type GradeChangeBlocker } from "./school-year.ts";
 
 /**
  * The student's own study details (F4, docs/00 §4.3 "Study details",
  * §5.1 "Two-layer grade"): `User.gradeId`, the grade **the student says they
- * are in**. It is a different thing from `StudentProfile.gradeId`, **the
- * grade a branch has on file** — the account grade seeds a *new* branch
- * profile and pre-selects Discover's grade filter, and never changes any
+ * are in**, and since AA4 (D-AA4-8) `User.educationSystemId`, the system they
+ * study. They are different things from `StudentProfile.gradeId` and
+ * `.educationSystemId`, **what a branch has on file** — the account's seed a
+ * *new* branch profile and pre-select Discover's filters, and never change any
  * branch record (CLAUDE.md rule 4). Nothing in this file writes a
  * `StudentProfile` after it exists, except the one explicit, audited staff
  * action `applyAccountGrade`.
@@ -20,45 +21,67 @@ import { gradeChangeBlockers, recordSelfGradeChange, type GradeChangeBlocker } f
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
+/** The two halves of the account's study details. */
+export type StudyField = "gradeId" | "educationSystemId";
+
 export type AccountGradeResult =
   | { ok: true; gradeId: string | null }
-  | { ok: false; error: "notFound" }
+  /** `field`: which of the two was not an active catalog entry (absent: the account itself). */
+  | { ok: false; error: "notFound"; field?: StudyField }
   | { ok: false; error: "classesRunning"; blockers: GradeChangeBlocker[] };
 
 /**
- * Sets (or clears) the caller's own account grade. A grade the platform has
- * deactivated can be kept but not newly chosen (R8, as everywhere). Touches
- * `User.gradeId` and nothing else — no branch record, no enrolment.
+ * Sets (or clears) the caller's own account grade and, when `educationSystemId`
+ * is given (AA4; absent = left as it is), their education system. An entry the
+ * platform has deactivated can be kept but not newly chosen (R8, as
+ * everywhere). Touches those two `User` columns and nothing else — no branch
+ * record, no enrolment.
  *
  * Y18 (D-Y18): refused while the student has ACTIVE enrolments in running
  * classes (active, not ended) of the **current** account grade —
  * `classesRunning`, with the list, so the page can offer Leave class for each.
- * A change also answers the current year-end prompt of the new grade's system
- * (`recordSelfGradeChange`, CHANGED), on the same transaction.
+ * A change of system alone is never refused (D-AA4-9): no class depends on it.
+ * Either change also answers the current year-end prompt of the system they are
+ * now in (`recordSelfGradeChange`, CHANGED), on the same transaction.
  */
 export async function setAccountGrade(
   db: PrismaClient,
   userId: string,
   gradeId: string | null,
   now: Date = new Date(),
-  /** Y19 (D-Y19): runs on the change's own transaction, only when the grade changed — the platform admin's audit row. */
-  onChanged?: (tx: Prisma.TransactionClient, from: string | null) => Promise<void>,
+  /** Y19 (D-Y19): runs on the change's own transaction, with what changed — the platform admin's audit row. */
+  onChanged?: (tx: Prisma.TransactionClient, changed: StudyField[]) => Promise<void>,
+  educationSystemId?: string | null,
 ): Promise<AccountGradeResult> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { gradeId: true } });
+  const user = await db.user.findUnique({ where: { id: userId }, select: { gradeId: true, educationSystemId: true } });
   if (!user) return { ok: false, error: "notFound" };
-  if (gradeId === user.gradeId) return { ok: true, gradeId };
-  if (gradeId !== null) {
+  const systemId = educationSystemId === undefined ? user.educationSystemId : educationSystemId;
+  const fields: StudyField[] = [
+    ...(gradeId !== user.gradeId ? (["gradeId"] as const) : []),
+    ...(systemId !== user.educationSystemId ? (["educationSystemId"] as const) : []),
+  ];
+  if (fields.length === 0) return { ok: true, gradeId };
+  if (fields.includes("gradeId") && gradeId !== null) {
     const grade = await db.catalogGrade.findFirst({ where: { id: gradeId, active: true }, select: { id: true } });
-    if (!grade) return { ok: false, error: "notFound" };
+    if (!grade) return { ok: false, error: "notFound", field: "gradeId" };
   }
-  const blockers = await gradeChangeBlockers(db, userId, user.gradeId, now);
-  if (blockers.length > 0) return { ok: false, error: "classesRunning", blockers };
+  if (fields.includes("educationSystemId") && systemId !== null) {
+    const system = await db.catalogEducationSystem.findFirst({ where: { id: systemId, active: true }, select: { id: true } });
+    if (!system) return { ok: false, error: "notFound", field: "educationSystemId" };
+  }
+  if (fields.includes("gradeId")) {
+    const blockers = await gradeChangeBlockers(db, userId, user.gradeId, now);
+    if (blockers.length > 0) return { ok: false, error: "classesRunning", blockers };
+  }
   return db.$transaction(async (tx): Promise<AccountGradeResult> => {
-    // Only from the grade the rule was checked against: a concurrent change is refused, not overwritten.
-    const changed = await tx.user.updateMany({ where: { id: userId, gradeId: user.gradeId }, data: { gradeId } });
+    // Only from what the rule was checked against: a concurrent change is refused, not overwritten.
+    const changed = await tx.user.updateMany({
+      where: { id: userId, gradeId: user.gradeId, educationSystemId: user.educationSystemId },
+      data: { gradeId, educationSystemId: systemId },
+    });
     if (changed.count !== 1) return { ok: false, error: "notFound" };
-    await recordSelfGradeChange(tx, userId, gradeId, now);
-    if (onChanged) await onChanged(tx, user.gradeId);
+    await recordSelfGradeChange(tx, userId, now);
+    if (onChanged) await onChanged(tx, fields);
     return { ok: true, gradeId };
   });
 }
@@ -103,18 +126,20 @@ export async function latestDeclaredParent(db: Db, studentUserId: string): Promi
 
 /**
  * What a brand-new branch profile starts with beyond the name and contact
- * (`ensureStudentProfile`): the account grade — only when **this branch
- * offers it** (its own active catalog pick, SEC-49: the completion form
- * accepts nothing else) — and the declared parent. When both a grade and a
- * parent phone are present the profile is already whole, so the one-time
- * completion form (M18, D-11) is not shown; otherwise it still is.
+ * (`ensureStudentProfile`): the account grade and education system (AA4) —
+ * each only when **this branch offers it** (its own active catalog pick,
+ * SEC-49: the completion form accepts nothing else) — and the declared parent.
+ * When both a grade and a parent phone are present the profile is already
+ * whole, so the one-time completion form (M18, D-11) is not shown; otherwise
+ * it still is. A missing system never holds a profile back: staff fill it in.
  */
 export async function seedFromAccount(
   db: Db,
   centerId: string,
-  user: { id: string; gradeId: string | null },
+  user: { id: string; gradeId: string | null; educationSystemId: string | null },
 ): Promise<{
   gradeId: string | null;
+  educationSystemId: string | null;
   parentFirstName: string | null;
   parentLastName: string | null;
   parentFirstNameAr: string | null;
@@ -122,13 +147,15 @@ export async function seedFromAccount(
   parentPhone: string | null;
   profileCompletedAt: Date | null;
 }> {
-  const [grade, parent] = await Promise.all([
+  const [grade, system, parent] = await Promise.all([
     user.gradeId ? centerGradeById(db, centerId, user.gradeId) : null,
+    user.educationSystemId ? centerEducationSystemById(db, centerId, user.educationSystemId) : null,
     latestDeclaredParent(db, user.id),
   ]);
   const gradeId = grade && grade.active && grade.catalogActive ? grade.id : null;
   return {
     gradeId,
+    educationSystemId: system && system.active && system.catalogActive ? system.id : null,
     parentFirstName: parent?.firstName ?? null,
     parentLastName: parent?.lastName ?? null,
     parentFirstNameAr: parent?.firstNameAr ?? null,

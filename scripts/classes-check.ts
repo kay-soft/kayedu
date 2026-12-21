@@ -25,6 +25,10 @@
  * isolation — plus a spot-check that a fresh `Membership` defaults
  * `isTrustedTeacher=true`.
  *
+ * AA5 (T13): a class's link to its term, "Copy to next term" (students moved
+ * through `enrolStudent`, seats respected, the old class untouched) and "End
+ * this term's classes now" — `scripts/lib/aa5-cases.ts`.
+ *
  * It needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
@@ -50,11 +54,13 @@ import {
 } from "../lib/scheduling.ts";
 import {
   classGroupSchema,
+  classGroupUpdateSchema,
   classScheduleSchema,
 } from "../lib/validation/classes.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { inClassTransaction, materializeClassSessions } from "../lib/db/class-sessions.ts";
 import { catalogLabel } from "../lib/catalog.ts";
+import { termClassesCases } from "./lib/aa5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -138,6 +144,9 @@ async function cleanup() {
     where: { nameEn: { startsWith: CATALOG_PREFIX } },
   });
   await prisma.catalogGrade.deleteMany({
+    where: { nameEn: { startsWith: CATALOG_PREFIX } },
+  });
+  await prisma.catalogEducationSystem.deleteMany({
     where: { nameEn: { startsWith: CATALOG_PREFIX } },
   });
 }
@@ -260,6 +269,7 @@ function checkPurePrimitives() {
     !classGroupSchema.safeParse({
       locale: "en",
       teacherId: "t",
+      educationSystemId: "sys", // AA4: every class form names one
       price: "120",
       centerShareType: "PERCENTAGE",
       shareValue: "150",
@@ -291,9 +301,10 @@ function checkPurePrimitives() {
   );
   // R1 removed the per-class Excused toggle (M10) and attendanceRequired: a
   // stale form still posting either key parses, and neither reaches a write.
-  const staleClassForm = classGroupSchema.safeParse({
+  const classForm = {
     locale: "en",
     teacherId: "t",
+    educationSystemId: "sys",
     price: "120",
     centerShareType: "FIXED",
     shareValue: "15",
@@ -301,6 +312,17 @@ function checkPurePrimitives() {
     startDate: "2026-10-09",
     endDate: "2027-04-01",
     lateThresholdMinutes: "10",
+  };
+  // AA4 (D-AA4-4): the column stays nullable for old classes; the form does not.
+  const withoutSystem = [classGroupSchema.safeParse({ ...classForm, educationSystemId: "" }), classGroupUpdateSchema.safeParse({ ...classForm, id: "c", educationSystemId: "" })];
+  check(
+    "AA4: a new class and an edited one need an education system (systemRequired)",
+    withoutSystem.every((result) => !result.success && result.error.issues.map((issue) => `${issue.path.join(".")}:${issue.message}`).join() === "educationSystemId:systemRequired") &&
+      classGroupUpdateSchema.safeParse({ ...classForm, id: "c" }).success,
+    JSON.stringify(withoutSystem.map((result) => (result.success ? "ok" : result.error.issues))),
+  );
+  const staleClassForm = classGroupSchema.safeParse({
+    ...classForm,
     allowExcused: "on",
     attendanceRequired: "on",
   });
@@ -412,6 +434,10 @@ async function main() {
     data: { nameAr: `${CATALOG_PREFIX} Grade 10`, nameEn: `${CATALOG_PREFIX} Grade 10` },
   });
 
+  const systemA = await prisma.catalogEducationSystem.create({
+    data: { nameAr: `${CATALOG_PREFIX} System`, nameEn: `${CATALOG_PREFIX} System` },
+  });
+
   // ── 1. Two classes generate correct sessions across two weekly slots ─────
   const classGroupInput = parse(
     classGroupSchema,
@@ -420,6 +446,7 @@ async function main() {
       teacherId: teacherA.user.id,
       subjectId: subjectA.id,
       gradeId: gradeA.id,
+      educationSystemId: systemA.id,
       roomId: roomA1.id,
       price: "120",
       centerShareType: "PERCENTAGE",
@@ -438,6 +465,7 @@ async function main() {
       teacherId: classGroupInput.teacherId,
       subjectId: classGroupInput.subjectId,
       gradeId: classGroupInput.gradeId,
+      educationSystemId: classGroupInput.educationSystemId,
       roomId: classGroupInput.roomId,
       price: classGroupInput.price,
       centerShareType: classGroupInput.centerShareType,
@@ -863,6 +891,9 @@ async function main() {
   );
   const classesInB = await prisma.classGroup.findMany({ where: scopedWhere(centerB.id) });
   check("A scoped class list for Center B contains none of Center A's classes", classesInB.length === 0);
+
+  // ── 10. A class and its term (AA5) ───────────────────────────────────────
+  await termClassesCases(prisma, check);
 }
 
 main()

@@ -12,6 +12,8 @@ import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import type { Permission } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftState } from "@/lib/client/form-draft";
 
 function actionMessageKey(action: Permission): string {
   return action.replaceAll(".", "_");
@@ -65,7 +67,7 @@ function Cell({
   );
 }
 
-export function PermissionMatrixForm({
+function PermissionMatrixFormFields({
   roles,
   actions,
   editableByRole,
@@ -98,7 +100,7 @@ export function PermissionMatrixForm({
 
   // One state for the whole grid, shown by both layouts; `baseline` is what
   // was last saved, so the button can say how many changes it would apply.
-  const [grants, setGrants] = useState<Record<string, boolean>>(checked);
+  const [grants, setGrants] = useDraftState<Record<string, boolean>>("grants", checked);
   const [baseline, setBaseline] = useState<Record<string, boolean>>(checked);
   const submitted = useRef<Record<string, boolean> | null>(null);
   useEffect(() => {
@@ -122,6 +124,7 @@ export function PermissionMatrixForm({
       className="flex flex-col gap-4"
       noValidate
     >
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {/* Exactly one field per granted, editable cell — the same
           `grant__<role>__<action>` = "on" the action has always read. */}
@@ -236,5 +239,14 @@ export function PermissionMatrixForm({
         </SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function PermissionMatrixForm(props: Parameters<typeof PermissionMatrixFormFields>[0]) {
+  return (
+    <FormDraft form="permissions">
+      <PermissionMatrixFormFields {...props} />
+    </FormDraft>
   );
 }

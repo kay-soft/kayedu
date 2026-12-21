@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Ban, Lock, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { AttendanceControl } from "@/components/center/attendance-control";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
@@ -21,6 +20,7 @@ import type { WorkspaceSessionRosterRow } from "@/lib/db/workspace-attendance";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { IDLE_WORKSPACE_SESSION_STATE, type WorkspaceSessionActionState } from "@/lib/validation/workspace-sessions";
 import { displayName } from "@/lib/person-name";
 
@@ -65,7 +65,7 @@ const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" }
  * (`students.phones`).
  *
  * Z8 (D-Z08 item 3): **Record payment** carries the Y14 "Bought …" rows of
- * the workbooks and codes the session offers (`offers`); the ticked ones are
+ * the workbooks the session offers (`offers`); the ticked ones are
  * sold on the payment's own transaction, and the answer names what was sold
  * (each code shown once, to the seller) and what had run out. A refused
  * workbook part records nothing and says why.
@@ -95,7 +95,7 @@ export function WorkspaceSessionRoster({
   extraFields?: Record<string, string>;
   canCheckIn?: boolean;
   canPay?: boolean;
-  /** Z8 — the workbooks and codes this session offers ("Bought …" on Record payment). */
+  /** Z8 — the workbooks this session offers ("Bought …" on Record payment). */
   offers?: WorkbookOffer[];
 }) {
   const t = useTranslations("WorkspaceSession");
@@ -159,6 +159,13 @@ function RosterRow({
   const [absentOpen, setAbsentOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  // AA6 (T17): a refused move links to the row of each student who paid.
+  const rowRef = useRef<HTMLLIElement>(null);
+  const openMoneyForm = useCallback((action: MoneyRowAction) => {
+    setVoidOpen(action === "void");
+    setRefundOpen(action === "refund");
+  }, []);
+  useMoneyRowLink(row.studentProfileId, rowRef, openMoneyForm);
   const [checkInState, checkInAction] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
   const [attendanceState, attendanceAction, attendancePending] = useGuardedActionState(
     async (previous: WorkspaceSessionActionState, formData: FormData) => {
@@ -201,14 +208,15 @@ function RosterRow({
       : t("notCheckedIn");
 
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-border p-3">
+    <li ref={rowRef} className="flex flex-col gap-3 rounded-xl border border-border p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="break-words text-sm font-medium text-text-primary">{name}</p>
           <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <Ltr>{row.studentCode}</Ltr>
             {row.phone ? <Ltr>{formatPhone(row.phone)}</Ltr> : null}
-            {row.enrolled ? null : <span>{t("noLongerEnrolled")}</span>}
+            {/* AA10: registered for this session through a link — a drop-in on this one session. */}
+            {row.enrolled ? null : row.booked ? <Badge variant="info">{t("registeredByLink")}</Badge> : <span>{t("noLongerEnrolled")}</span>}
           </p>
         </div>
         {/* The status is always a word (never colour alone); "Not arrived" and "Not checked in" are neutral. */}
@@ -217,7 +225,7 @@ function RosterRow({
         </Badge>
       </div>
 
-      {attendanceLive && !checkedIn && row.enrolled ? (
+      {attendanceLive && !checkedIn && (row.enrolled || row.booked) ? (
         <form action={checkInAction}>
           {studentFields}
           <SubmitButton className="h-11 w-full px-4 sm:w-auto">
@@ -369,7 +377,7 @@ function RosterRow({
           <p className="text-sm text-text-primary">{t("amount", { amount: priceLabel })}</p>
           <p className="text-xs text-text-muted">{t("amountNote")}</p>
           {/* Z8 (D-Z08 item 3) — sold on the payment's own transaction. */}
-          <WorkbookPurchaseRows offers={offers} idPrefix={`ws-${row.studentProfileId}`} buyerId={row.studentProfileId} />
+          <WorkbookPurchaseRows offers={offers} idPrefix={`ws-${row.studentProfileId}`} />
           <SubmitButton className="w-full sm:w-auto sm:self-start">{tRoster("recordPayment")}</SubmitButton>
         </form>
       ) : null}
@@ -388,7 +396,7 @@ function RosterRow({
   );
 }
 
-/** Z8 — what a payment sold with it (each code once, to the seller) and what had run out. */
+/** Z8 — what a payment sold with it and what had run out. */
 function PaidOutcome({
   state,
   text,
@@ -406,7 +414,6 @@ function PaidOutcome({
           {line}
         </FormMessage>
       ))}
-      {outcome.codes.length > 0 ? <SoldCodesList groups={outcome.codes} /> : null}
     </div>
   );
 }

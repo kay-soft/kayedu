@@ -9,8 +9,10 @@ import {
   UnlinkChildButton,
 } from "@/app/[locale]/account/family-controls";
 import { LeaveAssistantButton } from "@/app/[locale]/account/assistant-controls";
+import { removeOwnSignatureAction, saveOwnSignatureAction } from "@/app/[locale]/account/signature-actions";
 import { StudyDetailsForm } from "@/app/[locale]/account/study-details-form";
 import { YearEndChoice } from "@/components/student/year-end-choice";
+import { DefaultSubjectForm } from "@/app/[locale]/account/default-subject-form";
 import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
@@ -19,29 +21,34 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageSection } from "@/components/shared/page-section";
+import { SignatureControls } from "@/components/shared/signature-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { premiumStatus } from "@/lib/auth/premium";
-import { hasTeacherMembership } from "@/lib/db/account";
+import { branchName } from "@/lib/branch-name";
+import { hasDefaultSubject, hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { showsStudyDetails } from "@/lib/db/account-study";
 import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
 import { schoolYearLabel } from "@/lib/school-year";
 import { yearPromptView } from "@/lib/year-prompt-view";
-import { listCatalogGrades } from "@/lib/db/catalog";
+import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
-import { gradePickerData } from "@/lib/student-grade-options";
+import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
+import { mediaUploadsEnabled } from "@/lib/media";
+import { studyPickerData } from "@/lib/student-grade-options";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
+import { catalogLabel } from "@/lib/catalog";
 
 /**
  * Account settings' two named extension points (F2). Each renders **nothing**
  * until the prompt that owns it fills it in — no heading, no empty card:
  *
  * - `StudyDetailsSection` — a student's own study details (F4, filled: the
- *   account grade);
+ *   account grade and education system);
  * - `FamilySection` — family links (F3, filled: parent onboarding, OD-6).
  *
  * They take the signed-in `User` and live on the page between Profile and
@@ -50,8 +57,8 @@ import { displayName } from "@/lib/person-name";
 export type AccountSectionProps = { user: User };
 
 /**
- * Account → Study details (F4, docs/04 §11.23): the student's own grade, for an
- * account that signed up as a student or holds a profile at any branch —
+ * Account → Study details (F4, docs/04 §11.23): the student's own grade and
+ * education system (AA4), for an account that signed up as a student or holds a profile at any branch —
  * nothing for anyone else. It says plainly that it never changes a branch's
  * record: each branch keeps its own grade on file.
  */
@@ -59,21 +66,18 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
   if (!(await showsStudyDetails(prisma, user))) return null;
 
   const now = new Date();
-  const [t, tPicker, tCommon, tYear, locale, grades, prompt, decision] = await Promise.all([
+  const [t, tCommon, tYear, locale, grades, systems, prompt, decision] = await Promise.all([
     getTranslations("Account.study"),
-    getTranslations("Account.study.picker"),
     getTranslations("Settings.common"),
     getTranslations("YearEnd"),
     getLocale(),
-    listCatalogGrades(prisma, undefined, false),
-    // Y18 (D-Y18): this year's prompt, or this year's decision, for the account grade's system.
+    listCatalogGrades(prisma, false),
+    listCatalogEducationSystems(prisma, false),
+    // Y18 (D-Y18): this year's prompt, or this year's decision, for the account's own system (AA4).
     pendingYearPrompt(prisma, user.id, now),
     currentYearDecision(prisma, user.id, now),
   ]);
-  const data = gradePickerData(locale, grades, user.gradeId, {
-    noSystem: tPicker("noSystem"),
-    inactive: tCommon("inactive"),
-  });
+  const data = studyPickerData(locale, { grades, systems }, user, tCommon("inactive"));
   const promptView = prompt ? yearPromptView(prompt, locale) : null;
 
   return (
@@ -101,7 +105,11 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
                 })}
               </p>
             ) : null}
-            <StudyDetailsForm data={data} gradeId={user.gradeId ?? ""} />
+            <StudyDetailsForm
+              data={data}
+              gradeId={user.gradeId ?? ""}
+              educationSystemId={user.educationSystemId ?? ""}
+            />
           </CardContent>
         </Card>
       </div>
@@ -172,7 +180,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                           <span className="text-sm font-medium break-words text-text-primary">
                             {invitation.source === "STUDENT_INVITE"
                               ? tStudent("pendingFor", { name: invitation.declaredParent ? displayName(invitation.declaredParent, locale) : "—" })
-                              : tStudent("pendingBranch", { branch: invitation.branchName ?? "—" })}
+                              : tStudent("pendingBranch", { branch: invitation.branch ? branchName(invitation.branch, locale) : "—" })}
                           </span>
                           <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
                             <KeyRound className="size-3.5 shrink-0" aria-hidden />
@@ -225,7 +233,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="text-sm font-medium break-words text-text-primary">{displayName(child, locale)}</span>
                         <span className="text-xs text-text-secondary">
-                          {child.branches.length > 0 ? child.branches.join(" · ") : tParent("noBranch")}
+                          {child.branches.length > 0 ? child.branches.map((branch) => branchName(branch, locale)).join(" · ") : tParent("noBranch")}
                         </span>
                         <span className="text-xs text-text-muted">
                           {tParent("since", { date: formatDate(child.since, locale) })}
@@ -258,6 +266,37 @@ export async function FamilySection({ user }: AccountSectionProps) {
 }
 
 /**
+ * Account → "My subject" (AA4, T35; docs/04 §11.27): the teacher's default
+ * subject — for an account that signed up as a teacher or teaches anywhere.
+ */
+export async function DefaultSubjectSection({ user }: AccountSectionProps) {
+  if (!(await hasDefaultSubject(prisma, user))) return null;
+  const [t, tCommon, locale, subjects] = await Promise.all([
+    getTranslations("Account.defaultSubject"),
+    getTranslations("Settings.common"),
+    getLocale(),
+    listCatalogSubjects(prisma, false),
+  ]);
+  const options = subjects
+    .filter((subject) => subject.active || subject.id === user.defaultSubjectId)
+    .map((subject) => ({
+      value: subject.id,
+      label: subject.active ? catalogLabel(locale, subject) : `${catalogLabel(locale, subject)} · ${tCommon("inactive")}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
+
+  return (
+    <PageSection id="my-subject" title={t("title")} description={t("description")}>
+      <Card>
+        <CardContent>
+          <DefaultSubjectForm subjects={options} defaultSubjectId={user.defaultSubjectId ?? ""} />
+        </CardContent>
+      </Card>
+    </PageSection>
+  );
+}
+
+/**
  * Account → "History shown in my teacher portal" (U6, docs/04 §11.27): how
  * far back this person's own teacher portal shows — only for someone with an
  * active teacher membership, nothing for anyone else.
@@ -282,14 +321,15 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
 /**
  * Account → Premium (W6, D-W35, docs/04 §11.36): every account, whatever its
  * role — premium belongs to the person, not a branch. The status (Not premium,
- * Premium until <date>, Expired on <date>, and "Ends in n days" within
+ * Premium until <date>, Premium from <date> (AA2 — a start still ahead),
+ * Expired on <date>, and "Ends in n days" within
  * `PREMIUM_ENDING_SOON_DAYS`), what premium adds, and how to get it: by
  * contacting KayEdu. No payment and no self-serve in v1. Worked out from
  * `User.premiumUntil` on this request (`premiumStatus`), never stored.
  */
 export async function PremiumSection({ user }: AccountSectionProps) {
   const [t, locale] = await Promise.all([getTranslations("Account.premium"), getLocale()]);
-  const status = premiumStatus(user.premiumUntil, new Date());
+  const status = premiumStatus(user, new Date());
   const features = ["assistants", "workspaces", "assessments"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
@@ -305,9 +345,11 @@ export async function PremiumSection({ user }: AccountSectionProps) {
           <CardDescription>
             {status.kind === "active"
               ? t("activeNote", { date: premiumDayLabel(status.endDay, locale) })
-              : status.kind === "expired"
-                ? t("expiredNote", { date: premiumDayLabel(status.endDay, locale) })
-                : t("noneNote")}
+              : status.kind === "scheduled"
+                ? t("scheduledNote", { start: premiumDayLabel(status.startDay, locale), end: premiumDayLabel(status.endDay, locale) })
+                : status.kind === "expired"
+                  ? t("expiredNote", { date: premiumDayLabel(status.endDay, locale) })
+                  : t("noneNote")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -404,6 +446,52 @@ export async function AssistantSection({ user }: AccountSectionProps) {
           </CardContent>
         </Card>
       </div>
+    </PageSection>
+  );
+}
+
+/**
+ * Account → Signature (AA7, T29; docs/04 §11.43): the person's own signature at
+ * each branch they work at as staff — printed beside "Paid by" when they pay a
+ * teacher. Nothing for anyone who is not centre staff (a teacher signs by hand).
+ */
+export async function SignatureSection({ user }: AccountSectionProps) {
+  const rows = await ownSignatureRows(prisma, user.id);
+  if (rows.length === 0) return null;
+  const [t, tRoles, locale, urls] = await Promise.all([
+    getTranslations("Signatures"),
+    getTranslations("Roles"),
+    getLocale(),
+    Promise.all(rows.map((row) => signatureUrl(row.centerId, row.signatureKey))),
+  ]);
+
+  return (
+    <PageSection id="signature" title={t("section.title")} description={t("section.description")}>
+      <Card>
+        <CardContent>
+          <ul className="flex flex-col divide-y divide-border-subtle">
+            {rows.map((row, index) => (
+              <li key={row.membershipId} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium break-words text-text-primary">{branchName(row.center, locale)}</p>
+                  <p className="text-xs text-text-secondary">
+                    {tRoles(row.role)} · {row.signatureKey ? t("onFile") : t("none")}
+                  </p>
+                </div>
+                <SignatureControls
+                  membershipId={row.membershipId}
+                  personName={null}
+                  hasSignature={row.signatureKey !== null}
+                  signatureUrl={urls[index]}
+                  enabled={mediaUploadsEnabled()}
+                  saveAction={saveOwnSignatureAction}
+                  removeAction={removeOwnSignatureAction}
+                />
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
     </PageSection>
   );
 }

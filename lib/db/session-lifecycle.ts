@@ -19,12 +19,14 @@ import {
   isSessionDayOver,
   centreTimeZone as safeZone,
   parseTimeToMinutes,
+  sessionOpenDay,
   todayInTimezone,
   zonedClock,
 } from "../scheduling.ts";
 import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
+import { CUT_CHANGED_REASON } from "../session-hours.ts";
 
 /**
  * Session lifecycle (R2, docs/00-master-product-spec.md §5.1 "Session
@@ -52,12 +54,17 @@ import { localPersonName, type PersonNameValues } from "../person-name.ts";
  * - "The end of the day" is the session's **own frozen timezone**
  *   (`Session.timezone`, set at creation — SEC-2b D-14), so editing the
  *   centre's timezone never reopens, or closes early, a session already made.
+ * - **A backdated session** (AA5, D-AA5-2 — staff added it after its own date,
+ *   `Session.backdatedAt`) is open on the day it was **added**: it closes when
+ *   staff end it, or at the end of that day. `sessionOpenDay`
+ *   (lib/scheduling.ts) is the one place that says so; every rule here asks it.
  *
  * Every write path calls `ensureSessionOpenOrAutoClose` first:
  * `changeAttendanceStatus`/`updateAttendanceStatus` (lib/db/attendance.ts),
  * `recordPayment`/`voidPayment` (lib/db/payments.ts),
  * `refundPayment` (lib/db/refunds.ts), `cancelSession`/`rescheduleSession`/
- * `updateSessionShareOverride` (lib/db/sessions.ts). `createAttendance`
+ * `updateSessionShareOverride` (lib/db/sessions.ts), `changeSessionHours`
+ * (lib/db/session-hours.ts). `createAttendance`
  * makes the same decision with the same helpers, then inserts in one
  * statement that is atomic with the closure check. Settlement creation
  * (lib/db/settlements.ts) uses `closeSessionIfDayOver`/`closeEndedSessionsInRange`
@@ -175,13 +182,15 @@ export function isSessionClosed(
   session: {
     closedAt: Date | null;
     date: Date;
+    backdatedAt?: Date | null;
     timezone?: string | null;
   },
   now: Date,
   centreZone: string,
 ): boolean {
   if (session.closedAt) return true;
-  return isSessionDayOver(session.date, now, sessionTimeZone(session, centreZone));
+  const timeZone = sessionTimeZone(session, centreZone);
+  return isSessionDayOver(sessionOpenDay(session, timeZone), now, timeZone);
 }
 
 /**
@@ -201,6 +210,8 @@ export type GateSession = {
   kind: SessionKind;
   teacherId: string;
   date: Date;
+  /** AA5 — when staff added it after its own date; null for every other session. */
+  backdatedAt: Date | null;
   startTime: string;
   endTime: string;
   status: SessionStatus;
@@ -220,7 +231,7 @@ export type GateSession = {
 };
 
 const GATE_COLUMNS = Prisma.sql`s."id", s."centerId", s."classGroupId", s."kind", s."teacherId", s."date",
-  s."startTime", s."endTime", s."status", s."rescheduledToId", s."closedAt", s."closedBy",
+  s."backdatedAt", s."startTime", s."endTime", s."status", s."rescheduledToId", s."closedAt", s."closedBy",
   s."closeMode", s."priceSnapshot", s."centerShareType", s."centerShareValue",
   cg."lateThresholdMinutes" AS "classLateThresholdMinutes",
   cg."centerShareType" AS "classCenterShareType",
@@ -354,6 +365,16 @@ export async function lockAttendeeRow(
    * price as of the payment, never one read before a concurrent reprice.
    */
   sessionPrice: number;
+  /**
+   * AA6 — the session's own cut and its class's, read by the same fresh
+   * statement. A cut change holds the session's exclusive lock while it
+   * re-records what was already paid (`changeSessionHours`), so a payment that
+   * waited behind it must freeze the new cut, never the one it peeked at.
+   */
+  centerShareType: ShareType | null;
+  centerShareValue: number | null;
+  classCenterShareType: ShareType | null;
+  classCenterShareValue: number | null;
 } | null> {
   const locked = await tx.$queryRaw<
     { attendanceStatus: AttendanceStatus; studentProfileId: string | null }[]
@@ -364,18 +385,36 @@ export async function lockAttendeeRow(
   const row = locked[0];
   if (!row) return null;
   // A NEW statement, after the lock is held (see above).
-  const active = await tx.$queryRaw<{ hasActivePayment: boolean; sessionPrice: number }[]>`
+  const active = await tx.$queryRaw<
+    {
+      hasActivePayment: boolean;
+      sessionPrice: number;
+      centerShareType: ShareType | null;
+      centerShareValue: number | null;
+      classCenterShareType: ShareType | null;
+      classCenterShareValue: number | null;
+    }[]
+  >`
     SELECT EXISTS (
       SELECT 1 FROM "Payment" p
       WHERE p."sessionAttendeeId" = ${attendeeId} AND p."centerId" = ${centerId}
         AND p."voided" = false AND p."refunded" = false
     ) AS "hasActivePayment",
-    (SELECT s."priceSnapshot" FROM "SessionAttendee" a JOIN "Session" s ON s."id" = a."sessionId"
-      WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}) AS "sessionPrice"`;
+    s."priceSnapshot" AS "sessionPrice", s."centerShareType", s."centerShareValue",
+    cg."centerShareType" AS "classCenterShareType", cg."centerShareValue" AS "classCenterShareValue"
+    FROM "SessionAttendee" a
+    JOIN "Session" s ON s."id" = a."sessionId"
+    LEFT JOIN "ClassGroup" cg ON cg."id" = s."classGroupId"
+    WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}`;
+  const fresh = active[0];
   return {
     ...row,
-    hasActivePayment: Boolean(active[0]?.hasActivePayment),
-    sessionPrice: Number(active[0]?.sessionPrice ?? 0),
+    hasActivePayment: Boolean(fresh?.hasActivePayment),
+    sessionPrice: Number(fresh?.sessionPrice ?? 0),
+    centerShareType: fresh?.centerShareType ?? null,
+    centerShareValue: fresh?.centerShareValue ?? null,
+    classCenterShareType: fresh?.classCenterShareType ?? null,
+    classCenterShareValue: fresh?.classCenterShareValue ?? null,
   };
 }
 
@@ -425,7 +464,7 @@ export async function ensureSessionOpenOrAutoClose(
   const dueForAutoClose =
     !options.historicalBackfill &&
     !peek.closedAt &&
-    isSessionDayOver(peek.date, now, timeZone);
+    isSessionDayOver(sessionOpenDay(peek, timeZone), now, timeZone);
 
   const session = await lockAndLoadSession(
     tx,
@@ -453,7 +492,7 @@ export async function ensureSessionOpenOrAutoClose(
     const { closed } = await closeLockedSession(tx, session, {
       mode: "AUTO",
       closedBy: null,
-      closedAt: endOfSessionDay(session.date, timeZone),
+      closedAt: endOfSessionDay(sessionOpenDay(session, timeZone), timeZone),
     });
     return { status: "refused", reason: "sessionClosed", autoClosed: closed };
   }
@@ -596,18 +635,21 @@ export async function closeSession(
     if (session.closedAt) return { ok: false, error: "alreadyClosed" };
 
     const timeZone = gateTimeZone(session);
-    if (isSessionDayOver(session.date, now, timeZone)) {
+    const openDay = sessionOpenDay(session, timeZone);
+    if (isSessionDayOver(openDay, now, timeZone)) {
       await closeLockedSession(tx, session, {
         mode: "AUTO",
         closedBy: null,
-        closedAt: endOfSessionDay(session.date, timeZone),
+        closedAt: endOfSessionDay(openDay, timeZone),
       });
       return { ok: false, error: "alreadyClosed" };
     }
 
     const clock = zonedClock(now, timeZone);
     const beforeDay = clock.dayKey < dateKey(session.date);
-    if (beforeDay || clock.minutes < parseTimeToMinutes(session.startTime)) {
+    // A backdated session's start is days behind, whatever the hour now.
+    const beforeStart = !session.backdatedAt && clock.minutes < parseTimeToMinutes(session.startTime);
+    if (beforeDay || beforeStart) {
       return { ok: false, error: "notStarted" };
     }
 
@@ -653,8 +695,8 @@ export type EndedSessionScope = { from?: Date; to?: Date; teacherId?: string; cl
 
 /**
  * Every un-closed session of this centre whose day has ended **in its own
- * frozen timezone** (D-14) — CANCELLED and rescheduled ones included (D-07) —
- * oldest first, optionally narrowed to an inclusive date range, a teacher or a
+ * frozen timezone** (D-14; a backdated one's is the day it was added, AA5) —
+ * CANCELLED and rescheduled ones included (D-07) — oldest first, optionally narrowed to an inclusive date range, a teacher or a
  * class. One indexed query; whether a day is over is decided by
  * `isSessionDayOver` (lib/scheduling.ts), the one owner of "today".
  */
@@ -676,7 +718,7 @@ export async function sessionsDueForAutoClose(
       ...(scope.teacherId ? { teacherId: scope.teacherId } : {}),
       ...(scope.classGroupId ? { classGroupId: scope.classGroupId } : {}),
     },
-    select: { id: true, date: true, timezone: true },
+    select: { id: true, date: true, backdatedAt: true, timezone: true },
     orderBy: { date: "asc" },
     take,
   });
@@ -685,7 +727,10 @@ export async function sessionsDueForAutoClose(
     ? await centerTimeZone(db, centerId)
     : DEFAULT_TIMEZONE;
   return candidates
-    .filter((row) => isSessionDayOver(row.date, now, sessionTimeZone(row, centreZone)))
+    .filter((row) => {
+      const timeZone = sessionTimeZone(row, centreZone);
+      return isSessionDayOver(sessionOpenDay(row, timeZone), now, timeZone);
+    })
     .map((row) => row.id);
 }
 
@@ -921,6 +966,30 @@ export function orderChangeLog(input: ChangeLogInput): ChangeLogEvent[] {
 }
 
 /**
+ * AA6 (D-AA6-3) — a payment voided only because the branch cut changed, and
+ * the one recorded in its place, are **one** payment on a student's timeline:
+ * the voided row is left out, and the one that stands keeps the time and the
+ * person of the first. Pure, oldest first; one student's payments at a time
+ * (a replacement is always the next payment after the one it replaces).
+ */
+export function collapseResplitPayments<T extends { recordedAt: Date; recordedBy: string; voidReason: string | null }>(
+  payments: readonly T[],
+): T[] {
+  const ordered = [...payments].sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  const shown: T[] = [];
+  let first: T | null = null;
+  for (const payment of ordered) {
+    if (payment.voidReason === CUT_CHANGED_REASON) {
+      first ??= payment;
+      continue;
+    }
+    shown.push(first ? { ...payment, recordedAt: first.recordedAt, recordedBy: first.recordedBy } : payment);
+    first = null;
+  }
+  return shown;
+}
+
+/**
  * The receipt's "Changes during session" (R2, T5): for every student with at
  * least one live status change, their timeline (`orderChangeLog`) — the first
  * check-in (the roster row's `createdAt`, never rewritten), every payment on
@@ -942,7 +1011,7 @@ export async function sessionChangeLog(
     }),
     db.payment.findMany({
       where: { centerId, sessionId, studentProfileId: { in: studentIds } },
-      select: { id: true, studentProfileId: true, amount: true, recordedAt: true, recordedBy: true },
+      select: { id: true, studentProfileId: true, amount: true, recordedAt: true, recordedBy: true, voidReason: true },
     }),
   ]);
   const names = await staffNames(db, centerId, [...new Set(payments.map((payment) => payment.recordedBy))]);
@@ -968,8 +1037,7 @@ export async function sessionChangeLog(
               ? { reversal: "void" as const, paymentId: change.voidedPaymentId }
               : null,
         })),
-        payments: payments
-          .filter((payment) => payment.studentProfileId === studentProfileId)
+        payments: collapseResplitPayments(payments.filter((payment) => payment.studentProfileId === studentProfileId))
           .map((payment) => ({
             id: payment.id,
             recordedAt: payment.recordedAt,

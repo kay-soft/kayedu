@@ -13,12 +13,14 @@ import {
   approveSessionRequest,
   declineTeacherRequest,
 } from "@/lib/db/approvals";
-import { isPairOffered } from "@/lib/db/catalog";
+import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { CONFLICT_POLICY } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
+import { readRescheduleRequest } from "@/lib/teacher-requests";
 import { approvalIdSchema, declineRequestSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
 import { classGroupSchema, classSlotsSchema, type ClassActionState } from "@/lib/validation/classes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -106,8 +108,8 @@ export async function approveClassRequestAction(
   const db = scoped(ctx);
 
   // Every catalog reference re-resolved inside this branch (docs/02 §5): an
-  // entry the platform deactivated cannot be newly chosen (R8), and the pair
-  // must be offered here (U3).
+  // entry the platform deactivated cannot be newly chosen (R8), and the three
+  // together must be offered here (AA4, `isOffered`).
   const [subject, grade, system] = await Promise.all([
     value.subjectId ? db.subjects.findById(value.subjectId) : null,
     value.gradeId ? db.grades.findById(value.gradeId) : null,
@@ -118,7 +120,7 @@ export async function approveClassRequestAction(
   if (value.educationSystemId && (!system || !system.catalogActive)) {
     return { fieldErrors: { educationSystemId: "notFound" } };
   }
-  if (value.gradeId && value.subjectId && !(await isPairOffered(prisma, ctx.center.id, value.gradeId, value.subjectId))) {
+  if (!(await isOffered(prisma, ctx.center.id, value.educationSystemId, value.gradeId, value.subjectId))) {
     return { fieldErrors: { subjectId: "subjectNotInGrade" } };
   }
 
@@ -144,6 +146,7 @@ export async function approveClassRequestAction(
       maxStudents: value.maxStudents,
       startDate: value.startDate,
       endDate: value.endDate,
+      termId: value.termId,
       slots: slots.data,
     },
     {
@@ -171,6 +174,7 @@ export async function approveClassRequestAction(
 const SESSION_FIELD_ERRORS: Record<string, string> = {
   pastDate: "date",
   invalidTimeRange: "endTime",
+  educationSystemNotFound: "educationSystemId",
   subjectNotFound: "subjectId",
   gradeNotFound: "gradeId",
   subjectNotInGrade: "subjectId",
@@ -216,6 +220,7 @@ export async function approveSessionRequestAction(
           title: value.title,
           subjectId: value.subjectId,
           gradeId: value.gradeId,
+          educationSystemId: value.educationSystemId,
           price: value.price,
           centerShareType: value.centerShareType,
           centerShareValue: value.centerShareValue,
@@ -357,6 +362,18 @@ export async function approveRescheduleRequestAction(
       return { fieldErrors: { extraRoomIds: result.error } };
     }
     if (result.error === "pastDate") return { fieldErrors: { date: "pastDate" } };
+    // AA6 (T17): who has paid, so the dialog can lead to each one's row.
+    if (result.error === "hasPayments") {
+      const asked = await prisma.changeRequest.findFirst({
+        where: { id: request.data.id, centerId: ctx.center.id },
+        select: { payload: true },
+      });
+      const { sessionId } = readRescheduleRequest(asked?.payload);
+      return {
+        error: result.error,
+        paidStudents: sessionId ? await paidStudents(prisma, ctx.center.id, sessionId, await getLocale()) : [],
+      };
+    }
     return { error: result.error };
   }
 

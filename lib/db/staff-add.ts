@@ -21,8 +21,8 @@ import { displayFirstName, localPersonName } from "../person-name.ts";
  * the grade check they share, each `centerId`-scoped (rule 1):
  *
  * - `enrolStudent` — the ONE staff enrolment (the class page's Enrol, the
- *   student page's "Enrol in a class", the session page and the desk's
- *   "Enrol in the class"): active class, both `StudentBlock` scopes, not
+ *   student page's "Enrol in a class", the session page, the desk's "Enrol in
+ *   the class", and "Copy to next term" moving a class's students — AA5): active class, both `StudentBlock` scopes, not
  *   already enrolled or blocked, the seat through `claimClassSeat` (Y6's limit,
  *   F6's future sessions; a REMOVED row reactivated with `leftByStudentAt`
  *   cleared), and an `enrollment.create` audit row naming where it came from
@@ -106,7 +106,7 @@ export async function classLabels(db: Db, centerId: string, locale: string, clas
   } as const;
   const rows = await db.classGroup.findMany({
     where: scopedWhere(centerId, { id: { in: classGroupIds } }),
-    select: { id: true, subject: catalog, grade: catalog },
+    select: { id: true, subject: catalog, grade: catalog, educationSystem: catalog },
   });
   const byId = new Map(rows.map((row) => [row.id, sessionDisplayName(locale, { classGroup: row })]));
   return classGroupIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
@@ -268,7 +268,7 @@ export async function planGradeMove(
   if (!branchGradeId || branchGradeId === targetGradeId) return null;
   const grades = await db.catalogGrade.findMany({
     where: { id: { in: [branchGradeId, targetGradeId] } },
-    select: { id: true, educationSystemId: true, sortOrder: true, createdAt: true },
+    select: { id: true, sortOrder: true, createdAt: true },
   });
   const from = grades.find((grade) => grade.id === branchGradeId);
   const to = grades.find((grade) => grade.id === targetGradeId);
@@ -398,7 +398,7 @@ export async function moveThenAdd<R extends { ok: boolean }>(
 // ── Enrolment ───────────────────────────────────────────────────────────────
 
 /** Where a staff enrolment was made — recorded on its audit row. */
-export type EnrolSource = "class" | "student" | "session" | "desk";
+export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy";
 
 export type EnrolError =
   | { error: "notFound" | "classInactive" | "studentBlocked" | "alreadyEnrolled" | "classFull" }
@@ -521,6 +521,8 @@ export async function enrolAndCheckIn(
     purchases?: readonly WorkbookPurchase[];
     /** Z4 — "Move them up": leave the grade here's classes and change it, first, in the same transaction. */
     move?: GradeMovePlan;
+    /** AA5 — "Arrived late", on a backdated session only (`createAttendance`). */
+    arrivedLate?: boolean;
   },
 ): Promise<EnrolAndCheckInResult> {
   const { centerId, session, studentProfileId, actorUserId, paymentMethodId, discount, purchases = [] } = params;
@@ -558,21 +560,29 @@ export async function enrolAndCheckIn(
             where: scopedWhere(centerId, { id: existing.id, attendanceStatus: "ABSENT" as const }),
             data: { enrollmentId: enrolled.enrollment.id, isDropIn: false },
           });
-          const rechecked = await recheckInAttendee(tx, { centerId, attendeeId: existing.id, recordedBy: actorUserId });
+          const rechecked = await recheckInAttendee(
+            tx,
+            { centerId, attendeeId: existing.id, recordedBy: actorUserId },
+            { arrivedLate: params.arrivedLate },
+          );
           if (!rechecked.ok) {
             throw new RollBack({ ok: false, error: rechecked.error === "notFound" ? "notFound" : rechecked.error });
           }
           attendee = rechecked.attendee;
         } else {
           try {
-            attendee = await createAttendance(tx, {
-              centerId,
-              sessionId: session.id,
-              studentProfileId,
-              enrollmentId: enrolled.enrollment.id,
-              isDropIn: false,
-              recordedBy: actorUserId,
-            });
+            attendee = await createAttendance(
+              tx,
+              {
+                centerId,
+                sessionId: session.id,
+                studentProfileId,
+                enrollmentId: enrolled.enrollment.id,
+                isDropIn: false,
+                recordedBy: actorUserId,
+              },
+              { arrivedLate: params.arrivedLate },
+            );
           } catch (error) {
             if (error instanceof SessionClosedError) throw new RollBack({ ok: false, error: error.reason });
             throw error;

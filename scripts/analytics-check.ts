@@ -40,7 +40,6 @@ import {
 import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import {
-  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
   payWorkbookTeacher,
@@ -51,6 +50,9 @@ import {
 import { readSource } from "./lib/source.ts";
 import { join } from "node:path";
 import { can } from "../lib/auth/permissions.ts";
+import { expenseCategoryLabel } from "../lib/expense-category.ts";
+import { expenseCategorySchema } from "../lib/validation/analytics.ts";
+import { refundedDiscountCases } from "./lib/aa7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -395,6 +397,21 @@ async function main() {
     centerBTotals.paymentCount === 0 && centerBTotals.collected === 0,
     JSON.stringify(centerBTotals),
   );
+  // ── AA1 (D-AA1): a category's two names, and the one that shows ───────────
+  check(
+    "A category shows its Arabic name in ar and its English one in en, each falling back, then to the old single name",
+    expenseCategoryLabel({ name: "Rent", nameEn: "Rent", nameAr: "الإيجار" }, "ar") === "الإيجار" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: "Rent", nameAr: "الإيجار" }, "en") === "Rent" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: null, nameAr: "الإيجار" }, "en") === "الإيجار" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: null, nameAr: null }, "ar") === "Rent",
+  );
+  check(
+    "A category needs both names, in either script (no person-name rule)",
+    expenseCategorySchema.safeParse({ locale: "en", nameEn: "إيجار 2", nameAr: "Rent 2" }).success &&
+      !expenseCategorySchema.safeParse({ locale: "en", nameEn: "Rent", nameAr: " " }).success &&
+      !expenseCategorySchema.safeParse({ locale: "en", nameEn: "", nameAr: "إيجار" }).success,
+  );
+
   const centerBExpenses = await expenseTotals(prisma, centerB.id, { from: null, to: null });
   check(
     "Center B's expenseTotals sees none of Center A's expenses",
@@ -420,6 +437,8 @@ async function main() {
 
   await checkDiscountLine();
   await checkWorkbookBlock();
+  // AA7 (T22) — a refunded payment's discount leaves every reader at once.
+  await refundedDiscountCases(prisma, check);
 }
 
 // ── Y11 (D-Y11 item 8): the Discounts line reconciles from snapshots ─────────
@@ -474,11 +493,16 @@ async function checkDiscountLine() {
     revenueTotals(prisma, center.id, range),
     refundTotals(prisma, center.id, range),
   ]);
+  // AA7 OLD → NEW (given, D-AA7-1): discounts given are over payments neither
+  // voided nor refunded. The refunded one (−20, the teacher's) was counted: 3
+  // payments, 62 EGP, teachers 40.
   check(
-    "Discounts: 3 discounted payments (the voided one never counts), total 62 EGP = branch 22 + teachers 40",
-    discounts.count === 3 && discounts.total === 6_200 && discounts.centerPart === 2_200 && discounts.teacherPart === 4_000,
+    "Discounts: 2 discounted payments (neither the voided nor the refunded one counts), total 42 EGP = branch 22 + teachers 20",
+    discounts.count === 2 && discounts.total === 4_200 && discounts.centerPart === 2_200 && discounts.teacherPart === 2_000,
     JSON.stringify(discounts),
   );
+  // Left as it was: the gross is not in AA7's OLD → NEW list
+  // (docs/batch-AA-log.md "Needs your approval", from AA7).
   check(
     "gross − discounts − refunds = collected, read off the frozen columns",
     discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected,
@@ -493,8 +517,8 @@ async function checkDiscountLine() {
   const one = byStaff.find((row) => row.userId === staff1.id);
   const two = byStaff.find((row) => row.userId === staff2.id);
   check(
-    "By the staff member who gave them: 32 EGP over 2 payments, then 30 EGP over 1 (a voided one never counts)",
-    byStaff.length === 2 && one?.total === 3_200 && one.count === 2 && two?.total === 3_000 && two.count === 1 &&
+    "By the staff member who gave them: 30 EGP over 1 payment, then 12 EGP over 1 (a voided or refunded one never counts)",
+    byStaff.length === 2 && one?.total === 1_200 && one.count === 1 && two?.total === 3_000 && two.count === 1 &&
       byStaff.reduce((sum, row) => sum + row.total, 0) === discounts.total,
     JSON.stringify(byStaff),
   );
@@ -558,8 +582,8 @@ async function checkDiscountsPage(fx: {
     sessionWideDiscounts(prisma, fx.centerId, fx.range),
   ]);
   check(
-    "Totals: 4 discounted payments, 86 EGP = branch 28 + teachers 58",
-    totals.count === 4 && totals.total === 8_600 && totals.centerPart === 2_800 && totals.teacherPart === 5_800,
+    "Totals: 3 discounted payments, 66 EGP = branch 28 + teachers 38",
+    totals.count === 3 && totals.total === 6_600 && totals.centerPart === 2_800 && totals.teacherPart === 3_800,
     JSON.stringify(totals),
   );
   const sum = (rows: { total: number; centerPart: number; teacherPart: number; count: number }[]) =>
@@ -578,13 +602,13 @@ async function checkDiscountsPage(fx: {
   };
   check("By who gave them: the rows add up to the totals (total, both parts, count)", reconciles(byStaff), JSON.stringify(byStaff));
   check(
-    "By teacher: one teacher, the branch bore 28 and the teacher 58 on their sessions — the totals",
+    "By teacher: one teacher, the branch bore 28 and the teacher 38 on their sessions — the totals",
     byTeacher.length === 1 && byTeacher[0]?.teacherId === fx.teacherId && reconciles(byTeacher),
     JSON.stringify(byTeacher),
   );
   check(
-    "By session: two sessions, the larger first (62 then 24), adding up to the totals",
-    bySession.sessionCount === 2 && bySession.rows.length === 2 && bySession.rows[0]?.total === 6_200 &&
+    "By session: two sessions, the larger first (42 then 24), adding up to the totals",
+    bySession.sessionCount === 2 && bySession.rows.length === 2 && bySession.rows[0]?.total === 4_200 &&
       bySession.rows[1]?.sessionId === second.id && bySession.rows[1]?.total === 2_400 && reconciles(bySession.rows),
     JSON.stringify(bySession),
   );
@@ -746,8 +770,9 @@ async function checkWorkbookBlock() {
     createWorkbook(tx, { centerId: center.id, teacherId: other.id, classGroupId: null, title: "Analytics-Check codes", price: 15_000, centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: other.id }),
   );
   if (!codesProduct.ok) throw new Error(`createWorkbook CODE: ${codesProduct.error}`);
+  // AA8 (D-AA8-5): code cards are a quantity — four received, no code text.
   await prisma.$transaction((tx) =>
-    addWorkbookCodes(tx, { centerId: center.id, workbookId: codesProduct.workbookId, codes: ["AC-CODE-1", "AC-CODE-2", "AC-CODE-3", "AC-CODE-4"], note: null, actorUserId: other.id }),
+    recordStockMovement(tx, { centerId: center.id, workbookId: codesProduct.workbookId, kind: "RECEIVED", quantity: 4, note: null, actorUserId: other.id }),
   );
   await sell(codesProduct.workbookId, 2, midday(IN_RANGE_2)); // 300: branch 60, teacher 240
   await sell(codesProduct.workbookId, 1, midday(AFTER_RANGE));

@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { IDLE_PEOPLE_STATE, teacherCreateSchema } from "@/lib/validation/people";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * Add a teacher — the body of the "Add teacher" dialog, in the shared
@@ -37,7 +38,7 @@ export function TeacherForm({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** F1: the branches where the actor holds teacher.manage; a select appears with more than one. */
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; openToRequests: boolean }[];
   activeBranchId: string;
 }) {
   const t = useTranslations("Teachers");
@@ -53,7 +54,7 @@ export function TeacherForm({
   const { clientErrors, check } = useClientValidation(teacherCreateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const [matchPending, setMatchPending] = useState(false);
-  const [branchId, setBranchId] = useState(activeBranchId);
+  const [branchId, setBranchId] = useDraftState("branchId", activeBranchId);
   const tToast = useTranslations("Teachers.toast");
 
   // The row lands on this page's list only at the active branch; elsewhere
@@ -125,6 +126,7 @@ export function TeacherForm({
               // branch change starts the person afresh.
               key={branchId}
               lookupBranchId={branchId !== activeBranchId ? branchId : undefined}
+              openToRequests={branches.find((branch) => branch.id === branchId)?.openToRequests ?? true}
               idPrefix="teacher-create"
               showHeader={false}
               fieldErrors={fieldErrors}

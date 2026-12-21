@@ -5,6 +5,8 @@ import type { ChangeRequestStatus, Prisma, PrismaClient } from "@prisma/client";
 import { dateKey, isValidTimeRange, zonedClock } from "../scheduling.ts";
 import {
   SCHEDULE_REQUEST_TYPES,
+  pastRequestRefusal,
+  requestsAllowed,
   scheduleRequestPayload,
   scheduleRequestTarget,
   type ScheduleRequest,
@@ -26,8 +28,9 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * `/approvals` calls the unchanged writers (`lib/db/approvals.ts`).
  *
  * Who files: the teacher themself (the action has checked `changeRequest.create`
- * at the row's branch and the trusted flag; this re-checks the ACTIVE TEACHER
- * membership and the flag inside the transaction), or their assistant with
+ * at the row's branch and the trusted flag — or the branch open to any
+ * teacher, AA2; this re-checks the ACTIVE TEACHER membership and that rule
+ * inside the transaction), or their assistant with
  * `requests.manage` (`assistantMayAt` — the grant, the teacher's own cell and
  * trusted flag, the branch setting — re-run here), stored **as the teacher's**
  * with `viaAssistantUserId` and audited with both people (rule 14, D-W37).
@@ -49,7 +52,10 @@ export type FileScheduleRequestError =
   | "notFound"
   | "sessionUnavailable"
   | "classInactive"
+  /** END_CLASS: a last date before the branch's today. */
   | "pastDate"
+  /** AA5 (T53) — RESCHEDULE_SESSION: a new day and time that have already passed. */
+  | "pastDateNotAllowed"
   | "invalidTimeRange"
   | "sameSlot"
   | "notBeforeEnd"
@@ -101,17 +107,18 @@ export async function fileScheduleRequest(
     } else {
       const membership = await tx.membership.findFirst({
         where: scopedWhere(centerId, { userId: teacherUserId, role: "TEACHER" as const, active: true }),
-        select: { isTrustedTeacher: true },
+        select: { isTrustedTeacher: true, center: { select: { settings: { select: { openToTeacherRequests: true } } } } },
       });
       if (!membership) return { ok: false, error: "forbidden" };
-      if (!membership.isTrustedTeacher) return { ok: false, error: "notTrusted" };
+      if (!requestsAllowed(membership.isTrustedTeacher, membership.center.settings)) return { ok: false, error: "notTrusted" };
     }
 
     // One PENDING request per target: serialise on it, then look.
     const lockKey = `schedule-request:${centerId}:${target.sessionId ?? target.classGroupId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
 
-    const todayKey = zonedClock(now, await centerTimeZone(tx, centerId)).dayKey;
+    const timeZone = await centerTimeZone(tx, centerId);
+    const todayKey = zonedClock(now, timeZone).dayKey;
     let classGroupId: string | null = null;
     let sessionId: string | null = null;
 
@@ -148,7 +155,8 @@ export async function fileScheduleRequest(
       if (request.type === "RESCHEDULE_SESSION") {
         const next = request.details;
         if (!isValidTimeRange(next.startTime, next.endTime)) return { ok: false, error: "invalidTimeRange" };
-        if (next.date < todayKey) return { ok: false, error: "pastDate" };
+        const past = pastRequestRefusal({ day: next.date, startTime: next.startTime }, now, timeZone);
+        if (past) return { ok: false, error: past };
         if (next.date === dateKey(session.date) && next.startTime === session.startTime && next.endTime === session.endTime) {
           return { ok: false, error: "sameSlot" };
         }

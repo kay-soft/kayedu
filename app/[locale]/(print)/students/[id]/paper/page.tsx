@@ -8,7 +8,8 @@ import { Ltr } from "@/components/shared/ltr";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { branchName } from "@/lib/branch-name";
+import { classDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
@@ -60,7 +61,7 @@ export default async function StudentPaperPrintPage({
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8 print:max-w-none print:p-0">
         <header className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs text-text-secondary">{ctx.center.name}</p>
+            <p className="text-xs text-text-secondary">{branchName(ctx.center, locale)}</p>
             <h2 className="text-xl font-bold text-text-primary">
               {localDisplayName(student, student.user, locale)}
             </h2>
@@ -84,7 +85,7 @@ export default async function StudentPaperPrintPage({
               <DetailRow
                 stacked
                 label={t("fields.grade")}
-                value={student.grade ? catalogLabelWithSelection(locale, student.grade) : tCommon("none")}
+                value={sessionLabelParts(locale, student).gradeName ?? tCommon("none")}
               />
               <DetailRow
                 stacked
@@ -148,7 +149,7 @@ export default async function StudentPaperPrintPage({
                   className="flex flex-wrap gap-x-3 border-b border-border-subtle py-2 text-sm last:border-0"
                 >
                   <span className="font-medium text-text-primary">
-                    {enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : tCommon("none")}
+                    {classDisplayName(locale, enrollment.classGroup, tCommon("none"))}
                   </span>
                   <span className="text-text-secondary">
                     {displayName(enrollment.classGroup.teacher, locale)}

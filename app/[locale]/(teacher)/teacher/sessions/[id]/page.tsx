@@ -9,15 +9,22 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { branchName } from "@/lib/branch-name";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
-import { readRescheduleRequest } from "@/lib/teacher-requests";
+import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
+import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { sessionStartsAt } from "@/lib/expected-at";
+import { studentNoteLock } from "@/lib/db/session-notes";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { CancelBookingButton } from "@/components/center/cancel-booking-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -29,7 +36,6 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { consecutiveAbsenceCount } from "@/lib/db/attendance";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -37,7 +43,7 @@ import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { isWithinVisibilityWindow } from "@/lib/db/visibility";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
-import { sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -168,8 +174,8 @@ export default async function TeacherSessionDetailPage({
     displayStatus !== "CANCELLED" &&
     displayStatus !== "RESCHEDULED";
   const className = sessionDisplayName(locale, session);
-  // A class session's grade is its class's; a one-time session's is its own (R5).
-  const grade = session.classGroup ? session.classGroup.grade : session.grade;
+  // A class session's grade and system are its class's; a one-time session's are its own (R5, AA4).
+  const grade = sessionLabelParts(locale, session).gradeName ?? tCommon("none");
   const absentCount = roster.filter((row) => row.status === "ABSENT").length;
 
   // Y10 (D-Y10): ask the branch to reschedule or cancel this session — where it
@@ -179,7 +185,7 @@ export default async function TeacherSessionDetailPage({
   const todayIso = dateKey(todayInTimezone(timeZone, new Date()));
   const canRequest =
     ctxCan(ctx, "changeRequest.create") &&
-    (ctx.membership?.isTrustedTeacher ?? false) &&
+    requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings) &&
     !closed &&
     (displayStatus === "SCHEDULED" || displayStatus === "LIVE") &&
     dateKey(session.date) >= todayIso;
@@ -195,18 +201,16 @@ export default async function TeacherSessionDetailPage({
       <PageHeader
         title={className}
         description={t("detailSubtitle", {
-          grade: catalogLabelWithSelection(locale, grade) ?? tCommon("none"),
+          grade,
           date: formatDate(session.date, locale),
         })}
+        back={{ href: ROUTES.teacherSessions, label: t("backToList") }}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <SessionKindBadge kind={sessionKind(session)} />
             <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
             <LinkButton href={ROUTES.teacherSessionPrint(session.id)}>
               {t("printAction")}
-            </LinkButton>
-            <LinkButton href={ROUTES.teacherSessions}>
-              {t("backToList")}
             </LinkButton>
           </div>
         }
@@ -287,6 +291,16 @@ export default async function TeacherSessionDetailPage({
               </CardContent>
             </Card>
           ) : null}
+
+          {/* AA12 (T36, D-AA12-1): what the session's students read — editable until it starts. */}
+          <StudentNoteCard
+            note={session.studentNote}
+            lock={studentNoteLock(session, timeZone, new Date())}
+            startsAt={sessionStartsAt(session, timeZone)}
+            timeZone={timeZone}
+            action={saveTeacherStudentNoteAction}
+            hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+          />
 
           <Card>
             <CardHeader>
@@ -375,7 +389,7 @@ export default async function TeacherSessionDetailPage({
               {showsBranches(scope) ? (
                 <div className="flex justify-between gap-3">
                   <span className="text-text-secondary">{tScope("branch")}</span>
-                  <span className="min-w-0 text-end font-medium break-words text-text-primary">{ctx.center.name}</span>
+                  <span className="min-w-0 text-end font-medium break-words text-text-primary">{branchName(ctx.center, locale)}</span>
                 </div>
               ) : null}
               {/* W2: the class page opens for the class's own teacher only (a per-session cover sees no link). */}
@@ -423,7 +437,7 @@ export default async function TeacherSessionDetailPage({
               <div className="flex justify-between gap-3">
                 <span className="text-text-secondary">{t("fields.grade")}</span>
                 <span className="font-medium text-text-primary">
-                  {catalogLabelWithSelection(locale, grade) ?? tCommon("none")}
+                  {grade}
                 </span>
               </div>
               <div className="flex justify-between gap-3">
@@ -446,19 +460,33 @@ export default async function TeacherSessionDetailPage({
                   the teacher's own `analytics.own.view` (TEACHER baseline),
                   never the centre staff's broader center.profit.view. SEC-15:
                   a centre that revokes the cell hides the money. */}
-              <SessionReceipt
-                totals={receipt.totals}
-                attendance={receipt.attendance}
-                showProfit={ctxCan(ctx, "analytics.own.view")}
-                locale={locale}
-                timeZone={timeZone}
-                closure={receipt.closure}
-                changes={receipt.changes}
-                voids={receipt.voids}
-                refunds={receipt.refunds}
-                unpaid={receipt.unpaid}
-                discounts={receipt.discounts}
-                teacherView
+              <ReceiptTabs
+                receipt={
+                  <SessionReceiptShort
+                    receipt={receipt}
+                    showProfit={ctxCan(ctx, "analytics.own.view")}
+                    locale={locale}
+                    timeZone={timeZone}
+                    teacherView
+                  />
+                }
+                details={
+                  <SessionReceipt
+                    totals={receipt.totals}
+                    attendance={receipt.attendance}
+                    showProfit={ctxCan(ctx, "analytics.own.view")}
+                    locale={locale}
+                    timeZone={timeZone}
+                    closure={receipt.closure}
+                    changes={receipt.changes}
+                    cutChanges={receipt.cutChanges}
+                    voids={receipt.voids}
+                    refunds={receipt.refunds}
+                    unpaid={receipt.unpaid}
+                    discounts={receipt.discounts}
+                    teacherView
+                  />
+                }
               />
             </CardContent>
           </Card>

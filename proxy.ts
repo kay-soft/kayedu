@@ -18,6 +18,10 @@ const handleI18n = createMiddleware(routing);
  * holds the same rules (the ban, the forced change, the session cut-off).
  */
 export async function proxy(request: NextRequest) {
+  // English is the default for everyone who has not picked (D-AA3-12): the
+  // device's language is not a pick, so next-intl never sees it. The
+  // `NEXT_LOCALE` cookie, which is one, still counts.
+  request.headers.delete("accept-language");
   const response = handleI18n(request);
   try {
     return await refreshSupabaseSession(request, response);

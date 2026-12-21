@@ -140,6 +140,8 @@ export const studentFields = {
   phone: optionalPhone,
   altPhone: optionalPhone,
   gradeId: optionalRecordId,
+  // AA4 (D-AA4-8): this branch's record of the student's education system.
+  educationSystemId: optionalRecordId,
   // Z12: optional as a whole; all four once any is typed (`refineParentName`).
   ...parentNameFields,
   parentPhone: optionalPhone,
@@ -236,14 +238,6 @@ export const blockCreateSchema = z.object({
 });
 
 export const blockRemoveSchema = z.object({ ...base, blockId: recordId });
-
-// ── Photo upload (Supabase Storage `avatars/{centerId}/…`) ─────────────────
-
-/** The file itself is checked in the action — zod owns the rest of the form. */
-export const studentPhotoSchema = z.object({
-  ...base,
-  studentProfileId: recordId,
-});
 
 // ── List pagination (students & teachers dashboards) ───────────────────────
 

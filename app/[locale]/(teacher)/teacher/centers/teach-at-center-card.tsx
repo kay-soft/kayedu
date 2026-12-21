@@ -26,6 +26,8 @@ export type DirectoryBranch = {
   canRequest: boolean;
   terms: TermOption[];
   rooms: { value: string; label: string }[];
+  /** AA5 — the branch's today, the earliest day a request may name. */
+  todayIso: string;
 };
 
 /**
@@ -43,11 +45,14 @@ export type DirectoryBranch = {
 export function TeachAtCenterCard({
   branch,
   catalog,
+  defaultSubjectId,
   contact,
 }: {
   branch: DirectoryBranch;
   /** The global catalog (U3) — a non-member reads no branch's picks. */
   catalog: CatalogPickerData;
+  /** AA4 (T35) */
+  defaultSubjectId: string | null;
   contact: RequestContact;
 }) {
   const t = useTranslations("TeacherCenters");
@@ -91,7 +96,8 @@ export function TeachAtCenterCard({
           <>
             <p className="text-sm font-medium text-text-primary">{t("classTitle", { center: branch.name })}</p>
             <ClassRequestForm
-              branches={[{ id: branch.id, name: branch.name, member: false, catalog, terms: branch.terms }]}
+              branches={[{ id: branch.id, name: branch.name, member: false, catalog, terms: branch.terms, todayIso: branch.todayIso }]}
+              defaultSubjectId={defaultSubjectId}
               contact={contact}
               onCancel={() => setOpen(null)}
             />
@@ -100,7 +106,8 @@ export function TeachAtCenterCard({
           <>
             <p className="text-sm font-medium text-text-primary">{t("sessionTitle", { center: branch.name })}</p>
             <SessionRequestForm
-              branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, rooms: branch.rooms }]}
+              branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, rooms: branch.rooms, todayIso: branch.todayIso }]}
+              defaultSubjectId={defaultSubjectId}
               contact={contact}
               onCancel={() => setOpen(null)}
             />

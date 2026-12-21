@@ -15,6 +15,7 @@ import { StatGrid } from "@/components/shared/stat-grid";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName, orgGroupName } from "@/lib/branch-name";
 import {
   discountSessionLabels,
   discountsBySession,
@@ -92,7 +93,7 @@ export default async function DiscountsAnalyticsPage({
   if (rollup) {
     const all = rollup.branches.map((row) => ({
       centerId: row.branch.id,
-      branchName: row.branch.name,
+      branchName: branchName(row.branch, locale),
       range: row.range,
       teacherRange: row.teacherRange,
     }));
@@ -228,7 +229,7 @@ export default async function DiscountsAnalyticsPage({
   const parts = (row: { centerPart: number; teacherPart: number }) =>
     t("parts", { branch: formatMoney(row.centerPart, locale), teacher: formatMoney(row.teacherPart, locale) });
 
-  const branchOptions = rollup?.branches.map((row) => ({ value: row.branch.id, label: row.branch.name })) ?? [];
+  const branchOptions = rollup?.branches.map((row) => ({ value: row.branch.id, label: branchName(row.branch, locale) })) ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -238,7 +239,7 @@ export default async function DiscountsAnalyticsPage({
         back={{ href: ROUTES.centerAnalytics, label: t("back") }}
         action={
           rollup ? (
-            <Badge variant="brand">{t("rollupBadge", { organization: rollup.orgGroup.organizationName })}</Badge>
+            <Badge variant="brand">{t("rollupBadge", { organization: orgGroupName(rollup.orgGroup, locale) })}</Badge>
           ) : undefined
         }
       />

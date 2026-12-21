@@ -17,10 +17,13 @@ import type { GradeOption } from "@/components/center/student-fields";
  */
 export function AddStudentDialog({
   grades,
+  systems,
   noneLabel,
   variant = "default",
 }: {
   grades: GradeOption[];
+  /** AA4 — this branch's education systems. */
+  systems: GradeOption[];
   noneLabel: string;
   /** Outline where another control is the screen's primary (the reception desk, docs/04 §14.5). */
   variant?: "default" | "outline";
@@ -29,6 +32,7 @@ export function AddStudentDialog({
 
   return (
     <DialogLauncher
+      draft="new-student"
       button={(openDialog) => (
         <Button variant={variant} className="h-11 px-4" onClick={openDialog}>
           <Plus className="size-4" aria-hidden />
@@ -36,7 +40,7 @@ export function AddStudentDialog({
         </Button>
       )}
       render={(dialog) => (
-        <StudentForm {...dialog} grades={grades} noneLabel={noneLabel} />
+        <StudentForm {...dialog} grades={grades} systems={systems} noneLabel={noneLabel} />
       )}
     />
   );

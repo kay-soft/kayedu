@@ -10,6 +10,7 @@ import { buildJoinSummary } from "@/lib/join-summary";
 import type { SeatStatus } from "@/lib/capacity";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { sessionLabelParts } from "@/lib/session-label";
 
 /** A guest's seat badge (F5): a status only — Open / Few seats left / Full, never a number. */
 export async function seatBadge(seats: SeatStatus): Promise<ClassCardBadge> {
@@ -51,7 +52,7 @@ export async function EnrolAction({
   seats: SeatStatus;
   returnPath: string;
   /** The class being joined — what the confirmation states. */
-  item: Pick<PublicClass, "subject" | "grade" | "teacherName" | "price" | "schedules" | "startDate" | "endDate">;
+  item: Pick<PublicClass, "subject" | "grade" | "educationSystem" | "teacherName" | "price" | "schedules" | "startDate" | "endDate">;
   branchLabel: string;
   /** Reopen the confirmation (a guest's sign-in intent came back). */
   openJoin?: boolean;
@@ -73,7 +74,7 @@ export async function EnrolAction({
     const summary = await buildJoinSummary({
       locale,
       subjectName: catalogLabelWithSelection(locale, item.subject),
-      gradeName: catalogLabelWithSelection(locale, item.grade),
+      gradeName: sessionLabelParts(locale, { classGroup: item }).gradeName,
       branch: branchLabel,
       teacher: item.teacherName,
       price: item.price,

@@ -7,6 +7,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // single query with `centerId: { in: [...] } }` (docs/02-architecture.md §4:
 // "the moment a scoped helper accepts a list, 'is this query isolated?'
 // stops being answerable by inspection").
+import { type BilingualName } from "../branch-name.ts";
 import {
   discountTotals,
   expenseTotals,
@@ -101,13 +102,14 @@ export async function discountTotalsRollup(
 /** Per-branch figures, for a roll-up breakdown table — never fetched as one query. */
 export async function revenueByBranch(
   db: Db,
-  branches: { id: string; name: string }[],
+  branches: ({ id: string } & BilingualName)[],
   range: BranchRange,
-): Promise<(RevenueTotals & { branchId: string; branchName: string })[]> {
+): Promise<(RevenueTotals & { branchId: string; branchName: string; branchNameEn: string | null })[]> {
   const rows = await Promise.all(
     branches.map(async (branch) => ({
       branchId: branch.id,
       branchName: branch.name,
+      branchNameEn: branch.nameEn,
       ...(await revenueTotals(db, branch.id, rangeFor(range, branch.id))),
     })),
   );
@@ -198,10 +200,10 @@ export async function teacherCountsRollup(
 export async function organizationBranches(
   db: Db,
   organizationId: string,
-): Promise<{ id: string; name: string }[]> {
+): Promise<({ id: string } & BilingualName)[]> {
   return db.center.findMany({
     where: { organizationId, ...ACCESSIBLE_CENTER },
-    select: { id: true, name: true },
+    select: { id: true, name: true, nameEn: true },
     orderBy: { name: "asc" },
   });
 }

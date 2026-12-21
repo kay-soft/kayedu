@@ -12,7 +12,9 @@ import { ACCESSIBLE_LIFECYCLE_STATES, PLATFORM_CENTER } from "./platform.ts";
  * help. For every branch (`PLATFORM_CENTER`, so `BRANCH_ONLY` — never a
  * PERSONAL workspace, rule 13): the last session held, the last staff
  * sign-in, active students, sessions this week, and an onboarding checklist
- * (rooms, classes, teachers, payment methods, first session held). Counts and
+ * (rooms, classes, teachers, payment methods — AA1 dropped "first session
+ * held"). The checklist is information only: whether a branch is on Explore is
+ * its lifecycle state and its own listing switch (`publicBranchWhere`). Counts and
  * dates only — one `groupBy` per figure across the platform, the M9 shape.
  *
  * **Needs attention** — only a branch people can use (onboarding, active,
@@ -34,7 +36,7 @@ export const HEALTH_RECENT_DAYS = 14;
 export const HEALTH_FLAGS = ["noRecentSessions", "noRecentStaffSignIn", "setupIncomplete"] as const;
 export type HealthFlag = (typeof HEALTH_FLAGS)[number];
 
-export const CHECKLIST_ITEMS = ["rooms", "classes", "teachers", "paymentMethods", "firstSession"] as const;
+export const CHECKLIST_ITEMS = ["rooms", "classes", "teachers", "paymentMethods"] as const;
 export type ChecklistItem = (typeof CHECKLIST_ITEMS)[number];
 
 export type BranchHealth = {
@@ -156,7 +158,6 @@ export async function platformBranchHealth(
         classes: (classesById.get(center.id) ?? 0) > 0,
         teachers: (teachersById.get(center.id) ?? 0) > 0,
         paymentMethods: (methodsById.get(center.id) ?? 0) > 0,
-        firstSession: lastSessionHeld !== null,
       },
     };
     health.set(center.id, { centerId: center.id, ...figures, flags: healthFlags(figures, center.lifecycleState, now) });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OwnOverlapState } from "./own-schedule.ts";
 
 // Relative imports on purpose, matching lib/validation/sessions.ts and
 // lib/validation/classes.ts: this module stays resolvable outside the
@@ -63,8 +64,8 @@ const branchRef = { centerId: recordId };
 
 /**
  * Z9 (D-Z09 item 1): the teacher's Sessions page opens on their sessions with
- * nothing to set — Today, then Upcoming (the next `TEACHER_UPCOMING_DAYS`
- * days, today excluded), then Past (newest first, under the U6 history
+ * nothing to set — Today, then **Next 30 days** (key `upcoming`: the next
+ * `TEACHER_UPCOMING_DAYS` days, today excluded), then Past (newest first, under the U6 history
  * preference). The tab is in the URL (`?tab=`); an unknown value reads as
  * Today rather than failing the page. The old date, range, status, grade and
  * student-search filters are gone from this page.
@@ -72,12 +73,18 @@ const branchRef = { centerId: recordId };
 export const TEACHER_SESSION_TABS = ["today", "upcoming", "past"] as const;
 export type TeacherSessionTab = (typeof TEACHER_SESSION_TABS)[number];
 
-/** Upcoming = tomorrow through today + 14, each branch's own "today" (R7b). */
-export const TEACHER_UPCOMING_DAYS = 14;
+/**
+ * Tomorrow through today + 30, each branch's own "today" (R7b). AA2 (T30): a
+ * rolling 30 days, never the end of the calendar month — it was 14.
+ */
+export const TEACHER_UPCOMING_DAYS = 30;
 
 export const teacherSessionTabSchema = z.object({
   tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),
 });
+
+/** AA10 (T32): the Sessions Place filter's "every workspace" value — never an id (ids are uuids). */
+export const ALL_WORKSPACES_PLACE = "workspaces";
 
 /**
  * Session-description edit (spec §4.2 item 2). No teacher edit-deadline
@@ -123,7 +130,7 @@ const timeValue = z
 
 export const MAX_REQUEST_LATE_THRESHOLD_MINUTES = 240;
 
-/** A proposed price per session in EGP → piastres; blank = none proposed. */
+/** A proposed price per session in EGP → piastres; blank = none (refused below where one is required). */
 const proposedPrice = z
   .string()
   .trim()
@@ -137,6 +144,30 @@ const proposedPrice = z
     }
     return piastres;
   });
+
+/**
+ * AA4 (T55, D-AA4-13) — a new class and a one-time session name a price above
+ * 0; and (D-AA4-4) the education system, which decides the branch's cut.
+ */
+function requirePriceAndSystem(
+  value: { proposedPrice: number | null; educationSystemId: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.proposedPrice === null || value.proposedPrice <= 0) {
+    ctx.addIssue({ code: "custom", path: ["proposedPrice"], message: "priceRequired" });
+  }
+  if (!value.educationSystemId) {
+    ctx.addIssue({ code: "custom", path: ["educationSystemId"], message: "systemRequired" });
+  }
+}
+
+/** The live cut preview beside the price (`requestTermsAction`) — the price as typed so far. */
+export const requestTermsSchema = z.object({
+  centerId: recordId,
+  educationSystemId: recordId,
+  price: z.string().trim().max(20),
+  teacherId: recordId.optional(),
+});
 
 /** "YYYY-MM-DD" or blank (null). */
 const optionalDateKey = z.preprocess(
@@ -198,6 +229,7 @@ export const classRequestSchema = z.preprocess(
       // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
       contactPhone: optionalPhone,
     })
+    .superRefine(requirePriceAndSystem)
     .superRefine((value, ctx) => {
       // A period is optional, but never half of one; when given, the one rule.
       if (value.startDate && !value.endDate) ctx.addIssue({ code: "custom", path: ["endDate"], message: "required" });
@@ -248,6 +280,7 @@ export const sessionRequestSchema = z
     title: optionalText(80),
     subjectId: optionalRef,
     gradeId: optionalRef,
+    educationSystemId: optionalRef,
     proposedPrice,
     date: sessionDate,
     startTime: timeValue,
@@ -269,8 +302,9 @@ export const sessionRequestSchema = z
     if (value.mode === "class" && !value.classGroupId) {
       ctx.addIssue({ code: "custom", path: ["classGroupId"], message: "required" });
     }
-    if (value.mode === "oneOff" && !value.title) {
-      ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
+    if (value.mode === "oneOff") {
+      if (!value.title) ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
+      requirePriceAndSystem(value, ctx);
     }
   })
   .transform((value) => {
@@ -284,6 +318,8 @@ export const sessionRequestSchema = z
         title: oneOff ? value.title : null,
         subjectId: oneOff ? value.subjectId : null,
         gradeId: oneOff ? value.gradeId : null,
+        educationSystemId: oneOff ? value.educationSystemId : null,
+        // An extra session is at its class's price: never proposed, whatever is posted.
         proposedPrice: oneOff ? value.proposedPrice : null,
         date: value.date,
         startTime: value.startTime,
@@ -366,7 +402,7 @@ export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recor
 
 // ── Action state ────────────────────────────────────────────────────────────
 
-export type TeacherActionState = {
+export type TeacherActionState = OwnOverlapState & {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "created" | "saved" | "deleted" | "withdrawn";

@@ -37,24 +37,21 @@ import { staffBookSession } from "@/lib/db/session-bookings";
 import { enrolAndCheckIn, enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { CONFLICT_POLICY, DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { CONFLICT_POLICY, DEFAULT_TIMEZONE, dateKey } from "@/lib/scheduling";
 import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
   rescheduleSession,
   updateSessionRooms,
-  updateSessionShareOverride,
   type DatedConflict,
 } from "@/lib/db/sessions";
+import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import { scopedData } from "@/lib/db/tenant-scope";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -69,7 +66,7 @@ import {
   refundPaymentSchema,
   rescheduleSessionSchema,
   sessionRoomsSchema,
-  sessionShareOverrideSchema,
+  sessionHoursSchema,
   setAttendanceSchema,
   voidPaymentSchema,
   type SessionActionState,
@@ -93,7 +90,8 @@ import {
   SessionWorkbookRefusal,
 } from "@/lib/db/session-workbooks";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
-import { localDisplayName } from "@/lib/person-name";
+import { displayName, localDisplayName, type PersonNameValues } from "@/lib/person-name";
+import { studentFacts } from "@/lib/student-facts";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -137,8 +135,8 @@ async function sessionScope(): Promise<Scope | PickBranch> {
 /**
  * Candidates for "add student to this session's roster" — a student not
  * already enrolled or already on the roster. Selecting a result (T2) opens
- * reception's confirm panel on the session page — `photoUrl` is the signed
- * photo that panel shows (the anti-impersonation control, spec §5.1); `href`
+ * reception's confirm panel on the session page — `facts` is what that panel
+ * shows under the name (AA9, T1: grade, system, phone, account link); `href`
  * is only the no-JavaScript fallback (`?q=<exact student code>`).
  */
 export async function searchAddAttendeeCandidatesAction(
@@ -180,18 +178,13 @@ export async function searchAddAttendeeCandidatesAction(
     take: 8,
   });
 
-  return Promise.all(
-    rows.map(async (row) => ({
-      id: row.id,
-      primary: localDisplayName(row, row.user, locale),
-      secondary: row.studentCode,
-      href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
-      photoUrl:
-        row.photoUrl && storageConfigured()
-          ? await signedUrlFor(ctx.center.id, AVATARS_BUCKET, row.photoUrl)
-          : null,
-    })),
-  );
+  return rows.map((row) => ({
+    id: row.id,
+    primary: localDisplayName(row, row.user, locale),
+    secondary: row.studentCode,
+    href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
+    facts: studentFacts(locale, row),
+  }));
 }
 
 function revalidateSessionDetail(locale: string, sessionId: string): void {
@@ -1075,6 +1068,13 @@ export async function rescheduleSessionAction(
       };
     }
     if (ROOM_SET_ERRORS.has(result.error)) return roomSetFieldErrors(result.error);
+    // AA6 (T17): D-07 stands — and the dialog names who has to be voided or refunded first.
+    if (result.error === "hasPayments") {
+      return {
+        error: result.error,
+        paidStudents: await paidStudents(prisma, ctx.center.id, sessionId, await getLocale()),
+      };
+    }
     return { error: result.error };
   }
 
@@ -1176,15 +1176,29 @@ export async function updateSessionRoomsAction(
   };
 }
 
+/** Which field of the Change hours dialog a refusal belongs to. */
+const HOURS_FIELD_ERRORS: Record<string, string> = {
+  startHasPassed: "startTime",
+  invalidTime: "startTime",
+  invalidTimeRange: "endTime",
+  sessionTooLong: "endTime",
+  duplicateSlot: "startTime",
+  duplicateSlotCancelled: "startTime",
+  reasonRequired: "reason",
+  invalidPercent: "shareValue",
+  invalidAmount: "shareValue",
+  fixedAbovePrice: "shareValue",
+};
+
 /**
- * Sets or clears this one session's centre-cut override (M13, spec §5.1
- * "Center cut" — "overridable per class and per session"). Money
- * configuration, so it is audited exactly like a class's own cut edit
- * (`classGroup.update` in `app/[locale]/(center)/classes/actions.ts`); it
- * never rewrites an already-recorded payment's frozen snapshots — only
- * `recordPayment`, called after this, ever reads it.
+ * Change hours / Overtime (AA6, T17, T21, D-AA6) — the same session at new
+ * hours, and its own branch cut. `session.manage`, the right that reschedules a
+ * session and has always edited its cut. Voiding its payments, and a new cut
+ * once there are any, also need `payment.void` (the data layer refuses without
+ * it). Both are money, so support mode refuses them before anything is read.
+ * Every write and every audit row is `changeSessionHours`'s own transaction.
  */
-export async function updateSessionShareOverrideAction(
+export async function changeSessionHoursAction(
   _state: SessionActionState,
   formData: FormData,
 ): Promise<SessionActionState> {
@@ -1193,31 +1207,50 @@ export async function updateSessionShareOverrideAction(
   const { ctx, db } = scope;
   if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
 
-  const parsed = sessionShareOverrideSchema.safeParse(Object.fromEntries(formData));
+  const parsed = sessionHoursSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, sessionId, override } = parsed.data;
+  const { locale, sessionId, date, startTime, endTime, cut, paymentsChoice, reason, confirmConflicts } = parsed.data;
+  if ((cut || paymentsChoice === "void") && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
-  const before = await db.sessions.findForEdit(sessionId);
-  if (!before) return NOT_FOUND;
+  // Scoped first (centerId + the visibility window); the writer reads it again under its lock.
+  const visible = await db.sessions.findForEdit(sessionId);
+  if (!visible) return NOT_FOUND;
+  if (date !== undefined && date !== dateKey(visible.date)) return { error: "isReschedule" };
 
-  const result = await updateSessionShareOverride(prisma, ctx.center.id, sessionId, override);
+  const result = await changeSessionHours(
+    prisma,
+    { centerId: ctx.center.id, actorUserId: ctx.user.id, mayVoidPayments: ctxCan(ctx, "payment.void") },
+    sessionId,
+    { startTime, endTime, cut, paymentsChoice, reason },
+    { confirmConflicts, locale },
+  );
   if (!result.ok) {
-    if (result.error === "sessionClosed" || result.error === "cutRequired") return { error: result.error };
-    return NOT_FOUND;
+    if ("conflicts" in result) {
+      return {
+        error: result.error,
+        conflicts: await shownConflicts(ctx, result.conflicts),
+        conflictPolicy: CONFLICT_POLICY,
+      };
+    }
+    if ("students" in result) {
+      return { error: "cutDiscountExceedsShare", errorNames: await joinedNames(result.students) };
+    }
+    const field = HOURS_FIELD_ERRORS[result.error];
+    return field ? { fieldErrors: { [field]: result.error } } : { error: result.error };
   }
 
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "session.shareOverride.update",
-    entityType: "Session",
-    entityId: sessionId,
-    before: { centerShareType: before.centerShareType, centerShareValue: before.centerShareValue },
-    after: override,
-  });
-
   revalidateSessionDetail(locale, sessionId);
-  return { status: "shareUpdated" };
+  revalidateSessionList(locale);
+  revalidateReceptionDesk(locale);
+  return { status: "hoursChanged" };
+}
+
+/** "Mona, Omar and Sara" in the page's language. */
+async function joinedNames(students: PersonNameValues[]): Promise<string> {
+  const locale = await getLocale();
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(
+    students.map((student) => displayName(student, locale)),
+  );
 }
 
 // ── New session: an extra session on a class, or a one-time one (R5) ──────
@@ -1225,10 +1258,12 @@ export async function updateSessionShareOverrideAction(
 /** Which form field a manual-session refusal belongs to. */
 const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   pastDate: "date",
+  backdateTooFar: "date",
   invalidTimeRange: "endTime",
   classNotFound: "classGroupId",
   teacherNotFound: "teacherId",
   teacherRequired: "teacherId",
+  educationSystemNotFound: "educationSystemId",
   subjectNotFound: "subjectId",
   gradeNotFound: "gradeId",
   subjectNotInGrade: "subjectId",
@@ -1249,7 +1284,8 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
  * Two modes (the dialog's segmented control posts `mode`): **for a class**
  * (`lib/db/class-sessions.ts`'s `createManualSession` — price and cut stay
  * the class's) or **one-time** (`createOneOffSession` — its own title,
- * price and cut). Both refuse a past date by the centre's clock, take the
+ * price and cut). Both refuse a past date by the centre's clock unless the
+ * form showed its red warning (`backdate`, AA5 — up to 7 days back), take the
  * R3 confirmation contract (the refusal carries the conflict list), and
  * write their own `session.create` audit row in the same transaction.
  */
@@ -1280,6 +1316,7 @@ export async function createSessionAction(
         title: value.title,
         subjectId: value.subjectId,
         gradeId: value.gradeId,
+        educationSystemId: value.educationSystemId,
         teacherId: value.teacherId,
         roomId: value.roomId,
         extraRoomIds: value.extraRoomIds,
@@ -1291,7 +1328,7 @@ export async function createSessionAction(
         centerShareValue: value.centerShareValue,
         revision: value.revision,
       },
-      { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
+      { confirmConflicts: value.confirmConflicts, backdate: value.backdate, actorUserId: ctx.user.id, locale },
     );
   } else {
     const parsed = newClassSessionSchema.safeParse(raw);
@@ -1311,7 +1348,7 @@ export async function createSessionAction(
         endTime: value.endTime,
         revision: value.revision,
       },
-      { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
+      { confirmConflicts: value.confirmConflicts, backdate: value.backdate, actorUserId: ctx.user.id, locale },
     );
   }
 

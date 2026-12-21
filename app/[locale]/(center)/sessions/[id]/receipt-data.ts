@@ -1,9 +1,10 @@
 import { getLocale } from "next-intl/server";
-import type { AttendanceStatus, SessionCloseMode } from "@prisma/client";
+import type { AttendanceStatus, SessionCloseMode, WorkbookKind } from "@prisma/client";
 
 import { prisma } from "@/lib/db/client";
 import {
   sessionReceiptLines,
+  sessionReceiptStudents,
   sessionReceiptTotals,
   type SessionReceiptTotals,
 } from "@/lib/db/payments";
@@ -14,13 +15,16 @@ import {
   sessionWorkbookTotals,
   type SessionWorkbookTotals,
 } from "@/lib/db/session-workbooks";
+import { sessionPayer, signatureUrl } from "@/lib/db/signatures";
+import type { AttendanceDisplay } from "@/lib/attendance-rules";
 import { displayName, localDisplayName } from "@/lib/person-name";
+import type { SessionCut } from "@/lib/session-hours";
 
 /** One line of a student's "Changes during session" timeline (T5), names resolved for display. */
 export type ReceiptChangeEvent =
   | { kind: "checkIn"; at: Date; status: AttendanceStatus }
   | { kind: "payment"; at: Date; amount: number; byName: string | null }
-  | { kind: "reversal"; at: Date; reversal: "void" | "refund"; amount: number; reason: string | null; byName: string | null }
+  | { kind: "reversal"; at: Date; reversal: "void" | "refund"; paymentId: string; amount: number; reason: string | null; byName: string | null }
   | { kind: "change"; at: Date; fromStatus: AttendanceStatus; toStatus: AttendanceStatus; reason: string | null; byName: string | null };
 
 /** One changed student and their timeline, in order. */
@@ -42,6 +46,7 @@ function receiptEvent(event: ChangeLogEvent, locale: string): ReceiptChangeEvent
         kind: "reversal",
         at: event.at,
         reversal: event.reversal,
+        paymentId: event.paymentId,
         amount: event.amount,
         reason: event.reason,
         byName: name(event.byName),
@@ -63,6 +68,16 @@ export type ReceiptClosure = {
   closeMode: SessionCloseMode;
   closedByName: string | null;
 } | null;
+
+/** AA6 (D-AA6-4) — the session's branch cut changed: one line, however many payments it re-recorded. */
+export type ReceiptCutChange = {
+  id: string;
+  from: SessionCut;
+  to: SessionCut;
+  paymentsResplit: number;
+  changedAt: Date;
+  changedByName: string | null;
+};
 
 /** A voided payment, as the receipt lists it (SEC-07, D-06 (a)). */
 export type ReceiptVoid = {
@@ -115,6 +130,8 @@ export type ReceiptWorkbookSale = {
   saleId: string;
   workbookId: string;
   title: string;
+  /** Z7 — a printed workbook, or a codes product. */
+  kind: WorkbookKind;
   /** The buying student's profile (the roster row's badge); null for a walk-in. */
   studentProfileId: string | null;
   /** The student's name at this branch; null for a walk-in (then `buyerName`, if one was typed). */
@@ -133,8 +150,20 @@ export type ReceiptWorkbooks = {
   totals: SessionWorkbookTotals;
 };
 
+/** AA7 (T18) — one student on the one-page receipt: name · status · paid. */
+export type ReceiptStudent = {
+  attendeeId: string;
+  studentProfileId: string;
+  name: string;
+  status: AttendanceDisplay;
+  /** Piastres; null reads "—" (nothing paid, or it was given back). */
+  paid: number | null;
+};
+
 export type SessionReceiptView = {
   totals: SessionReceiptTotals;
+  /** AA7 — everyone on the roster, by name. */
+  students: ReceiptStudent[];
   /**
    * Z5 (D-Z05 item 3) — the summary's "attended / expected": attended is
    * Present + Late; expected is who the class expects at this session (Z4's
@@ -143,6 +172,8 @@ export type SessionReceiptView = {
   attendance: { attended: number; expected: number | null };
   closure: ReceiptClosure;
   changes: ReceiptChange[];
+  /** AA6 — shown only with the shares (`showProfit`): a cut says what they are. */
+  cutChanges: ReceiptCutChange[];
   voids: ReceiptVoid[];
   refunds: ReceiptRefund[];
   unpaid: ReceiptUnpaid[];
@@ -178,18 +209,28 @@ export async function loadSessionReceiptView(
 ): Promise<SessionReceiptView> {
   // Z12 (D-Z12): names in the page's language — the receipt and both prints.
   const locale = await getLocale();
-  const [totals, closure, changes, lines, workbookLines, workbookTotals, expected] = await Promise.all([
+  const [totals, closure, changes, lines, workbookLines, workbookTotals, students, expected] = await Promise.all([
     sessionReceiptTotals(prisma, centerId, session.id),
     sessionClosure(prisma, centerId, session),
     sessionChangeLog(prisma, centerId, session.id),
     sessionReceiptLines(prisma, centerId, session.id),
     sessionWorkbookSales(prisma, centerId, session.id),
     sessionWorkbookTotals(prisma, centerId, session.id),
+    sessionReceiptStudents(prisma, centerId, session.id, session.closedAt !== null),
     expectedCountsForSessions(prisma, centerId, [session], centreZone),
   ]);
 
   return {
     totals,
+    students: students
+      .map((row) => ({
+        attendeeId: row.attendeeId,
+        studentProfileId: row.studentProfileId,
+        name: displayName(row.studentName, locale),
+        status: row.status,
+        paid: row.paid,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, locale)),
     attendance: {
       attended: totals.presentCount + totals.lateCount,
       expected: session.classGroupId ? (expected.get(session.id) ?? 0) : null,
@@ -205,6 +246,10 @@ export async function loadSessionReceiptView(
       studentProfileId: entry.studentProfileId,
       studentName: displayName(entry.studentName, locale),
       events: entry.events.map((event) => receiptEvent(event, locale)),
+    })),
+    cutChanges: lines.cutChanges.map((line) => ({
+      ...line,
+      changedByName: line.changedByName ? displayName(line.changedByName, locale) : null,
     })),
     voids: lines.voids.map((line) => ({
       paymentId: line.paymentId,
@@ -233,6 +278,7 @@ export async function loadSessionReceiptView(
         saleId: line.saleId,
         workbookId: line.workbookId,
         title: line.title,
+        kind: line.kind,
         studentProfileId: line.studentProfileId,
         studentName: line.student ? localDisplayName(line.student, line.student.user, locale) : null,
         buyerName: line.buyerName,
@@ -246,4 +292,18 @@ export async function loadSessionReceiptView(
       totals: workbookTotals,
     },
   };
+}
+
+/** Who paid the teacher for this session, for the receipt's "Paid by" line. */
+export type ReceiptPayer = { name: string; signatureUrl: string | null };
+
+/**
+ * AA7 (T29) — read only by the two print pages, when they render: the person
+ * who paid this session's settlement and a 10-minute link to their signature.
+ * Null until the teacher has been paid — both are then left blank for a pen.
+ */
+export async function loadReceiptPayer(centerId: string, sessionId: string): Promise<ReceiptPayer | null> {
+  const [locale, payer] = await Promise.all([getLocale(), sessionPayer(prisma, centerId, sessionId)]);
+  if (!payer) return null;
+  return { name: displayName(payer.name, locale), signatureUrl: await signatureUrl(centerId, payer.signatureKey) };
 }

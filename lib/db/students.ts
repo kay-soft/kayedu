@@ -72,10 +72,16 @@ export function studentListSelect(centerId: string) {
     phone: true,
     parentPhone: true,
     gradeId: true,
-    // A Storage path (not a URL): the session page signs it for the check-in confirm panel (T2).
-    photoUrl: true,
-    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+    // AA9 (T1): whether a login is behind the record ("KayEdu account: Linked") — never the account itself.
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, authId: true } },
     grade: {
+      select: {
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+      },
+    },
+    educationSystem: {
       select: {
         nameAr: true,
         nameEn: true,
@@ -125,6 +131,12 @@ export function phoneContains(token: string): { contains: string } | null {
  */
 export function studentSearchWhere(
   query: string,
+  /**
+   * AA2 — the record's own fields only. For a PERSONAL workspace: its teacher
+   * never sees the account behind a linked student (W8b), so a search must not
+   * confirm that account's name either.
+   */
+  { ownRecordOnly = false }: { ownRecordOnly?: boolean } = {},
 ): Prisma.StudentProfileWhereInput | undefined {
   // SEC-61: LIKE pattern characters removed — Prisma cannot escape them. A
   // query that was only such characters matches nobody, never everyone.
@@ -146,10 +158,14 @@ export function studentSearchWhere(
           { lastName: contains },
           { firstNameAr: contains },
           { lastNameAr: contains },
-          { user: { firstName: contains } },
-          { user: { lastName: contains } },
-          { user: { firstNameAr: contains } },
-          { user: { lastNameAr: contains } },
+          ...(ownRecordOnly
+            ? []
+            : [
+                { user: { firstName: contains } },
+                { user: { lastName: contains } },
+                { user: { firstNameAr: contains } },
+                { user: { lastNameAr: contains } },
+              ]),
           { parentFirstName: contains },
           { parentLastName: contains },
           { parentFirstNameAr: contains },
