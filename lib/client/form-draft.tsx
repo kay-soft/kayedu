@@ -83,6 +83,12 @@ class DraftSession {
       // Sent and gone (the action redirected): saved, not lost.
       if (this.sending) this.remove();
       else this.write(false);
+      // The form is gone. Its fields' own clean-ups run after this one and say each
+      // field "left"; they must not schedule a write that drops those fields from the
+      // draft just kept — 400 ms later it removed the draft, and the page in the other
+      // language (when it took longer than that to read it) found nothing (AA-FINAL).
+      // A remount (React's strict mode) sets this back in mount().
+      this.over = true;
     };
   }
 

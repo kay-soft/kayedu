@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { IntlMessageFormat } from "intl-messageformat";
+
 /**
  * The app's own message files, so every locator names what a person reads in
  * the active locale — `t("ar", "Nav.dashboard")` — instead of a CSS class or a
@@ -33,6 +35,14 @@ export function raw(locale: AppLocale, key: string): string {
   }
   if (typeof node !== "string") throw new Error(`e2e: "${key}" is not a string in ${locale}.json`);
   return node;
+}
+
+/**
+ * A message formatted as the app formats it — ICU plural and select included,
+ * with the locale's own digits — for a count the test pins (AA-FINAL).
+ */
+export function tFormat(locale: AppLocale, key: string, values: Record<string, string | number> = {}): string {
+  return String(new IntlMessageFormat(raw(locale, key), locale).format(values));
 }
 
 /** A message with simple `{name}` placeholders filled in (no plural logic). */

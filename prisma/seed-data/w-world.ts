@@ -152,6 +152,10 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
     return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
   const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
+  // AA-FINAL: paid on the first day of the seeded history. Since AA2 (D-AA2-9) a grant starts
+  // on its own day, so a payment recorded today left the 45 days the seed writes in this
+  // teacher's name uncovered — the workspace's back-dated exams were refused (premiumRequired).
+  const paidOn = addDays(ctx.today, -PREMIUM_WORKSPACE.historyDays);
   const paid = await recordPremiumPayment(ctx.prisma, {
     actorUserId: ctx.adminId,
     userId,
@@ -160,9 +164,9 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
       amount: price * DEV_Y_BILLING.premiumMonths,
       method: "BANK_TRANSFER",
       reference: null,
-      paidAt: dateKey(todayInTimezone(TZ, ctx.now)),
+      paidAt: dateKey(paidOn),
     },
-    now: ctx.now,
+    now: paidOn,
   });
   if (!paid.ok) failed("record teacher.premium's premium payment", paid);
   return `premium paid for ${DEV_Y_BILLING.premiumMonths} months, through ${paid.periodTo}`;

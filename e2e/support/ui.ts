@@ -128,9 +128,14 @@ export async function rosterMenuItem(page: Page, row: Locator, locale: AppLocale
   return page.getByRole("button", { name: label, exact: true });
 }
 
-/** A dialog that is open now. */
+/**
+ * A dialog that is open now. Never a toast: a toast is `role="dialog"` too
+ * (`aria-modal="false"`), and since AA1 (D-AA1-7) it stays while the pointer
+ * rests on it — which Playwright's pointer, left where it clicked, often does —
+ * so "the dialog closed" used to wait on the toast instead (AA-FINAL).
+ */
 export function openDialog(page: Page): Locator {
-  return page.getByRole("dialog").filter({ visible: true }).last();
+  return page.locator('[role="dialog"]:not([aria-modal="false"])').filter({ visible: true }).last();
 }
 
 export async function expectGone(page: Page, text: string) {

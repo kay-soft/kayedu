@@ -24,16 +24,6 @@ async function switchLanguage(page: Page, scope: Page | Locator, to: AppLocale) 
   await expect(page).toHaveURL(new RegExp(`/${to}/`));
 }
 
-/**
- * Waits until React has hydrated this element (its props are on the node), so
- * typing reaches the form's draft. On a production build the server's HTML is
- * there first, and a field filled before hydration is never recorded (AA-FINAL:
- * ar-375, round 1).
- */
-async function hydrated(locator: Locator) {
-  await expect.poll(() => locator.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps")))).toBe(true);
-}
-
 /** A running class of the seeded Downtown teacher — what an exam belongs to. */
 async function teachersClass() {
   const db = new PrismaClient();
@@ -115,14 +105,20 @@ test("@write the New class dialog opens again in the other language with what wa
   await openDialog(page).getByRole("button", { name: t(appLocale, "Settings.common.cancel"), exact: true }).click();
   await expect(page.getByRole("dialog").filter({ visible: true })).toHaveCount(0);
   await page.getByRole("button", { name: t(appLocale, "Classes.add"), exact: true }).click();
-  await expect(openDialog(page).locator("#class-create-price")).toHaveValue("0.00");
+  // Fresh: not what was typed, and no restored note. (Its start is no longer "0.00": since AA4 the
+  // price is empty until an education system fills it in — AA-FINAL.)
+  await expect(openDialog(page).locator("#class-create-price")).not.toHaveValue("137.50");
+  await expect(openDialog(page).getByText(t(appLocale, "Shared.draft.restored"))).toHaveCount(0);
 });
 
 test("sign-up keeps the name through a switch, never the password, and says so", async ({ page, appLocale, problems }) => {
   await page.goto(`/${appLocale}/register`);
-  await hydrated(page.locator("#register-firstName"));
   await page.locator("#register-firstName").fill("Eetoo");
   await page.locator("#password").fill("not-kept-1");
+  // The draft is stored a moment after typing (or at once by the toggle), once its field
+  // has registered after hydration; switch only when it holds the name (AA-FINAL: a
+  // switch before that raced in ar-375).
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...window.sessionStorage }))).toContain("Eetoo");
   const to = other(appLocale);
   await switchLanguage(page, page, to);
   await expect(page.locator("#register-firstName")).toHaveValue("Eetoo");

@@ -51,7 +51,9 @@ test("@write the teacher writes a note for students; the student sees the dot an
       await expectHealthy(teacher, appLocale);
       await expect(teacher.getByText(msg("StudentNote.title"), { exact: true })).toBeVisible();
       await teacher.locator(`#student-note-${original.id}`).fill(text);
-      await teacher.getByRole("button", { name: msg("StudentNote.save") }).click();
+      // The page has two "Save note" buttons (students, and the branch's note): this card's own (AA-FINAL).
+      const noteForm = teacher.locator("form").filter({ has: teacher.locator(`#student-note-${original.id}`) });
+      await noteForm.getByRole("button", { name: msg("StudentNote.save") }).click();
       await expect(teacher.getByText(msg("StudentNote.saved"))).toBeVisible();
 
       const stored = await db.session.findUniqueOrThrow({ where: { id: original.id }, select: { studentNote: true, description: true } });

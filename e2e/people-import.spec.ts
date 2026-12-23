@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { tFormat } from "./support/i18n";
 import { arabicTag, nameTag } from "../scripts/lib/e2e-users";
 
 /**
@@ -57,11 +58,11 @@ test("@write a manager imports three students from the template, then the desk s
       buffer: file,
     });
     await dialog.getByRole("button", { name: msg("PeopleImport.check"), exact: true }).click();
-    await expect(dialog.getByText(msg("PeopleImport.validTitle", { count: 3 }))).toBeVisible();
+    await expect(dialog.getByText(tFormat(appLocale, "PeopleImport.validTitle", { count: 3 }))).toBeVisible();
     expect(await db.studentProfile.count({ where: { firstName: `Imp${tag}` } }), "the preview writes nothing").toBe(0);
 
-    await dialog.getByRole("button", { name: msg("PeopleImport.import", { count: 3 }), exact: true }).click();
-    await expect(dialog.getByText(msg("PeopleImport.createdTitle", { count: 3 }))).toBeVisible();
+    await dialog.getByRole("button", { name: tFormat(appLocale, "PeopleImport.import", { count: 3 }), exact: true }).click();
+    await expect(dialog.getByText(tFormat(appLocale, "PeopleImport.createdTitle", { count: 3 }))).toBeVisible();
     const created = await db.studentProfile.findMany({ where: { firstName: `Imp${tag}` }, select: { studentCode: true } });
     expect(created).toHaveLength(3);
 
