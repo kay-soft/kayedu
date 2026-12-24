@@ -798,6 +798,11 @@
 
 ---
 
+## 83. Send only the texts a page needs (UI1)
+- **What:** every page carries all the texts of its language, about 400 KB before compression. Send each page the part it uses.
+- **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
+- **Depends on:** nothing.
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

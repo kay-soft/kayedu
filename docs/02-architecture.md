@@ -440,7 +440,8 @@ e2e/                            # the Playwright smoke suite, one spec per role 
 playwright.config.ts            # four projects: en/ar × 1280/375
 proxy.ts                        # Next 16's middleware file: i18n + auth refresh
 docs/
-public/brand/                   # Y23: kayedu-logo.svg, kayedu-logo-on-dark.svg, kayedu-mark.svg — static brand files, drawn only by components/shared/kayedu-logo.tsx (never Cloudinary: that is for uploads)
+brand-source/                   # UI1: where the real logo files are put; `npm run brand:import` reads it (docs/11). Never served
+public/brand/                   # Y23: kayedu-logo, kayedu-logo-on-dark, kayedu-mark (.svg or .png, named in lib/brand-assets.ts) — static brand files, drawn only by components/shared/kayedu-logo.tsx (never Cloudinary: that is for uploads)
 ```
 
 **Route groups don't add URL segments**, so the four experiences are separated by an explicit path prefix. The center ERP owns the root (`/dashboard`, `/students`, …) because it is the primary app; teacher, student and admin live under `/teacher`, `/student` and `/admin`. Without this, `(center)/dashboard` and `(teacher)/dashboard` would both resolve to `/dashboard` and collide.

@@ -5,6 +5,8 @@
 
 The OF-batch lets the reception desk keep working for a limited time without internet. The findings, the design, the plan and the open decisions are in `docs/10-offline-discovery.md`. Every prompt reads that file first, appends its own section at the end of this log using the template below, and updates its row in "Summary". Decisions are recorded as D-OF<n>-<k>, here and in `docs/00-master-product-spec.md` §5.1.
 
+**Postponed (24 Dec 2026): the offline desk waits until the founders discuss it.** OF1 to OF6 do not start before that.
+
 **OF1 does not start before decisions 0, 1, 3, 4 and 13 of `docs/10-offline-discovery.md` §11 are answered.**
 
 ## Summary
@@ -99,5 +101,5 @@ None yet.
   4. Desk: check in one student, then search another. The second form starts empty.
 - For review:
   1. **Five assertions already failed before this change**, on the AA14 commit: `check:permissions` "Every teacher nav item shows on exactly its page's permission" (`/teacher/approvals`), `check:security` SEC-44 and SEC-25, `check:design` "The radio detector…" and "docs/06-design-pass-survey.md covers every page" (`settings/hours`). AA14 was committed with its gates not run. They were not looked into here.
-  2. The same weakness is still there on Add expense, Pay teacher on a workbook and a workbook's stock (`docs/05` entry 82). Pay teacher comes first: that payment has no void.
+  2. The same weakness is still there on Add expense, Pay teacher on a workbook and a workbook's stock (`docs/05` entry 82). Pay teacher comes first: that payment has no void. **Fixed in UI1 (25 Dec 2026).**
   3. If the answer is lost and staff close the form instead of pressing Retry, the next form is a new sale. Nothing on the screen warns them.
