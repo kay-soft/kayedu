@@ -1585,4 +1585,4 @@ Next keeps the old page on screen until the new one is ready. `NavigationProgres
 
 ### 19.7 An empty field is "required"
 
-A field nobody filled in says **This field is required**. "No longer available" and "no longer exists" are only for a choice that was made and has gone since.
+A field nobody filled in says **This field is required**. "No longer available" and "no longer exists" are only for a choice that was made and has gone since. A form says it itself, in the page's language: `noValidate` on the form, so the browser's own bubble (in the browser's language) never gets there first.

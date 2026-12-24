@@ -88,13 +88,13 @@ function NewWorkspaceDialog({
       cancelLabel={t("cancel")}
       submitLabel={t("submit")}
       submitPending={pending}
-      formProps={{ action: formAction }}
+      formProps={{ action: formAction, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error, state.errorValues)}</FormMessage> : null}
         <Field id="workspace-name" label={t("name")} hint={t("nameHint")} error={message(state.fieldErrors?.name)}>
-          <Input id="workspace-name" name="name" required maxLength={WORKSPACE_NAME_MAX_LENGTH} autoComplete="off" />
+          <Input id="workspace-name" name="name" required maxLength={WORKSPACE_NAME_MAX_LENGTH} autoComplete="off" aria-invalid={state.fieldErrors?.name ? true : undefined} />
         </Field>
         {/* AA10 (T32): a colour tells this workspace's sessions apart in Sessions and the calendar. */}
         <WorkspaceColorPicker idPrefix="workspace-create" defaultValue={defaultColor} error={message(state.fieldErrors?.color)} />
@@ -111,7 +111,7 @@ export function WorkspaceColorForm({ workspaceId, color, disabled }: { workspace
   const [state, formAction, pending] = useGuardedActionState(setWorkspaceColorAction, IDLE_WORKSPACE_STATE);
   useActionFeedback(state, { success: t("colorSaved") });
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
@@ -139,7 +139,7 @@ export function RenameWorkspaceForm({
   const [state, formAction, pending] = useGuardedActionState(renameWorkspaceAction, IDLE_WORKSPACE_STATE);
   useActionFeedback(state, { success: t("renamed") });
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}

@@ -638,6 +638,7 @@ function checkBrand() {
   }
   const progress = stripComments(read("components/shared/navigation-progress.tsx"));
   check("A tapped link always answers: one progress line, in the root layout, only after the pending delay (UI1)", /<NavigationProgress \/>/.test(read("app/[locale]/layout.tsx")) && /motion-appear-late/.test(progress) && /event\.defaultPrevented/.test(progress));
+  check("The picture uploads, a new workspace and the premium lookup answer in the page's language, not the browser's (UI1)", ["components/shared/image-upload-form.tsx", "app/[locale]/(center)/settings/branding/logo-form.tsx", "app/[locale]/(admin)/admin/teachers/premium-console.tsx", "components/teacher/workspaces/workspace-controls.tsx"].every((file) => /\bnoValidate\b/.test(stripComments(read(file)))));
   const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
   check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
   check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));

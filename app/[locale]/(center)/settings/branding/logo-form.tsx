@@ -67,6 +67,7 @@ export function LogoForm({
             }
             formAction(formData);
           }}
+          noValidate
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="locale" value={locale} />

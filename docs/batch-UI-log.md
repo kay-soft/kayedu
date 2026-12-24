@@ -22,7 +22,7 @@ Written at the end of the run.
 | B8, B10 | Student, parent, Explore, signed out | pass 1 done | `e268581` |
 | B9 | Platform admin | pass 1 done | `fb3d506` |
 | B | Wording, pop-ups, odd states | pass 1 done | `84e4336`, `d383b76`, `1d1d9e7` |
-| C | Security and functions | in progress; fixes in `7e0c7d9` | |
+| C | Security and functions | done; report in `docs/12` | `7e0c7d9`, `def6a94`, and this one |
 | D | The real logo | done; the placeholders are back | `feat(ui1): the real logo in one command` |
 | P2 | Pass 2 | | |
 | P3 | Pass 3 | | |
@@ -48,6 +48,13 @@ Written at the end of the run.
 
 ## Needs your approval (OLD -> NEW)
 
+### A. Two security decisions (docs/12, items 1 and 2)
+
+1. **A contact on a branch's own record.** OLD (D-Z13): a sign-up becomes the person whose phone or email is on **any** branch's record. NEW: only when all of that person's records are at that one center; otherwise only the person's own `User.phone` or `User.email` counts. Without this, a branch can take over a person another center registered.
+2. **The phone link in production.** OLD: a sign-up is linked by an unchecked phone everywhere. NEW: a switch, off in production until M20 sends codes, like `PARENT_PHONE_AUTOLINK`.
+
+### B. Assertions
+
 Two protected assertions are out of date since AA14. The code behind each was read and is right, so neither was edited, and both still fail.
 
 1. **`check:security` SEC-25**, two lines.
@@ -59,6 +66,11 @@ Two protected assertions are out of date since AA14. The code behind each was re
 ## Assertions changed
 
 - `check:design`, "The radio detector finds a raw named radio, arrow functions in its props included". The detector's own pattern was wrong. OLD: `/<input\b(?:[^>]|=>)*>/g` stopped at the `>` of an arrow function, so it could miss a raw radio. NEW: `/<input\b(?:=>|[^>])*>/g`. It found no new raw radio in the app.
+
+- `check:design`, brand files (Part D). OLD: three SVG files with fixed names exist. NEW: the files named in `lib/brand-assets.ts` exist with the proportions written there, SVG or PNG, and `public/brand` holds nothing else.
+- `check:design`, the header's label. OLD: `<KayEduLogo size="sm" />` exactly. NEW: the same with an optional `className` (its widest width on a phone).
+- New in `check:design`: the logo's height, width and plate; `brand-source/`; the progress line; four forms that answer in the page's language.
+- New in `check:security`: linking by hand is refused for a person with another record (inside SEC-01), and `UI1-XLSX`.
 
 ## A1: the five failing checks
 
@@ -75,9 +87,15 @@ Two protected assertions are out of date since AA14. The code behind each was re
 - **Found on the way, fixed:** Add expense emptied itself only when the list below grew. With a filter that hides the new expense, the form stayed full after saving, so pressing Add again recorded it again.
 - **Migration:** `20261225000000_ui1_mutation_kinds` (three enum values), applied to staging, then dev. A read-only diff afterwards is empty on both.
 
+## Test records on staging
+
+Made through the app's own screens, never money: opening hours for Downtown and a special day "UI1 test day" (both removed), and one class request "UI1 request" (declined; the row and its notices stay).
+
 ## Findings not fixed
 
-None yet.
+- **Security:** docs/12, items 1 to 5.
+- **Taste, left alone:** the teacher's exam page is titled only "Exam"; the student's code stands alone at the end of the teacher's student header; the red "Revoke" on an invitation is strong; "End its classes" wraps to a second line in the terms table; the third button on a session card stands alone; the admin's time picker touches the sidebar at 1366.
+- **Weight:** every page carries all the texts of its language, about 400 KB before compression.
 
 ## Manual checks
 
