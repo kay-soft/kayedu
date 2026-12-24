@@ -15,10 +15,15 @@ Written at the end of the run.
 | 0 | Set up: branch, migrations, green baseline | done | (with A1) |
 | A1 | The five failing checks | done; two wait for approval | `9a62ea2` |
 | A2 | The other forms that can record twice | done | `fix(ui1): one form, one record` |
-| B0 | "Before" capture and the measuring script | | |
-| B1 to B10 | Batches, pass 1 | | |
-| C | Security and functions | | |
-| D | The real logo | | |
+| B0 | "Before" capture and the measuring script | done | (in `tmp/ui1`, not in git) |
+| B1 | Shared parts | pass 1 done | `80d93ca` |
+| B2 to B6 | Desk, sessions, people, money, settings | pass 1 done | `7cf6ff3`, `ccf91b0` |
+| B7 | Teacher, workspaces, assistant | pass 1 done | `ad3d31e` |
+| B8, B10 | Student, parent, Explore, signed out | pass 1 done | `e268581` |
+| B9 | Platform admin | pass 1 done | `fb3d506` |
+| B | Wording, pop-ups, odd states | pass 1 done | `84e4336`, `d383b76`, `1d1d9e7` |
+| C | Security and functions | in progress; fixes in `7e0c7d9` | |
+| D | The real logo | done; the placeholders are back | `feat(ui1): the real logo in one command` |
 | P2 | Pass 2 | | |
 | P3 | Pass 3 | | |
 | END | Final checks, gallery, docs | | |
@@ -34,6 +39,12 @@ Written at the end of the run.
 - **D-UI1-1 to D-UI1-4**: given, in `docs/UI1-overnight.md` B5.
 - **D-UI1-5** (SEC-44). A teacher whose membership the branch ended, or whom it blocked, can no longer **decline** an old offer (`offerClosed`), as they already could not accept one. They can still withdraw their own request (Y10).
 - **D-UI1-6** (A2). Pay teacher on a workbook, a workbook's stock and Add expense follow the same rule as a sale (D-OF-FIX1). The message for a reused number in the workbook windows is now neutral ("This form was already recorded with other details"), because it serves three forms.
+
+- **D-UI1-7** (wording). "Center" is the one English spelling, everywhere.
+- **D-UI1-8** (Arabic wording). A class is مجموعة, a term فصل دراسي, a teacher مدرّس, a one-time session حصة لمرة واحدة, a room قاعة, filters عوامل التصفية. The student's and the parent's menus say Schedule and Classes.
+- **D-UI1-9** (security). Staff can link a person to an account by hand only when that person has no record anywhere else. A student at two branches, even of one center, can no longer be linked by hand. They sign up with the phone or email on their record. Unlink already had this limit.
+- **D-UI1-10** (security). An Excel import may unpack to at most 40 MB.
+- **D-UI1-11** (the logo). One command installs the real logo from `brand-source/`. The height is fixed for each place, the width follows the artwork up to a widest width, and without a dark version the logo sits on a white plate. `sharp` is **not** named in `package.json`: naming it a development dependency marks its Linux files "development only" in the lockfile, and a production install would then leave them out. Next.js already brings it.
 
 ## Needs your approval (OLD -> NEW)
 

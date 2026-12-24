@@ -45,8 +45,9 @@ export async function PublicShell({
       <header className="border-b border-border bg-surface">
         <div className={cn("mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4", !bleed && PUBLIC_WIDE)}>
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
-            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3). */}
-            <KayEduLogo size="md" className="max-md:h-6 max-md:w-auto" />
+            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3).
+                Narrower up to lg, so a wide logo leaves the whole row on one line. */}
+            <KayEduLogo size="md" className="max-md:[--logo-h:1.5rem] max-md:[--logo-max:7rem] md:max-lg:[--logo-max:8.5rem]" />
           </Link>
 
           <LinkButton

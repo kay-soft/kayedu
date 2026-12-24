@@ -29,7 +29,7 @@ One deployment, one database, many centers. A request resolves the current cente
 
 ```
 app/
-  icon.png  apple-icon.png  favicon.ico  opengraph-image.png   # Y23: the brand files (Next file conventions) — placeholders until the real ones are dropped in; docs/04 §16
+  icon.png  apple-icon.png  favicon.ico  opengraph-image.png   # Y23: the brand files (Next file conventions) — placeholders until `npm run brand:import -- --apply` writes the real ones from brand-source/; docs/11
   [locale]/                     # next-intl locale segment: "ar" | "en"
     page.tsx                    # entry point: redirects by role
     (auth)/

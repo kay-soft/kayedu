@@ -46,7 +46,7 @@ export async function HubShell({
         <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
           {/* Y23: the hub has no branch — KayEdu's logo, where the name had been. */}
           <span className="flex min-w-0 flex-1 items-center">
-            <KayEduLogo size="md" className="max-sm:h-6 max-sm:w-auto" />
+            <KayEduLogo size="md" className="max-sm:[--logo-h:1.5rem] max-sm:[--logo-max:7rem]" />
           </span>
           <div className="content-edge-end ms-auto flex items-center sm:gap-2">
             <LocaleToggle />

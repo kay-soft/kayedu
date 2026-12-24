@@ -626,9 +626,19 @@ function pngSize(path: string): { width: number; height: number } | null {
 function checkBrand() {
   console.log("\nBrand assets (Y23)");
 
-  for (const file of ["public/brand/kayedu-logo.svg", "public/brand/kayedu-logo-on-dark.svg", "public/brand/kayedu-mark.svg"]) {
-    check(`${file} exists and is an SVG`, existsSync(join(ROOT, file)) && /<svg\b/.test(read(file)));
+  // UI1 (D-UI1-11): the files are whatever `npm run brand:import` wrote down — an SVG or a sharp PNG of any shape.
+  const assets = read("lib/brand-assets.ts");
+  const brandFiles = [...assets.matchAll(/\{ src: "(\/brand\/kayedu-[a-z-]+\.(?:svg|png))", width: ([\d.]+), height: ([\d.]+) \}/g)].map(([, src, width, height]) => ({ file: `public${src}`, shape: Number(width) / Number(height) }));
+  check("lib/brand-assets.ts names the full logo and the mark, and the dark one unless it is null", brandFiles.length === (/ON_DARK: BrandAsset \| null = null;/.test(assets) ? 2 : 3));
+  for (const { file, shape } of brandFiles) {
+    const there = existsSync(join(ROOT, file));
+    const box = there && file.endsWith(".svg") ? /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(read(file)) : null;
+    const size = there && file.endsWith(".png") ? pngSize(file) : box ? { width: Number(box[1]), height: Number(box[2]) } : null;
+    check(`${file} exists, with the proportions the page keeps for it`, size !== null && Math.abs(size.width / size.height / shape - 1) < 0.02, size ? `${size.width}×${size.height}` : "missing or unreadable");
   }
+  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
+  check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
+  check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));
   for (const [file, width, height] of [
     ["app/icon.png", 512, 512],
     ["app/apple-icon.png", 180, 180],
@@ -644,6 +654,11 @@ function checkBrand() {
     "KayEduLogo takes variant (full | mark), tone (light | dark) and size, and reads its alt text from next-intl",
     /variant\?: "full" \| "mark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
   );
+  check(
+    "The logo's height is fixed, its width follows the artwork up to a widest width, and it is never mirrored",
+    /min\(calc\(var\(--logo-h\) \* \$\{aspect/.test(logo) && (logo.match(/\[--logo-h:[\d.]+rem\] \[--logo-max:[\d.]+rem\]/g) ?? []).length === 3 && !/rtl:|scale-x|dark:invert|filter/.test(logo),
+  );
+  check("With no logo for dark backgrounds, the normal one sits on the white plate", /BRAND_FULL_ON_DARK \?\? BRAND_FULL, shown, BRAND_FULL_ON_DARK === null/.test(logo) && /bg-logo-plate/.test(logo));
   check("The brand files are served only through KayEduLogo (no other <img> or url() of /brand/)", FILES.every((file) => file.endsWith("kayedu-logo.tsx") || !/\/brand\/kayedu/.test(stripComments(read(file)))));
   check("ProductMark is gone", !existsSync(join(ROOT, "components/shared/product-mark.tsx")) && FILES.every((file) => !/\bProductMark\b/.test(stripComments(read(file)))));
 
@@ -1236,7 +1251,8 @@ function checkShellBrandName() {
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
     // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
-    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm" \/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // UI1 old -> new: the logo may carry a className (its widest width on a phone).
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the

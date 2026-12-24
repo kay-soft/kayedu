@@ -157,7 +157,7 @@ function SidebarContent({
         {brand.platform ? (
           // Y23: no branch here — KayEdu's own logo (the mark alone on the rail).
           collapsed ? (
-            <KayEduLogo variant="mark" size="md" />
+            <KayEduLogo variant="mark" tone="dark" size="md" />
           ) : (
             <span className="flex min-w-0 flex-1 items-center">
               <KayEduLogo tone="dark" size="md" />
@@ -280,7 +280,7 @@ function SidebarContent({
           <div className={cn("mt-2 flex px-1", collapsed && "justify-center px-0")}>
             {collapsed ? (
               <span title={tShell("poweredBy")}>
-                <KayEduLogo variant="mark" size="sm" className="size-5" />
+                <KayEduLogo variant="mark" tone="dark" size="sm" className="[--logo-h:1.25rem]" />
               </span>
             ) : (
               <PoweredByKayEdu tone="dark" />
@@ -498,7 +498,7 @@ export function AppShell({
                 <>
                   {experiences ? <KayEduLogo variant="mark" size="md" className="sm:hidden" /> : null}
                   <span className={cn("flex", experiences && "max-sm:hidden")}>
-                    <KayEduLogo size="sm" />
+                    <KayEduLogo size="sm" className="max-sm:[--logo-max:6.5rem]" />
                   </span>
                 </>
               ) : (

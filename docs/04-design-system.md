@@ -1369,28 +1369,17 @@ A form dialog is a full-screen sheet below `sm`; only `narrow` is a bottom sheet
 - **Performance** (`components/student/performance-view.tsx`) — three cards: Last 10 sessions (full width) then Last 5 exams and Last 5 homework (two columns from `xl`, stacked below). Each opens with a headline: the figure in `text-2xl` on a `surface-subtle` box and, at the end edge, an arrow and "Up/Down N points from M%" — up in success green, down in danger red, same neutral; "Nothing before to compare with yet." when there is no earlier window. Rows are the schedule's row shape (date, class, place — a workspace tagged "Private class" — and the status badge or the score, `ScoreDisplay size="sm"`). No money anywhere.
 - **Exams & homework header** — **New homework** (outline) beside **New exam** (default) in the `BottomActionBar`, side by side and equal width on a phone. The pickers are lists of 44px link rows: the class name, then "— Branch: <name>" / "— Workspace: <name>" in secondary text, the date and time under it; an exam row adds up to three session chips under a divider.
 
-## 16. Brand assets (Y23)
+## 16. Brand assets (Y23, UI1)
 
-KayEdu's own logo is **static files in the repository** — never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them; the real artwork lands by **replacing the files below, with the same names**, and no code change. The files in the repository today are **placeholders** — a blue rounded tile with a white "K" and a "KayEdu" wordmark in the brand tokens.
+KayEdu's own logo is **static files in the repository**, never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them. The files today are **placeholders**.
 
-### The files to supply
+**[docs/11-logo-placement.md](11-logo-placement.md) is the one source for where the logo goes and how big it is on each screen**, and for the files to supply (UI1, D-UI1-11). What a developer needs here:
 
-| File | Size | Background | What it is |
-|---|---|---|---|
-| `public/brand/kayedu-logo.svg` | artboard **168 × 40** (4.2 : 1) | **transparent** | The full logo (mark + wordmark) for **light** backgrounds: auth header on a phone, public header, hub, 404 and error pages. Wordmark in `#0f172a` (`--text-primary`). |
-| `public/brand/kayedu-logo-on-dark.svg` | artboard **168 × 40** | **transparent** | The full logo for the **navy sidebar and auth panel** (`#0f172a`, `--bg-sidebar`). Wordmark light (`#ffffff`). |
-| `public/brand/kayedu-mark.svg` | artboard **64 × 64**, square | **transparent** (the tile carries its own colour) | The icon alone: the collapsed sidebar rail, the "Powered by KayEdu" credit. Must read at **16px** and on both light and navy. |
-| `app/icon.png` | **512 × 512** PNG | the tile's own colour; rounded corners may be transparent | The browser tab / PWA icon (Next serves it as `/icon.png` and writes the `<link>`). |
-| `app/apple-icon.png` | **180 × 180** PNG | **opaque, full-bleed square** (iOS rounds it itself — no transparent corners) | The iOS home-screen icon. |
-| `app/favicon.ico` | multi-size **16, 32, 48, 64** | the mark on its own colour | The legacy favicon. |
-| `app/opengraph-image.png` | **1200 × 630** PNG | **opaque** (the navy `#0f172a` today) | The link-preview image when a page is shared. |
-
-**Safe area.** Keep the mark's glyph inside the **central 75%** of its artboard (the 64 × 64 mark: inside 48 × 48) so a rounded or masked icon never clips it. On the 1200 × 630 share image keep everything inside the central **1000 × 500** — chat apps crop the edges. In the 168 × 40 logo keep **2px** clear on every side. The wordmark is Latin ("KayEdu") in both languages; **do not mirror** the logo in Arabic. SVGs should contain **outlined paths, not live text** (the page's font is not available inside an `<img>`; the placeholders use text only because they are placeholders). No embedded raster, no external references, no script. `check:design` reads the three PNG sizes and the SVG files' existence.
-
-### `KayEduLogo` and `PoweredByKayEdu`
-
-- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`** — heights 24 / 32 / 40px (the full logo's width follows from the 4.2 : 1 artboard; the mark is square). `tone` picks the full-logo file (`light` → `kayedu-logo.svg`, `dark` → `kayedu-logo-on-dark.svg`); the mark has one file for both. Its **alt text is a message** — `Shell.logoAlt` ("KayEdu logo" / "شعار كايإدو") — through next-intl; `decorative` blanks it where the words "KayEdu" sit beside it. It is a plain `<img>` (a static SVG has nothing for `next/image` to optimise); it carries `width`/`height`, so nothing shifts as it loads.
-- **`<PoweredByKayEdu tone="light | dark" />`** — the mark at 16px and "Powered by KayEdu" (`Shell.poweredBy` — "بدعم من كايإدو") in `text-xs` muted text. One line; never a link (a printout has nowhere to click).
+- **Installing.** The artwork goes in `brand-source/`; `npm run brand:import` shows what it would do and `-- --apply` writes `public/brand/*`, `app/icon.png` (512), `app/apple-icon.png` (180, opaque), `app/favicon.ico` (16, 32, 48, 64), `app/opengraph-image.png` (1200 × 630, opaque) and `lib/brand-assets.ts`. Any shape works, as an SVG or a PNG at least 120px tall. It trims empty edges, keeps the safe areas, and never stretches, recolours, mirrors or traces.
+- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`.** The **height is fixed**: 24 / 32 / 40px. The width follows the artwork's proportions in `lib/brand-assets.ts`, up to 128 / 192 / 288px; a wider logo is drawn smaller, whole. One place narrows or lowers it with the CSS variables (`max-md:[--logo-h:1.5rem]`, `max-sm:[--logo-max:6.5rem]`), never with `h-*` or `w-*`.
+- **`tone`.** `light` is the page's own surface, so it swaps to the on-dark file in dark mode; `dark` is the navy sidebar or panel. With no on-dark file (`BRAND_FULL_ON_DARK = null`) the normal logo sits on a white plate (`bg-logo-plate`, `rounded-md`, 4px). The mark gets the plate too when the import found it unreadable on navy.
+- **Alt text** is a message, `Shell.logoAlt` ("KayEdu logo" / "شعار كايإدو"); `decorative` blanks it where the words "KayEdu" sit beside it.
+- **`<PoweredByKayEdu tone="light | dark" />`**: the mark at 16px and `Shell.poweredBy` in `text-xs` muted text. One line; never a link (a printout has nowhere to click).
 
 ### Where each appears
 
