@@ -28,6 +28,7 @@ import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -866,6 +867,7 @@ function SellDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}

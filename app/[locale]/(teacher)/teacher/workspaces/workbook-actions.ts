@@ -128,14 +128,17 @@ export async function workspaceSellWorkbookAction(
   const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
+  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, mutationId } =
     parsed.data;
+  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  if (!mutationId) return { error: "formOutdated" };
   const result = await workspaceSellWorkbook(prisma, actor, workspaceId, {
     workbookId,
     quantity,
     buyer: buyerKind === "student" && studentProfileId ? { kind: "student", studentProfileId } : { kind: "walkIn", name: buyerName },
     expectedUnitPrice,
     sessionId,
+    mutationId,
   });
   if (!result.ok) return saleRefusal(result);
   revalidateProducts(locale, workspaceId, workbookId);

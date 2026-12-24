@@ -26,6 +26,7 @@ import {
 } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -160,6 +161,7 @@ export function CheckInForm({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <MutationIdField />
 
       {/* The same identity block as session mode (docs/04 §14.5). */}
       <StudentConfirmHeader

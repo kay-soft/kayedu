@@ -208,6 +208,8 @@ export type WorkspaceSaleResult =
  * the product one the session offers, the sale linked to the buyer's roster
  * row if they have one; without one, a sale from the product's own page (the
  * owner only). An assistant always sells at a session within their window.
+ * The same form sent again (`mutationId`) answers with the sale it already
+ * recorded (docs/10 §5.7) — to whoever may still sell here.
  */
 export async function workspaceSellWorkbook(
   db: PrismaClient,
@@ -219,6 +221,7 @@ export async function workspaceSellWorkbook(
     buyer: WorkbookBuyer;
     expectedUnitPrice: number;
     sessionId: string | null;
+    mutationId?: string | null;
   },
   now: Date = new Date(),
 ): Promise<WorkspaceSaleResult> {
@@ -238,6 +241,7 @@ export async function workspaceSellWorkbook(
           expectedUnitPrice: input.expectedUnitPrice,
           actorUserId: actor.actorUserId,
           onBehalfOfUserId: auth.onBehalfOfUserId,
+          mutationId: input.mutationId,
           now,
         });
       }
@@ -268,6 +272,7 @@ export async function workspaceSellWorkbook(
         sessionAttendeeId: attendee?.id ?? null,
         actorUserId: actor.actorUserId,
         onBehalfOfUserId: auth.onBehalfOfUserId,
+        mutationId: input.mutationId,
         now,
       });
       const short = outcome.outOfStock[0];

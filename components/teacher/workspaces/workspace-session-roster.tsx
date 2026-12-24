@@ -11,6 +11,7 @@ import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -373,6 +374,7 @@ function RosterRow({
         <form action={paymentAction} className="flex flex-col gap-2 border-t border-border-subtle pt-3">
           {hidden}
           <input type="hidden" name="attendeeId" value={row.attendeeId ?? ""} />
+          <MutationIdField />
           {/* Read-only: the server freezes the session's own price (D-W40 item 9). */}
           <p className="text-sm text-text-primary">{t("amount", { amount: priceLabel })}</p>
           <p className="text-xs text-text-muted">{t("amountNote")}</p>

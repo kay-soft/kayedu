@@ -519,6 +519,8 @@ export async function enrolAndCheckIn(
     discount?: PaymentDiscountChoice;
     /** Y14 (D-Y14) — workbooks bought with the check-in, sold on this same transaction. */
     purchases?: readonly WorkbookPurchase[];
+    /** The number of the form the purchases come from (one form, one sale — docs/10 §5.7). */
+    mutationId?: string | null;
     /** Z4 — "Move them up": leave the grade here's classes and change it, first, in the same transaction. */
     move?: GradeMovePlan;
     /** AA5 — "Arrived late", on a backdated session only (`createAttendance`). */
@@ -615,6 +617,7 @@ export async function enrolAndCheckIn(
               buyer: { kind: "student", studentProfileId },
               sessionAttendeeId: attendee.id,
               actorUserId,
+              mutationId: params.mutationId,
             });
           } catch (error) {
             if (error instanceof SessionWorkbookRefusal) {

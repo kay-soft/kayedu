@@ -400,6 +400,8 @@ export default async function ReceptionPage({
               {selectedStudent && studentSessions ? (
                 <div className="rounded-xl border border-brand/30 bg-brand/5 p-4">
                   <CheckInForm
+                    // Another student is another form: a fresh answer, choices and number (MutationIdField).
+                    key={selectedStudent.id}
                     studentProfileId={selectedStudent.id}
                     studentName={selectedStudent.name}
                     studentCode={selectedStudent.code}

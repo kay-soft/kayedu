@@ -22,7 +22,7 @@ What you should know before deciding:
 - **If the internet is already down when you open in the morning, the desk opens but cannot record.** The time limit counts from the last contact with KayEdu, which was last night.
 - **Two offline desks cannot see each other.** Both can take money from the same student. KayEdu will record one payment and show the other as "already paid", and someone gives the cash back.
 - **A session that was ended while the desk was offline needs a new rule from you.** Today a closed session never accepts money, so that cash would have nowhere to go (decision 4).
-- **One mistake exists today, online, without any offline work.** If the connection drops at the wrong moment and staff press Retry, a workbook can be sold twice (section 5.7). It can be fixed on its own.
+- **One mistake existed online, without any offline work, and is fixed.** If the connection dropped at the wrong moment and staff pressed Retry, a workbook could be sold twice (section 5.7).
 
 ### Words used here
 
@@ -283,6 +283,8 @@ If a check-in is refused, its payment is not attempted. It goes to Needs attenti
 
 `OfflineMutation` holds: the number (primary key), branch, staff member, device, kind, a fingerprint of the content, the time done, the time received, state (recorded, refused, resolved, discarded), the reason key, the ids of what was created, flags, and who resolved it. It has a `centerId` like every tenant table. It must be scoped, have row security on, and answer "conflict" with no detail if the same number arrives with other content or from another branch.
 
+**The table exists since OF-FIX1 (24 Dec 2026)**, for workbook sales from the online desk: number, branch, staff member, kind (`SALE`), fingerprint, result (the ids of the sales) and time received. OF3 adds the device, the time done, the state, the reason, the flags and who resolved it, and more kinds. Two things to know when extending it. Today a refusal stores nothing, so the form can be corrected and sent again; a refused offline entry must be stored. And nothing deletes old rows yet.
+
 ### 5.3 The money rule
 
 **Shares are worked out and frozen when the entry reaches the server, by `lib/money.ts`, using the class's price and cut at that moment.** The payment row is created then, so "frozen at the instant of recording" (rule 2) stays literally true.
@@ -353,7 +355,7 @@ It is audited on its own (`session.lateEntry`), and the session receipt says "2 
 
 **This changes a settled rule, so it is yours to decide (decision 4).** An existing switch, `historicalBackfill`, looks similar but is only for the seed and the checks. It must not be reused.
 
-### 5.7 A fault that exists today
+### 5.7 A double sale after Retry (fixed at OF-FIX1)
 
 Found while reading `checkInAction`. When a save fails to reach the server, the desk offers **Retry**, which sends the same form again. If the first one *did* arrive and only the answer was lost:
 
@@ -361,7 +363,9 @@ Found while reading `checkInAction`. When a save fails to reach the server, the 
 - the payment is safe: one active payment per roster row;
 - **a ticked workbook is sold a second time.** The sale also runs when the payment answers "already paid", and nothing marks the two requests as the same one. The same is true of **Sell** at the desk.
 
-This comes from reading the code, not from a test. The unique numbers of section 5.2 solve it for the online desk too, in OF4. If the offline desk is postponed, this fix should not be.
+**Confirmed, then fixed, on 24 Dec 2026 (OF-FIX1).** A `check:workbooks` case sent the same check-in twice and got two sales, then four times at once and got four; the Sell dialog did the same. The payment was recorded once each time. Now each opened form carries a number made in the browser, stored with the sale in `OfflineMutation` (section 5.2), and the same number again answers with the first sale. This covers check-in, enrol and check in, the roster's Record payment, Sell at the desk, on a workbook and on a session, and a workspace's Sell and Record payment.
+
+**What it does not cover:** if the answer is lost and staff close the form instead of pressing Retry, the next form is a new one and sells again. Look at the workbook's sales first. Three other forms have the same weakness: `05-phase-2-backlog.md` entry 82.
 
 ---
 
@@ -503,12 +507,12 @@ Six prompts, in this order. **Nothing that records money offline ships before th
 ### OF3 — Check-in and attendance offline
 - **Goal:** the first real offline work, without money. The outbox, sending, the countdown, the lock, the sign-out guard.
 - **Files:** the check-in logic moved out of `reception/actions.ts` into `lib/db/check-in.ts`, so that the online desk and sync use the **same** function; `app/api/desk/v1/check-in` and `/attendance`; `lib/db/offline-mutations.ts`; `lib/offline/outbox.ts`.
-- **Migration:** `OfflineMutation`.
+- **Migration:** the columns and kinds `OfflineMutation` still lacks (section 5.2; the table exists since OF-FIX1), and how long its rows are kept.
 - **Tests:** double sending, order, refusals, arrival time.
 - **Risk: high.** It moves the code every branch uses all day. That move should be its own first step with no change in behaviour.
 
 ### OF4 — Payments, discounts and sales offline
-- **Goal:** money, by the rule of section 5.3. The online desk also gets the unique numbers, which closes the fault of section 5.7.
+- **Goal:** money, by the rule of section 5.3. Workbook sales on the online desk have the unique numbers already (OF-FIX1, section 5.7).
 - **Files:** `app/api/desk/v1/payment` and `/sale`, the amount check in `lib/db/payments.ts`, the cut flag, the Needs attention list on the desk.
 - **Migration:** small, or none if OF3's table has every column.
 - **Tests:** the whole money part of section 9.
@@ -572,7 +576,7 @@ The router and the offline desk do not compete. The router handles most outages 
 
 - **Production speed** (section 8). Only development and staging were measured.
 - **A real branch's size.** Staging holds sample data.
-- **The double workbook sale** (5.7) was found by reading; it was not reproduced.
+- **The double workbook sale** (5.7) was found by reading. It has since been reproduced and fixed (OF-FIX1).
 - **Background Sync**, the browser feature that sends data after a tab is closed, is not available everywhere [11]. The design does not use it: entries are sent when the desk is open.
 - **Mobile backup prices** in Egypt.
 

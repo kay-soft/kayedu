@@ -54,6 +54,7 @@ import { ROUTES } from "@/lib/routes";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
@@ -674,6 +675,7 @@ function AttendeeRow({
         >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
+          <MutationIdField />
           <div className="flex flex-col gap-3">
             <PaymentMethodSelector methods={paymentMethods} />
             {discount ? <PaymentDiscountControl setup={discount} /> : null}

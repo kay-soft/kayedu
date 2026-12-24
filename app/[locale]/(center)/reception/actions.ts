@@ -14,6 +14,7 @@ import {
   SessionClosedError,
 } from "@/lib/db/attendance";
 import { prisma } from "@/lib/db/client";
+import { earlierSales } from "@/lib/db/offline-mutations";
 import { recordPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import {
   discountNeedsPermission,
@@ -76,6 +77,12 @@ import { studentFacts, studentFactsInclude, type StudentFacts } from "@/lib/stud
  * Action` only READ (who is this, are they blocked, already in?); the scan
  * never records anything. The write is still `checkInAction`, reached by one
  * explicit confirm.
+ *
+ * **The same form sent again (docs/10 §5.7).** When an answer is lost on the
+ * network the desk sends the same form again. The roster row and the payment
+ * are unique in the database; a workbook sale is not, so the form carries a
+ * number, recorded with its sales. A form whose number is there gets the
+ * answer it already had, before anything is written.
  */
 
 const FORBIDDEN: SessionActionState = { error: "forbidden" };
@@ -343,11 +350,44 @@ export async function checkInAction(
   // paid with the payment's). Refused before anything is written.
   const workbookChoice = workbookPurchasesFrom(formData);
   if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
-  const purchases = workbookChoice.purchases;
+  const { purchases, mutationId } = workbookChoice;
   if (purchases.length > 0) {
     if (!ctxCan(ctx, "workbook.sell") || !ctxCan(ctx, "payment.record")) return FORBIDDEN;
     if (!paymentMethodId) return { error: "workbook.methodRequired" };
   }
+
+  // The same form sent again: it already checked them in, took the payment and
+  // sold, on this number. Its answer, whatever has changed since (the session
+  // closed, the last copy sold). Null when this form has sold nothing yet.
+  const earlierAnswer = async (): Promise<SessionActionState | null> => {
+    if (!mutationId) return null;
+    const earlier = await earlierSales(prisma, {
+      centerId,
+      mutationId,
+      sessionId,
+      paymentMethodId,
+      buyer: { kind: "student", studentProfileId },
+      purchases,
+    });
+    if (!earlier) return null;
+    const row = earlier === "formAlreadyUsed" ? null : await findAttendee(prisma, centerId, sessionId, studentProfileId);
+    revalidateReception(locale);
+    revalidateAffectedSession(locale, sessionId);
+    revalidateWorkbooks(locale);
+    // Other content, or their payment was voided since ("Not arrived" again):
+    // this form is done, and checking them in again takes a new one.
+    if (earlier === "formAlreadyUsed" || !row || row.attendanceStatus === "ABSENT") {
+      return { error: sessionSaleErrorKey("formAlreadyUsed") };
+    }
+    return {
+      status: "saved",
+      attendanceStatus: row.attendanceStatus,
+      added: joinAs === "enrol" ? "enrolledCheckedIn" : "checkedIn",
+      ...(await describeSessionSales(prisma, centerId, earlier)),
+    };
+  };
+  const answered = await earlierAnswer();
+  if (answered) return answered;
 
   // R7: the desk only ever checks in to *today's* open sessions of this
   // centre — re-checked here for every submit, not just hidden in the UI.
@@ -408,6 +448,7 @@ export async function checkInAction(
       paymentMethodId,
       discount,
       purchases,
+      mutationId,
       arrivedLate,
       ...(enrolMove ? { move: enrolMove.plan } : {}),
     });
@@ -421,6 +462,10 @@ export async function checkInAction(
     }
     const changed = enrolGradeChanged ? { gradeChanged: enrolGradeChanged } : {};
     if (!result.ok) {
+      // The same form at the same moment: the other copy enrolled them, so
+      // this one was refused. By now that one's result is there to answer with.
+      const sameForm = await earlierAnswer();
+      if (sameForm) return sameForm;
       if (result.error === "sessionFull") {
         return { error: "sessionFull", errorDate: formatDate(result.date, locale), ...changed };
       }
@@ -561,6 +606,7 @@ export async function checkInAction(
                 buyer: { kind: "student", studentProfileId },
                 sessionAttendeeId: attendee.id,
                 actorUserId: ctx.user.id,
+                mutationId,
               })
             : null;
         return { recorded, sold };

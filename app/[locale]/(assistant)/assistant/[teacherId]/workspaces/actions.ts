@@ -123,7 +123,11 @@ export async function assistantWorkspaceRecordPaymentAction(
   // own transaction under the same payments.workspace decision.
   const bought = workbookPurchasesFrom(formData);
   if (!bought.ok) return { workbookError: sessionSaleErrorKey(bought.error) };
-  const result = await workspaceRecordPayment(prisma, actorOf(scope), workspace.centerId, { attendeeId, purchases: bought.purchases });
+  const result = await workspaceRecordPayment(prisma, actorOf(scope), workspace.centerId, {
+    attendeeId,
+    purchases: bought.purchases,
+    mutationId: bought.mutationId,
+  });
   revalidateSession(locale, teacherId, workspace.centerId, sessionId);
   if (!result.ok) {
     return result.workbookError ? { workbookError: sessionSaleErrorKey(result.workbookError) } : { error: result.error };

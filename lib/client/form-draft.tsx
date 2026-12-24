@@ -243,7 +243,7 @@ function useDraftKey(form: string): { key: string; page: string } {
 
 const subscribeNothing = () => () => {};
 /** False on the server and while hydrating, so a page loaded with a draft hydrates first. */
-function useOnClient(): boolean {
+export function useOnClient(): boolean {
   return useSyncExternalStore(
     subscribeNothing,
     () => true,

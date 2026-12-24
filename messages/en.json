@@ -1704,7 +1704,9 @@
         "outOfStock": "That workbook is out of stock.",
         "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
         "methodRequired": "Choose a payment method to sell a workbook.",
-        "notForThisBuyer": "A ticked workbook is only for its teacher's students. Untick it to continue. Nothing was recorded."
+        "notForThisBuyer": "A ticked workbook is only for its teacher's students. Untick it to continue. Nothing was recorded.",
+        "formAlreadyUsed": "This form already sold a workbook, so nothing was recorded this time. Check the session, then open the student again.",
+        "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded."
       },
       "revisionNoEnrol": "Nobody enrolls through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
@@ -7602,6 +7604,8 @@
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "notForThisBuyer": "Only this teacher's students can buy it.",
+      "formAlreadyUsed": "This form already recorded a sale with other details, so nothing was recorded this time. Check the sales, close this, and sell again if you still need to.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "invalidBuyerRule": "Choose who can buy.",
       "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
       "notSettled": "Settle with the teacher first: their position must be exactly zero.",

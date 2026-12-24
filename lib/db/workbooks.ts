@@ -21,6 +21,7 @@ import {
 } from "../money.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
+import { beginSale, recordSale, type SaleForm } from "./offline-mutations.ts";
 import { findActivePaymentMethod } from "./payment-methods.ts";
 import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
 import { WORKSPACE_CUT } from "./workspaces.ts";
@@ -763,7 +764,8 @@ export type SellWorkbookError =
   | "notEnoughStock"
   | "priceChanged"
   | "amountTooLarge"
-  | "notForThisBuyer";
+  | "notForThisBuyer"
+  | "formAlreadyUsed";
 
 /**
  * Records one sale, paid in full. Under the workbook's lock: the copies on
@@ -785,6 +787,10 @@ export type SellWorkbookError =
  * session as "this session's roster") with `notForThisBuyer`; there is no
  * "Sell anyway" any more. A codes product's sale is a quantity like a
  * workbook's (D-AA8-5): no code is taken or returned.
+ *
+ * **One form, one sale (docs/10 §5.7).** With a `mutationId` — every Server
+ * Action passes the form's — the same form sent again answers with the sale it
+ * already recorded, before any check above, and writes nothing.
  */
 export async function sellWorkbook(
   tx: Tx,
@@ -801,11 +807,28 @@ export async function sellWorkbook(
     sessionAttendeeId?: string | null;
     /** Z8 — an assistant's sale in a workspace: the teacher it is made for (D-W18). */
     onBehalfOfUserId?: string | null;
+    /** The number of the form this sale comes from. Absent for the seed, the gates, and a sale `sellSessionWorkbooksOrThrow` numbers itself. */
+    mutationId?: string | null;
     now?: Date;
   },
 ): Promise<{ ok: true; sale: WorkbookSale } | { ok: false; error: SellWorkbookError; onHand?: number }> {
   if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_WORKBOOK_QUANTITY) {
     return { ok: false, error: "invalidQuantity" };
+  }
+  const form: SaleForm | null = input.mutationId
+    ? {
+        centerId: input.centerId,
+        mutationId: input.mutationId,
+        sessionId: input.sessionId ?? null,
+        paymentMethodId: input.paymentMethodId,
+        buyer: input.buyer,
+        purchases: [input],
+      }
+    : null;
+  if (form) {
+    const earlier = await beginSale(tx, form);
+    if (earlier === "formAlreadyUsed") return { ok: false, error: "formAlreadyUsed" };
+    if (earlier) return { ok: true, sale: earlier.sales[0] };
   }
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
@@ -905,6 +928,7 @@ export async function sellWorkbook(
       ...(outOfStock ? { activeAfter: false } : {}),
     },
   });
+  if (form) await recordSale(tx, form, input.actorUserId, { sales: [sale], outOfStock: [] });
   return { ok: true, sale };
 }
 

@@ -753,6 +753,8 @@ model Center {
   // AA14 (U2): opening hours — the week, and single dates that differ.
   weeklyHours       BranchWeeklyHours[]
   hoursExceptions   BranchHoursException[]
+  // One form, one sale: the numbers of the forms this centre recorded.
+  offlineMutations  OfflineMutation[]
   terms             CenterTerm[]
   auditLogs         AuditLog[]
   // Y20 (D-Y20): KayEdu support sessions opened at this branch.
@@ -2451,6 +2453,38 @@ model WorkbookSale {
   @@index([workbookId])
   @@index([centerId, soldAt])
   @@index([centerId, teacherId])
+}
+
+/** What a recorded form did (docs/10 §5.2). OF3 and OF4 add the other kinds. */
+enum OfflineMutationKind {
+  SALE
+}
+
+/**
+ * **One form, one write** (docs/10 §5.2, §5.7). A form the browser opened
+ * carries a number the browser made; the write it asked for records that
+ * number here on the **same transaction**, so the same form sent again (the
+ * answer was lost, Retry) finds this row and gets the earlier result instead
+ * of a second write. Today: the online desk's and a workspace's workbook
+ * sales. The offline desk (OF3) uses the same table and adds its own columns
+ * (device, time done, state, reason, who resolved it).
+ *
+ * Tenant table: `centerId`. Written only by lib/db/offline-mutations.ts,
+ * once, complete — a refused form leaves no row, so correcting it and sending
+ * it again works. `fingerprint` is a sha256 of what was asked, never the
+ * content (a walk-in's name is in it); `result` holds ids and counts only.
+ */
+model OfflineMutation {
+  id          String              @id // the browser's number, a UUID (CHECK) — never made here
+  centerId    String
+  center      Center              @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  kind        OfflineMutationKind
+  actorUserId String
+  fingerprint String // sha256, hex (CHECK)
+  result      Json // SALE: { saleIds, outOfStock: [{ workbookId, onHand }] }
+  receivedAt  DateTime            @default(now())
+
+  @@index([centerId])
 }
 
 /**

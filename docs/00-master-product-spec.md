@@ -1676,6 +1676,14 @@ Gated by `npm run check:class-creation`.
   - **D-AA14-24 — A draft survives only a language switch (A4; given; re-decides D-AA3-3).** The toggle writes what was typed and a one-time marker for the page, good for 30 seconds. Any other arrival — a link, a reload, Back — starts the form empty and removes what was stored. *(mine)* The theme toggle rebuilds nothing, so it leaves no marker; while someone types, nothing is stored at all.
   - **Migration:** `20261224180000_aa14_hours_requests_search` — one migration: no statement uses the new enum values, so no split was needed.
 
+**OF-FIX1 — one form, one sale (24 Dec 2026).** The double sale of `10-offline-discovery.md` §5.7, fixed on its own before the offline desk. `check:workbooks` §15 confirmed it first: the same form sent twice sold two copies, four times at once sold four.
+  - **D-OF-FIX1-1 — One opened form is one sale (given).** Each form that can sell a workbook carries a number the browser makes when it opens. The server stores it with the sale, on the same transaction; the same number again answers with that sale and writes nothing. A new form is a real second sale.
+  - **D-OF-FIX1-2 — The number is looked up first** (mine). Before the stock, the price and the session: the retry of a sale that took the last copy, or whose session was ended since, answers with that sale. A sale voided since is still that form's sale and is not sold again.
+  - **D-OF-FIX1-3 — A refusal keeps no number** (mine), nor does a form whose workbooks had all run out, so the same open form can be corrected and sent again.
+  - **D-OF-FIX1-4 — A number with other content, or at another branch, is refused** with no detail ("This form was already used"; `10-offline-discovery.md` §5.2). **A sale with no number is refused too** ("This page is out of date"), never sold unprotected: it can only come from a page opened before this change.
+  - **D-OF-FIX1-5 — The table is the offline desk's own** (given as a preference): `OfflineMutation`, with the columns a sale needs. OF3 adds the rest. Attendance and attendance payments keep their own database rules and store no number.
+  - **Migration:** `20261224210000_offline_mutation_sales`.
+
 ---
 
 ## 6. Explicitly OUT of Phase 1

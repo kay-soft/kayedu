@@ -798,6 +798,16 @@
 
 ---
 
+## 82. A form number on the other forms that record cash or stock
+
+**What it is.** The protection workbook sales got at OF-FIX1 (one number per opened form, `02-architecture.md` §7 "One form, one sale") on three more forms: **Add expense**, **Pay teacher on a workbook** (an advance, or a payout of part of what is owed), and **a workbook's stock** (copies received, returned, or lost). Today, if the answer to one of them is lost and staff press Retry, it is recorded a second time.
+
+**Why deferred.** Found by reading while fixing the sale, not reproduced, and outside that fix. **Pay teacher is the one to do first:** a workbook's teacher payment has no void, so a second advance or part payout stays and can only be set against what is owed later. An expense can be voided, and stock can be adjusted.
+
+**Depends on.** A new value in `OfflineMutationKind` for each, its own fingerprint and result in `lib/db/offline-mutations.ts`, `MutationIdField` on the forms, and a `check:*` case per form that fails first. No open decision.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

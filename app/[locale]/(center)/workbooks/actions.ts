@@ -212,9 +212,12 @@ export async function sellWorkbookAction(
     buyerName,
     expectedUnitPrice,
     sessionId,
+    mutationId,
   } = parsed.data;
+  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  if (!mutationId) return { error: "formOutdated" };
 
-  if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId });
+  if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId, mutationId });
 
   const result = await runInTransaction(prisma, (tx) =>
     sellWorkbook(tx, {
@@ -228,6 +231,7 @@ export async function sellWorkbookAction(
           : { kind: "walkIn", name: buyerName },
       expectedUnitPrice,
       actorUserId: scope.user.id,
+      mutationId,
     }),
   );
   if (!result.ok) {
@@ -262,6 +266,7 @@ async function sellAtSession(
     buyerName: string | null;
     expectedUnitPrice: number;
     sessionId: string;
+    mutationId: string;
   },
 ): Promise<WorkbookActionState> {
   const centerId = scope.center.id;
@@ -290,6 +295,7 @@ async function sellAtSession(
         buyer: student ? { kind: "student", studentProfileId: student } : { kind: "walkIn", name: input.buyerName },
         sessionAttendeeId: attendee?.id ?? null,
         actorUserId: scope.user.id,
+        mutationId: input.mutationId,
       });
     });
     const short = outcome.outOfStock[0];
