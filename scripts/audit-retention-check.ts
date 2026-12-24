@@ -38,6 +38,7 @@ import {
   auditRetentionConflicts,
   auditRetentionTier,
   isClassifiedAuditAction,
+  thirtyDaySqlPatterns,
 } from "../lib/audit-retention.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -339,6 +340,17 @@ check("routine actions (class, session, room, settings, catalog, notices, reques
 check(
   "AA6: a session's cut change is money (5 years); its hours are routine (30 days)",
   auditRetentionTier("session.cut.change") === "FIVE_YEARS" && auditRetentionTier("session.hours.change") === "THIRTY_DAYS",
+);
+// AA13 (B4, D-AA13-5), OLD -> NEW (given): attempt.grade is kept 30 days -> kept 5 years.
+check(
+  "AA13: attempt.grade is kept 5 years, a correction like attendance.correct; attempt.start and attempt.submit stay 30 days",
+  auditRetentionTier("attempt.grade") === "FIVE_YEARS" && auditRetentionTier("attempt.start") === "THIRTY_DAYS" &&
+    auditRetentionTier("attempt.submit") === "THIRTY_DAYS",
+);
+check(
+  "AA13: no 30-day SQL pattern of the prune can take an attempt.grade row (no \"attempt.\" prefix)",
+  !thirtyDaySqlPatterns().exact.includes("attempt.grade") &&
+    thirtyDaySqlPatterns().like.every((pattern) => !"attempt.grade".startsWith(pattern.slice(0, -1))),
 );
 check("an action in neither list is kept 5 years (the safe default)", auditRetentionTier("someday.new.action") === "FIVE_YEARS");
 check("a support-mode row is kept 5 years whatever its action", auditRetentionTier("room.update", "PLATFORM_SUPPORT") === "FIVE_YEARS");

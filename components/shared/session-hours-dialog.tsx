@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CalendarClock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Radio } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
 import { formatTime } from "@/lib/format";
@@ -49,8 +50,9 @@ function typedCut(type: SessionCut["type"], value: string): number | null {
  * and its conflict notice, and passes them in.
  *
  * - Once the session is live only its end is asked for; before that, the date
- *   shows too, because another date — or a start more than two hours away — is
- *   **a reschedule**, which the dialog says and offers to open.
+ *   shows too, because another date — or a start more than two hours from the
+ *   one it was scheduled at (AA13) — is **a reschedule**, which the dialog says
+ *   and offers to open.
  * - **The branch cut** (`session.cut`; null in a workspace) is posted only when
  *   it was changed, so new hours never freeze a class's cut onto the session.
  * - **Payments already on the session**, when its hours change: a red panel
@@ -115,7 +117,7 @@ export function SessionHoursDialog({
 
   const id = `session-hours-${session.sessionId}`;
   const hoursChanged = !sameHours(session, draft);
-  const refused = hoursChanged ? sessionHoursError(session, draft, session.live) : null;
+  const refused = hoursChanged ? sessionHoursError(session, draft, session.live, session.scheduledStartTime) : null;
   const isReschedule = draft.date !== session.date || refused === "isReschedule";
   // The server may say so too — the session moved since this page was read — but
   // that answer is about what was sent, so it never holds the button down.
@@ -124,17 +126,6 @@ export function SessionHoursDialog({
   const cutLocked = session.activePayments > 0 && !session.canVoid;
   const asksAboutPayments = hoursChanged && !isReschedule && session.activePayments > 0;
   const voidsAll = asksAboutPayments && choice === "void";
-  // React 19 resets this `<form action>` after every answer, and a reset puts each radio back to
-  // how it was first drawn (Keep). After a refused save, a retry with nothing touched posted
-  // "keep" under a dialog that said Void all (AA-FINAL). Keep the native radios equal to the
-  // choice shown: layout effects run after React's reset.
-  const choiceInputs = useRef(new Map<string, HTMLInputElement>());
-  useLayoutEffect(() => {
-    for (const [option, input] of choiceInputs.current) {
-      input.defaultChecked = option === choice;
-      input.checked = option === choice;
-    }
-  }, [choice, asksAboutPayments]);
 
   const fieldError = (name: string) => (fieldErrors[name] ? errorText(fieldErrors[name]) : undefined);
   const timeError =
@@ -228,7 +219,9 @@ export function SessionHoursDialog({
 
         {saysReschedule ? (
           <div className="flex flex-col gap-2">
-            <FormMessage tone="warning">{t("isReschedule")}</FormMessage>
+            <FormMessage tone="warning">
+              {t("isReschedule", { time: formatTime(session.scheduledStartTime, locale) })}
+            </FormMessage>
             {onReschedule ? (
               <Button
                 type="button"
@@ -306,16 +299,11 @@ export function SessionHoursDialog({
                       unavailable ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover",
                     )}
                   >
-                    <input
-                      type="radio"
+                    <Radio
                       name="paymentsChoice"
                       value={option}
                       checked={choice === option}
                       onChange={() => setChoice(option)}
-                      ref={(input) => {
-                        if (input) choiceInputs.current.set(option, input);
-                        else choiceInputs.current.delete(option);
-                      }}
                       disabled={unavailable}
                       className="mt-0.5 size-4 shrink-0 accent-danger"
                     />

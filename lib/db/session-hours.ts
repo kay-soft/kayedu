@@ -9,6 +9,7 @@ import { CONFLICT_POLICY, dateKey, decideConflicts, findSessionConflicts } from 
 import {
   CUT_CHANGED_REASON,
   sameHours,
+  scheduledStart,
   sessionHoursError,
   type SessionCut,
   type SessionHoursError,
@@ -35,14 +36,15 @@ import { scopedWhere } from "./tenant-scope.ts";
 /**
  * **The one writer for "same session, new hours"** (AA6, T17, T21, D-AA6;
  * docs/00 §5.1 "AA-batch", docs/01 §3). It edits the same `Session` row: no
- * replacement, no `rescheduledToId`, nothing closed. A start moved by more
- * than two hours, or another date, is `rescheduleSession` (lib/db/sessions.ts),
+ * replacement, no `rescheduledToId`, nothing closed. A start more than two
+ * hours from the scheduled one, or another date, is `rescheduleSession` (lib/db/sessions.ts),
  * unchanged. Everything below happens in one transaction under the session's
  * **exclusive** lock, so every check-in and payment of this session lands
  * wholly before the change or wholly after it:
  *
- * 1. **Hours** — `lib/session-hours.ts`'s rule (± two hours between the two
- *    starts; only the end once it is live; at most eight hours), the R3
+ * 1. **Hours** — `lib/session-hours.ts`'s rule (± two hours from the start it
+ *    was scheduled at, kept in `scheduledStartTime` by the first change and
+ *    never written again — AA13; only the end once it is live; at most eight hours), the R3
  *    conflict contract for the new window, and a class session's original slot
  *    kept in `originalStartTime`/`originalEndTime` so no class edit undoes it.
  * 2. **Its payments**, when the hours change (D-AA6-2): kept (the default —
@@ -132,6 +134,7 @@ const HOURS_SESSION_SELECT = {
   endTime: true,
   originalStartTime: true,
   originalEndTime: true,
+  scheduledStartTime: true,
   status: true,
   rescheduledToId: true,
   closedAt: true,
@@ -243,7 +246,7 @@ async function changeHoursIn(
   const hoursChanged = !sameHours(before, after);
   const live = deriveSessionDisplayStatus(session, now, gate.timeZone) === "LIVE";
   if (hoursChanged) {
-    const refused = sessionHoursError(before, after, live);
+    const refused = sessionHoursError(before, after, live, scheduledStart(session));
     if (refused) return { ok: false, error: refused };
   }
 
@@ -327,6 +330,8 @@ async function changeHoursIn(
         ...after,
         originalStartTime: fillsSlot ? made.startTime : null,
         originalEndTime: fillsSlot ? made.endTime : null,
+        // Once, on the first change (AA13): the column itself, or what it would have been.
+        scheduledStartTime: scheduledStart(session),
       },
     });
   }
@@ -471,6 +476,8 @@ export function sessionHoursView(
     date: Date;
     startTime: string;
     endTime: string;
+    scheduledStartTime: string | null;
+    originalStartTime: string | null;
     classGroupId: string | null;
     centerShareType: SessionCut["type"] | null;
     centerShareValue: number | null;
@@ -483,6 +490,7 @@ export function sessionHoursView(
     date: dateKey(session.date),
     startTime: session.startTime,
     endTime: session.endTime,
+    scheduledStartTime: scheduledStart(session),
     live: facts.live,
     cut: facts.canChangeCut ? effectiveCut(session) : null,
     activePayments: facts.activePayments,

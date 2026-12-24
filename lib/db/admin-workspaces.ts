@@ -10,7 +10,7 @@ import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
-import { closeOpenSessions, isSupportSessionLive } from "./support-sessions.ts";
+import { closeOpenSessions, databaseNow, isSupportSessionLive } from "./support-sessions.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -116,7 +116,6 @@ export async function startWorkspaceView(
   const reason = input.reason.trim();
   if (reason.length === 0) return { ok: false, error: "reasonRequired" };
   if (reason.length > SUPPORT_REASON_MAX) return { ok: false, error: "reasonTooLong" };
-  const now = input.now ?? new Date();
   const workspace = await db.center.findFirst({
     where: { id: input.workspaceId, ...PERSONAL_ONLY, deletedAt: null },
     select: { id: true, organization: { select: { ownerUserId: true } } },
@@ -124,6 +123,8 @@ export async function startWorkspaceView(
   if (!workspace || !workspace.organization.ownerUserId) return { ok: false, error: "notFound" };
 
   return runInTransaction(db, async (tx) => {
+    // The database's instant, as support mode's own start (AA13, D-AA13-4).
+    const now = input.now ?? (await databaseNow(tx));
     await closeOpenSessions(tx, input.actorUserId, "REPLACED", now);
     const session = await tx.supportSession.create({
       data: {

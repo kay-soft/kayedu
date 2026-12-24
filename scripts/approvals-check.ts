@@ -630,7 +630,8 @@ async function checkOpenRequests(managerId: string): Promise<void> {
   check("A non-member may ask an open branch", requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider.id)) === null);
   check("A trusted member may ask", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null);
   await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: false } });
-  check("An untrusted member is refused (notTrusted)", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === "notTrusted");
+  // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 1): refused -> may ask, the setting being on.
+  check("An untrusted member may ask while the branch is open to any teacher", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null);
   await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: true } });
   await prisma.centerSettings.update({ where: { centerId: centerC.id }, data: { openToTeacherRequests: false } });
   check(
@@ -909,7 +910,7 @@ async function checkPendingCounts(
 
   const ctx = (id: string, role: string) => ({
     center: { id },
-    user: { locale: "en" },
+    locale: "en",
     role,
     isPlatformAdmin: false,
     settings: null,
@@ -1135,7 +1136,7 @@ async function checkBookingQueues(centerId: string, otherCenterId: string, teach
 
   const ctx = (id: string, role: string) => ({
     center: { id },
-    user: { locale: "en" },
+    locale: "en",
     role,
     isPlatformAdmin: false,
     settings: null,
@@ -1277,7 +1278,7 @@ async function checkScheduleRequests(managerId: string, otherCenterId: string): 
   });
   check("Y10 fixture: the class has eight weekly sessions", classSessions.length === 8, String(classSessions.length));
   const [first, second, third] = classSessions;
-  const managerCtxE = { center: { id: centerE.id }, user: { locale: "en" }, role: "MANAGER", isPlatformAdmin: false, settings: null };
+  const managerCtxE = { center: { id: centerE.id }, locale: "en", role: "MANAGER", isPlatformAdmin: false, settings: null };
   const counts = async () => (await pendingApprovalCounts(managerCtxE, prisma)).scheduleChanges;
 
   // ── Filing: the teacher's own rows only ──
@@ -1328,14 +1329,20 @@ async function checkScheduleRequests(managerId: string, otherCenterId: string): 
     "AA5: a new class starts today or later; with no period proposed there is nothing to refuse",
     (await asked({ startDate: "2027-03-09" })) === "pastDateNotAllowed" && (await asked({ startDate: "2027-03-10" })) === null && (await asked({ startDate: null })) === null,
   );
+  // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 2): refused only while the branch is closed to other teachers.
   await prisma.membership.updateMany({ where: { centerId: centerE.id, userId: teacher.id }, data: { isTrustedTeacher: false } });
+  await prisma.centerSettings.update({ where: { centerId: centerE.id }, data: { openToTeacherRequests: false } });
   const untrusted = await fileScheduleRequest(prisma, {
     centerId: centerE.id,
     teacherUserId: teacher.id,
     actor: { kind: "teacher" },
     request: reschedule(first.id, addDays(first.date, 1)),
   });
-  check("An untrusted teacher can't file a schedule request (notTrusted)", !untrusted.ok && untrusted.error === "notTrusted");
+  check(
+    "An untrusted teacher can't file a schedule request while the branch is closed to other teachers (notTrusted)",
+    !untrusted.ok && untrusted.error === "notTrusted",
+  );
+  await prisma.centerSettings.update({ where: { centerId: centerE.id }, data: { openToTeacherRequests: true } });
   await prisma.membership.updateMany({ where: { centerId: centerE.id, userId: teacher.id }, data: { isTrustedTeacher: true } });
 
   const filed = await fileScheduleRequest(prisma, {

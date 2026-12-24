@@ -61,8 +61,10 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "membership.",
   "invitation.",
   "assistant.",
-  // Attendance corrections (rule 7).
+  // Attendance corrections (rule 7) — and, AA13 (D-AA13-5), an essay's marks,
+  // given or corrected: what a student's result was changed from and to.
   "attendance.correct",
+  "attempt.grade",
   // Security: sign-ins, credentials, identity links and access to a person's data.
   "user.sessions.cutoff",
   "account.",
@@ -145,9 +147,12 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "teacherRequestBlock.",
   "sessionBooking.",
   "reservation.",
-  // Exams and homework.
+  // Exams and homework. An attempt's actions are listed one by one, not as
+  // "attempt.": the prune deletes by prefix in SQL, so the prefix would take
+  // attempt.grade (kept 5 years, above) with it.
   "assessment.",
-  "attempt.",
+  "attempt.start",
+  "attempt.submit",
   // Workspaces (their links and codes are above).
   "workspace.create",
   "workspace.rename",

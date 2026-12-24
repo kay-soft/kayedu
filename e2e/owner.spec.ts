@@ -69,11 +69,12 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
   const page = await as("owner");
   await selectBranch(page, appLocale);
   const subject = appLocale === "ar" ? "الجغرافيا" : "Geography";
-  // A branch's catalog names come in the account's remembered language (M13, `lib/db/scoped.ts`),
-  // and one e2e account serves both locales — so a name may be either (as SYSTEM_NAME does).
-  const subjectName = /^(Geography|الجغرافيا)$/;
-  const gradeOne = /^(Grade 1|الصف الأول)$/;
-  const gradeTwelve = /^(Grade 12|الصف الثاني عشر)$/;
+  // AA13 (D-AA13-3): a branch's catalog names come in the page's language, whatever the account
+  // remembers — one e2e account serves both locales, so a name in the other one is a failure.
+  const ar = appLocale === "ar";
+  const subjectName = ar ? /^الجغرافيا$/ : /^Geography$/;
+  const gradeOne = ar ? /^الصف الأول$/ : /^Grade 1$/;
+  const gradeTwelve = ar ? /^الصف الثاني عشر$/ : /^Grade 12$/;
   const setWhere = async (mode: "all" | "chosen") => {
     await page.goto(`/${appLocale}/settings/catalog`);
     await rowWith(page, subject).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
@@ -99,7 +100,7 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
   };
   try {
     await setWhere("chosen");
-    await expect(rowWith(page, subject)).toContainText(/Grade 12|الصف الثاني عشر/);
+    await expect(rowWith(page, subject)).toContainText(ar ? "الصف الثاني عشر" : "Grade 12");
     expect(await offeredIn(gradeTwelve), "offered in the chosen grade").toBe(true);
     expect(await offeredIn(gradeOne), "not offered in another grade").toBe(false);
   } finally {

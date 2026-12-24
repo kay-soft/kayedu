@@ -10,6 +10,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Radio } from "@/components/ui/radio";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
@@ -122,9 +123,8 @@ function PublicProfileFormFields({
                   checked ? "border-brand bg-brand/10" : "border-border hover:bg-surface-hover",
                 )}
               >
-                <input
+                <Radio
                   id={id}
-                  type="radio"
                   name="photoMembershipId"
                   value={option.membershipId}
                   checked={checked}

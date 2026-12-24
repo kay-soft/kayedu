@@ -16,6 +16,7 @@ import type { WorkspaceSessionRow } from "@/lib/db/workspaces";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { dateKey } from "@/lib/scheduling";
+import { scheduledStart } from "@/lib/session-hours";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 const STATUS_BADGE = {
@@ -78,6 +79,7 @@ export async function WorkspaceSessionList({
                 date: dateKey(row.date),
                 startTime: row.startTime,
                 endTime: row.endTime,
+                scheduledStartTime: scheduledStart(row),
                 live: status === "LIVE",
                 cut: null,
                 activePayments: row._count.payments,

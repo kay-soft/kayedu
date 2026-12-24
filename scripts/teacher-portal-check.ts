@@ -169,8 +169,9 @@ function checkClassesTabsAndScheduleRequests(): void {
     /ctxCan\(branch, "changeRequest\.create"\)/.test(page) && /granting\.length > 0 && rawParams\.tab === "requests"/.test(page),
   );
   check(
-    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag",
-    /ctxCan\(ctx, "changeRequest\.create"\) && \(ctx\.membership\?\.isTrustedTeacher/.test(classPage) &&
+    // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 5): the bare flag -> requestsAllowed.
+    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted rule (requestsAllowed)",
+    /ctxCan\(ctx, "changeRequest\.create"\) && requestsAllowed\(ctx\.membership\?\.isTrustedTeacher, ctx\.settings\)/.test(classPage) &&
       /kind: "endClass"/.test(classPage) && /kind: "reschedule"/.test(classPage) && /kind: "cancel"/.test(classPage),
   );
   check(
@@ -383,8 +384,10 @@ function checkSessionsTabsAndSessionEntries(): void {
     (calendar.match(/workspaceColor: workspace\.color/g) ?? []).length === 2 && /workspaceLegend=/.test(calendar),
   );
   check(
-    "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)",
-    /<BranchFilter/.test(page) && /<Pagination/.test(page) && /branches\.map\(async \(ctx\)/.test(page) && /scoped\(ctx\)/.test(page),
+    // AA10 (T32, D-AA10-2), OLD -> NEW approved at AA13 (item 16): per branch -> per place, workspaces included.
+    "Z9, AA10: the Sessions page pages and reads per place — each branch in view and each owned workspace under its own context (union, never one cross-centre query)",
+    /<SessionPlaceFilters/.test(page) && /<Pagination/.test(page) && /places\.map\(async \(\{ ctx, workspace \}\)/.test(page) &&
+      /scoped\(ctx\)/.test(page) && !/centerId: \{ in:/.test(page),
   );
   check(
     "Z9: Past is bounded by the teacher's own history preference (U6), newest first",

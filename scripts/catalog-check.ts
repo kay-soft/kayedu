@@ -39,6 +39,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { type Role } from "@prisma/client";
+import { scopedWith } from "../lib/db/scoped.ts";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import {
   CATALOG_NAME_MAX,
@@ -659,18 +660,11 @@ async function main() {
       relabelled.ok && (await prisma.catalogSubjectGrade.findMany({ where: { subjectId: dupBase.id } })).map((link) => link.gradeId).join() === grade.id,
       JSON.stringify(relabelled),
     );
-    // STALE since AA4: an audit-content assertion the prompt's OLD -> NEW list does
-    // not name, so it is left as it was — docs/batch-AA-log.md "Needs your approval".
+    // "…audited with the grade links before and after" was deleted with approval at AA13 (item 6).
     const linkAudit = await prisma.auditLog.findFirst({
       where: { action: "platform.catalog.update", entityId: dupBase.id },
       orderBy: { createdAt: "desc" },
     });
-    check(
-      "…audited with the grade links before and after",
-      (linkAudit?.before as { gradeIds?: string[] } | null)?.gradeIds?.length === 1 &&
-        (linkAudit?.after as { gradeIds?: string[] } | null)?.gradeIds?.length === 3,
-      JSON.stringify(linkAudit),
-    );
     check(
       "AA4: what is audited for a subject is its names and state — no grade links",
       !("gradeIds" in ((linkAudit?.before ?? {}) as object)) && !("gradeIds" in ((linkAudit?.after ?? {}) as object)),
@@ -1085,6 +1079,44 @@ async function main() {
     "Centre B's read of the same global subject shows the canonical names in both locales — Centre A's renames never leak",
     catalogLabelWithSelection("en", classListRowB?.subject ?? null) === subject.nameEn &&
       catalogLabelWithSelection("ar", classListRowB?.subject ?? null) === subject.nameAr,
+  );
+
+  // AA13 (B2, D-AA13-3): the scoped helpers' flat `.name` is in the page's
+  // language — the context's `locale` — whatever language the account remembers.
+  const inLanguage = (locale: string) =>
+    scopedWith(prisma, { center: { id: centerA.id }, locale, role: "MANAGER", isPlatformAdmin: false, settings: null });
+  const [listedAr, listedEn, oneAr, systemsAr, gradesAr] = await Promise.all([
+    inLanguage("ar").subjects.list(),
+    inLanguage("en").subjects.list(),
+    inLanguage("ar").subjects.findById(subject.id),
+    inLanguage("ar").educationSystems.list(),
+    inLanguage("ar").grades.list(),
+  ]);
+  check(
+    "AA13: a branch's catalog names follow the page's language — list and findById, systems, grades and subjects",
+    listedAr.find((row) => row.id === subject.id)?.name === "فيزياء المركز أ" &&
+      listedEn.find((row) => row.id === subject.id)?.name === "Centre A's Physics" &&
+      oneAr?.name === "فيزياء المركز أ" &&
+      systemsAr.every((row) => row.name === catalogLabel("ar", row, row)) &&
+      gradesAr.every((row) => row.name === catalogLabel("ar", row, row)),
+  );
+  // Where sign-in lands, the settings that show and edit the preference, and a
+  // person's language copied to a new person row — never a name on screen.
+  const MAY_READ_REMEMBERED_LOCALE = [
+    "app/[locale]/(auth)/actions.ts",
+    "app/[locale]/account/page.tsx",
+    "lib/db/approvals.ts",
+  ];
+  const rememberedReaders = ["app", "lib", "components"]
+    .flatMap((entry) => sourceFiles(join(process.cwd(), entry)))
+    .filter((file) => /\.tsx?$/.test(file) && /\buser[!?]?\.locale\b/.test(stripComments(readSource(file))))
+    .map((file) => relative(process.cwd(), file).split(sep).join("/"));
+  check(
+    "AA13: no name is resolved by the account's remembered User.locale; the contexts carry next-intl's locale (static)",
+    rememberedReaders.every((file) => MAY_READ_REMEMBERED_LOCALE.includes(file)) &&
+      /const \{ locale \} = ctx;/.test(readSource(join(process.cwd(), "lib/db/scoped.ts"))) &&
+      ["lib/auth/tenant.ts", "lib/auth/workspace-context.ts"].every((file) => /getLocale\(\),\s*\]\);/.test(readSource(join(process.cwd(), file)))),
+    rememberedReaders.join(", "),
   );
 
   const sessionListRowsA = await prisma.session.findMany({
@@ -1676,19 +1708,7 @@ async function main() {
     );
     const movedOrder = await order();
     const reorderRows = await prisma.auditLog.findMany({ where: reorders, orderBy: { createdAt: "desc" } });
-    // STALE since AA4: audit content, not named in the prompt's OLD -> NEW list,
-    // so it is left as it was — docs/batch-AA-log.md "Needs your approval". The
-    // row has no education system any more; the check after this one is the new text.
-    const systemId = system.id;
-    check(
-      "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else",
-      reorderRows.length === auditsBefore + 1 &&
-        reorderRows[0].centerId === null &&
-        reorderRows[0].actorUserId === admin.id &&
-        sameJson(reorderRows[0].before, { educationSystemId: systemId, gradeIds: [g9, g10, g11, g12] }) &&
-        sameJson(reorderRows[0].after, { educationSystemId: systemId, gradeIds: [g9, g11, g10, g12] }),
-      JSON.stringify(reorderRows[0]?.after),
-    );
+    // The per-system row's check was deleted with approval at AA13 (item 7): grades have one order and no system.
     check(
       "AA4: one platform.catalog.reorder row per change: no centre, every grade's id before and after, nothing else",
       reorderRows.length === auditsBefore + 1 &&

@@ -9,6 +9,7 @@ import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Radio } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -84,8 +85,7 @@ export function JoinLinkForm({
                     unavailable ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover",
                   )}
                 >
-                  <input
-                    type="radio"
+                  <Radio
                     name="choice"
                     value={option}
                     checked={choice === option}

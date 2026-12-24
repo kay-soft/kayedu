@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { FieldError } from "@/components/shared/form-message";
+import { Radio } from "@/components/ui/radio";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_COLORS } from "@/lib/workspace-colors";
 
@@ -26,6 +28,8 @@ export function WorkspaceColorPicker({
 }) {
   const t = useTranslations("Workspaces.colors");
   const errorId = `${idPrefix}-color-error`;
+  // Held here so a refused save keeps the colour that was picked (AA13).
+  const [picked, setPicked] = useState(defaultValue);
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={error ? errorId : undefined} disabled={disabled}>
       <legend className="mb-1 text-sm font-medium text-text-primary">{t("label")}</legend>
@@ -33,11 +37,11 @@ export function WorkspaceColorPicker({
       <div className="flex flex-wrap gap-1">
         {WORKSPACE_COLORS.map((color) => (
           <label key={color.hex} className="relative flex size-11 cursor-pointer items-center justify-center rounded-lg has-disabled:cursor-not-allowed">
-            <input
-              type="radio"
+            <Radio
               name="color"
               value={color.hex}
-              defaultChecked={defaultValue === color.hex}
+              checked={picked === color.hex}
+              onChange={() => setPicked(color.hex)}
               className="peer sr-only"
               aria-label={t(color.key)}
             />

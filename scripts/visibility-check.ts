@@ -391,7 +391,7 @@ async function main() {
       prisma,
       {
         center: { id: center.id },
-        user: { locale: "en" },
+        locale: "en",
         role,
         isPlatformAdmin: extra.isPlatformAdmin ?? false,
         settings: windows(WINDOW_DAYS),
@@ -461,7 +461,7 @@ async function main() {
     (await scopeFor("OWNER", { isPlatformAdmin: true }).sessions.findById(oldFixture.session.id)) !== null,
   );
   const integrity = scopedIgnoringVisibilityWindow(
-    { center: { id: center.id }, user: { locale: "en" }, role: "MANAGER", isPlatformAdmin: false, settings: windows(WINDOW_DAYS) },
+    { center: { id: center.id }, locale: "en", role: "MANAGER", isPlatformAdmin: false, settings: windows(WINDOW_DAYS) },
     "integrity",
     prisma,
   );

@@ -1457,7 +1457,8 @@ async function workspaceStudents(fx: {
   const exported = [...studentActions.matchAll(/export async function (\w+)\([\s\S]*?\n\}/g), ...invitationActions.matchAll(/export async function (\w+)\([\s\S]*?\n\}/g)];
   check(
     "Every W8b action takes the actor from the session, never a posted user, and consults no centre matrix (static)",
-    exported.length === 8 &&
+    // AA9: + the parent edit and the parent code (T49, D-AA9-9); approved at AA13 (item 25).
+    exported.length === 10 &&
       exported.every(([body]) => /await getCurrentUser\(\)/.test(body) && /user\.id/.test(body)) &&
       !/formData\.get\(["'](userId|actorUserId|teacherId|targetUserId)/.test(studentActions + invitationActions) &&
       !/ctxCan\(|getTenantContext\(|requireExperience\(/.test(studentActions + invitationActions),

@@ -5,6 +5,7 @@ import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { Check, Minus } from "lucide-react";
 
 import { draftName, useDraftForm, useDraftState } from "@/lib/client/form-draft";
+import { useSyncNativeChecked } from "@/lib/ui/use-sync-native-checked";
 import { cn } from "@/lib/utils";
 
 /**
@@ -35,17 +36,11 @@ function Checkbox({
   // answer, and a reset puts each box back to its `defaultChecked`. So after a refused submit
   // the box still looked ticked while the next submit posted it unticked — a conflict tick
   // given before the answer came back was never sent, and Save kept coming back refused
-  // (AA-FINAL, found by AA6's Overtime test). Keep the native box equal to what is shown:
-  // `defaultChecked` always, and `checked` again after a reset (layout effects run after it).
+  // (AA-FINAL, found by AA6's Overtime test). `useSyncNativeChecked` keeps the native box equal
+  // to what is shown.
   const [uncontrolled, setUncontrolled] = React.useState(defaultChecked ?? false);
   const shown = Boolean(kept ? on : (checked ?? uncontrolled));
-  const nativeInput = React.useRef<HTMLInputElement | null>(null);
-  React.useLayoutEffect(() => {
-    const input = nativeInput.current;
-    if (!input) return;
-    input.defaultChecked = shown;
-    input.checked = shown;
-  }, [shown]);
+  const nativeInput = useSyncNativeChecked(shown);
 
   return (
     <CheckboxPrimitive.Root

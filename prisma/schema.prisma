@@ -1662,6 +1662,14 @@ model Session {
   // deletes this one or puts its old hours back.
   originalStartTime String?
   originalEndTime   String?
+  // AA13 (D-AA13-6) — the start this session was scheduled at, written by its
+  // first change of hours (changeSessionHours) and never again. The two-hour
+  // rule is measured from it, so steps cannot walk a session further. Null =
+  // its hours never changed (or changed only before AA13): the rule then reads
+  // originalStartTime, else startTime. Unlike originalStartTime it covers a
+  // manual or one-time session, is never cleared, and the class-sessions
+  // engine does not read it.
+  scheduledStartTime String?
   // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
   // enum). The three booking fields below apply to a revision only — a
   // hand-written CHECK keeps them null on a REGULAR session, and a revision

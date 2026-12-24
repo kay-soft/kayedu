@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7, AA8, AA9, AA10, AA11, AA12 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7, AA8, AA9, AA10, AA11, AA12, AA13 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1429,6 +1429,14 @@ Items T36, T43, T50, T51. Decisions D-AA12-1…12 (`00-master-product-spec.md` �
 **Built:** migration `20261219150000_aa12_student_note` (`Session.studentNote`/`studentNoteBy`/`studentNoteAt`, CHECK ≤ 500), applied to staging and dev. **Note for students** — one writer, `lib/db/session-notes.ts` (the teacher, branch staff with `session.manage`, a co-teacher assistant on behalf; until the start; audited `session.studentNote.update`, no text); a card on the teacher's branch and workspace session pages, the branch's session page and the assistant's pages; the old note is "Note for the branch"; a reschedule copies it. **Schedule** — `sessionPhase` and `studentScheduleAt` (`lib/db/student-portal.ts`): Now at the top while a session runs, Past holds everything that has started with its status (Not marked yet included), the note's dot on every row; student and parent alike. **Exams & homework** — New homework and New exam pickers across every branch and workspace (`assessmentSessionChoices`), each row with its place. **Parents** — Homework & exams (`/parent/assessments`, a page per assessment) and Performance, per child, through the child's own profile and readers (`resolveChildAssessmentStudent`, `readStudentAssessment` read-only); a Homework link on schedule rows. **Performance** — `lib/performance.ts` and `lib/db/performance.ts`; `/student/performance` and `/parent/performance`. **Notices** — ASSESSMENT_PUBLISHED now skips a deactivated profile.
 
 **Done when:** a teacher writes a note for students before a session starts and cannot after; the student and their parent see the dot and the note, never the branch's note; a running session tops the schedule as Now and every started session is under Past with its status; New homework and New exam list the teacher's sessions and classes at every branch and workspace with their place; a parent reads the child's homework and exams, the score and answers only when the child could, and can start or submit nothing; Performance shows the last 10 sessions and 5 exams and homework against the ones before; `tsc`, `eslint` and `prisma validate` pass. The gates (`check:student-portal` AA12, `check:parents` 12–13, `check:assistants` 15b, `check:assessments`' D-W11 statics, `seed:verify`'s navs) and `e2e/student-notes-parents.spec.ts` run at AA-FINAL.
+
+#### AA13 — The 25 approved assertions and five small fixes (delivered 24 Dec 2026)
+
+After AA-FINAL. Decisions D-AA13-1…6 (`00-master-product-spec.md` §5.1 "AA-batch").
+
+**Built:** migration `20261224120000_aa13_session_original_start` (`Session.scheduledStartTime`, nullable, no backfill), applied to staging and dev. **Approvals** — the 25 assertions of the log changed as proposed. **Radios** — `useSyncNativeChecked` and `Radio`, used by every form with a choice of one, and a `check:design` rule. **Catalog names** — in the page's language (`TenantContext.locale`). **Support sessions** — start and end from the database's clock, for a branch and for a workspace view. **Retention** — `attempt.grade` kept 5 years. **Change hours** — two hours from the start the session was first scheduled at.
+
+**Done when:** `tsc`, `eslint`, `prisma validate` and `npm run build` pass, and the 13 gates that waited on the approvals pass once on staging (the final verification after the offline batch).
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

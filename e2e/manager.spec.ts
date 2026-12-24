@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
-import { formatDate, formatFullDate, formatTimeRange } from "../lib/format";
+import { formatDate, formatFullDate, formatTime, formatTimeRange } from "../lib/format";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
@@ -251,8 +251,9 @@ test("@write one-time session: create, reschedule, cancel (confirmed) — and a 
   await page.waitForURL(new RegExp(`/${appLocale}/sessions(\\?.*)?$`));
 });
 
-// AA6 (T17): 06:00–06:45 becomes 07:30–09:00 on the same session; three hours on is a reschedule, which the dialog opens.
-test("@write Change hours: the same session within two hours of its start; further, the dialog opens Reschedule on what was typed", async ({
+// AA6 (T17): 06:00–06:45 becomes 07:30–09:00 on the same session. AA13 (D-AA13-6): 08:30 is then an hour from its
+// start but two and a half from the 06:00 it was scheduled at — a reschedule, which the dialog says and opens.
+test("@write Change hours: the same session within two hours of its scheduled start; further, the dialog opens Reschedule on what was typed", async ({
   as,
   appLocale,
   msg,
@@ -283,13 +284,15 @@ test("@write Change hours: the same session within two hours of its start; furth
   await expect(page.getByText(msg("Sessions.status.SCHEDULED"), { exact: true }).first()).toBeVisible();
 
   await open();
-  const tooFar = await times("10:30", "11:30");
-  await expect(tooFar.getByText(msg("Sessions.hours.isReschedule")).first()).toBeVisible();
+  const tooFar = await times("08:30", "09:30");
+  await expect(
+    tooFar.getByText(tFormat(appLocale, "Sessions.hours.isReschedule", { time: formatTime("06:00", appLocale) })).first(),
+  ).toBeVisible();
   await expect(tooFar.getByRole("button", { name: msg("Sessions.hours.save"), exact: true })).toBeDisabled();
   await tooFar.getByRole("button", { name: msg("Sessions.hours.openReschedule"), exact: true }).click();
   const move = openDialog(page);
   await expect(move.getByRole("heading", { name: msg("Sessions.lifecycle.rescheduleTitle"), exact: true })).toBeVisible();
-  await expect(move.locator('input[name="startTime"]')).toHaveValue("10:30");
+  await expect(move.locator('input[name="startTime"]')).toHaveValue("08:30");
   await move.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
 
   await page.getByRole("button", { name: msg("Sessions.deleteSession.button"), exact: true }).click();
@@ -520,10 +523,11 @@ test("New class (AA4): System, Grade, Subject in order; the system prefills the 
   await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
   await expect(price).toHaveValue(/^240/);
   await expect(cut).toHaveValue("20");
-  // Every grade is offered in every system, and so is every subject. A branch's catalog names come
-  // in the account's remembered language (M13), and one e2e account serves both locales.
-  await choose(dialog, msg("CatalogPicker.grade"), /^(Grade 1|الصف الأول)$/);
-  await choose(dialog, msg("CatalogPicker.subject"), /^(Geography|الجغرافيا)$/);
+  // Every grade is offered in every system, and so is every subject — named in the page's language
+  // (AA13, D-AA13-3), though one e2e account serves both locales.
+  const ar = appLocale === "ar";
+  await choose(dialog, msg("CatalogPicker.grade"), ar ? /^الصف الأول$/ : /^Grade 1$/);
+  await choose(dialog, msg("CatalogPicker.subject"), ar ? /^الجغرافيا$/ : /^Geography$/);
   // Egyptian National: 120 EGP, and the platform's 30 EGP because the branch set no cut.
   await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
   await expect(price).toHaveValue(/^120/);

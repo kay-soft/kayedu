@@ -135,6 +135,8 @@ export async function loadReceptionSessions(
       // freeze now and how many payments stand on the session.
       centerShareType: true,
       centerShareValue: true,
+      scheduledStartTime: true,
+      originalStartTime: true,
       classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
       _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
     },

@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX } from "../scripts/lib/e2e-users";
+import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e2e-sessions";
 import { formatMoney } from "../lib/format";
 import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
@@ -116,6 +117,36 @@ test("@write a one-time session renders for its teacher, without homework and wi
     } finally {
       await db.$disconnect();
     }
+  }
+});
+
+// AA13 (D-AA13-2): React resets the form after a refused save. The days choice on screen must be
+// what the next Save posts — before the shared Radio, it posted "All".
+test("@write Account: a refused save keeps the history choice, and the next Save sends it", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: the teacher's history preference");
+  const db = new PrismaClient();
+  const email = ACCOUNTS.teacherDowntown.email;
+  const before = await db.user.findUniqueOrThrow({ where: { email }, select: { teacherHistoryDays: true } });
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/account`);
+    const days = page.locator('input[name="historyMode"][value="days"]');
+    const form = page.locator("form").filter({ has: days });
+    const save = form.getByRole("button", { name: msg("Account.teacherHistory.save"), exact: true });
+    await form.getByText(msg("Account.teacherHistory.days.label"), { exact: true }).click();
+    await form.locator('input[name="historyDays"]').fill("0");
+    await save.click();
+    await expect(form.locator('input[name="historyDays"]')).toHaveAttribute("aria-invalid", "true");
+    await expect(days).toBeChecked();
+    // A long window, so no other test of this teacher loses a session while it stands.
+    await form.locator('input[name="historyDays"]').fill("3650");
+    await save.click();
+    await expect
+      .poll(async () => (await db.user.findUniqueOrThrow({ where: { email }, select: { teacherHistoryDays: true } })).teacherHistoryDays)
+      .toBe(3650);
+  } finally {
+    await db.user.update({ where: { email }, data: { teacherHistoryDays: before.teacherHistoryDays } });
+    await db.$disconnect();
   }
 });
 

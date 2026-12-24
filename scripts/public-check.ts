@@ -167,7 +167,8 @@ check(`every read (${reads.length}) has an explicit select`, reads.length > 0 &&
 const models = new Set(
   [...CATALOG.matchAll(/db\.(\w+)\.(findMany|findFirst|findUnique|count|groupBy|aggregate)\(/g)].map((match) => match[1]),
 );
-const allowedModels = new Set(["center", "classGroup", "membership", "catalogSubject", "catalogGrade"]);
+// AA4 (D-AA4-16): Explore's System filter reads the global education systems; approved at AA13 (item 19).
+const allowedModels = new Set(["center", "classGroup", "membership", "catalogSubject", "catalogGrade", "catalogEducationSystem"]);
 check(
   "reads only center, classGroup, membership and the catalog",
   [...models].every((model) => allowedModels.has(model)),

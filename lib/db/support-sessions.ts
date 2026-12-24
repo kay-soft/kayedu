@@ -85,9 +85,26 @@ export function isSupportReadOnlyMoneyError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("supportReadOnlyMoney");
 }
 
-/** Live = not closed and not past its end. */
-export function isSupportSessionLive(row: Pick<SupportSession, "endedAt" | "startedAt" | "endsAt">, now: Date): boolean {
-  return row.endedAt === null && row.startedAt <= now && row.endsAt > now;
+/**
+ * Live = not closed and not past its end. The start is not compared: it is the
+ * database's own instant (`databaseNow`, AA13), so it has always come already,
+ * and a server clock a second behind must not lock out the admin who just
+ * opened the session.
+ */
+export function isSupportSessionLive(row: Pick<SupportSession, "endedAt" | "endsAt">, now: Date): boolean {
+  return row.endedAt === null && row.endsAt > now;
+}
+
+/**
+ * The database's instant, on this transaction (AA13, D-AA13-4). The trigger
+ * `AuditLog_support_mode` compares `now()` with a session's `startedAt`, so a
+ * start taken from a server clock a few seconds ahead left the session's first
+ * writes unmarked — and its money writes not refused by the database. Cut to
+ * milliseconds, what the column holds, so it is never after `now()`.
+ */
+export async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ now: Date }[]>`SELECT date_trunc('milliseconds', now()) AS now`;
+  return row.now;
 }
 
 export type LiveSupportSession = SupportSession & { center: Center };
@@ -103,7 +120,6 @@ export async function liveSupportSession(db: Db, adminUserId: string, now: Date 
     where: {
       adminUserId,
       endedAt: null,
-      startedAt: { lte: now },
       endsAt: { gt: now },
       center: ACCESSIBLE_CENTER,
     },
@@ -119,7 +135,8 @@ export type StartSupportResult =
 /**
  * "Open as support": closes this admin's open session (if any — REPLACED, or
  * EXPIRED when it had already run out), then opens a new one for 60 minutes,
- * with `platform.support.start` on the same transaction. Only an accessible
+ * with `platform.support.start` on the same transaction. Both instants are the
+ * database's (`databaseNow`; `now` is a gate's clock). Only an accessible
  * BRANCH (ONBOARDING, ACTIVE or GRACE, not deleted — never a workspace) may be
  * opened: support works through the branch's own screens, which a suspended,
  * archived or deleted branch's own Owner cannot reach either.
@@ -132,7 +149,6 @@ export async function startSupportSession(
   const reason = input.reason.trim();
   if (reason.length === 0) return { ok: false, error: "reasonRequired" };
   if (reason.length > SUPPORT_REASON_MAX) return { ok: false, error: "reasonTooLong" };
-  const now = input.now ?? new Date();
 
   const center = await db.center.findFirst({ where: { id: input.centerId, ...PLATFORM_CENTER }, select: { id: true } });
   if (!center) return { ok: false, error: "notFound" };
@@ -140,6 +156,7 @@ export async function startSupportSession(
   if (!accessible) return { ok: false, error: "branchUnavailable" };
 
   return runInTransaction(db, async (tx) => {
+    const now = input.now ?? (await databaseNow(tx));
     await closeOpenSessions(tx, input.actorUserId, "REPLACED", now);
     const session = await tx.supportSession.create({
       data: {

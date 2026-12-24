@@ -58,7 +58,12 @@ import { centreTimeZone, todayInTimezone } from "../scheduling.ts";
  */
 export type ScopeContext = {
   center: { id: string };
-  user: { locale: string | null };
+  /**
+   * The language of the page being built (`TenantContext.locale`, next-intl's
+   * `getLocale`) — never the account's remembered `User.locale`, which only
+   * decides where sign-in lands (AA13, D-AA13-3).
+   */
+  locale: string;
   role: string;
   isPlatformAdmin: boolean;
   settings: VisibilitySettings | null;
@@ -180,11 +185,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     throughSession ? { AND: [where ?? {}, throughSession] } : where;
   const expenseInWindow = (where?: Prisma.ExpenseWhereInput): Prisma.ExpenseWhereInput | undefined =>
     visibilityFloor ? { AND: [where ?? {}, { date: { gte: visibilityFloor } }] } : where;
-  // The account's own remembered locale — the best signal available inside a
-  // scoped-only helper for resolving a catalog entry's bilingual name into
-  // the flat `.name` shape every existing list/select-option consumer
-  // already expects (M13, docs/01-data-model.md "Academic catalog layer").
-  const locale = ctx.user.locale ?? "ar";
+  // The page's language (AA13, D-AA13-3): a catalog entry's bilingual name is
+  // resolved here into the flat `.name` every list and picker expects (M13,
+  // docs/01-data-model.md "Academic catalog layer").
+  const { locale } = ctx;
 
   return {
     centerId,
@@ -1050,7 +1054,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * global catalog entry, resolved into the same flat `{ id, active,
      * name, ... }` shape every existing consumer already expects (`name` is
      * resolved by `lib/catalog.ts`'s `catalogLabel`: the centre's override in
-     * the account's language if it set one, else the catalog entry's own name
+     * the page's language if it set one, else the catalog entry's own name
      * in that language). `findById` returning non-null **is** the tenant
      * boundary: a catalog id this centre never selected resolves to
      * nothing, exactly like an id from another centre used to. Selecting,

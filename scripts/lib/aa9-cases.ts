@@ -37,6 +37,7 @@ import {
 import { writeNewStudent } from "../../lib/db/student-writes.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
 import { deleteAuditRows } from "./audit-maintenance.ts";
+import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
 
 type Check = (name: string, passed: boolean, detail?: string) => void;
@@ -180,7 +181,8 @@ export async function peopleImportCases(prisma: PrismaClient, check: Check): Pro
       "T3: each row has its normal student.create audit row, and one student.import row holds the counts only",
       createAudits.length === 2 &&
         createAudits.every((audit) => (audit.after as { via?: string }).via === "import" && forbiddenAuditKey(audit.after) === null) &&
-        JSON.stringify(importAudit?.after) === JSON.stringify({ rows: 6, created: 1, linked: 1, failed: 0, invalid: 2, duplicates: 2 }) &&
+        // OLD -> NEW approved at AA13 (item 17): jsonb keeps its own key order, so compare the content.
+        sameJson(importAudit?.after, { rows: 6, created: 1, linked: 1, failed: 0, invalid: 2, duplicates: 2 }) &&
         forbiddenAuditKey(importAudit?.after) === null,
       JSON.stringify(importAudit?.after),
     );

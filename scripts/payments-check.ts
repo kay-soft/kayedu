@@ -818,12 +818,10 @@ async function checkDiscounts(fx: DiscountFixtures) {
       receipt.centerShare + receipt.teacherShare === receipt.collected,
     JSON.stringify(receipt),
   );
-  // Left as it was: the gross half is not in AA7's OLD → NEW list
-  // (docs/batch-AA-log.md "Needs your approval", from AA7).
+  // AA7 (D-AA7-1), OLD → NEW approved at AA13 (item 8): was gross 360, less refunds too.
   check(
-    "Receipt: gross 360, and gross − discounts − refunds = collected",
-    receipt.gross === 36_000 &&
-      receipt.gross - receipt.discountCenter - receipt.discountTeacher - receipt.refundedAmount === receipt.collected,
+    "Receipt: gross 240 (the refunded payment's price is out with it), and gross − discounts = collected",
+    receipt.gross === 24_000 && receipt.gross - receipt.discountCenter - receipt.discountTeacher === receipt.collected,
     JSON.stringify(receipt),
   );
   const lines = await sessionReceiptLines(prisma, fx.centerId, sessionOne.id);

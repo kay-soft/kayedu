@@ -249,6 +249,12 @@ function checkStatic() {
       ),
   );
 
+  check(
+    "AA13: Session.scheduledStartTime is written by changeSessionHours only (static)",
+    [...appFiles, ...libFiles].filter((file) => /scheduledStartTime:\s*scheduledStart\(session\),\s*\},/.test(readSource(file))).map((file) => file.replace(/\\/g, "/")).join() ===
+      "lib/db/session-hours.ts",
+  );
+
   const closedAtWriters = [...appFiles, ...libFiles].filter((file) => {
     if (file.replace(/\\/g, "/").endsWith("lib/db/session-lifecycle.ts")) return false;
     return /data:\s*\{[^{}]*\bclosedAt\b/.test(readSource(file));
@@ -1557,7 +1563,7 @@ async function checkRescheduleFreesSlot(centerId: string, studentProfileId: stri
     prisma,
     {
       center: { id: centerId },
-      user: { locale: "en" },
+      locale: "en",
       role: "OWNER",
       isPlatformAdmin: false,
       settings: { centerDataVisibilityDays: 3650, teacherDataVisibilityDays: 30, timezone: TZ },

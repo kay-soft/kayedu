@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Radio } from "@/components/ui/radio";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TimePicker } from "@/components/ui/time-picker";
@@ -373,8 +374,7 @@ function AssessmentBuilderFields({
                   <div className="grid grid-cols-2 gap-2">
                     {SCORE_MODES.map((mode: ScoreMode) => (
                       <label key={mode} className="relative block cursor-pointer">
-                        <input
-                          type="radio"
+                        <Radio
                           name="assessment-score-mode"
                           value={mode}
                           checked={edit.scoreMode === mode}
@@ -576,8 +576,7 @@ function AssessmentBuilderFields({
                               <div key={option.key} className="flex flex-col gap-1">
                                 <div className="flex items-center gap-1">
                                   <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-surface-hover">
-                                    <input
-                                      type="radio"
+                                    <Radio
                                       name={`correct-${question.key}`}
                                       className="size-5 accent-brand"
                                       checked={option.isCorrect}

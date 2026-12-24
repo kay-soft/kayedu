@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { cache } from "react";
 
 import { isPremium } from "@/lib/auth/premium";
@@ -27,14 +28,16 @@ export const getWorkspaceContext = cache(async (workspaceId: string): Promise<Wo
   if (!user) return null;
   const access = await resolveWorkspaceAccess(prisma, user.id, workspaceId);
   if (!access || !access.membershipId) return null;
-  const [center, settings, membership] = await Promise.all([
+  const [center, settings, membership, locale] = await Promise.all([
     prisma.center.findUnique({ where: { id: access.centerId } }),
     prisma.centerSettings.findUnique({ where: { centerId: access.centerId } }),
     prisma.membership.findFirst({ where: { id: access.membershipId, centerId: access.centerId } }),
+    getLocale(),
   ]);
   if (!center || !membership) return null;
   return {
     user,
+    locale,
     center,
     settings,
     membership,

@@ -1344,7 +1344,8 @@ async function checkPublicCatalog() {
   const ALLOWED_CLASS_KEYS = [
     // G2 (OD-14): F6's sessionBookingMode (OFF / INSTANT / APPROVAL) is the one booking field a public class carries (docs/02).
     // U9: imageUrl is the class card's signing-route path (cover, else the teacher's photo) — never a storage key.
-    "endDate", "grade", "id", "imageUrl", "price", "requiresConfirmation", "schedules", "seats",
+    // AA4: the education system is part of the class's name (D-AA4-4); approved at AA13 (items 20, 21).
+    "educationSystem", "endDate", "grade", "id", "imageUrl", "price", "requiresConfirmation", "schedules", "seats",
     "sessionBookingMode", "startDate", "subject", "teacherName", "teacherRating", "teacherUserId",
   ].join(",");
   check(
@@ -1576,7 +1577,7 @@ async function checkPublicCatalog() {
     y16Ids.has(listedRevision.id) && !y16Ids.has(unlistedRevision.id) && !y16Ids.has(personalRevision.id),
   );
   const ALLOWED_REVISION_KEYS = [
-    "bookingMode", "date", "endTime", "grade", "id", "price", "seats", "startTime", "subject", "teacherName",
+    "bookingMode", "date", "educationSystem", "endTime", "grade", "id", "price", "seats", "startTime", "subject", "teacherName",
     "teacherUserId", "title",
   ].join(",");
   const y16Listed = y16Search.find((item) => item.id === listedRevision.id);

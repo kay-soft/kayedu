@@ -501,11 +501,10 @@ async function checkDiscountLine() {
     discounts.count === 2 && discounts.total === 4_200 && discounts.centerPart === 2_200 && discounts.teacherPart === 2_000,
     JSON.stringify(discounts),
   );
-  // Left as it was: the gross is not in AA7's OLD → NEW list
-  // (docs/batch-AA-log.md "Needs your approval", from AA7).
+  // AA7 (D-AA7-1), OLD → NEW approved at AA13 (item 9): was gross 480, less refunds too.
   check(
-    "gross − discounts − refunds = collected, read off the frozen columns",
-    discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected,
+    "gross − discounts = collected, read off the frozen columns",
+    discounts.gross === 36_000 && discounts.gross - discounts.total === revenue.collected,
     JSON.stringify({ discounts, revenue, refunds }),
   );
   check(

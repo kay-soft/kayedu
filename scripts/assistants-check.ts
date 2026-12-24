@@ -435,7 +435,8 @@ function staticChecks() {
     `(b) Every Server Action under (assistant) (${serverActionFiles.length} files) resolves the acting before its first data-layer call, refuses without it, and trusts no posted user, link or centre id`,
     // W8d (approved old → new): 2 → 3 files — assessments, requests and the workspace check-in and payments.
     // Z-FIX2 (approved old → new): 3 → 4 files — Z8's workspace workbook sales (workspaces/workbook-actions.ts).
-    serverActionFiles.length === 4 && actionProblems.length === 0,
+    // AA12: 4 → 5 files — the Note for students (student-note-actions.ts). Approved at AA13 (item 23).
+    serverActionFiles.length === 5 && actionProblems.length === 0,
     actionProblems.join(", "),
   );
   const assessmentActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"));
@@ -1344,8 +1345,11 @@ async function checkActingOnBehalf(input: {
     refusals.push(["…the other branch unaffected", await can(holder, permission, b2.id)]);
     await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { allowTeacherAssistants: true } });
     if (permission === "requests.manage") {
+      // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 3): the trusted flag counts only at a closed branch.
+      await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { openToTeacherRequests: false } });
       await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: false } });
-      refusals.push(["the teacher not trusted there", !(await can(holder, permission, b1.id))]);
+      refusals.push(["the teacher not trusted there, the branch closed to other teachers", !(await can(holder, permission, b1.id))]);
+      await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { openToTeacherRequests: true } });
       await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: true } });
     }
     const premiumEnd = (await prisma.user.findUniqueOrThrow({ where: { id: t.id }, select: { premiumUntil: true } })).premiumUntil!;
@@ -1502,9 +1506,12 @@ async function checkActingOnBehalf(input: {
     await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: x.id, request: { type: "NEW_SESSION", details: { ...sessionPayload, classGroupId: cX.id } }, now }),
     await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: u.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }),
   ];
+  // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 4): the same refusal, the branch closed to other teachers.
+  await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { openToTeacherRequests: false } });
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: false } });
   requestRefusals.push(await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }));
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: true } });
+  await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { openToTeacherRequests: true } });
   check(
     "Refused: a Grader, another teacher's class, another centre, a swapped teacher, the teacher not trusted",
     requestRefusals.map((r) => (r.ok ? "ok" : r.error)).join() === "forbidden,notFound,forbidden,forbidden,forbidden",

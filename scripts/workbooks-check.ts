@@ -169,7 +169,7 @@ async function student(centerId: string, code: string) {
 }
 
 function ctxFor(centerId: string, role: string) {
-  return { center: { id: centerId }, user: { locale: "en" }, role, isPlatformAdmin: false, settings: null };
+  return { center: { id: centerId }, locale: "en", role, isPlatformAdmin: false, settings: null };
 }
 
 async function main() {
@@ -417,9 +417,9 @@ async function main() {
   );
   const teacherPage = readFileSync(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "workbooks", "page.tsx"), "utf8");
   check(
-    "The teacher page asserts workbook.own.view and reads only teacherId = the signed-in teacher (static)",
+    // AA8 (T48), OLD -> NEW approved at AA13 (item 10): the page lists nothing itself; the next check covers its reads.
+    "The teacher page asserts workbook.own.view (static)",
     /requirePermission\(ctx, "workbook\.own\.view"\)/.test(teacherPage) &&
-      /workbooks\.list\(\{ teacherId: branch\.user\.id \}\)/.test(teacherPage) &&
       !/Action\(/.test(teacherPage),
   );
   const teacherLoader = readFileSync(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "workbooks", "load-products.ts"), "utf8");

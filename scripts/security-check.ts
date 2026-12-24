@@ -1261,14 +1261,14 @@ async function main() {
     ["AA9: the student photo form is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/photo-form.tsx"))],
   ]);
 
-  await assertSec("SEC-65", "photo changes are audited (D-28)", () => {
-    const upload = exportedBody("app/[locale]/(center)/students/actions.ts", "uploadStudentPhotoAction");
-    const remove = exportedBody("app/[locale]/(center)/students/actions.ts", "removeStudentPhotoAction");
-    return [
-      ["upload writes student.photo.update", /action: "student\.photo\.update"/.test(upload)],
-      ["remove writes student.photo.remove", /action: "student\.photo\.remove"/.test(remove)],
-    ];
-  });
+  // AA9 (T7, D-AA9-4), OLD -> NEW approved at AA13 (item 14): the student photo's
+  // audit rows -> no student photo action exists.
+  await assertSec("SEC-65", "photo changes are audited (D-28)", () => [
+    [
+      "AA9: students have no photo — no student photo action is left, and the teacher photo's changes are audited (U9 already asserts them)",
+      !/uploadStudentPhotoAction|removeStudentPhotoAction/.test(read("app/[locale]/(center)/students/actions.ts")),
+    ],
+  ]);
 
   await assertSec("U9", "teacher photos and class covers: centre-namespaced keys, signed delivery, audited changes", () => {
     const writes = read("lib/db/media-writes.ts");
@@ -2409,7 +2409,8 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
   await assertSec("SEC-74", "EGP amounts parse strictly; the settings audit row is complete", () => [
     ["`1e3`, `0x10`, `0.001`, `-5` and `12,5` are refused", ["1e3", "0x10", "0.001", "-5", "12,5"].every((value) => parseEgpToPiastres(value) === null)],
     ["`120`, `12.5` and Arabic-Indic `١٢٠` parse exactly", parseEgpToPiastres("120") === 12_000 && parseEgpToPiastres("12.5") === 1_250 && parseEgpToPiastres(String.fromCodePoint(0x0661, 0x0662, 0x0660)) === 12_000],
-    ["the client previews use the same parser", ["components/center/class-fields.tsx", "app/[locale]/(center)/sessions/new-session-dialog.tsx", "app/[locale]/(center)/settings/general-form.tsx"].every((file) => /parseEgpToPiastres\(/.test(read(file)) && !/Math\.round\([^)]*\* 100\)/.test(read(file)))],
+    // AA4 (T20) and AA6 (T17), OLD -> NEW approved at AA13 (item 24): General has no money field; Change hours has one.
+    ["the client previews use the same parser", ["components/center/class-fields.tsx", "app/[locale]/(center)/sessions/new-session-dialog.tsx", "components/shared/session-hours-dialog.tsx"].every((file) => /parseEgpToPiastres\(/.test(read(file)) && !/Math\.round\([^)]*\* 100\)/.test(read(file)))],
     ["the general-settings audit row includes teacherEditDeadlineHours", /teacherEditDeadlineHours: before\.teacherEditDeadlineHours/.test(read("app/[locale]/(center)/settings/actions.ts"))],
   ]);
 }

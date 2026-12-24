@@ -174,8 +174,8 @@ function staticChecks() {
   );
   const callsAdd = appAndLib.filter((file) => /\baddTeacherMembership\(/.test(read(file)) && !/function\s+addTeacherMembership/.test(read(file)));
   check(
-    "It is called from the class-creation transaction and the class-request approval (Y9, D-Y09) only (the Add teacher path reaches it through createTeacherMembership, in the same module)",
-    callsAdd.map(norm).sort().join(",") === ["lib/db/approvals.ts", "lib/db/class-sessions.ts"].join(","),
+    "It is called from the class-creation transaction and the class-request approval (Y9, D-Y09) only (the Add teacher path reaches it through createTeacherMembership, in the same module), and the teacher import (AA9), inside its batch transaction",
+    callsAdd.map(norm).sort().join(",") === ["lib/db/approvals.ts", "lib/db/class-sessions.ts", "lib/db/people-import.ts"].join(","),
     callsAdd.join(", "),
   );
   const teacherActions = read("app/[locale]/(center)/teachers/actions.ts");

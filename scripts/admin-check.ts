@@ -1741,12 +1741,36 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   check("No session row was written by a refusal", (await prisma.supportSession.count({ where: { adminUserId: adminId } })) === 0);
 
   // ── 11b. Start: 60 minutes, the start row, the reason on the session only ─
+  const databaseInstant = async () => (await prisma.$queryRaw<{ now: Date }[]>`SELECT date_trunc('milliseconds', now()) AS now`)[0].now.getTime();
+  const beforeStart = await databaseInstant();
   const started = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const afterStart = await databaseInstant();
   check("A platform admin opens the branch as support", started.ok);
   if (!started.ok) return;
   const session = started.session;
   check(`It lasts ${SUPPORT_SESSION_MINUTES} minutes from its start`,
     session.endsAt.getTime() - session.startedAt.getTime() === SUPPORT_SESSION_MINUTES * 60_000 && session.endedAt === null);
+  // AA13 (B3, D-AA13-4): the start is the database's own instant, so it falls
+  // between two readings of the database's clock.
+  check(
+    "AA13: the session starts at the database's instant, whatever this machine's clock says",
+    beforeStart <= session.startedAt.getTime() && session.startedAt.getTime() <= afterStart,
+    `${beforeStart} <= ${session.startedAt.getTime()} <= ${afterStart}`,
+  );
+  check(
+    "AA13: support mode and the workspace view take the start from databaseNow on their transaction; new Date() is in neither (static)",
+    ["lib/db/support-sessions.ts", "lib/db/admin-workspaces.ts"].every((file) => {
+      const source = readSource(join(process.cwd(), file));
+      const from = source.indexOf(file.includes("admin") ? "export async function startWorkspaceView(" : "export async function startSupportSession(");
+      const body = source.slice(from, source.indexOf("\n}\n", from));
+      return /const now = input\.now \?\? \(await databaseNow\(tx\)\);/.test(body) && !/new Date\(\)/.test(body) && /startedAt: now,/.test(body);
+    }) &&
+      /SELECT date_trunc\('milliseconds', now\(\)\)/.test(readSource(join(process.cwd(), "lib/db/support-sessions.ts"))),
+  );
+  check(
+    "AA13: a server clock a minute behind the database still finds the session just opened",
+    (await liveSupportSession(prisma, adminId, new Date(session.startedAt.getTime() - 60_000)))?.id === session.id,
+  );
   check("The reason is kept on the session", session.reason === reason);
   const startRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.start, entityId: session.id } });
   check("platform.support.start is audited on the branch, marked PLATFORM_SUPPORT with its session",

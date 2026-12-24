@@ -2127,9 +2127,54 @@ function checkUseServerExports() {
   );
 }
 
+/** Every `<input …>` opening tag with `type="radio"`, comments blanked. */
+function nativeRadios(source: string): string[] {
+  return [...stripComments(source).matchAll(/<input\b(?:[^>]|=>)*>/g)].map((match) => match[0]).filter((tag) => /type=(?:"radio"|\{\s*["']radio["']\s*\})/.test(tag));
+}
+
+/** The raw named radios left, and why each is in no form that posts it. */
+const RAW_RADIO_ALLOWLIST: Record<string, string> = {
+  "components/ui/radio.tsx": "the shared Radio itself",
+  "app/[locale]/(student)/student/assessments/taker.tsx": "each choice is saved by its own call as it is made; there is no form action, so React never resets it",
+  "components/teacher/assessments/assessment-preview-body.tsx": "a preview: nothing is posted",
+};
+
+/**
+ * AA13 (D-AA13-2, docs/02 §7): React 19 resets a `<form action>` after every
+ * answer, so a named native radio posts its first choice after a refused save
+ * unless its `defaultChecked` is kept equal to what is shown. A field rarely
+ * sits in the file that holds its `<form>`, so the rule is on the field: a
+ * named radio is the shared `Radio`, or is listed above with its reason.
+ */
+function checkNativeRadios() {
+  const raw = FILES.filter((file) => file.endsWith(".tsx") && nativeRadios(read(file)).some((tag) => /\bname=/.test(tag) || /\{\.\.\./.test(tag)));
+  const offenders = raw.filter((file) => !(file in RAW_RADIO_ALLOWLIST));
+  check(
+    'A named type="radio" input in a form with an action is the shared Radio (useSyncNativeChecked), never a raw input',
+    offenders.length === 0,
+    offenders.join(", "),
+  );
+  const gone = Object.keys(RAW_RADIO_ALLOWLIST).filter((file) => !raw.includes(file));
+  const posting = Object.keys(RAW_RADIO_ALLOWLIST).filter((file) => file !== "components/ui/radio.tsx" && /<form\b(?:[^>]|=>)*\baction=|formProps=\{\{\s*action:/.test(stripComments(read(file))));
+  check("Every raw radio on the list still exists and is in no form with an action", gone.length === 0 && posting.length === 0, [...gone, ...posting].join(", "));
+  const hook = stripComments(read("lib/ui/use-sync-native-checked.ts"));
+  check(
+    "Radio and Checkbox keep the native input's defaultChecked and checked equal to what they show, in a layout effect, through the one hook",
+    /useLayoutEffect\(/.test(hook) && /\.defaultChecked = shown;/.test(hook) && /\.checked = shown;/.test(hook) &&
+      /const input = useSyncNativeChecked\(checked\);/.test(read("components/ui/radio.tsx")) &&
+      /const nativeInput = useSyncNativeChecked\(shown\);/.test(read("components/ui/checkbox.tsx")) &&
+      FILES.filter((file) => /\.defaultChecked = /.test(stripComments(read(file)))).length === 0,
+  );
+  check(
+    "The radio detector finds a raw named radio, arrow functions in its props included",
+    nativeRadios('<input onChange={() => set(1)} type="radio" name="x" />').length === 1 && nativeRadios('<input type="text" name="x" />').length === 0,
+  );
+}
+
 checkLocaleToggle();
 checkNav();
 checkNativeSelect();
+checkNativeRadios();
 console.log("\nTokens");
 checkTokens();
 checkNoDecorativeAccents();
