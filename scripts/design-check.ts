@@ -2151,7 +2151,7 @@ function checkUseServerExports() {
 
 /** Every `<input …>` opening tag with `type="radio"`, comments blanked. */
 function nativeRadios(source: string): string[] {
-  return [...stripComments(source).matchAll(/<input\b(?:[^>]|=>)*>/g)].map((match) => match[0]).filter((tag) => /type=(?:"radio"|\{\s*["']radio["']\s*\})/.test(tag));
+  return [...stripComments(source).matchAll(/<input\b(?:=>|[^>])*>/g)].map((match) => match[0]).filter((tag) => /type=(?:"radio"|\{\s*["']radio["']\s*\})/.test(tag));
 }
 
 /** The raw named radios left, and why each is in no form that posts it. */

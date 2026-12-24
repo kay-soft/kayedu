@@ -12,14 +12,16 @@ import { requestOfferSchema, type TeacherActionState } from "@/lib/validation/te
  * the request itself: only the account that sent it can answer — a teacher at
  * the branch or one who asked to teach there, never their assistant. The data
  * layer checks it on the locked row, with the branch, the deadline and (on
- * Accept) the rooms and times again.
+ * Accept) the rooms and times again. UI1 (SEC-44): each action resolves the
+ * signed-in user itself, and a member's offer is answered only while they hold
+ * an active TEACHER role there (`offerClosed`) — on Decline as on Accept.
  */
 async function answer(
+  user: { id: string } | null,
   formData: FormData,
   run: (input: { centerId: string; requestId: string; teacherUserId: string; locale: string }) => Promise<{ ok: boolean; error?: string }>,
   done: "accepted" | "declined",
 ): Promise<TeacherActionState> {
-  const user = await getCurrentUser();
   if (!user) return { error: "notFound" };
   const parsed = requestOfferSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
@@ -31,9 +33,9 @@ async function answer(
 }
 
 export async function acceptOfferAction(_state: TeacherActionState, formData: FormData): Promise<TeacherActionState> {
-  return answer(formData, (input) => acceptOffer(prisma, input), "accepted");
+  return answer(await getCurrentUser(), formData, (input) => acceptOffer(prisma, input), "accepted");
 }
 
 export async function declineOfferAction(_state: TeacherActionState, formData: FormData): Promise<TeacherActionState> {
-  return answer(formData, (input) => declineOffer(prisma, input), "declined");
+  return answer(await getCurrentUser(), formData, (input) => declineOffer(prisma, input), "declined");
 }

@@ -55,6 +55,7 @@ import { changeSessionHours } from "../../lib/db/session-hours.ts";
 import { rescheduleSession } from "../../lib/db/sessions.ts";
 import { scopedData, scopedWhere } from "../../lib/db/tenant-scope.ts";
 import { LIMITS } from "../../lib/limits.ts";
+import { normalizeRoomPair } from "../../lib/rooms.ts";
 import {
   TEACHER_CONFIRM_DAYS,
   classRequestChanges,
@@ -411,7 +412,7 @@ export function roomAvailabilityCases(prisma: PrismaClient, check: Check): Promi
     const [one, two, three] = [await makeRoom(prisma, centerId, "Room 1", 24), await makeRoom(prisma, centerId, "Room 2", 30), await makeRoom(prisma, centerId, "Room 3", 10)];
     await makeRoom(prisma, centerId, "Old room", 50, false);
     await makeRoom(prisma, other.id, "Elsewhere", 99);
-    await prisma.roomLink.create({ data: scopedData(centerId, { roomAId: one.id, roomBId: two.id }) });
+    await prisma.roomLink.create({ data: scopedData(centerId, normalizeRoomPair(one.id, two.id)!) });
     const classGroupId = await makeClass(prisma, centerId, holder.id, one.id, manager.id);
     const next = await prisma.session.findFirstOrThrow({ where: { centerId, classGroupId, date: dayMarker("2027-03-17") } });
 
@@ -775,6 +776,11 @@ export function requestOfferCases(prisma: PrismaClient, check: Check): Promise<v
     await answer(ended.id, "2027-04-06", { price: 7_000 });
     await prisma.membership.updateMany({ where: { centerId, userId: outsider.id }, data: { active: false } });
     check("U4: a teacher the branch let go since is not added back by accepting an old offer", errorOf(await accept(ended.id, { teacherUserId: outsider.id })) === "offerClosed" && (await prisma.session.count({ where: { centerId, date: dayMarker("2027-04-06") } })) === 0);
+    check(
+      "UI1 (SEC-44): …nor can they decline it: nothing changes, no audit row, the branch is not told",
+      errorOf(await declineOffer(prisma, { centerId, requestId: ended.id, teacherUserId: outsider.id, now: NOW })) === "offerClosed" && (await load(ended.id)).status === "AWAITING_TEACHER" &&
+        (await auditOf("changeRequest.teacherDecline", ended.id)).length === 0 && (await notices("REQUEST_TEACHER_DECLINED", ended.id)).length === 0,
+    );
 
     // ── A class and a move go the same way ──
     const askedClass = await prisma.changeRequest.create({

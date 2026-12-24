@@ -180,6 +180,9 @@ Section header under the settings layout's `PageHeader`; consistent. No change. 
 ### `app/[locale]/(center)/settings/payment-methods/page.tsx`
 Consistent (`EntityManager`). **R10a:** its list header uses `ListHeader` via the manager. **T1:** the manager's rows are the shared settings-list layout (04 §14.8) — Status in its own column, the Actions header over its buttons.
 
+### `app/[locale]/(center)/settings/hours/page.tsx`
+AA14 (U2): the week's opening hours and the special days. Added to this survey at UI1, which looked at it for the first time (`docs/batch-UI-log.md`).
+
 ### `app/[locale]/(center)/settings/rooms/page.tsx`
 **T3:** the separate "Rooms that can be combined" card and its "needs two rooms" note are gone; the list is `rooms-manager.tsx` (Add room button, shared settings list with a "Combines with" column) and add/edit are one dialog that carries "Can be combined with" (chips + checklist, 04 §11.12). **T1:** the Status badge was hidden under the Edit button and the Actions header did not line up with the buttons; the rooms list is now the shared settings-list layout (04 §14.8).
 
