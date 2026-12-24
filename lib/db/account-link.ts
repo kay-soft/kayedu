@@ -305,7 +305,7 @@ export type AccountLinkResult =
   | { ok: true; userId: string }
   | {
       ok: false;
-      error: "notFound" | "notLinked" | "alreadyLinked" | "usedElsewhere" | "accountNotFound" | "accountInUse" | "sameAccount";
+      error: "notFound" | "notLinked" | "alreadyLinked" | "usedElsewhere" | "recordElsewhere" | "accountNotFound" | "accountInUse" | "sameAccount";
     };
 
 /**
@@ -422,6 +422,16 @@ export async function linkAccountByHand(
     });
     if (!person) return { ok: false, error: "notFound" } as const;
     if (person.authId) return { ok: false, error: "alreadyLinked" } as const;
+    // UI1 (D-UI1-9): the login would open everything this person holds, so a
+    // branch gives one only to a person who is nobody else's — the rule Unlink
+    // already follows — and never a teacher's through their student record.
+    if (await personReachesBeyond(tx, person.id, params.centerId)) return { ok: false, error: "recordElsewhere" } as const;
+    if (
+      params.relation === "student" &&
+      (await tx.membership.count({ where: { userId: person.id, centerId: params.centerId, role: "TEACHER" } })) > 0
+    ) {
+      return { ok: false, error: "recordElsewhere" } as const;
+    }
 
     const account = await accountByLookup(tx, params.lookup);
     if (!account || !account.authId) return { ok: false, error: "accountNotFound" } as const;

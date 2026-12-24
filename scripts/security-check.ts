@@ -118,6 +118,7 @@ import { resolveCardLayout } from "../lib/id-card.ts";
 import { likeSearchToken } from "../lib/like.ts";
 import { studentSearchWhere } from "../lib/search.ts";
 import { writeRefusal } from "./lib/env.ts";
+import { unpacksWithin } from "../lib/xlsx-guard.ts";
 import { boundSearchArgs, parseActionArgs, SEARCH_QUERY_MAX, searchArgs } from "../lib/validation/action-args.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -401,6 +402,21 @@ async function main() {
     const relinked = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student", lookup }) : null;
     const victimRelinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
 
+    // UI1 (D-UI1-9): a person another centre also holds is never given a login
+    // from here — it would open that centre's records — nor is a teacher of this
+    // branch through their student record.
+    const shared = await person("Shared", { email: EMAIL("shared") });
+    await prisma.membership.create({ data: scopedData(otherCenter.id, { userId: shared.id, role: "TEACHER" as const }) });
+    await makeStudent(orgCenter.id, shared);
+    const both = await person("Both", {});
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: both.id, role: "TEACHER" as const }) });
+    await makeStudent(orgCenter.id, both);
+    await signUp({ id: randomUUID(), email: EMAIL("blank-b") });
+    const ownBlank = { kind: "email" as const, value: EMAIL("blank-b") };
+    const linkElsewhere = await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: shared.id, relation: "student", lookup: ownBlank });
+    const linkTeacherHere = await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: both.id, relation: "student", lookup: ownBlank });
+    const stillNoLogin = await prisma.user.count({ where: { id: { in: [shared.id, both.id] }, authId: null } });
+
     const unconfirmed = await resolveAppIdentity(
       prisma,
       { id: randomUUID(), email: EMAIL("unconfirmed"), email_confirmed_at: null },
@@ -445,6 +461,10 @@ async function main() {
       ["unlink: the login is a blank account, the record has no login, audited", unlinked.ok && blank !== null && blank.id !== victim.id && victimUnlinked.authId === null && (await prisma.auditLog.count({ where: { action: "account.unlink", entityId: victim.id } })) === 1],
       ["link by hand: refused for an account that already is someone", inUse !== null && !inUse.ok && inUse.error === "accountInUse"],
       ["link by hand: the blank account's login moves onto the person", Boolean(relinked?.ok) && victimRelinked.authId === authByEmail.id],
+      ["UI1: link by hand is refused for a person another centre also holds", !linkElsewhere.ok && linkElsewhere.error === "recordElsewhere"],
+      ["UI1: link by hand is refused for this branch's teacher through their student record", !linkTeacherHere.ok && linkTeacherHere.error === "recordElsewhere"],
+      ["UI1: neither of them got a login", stillNoLogin === 2],
+      ["UI1: the lookup budget covers the link itself, not only the search", (() => { const body = exportedBody("app/[locale]/(center)/account-link-actions.ts", "linkAccountAction"); return body.indexOf("checkRateLimits(") > 0 && body.indexOf("checkRateLimits(") < body.indexOf('intent === "find"') && body.indexOf("checkRateLimits(") < body.indexOf("linkAccountByHand("); })()],
       ["REQUIRE_EMAIL_CONFIRMATION=true + unconfirmed email → no user, no link", unconfirmed.kind === "unconfirmed"],
       ["production without REQUIRE_EMAIL_CONFIRMATION refuses to resolve anyone", productionRefused],
       ["production guard flags an auto-confirming project", productionAuthProblems(prodEnv, { mailer_autoconfirm: true }).length > 0],
@@ -982,6 +1002,49 @@ async function main() {
   // and re-resolves it through the actor's own relations — `teacherBranchContext`
   // (`getTenantContextForBranch(centerId, "teacher")`) — or, for a read across
   // branches, `teacherActionScope()`; never the active-centre cookie.
+  await assertSec("UI1-XLSX", "an Excel import cannot unpack to more than its cap", async () => {
+    const { deflateRawSync } = await import("node:zlib");
+    const { default: ExcelJS } = await import("exceljs");
+    // One zip entry, with whatever unpacked size it chooses to claim.
+    const zip = (content: Buffer, claimed: number) => {
+      const name = Buffer.from("xl/sheet1.xml");
+      const packed = deflateRawSync(content);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt16LE(8, 8);
+      local.writeUInt32LE(packed.length, 18);
+      local.writeUInt32LE(claimed, 22);
+      local.writeUInt16LE(name.length, 26);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0);
+      central.writeUInt16LE(8, 10);
+      central.writeUInt32LE(packed.length, 20);
+      central.writeUInt32LE(claimed, 24);
+      central.writeUInt16LE(name.length, 28);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(1, 8);
+      end.writeUInt16LE(1, 10);
+      end.writeUInt32LE(46 + name.length, 12);
+      end.writeUInt32LE(30 + name.length + packed.length, 16);
+      return new Uint8Array(Buffer.concat([local, name, packed, central, name, end]));
+    };
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Students");
+    for (let row = 0; row < 1001; row += 1) sheet.addRow(Array.from({ length: 16 }, (_, cell) => `Value ${row}-${cell}`));
+    const real = new Uint8Array(await workbook.xlsx.writeBuffer());
+    const megabyte = 1024 * 1024;
+    const importer = read("lib/db/people-import.ts");
+    return [
+      ["a real workbook with 1,000 full rows passes", unpacksWithin(real, 40 * megabyte)],
+      ["a small file that unpacks past the cap is refused", !unpacksWithin(zip(Buffer.alloc(41 * megabyte), 41 * megabyte), 40 * megabyte)],
+      ["the size it claims is never believed", !unpacksWithin(zip(Buffer.alloc(41 * megabyte), 100), 40 * megabyte)],
+      ["the same file under the cap passes", unpacksWithin(zip(Buffer.alloc(megabyte), megabyte), 40 * megabyte)],
+      ["what is not a zip is refused", !unpacksWithin(new Uint8Array([1, 2, 3]), 40 * megabyte)],
+      ["the import checks it before the parser reads the file", importer.indexOf("unpacksWithin(bytes") > 0 && importer.indexOf("unpacksWithin(bytes") < importer.indexOf("workbook.xlsx.load(")],
+    ];
+  });
+
   await assertSec("SEC-44", "teacher actions require an active TEACHER role at the row's branch", () => {
     const files = walk("app/[locale]/(teacher)").filter((path) => /actions\.ts$/.test(path));
     const bad: string[] = [];

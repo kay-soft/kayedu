@@ -8278,6 +8278,7 @@
       "sameAccount": "This is already this person's account.",
       "alreadyLinked": "This person is already linked to an account.",
       "notLinked": "This person isn't linked to an account.",
+      "recordElsewhere": "This person also has another record on KayEdu, so staff can't link an account to it here. They can create their account with the phone or email on their record.",
       "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
       "notFound": "This record no longer exists.",
       "forbidden": "You are not allowed to do this.",
