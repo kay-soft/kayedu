@@ -247,7 +247,7 @@ export function EditUserButton(props: {
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto" onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
           {t("open")}
         </Button>
@@ -350,7 +350,7 @@ export function UserGradeButton(props: StudyProps) {
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto" onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
           {t("open")}
         </Button>

@@ -39,7 +39,7 @@ export default async function AdminOwnersPage() {
       {owners.length === 0 ? (
         <EmptyState icon={<Crown />} title={t("empty")} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {owners.map((owner) => (
             <Card key={owner.userId}>
               <CardHeader>

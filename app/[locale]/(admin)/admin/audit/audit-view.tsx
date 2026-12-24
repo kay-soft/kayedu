@@ -5,7 +5,7 @@ import { AuditFilters } from "@/app/[locale]/(admin)/admin/audit/audit-filters";
 import { Pagination } from "@/components/center/pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -142,7 +142,7 @@ export async function AuditView({
               <EmptyState icon={<ScrollText />} title={t("empty")} />
             )
           ) : (
-            <ul className="flex flex-col gap-3 md:gap-0">
+            <ListTable>
               <ListHeader>
                 <span className="w-40 shrink-0">{t("columns.when")}</span>
                 <span className="min-w-0 flex-[1.4]">{t("columns.action")}</span>
@@ -153,20 +153,20 @@ export async function AuditView({
               {rows.map((row) => (
                 <li
                   key={row.id}
-                  className="flex flex-col gap-2 rounded-xl border border-border p-3 md:flex-row md:flex-wrap md:items-start md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                  className="flex flex-col gap-2 rounded-xl border border-border p-3 tbl:flex-row tbl:flex-wrap tbl:items-start tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                 >
-                  <span className="text-xs text-text-muted tabular-nums md:w-40 md:shrink-0 md:text-sm">
+                  <span className="text-xs text-text-muted tabular-nums tbl:w-40 tbl:shrink-0 tbl:text-sm">
                     {formatDateTime(row.createdAt, locale, timeZone)}
                   </span>
-                  <span className="flex min-w-0 flex-wrap items-center gap-2 md:flex-[1.4]">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 tbl:flex-[1.4]">
                     <span className="min-w-0 break-all text-sm font-medium text-text-primary" dir="ltr">
                       {row.action}
                     </span>
                     {row.actorKind === "PLATFORM_SUPPORT" ? <Badge variant="danger">{t("supportBadge")}</Badge> : null}
                   </span>
                   {platformScope ? (
-                    <span className="min-w-0 text-sm text-text-secondary md:flex-1">
-                      <span className="block text-xs text-text-muted md:sr-only">{t("columns.branch")}</span>
+                    <span className="min-w-0 text-sm text-text-secondary tbl:flex-1">
+                      <span className="block text-xs text-text-muted tbl:sr-only">{t("columns.branch")}</span>
                       {row.center ? (
                         <Link
                           href={ROUTES.adminCenterAudit(row.center.id)}
@@ -179,16 +179,16 @@ export async function AuditView({
                       )}
                     </span>
                   ) : null}
-                  <span className="min-w-0 truncate text-sm text-text-secondary md:flex-1">
-                    <span className="block text-xs text-text-muted md:sr-only">{t("columns.who")}</span>
+                  <span className="min-w-0 truncate text-sm text-text-secondary tbl:flex-1">
+                    <span className="block text-xs text-text-muted tbl:sr-only">{t("columns.who")}</span>
                     {row.actor ? displayName(row.actor, locale) : t("system")}
                   </span>
-                  <span className="min-w-0 text-sm text-text-secondary md:flex-1">
-                    <span className="block text-xs text-text-muted md:sr-only">{t("columns.record")}</span>
+                  <span className="min-w-0 text-sm text-text-secondary tbl:flex-1">
+                    <span className="block text-xs text-text-muted tbl:sr-only">{t("columns.record")}</span>
                     <span dir="ltr">{`${row.entityType} · ${row.entityId.slice(0, 8)}`}</span>
                   </span>
                   {row.support ? (
-                    <p className="w-full rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger-fg md:ms-44">
+                    <p className="w-full rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger-fg tbl:ms-44">
                       {t("supportSession", {
                         start: formatDateTime(row.support.startedAt, locale, timeZone),
                         reason: row.support.reason,
@@ -196,7 +196,7 @@ export async function AuditView({
                     </p>
                   ) : null}
                   {row.before !== null || row.after !== null ? (
-                    <details className="w-full text-sm md:ms-44">
+                    <details className="w-full text-sm tbl:ms-44">
                       <summary className="flex min-h-11 cursor-pointer items-center rounded-sm text-text-secondary focus-ring md:min-h-0">
                         {t("details")}
                       </summary>
@@ -207,7 +207,7 @@ export async function AuditView({
                   ) : null}
                 </li>
               ))}
-            </ul>
+            </ListTable>
           )}
           <Pagination
             page={page}

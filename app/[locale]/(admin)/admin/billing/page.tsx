@@ -13,7 +13,7 @@ import {
 import { BillingStatusBadge, DueDistance, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
@@ -155,7 +155,7 @@ export default async function AdminBillingPage({
               {organizations.length === 0 ? (
                 <EmptyState icon={<SearchX />} title={params.status ? t("noMatches") : t("organizations.empty")} />
               ) : (
-                <ul className="flex flex-col gap-3 md:gap-0">
+                <ListTable>
                   <ListHeader>
                     <span className="min-w-0 flex-[1.3]">{t("columns.organization")}</span>
                     <span className="min-w-0 flex-1">{t("columns.paidThrough")}</span>
@@ -168,12 +168,12 @@ export default async function AdminBillingPage({
                     return (
                       <li
                         key={row.organizationId}
-                        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                       >
-                        <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.3]">
+                        <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.3]">
                           <Link
                             href={ROUTES.adminBillingOrganization(row.organizationId)}
-                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium"
+                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                           >
                             {name}
                           </Link>
@@ -181,12 +181,12 @@ export default async function AdminBillingPage({
                             {planLine(row)} · {t("branches", { count: row.branches.length })}
                           </span>
                         </div>
-                        <div className="flex min-w-0 flex-col md:flex-1">
-                          <span className="text-xs text-text-secondary md:sr-only">{t("columns.paidThrough")}</span>
+                        <div className="flex min-w-0 flex-col tbl:flex-1">
+                          <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.paidThrough")}</span>
                           <span className="text-sm text-text-primary">{row.due?.paidThrough ? billingDayLabel(row.due.paidThrough, locale) : "—"}</span>
                         </div>
-                        <div className="flex min-w-0 flex-col md:flex-1">
-                          <span className="text-xs text-text-secondary md:sr-only">{t("columns.nextDue")}</span>
+                        <div className="flex min-w-0 flex-col tbl:flex-1">
+                          <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.nextDue")}</span>
                           {row.due && row.standing && row.next ? (
                             <>
                               <span className="text-sm text-text-primary">
@@ -198,10 +198,10 @@ export default async function AdminBillingPage({
                             <span className="text-sm text-text-muted">—</span>
                           )}
                         </div>
-                        <div className="col-span-2 flex items-center md:col-span-1 md:w-28 md:shrink-0">
+                        <div className="col-span-2 flex items-center tbl:col-span-1 tbl:w-28 tbl:shrink-0">
                           <BillingStatusBadge standing={row.standing} />
                         </div>
-                        <div className="col-span-2 flex flex-col gap-2 md:col-span-1 md:w-72 md:shrink-0 md:flex-row md:flex-wrap md:justify-end">
+                        <div className="col-span-2 flex flex-col gap-2 tbl:col-span-1 tbl:w-72 tbl:shrink-0 tbl:flex-row tbl:flex-wrap tbl:justify-end">
                           {row.next ? (
                             <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} compact />
                           ) : (
@@ -219,7 +219,7 @@ export default async function AdminBillingPage({
                       </li>
                     );
                   })}
-                </ul>
+                </ListTable>
               )}
             </CardContent>
           </Card>
@@ -231,7 +231,7 @@ export default async function AdminBillingPage({
               {teachers.length === 0 ? (
                 <EmptyState icon={<SearchX />} title={params.status ? t("noMatches") : t("teachers.empty")} />
               ) : (
-                <ul className="flex flex-col gap-3 md:gap-0">
+                <ListTable>
                   <ListHeader>
                     <span className="min-w-0 flex-[1.3]">{t("columns.teacher")}</span>
                     <span className="min-w-0 flex-1">{t("columns.premiumUntil")}</span>
@@ -244,12 +244,12 @@ export default async function AdminBillingPage({
                     return (
                       <li
                         key={row.userId}
-                        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                       >
-                        <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.3]">
+                        <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.3]">
                           <Link
                             href={ROUTES.adminBillingTeacher(row.userId)}
-                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium"
+                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                           >
                             {name}
                           </Link>
@@ -259,8 +259,8 @@ export default async function AdminBillingPage({
                             </span>
                           ) : null}
                         </div>
-                        <div className="flex min-w-0 flex-col md:flex-1">
-                          <span className="text-xs text-text-secondary md:sr-only">{t("columns.premiumUntil")}</span>
+                        <div className="flex min-w-0 flex-col tbl:flex-1">
+                          <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.premiumUntil")}</span>
                           {row.premium ? (
                             <>
                               <span className="text-sm text-text-primary">{billingDayLabel(row.premium.endDay, locale)}</span>
@@ -270,14 +270,14 @@ export default async function AdminBillingPage({
                             <span className="text-sm text-text-muted">{t("teachers.notPremium")}</span>
                           )}
                         </div>
-                        <div className="flex min-w-0 flex-col md:flex-1">
-                          <span className="text-xs text-text-secondary md:sr-only">{t("columns.paidThrough")}</span>
+                        <div className="flex min-w-0 flex-col tbl:flex-1">
+                          <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.paidThrough")}</span>
                           <span className="text-sm text-text-primary">{row.paidThrough ? billingDayLabel(row.paidThrough, locale) : t("teachers.noPayment")}</span>
                         </div>
-                        <div className="col-span-2 flex items-center md:col-span-1 md:w-28 md:shrink-0">
+                        <div className="col-span-2 flex items-center tbl:col-span-1 tbl:w-28 tbl:shrink-0">
                           <BillingStatusBadge standing={row.premium} />
                         </div>
-                        <div className="col-span-2 flex flex-col gap-2 md:col-span-1 md:w-72 md:shrink-0 md:flex-row md:justify-end">
+                        <div className="col-span-2 flex flex-col gap-2 tbl:col-span-1 tbl:w-72 tbl:shrink-0 tbl:flex-row tbl:justify-end">
                           <RecordPremiumPaymentButton
                             userId={row.userId}
                             teacherName={name}
@@ -290,7 +290,7 @@ export default async function AdminBillingPage({
                       </li>
                     );
                   })}
-                </ul>
+                </ListTable>
               )}
               <p className="mt-4 text-xs text-text-muted">{t("teachers.addHint")}</p>
             </CardContent>

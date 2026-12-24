@@ -82,7 +82,7 @@ export default async function AdminOrganizationDetailPage({
       {branches.length === 0 ? (
         <EmptyState icon={<Building2 />} tone="info" title={t("detail.noBranches")} />
       ) : (
-        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {branches.map((branch) => (
             <li key={branch.id}>
               <Card className="h-full">
