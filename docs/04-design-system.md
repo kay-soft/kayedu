@@ -166,7 +166,7 @@ Shadows are black at 30–70% in dark. Everything else — card, popover, input,
 
 **One focus ring (DES).** A **2px `--ring` outline, 2px off the element's edge**, keyboard-only — on buttons, links, rows, chips, menu items and the sidebar (where it is `--brand-fg`, `focus-ring-inverse`). Buttons had a 3px half-transparent halo, links an outline and nav items a ring with an offset — three rings for one meaning. **Text fields and selects** are the one exception: their focus is the brand **border** plus a 3px 25% halo, because a field shows focus with its caret and its edge, not a ring around it. A sticky header never covers the focused element (`scroll-padding-top` on `html` equals the 64px app bar).
 
-**Content width.** One rule, applied by the app shell and nothing else: `--content-max: 96rem`, centred, via the `content-shell` utility. The header bar and the page body share it, so they align. A 1280px laptop is unchanged; a wide monitor gets a wider working area instead of a narrow column stranded in grey.
+**Content width.** One rule, applied by the app shell and nothing else: `--content-max`, centred, via the `content-shell` utility. It grows with the screen: 112rem, 140rem and 160rem (UI1, §19.1). The header bar and the page body share it, so they align. A wide monitor gets more columns, not a narrow column stranded in grey.
 
 ---
 
@@ -265,10 +265,10 @@ Every screen must work on a phone. Breakpoints: `sm 640` / `md 768` / `lg 1024` 
 - Sidebar → hamburger drawer below `lg`.
 - Multi-column grids → single column below `md`.
 - Tables → stacked cards below `md` (label/value pairs), never a horizontal scroll for primary data.
-- KPI rows → 2-up on `sm`, 1-up on very small screens, and the wide arrangement chosen for the card count (`StatGrid`, §5) — never a fixed four-wide grid that leaves an orphan row.
+- KPI rows → two across from the smallest phone (UI1, §19.4), and the wide arrangement chosen for the card count (`StatGrid`, §5) — never a fixed four-wide grid that leaves an orphan row.
 - Touch targets **min 44×44px below `md`**; reception/attendance controls larger still. **From `md`, a control inside a dense surface (a dialog, a card-grid page) may be 40px, and a row action in a dense table 36px with at least a 40px hit area** — §15. Everywhere else the 44px stands.
 - Modals → full-screen sheets on mobile.
-- Test at **375px** width as the floor, and at **2560px** as the ceiling: content is centred and capped at `--content-max` by the `content-shell` utility (§4), applied by the app shell only.
+- Test at **375px** width as the floor, and at **3840px** as the ceiling: content is centred and capped at `--content-max` by the `content-shell` utility (§4), applied by the app shell only.
 
 ---
 
@@ -959,7 +959,7 @@ The review behind every change here is `docs/09-design-review.md` (screenshots o
 - **The drawer is `inert` while closed** (it had only been `aria-hidden` and moved off-screen, so its links stayed in the tab order on every phone page). Opening it moves focus to its close button; closing it returns focus to the menu button. **While it is open everything behind it is `inert`** (the skip link and the whole content column) and it is a modal `dialog` — Tab had walked out of an open drawer into the page under the overlay (16 of 30 presses, Phase 4). Widening the window past `lg` closes it, so the content can never be left inert. Its nav scrolls on its own (`overscroll-contain`) and the footer is one row.
 - **Collapse toggle** moved from beside **Sign out** (one slip signed a receptionist out) to the **app bar's start edge** — the same spot that opens the drawer below `lg` collapses the rail from `lg` — with an `aria-label` that names what it will do (on the brand row it would have cut the branch name). The collapsed rail's sign-out carries its own `aria-label`.
 - **Active nav item** is the solid brand pill only — the white start-edge tab drawn *on* the pill read as a rendering glitch.
-- **App bar** — its horizontal padding is the page gutter (`px-3 sm:px-6`). **T1:** the start cluster (sidebar toggle, then the branch switcher) sits at the start edge of the main column, directly beside the sidebar — expanded or on the rail, and mirrored in Arabic by logical properties; it had floated away because the whole bar was centred on `content-shell`. The end cluster (language, account) still ends exactly at the content's edge at 1920, through `content-edge-end` (`app/globals.css`: an inline-end margin of half of whatever the bar has beyond `--content-max`, never negative). The **account button** matches the language toggle (36px visual, 44px hit area, a bordered white circle) — it had been a grey disc that read as disabled.
+- **App bar** — its horizontal padding is the page gutter (`px-3 sm:px-6`). **T1:** the start cluster (sidebar toggle, then the branch switcher) sits at the start edge of the main column, directly beside the sidebar — expanded or on the rail, and mirrored in Arabic by logical properties; it had floated away because the whole bar was centred on `content-shell`. The end cluster (language, account) still ends exactly at the content's edge at 1920, through `content-edge-end` (`app/globals.css`: an inline-end margin of half of whatever the bar has beyond `--content-max`, never negative; the numbers of `--content-max` are in §19.1). The **account button** matches the language toggle (36px visual, 44px hit area, a bordered white circle) — it had been a grey disc that read as disabled.
 - **Sign out on a light page** (the branch hub, the invitation) is the light `SignOutButton` variant — a ghost button in the card's footer — never the navy sidebar slab, which had been the heaviest thing on those screens.
 
 ### 14.4 Dashboards and analytics
@@ -1004,6 +1004,7 @@ Where this differs from §11.17, this wins; §11.17's behaviour (scanner contrac
 
 ### 14.8 Settings (DES)
 
+- **UI1 changes this section:** the table arrangement now follows the list's own width, not `md` (§19.3), and **Delete / Remove on a row is red words, not a red block** (`SETTINGS_QUIET_DANGER`): twelve tinted buttons outweighed the list. The solid red stays inside the confirmation.
 - **Settings lists — one layout (T1)** (`components/settings/settings-list.tsx`: `SettingsList`, `SettingsListHeader`, `SettingsListRow`). From `md`: explicit columns — the name, the list's own fields, **Status in its own fixed column** (`md:w-24`; it had been hidden under the Edit button) and **Actions**, whose header and button group share one width (`narrow` one button · `default` two · `wide` three) and are both end-aligned, so the header sits over the buttons. Buttons are always in the order **Edit, Deactivate / Activate, Delete** where the list has one, one `gap-2`, `SETTINGS_ACTION_BUTTON` (44px, `md:w-auto`). Below `md` a row is a card: the name and its status badge on the first line, the fields with their labels, then a full-width action bar — two columns on a phone, an odd last button spanning both. Used by Rooms, Payment methods, Terms and the Expenses category list (all `EntityManager`), Staff members, and the three Catalog sections. Pending invitations (one Revoke button, no status) and the holiday list (on Classes, not Settings; remove-only) are not status/actions lists and keep their own rows.
 
 - **Expenses (Y1, D-Y01).** The page header's action is a **Categories** outline button (44px; full width under the title below `sm`). It opens the shared `DialogShell` (§11.15, wide, a full-screen sheet below `sm`) holding `EntityManager` in its `bare` form: the add form, then the list. Each row has **Rename** (the row's inline edit), **Deactivate** (confirmed) / **Activate**; **Delete** is offered, inside the rename form, **only for a category no expense uses**. The category select of the expense form lists active categories only; a recorded expense keeps its category name whatever happens to the category.
@@ -1538,3 +1539,53 @@ The hours are lines in the same amber notice as a double booking (`SlotConflictN
 ### 18.6 What a parent sees of money
 
 On a session: "Paid EGP 100.00" in the ordinary text colour; "EGP 100.00 · Refunded" and "EGP 100.00 · Voided" in words. **Purchases** is a card with one row for each sale: title and quantity, date and place, the amount at the end; a voided one keeps its amount with a **Voided** badge. Eight rows, then "Show more".
+
+## 19. Every screen size (UI1)
+
+Checked at fifteen sizes, from 360 to 3840px wide, in both languages and both themes. Browser zoom only changes the layout width, so these widths cover zoom too. There is no font scaling by screen size: zoom belongs to the user (D-UI1-2).
+
+### 19.1 Wide screens
+
+| Screen width | `--content-max` | What it means |
+|---|---|---|
+| up to 2399px | 112rem (1792px) | the full width beside the sidebar at 1920 |
+| from 150rem (2400px) | 140rem | 2560 monitors, or 1920 zoomed out to 75% |
+| from 190rem (3040px) | 160rem | TVs, or 1920 zoomed out to 50%; centred |
+
+- Two breakpoints exist only for this: `3xl:` (120rem) and `4xl:` (150rem). **Use them only to add columns to a grid of cards**: desk session cards 3 / 4 / 5, class cards 4 / 5 / 6, KPI rows of six in one line.
+- **Inputs are not stretched.** A form uses the room by placing cards side by side, or more fields in a row (a person's four names share one row from 60rem of their own container). Text keeps a line of about 80 characters.
+- **Explore** (`PublicShell`) grows the same way: 72rem, 80rem from `2xl`, 100rem from `3xl`, 128rem from `4xl`. `/kayedu` keeps its 72rem bands, header and footer.
+
+### 19.2 Page and section headers
+
+- `PageHeader`: the actions sit beside the title from `sm`, and wrap under it by themselves when the title would get less than 18rem. Never set a breakpoint for this on a page.
+- Several actions go in `HeaderActions`: two across on a phone, one wrapping row from `sm`.
+- `SectionHeader`: the same idea with 9rem, or 18rem when it has a description.
+
+### 19.3 Table lists
+
+A table list is `ListTable` + `ListHeader` + rows that use the `tbl:` variant. It reads **the list's own width**, not the screen's, so a list beside a sidebar or in half a window is never crushed.
+
+| The list's width | Layout |
+|---|---|
+| under 40rem | cards, one column |
+| 40 to 56rem | cards, two columns |
+| from 56rem | the table |
+
+A list with few columns (Settings) passes `short`: two columns from 34rem, the table from 42rem.
+
+- **Nothing that identifies a row is cut with "…".** Names, class names, rooms, phones and emails wrap.
+- A row's destructive verb is quiet (ghost). The confirmation carries the weight.
+
+### 19.4 Figures on a phone
+
+Every KPI row is two across from 360px, money included. `StatCard` steps the figure down by its length (20, 18 or 16px), so "EGP 11,818.50" fits half a phone. An odd last tile spans the row.
+
+### 19.5 Short windows
+
+`short:` applies when the window is under 31.25rem (500px) high: a phone on its side, or a small browser window (D-UI1-3).
+
+- Sticky bars let go: the app bar, the desk's session banner, the save bars. The exam taker keeps its countdown and its bottom bar, made smaller.
+- A dialog takes the height there is. Its body scrolls and its header and buttons stay in view.
+- On a phone, a dialog's main action is always above Cancel.
+- The navy panel of the signed-out pages stays on screen beside a form taller than the window.

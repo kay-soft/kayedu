@@ -43,6 +43,8 @@ export default async function AssistantHomePage({ params }: { params: Promise<{ 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title", { teacher: link.teacherName })} description={t("description")} />
+      {/* UI1: what they may do beside where they may do it, from xl. */}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle as="h2">{t("permissionsTitle")}</CardTitle>
@@ -57,6 +59,7 @@ export default async function AssistantHomePage({ params }: { params: Promise<{ 
           <AssistantPermissionList permissions={link.permissions} />
         </CardContent>
       </Card>
+      <div className="flex min-w-0 flex-col gap-6">
       <Card>
         <CardHeader>
           <CardTitle as="h2">{t("branchesTitle")}</CardTitle>
@@ -102,6 +105,8 @@ export default async function AssistantHomePage({ params }: { params: Promise<{ 
           </CardContent>
         </Card>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }

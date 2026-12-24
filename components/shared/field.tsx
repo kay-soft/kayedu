@@ -121,9 +121,12 @@ export function DetailRow({
   ltr,
   phone,
   stacked,
+  children,
 }: {
   label: string;
-  value: string | null | undefined;
+  value?: string | null;
+  /** A value that is not plain text (a badge, a computed label), laid out as every other row (UI1). */
+  children?: ReactNode;
   /** Phone numbers and emails stay LTR in both locales (docs/04 §7). */
   ltr?: boolean;
   /** A phone: shown in the one display form, `+20 101 234 5678`, LTR (U4). */
@@ -148,7 +151,7 @@ export function DetailRow({
           {label}
         </span>
         <span className="min-w-0 text-sm break-words text-text-primary">
-          {shown && shown.length > 0 ? ltr || phone ? <Ltr>{shown}</Ltr> : shown : "—"}
+          {children ? children : shown && shown.length > 0 ? ltr || phone ? <Ltr>{shown}</Ltr> : shown : "—"}
         </span>
       </div>
     </div>

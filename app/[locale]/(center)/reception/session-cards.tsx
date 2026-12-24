@@ -150,7 +150,7 @@ export function SessionCards({
       {visible.length === 0 ? (
         <EmptyState compact icon={<Search />} tone="warning" title={t("filters.noMatches")} />
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {visible.map((card) => {
             const attending = card.id === attendingId;
             const live = card.displayStatus === "LIVE";

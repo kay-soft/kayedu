@@ -261,7 +261,7 @@ export default async function TeacherStudentsPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="grid gap-2 lg:grid-cols-2 3xl:grid-cols-3 4xl:grid-cols-4">
                 {rows.map(({ row, branch, workspace }) => (
                   <li key={row.id}>
                     <Link

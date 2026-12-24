@@ -204,7 +204,7 @@ export default async function ParentPage({
   const tErrors = await getTranslations("Family.errors");
   const withoutBranch = session.linkedChildren.filter((child) => child.branchCount === 0);
   const linkAnother = (
-    <LinkButton href={accountPath("parent")} variant="ghost" className="w-full text-brand sm:w-fit">
+    <LinkButton href={accountPath("parent")} variant="outline" className="w-full sm:w-fit">
       <Link2 className="size-4" aria-hidden />
       {t("linkAnother")}
     </LinkButton>

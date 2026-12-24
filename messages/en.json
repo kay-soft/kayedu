@@ -206,7 +206,7 @@
     "settlements": "Settlements",
     "audit": "Audit trail",
     "staff": "Users & roles",
-    "schedule": "My schedule",
+    "schedule": "Schedule",
     "discover": "Discover",
     "reservations": "My requests",
     "centers": "Branches",
@@ -227,7 +227,7 @@
     "earnings": "Earnings",
     "workbooks": "Workbooks",
     "codes": "Codes",
-    "myClasses": "My classes",
+    "myClasses": "Classes",
     "billing": "Billing",
     "announcements": "Announcements",
     "limits": "Limits",
@@ -374,7 +374,7 @@
       "phoneHasAccount": "This phone number already has an account — sign in instead."
     },
     "shell": {
-      "headline": "Run the whole centre from one screen.",
+      "headline": "Run the whole center from one screen.",
       "subhead": "Attendance, payments, teacher shares and every branch's numbers — in Arabic or English, on any device."
     },
     "checkEmail": {
@@ -3154,7 +3154,9 @@
       "notPaidOut": "Not yet paid out",
       "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled.",
       "discountsYouBore": "Discounts you bore (already out of your share)",
-      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)"
+      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)",
+      "descriptionAssistant": "The teacher's share of what students paid at each branch.",
+      "teacherShareAssistant": "Teacher's share collected"
     },
     "workspaces": {
       "title": "Workspaces",
@@ -3162,7 +3164,8 @@
       "private": "Private",
       "teacherShare": "Collected",
       "net": "Collected after refunds",
-      "collectedOnly": "Collected only — a workspace is never settled, so nothing here is waiting to be paid out."
+      "collectedOnly": "Collected only — a workspace is never settled, so nothing here is waiting to be paid out.",
+      "descriptionAssistant": "The teacher's private workspaces. The teacher keeps everything students pay there."
     },
     "classes": {
       "title": "By class",
@@ -3178,7 +3181,9 @@
       "week": "Week of {date}",
       "collected": "Your share {amount}",
       "refunded": "Refunded {amount}",
-      "empty": "No payments in this period."
+      "empty": "No payments in this period.",
+      "descriptionAssistant": "The teacher's share each week of the period (weeks start on Sunday), with refunds beside it.",
+      "collectedAssistant": "Teacher's share {amount}"
     },
     "workbooks": {
       "title": "Workbooks and codes",
@@ -4004,12 +4009,12 @@
     "noNextSession": "No session scheduled yet",
     "open": "Open class",
     "untitled": "Class",
-    "back": "My classes",
+    "back": "Classes",
     "period": "Runs",
     "periodValue": "{from} to {to}",
     "placeLine": "{place} · {teacher}",
     "privateWith": "Private class · {name}",
-    "attendanceTitle": "Your attendance in this class",
+    "attendanceTitle": "Attendance in this class",
     "present": "Present",
     "late": "Late",
     "absent": "Absent",
@@ -5490,7 +5495,7 @@
     },
     "footer": {
       "nav": "About KayEdu",
-      "tagline": "KayEdu — the platform for education centres, in Arabic and English.",
+      "tagline": "KayEdu — the platform for education centers, in Arabic and English.",
       "about": "What is KayEdu?",
       "explore": "Explore classes",
       "register": "Create an account"
@@ -6334,13 +6339,13 @@
         },
         "manage": {
           "label": "Build exams and homework",
-          "description": "Create, edit and publish them for your classes."
+          "description": "Create, edit and publish them for the classes."
         }
       },
       "classes": {
         "view": {
           "label": "See classes and sessions",
-          "description": "Your classes, schedules and session lists."
+          "description": "Classes, schedules and session lists."
         }
       },
       "requests": {
@@ -6351,26 +6356,26 @@
       },
       "checkin": {
         "workspace": {
-          "label": "Check in students in your workspaces",
-          "description": "Mark Present, Late or Absent in your own workspaces."
+          "label": "Check in students in the workspaces",
+          "description": "Mark Present, Late or Absent in the private workspaces."
         }
       },
       "payments": {
         "workspace": {
-          "label": "Take payments in your workspaces",
-          "description": "Record payments in your own workspaces."
+          "label": "Take payments in the workspaces",
+          "description": "Record payments in the private workspaces."
         }
       },
       "analytics": {
         "view": {
-          "label": "See your earnings and analytics",
-          "description": "Your earnings summary and Earnings page."
+          "label": "See earnings and analytics",
+          "description": "The earnings summary and the Earnings page."
         }
       },
       "students": {
         "phones": {
           "label": "See students' phone numbers",
-          "description": "Hidden unless you turn this on. Never part of a preset."
+          "description": "Hidden unless the teacher turns this on. Never part of a preset."
         }
       }
     },
@@ -8280,19 +8285,19 @@
   },
   "Landing": {
     "meta": {
-      "title": "KayEdu — run your education centre from one screen",
-      "description": "KayEdu runs an education centre's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
+      "title": "KayEdu — run your education center from one screen",
+      "description": "KayEdu runs an education center's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
       "imageAlt": "KayEdu"
     },
     "hero": {
-      "eyebrow": "For education centres in Egypt — and their teachers, students and parents",
-      "title": "Your whole centre, on one screen.",
+      "eyebrow": "For education centers in Egypt — and their teachers, students and parents",
+      "title": "Your whole center, on one screen.",
       "lead": "KayEdu runs the desk, the money, the teachers and the timetable of every branch — and gives each teacher, student and parent a portal of their own. In Arabic or English, on any phone.",
       "register": "Create an account",
       "explore": "Explore classes",
       "audiencesLabel": "Who it is for",
       "audiences": {
-        "centres": "Centres",
+        "centres": "Centers",
         "teachers": "Teachers",
         "students": "Students",
         "parents": "Parents"
@@ -8321,7 +8326,7 @@
       "paidAmount": "Paid {amount}"
     },
     "centres": {
-      "kicker": "For centres",
+      "kicker": "For centers",
       "title": "Run every branch the same careful way",
       "lead": "From the first scan at the desk to the teacher's payout, every step is recorded — and the money is frozen the moment it is taken.",
       "features": {
@@ -8377,11 +8382,11 @@
     "teachers": {
       "kicker": "For teachers",
       "title": "Every branch you teach at, in one portal",
-      "lead": "One account for all your centres — your sessions, your students and what you have earned, wherever you teach.",
+      "lead": "One account for all your centers — your sessions, your students and what you have earned, wherever you teach.",
       "features": {
         "portal": {
           "title": "All your branches",
-          "body": "Your timetable, classes and rosters at every centre you teach at, in one place."
+          "body": "Your timetable, classes and rosters at every center you teach at, in one place."
         },
         "requests": {
           "title": "Requests",
@@ -8401,7 +8406,7 @@
         "title": "Teach on your own, too",
         "privateClasses": {
           "title": "Private classes",
-          "body": "Your own workspace for classes outside any centre — students, sessions and payments, all yours."
+          "body": "Your own workspace for classes outside any center — students, sessions and payments, all yours."
         },
         "assistants": {
           "title": "Assistants",
@@ -8475,7 +8480,7 @@
         },
         "children": {
           "title": "Several children, one account",
-          "body": "Switch between your children, even at different centres."
+          "body": "Switch between your children, even at different centers."
         }
       },
       "mock": {
@@ -8489,7 +8494,7 @@
       }
     },
     "pillars": {
-      "title": "Built for how centres in Egypt work",
+      "title": "Built for how centers in Egypt work",
       "bilingual": {
         "title": "Arabic and English",
         "body": "Every screen in both languages, right to left or left to right. Each person picks their own."
@@ -8504,12 +8509,12 @@
       }
     },
     "how": {
-      "title": "How a centre starts",
+      "title": "How a center starts",
       "step": "Step {number}",
       "steps": {
         "talk": {
           "title": "Talk to KayEdu",
-          "body": "We set up your centre and its branches, and send you an Owner invitation."
+          "body": "We set up your center and its branches, and send you an Owner invitation."
         },
         "setup": {
           "title": "Add your people and classes",
@@ -8523,11 +8528,11 @@
       "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, your account joins that record by your mobile number."
     },
     "faq": {
-      "title": "Questions centres ask",
+      "title": "Questions centers ask",
       "items": {
         "cost": {
           "q": "How much does KayEdu cost?",
-          "a": "A centre pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
+          "a": "A center pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
         },
         "online": {
           "q": "Do students pay online?",
@@ -8546,8 +8551,8 @@
           "a": "Fully. Every screen and printout is in Arabic and English, and each person chooses their own language."
         },
         "teachers": {
-          "q": "Our teachers also teach at other centres. Is that a problem?",
-          "a": "No. A teacher has one KayEdu account and sees each centre they teach at in one portal; each centre sees only its own classes, students and money."
+          "q": "Our teachers also teach at other centers. Is that a problem?",
+          "a": "No. A teacher has one KayEdu account and sees each center they teach at in one portal; each center sees only its own classes, students and money."
         },
         "parents": {
           "q": "How does a parent follow their child?",
@@ -8560,9 +8565,9 @@
       }
     },
     "closing": {
-      "title": "Ready when your centre is",
+      "title": "Ready when your center is",
       "lead": "Create an account to look around, or explore the classes already on KayEdu.",
-      "contact": "Questions, or ready to set up your centre? Contact the KayEdu team — contact details coming soon."
+      "contact": "Questions, or ready to set up your center? Contact the KayEdu team — contact details coming soon."
     }
   },
   "Signatures": {
@@ -8978,7 +8983,7 @@
     "notMarked": "Not marked yet"
   },
   "ParentAssessments": {
-    "title": "Homework & exams",
+    "title": "Exams & homework",
     "subtitle": "Your child's homework and exams, their status and, when your child can see it, the result. Read-only: only your child can start or answer them.",
     "noChild": "No child to show yet",
     "allOfThem": "Show all homework and exams",

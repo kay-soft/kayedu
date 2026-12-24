@@ -289,12 +289,9 @@ export async function WorkbookDetailView({
               ) : null}
               <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
               {showProfit ? (
-                <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:justify-between sm:gap-4">
-                  <span className="text-sm text-text-secondary">{t("details.cut")}</span>
-                  <span className="text-sm font-medium text-text-primary">
-                    <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
-                  </span>
-                </div>
+                <DetailRow label={t("details.cut")}>
+                  <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
+                </DetailRow>
               ) : null}
               <DetailRow label={t("details.buyerRule")} value={t(`buyerRule.${buyerRuleValue(book.buyerRule)}`)} />
               <DetailRow label={t("details.status")} value={statusLabel} />

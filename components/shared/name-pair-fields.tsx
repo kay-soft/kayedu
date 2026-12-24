@@ -16,7 +16,7 @@ import { PERSON_NAME_MAX_LENGTH } from "@/lib/validation/person-name";
  * name (English), First name (Arabic), Last name (Arabic) — the order they are
  * read, tabbed through and, on a phone, stacked in. From 22rem of its own
  * container each Arabic field sits beside its English twin (the grid fills by
- * column), and every label says its language. The English inputs are `dir="ltr" lang="en"`, the Arabic ones `dir="rtl" lang="ar"`,
+ * column; from 60rem all four share one row), and every label says its language. The English inputs are `dir="ltr" lang="en"`, the Arabic ones `dir="rtl" lang="ar"`,
  * whatever the page's direction, so each name is typed in its own direction.
  * Validated by `lib/validation/person-name.ts` on the client (the form's
  * `useKeptForm` / `useClientValidation`) and on the server alike; `error`
@@ -110,7 +110,7 @@ export function NamePairFields({
 
   const fields = (
     <div className="@container min-w-0">
-      <div className="grid items-start gap-3 @min-[22rem]:grid-flow-col @min-[22rem]:grid-cols-2 @min-[22rem]:grid-rows-[auto_auto]">
+      <div className="grid items-start gap-3 @min-[22rem]:grid-flow-col @min-[22rem]:grid-cols-2 @min-[22rem]:grid-rows-[auto_auto] @min-[60rem]:grid-flow-row @min-[60rem]:grid-cols-4 @min-[60rem]:grid-rows-none">
         {input("firstName", "en", Boolean(autoFocus))}
         {input("lastName", "en", false)}
         {input("firstNameAr", "ar", false)}

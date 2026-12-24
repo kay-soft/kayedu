@@ -196,7 +196,8 @@ export async function MyClassSessionsCard({
         {sessions.length === 0 ? (
           <EmptyState compact icon={<CalendarDays />} title={t("noSessions")} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          // One column in the class page's third, side by side when the card has the page's width (UI1).
+          <ul className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
             {sessions.map((session) => (
               <li key={session.id}>
                 <MyClassRowLink href={sessionHref(session)}>

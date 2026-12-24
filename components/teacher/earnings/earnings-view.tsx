@@ -70,6 +70,8 @@ export async function EarningsView({
   const count = (value: number) => formatNumber(value, locale);
   const branches = sources.filter((entry) => entry.source.kind === "BRANCH");
   // Y11 — already out of the share above; shown so the teacher sees why.
+  // UI1: an assistant reads about the teacher's share, never "your share".
+  const forTeacher = audience === "teacher";
   const discountsLabel = audience === "teacher" ? t("branches.discountsYouBore") : t("branches.discountsTeacherBore");
   const workspaces = sources.filter((entry) => entry.source.kind === "WORKSPACE");
   const presets = EARNINGS_PRESETS.map((kind) => ({ kind, label: t(`presets.${kind}`) }));
@@ -243,12 +245,12 @@ export async function EarningsView({
             </StatGrid>
 
             {branches.length > 0 ? (
-              <PageSection title={t("branches.title")} description={t("branches.description")}>
+              <PageSection title={t("branches.title")} description={t(forTeacher ? "branches.description" : "branches.descriptionAssistant")}>
                 {summary.branches.paidOut !== null && summary.branches.notPaidOut !== null ? (
                   <Card>
                     <CardContent>
                       <dl className="flex flex-col gap-2">
-                        {moneyRow(t("branches.teacherShare"), summary.branches.teacherShare)}
+                        {moneyRow(t(forTeacher ? "branches.teacherShare" : "branches.teacherShareAssistant"), summary.branches.teacherShare)}
                         {moneyRow(t("branches.refunds"), summary.branches.refunds, "muted")}
                         {moneyRow(t("branches.net"), summary.branches.net)}
                         {summary.branches.discountsBorne > 0
@@ -272,7 +274,7 @@ export async function EarningsView({
                       </CardHeader>
                       <CardContent className="flex flex-col gap-4">
                         <dl className="flex flex-col gap-2">
-                          {moneyRow(t("branches.teacherShare"), entry.teacherShare)}
+                          {moneyRow(t(forTeacher ? "branches.teacherShare" : "branches.teacherShareAssistant"), entry.teacherShare)}
                           {moneyRow(t("branches.refunds"), entry.refunds, "muted")}
                           {moneyRow(t("branches.net"), entry.net)}
                           {entry.discountsBorne > 0 ? moneyRow(discountsLabel, entry.discountsBorne, "muted") : null}
@@ -292,7 +294,7 @@ export async function EarningsView({
             ) : null}
 
             {workspaces.length > 0 ? (
-              <PageSection title={t("workspaces.title")} description={t("workspaces.description")}>
+              <PageSection title={t("workspaces.title")} description={t(forTeacher ? "workspaces.description" : "workspaces.descriptionAssistant")}>
                 <div className="grid gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2">
                   {workspaces.map((entry) => (
                     <Card key={entry.source.centerId}>
@@ -322,7 +324,7 @@ export async function EarningsView({
               </PageSection>
             ) : null}
 
-            <PageSection title={t("trend.title")} description={t("trend.description")}>
+            <PageSection title={t("trend.title")} description={t(forTeacher ? "trend.description" : "trend.descriptionAssistant")}>
               <Card>
                 <CardContent>
                   {summary.trend.length === 0 ? (
@@ -335,7 +337,7 @@ export async function EarningsView({
                             {t("trend.week", { date: formatDate(new Date(`${row.weekStart}T00:00:00.000Z`), locale) })}
                           </span>
                           <span className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm tabular-nums">
-                            <span className="font-medium text-text-primary">{t("trend.collected", { amount: money(row.teacherShare) })}</span>
+                            <span className="font-medium text-text-primary">{t(forTeacher ? "trend.collected" : "trend.collectedAssistant", { amount: money(row.teacherShare) })}</span>
                             {row.refunds > 0 ? (
                               <span className="text-text-secondary">{t("trend.refunded", { amount: money(row.refunds) })}</span>
                             ) : null}
