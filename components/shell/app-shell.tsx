@@ -427,7 +427,7 @@ export function AppShell({
       >
         {/* The app bar (docs/04 §5): branch context on the start edge, account
             and language on the end edge, one baseline, real controls. */}
-        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+        <header className="sticky top-0 z-20 short:static border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
           {banner}
           {/* The start cluster (sidebar toggle, branch switcher) sits at the
               start edge of the main column, directly beside the sidebar, on

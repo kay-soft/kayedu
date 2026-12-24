@@ -4,12 +4,25 @@ import { BackLink } from "@/components/shared/back-link";
 import { cn } from "@/lib/utils";
 
 /**
+ * Several header actions (UI1, docs/04 §19.2): two across on a phone, where each
+ * had taken a full row, and one wrapping row from `sm`.
+ */
+export function HeaderActions({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid w-full grid-cols-2 gap-2 max-sm:[&>*]:min-w-0 max-sm:[&>*]:px-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+      {children}
+    </div>
+  );
+}
+
+/**
  * The page header every screen opens with (docs/04-design-system.md §5 "Page
  * header"): a 24px/700 title, an optional one-line description under it, and
  * the page's actions on the end edge.
  *
- * Below `sm` the actions drop under the title and wrap, so a header with two
- * buttons never pushes the title into a sliver at 375px. Actions are passed
+ * Below `sm` the actions drop under the title. From `sm` they sit beside it
+ * **only while the title keeps 18rem** (UI1, docs/04 §19.2): the row wraps by
+ * itself, so three buttons at 768px go under the title instead of crushing it. Actions are passed
  * as a node — a `LinkButton`, a dialog trigger, an `ActionBar` — and are laid
  * out here, so no page hand-rolls its own flex row beside the title.
  *
@@ -54,18 +67,10 @@ export function PageHeader({
     <div className={cn("flex flex-col gap-1", className)}>
       {back ? <BackLink href={back.href} label={back.label} /> : null}
 
-      {/* A detail page's action bar (several verbs) sits beside the title only
-          from lg — from sm it squeezed the title to a sliver at 768 (DES,
-          docs/04 §14.1). A list page's single action keeps sm. */}
-      <div
-        className={cn(
-          "flex flex-col gap-3",
-          back
-            ? "lg:flex-row lg:items-start lg:justify-between lg:gap-6"
-            : "sm:flex-row sm:items-start sm:justify-between sm:gap-6",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-start gap-4">
+      {/* The actions sit beside the title from sm; the row wraps by itself when
+          the title would get less than 18rem (UI1, docs/04 §19.2). */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-x-6">
+        <div className="flex min-w-0 items-start gap-4 sm:flex-[1_1_18rem]">
           {leading}
           <div className="min-w-0 flex-1">
             <Heading
@@ -77,7 +82,7 @@ export function PageHeader({
               {title}
             </Heading>
             {description ? (
-              <p className={cn("mt-1 max-w-prose text-sm text-pretty text-text-secondary", compactOnPhone && "hidden sm:block")}>
+              <p className={cn("mt-1 max-w-[80ch] text-sm text-pretty text-text-secondary", compactOnPhone && "hidden sm:block")}>
                 {description}
               </p>
             ) : null}
@@ -89,14 +94,7 @@ export function PageHeader({
           </div>
         </div>
         {action ? (
-          <div
-            className={cn(
-              "flex w-full shrink-0 flex-wrap items-center gap-2",
-              back ? "lg:w-auto lg:justify-end" : "sm:w-auto sm:justify-end",
-            )}
-          >
-            {action}
-          </div>
+          <div className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">{action}</div>
         ) : null}
       </div>
     </div>

@@ -27,8 +27,9 @@ export async function AuthFrame({
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary lg:grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-      {/* Brand panel — the product saying what it is, once. */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex">
+      {/* Brand panel — the product saying what it is, once. It stays on screen
+          beside a form taller than the window (UI1, docs/04 §19.5). */}
+      <aside className="hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:sticky lg:top-0 lg:flex lg:h-dvh">
         <KayEduLogo tone="dark" size="lg" />
 
         <div className="flex max-w-xs flex-col gap-3">

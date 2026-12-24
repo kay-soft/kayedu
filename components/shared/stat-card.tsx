@@ -92,7 +92,7 @@ export function StatCard({
         {icon ? (
           <span
             aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-text-secondary"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-text-secondary [&_svg]:size-4"
           >
             {icon}
           </span>
@@ -102,8 +102,10 @@ export function StatCard({
       <p
         className={cn(
           "mt-1 font-bold whitespace-nowrap tabular-nums",
-          // A step smaller on a phone (Z16): 20 / 24px compact, 24 / 30px otherwise.
-          compact ? "text-xl sm:text-2xl" : long ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl",
+          // UI1: on a phone every tile is half the screen, so the figure is 20px, 18px
+          // from 11 characters and 16px from 15 ("EGP 1,234,567.50" fits at 360px).
+          value.length > 14 ? "text-base" : value.length > 10 ? "text-lg" : "text-xl",
+          compact || long ? "sm:text-2xl" : "sm:text-3xl",
           zero ? "text-text-secondary" : "text-text-primary",
         )}
       >

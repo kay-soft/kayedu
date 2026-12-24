@@ -1164,7 +1164,7 @@
       "slotsRequired": "Add at least one weekly time slot.",
       "slotOverlap": "This row overlaps another row on the same day.",
       "tooManySlots": "That is too many weekly rows.",
-      "fixedAbovePrice": "A fixed centre cut can't be more than the price — lower the cut or raise the price.",
+      "fixedAbovePrice": "The branch's fixed cut can't be more than the price. Lower the cut or raise the price.",
       "invalidBookingMode": "Choose how single sessions can be booked.",
       "invalidBookingSeats": "Enter a whole number from 1 to 1000, or leave it empty.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
@@ -1381,7 +1381,8 @@
     },
     "roster": {
       "title": "Roster",
-      "description": "Every enrolled student, plus any drop-ins. Check a student in and choose the payment method in one step — Present or Late is set from the arrival time. Corrections are possible until the session is ended.",
+      "description": "Check a student in and take the payment in one step. Present or Late comes from the arrival time. You can correct it until the session ends.",
+      "closedDescription": "Attendance and payments as they were when the session closed.",
       "empty": "No students enrolled or added yet.",
       "dropIn": "Drop-in",
       "unmarked": "Not marked",
@@ -1655,15 +1656,15 @@
       "invalidAmount": "Enter a valid amount in EGP.",
       "invalidPercent": "Enter a whole percentage between 0 and 100.",
       "invalidShareType": "Choose a fixed EGP amount or a percentage.",
-      "invalidCut": "Enter a valid centre cut.",
-      "cutRequired": "A one-time session needs its own centre cut.",
-      "missingCut": "This session has no centre cut set, so the payment can't be recorded. Set the session's cut first.",
+      "invalidCut": "Enter a valid cut for the branch.",
+      "cutRequired": "A one-time session needs its own branch cut.",
+      "missingCut": "This session has no branch cut set, so the payment can't be recorded. Set the session's cut first.",
       "sessionInUse": "This session can no longer be deleted — it has started or has records on it. Cancel it instead.",
       "sessionNotToday": "Only today's sessions can be checked in.",
       "rateLimited": "Too many contact lookups — wait a minute and try again.",
       "reasonRequired": "Give a reason — switching a paid student to Absent voids their payment.",
       "hasPayments": "This session still has payments. Void or refund them first, each with its reason, then cancel or reschedule.",
-      "fixedAbovePrice": "A fixed centre cut can't be more than the price — the teacher would get nothing.",
+      "fixedAbovePrice": "The branch's fixed cut can't be more than the price: the teacher would get nothing.",
       "zeroPriceNeedsConfirmation": "This session is free (0 EGP). Tick the box to confirm that is intended.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — pick another time.",
       "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
@@ -1756,7 +1757,7 @@
       "modeLabel": "Session type",
       "modeClass": "For a class",
       "modeOneOff": "One-time session",
-      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and centre cut are the class's.",
+      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and the branch's cut are the class's.",
       "modeOneOffHint": "A session that belongs to no class. Everyone who attends is a drop-in.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
@@ -1769,7 +1770,7 @@
       "dateHint": "Today or later. A time earlier today is fine.",
       "startTime": "Start time",
       "endTime": "End time",
-      "classMoneyNote": "Price and centre cut come from the class, exactly as for its scheduled sessions.",
+      "classMoneyNote": "The price and the branch's cut come from the class, exactly as for its scheduled sessions.",
       "oneOffMoneyNote": "The price is fixed when the session is created; the cut is frozen onto each payment when it is recorded.",
       "holidayNotice": "This date is on the holiday calendar. The session will still be created.",
       "submit": "Create session",
@@ -2181,7 +2182,7 @@
       "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
       "supportReadOnlyMoney": "Money is read-only in support mode."
     },
-    "emptyHint": "Record what the branch spends and it is subtracted from the centre's share in Analytics.",
+    "emptyHint": "Record what the branch spends and it is subtracted from the branch's share in Analytics.",
     "clearFilters": "Clear filters",
     "void": "Void",
     "voidYes": "Void expense",
@@ -2563,7 +2564,7 @@
   },
   "Settings": {
     "title": "Branch configuration",
-    "subtitle": "Set up this branch's academic and operational reference data. Everything here is per branch — the next branch needs no code changes.",
+    "subtitle": "This branch's details, hours, rooms, prices and people. A change here affects only this branch.",
     "nav": {
       "label": "Settings sections",
       "general": "General",
@@ -2897,10 +2898,10 @@
     },
     "permissions": {
       "title": "Permissions",
-      "description": "The action-level matrix for this branch: every role, every action, denied unless you grant it. Owner-only — an owner's own actions and role/branch grants are never part of this grid because they can never be taken away.",
+      "description": "Choose what each role may do at this branch. Anything not ticked is refused. Only an Owner sees this page, and an Owner can always do everything.",
       "actionColumn": "Action",
-      "lockedNote": "A dash marks an action that can never be granted to that role, however the matrix is edited — a platform safeguard, not this branch’s choice.",
-      "saveMatrix": "Save matrix",
+      "lockedNote": "A dash means KayEdu never allows that action for that role.",
+      "saveMatrix": "Save permissions",
       "actions": {
         "center_settings_edit": "Edit branch settings",
         "center_branding_edit": "Edit branch branding",
@@ -3892,9 +3893,9 @@
     }
   },
   "TeacherCenters": {
-    "title": "Find a centre to teach at",
-    "subtitle": "You are not connected to any centre yet. Browse active centres and request to teach a class at one — the centre reviews your request.",
-    "empty": "No active centres yet.",
+    "title": "Find a branch to teach at",
+    "subtitle": "You are not connected to any branch yet. Browse active branches and ask to teach at one. The branch reviews your request.",
+    "empty": "No active branches yet.",
     "emptyHint": "No branch on the platform is open to new teachers right now.",
     "workspacesHint": "You have premium: you can also run classes of your own in a private workspace.",
     "workspacesLink": "Open Workspaces",
@@ -4349,7 +4350,7 @@
         "sessions": "Sessions"
       },
       "lifecycleTitle": "Lifecycle",
-      "lifecycleDescription": "ONBOARDING/ACTIVE/GRACE all permit sign-in; SUSPENDED/ARCHIVED both refuse it. Invalid transitions are refused server-side, not just hidden here.",
+      "lifecycleDescription": "People can sign in while a branch is Onboarding, Active or in Grace. Suspended and Archived stop sign-in.",
       "visibilityTitle": "Data visibility windows",
       "visibilityDescription": "How many days back this branch's own staff (Owner/Manager/Receptionist/Accountant) may read history. A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly.",
       "visibilityCenter": {
@@ -4363,10 +4364,10 @@
       "saveVisibility": "Save",
       "visibilitySaved": "Saved.",
       "auditTitle": "Recent activity",
-      "auditDescription": "Every visit to this page — and every tenant-management action taken here — writes an audit row (privileged support access, spec §4.4).",
+      "auditDescription": "Every visit to this page, and every action taken here, is recorded.",
       "auditEmpty": "No activity recorded yet.",
       "unknownActor": "Unknown",
-      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here.",
+      "auditEmptyHint": "Status and history-window changes for this branch will be listed here.",
       "settingsTitle": "Settings",
       "settingsDescription": "Branch settings only a platform admin changes.",
       "assistantsLabel": "Allow teacher assistants",
@@ -4495,7 +4496,7 @@
     "fields": {
       "nameEn": "Name (English)",
       "nameAr": "Name (Arabic)",
-      "defaultShare": "Default centre cut (EGP)",
+      "defaultShare": "Default branch cut (EGP)",
       "defaultShareHint": "What the branch takes on a new class in this system, unless the branch set its own default. It is a starting point only: changing it never moves an existing class or a recorded payment.",
       "yearEndMonth": "School year ends — month",
       "yearEndDay": "Day",
@@ -6229,7 +6230,7 @@
     "groups": {
       "signIn": {
         "title": "Sign-in and sign-up",
-        "description": "Per email and per network, before Supabase is asked. A security floor: they can be raised, never switched off."
+        "description": "Per email and per network. A security floor: they can be raised, never switched off."
       },
       "identity": {
         "title": "Contact lookups",
@@ -7186,6 +7187,7 @@
     "sessionBadgeLabel": "Session discount: {value}",
     "sessionButton": "Discount for this session",
     "sessionButtonEdit": "Edit session discount",
+    "sessionButtonEditShort": "Edit discount",
     "bearerShort": {
       "BRANCH": "the branch bears it",
       "TEACHER": "the teacher bears it",
@@ -7301,7 +7303,7 @@
       "cut": "Branch cut",
       "onHand": "On hand",
       "sold": "Sold",
-      "position": "Teacher"
+      "position": "Teacher balance"
     },
     "details": {
       "title": "Details",

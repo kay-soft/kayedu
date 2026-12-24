@@ -12,6 +12,7 @@ import {
 } from "@/app/[locale]/(center)/settings/actions";
 import {
   SETTINGS_ACTION_BUTTON,
+  SETTINGS_QUIET_DANGER,
   SettingsList,
   SettingsListHeader,
   SettingsListRow,
@@ -541,8 +542,8 @@ function CatalogRow({
             ) : (
               <Button
                 type="button"
-                variant="destructive"
-                className={cn(SETTINGS_ACTION_BUTTON, "col-span-2 md:col-auto")}
+                variant="ghost"
+                className={cn(SETTINGS_ACTION_BUTTON, SETTINGS_QUIET_DANGER, "col-span-2 md:col-auto")}
                 onClick={() => setConfirmingDelete(true)}
               >
                 <Trash2 className="size-4" aria-hidden />

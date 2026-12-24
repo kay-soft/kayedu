@@ -173,7 +173,7 @@ export function Calendar({
           type="button"
           onClick={() => setMonth(addMonthsUtc(month, -1))}
           aria-label={t("previousMonth")}
-          className="flex size-9 items-center justify-center rounded-lg text-text-secondary transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active"
+          className="flex size-11 items-center justify-center rounded-lg text-text-secondary md:size-9 transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active"
         >
           {/* Means "back", so it mirrors in RTL (docs/04 §7). */}
           <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden />
@@ -188,7 +188,7 @@ export function Calendar({
           type="button"
           onClick={() => setMonth(addMonthsUtc(month, 1))}
           aria-label={t("nextMonth")}
-          className="flex size-9 items-center justify-center rounded-lg text-text-secondary transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active"
+          className="flex size-11 items-center justify-center rounded-lg text-text-secondary md:size-9 transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active"
         >
           <ChevronRight className="size-4 rtl:-scale-x-100" aria-hidden />
         </button>
