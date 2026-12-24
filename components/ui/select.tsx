@@ -215,7 +215,7 @@ function Select({
                     <Check className="size-4" />
                   </SelectPrimitive.ItemIndicator>
                 </span>
-                <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate">
+                <SelectPrimitive.ItemText className="min-w-0 flex-1 text-start break-words whitespace-normal">
                   {option.label}
                 </SelectPrimitive.ItemText>
               </SelectPrimitive.Item>

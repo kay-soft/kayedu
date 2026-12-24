@@ -5505,7 +5505,7 @@
     "educationSystem": "Education system",
     "grade": "Grade",
     "subject": "Subject",
-    "chooseSystem": "Choose an education system",
+    "chooseSystem": "Choose a system",
     "branchFirst": "Choose a branch first.",
     "noSystems": "This branch has not picked an education system yet. Add one in Settings → Catalog.",
     "noSubjectsHere": "No subject is taught in this grade and education system here.",

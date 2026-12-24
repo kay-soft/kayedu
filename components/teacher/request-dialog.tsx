@@ -12,7 +12,7 @@ import { notify } from "@/components/ui/toast";
  * the foot of the scrolling body, like every other dialog's buttons.
  */
 export const REQUEST_DIALOG_ACTIONS =
-  "sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row-reverse sm:justify-start short:static";
+  "sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row-reverse sm:justify-start short:py-2";
 
 /**
  * A teacher's request form in a dialog (Z3, D-Z03 item 6, docs/04 §11.12): a

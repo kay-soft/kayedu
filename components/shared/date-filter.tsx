@@ -205,14 +205,15 @@ export function DateFilter({
               ))}
             </div>
 
-            <div className="flex flex-col">
+            <div className="flex flex-1 flex-col">
               <Calendar
                 mode="range"
                 value={draft}
                 onChange={setDraft}
                 todayIso={todayIso}
               />
-              <div className="flex items-center justify-between gap-2 border-t border-border p-2">
+              {/* Sticky: on a phone the panel scrolls, and Apply stays in reach. */}
+              <div className="sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-border bg-popover p-2">
                 <span
                   className={cn(
                     "min-w-0 truncate text-xs",
@@ -228,7 +229,7 @@ export function DateFilter({
                   disabled={!draft.from}
                   onClick={() => apply(draft.to ? "range" : "date")}
                   className={cn(
-                    "flex h-9 shrink-0 items-center rounded-lg bg-brand px-4 text-sm font-medium text-brand-foreground",
+                    "flex h-11 shrink-0 items-center rounded-lg bg-brand md:h-9 px-4 text-sm font-medium text-brand-foreground",
                     "transition-ui focus-ring hover:bg-brand/90 active:translate-y-px",
                     "disabled:pointer-events-none disabled:opacity-50",
                   )}

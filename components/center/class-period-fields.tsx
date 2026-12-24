@@ -13,6 +13,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import type { TermOption } from "@/lib/term-options";
 import { cn } from "@/lib/utils";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 export type { TermOption };
 
@@ -121,7 +122,7 @@ export function ClassPeriodFields({
         <div
           role="group"
           aria-label={t("modeLabel")}
-          className="flex h-11 md:h-10 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5"
+          className={cn(SEGMENTED_GROUP, "shrink-0 md:h-10")}
         >
           {(["term", "custom"] as const).map((value) => (
             <button
@@ -130,13 +131,7 @@ export function ClassPeriodFields({
               aria-pressed={mode === value}
               disabled={value === "term" && !hasTerms}
               onClick={() => setMode(value)}
-              className={cn(
-                "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap",
-                "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
-                mode === value
-                  ? "bg-surface text-text-primary shadow-card"
-                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-              )}
+              className={segmentClass(mode === value, "whitespace-nowrap")}
             >
               {value === "term" ? t("modeTerm") : t("modeCustom")}
             </button>
