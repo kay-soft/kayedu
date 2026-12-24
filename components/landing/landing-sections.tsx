@@ -83,7 +83,7 @@ export function Hero() {
   return (
     <section aria-labelledby="kayedu-hero-title" className="relative overflow-hidden bg-sidebar text-text-on-dark">
       <Wash />
-      <div className="relative mx-auto grid w-full max-w-6xl gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:items-center lg:gap-16 lg:py-20">
+      <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:items-center lg:gap-16 lg:py-20">
         <div className="reveal-rise flex flex-col gap-5">
           <p className="text-sm font-medium text-text-on-dark-muted">{t("eyebrow")}</p>
           <h1
@@ -193,7 +193,7 @@ export function ForCentres() {
 
   return (
     <Band id="centres" labelledBy="centres-title" tone="canvas">
-      <div className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div className="reveal-on-scroll">
           <SectionHeading id="centres-title" kicker={t("kicker")} title={t("title")} lead={t("lead")} />
         </div>
@@ -221,7 +221,7 @@ export function ForTeachers() {
 
   return (
     <Band id="teachers" labelledBy="teachers-title" tone="surface">
-      <div className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div className="reveal-on-scroll flex flex-col gap-8">
           <SectionHeading id="teachers-title" kicker={t("kicker")} title={t("title")} lead={t("lead")} />
           <FeatureList namespace="Landing.teachers.features" features={features} />
@@ -272,7 +272,7 @@ export function ForStudents() {
 
   return (
     <Band id="students" labelledBy="students-title" tone="canvas">
-      <div className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div className="reveal-on-scroll flex flex-col gap-8">
           <SectionHeading id="students-title" kicker={t("kicker")} title={t("title")} lead={t("lead")} />
           <FeatureList namespace="Landing.students.features" features={features} />
@@ -298,7 +298,7 @@ export function ForParents() {
 
   return (
     <Band id="parents" labelledBy="parents-title" tone="surface">
-      <div className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
         <div className="reveal-on-scroll flex flex-col gap-8">
           <SectionHeading
             id="parents-title"

@@ -128,7 +128,7 @@ export async function ClassCard({
                 href={href}
                 data-card-link
                 className={cn(
-                  "block truncate text-sm font-semibold text-text-primary outline-none group-hover:text-brand",
+                  "block break-words text-sm font-semibold text-text-primary outline-none group-hover:text-brand",
                   // The stretched link: its box covers the whole card.
                   "after:absolute after:inset-0 after:z-0 after:rounded-xl after:content-['']",
                   "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
@@ -137,9 +137,9 @@ export async function ClassCard({
                 {title}
               </Link>
             ) : (
-              <p className="truncate text-sm font-semibold text-text-primary">{title}</p>
+              <p className="break-words text-sm font-semibold text-text-primary">{title}</p>
             )}
-            <p className="truncate text-xs text-text-muted">{branchName}</p>
+            <p className="break-words text-xs text-text-muted">{branchName}</p>
             {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
           </div>
           <Badge variant={badge.variant} className="shrink-0">
@@ -208,6 +208,6 @@ export async function ClassCard({
  */
 export function ClassCardGrid({ children }: { children: ReactNode }) {
   return (
-    <div className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
+    <div className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6">{children}</div>
   );
 }

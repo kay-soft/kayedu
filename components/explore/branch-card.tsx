@@ -41,7 +41,7 @@ export function BranchCard({
     >
       <BrandAvatar name={name} logoUrl={logoUrl} themeColor={themeColor} size="lg" />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="block truncate font-semibold text-text-primary">{name}</span>
+        <span className="block break-words font-semibold text-text-primary">{name}</span>
         {address ? (
           <span className="flex min-w-0 items-start gap-1.5 text-sm text-text-secondary">
             <MapPin className="mt-0.5 size-3.5 shrink-0 text-text-muted" aria-hidden />
@@ -57,5 +57,5 @@ export function BranchCard({
 
 /** Branch cards: one column at 375px, two from `sm`, three from `lg`, rows of one height. */
 export function BranchCardGrid({ children }: { children: ReactNode }) {
-  return <ul className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{children}</ul>;
+  return <ul className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">{children}</ul>;
 }

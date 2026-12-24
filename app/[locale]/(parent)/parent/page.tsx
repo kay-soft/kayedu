@@ -355,7 +355,7 @@ export default async function ParentPage({
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">
+                    <p className="break-words text-sm font-semibold text-text-primary">
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
@@ -404,10 +404,10 @@ export default async function ParentPage({
               pastFiltered.map((row) => (
                 <div
                   key={row.sessionId}
-                  className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">
+                    <p className="break-words text-sm font-semibold text-text-primary">
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
@@ -419,7 +419,7 @@ export default async function ParentPage({
                     </p>
                     <SessionNoteDetail note={row.note} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                  <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                     {homeworkLink(row.sessionId)}
                     {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>

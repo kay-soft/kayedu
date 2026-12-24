@@ -117,7 +117,7 @@ export default async function StudentRequestsPage({
                     className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-text-primary">
+                      <p className="break-words text-sm font-semibold text-text-primary">
                         {classLabel(reservation.classGroup)}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
@@ -150,7 +150,7 @@ export default async function StudentRequestsPage({
                     className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex min-w-0 flex-col gap-1">
-                      <p className="truncate text-sm font-semibold text-text-primary">
+                      <p className="break-words text-sm font-semibold text-text-primary">
                         {booking.session.classGroup
                           ? classLabel(booking.session.classGroup)
                           : (booking.session.title ?? classLabel(null))}
