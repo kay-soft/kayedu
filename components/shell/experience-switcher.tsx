@@ -128,7 +128,7 @@ export function ExperienceSwitcher({ data }: { data: ExperienceSwitcherData }) {
           "inset-x-0 top-auto bottom-0 max-h-[85dvh] rounded-t-xl pb-[env(safe-area-inset-bottom)]",
           "transition-[opacity,scale,translate] duration-(--motion-slow) data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full",
           // From sm: a panel under the header, at the trigger's end edge.
-          "sm:inset-x-auto sm:end-(--experience-end) sm:top-[4.25rem] sm:bottom-auto sm:mx-0 sm:w-80 sm:max-w-80",
+          "sm:inset-x-auto sm:end-(--experience-end) sm:top-[4.25rem] sm:bottom-auto sm:mx-0 sm:w-96 sm:max-w-96",
           "sm:max-h-[min(32rem,calc(100dvh-5.5rem))] sm:translate-y-0 sm:pb-0",
           "sm:data-[starting-style]:translate-y-0 sm:data-[ending-style]:translate-y-0",
         )}
@@ -224,7 +224,7 @@ function RowBody({ row, isDefault }: { row: ExperienceRow; isDefault: boolean })
       )}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm font-medium">{row.title}</span>
+          <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{row.title}</span>
           {isDefault ? (
             <Badge variant="neutral" className="shrink-0">
               {t("default")}
