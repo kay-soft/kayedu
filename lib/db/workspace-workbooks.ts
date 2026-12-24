@@ -138,7 +138,7 @@ export function workspaceRecordStock(
   db: PrismaClient,
   actor: WorkspaceActor,
   workspaceId: string,
-  input: { workbookId: string; kind: WorkbookStockKind; quantity: number; note: string | null; restock: { price: number } | null },
+  input: { workbookId: string; kind: WorkbookStockKind; quantity: number; note: string | null; restock: { price: number } | null; mutationId?: string | null },
   now: Date = new Date(),
 ): Promise<StockResult> {
   return inWorkspace(db, actor, workspaceId, "workspace.workbooks.manage", now, (tx, auth) =>
@@ -150,6 +150,7 @@ export function workspaceRecordStock(
       note: input.note,
       restock: input.restock ? { price: input.restock.price, ...WORKSPACE_CUT } : null,
       actorUserId: actor.actorUserId,
+      mutationId: input.mutationId,
     }),
   );
 }

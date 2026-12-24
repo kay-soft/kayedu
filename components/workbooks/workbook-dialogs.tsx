@@ -573,6 +573,7 @@ function StockDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="kind" value={kind} />
       <div className="flex flex-col gap-4">
@@ -1222,6 +1223,7 @@ function PayTeacherDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}

@@ -113,6 +113,8 @@ export async function workspaceRecordStockAction(
   const parsed = workspaceWorkbookStockSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, ...input } = parsed.data;
+  // One form, one movement (UI1, docs/05 entry 82).
+  if (!input.mutationId) return { error: "formOutdated" };
   const result = await workspaceRecordStock(prisma, actor, workspaceId, input);
   if (!result.ok) return stockRefusal(result);
   revalidateProducts(locale, workspaceId, input.workbookId);

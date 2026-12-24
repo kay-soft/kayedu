@@ -72,6 +72,9 @@
  *     real second sale; the number with other content or at another branch is
  *     refused; a refusal leaves the number free; ids only in its row; every
  *     selling form and action carries it (static).
+ * UI1 (docs/05 entry 82) adds section 16 (scripts/lib/ui1-form-cases.ts):
+ * 16. the same rule for Pay teacher on a workbook and for its stock (received,
+ *     returned, lost; also in a workspace).
  * Needs a reachable (staging or local) database; cleans up after itself.
  */
 import { randomUUID } from "node:crypto";
@@ -118,6 +121,7 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import { workbookSaleSplit } from "../lib/money.ts";
+import { workbookFormCases, workspaceStockFormCase } from "./lib/ui1-form-cases.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
 import { workbookPurchasesFrom, workbookSaleSchema } from "../lib/validation/workbooks.ts";
 
@@ -1945,6 +1949,20 @@ async function formNumberSection(f: {
 
   await workspaceFormNumbers();
   formNumberStatic();
+
+  console.log("\n16. One form, one record — Pay teacher and stock (UI1)");
+  await workbookFormCases(prisma, check, {
+    centerId: A,
+    otherCenterId: f.centerB.id,
+    manager: f.manager,
+    makeBook: (title, price, copies) => makeBook(`${TITLE} ${title}`, price, copies),
+    sell: (workbookId, quantity) =>
+      tx((t) =>
+        sellWorkbook(t, {
+          centerId: A, workbookId, quantity, expectedUnitPrice: 10_000, paymentMethodId: f.methodA.id, buyer: { kind: "walkIn", name: null }, actorUserId: f.desk.id,
+        }),
+      ),
+  });
 }
 
 /** The same rule in a PERSONAL workspace: its Sell dialog and its roster's Record payment. */
@@ -2004,6 +2022,7 @@ async function workspaceFormNumbers() {
       (await prisma.workbookSale.count({ where: { centerId: W } })) === 3,
     paid.map((result) => (result.ok ? "ok" : result.error)).join(),
   );
+  await workspaceStockFormCase(prisma, check, { workspaceId: W, actor, workbookId: book.workbookId });
 }
 
 /** Every form that sells carries the number, and every action hands it to the writer. */

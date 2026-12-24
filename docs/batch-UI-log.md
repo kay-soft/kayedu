@@ -13,8 +13,8 @@ Written at the end of the run.
 | Row | Part | State | Commit |
 |---|---|---|---|
 | 0 | Set up: branch, migrations, green baseline | done | (with A1) |
-| A1 | The five failing checks | done; two wait for approval | next line of `git log` |
-| A2 | The other forms that can record twice | in progress | |
+| A1 | The five failing checks | done; two wait for approval | `9a62ea2` |
+| A2 | The other forms that can record twice | done | `fix(ui1): one form, one record` |
 | B0 | "Before" capture and the measuring script | | |
 | B1 to B10 | Batches, pass 1 | | |
 | C | Security and functions | | |
@@ -33,6 +33,7 @@ Written at the end of the run.
 
 - **D-UI1-1 to D-UI1-4**: given, in `docs/UI1-overnight.md` B5.
 - **D-UI1-5** (SEC-44). A teacher whose membership the branch ended, or whom it blocked, can no longer **decline** an old offer (`offerClosed`), as they already could not accept one. They can still withdraw their own request (Y10).
+- **D-UI1-6** (A2). Pay teacher on a workbook, a workbook's stock and Add expense follow the same rule as a sale (D-OF-FIX1). The message for a reused number in the workbook windows is now neutral ("This form was already recorded with other details"), because it serves three forms.
 
 ## Needs your approval (OLD -> NEW)
 
@@ -55,6 +56,13 @@ Two protected assertions are out of date since AA14. The code behind each was re
 - **`check:permissions`: the check is out of date.** See "Needs your approval".
 - **`check:design`**: the detector is fixed, and `settings/hours` is in `docs/06`. All pass.
 - **Also fixed:** `check:approvals` crashed in about half of its runs. Its AA14 setup linked two rooms in random order, and the database wants them sorted.
+
+## A2: one form, one record
+
+- **The fault was real.** On the unfixed code, a form sent twice recorded two payments, two expenses or two stock movements. Sent five times at the same moment, it recorded five.
+- **After the fix:** one record and one audit row each time, and every answer is that record. `check:workbooks` 181 pass, `check:analytics` 75 pass, `check:workspaces` 550 pass, on a throwaway local Postgres.
+- **Found on the way, fixed:** Add expense emptied itself only when the list below grew. With a filter that hides the new expense, the form stayed full after saving, so pressing Add again recorded it again.
+- **Migration:** `20261225000000_ui1_mutation_kinds` (three enum values), applied to staging, then dev. A read-only diff afterwards is empty on both.
 
 ## Findings not fixed
 

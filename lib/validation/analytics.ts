@@ -6,6 +6,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { mutationIdField } from "./mutation-id.ts";
 import { MAX_PIASTRES, parseEgpToPiastres } from "../money.ts";
 
 /**
@@ -84,6 +85,7 @@ export const expenseCreateSchema = z.object({
   // SEC-50: a strict calendar day. "Not in the future and not older than the
   // centre's visibility window" (D-24) needs the centre's clock, so the
   // action checks it (lib/db/expenses.ts's `expenseDateError`).
+  mutationId: mutationIdField,
   date: dateOnlyField,
   note: z
     .string()

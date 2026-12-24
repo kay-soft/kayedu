@@ -216,6 +216,7 @@ export const workbookStockSchema = z
     shownPrice: z.string().trim().optional(),
     shownShareType: z.string().trim().optional(),
     shownShareValue: z.string().trim().optional(),
+    mutationId: mutationIdField,
   })
   .superRefine((value, ctx) => {
     if (value.kind === "ADJUSTMENT" && !value.note) {
@@ -223,7 +224,14 @@ export const workbookStockSchema = z
     }
   })
   .transform((value, ctx) => {
-    const out = { locale: value.locale, workbookId: value.workbookId, kind: value.kind, quantity: value.quantity, note: value.note };
+    const out = {
+      locale: value.locale,
+      workbookId: value.workbookId,
+      kind: value.kind,
+      quantity: value.quantity,
+      note: value.note,
+      mutationId: value.mutationId,
+    };
     if (value.kind !== "RECEIVED" || value.price === undefined || value.centerShareType === undefined) {
       return { ...out, restock: null };
     }
@@ -290,6 +298,7 @@ export const workbookTeacherPaySchema = z.object({
     .transform((value) => parseEgpToPiastres(value, MAX_PIASTRES))
     .refine((value): value is number => value !== null && value >= 1, "invalidAmount"),
   note: optionalText(WORKBOOK_NOTE_MAX),
+  mutationId: mutationIdField,
 });
 
 /** The list's filters: teacher, class and active (`all` shows inactive ones too). */
@@ -530,6 +539,7 @@ export const workspaceWorkbookStockSchema = z
     note: optionalText(WORKBOOK_NOTE_MAX),
     price: z.string().trim().optional(),
     shownPrice: z.string().trim().optional(),
+    mutationId: mutationIdField,
   })
   .superRefine((value, ctx) => {
     if (value.kind === "ADJUSTMENT" && !value.note) {
@@ -547,6 +557,7 @@ export const workspaceWorkbookStockSchema = z
       quantity: value.quantity,
       note: value.note,
       restock,
+      mutationId: value.mutationId,
     };
   });
 

@@ -2176,6 +2176,8 @@
       "tooLong": "This value is too long.",
       "alreadyVoided": "This expense was already voided.",
       "futureDate": "An expense can't be dated in the future.",
+      "formAlreadyUsed": "This form already recorded an expense with other details, so nothing was recorded this time. Check the list below, then reload the page to add another.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
       "supportReadOnlyMoney": "Money is read-only in support mode."
     },
@@ -7604,7 +7606,7 @@
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "notForThisBuyer": "Only this teacher's students can buy it.",
-      "formAlreadyUsed": "This form already recorded a sale with other details, so nothing was recorded this time. Check the sales, close this, and sell again if you still need to.",
+      "formAlreadyUsed": "This form was already recorded with other details, so nothing was recorded this time. Check what it recorded, close this, and open it again if you still need to.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "invalidBuyerRule": "Choose who can buy.",
       "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",

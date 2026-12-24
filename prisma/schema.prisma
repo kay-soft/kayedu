@@ -2458,6 +2458,9 @@ model WorkbookSale {
 /** What a recorded form did (docs/10 §5.2). OF3 and OF4 add the other kinds. */
 enum OfflineMutationKind {
   SALE
+  TEACHER_PAYMENT // UI1: Pay teacher on a workbook
+  STOCK // UI1: copies received, returned or lost
+  EXPENSE // UI1: Add expense
 }
 
 /**
@@ -2466,7 +2469,8 @@ enum OfflineMutationKind {
  * number here on the **same transaction**, so the same form sent again (the
  * answer was lost, Retry) finds this row and gets the earlier result instead
  * of a second write. Today: the online desk's and a workspace's workbook
- * sales. The offline desk (OF3) uses the same table and adds its own columns
+ * sales and, since UI1, Pay teacher on a workbook, a workbook's stock and Add
+ * expense. The offline desk (OF3) uses the same table and adds its own columns
  * (device, time done, state, reason, who resolved it).
  *
  * Tenant table: `centerId`. Written only by lib/db/offline-mutations.ts,
@@ -2481,7 +2485,7 @@ model OfflineMutation {
   kind        OfflineMutationKind
   actorUserId String
   fingerprint String // sha256, hex (CHECK)
-  result      Json // SALE: { saleIds, outOfStock: [{ workbookId, onHand }] }
+  result      Json // SALE: { saleIds, outOfStock: [{ workbookId, onHand }] } · TEACHER_PAYMENT: { paymentId } · STOCK: { movementId, onHand, active } · EXPENSE: { expenseId }
   receivedAt  DateTime            @default(now())
 
   @@index([centerId])

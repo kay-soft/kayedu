@@ -21,7 +21,7 @@ import {
 } from "../money.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
-import { beginSale, recordSale, type SaleForm } from "./offline-mutations.ts";
+import { beginRecord, beginSale, recordSale, storeRecord, type SaleForm } from "./offline-mutations.ts";
 import { findActivePaymentMethod } from "./payment-methods.ts";
 import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
 import { WORKSPACE_CUT } from "./workspaces.ts";
@@ -609,6 +609,7 @@ export type StockMovementError =
   | "notEnoughStock"
   | "invalidPrice"
   | "workspaceCutFixed"
+  | "formAlreadyUsed"
   | CenterCutError;
 
 /** Z6 (D-Z06 item 2) — a new price and cut set while receiving copies. */
@@ -647,6 +648,8 @@ export async function recordStockMovement(
     restock?: RestockConfig | null;
     /** Z8 — an assistant's write in a workspace: the teacher it is made for (D-W18). */
     onBehalfOfUserId?: string | null;
+    /** UI1: the number of the stock form. Absent for the seed, the gates, and the copies a new workbook starts with. */
+    mutationId?: string | null;
     now?: Date;
   },
 ): Promise<
@@ -662,6 +665,19 @@ export async function recordStockMovement(
   if (restock) {
     const configError = workbookConfigError(restock);
     if (configError) return { ok: false, error: configError };
+  }
+  const form = input.mutationId
+    ? {
+        kind: "STOCK" as const,
+        centerId: input.centerId,
+        mutationId: input.mutationId,
+        content: [input.workbookId, input.kind, input.quantity, note, ...(restock ? [restock.price, restock.centerShareType, restock.centerShareValue] : [])],
+      }
+    : null;
+  if (form) {
+    const earlier = await beginRecord(tx, form);
+    if (earlier === "formAlreadyUsed") return { ok: false, error: "formAlreadyUsed" };
+    if (earlier) return { ok: true, ...earlier };
   }
 
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
@@ -745,6 +761,7 @@ export async function recordStockMovement(
       ...(activeChanged ? { activeAfter } : {}),
     },
   });
+  if (form) await storeRecord(tx, form, input.actorUserId, { movementId: movement.id, onHand: onHandAfter, active: activeAfter });
   return { ok: true, movementId: movement.id, onHand: onHandAfter, active: activeAfter };
 }
 
@@ -1009,7 +1026,7 @@ export async function voidWorkbookSale(
 
 // ── Paying the teacher ──────────────────────────────────────────────────────
 
-export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed" | "workspaceNotSettled";
+export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed" | "workspaceNotSettled" | "formAlreadyUsed";
 
 /**
  * The branch pays the teacher for one workbook: an ADVANCE (any positive
@@ -1021,6 +1038,9 @@ export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExce
  * Z8 (D-Z08 item 1): never in a PERSONAL workspace (`workspaceNotSettled`,
  * before anything is written) — the teacher sold their own goods, so there
  * is nobody to pay (CLAUDE.md rule 15's reasoning). A trigger refuses it too.
+ *
+ * UI1 (docs/05 entry 82): one form, one payment. This payment has no void, so
+ * the same form sent again (`mutationId`) answers with the payment it recorded.
  */
 export async function payWorkbookTeacher(
   tx: Tx,
@@ -1031,11 +1051,23 @@ export async function payWorkbookTeacher(
     amount: number;
     note: string | null;
     actorUserId: string;
+    /** The number of the Pay teacher form. Absent for the seed and the gates. */
+    mutationId?: string | null;
     now?: Date;
   },
 ): Promise<{ ok: true; paymentId: string; position: number } | { ok: false; error: PayWorkbookTeacherError; owed?: number }> {
   if (!Number.isInteger(input.amount) || input.amount < 1 || input.amount > MAX_PIASTRES) {
     return { ok: false, error: "invalidAmount" };
+  }
+  const note = input.note?.trim() || null;
+  const form = input.mutationId
+    ? { kind: "TEACHER_PAYMENT" as const, centerId: input.centerId, mutationId: input.mutationId, content: [input.workbookId, input.kind, input.amount, note] }
+    : null;
+  if (form) {
+    const earlier = await beginRecord(tx, form);
+    if (earlier === "formAlreadyUsed") return { ok: false, error: "formAlreadyUsed" };
+    // The payment as it stands; the position is today's, read now and never stored with the number.
+    if (earlier) return { ok: true, paymentId: earlier.paymentId, position: await positionUnderLock(tx, input.centerId, input.workbookId) };
   }
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
@@ -1054,7 +1086,7 @@ export async function payWorkbookTeacher(
       teacherId: workbook.teacherId,
       kind: input.kind,
       amount: input.amount,
-      note: input.note?.trim() || null,
+      note,
       paidBy: input.actorUserId,
       ...(input.now ? { paidAt: input.now } : {}),
     },
@@ -1074,6 +1106,7 @@ export async function payWorkbookTeacher(
       positionAfter,
     },
   });
+  if (form) await storeRecord(tx, form, input.actorUserId, { paymentId: payment.id });
   return { ok: true, paymentId: payment.id, position: positionAfter };
 }
 

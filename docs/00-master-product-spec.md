@@ -1684,6 +1684,10 @@ Gated by `npm run check:class-creation`.
   - **D-OF-FIX1-5 — The table is the offline desk's own** (given as a preference): `OfflineMutation`, with the columns a sale needs. OF3 adds the rest. Attendance and attendance payments keep their own database rules and store no number.
   - **Migration:** `20261224210000_offline_mutation_sales`.
 
+**UI1 — the overnight run (24–25 Dec 2026).** The log is `docs/batch-UI-log.md`.
+  - **D-UI1-5 — A teacher the branch let go, or blocked, can't decline an old offer** (mine), as they already couldn't accept it (`offerClosed`). Withdrawing their own request is unchanged.
+  - **D-UI1-6 — One form, one record, on the three other forms** (given: backlog entry 82). Pay teacher on a workbook, a workbook's stock and Add expense follow D-OF-FIX1-1 to 4: the same form sent again answers with what it recorded, another opened form is a new record, a refusal keeps no number, and a number with other content is refused. Migration `20261225000000_ui1_mutation_kinds`.
+
 ---
 
 ## 6. Explicitly OUT of Phase 1

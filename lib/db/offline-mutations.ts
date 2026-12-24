@@ -12,7 +12,8 @@ import type { WorkbookBuyer } from "./workbooks.ts";
  * `OfflineMutation`. A form carries a number the browser made when it opened.
  * The writer that serves it:
  *
- * 1. takes the number's lock (`beginSale`), so the same form sent twice at the
+ * 1. takes the number's lock (`beginSale`, or `beginRecord` for Pay teacher,
+ *    stock and expenses since UI1), so the same form sent twice at the
  *    same moment waits for the first one to finish;
  * 2. finds the earlier result, if there is one, **before** any other check —
  *    the retry of a sale that took the last copy is that sale, not "out of
@@ -52,6 +53,56 @@ async function findMutation(db: Db, key: MutationKey): Promise<EarlierMutation> 
   return { state: "recorded", result: row.result };
 }
 
+const fingerprintOf = (content: unknown[]) => createHash("sha256").update(JSON.stringify(content)).digest("hex");
+
+// ── Pay teacher, stock, expenses (UI1, docs/05 entry 82) ─────────────────────
+
+/**
+ * What one of these forms asks for. `content` is everything typed in it, in a
+ * fixed order: it is hashed, so a note is part of what was asked and is never
+ * stored here.
+ */
+export type RecordForm = {
+  centerId: string;
+  mutationId: string;
+  kind: "TEACHER_PAYMENT" | "STOCK" | "EXPENSE";
+  content: (string | number | null)[];
+};
+
+/** `OfflineMutation.result` of each kind — ids and counts only, never an amount. */
+type RecordResults = {
+  TEACHER_PAYMENT: { paymentId: string };
+  STOCK: { movementId: string; onHand: number; active: boolean };
+  EXPENSE: { expenseId: string };
+};
+
+const recordKey = (form: RecordForm): MutationKey => ({
+  id: form.mutationId,
+  centerId: form.centerId,
+  kind: form.kind,
+  fingerprint: fingerprintOf(form.content),
+});
+
+/** What this form already recorded, `null` for nothing yet, or `formAlreadyUsed`. Reads only. */
+export async function earlierRecord<K extends RecordForm["kind"]>(db: Db, form: RecordForm & { kind: K }): Promise<RecordResults[K] | "formAlreadyUsed" | null> {
+  const found = await findMutation(db, recordKey(form));
+  if (found.state === "none") return null;
+  if (found.state === "conflict") return "formAlreadyUsed";
+  return found.result as RecordResults[K];
+}
+
+/** The first step of the write: takes the form's number, then answers as `earlierRecord`. */
+export async function beginRecord<K extends RecordForm["kind"]>(tx: Tx, form: RecordForm & { kind: K }): Promise<RecordResults[K] | "formAlreadyUsed" | null> {
+  await lockMutation(tx, form.mutationId);
+  return earlierRecord(tx, form);
+}
+
+/** The last step: the number and its result, on the write's own transaction. */
+export async function storeRecord<K extends RecordForm["kind"]>(tx: Tx, form: RecordForm & { kind: K }, actorUserId: string, result: RecordResults[K]): Promise<void> {
+  const { id, kind, fingerprint } = recordKey(form);
+  await tx.offlineMutation.create({ data: scopedData(form.centerId, { id, kind, fingerprint, actorUserId, result }) });
+}
+
 // ── Workbook sales ───────────────────────────────────────────────────────────
 
 /** What one form asks to sell. Everything here is in its fingerprint. */
@@ -80,12 +131,11 @@ function saleKey(form: SaleForm): MutationKey {
     .map((row) => [row.workbookId, row.quantity, row.expectedUnitPrice ?? null] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   // Hashed: the buyer's typed name is part of what was asked, and is never stored here.
-  const content = JSON.stringify([form.sessionId, form.paymentMethodId, buyer, purchases]);
   return {
     id: form.mutationId,
     centerId: form.centerId,
     kind: "SALE",
-    fingerprint: createHash("sha256").update(content).digest("hex"),
+    fingerprint: fingerprintOf([form.sessionId, form.paymentMethodId, buyer, purchases]),
   };
 }
 
