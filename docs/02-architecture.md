@@ -960,6 +960,8 @@ Vercel (Frankfurt — pinned in `vercel.json`, SEC-69) + Supabase (Frankfurt). P
 
 Not built, and deliberately not started before the pilot produces evidence — **OD-7** in `00-master-product-spec.md` §2.2 is whether Center 60's real connectivity justifies it at all. Recorded here so the design constraints are settled before anyone writes the first line, because this is the milestone most likely to be built badly under time pressure.
 
+**OF0 (24 Dec 2026):** the design that answers these constraints is `10-offline-discovery.md`. It is a proposal until its §11 is answered.
+
 **Honest cost first.** This app has **no client data layer today** — every read is a Server Component and every write is a Server Action. Scoped offline support means **building one**: a client store, a queue, a sync path, and a conflict story. That is the real price, and it should be stated plainly whenever this milestone is discussed rather than discovered halfway through.
 
 **Design constraints (non-negotiable if it is built at all):**
