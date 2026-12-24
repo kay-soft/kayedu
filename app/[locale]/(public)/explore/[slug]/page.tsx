@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { SearchX } from "lucide-react";
 
 import { Pagination } from "@/components/center/pagination";
+import { BranchHours } from "@/components/explore/branch-hours";
 import { BranchLocation } from "@/components/explore/branch-location";
 import { BranchTeachers } from "@/components/explore/branch-teachers";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
@@ -23,6 +24,7 @@ import {
   EXPLORE_CLASS_PAGE_SIZE,
   hiddenPublicProfiles,
   publicBranchBySlug,
+  publicBranchHours,
   publicClassesForBranch,
   publicRevisionsForBranch,
   publicTeachersOf,
@@ -62,7 +64,8 @@ export default async function ExploreBranchPage({
   const tRevisions = await getTranslations("Revisions");
 
   const now = new Date();
-  const [classes, revisions, user] = await Promise.all([
+  const [hours, classes, revisions, user] = await Promise.all([
+    publicBranchHours(prisma, branch, now),
     publicClassesForBranch(prisma, branch, now, {}, locale),
     // Y16 (D-Y16): the branch's upcoming revisions, under its classes.
     publicRevisionsForBranch(prisma, branch, now, {}, locale),
@@ -90,6 +93,7 @@ export default async function ExploreBranchPage({
       />
 
       <BranchLocation address={branch.address} mapUrl={branch.mapUrl} />
+      <BranchHours hours={hours} />
 
       <section aria-labelledby="branch-classes" className="flex flex-col gap-4">
         <h2 id="branch-classes" className="text-lg font-semibold text-text-primary">

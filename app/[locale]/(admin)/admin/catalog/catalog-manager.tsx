@@ -36,7 +36,7 @@ import { Select } from "@/components/ui/select";
 import { CATALOG_NAME_MAX, catalogLabel } from "@/lib/catalog";
 import type { CatalogAdminRow, CatalogUsage } from "@/lib/db/catalog-admin";
 import { piastresToInputValue } from "@/lib/money";
-import { foldPickerText } from "@/lib/picker-search";
+import { foldSearchText } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -88,12 +88,12 @@ export function CatalogManager({
 
   // A short, client-side list: filtered on each render (the React compiler
   // memoises what is worth it).
-  const words = foldPickerText(query).split(" ").filter(Boolean);
+  const words = foldSearchText(query).split(" ").filter(Boolean);
   const visible =
     words.length === 0
       ? rows
       : rows.filter((row) => {
-          const haystack = foldPickerText(`${row.nameEn} ${row.nameAr}`);
+          const haystack = foldSearchText(`${row.nameEn} ${row.nameAr}`);
           return words.every((word) => haystack.includes(word));
         });
 

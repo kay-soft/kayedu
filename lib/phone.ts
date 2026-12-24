@@ -27,10 +27,14 @@ export const LEGACY_PHONE_PATTERN = "^01[0125][0-9]{8}$";
  */
 export const MIGRATABLE_PHONE_PATTERN = "^(0|20)1[0125][0-9]{8}$";
 
+/** Only the digits of what was typed, in ASCII. */
+export function typedDigits(input: string): string {
+  return toAsciiDigits(input).replace(/[^\d]/g, "");
+}
+
 /** The 10-digit national number (`1012345678`), or null when it is not an Egyptian mobile. */
 function nationalNumber(input: string | null | undefined): string | null {
-  const digits = toAsciiDigits(input ?? "").replace(/[^\d]/g, "");
-  let national = digits;
+  let national = typedDigits(input ?? "");
   if (national.startsWith("0020")) national = national.slice(4);
   else if (national.startsWith("20") && national.length > 11) national = national.slice(2);
   if (national.startsWith("0")) national = national.slice(1);
@@ -95,8 +99,7 @@ export function looksLikePhone(query: string): boolean {
  * search match on the stored column directly.
  */
 export function phoneSearchDigits(input: string): string {
-  const digits = toAsciiDigits(input).replace(/[^\d]/g, "");
-  return digits.replace(/^(?:00)?20(?=1[0125])/, "");
+  return typedDigits(input).replace(/^(?:00)?20(?=1[0125])/, "");
 }
 
 /**
@@ -108,6 +111,6 @@ export function phoneMatchesQuery(phone: string | null | undefined, query: strin
   const wanted = phoneSearchDigits(query);
   if (wanted === "" || !phone) return false;
   const national = nationalNumber(phone);
-  const stored = national ? `0${national}` : toAsciiDigits(phone).replace(/[^\d]/g, "");
+  const stored = national ? `0${national}` : typedDigits(phone);
   return stored.includes(wanted);
 }

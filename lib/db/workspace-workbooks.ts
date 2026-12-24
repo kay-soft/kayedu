@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind, WorkbookSal
 
 // Relative imports on purpose: `npm run check:workspaces` runs this module
 // directly, outside the Next.js runtime. The client is injected.
-import { likeSearchToken } from "../like.ts";
+
 import type { WorkbookPurchase } from "../validation/workbooks.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import {
@@ -15,7 +15,7 @@ import {
   type SessionSaleError,
   type SessionWorkbookLinkError,
 } from "./session-workbooks.ts";
-import { searchWords } from "./students.ts";
+import { studentMatches } from "./people-search.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import {
   createWorkbook,
@@ -327,31 +327,17 @@ export async function searchWorkspaceBuyers(
   db: Db,
   centerId: string,
   query: string,
+  /** The page's language — the results are ordered by the name shown in it. */
+  locale: string,
 ): Promise<{ id: string; firstName: string; lastName: string; studentCode: string }[]> {
-  const tokens = searchWords(query).map(likeSearchToken).filter(Boolean).slice(0, 5);
-  if (tokens.length === 0) return [];
-  const rows = await db.studentProfile.findMany({
-    where: scopedWhere(centerId, {
-      active: true,
-      AND: tokens.map((token) => {
-        const contains = { contains: token, mode: "insensitive" as const };
-        return {
-          OR: [
-            { studentCode: contains },
-            // Z12 (D-Z12): either of the person's names.
-            { firstName: contains },
-            { lastName: contains },
-            { firstNameAr: contains },
-            { lastNameAr: contains },
-          ],
-        };
-      }),
-    }),
-    orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
-    take: 8,
-    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true },
+  // AA14 (U1): the one person search, on the workspace's own record alone.
+  const matches = await studentMatches(db, centerId, {
+    query,
+    where: { active: true },
+    options: { account: false, phones: false, email: false },
+    locale,
   });
-  return rows.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "", studentCode: row.studentCode }));
+  return matches.slice(0, 8).map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "", studentCode: row.studentCode }));
 }
 
 /** Whether a workspace student may buy the product ("Students of this teacher", D-AA8-1) — the Sell dialog's block. */

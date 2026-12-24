@@ -5,6 +5,14 @@ import { CalendarClock, CalendarX, CircleStop } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import {
+  ConfirmDaysLine,
+  DayHoursLine,
+  RoomWishField,
+  useBranchHoursError,
+  useRoomAvailability,
+  wishedRooms,
+} from "@/components/teacher/room-availability";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -26,7 +34,8 @@ export type ScheduleRequestTarget =
  * "Ask the branch" (Y10, D-Y10; docs/04 §11.41): a teacher — or their assistant
  * with `requests.manage` — asks the branch to **reschedule** or **cancel** one
  * of the teacher's sessions, or to **end** one of their classes after a last
- * date. One narrow dialog per kind, a full-screen sheet on a phone (the
+ * date. AA14 (U3): a move shows the branch's hours that day and which rooms are
+ * free, and may name one. One narrow dialog per kind, a full-screen sheet on a phone (the
  * shell's own rule), with the one line that says why it is a request: the
  * branch owns the rooms and the students, and nothing changes until it
  * approves. The caller passes its own Server Action (the teacher's or the
@@ -122,6 +131,19 @@ function RequestForm({
     "times",
     target.kind === "reschedule" ? { start: target.startTime, end: target.endTime } : { start: "", end: "" },
   );
+  const [date, setDate] = useDraftState("day", target.kind === "reschedule" ? target.date : "");
+  const [room, setRoom] = useDraftState("room", "");
+  const moves = target.kind === "reschedule";
+  const availability = useRoomAvailability({
+    // Only a move takes a room and a time.
+    centerId: moves ? centerId : "",
+    teacherId,
+    rooms: wishedRooms(room),
+    request: moves
+      ? { kind: "session", date, startTime: times.start, endTime: times.end, ownSessionId: target.sessionId }
+      : null,
+  });
+  const hoursError = useBranchHoursError(state);
   const fieldError = (name: string): string | undefined => {
     const key = state.fieldErrors?.[name];
     if (!key) return undefined;
@@ -132,9 +154,19 @@ function RequestForm({
   let fields: ReactNode;
   if (target.kind === "reschedule") {
     fields = (
+      <>
       <FieldGrid cols={3}>
         <Field id="schedule-request-date" label={t("reschedule.date")} error={fieldError("date")}>
-          <DatePicker id="schedule-request-date" name="date" defaultValue={target.date} todayIso={todayIso} minIso={todayIso} required />
+          <DatePicker
+            id="schedule-request-date"
+            name="date"
+            defaultValue={target.date}
+            todayIso={todayIso}
+            minIso={todayIso}
+            required
+            onValueChange={setDate}
+          />
+          <DayHoursLine day={date} hours={availability.hours} />
         </Field>
         <TimeRangeFields
           idPrefix="schedule-request-time"
@@ -143,11 +175,20 @@ function RequestForm({
           start={times.start}
           end={times.end}
           onChange={setTimes}
+          busy={availability.busy}
           error={fieldError("startTime") ?? fieldError("endTime")}
           required
           className="@lg:col-span-2"
         />
       </FieldGrid>
+      <RoomWishField
+        idPrefix="schedule-request"
+        availability={availability}
+        value={room}
+        onChange={setRoom}
+        error={fieldError("preferredRoomId")}
+      />
+      </>
     );
   } else if (target.kind === "endClass") {
     fields = (
@@ -180,7 +221,9 @@ function RequestForm({
       )}
       <div className="flex flex-col gap-3">
         <FormMessage tone="info">{t("branchDecides")}</FormMessage>
-        {state.error ? (
+        {hoursError ? (
+          <FormMessage>{hoursError}</FormMessage>
+        ) : state.error ? (
           <FormMessage>{t.has(`errors.${state.error}`) ? t(`errors.${state.error}`) : t("errors.failed")}</FormMessage>
         ) : null}
         {fields}
@@ -198,6 +241,7 @@ function RequestForm({
             placeholder={t(`${target.kind}.reasonPlaceholder`)}
           />
         </Field>
+        <ConfirmDaysLine days={availability.confirmDays} />
       </div>
     </DialogShell>
   );

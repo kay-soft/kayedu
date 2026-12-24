@@ -49,7 +49,7 @@ export async function searchUsersTypeAheadAction(query: string): Promise<TypeAhe
   if (!args) return [];
   const [trimmed] = args;
   if (trimmed.length < 2) return [];
-  const found = await searchAdminUsers(prisma, { actorUserId: admin.id, query: trimmed });
+  const found = await searchAdminUsers(prisma, { actorUserId: admin.id, query: trimmed, locale });
   if (!found.ok) return [];
   return found.rows.map((row) => ({
     id: row.id,

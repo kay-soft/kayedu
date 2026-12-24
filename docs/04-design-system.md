@@ -1491,3 +1491,50 @@ Every `page.tsx` was read against 17.1–17.6 and captured with headless screens
 - **A row of verbs wraps.** A list row with a date and several buttons keeps the date in a fixed column (`w-40 shrink-0`) and lets the button group take the rest of the row and wrap (`flex-1 flex-wrap justify-end`) — never `shrink-0` on the group, which crushed the date and pushed the last button past the card (the assistant's class page at 1440).
 - **Motion where it helps, nowhere it slows the desk.** The teacher's Classes and Sessions lists and a class's upcoming sessions stagger in; **the newest "Recent check-in" at the desk pulses once** when a check-in lands (`NewestPulseList` — never on load; the scan field is free throughout). Nothing new animates on the desk's search, the reception session cards or any money control.
 - **No own spinners, no untokened transitions** anywhere in `app/` and `components/`: `Z17_MOTION_BYPASSES` is empty and stays the mechanism.
+
+---
+
+## 18. Opening hours, the request comparison and room availability (AA14)
+
+Decisions: D-AA14-6 … D-AA14-20 (00 §5.1).
+
+### 18.1 The opening-hours editor (Settings → Opening hours)
+
+- **The week** is one card of seven rows, Saturday first. A row is the day's name, a two-way **Open / Closed** choice, and two time selects in 15-minute steps, labelled in the reader's clock format. Below `sm` the name takes its own line and the two times share the next, each 44px. A closed day shows "Closed all day" in place of the times, never disabled fields.
+- **Copy to all days** and **Copy to weekdays (Sun–Thu)** sit on every row as quiet buttons; their accessible names say which day is copied. **Set all days** is above the rows. All of these change the form only; **Save hours** saves the seven days together.
+- **An error is on its row** (red text under the times) and in one line by the button.
+- **Special days** are a list under the week: the date, the hours or **Closed**, the note, then **Edit**, **Repeat next week** and **Delete**. Past ones are folded away. The dialog's calendar has two modes, several dates or a range; days that already have special hours are marked, and the form says they will be replaced.
+- **Sessions left outside** are shown in the confirmation: date, time, class, teacher and that day's new hours, at most 20, then "and N more". The note says that nothing is cancelled or moved. The button is **Save anyway**.
+
+### 18.2 The warning for staff
+
+The hours are lines in the same amber notice as a double booking (`SlotConflictNotice`, D-Z-FIX2), with the same single confirm button. The title names what is there: a double booking, the hours, or both. In a time picker, hours outside the day are **gray** (closed), a taken time is **red**, a time taken on some dates is **amber**; each has a word beside the colour and a line in the legend.
+
+### 18.3 Free and busy rooms, for a teacher
+
+`components/teacher/room-availability.tsx`, on the class, session and reschedule forms.
+
+- The **Preferred room** options read "Room 3 · 24 seats", linked pairs after single rooms. Once the time is known each has **Free**, or in red **Busy at this time** / **Busy on 3 of 12 dates**. The words carry the meaning, not the colour alone.
+- A busy room stays selectable. Choosing it puts a red note under the field: the branch will have to find another room.
+- The day's opening hours are a line under the date, before the times. Outside them the times are gray and the form refuses with that day's hours.
+- **Nothing says who is in a room**: no class, teacher or count, in the text, a tooltip or an accessible name.
+- One muted line at the end of the form: "If the branch changes your request, you'll have 3 days to confirm it."
+
+### 18.4 "You asked / The branch offers"
+
+`RequestOfferDiff` (`components/shared/request-offer-diff.tsx`), for the teacher who answers and the branch that waits.
+
+- Three columns from `sm`: the field, what was asked, what is offered. On a phone each field is a block, its name on top and the two versions side by side, each with its own small label. Never a sideways scroll.
+- **A changed field** has the amber surface, a **Changed** badge and the offered value in semibold. A list card shows only the changed fields; the dialog shows all of them.
+- **The split** is one line under the table for what the branch offers: the price, what the branch takes, what the teacher receives (semibold).
+- **Accept** is the primary button, **Decline** the quiet one, and only Decline asks "are you sure". The deadline is written as a date and time, not a countdown.
+- **Status:** "Waiting for you" (teacher) and "Waiting for the teacher" (branch) are amber; **Expired** is neutral.
+- On the teacher's Approvals these requests come first. On the branch's Approvals they are their own group, under the requests that still need an answer, and are not in its count.
+
+### 18.5 Opening hours for everyone else
+
+`BranchHours` is one 44px row with a clock: "Open today 10:00 AM – 10:00 PM" or "Closed today". Pressing it opens the week, today's row in medium weight, and the special days ahead. The staff header shows today's line only. A branch with no hours shows nothing at all.
+
+### 18.6 What a parent sees of money
+
+On a session: "Paid EGP 100.00" in the ordinary text colour; "EGP 100.00 · Refunded" and "EGP 100.00 · Voided" in words. **Purchases** is a card with one row for each sale: title and quantity, date and place, the amount at the end; a voided one keeps its amount with a **Voided** badge. Eight rows, then "Show more".

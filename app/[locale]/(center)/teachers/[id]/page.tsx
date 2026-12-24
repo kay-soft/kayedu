@@ -34,7 +34,6 @@ import { prisma } from "@/lib/db/client";
 import { teacherWorkbookLine } from "@/lib/db/analytics";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
 import { formatDayRange, formatMoney, formatNumber, formatRating } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
@@ -158,8 +157,8 @@ export default async function TeacherDetailPage({
     query.length > 0
       ? (
           await db.students.search({
+            query,
             where: {
-              ...studentSearchWhere(query),
               active: true,
               ...(blockedUserIds.length > 0
                 ? { NOT: { userId: { in: blockedUserIds } } }

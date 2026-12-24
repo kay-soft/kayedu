@@ -249,7 +249,7 @@ export async function workspaceSearchWorkbookBuyersAction(workspaceId: string, q
   if (!user) return [];
   const access = await resolveWorkspaceAccess(prisma, user.id, args[0]);
   if (!access) return [];
-  const rows = await searchWorkspaceBuyers(prisma, access.centerId, args[1]);
+  const rows = await searchWorkspaceBuyers(prisma, access.centerId, args[1], locale);
   return rows.map((row) => ({
     id: row.id,
     primary: displayName(row, locale),

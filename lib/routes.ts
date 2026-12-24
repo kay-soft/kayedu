@@ -114,6 +114,7 @@ export const ROUTES = {
   // Center configuration (M2). The settings shell lives at /settings and every
   // configuration screen is a child of it.
   centerSettings: "/settings",
+  centerSettingsHours: "/settings/hours",
   centerSettingsRooms: "/settings/rooms",
   centerSettingsPaymentMethods: "/settings/payment-methods",
   centerSettingsTerms: "/settings/terms",

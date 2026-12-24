@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 
@@ -17,8 +17,9 @@ export type TeacherOption = {
 /**
  * The teacher picker for every class and session dialog (R6): the shared
  * searchable `Combobox`, listing the centre's active teachers — the list the
- * server page already scoped by `centerId` — and matching a typed name or
- * phone in any format. Posts the teacher's user id as `teacherId`.
+ * server page already scoped by `centerId` — in alphabetical order, matched by
+ * the one person search (AA14, `lib/search.ts`). Posts the teacher's user id
+ * as `teacherId`.
  */
 export function TeacherPicker({
   id,
@@ -40,12 +41,15 @@ export function TeacherPicker({
   invalid?: boolean;
 }) {
   const t = useTranslations("Pickers.teacher");
-  const options: ComboboxOption[] = teachers.map((teacher) => ({
-    value: teacher.value,
-    label: teacher.label,
-    altLabel: teacher.altLabel,
-    phone: teacher.phone,
-  }));
+  const locale = useLocale();
+  const options: ComboboxOption[] = teachers
+    .map((teacher) => ({
+      value: teacher.value,
+      label: teacher.label,
+      altLabel: teacher.altLabel,
+      phone: teacher.phone,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
 
   return (
     <Combobox
@@ -59,6 +63,7 @@ export function TeacherPicker({
       emptyLabel={t("empty")}
       clearLabel={t("clear")}
       openLabel={t("open")}
+      people
       required={required}
       aria-invalid={invalid ? true : undefined}
     />

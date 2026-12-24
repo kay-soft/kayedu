@@ -44,6 +44,8 @@ export type CalendarEntry = {
   title: string;
   branch: string | null;
   room: string | null;
+  /** Parent only (AA14, A2): what the child paid for it, ready to show ("Paid EGP 100"). */
+  paid?: string;
   /** Teacher only: the session page. */
   href?: string;
   /** Teacher only: present / late / absent on this session. */
@@ -377,6 +379,7 @@ function DayRow({
             {entry.branch ? <span className="font-medium">{entry.branch}</span> : null}
             {entry.privateClass?.teacher ? <span>{entry.privateClass.teacher}</span> : null}
             {entry.room ? <span>{entry.room}</span> : null}
+            {entry.paid ? <span>{entry.paid}</span> : null}
           </p>
           {countsLabel ? <p className="mt-1 text-xs text-text-muted">{countsLabel}</p> : null}
           {entry.assessment?.attempts ? <p className="mt-1 text-xs text-text-muted">{entry.assessment.attempts}</p> : null}

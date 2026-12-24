@@ -8,6 +8,7 @@ import {
   withdrawRequestAction,
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { EmptyState } from "@/components/shared/empty-state";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
@@ -170,7 +171,15 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
                         <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center md:flex-1 md:justify-end">
                           {waiting ? (
                             <>
-                              <Badge variant="warning">{tRequests("waiting")}</Badge>
+                              <Badge variant="warning">
+                                {tRequests(waiting.status === "AWAITING_TEACHER" ? "waitingForYou" : "waiting")}
+                              </Badge>
+                              {/* AA14 (U4): the branch offered something else — the answer is on Approvals. */}
+                              {waiting.status === "AWAITING_TEACHER" ? (
+                                <LinkButton href={ROUTES.teacherApprovals} variant="outline">
+                                  {tRequests("seeOffer")}
+                                </LinkButton>
+                              ) : null}
                               <WithdrawRequestButton id={waiting.id} centerId={ctx.center.id} action={withdrawRequestAction} />
                             </>
                           ) : (

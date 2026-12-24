@@ -9,7 +9,8 @@ import { classPeriodError, dayMarker, isValidTime } from "../scheduling.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
-import { MAX_BOOKING_SEATS, classSlotsSchema } from "./classes.ts";
+import type { DayHours } from "../branch-hours.ts";
+import { MAX_BOOKING_SEATS, MAX_WEEKLY_SLOT_ROWS, classSlotsSchema } from "./classes.ts";
 import { optionalPhone } from "./phone-schema.ts";
 
 /**
@@ -169,6 +170,46 @@ export const requestTermsSchema = z.object({
   teacherId: recordId.optional(),
 });
 
+/** AA14 (U3) — the room a teacher would like, and the rooms joined to it (ids, comma-separated in one field). */
+const MAX_WISHED_ROOMS = 10;
+const roomIds = z
+  .string()
+  .trim()
+  .max(700, "notFound")
+  .optional()
+  .transform((value) => (value ? value.split(",") : []))
+  .refine((ids) => ids.length < MAX_WISHED_ROOMS && ids.every((id) => id.length > 0 && id.length <= 64), "notFound");
+const roomWish = { preferredRoomId: optionalRef, preferredExtraRoomIds: roomIds };
+
+const looseTime = z.string().max(5).refine((value) => value === "" || isValidTime(value), "invalidTime");
+const looseDate = z.string().max(10).regex(/^(\d{4}-\d{2}-\d{2})?$/);
+
+/** The live "what is free" read behind the Room field (`roomAvailabilityAction`) — the form as filled in so far. */
+export const roomAvailabilitySchema = z.object({
+  centerId: recordId,
+  teacherId: recordId.optional(),
+  rooms: z.array(recordId).max(MAX_WISHED_ROOMS),
+  request: z
+    .discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("session"),
+        date: looseDate,
+        startTime: looseTime,
+        endTime: looseTime,
+        ownSessionId: recordId.nullish(),
+      }),
+      z.object({
+        kind: z.literal("class"),
+        slots: z
+          .array(z.object({ dayOfWeek: z.number().int().min(0).max(6), startTime: looseTime, endTime: looseTime }))
+          .max(MAX_WEEKLY_SLOT_ROWS),
+        startDate: looseDate,
+        endDate: looseDate,
+      }),
+    ])
+    .nullable(),
+});
+
 /** "YYYY-MM-DD" or blank (null). */
 const optionalDateKey = z.preprocess(
   (value) => (value === undefined || (typeof value === "string" && value.trim() === "") ? null : value),
@@ -225,6 +266,7 @@ export const classRequestSchema = z.preprocess(
       requiresConfirmation: optionalYesNo,
       sessionBookingMode: optionalBookingMode,
       maxBookingSeats: optionalBookingSeats,
+      ...roomWish,
       note: optionalText(300),
       // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
       contactPhone: optionalPhone,
@@ -254,6 +296,8 @@ export const classRequestSchema = z.preprocess(
         requiresConfirmation: value.requiresConfirmation === undefined ? null : value.requiresConfirmation === "true",
         sessionBookingMode: value.sessionBookingMode ?? null,
         maxBookingSeats: value.maxBookingSeats,
+        preferredRoomId: value.preferredRoomId,
+        preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,
         contactPhone: value.contactPhone,
       } satisfies ClassRequestDetails,
@@ -285,7 +329,7 @@ export const sessionRequestSchema = z
     date: sessionDate,
     startTime: timeValue,
     endTime: timeValue,
-    preferredRoomId: optionalRef,
+    ...roomWish,
     note: optionalText(300),
     contactPhone: optionalPhone,
     // Y16 (D-Y16): "This is a revision" — a mark only; the branch sets the rest.
@@ -325,6 +369,7 @@ export const sessionRequestSchema = z
         startTime: value.startTime,
         endTime: value.endTime,
         preferredRoomId: value.preferredRoomId,
+        preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,
         contactPhone: value.contactPhone,
         revision: value.revision,
@@ -362,6 +407,7 @@ export const scheduleRequestSchema = z
       date: dateKeyField,
       startTime: timeValue,
       endTime: timeValue,
+      ...roomWish,
       reason: optionalText(300),
     }),
     z.object({ ...base, ...branchRef, kind: z.literal("cancel"), sessionId: recordId, reason: requiredReason }),
@@ -379,7 +425,15 @@ export const scheduleRequestSchema = z
         centerId: value.centerId,
         request: {
           type: "RESCHEDULE_SESSION",
-          details: { sessionId: value.sessionId, date: value.date, startTime: value.startTime, endTime: value.endTime, reason: value.reason },
+          details: {
+            sessionId: value.sessionId,
+            date: value.date,
+            startTime: value.startTime,
+            endTime: value.endTime,
+            preferredRoomId: value.preferredRoomId,
+            preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
+            reason: value.reason,
+          },
         },
       };
     }
@@ -397,6 +451,9 @@ export const scheduleRequestSchema = z
     };
   });
 
+/** AA14 (U4): the teacher's answer to a request the branch changed. */
+export const requestOfferSchema = z.object({ ...base, ...branchRef, id: recordId });
+
 /** Withdraw one of the teacher's own PENDING requests (Y10): its branch and id. */
 export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recordId });
 
@@ -405,8 +462,19 @@ export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recor
 export type TeacherActionState = OwnOverlapState & {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted" | "withdrawn";
+  status?: "created" | "saved" | "deleted" | "withdrawn" | "accepted" | "declined";
+  /** AA14 (U2), with `error: "outsideBranchHours"`: the day asked for that falls outside, and its hours — the message names them. */
+  branchHours?: { day: string } & DayHours;
 };
+
+/** A request refused for its room or the branch's opening hours (`requestPlaceRefusal`), as a form shows it. */
+export function placeRefusalState(
+  refusal: { error: "roomNotFound" } | { error: "outsideBranchHours"; day: string; hours: DayHours },
+): TeacherActionState {
+  return refusal.error === "roomNotFound"
+    ? { fieldErrors: { preferredRoomId: "notFound" } }
+    : { error: refusal.error, branchHours: { day: refusal.day, ...refusal.hours } };
+}
 
 export const IDLE_TEACHER_STATE: TeacherActionState = {};
 

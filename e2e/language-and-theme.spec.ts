@@ -8,7 +8,9 @@ import { field, openDialog } from "./support/ui";
 
 /**
  * AA3: switching language keeps what was typed (T45, D-AA3-1…6), and dark mode
- * (T19, D-AA3-7…10).
+ * (T19, D-AA3-7…10). AA14 (A4, D-AA14-24): only a language switch — after a
+ * reload, a link or Back the form starts empty (OLD → NEW: "a draft lives 12
+ * hours in this tab").
  *
  * The two language tests are `@write` only because the toggle saves the signed-in
  * person's own `User.locale`; each switches there and back, so it ends as it
@@ -22,6 +24,13 @@ async function switchLanguage(page: Page, scope: Page | Locator, to: AppLocale) 
   await scope.getByRole("link", { name: t(to === "ar" ? "en" : "ar", `LocaleToggle.${to === "ar" ? "toArabic" : "toEnglish"}`), exact: true }).first().click();
   await expect(page.locator("html")).toHaveAttribute("lang", to);
   await expect(page).toHaveURL(new RegExp(`/${to}/`));
+}
+
+/** What is typed counts once React owns the field: a prerendered page shows it a moment earlier. */
+async function hydrated(input: Locator) {
+  await expect
+    .poll(() => input.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps"))), { message: "the form is live" })
+    .toBe(true);
 }
 
 /** A running class of the seeded Downtown teacher — what an exam belongs to. */
@@ -113,18 +122,55 @@ test("@write the New class dialog opens again in the other language with what wa
 
 test("sign-up keeps the name through a switch, never the password, and says so", async ({ page, appLocale, problems }) => {
   await page.goto(`/${appLocale}/register`);
+  // AA14 (A4): the draft is stored by the toggle itself, so type only into a live form
+  // (AA-FINAL: a switch before hydration raced in ar-375).
+  await hydrated(page.locator("#register-firstName"));
   await page.locator("#register-firstName").fill("Eetoo");
   await page.locator("#password").fill("not-kept-1");
-  // The draft is stored a moment after typing (or at once by the toggle), once its field
-  // has registered after hydration; switch only when it holds the name (AA-FINAL: a
-  // switch before that raced in ar-375).
-  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...window.sessionStorage }))).toContain("Eetoo");
+  expect(await page.evaluate(() => JSON.stringify({ ...window.sessionStorage })), "nothing is stored while typing").not.toContain("Eetoo");
   const to = other(appLocale);
   await switchLanguage(page, page, to);
   await expect(page.locator("#register-firstName")).toHaveValue("Eetoo");
   await expect(page.locator("#password")).toHaveValue("");
   await expect(page.getByText(t(to, "Shared.draft.askAgain"))).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify({ ...window.sessionStorage }))).not.toContain("not-kept-1");
+  expect(problems).toEqual([]);
+});
+
+// AA14 (A4): nothing but the language switch gives a form back.
+test("sign-up starts empty after a reload, and after leaving by a link and coming back", async ({ page, appLocale, problems }) => {
+  const name = page.locator("#register-firstName");
+  const stored = () => page.evaluate(() => JSON.stringify({ ...window.sessionStorage }));
+  const type = async () => {
+    await hydrated(name);
+    await name.fill("Eetoo");
+  };
+  await page.goto(`/${appLocale}/register`);
+  await type();
+  await page.reload();
+  await hydrated(name);
+  await expect(name).toHaveValue("");
+  await expect(page.getByText(t(appLocale, "Shared.draft.restored"))).toHaveCount(0);
+
+  // Restored by a switch, then a reload: the marker counted once.
+  await type();
+  const to = other(appLocale);
+  await switchLanguage(page, page, to);
+  await expect(name).toHaveValue("Eetoo");
+  await page.reload();
+  await hydrated(name);
+  await expect(name).toHaveValue("");
+
+  // Left by a link, then Back.
+  await type();
+  await page.locator('a[href$="/login"]').first().click();
+  await expect(page).toHaveURL(new RegExp(`/${to}/login`));
+  expect(await stored(), "leaving removes the draft").not.toContain("Eetoo");
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/${to}/register`));
+  await hydrated(name);
+  await expect(name).toHaveValue("");
+  expect(await stored()).not.toContain("Eetoo");
   expect(problems).toEqual([]);
 });
 

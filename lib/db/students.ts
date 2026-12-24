@@ -3,16 +3,15 @@ import type { Prisma } from "@prisma/client";
 // `npm run check:people` outside the Next.js runtime, so this module and
 // everything it pulls in must stay resolvable without the `@/` alias (same
 // reasoning as lib/identity.ts).
-import { looksLikePhone, phoneSearchDigits } from "../phone.ts";
 import type { ScopedDb } from "@/lib/db/scoped";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
-import { likeSearchToken } from "../like.ts";
 
 /**
  * Student & teacher policies that are neither scoping primitives nor UI: how
- * a student code is minted, how the lists are searched, and what makes a
- * person undeletable. Everything here goes through `ScopedDb` or takes a
- * `centerId` explicitly, so it stays centerId-filtered by construction.
+ * a student code is minted, what a list row reads, and what makes a person
+ * undeletable. (How they are searched is `lib/search.ts`, AA14.) Everything
+ * here goes through `ScopedDb` or takes a `centerId` explicitly, so it stays
+ * centerId-filtered by construction.
  */
 
 /** Where auto-generated codes start (docs/01-data-model.md §6). */
@@ -70,6 +69,7 @@ export function studentListSelect(centerId: string) {
     lastNameAr: true,
     email: true,
     phone: true,
+    altPhone: true,
     parentPhone: true,
     gradeId: true,
     // AA9 (T1): whether a login is behind the record ("KayEdu account: Linked") — never the account itself.
@@ -103,114 +103,6 @@ export const TEACHER_LIST_SELECT = {
   email: true,
   user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
 } satisfies Prisma.MembershipSelect;
-
-/** The typed words — one word when the whole query is written like a phone. Y19: shared with the admin's Users search. */
-export function searchWords(query: string): string[] {
-  const trimmed = query.trim();
-  if (trimmed !== "" && looksLikePhone(trimmed)) return [trimmed.replace(/\s+/g, "")];
-  return trimmed.split(/\s+/).filter(Boolean);
-}
-
-/** A phone-shaped token's `contains` filter on a stored E.164 column, or null. Y19: shared with the admin's Users search. */
-export function phoneContains(token: string): { contains: string } | null {
-  if (!looksLikePhone(token)) return null;
-  const digits = phoneSearchDigits(token);
-  return digits === "" ? null : { contains: digits };
-}
-
-/**
- * Reception searches by code, name or phone (spec §4.1 item 8). Each typed
- * word must match somewhere, so "ahmed 1004" finds Ahmed with code 1004.
- * Matches this center's **local** name/contact first — what the row actually
- * displays — plus the global `User` name as a fallback for a record whose
- * local name was never seeded, and the parent's contact.
- *
- * Phones (U4): a query written like a phone is one token however it is spaced
- * ("0101 234" = "+20101234"), searched by `phoneSearchDigits` against the
- * stored E.164 column — the national digits, so any prefix or tail matches.
- */
-export function studentSearchWhere(
-  query: string,
-  /**
-   * AA2 — the record's own fields only. For a PERSONAL workspace: its teacher
-   * never sees the account behind a linked student (W8b), so a search must not
-   * confirm that account's name either.
-   */
-  { ownRecordOnly = false }: { ownRecordOnly?: boolean } = {},
-): Prisma.StudentProfileWhereInput | undefined {
-  // SEC-61: LIKE pattern characters removed — Prisma cannot escape them. A
-  // query that was only such characters matches nobody, never everyone.
-  const typed = searchWords(query);
-  const tokens = typed.map(likeSearchToken).filter(Boolean).slice(0, 5);
-  if (typed.length === 0) return undefined;
-  if (tokens.length === 0) return { id: { in: [] } };
-
-  return {
-    AND: tokens.map((token) => {
-      const contains = { contains: token, mode: "insensitive" as const };
-      const phone = phoneContains(token);
-
-      return {
-        OR: [
-          { studentCode: contains },
-          // Z12 (D-Z12): a person is found by either of their names.
-          { firstName: contains },
-          { lastName: contains },
-          { firstNameAr: contains },
-          { lastNameAr: contains },
-          ...(ownRecordOnly
-            ? []
-            : [
-                { user: { firstName: contains } },
-                { user: { lastName: contains } },
-                { user: { firstNameAr: contains } },
-                { user: { lastNameAr: contains } },
-              ]),
-          { parentFirstName: contains },
-          { parentLastName: contains },
-          { parentFirstNameAr: contains },
-          { parentLastNameAr: contains },
-          ...(phone ? [{ phone }, { parentPhone: phone }] : []),
-        ],
-      };
-    }),
-  };
-}
-
-/** The teacher-list equivalent — this center's local name/contact, or the fallback. */
-export function teacherSearchWhere(
-  query: string,
-): Prisma.MembershipWhereInput | undefined {
-  // SEC-61: LIKE pattern characters removed — Prisma cannot escape them. A
-  // query that was only such characters matches nobody, never everyone.
-  const typed = searchWords(query);
-  const tokens = typed.map(likeSearchToken).filter(Boolean).slice(0, 5);
-  if (typed.length === 0) return undefined;
-  if (tokens.length === 0) return { id: { in: [] } };
-
-  return {
-    AND: tokens.map((token) => {
-      const contains = { contains: token, mode: "insensitive" as const };
-      const phone = phoneContains(token);
-
-      return {
-        OR: [
-          // Z12 (D-Z12): a person is found by either of their names.
-          { firstName: contains },
-          { lastName: contains },
-          { firstNameAr: contains },
-          { lastNameAr: contains },
-          { user: { firstName: contains } },
-          { user: { lastName: contains } },
-          { user: { firstNameAr: contains } },
-          { user: { lastNameAr: contains } },
-          { email: contains },
-          ...(phone ? [{ phone }] : []),
-        ],
-      };
-    }),
-  };
-}
 
 /**
  * Money and attendance history are append-only (CLAUDE.md rule 2), so a

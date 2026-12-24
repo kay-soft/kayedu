@@ -19,6 +19,7 @@ import {
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
+import { useOfferToast } from "@/components/center/use-offer-toast";
 import {
   DialogLauncher,
   DialogSections,
@@ -63,7 +64,8 @@ type Mode = "class" | "oneOff";
  * and its class are the request's; the teacher is the requester (shown, never
  * posted); everything else — date, times, rooms, and a one-time session's
  * title, catalog pick, price and cut — is prefilled and editable. Saving
- * approves the request in the same transaction as the session.
+ * approves the request in the same transaction as the session — or, when staff
+ * changed something (AA14, U4), sends it back to the teacher to confirm.
  */
 export type SessionRequestPrefill = {
   id: string;
@@ -179,8 +181,9 @@ export function NewSessionDialogContent({
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
   const router = useRouter();
+  const offerToast = useOfferToast(() => onOpenChange(false));
   const [state, formAction, pending] = useGuardedActionState(
-    request ? approveSessionRequestAction : createSessionAction,
+    request ? offerToast(approveSessionRequestAction) : createSessionAction,
     IDLE_SESSION_STATE,
   );
 

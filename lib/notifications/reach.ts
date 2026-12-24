@@ -15,6 +15,7 @@ import {
 import { pendingYearPrompt } from "@/lib/db/school-year";
 import { hiddenBillingNoticeIds, syncBillingNotices, type BillingReader } from "@/lib/db/billing-notices";
 import { hiddenAnnouncementNoticeIds, syncAnnouncementNotices } from "@/lib/db/announcements";
+import { expireOffersAt } from "@/lib/db/request-offers";
 import type { CenterRelation } from "@/lib/auth/relations";
 
 /**
@@ -121,6 +122,9 @@ export async function notificationReach(
  *   that reach them — one indexed read of the live announcements; the
  *   reader's audience facts only when one has no notice yet. No fan-out at
  *   publish.
+ * - AA14 (U4): at a branch the reader leads (a real OWNER or MANAGER relation),
+ *   offers a teacher never answered are moved to Expired, which tells the
+ *   branch once — one indexed read per branch when nothing is due.
  */
 export const ensureSoonNotices = cache(async (userId: string): Promise<void> => {
   const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfiles(prisma, userId)]);
@@ -138,6 +142,14 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
     readerAccount(userId).then((account) =>
       account ? syncAnnouncementNotices(prisma, { userId, createdAt: account.createdAt }, now) : 0,
     ),
+    ...relations
+      .filter(
+        (relation) =>
+          !relation.support &&
+          relation.center.kind === "BRANCH" &&
+          (relation.roles.includes("OWNER") || relation.roles.includes("MANAGER")),
+      )
+      .map((relation) => expireOffersAt(prisma, relation.center.id, { now })),
   ]);
 });
 

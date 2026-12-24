@@ -32,8 +32,9 @@ const NOTHING: RequestTerms = { usualPrice: null, cut: null, split: null, cutAbo
  * set 200 EGP → the branch takes 50 EGP → you receive 150 EGP." The cut is the
  * branch's own default for the system, else the catalog's (`systemDefaults`),
  * and the split is `lib/money.ts`'s — worked out **here, on the server**, never
- * in the browser (CLAUDE.md rule 3). A preview and nothing more: no request
- * stores a cut, and the branch sets the real price and cut when it approves. A
+ * in the browser (CLAUDE.md rule 3). A preview: the branch sets the real price
+ * and cut when it approves. AA14 (U4): the request keeps the cut it showed
+ * (`shownCut`), so a different one goes back to the teacher to confirm. A
  * system the branch has not picked has no default yet. The caller has already
  * checked that this teacher may ask this branch.
  */
@@ -54,6 +55,12 @@ export async function requestTerms(
     split: { price: input.price, branchTakes: centerShare, teacherReceives: teacherShare },
     cutAbovePrice: false,
   };
+}
+
+/** The branch's default cut on a system, as a teacher is shown it before asking; null = none, the branch sets one. */
+export async function defaultCut(db: Db, centerId: string, educationSystemId: string | null): Promise<SystemCut | null> {
+  if (!educationSystemId) return null;
+  return (await requestTerms(db, { centerId, educationSystemId, price: null })).cut;
 }
 
 export type RequestCatalogPick = {

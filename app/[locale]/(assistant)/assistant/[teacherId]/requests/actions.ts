@@ -7,13 +7,13 @@ import { fileRequestOnBehalf } from "@/lib/db/assistant-requests";
 import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-requests";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
-import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { ROUTES } from "@/lib/routes";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   classRequestSchema,
+  placeRefusalState,
   scheduleRequestSchema,
   sessionRequestSchema,
   withdrawRequestSchema,
@@ -40,6 +40,12 @@ const FORBIDDEN: TeacherActionState = { error: "forbidden" };
 const NOT_FOUND: TeacherActionState = { error: "notFound" };
 
 type Branch = ReturnType<typeof scopeBranches>[number];
+
+/** AA14: a refusal for the room or the opening hours names them; any other is its key. */
+const refusalState = (result: { error: string } | Parameters<typeof placeRefusalState>[0]): TeacherActionState =>
+  "hours" in result || result.error === "roomNotFound"
+    ? placeRefusalState(result as Parameters<typeof placeRefusalState>[0])
+    : { error: result.error };
 
 export async function assistantCreateSessionRequestAction(
   _state: TeacherActionState,
@@ -73,10 +79,6 @@ export async function assistantCreateSessionRequestAction(
     const refused = await requestCatalogRefusal(prisma, branch.centerId, details);
     if (refused) return { fieldErrors: refused };
   }
-  if (details.preferredRoomId) {
-    const room = await scoped(branch.ctx).rooms.findById(details.preferredRoomId);
-    if (!room || !room.active) return { fieldErrors: { preferredRoomId: "notFound" } };
-  }
 
   const result = await fileRequestOnBehalf(prisma, {
     assistantUserId: scope.user.id,
@@ -85,7 +87,7 @@ export async function assistantCreateSessionRequestAction(
     request: { type: "NEW_SESSION", details },
   });
   if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
-  if (!result.ok) return { error: result.error };
+  if (!result.ok) return refusalState(result);
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
 }
@@ -118,7 +120,7 @@ export async function assistantCreateClassRequestAction(
     request: { type: "NEW_CLASS", details },
   });
   if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { startDate: result.error } };
-  if (!result.ok) return { error: result.error };
+  if (!result.ok) return refusalState(result);
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
 }
@@ -173,7 +175,7 @@ export async function assistantFileScheduleRequestAction(
     if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
-    return { error: result.error };
+    return refusalState(result);
   }
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   if (request.type === "END_CLASS") revalidatePath(`/${locale}${ROUTES.assistantClass(teacherId, request.details.classGroupId)}`);

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 
-import { uniqueTag } from "./support/accounts";
+import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern, type AppLocale } from "./support/i18n";
@@ -26,6 +26,9 @@ import { choose, dayFromToday, escapeRegExp, field, fillNamePair, openDialog, pi
  * its quantity received at creation, two cards sold from the desk's Sell to a
  * walk-in, 3 on hand, no code shown anywhere; and "Sell at" — a workbook sold
  * at a chosen session shows on that session only.
+ * AA14 (U1): digits find a real code or phone only ("696" finds nobody, "4946"
+ * the student whose phone holds it). AA14 (A1): Overtime is the receptionist's
+ * too — without the cut once someone has paid.
  * AA6: Overtime on a live card moves the end and, with a new branch cut, splits
  * the recorded payment again — one line on the receipt, no void listed — and a
  * refused reschedule links to the paid student's own Void.
@@ -46,6 +49,34 @@ test("the desk renders, a search finds a seeded student, and profit pages refuse
     await page.goto(`/${appLocale}${route}`);
     await expect(page, `${route} is not the receptionist's`).not.toHaveURL(new RegExp(`/${appLocale}${route}$`));
   }
+});
+
+// AA14 (U1, D-AA14-1): Laila Moussa (Nasr City, +201051354946) was found by "696", which only her
+// parent's phone holds. A short number is a code's start; a phone needs four digits in a row.
+test("search finds real matches only: 696 finds nobody, 4946 finds Laila, a name by its start", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const seeded = await db.studentProfile
+    .findFirstOrThrow({
+      where: { firstName: "Laila", lastName: "Moussa", center: { name: SEED.nasrCity }, phone: { not: null } },
+      select: { phone: true },
+    })
+    .finally(() => db.$disconnect());
+  const page = await as("managerNasr");
+  await page.goto(`/${appLocale}/reception`);
+  await expectHealthy(page, appLocale);
+  const search = page.getByRole("combobox", { name: msg("Reception.searchLabel") }).or(page.getByLabel(msg("Reception.searchLabel"))).first();
+  const laila = page.getByRole("option", { name: /Laila|ليلى/ });
+  // 4946 on today's seed: the last four digits of her own phone.
+  await search.fill(seeded.phone!.slice(-4));
+  await expect(laila.first()).toBeVisible();
+  await search.fill("696");
+  await expect(laila).toHaveCount(0);
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await search.fill("lai");
+  await expect(laila.first()).toBeVisible();
+  // The middle of a name is not its start.
+  await search.fill("aila");
+  await expect(laila).toHaveCount(0);
 });
 
 test("@write the daily loop: register, check in, switch to Absent (voids), end, receipt, print", async ({ as, appLocale, msg }) => {
@@ -456,12 +487,19 @@ test("@write AA6 overtime: the end and the branch cut change on the live session
   await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
   await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
 
-  // The receptionist may not change a session's hours: no Overtime on the same card.
+  // AA14 (A1, D-AA14-21), OLD -> NEW: "the receptionist has no Overtime" → they have it
+  // (`session.hours.change`); with a payment on the session the cut stays off for them,
+  // because it needs the right to void payments, and so does Void all.
   const desk = await as("receptionist");
   await desk.goto(`/${appLocale}/reception`);
   const deskCard = desk.getByRole("listitem").filter({ hasText: title }).first();
   await expect(deskCard.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true })).toBeVisible();
-  await expect(deskCard.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true })).toHaveCount(0);
+  await deskCard.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true }).click();
+  const deskDialog = openDialog(desk);
+  await expect(deskDialog.getByText(msg("Sessions.hours.cutNeedsVoid"))).toBeVisible();
+  await expect(deskDialog.getByText(msg("Sessions.hours.voidNotAllowed"))).toBeVisible();
+  await deskDialog.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
+  await expect(deskDialog).toBeHidden();
 
   // Overtime: an hour more is already filled in; the cut becomes 60 EGP.
   await manager.goto(`/${appLocale}/reception`);

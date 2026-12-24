@@ -35,7 +35,8 @@ import { loadExperiences, resolveLastExperience } from "../lib/auth/experiences.
 import { clearStaleDefaultExperience, resolveDefaultExperience } from "../lib/auth/default-experience.ts";
 import { displayName, localDisplayName, localPersonName, otherLanguageName } from "../lib/person-name.ts";
 import { nameScriptError } from "../lib/validation/person-name.ts";
-import { matchesPicker } from "../lib/picker-search.ts";
+import { matchesPersonOption } from "../lib/picker-search.ts";
+import { studentSearchWhere, teacherSearchWhere } from "../lib/search.ts";
 import {
   createPerson,
   describeMatch,
@@ -46,7 +47,7 @@ import {
 } from "../lib/db/identity.ts";
 import { formatPhone, normalizePhone, phoneTelHref, phoneWhatsAppNumber } from "../lib/phone.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
-import { claimStudentCode, studentSearchWhere, teacherSearchWhere } from "../lib/db/students.ts";
+import { claimStudentCode } from "../lib/db/students.ts";
 import { createTeacherMembership } from "../lib/db/teacher-membership.ts";
 import { classCoverKeyOf, setClassCoverKey, setTeacherPhotoKey, teacherPhotoKeyById } from "../lib/db/media.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
@@ -87,6 +88,7 @@ import {
 } from "../lib/validation/people.ts";
 import { readSource } from "./lib/source.ts";
 import { noStudentPhotoCases, peopleImportCases } from "./lib/aa9-cases.ts";
+import { personSearchCases, personSearchPureCases } from "./lib/aa14-search-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -1932,8 +1934,8 @@ async function main() {
     );
     check(
       "Z12: a picker finds a person by either name (the other language rides as altLabel)",
-      matchesPicker("منى", { label: "Mona Hassan", altLabel: otherLanguageName(person, "en") }) &&
-        matchesPicker("mona", { label: "منى حسن", altLabel: otherLanguageName(person, "ar") }),
+      matchesPersonOption("منى", { label: "Mona Hassan", altLabel: otherLanguageName(person, "en") }) &&
+        matchesPersonOption("mona", { label: "منى حسن", altLabel: otherLanguageName(person, "ar") }),
     );
 
     // Search finds a person by either name, through the one students/teachers helpers.
@@ -1950,10 +1952,15 @@ async function main() {
       "Z12: student search finds a person by their Arabic or their English name",
       byArabic.some((row) => row.id === inA.profileId) && byEnglish.some((row) => row.id === inA.profileId),
     );
-    const teacherWhere = teacherSearchWhere("منى") as { AND: { OR: Record<string, unknown>[] }[] };
+    // AA14: one folded column holds all four name columns (`nameSearch`, written by the trigger).
+    await prisma.membership.update({ where: { id: teacherInA.id }, data: { firstNameAr: "ياسر", lastNameAr: "زد-معلم" } });
+    const teachersByArabic = await prisma.membership.findMany({
+      where: { centerId: centerA.id, ...teacherSearchWhere("زد-معلم") },
+      select: { id: true },
+    });
     check(
       "Z12: teacher search matches the Arabic name columns too",
-      JSON.stringify(teacherWhere).includes("firstNameAr") && JSON.stringify(teacherWhere).includes("lastNameAr"),
+      teachersByArabic.some((row) => row.id === teacherInA.id),
     );
     {
       const { contactMatchWhere } = await import("../lib/identity.ts");
@@ -2016,6 +2023,10 @@ async function main() {
   );
 
   await checkExperiences();
+
+  // AA14 (U1): search finds real matches only.
+  personSearchPureCases(check);
+  await personSearchCases(prisma, check);
 
   // AA9 (T3, T7): Import from Excel, and no student photo anywhere.
   noStudentPhotoCases(check);

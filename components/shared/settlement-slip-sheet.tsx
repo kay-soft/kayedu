@@ -5,7 +5,7 @@ import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { SignatureLine } from "@/components/shared/signature-line";
 import { branchName } from "@/lib/branch-name";
 import type { settlementSlip } from "@/lib/db/settlement-board";
-import { signatureUrl } from "@/lib/db/signatures";
+import { payerSignatureUrl } from "@/lib/db/signatures";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { displayName } from "@/lib/person-name";
 import { todayInTimezone } from "@/lib/scheduling";
@@ -39,7 +39,7 @@ export async function SettlementSlipSheet({
 }) {
   const [t, signature] = await Promise.all([
     getTranslations("Settlements.slip"),
-    signatureUrl(center.id, slip.payer?.signatureKey),
+    payerSignatureUrl(slip.payer),
   ]);
   const { settlement } = slip;
   const { session, figures, attended } = slip.row;

@@ -35,15 +35,25 @@ const ROW =
 const ROW_TONE = {
   taken: "bg-danger-bg text-danger-fg",
   someDates: "bg-warning-bg text-warning-fg",
+  // AA14 (U2): outside the branch's opening hours.
+  closed: "bg-surface-subtle text-text-muted line-through",
 } as const;
-const DOT_TONE = { taken: "bg-danger", someDates: "bg-warning" } as const;
+const DOT_TONE = { taken: "bg-danger", someDates: "bg-warning", closed: "bg-text-muted" } as const;
+const FIELD_TONE = {
+  taken: "border-danger bg-danger-bg text-danger-fg hover:border-danger",
+  someDates: "border-warning bg-warning-bg text-warning-fg hover:border-warning",
+  closed: "bg-surface-subtle text-text-secondary",
+} as const;
+const TEXT_TONE = { taken: "text-danger-fg", someDates: "text-warning-fg", closed: "text-text-secondary" } as const;
 
-type Tone = { tone: "taken" | "someDates"; dates: number } | null;
+type Tone = Pick<BusyInterval, "tone" | "dates"> | null;
 
+/** An hour's mark: closed only when every minute in it is; else taken, else the most dates. */
 function worst(tones: Tone[]): Tone {
+  if (tones.length > 0 && tones.every((tone) => tone?.tone === "closed")) return tones[0]!;
   let found: Tone = null;
   for (const tone of tones) {
-    if (!tone) continue;
+    if (!tone || tone.tone === "closed") continue;
     if (tone.tone === "taken") return tone;
     if (!found || tone.dates > found.dates) found = tone;
   }
@@ -72,7 +82,8 @@ function worst(tones: Tone[]): Tone {
  * **Busy times (Y5).** Given `busy` windows (`useBusyTimes`), rows that would
  * clash are tinted — red "taken", amber "clashes on N dates" — with a dot, an
  * accessible name that says so, and a legend under the columns. Picking one
- * is still allowed: the form's conflict notice and the server decide.
+ * is still allowed: the form's conflict notice and the server decide. AA14
+ * (U2): a time outside the branch's opening hours is grey and struck through.
  *
  * **A picked busy time marks the field too (Z3, D-Z03 item 4)** — not only the
  * open popover: the field takes the same red (taken) or amber (some dates)
@@ -205,11 +216,11 @@ export function TimePicker({
   const minuteTone = (minute: number): Tone =>
     marks && draft.hour12 !== null ? toneAt(minuteOf(draft.hour12, minute, draft.meridiem)) : null;
   const chosenTone: Tone = marks && value && isValidTime(value) ? toneAt(parseTimeToMinutes(value)) : null;
-  const hasAmber = Boolean(marks?.some((interval) => interval.tone === "someDates"));
+  const shown = (["taken", "someDates", "closed"] as const).filter((tone) => marks?.some((interval) => interval.tone === tone));
   const label = (text: string, tone: Tone) =>
     tone === null
       ? text
-      : `${text}, ${tone.tone === "taken" ? t("taken") : t("someDates", { count: tone.dates })}`;
+      : `${text}, ${tone.tone === "someDates" ? t("someDates", { count: tone.dates }) : t(tone.tone)}`;
   const rowClass = (tone: Tone) => cn(ROW, tone ? ROW_TONE[tone.tone] : null);
   // Z3: the field itself carries the chosen time's mark (never over a parse error).
   const fieldTone: Tone = parseError === null ? chosenTone : null;
@@ -258,8 +269,7 @@ export function TimePicker({
             "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
             "aria-invalid:border-danger aria-invalid:ring-3 aria-invalid:ring-danger/20",
             fieldTone && "pe-14",
-            fieldTone?.tone === "taken" && "border-danger bg-danger-bg text-danger-fg hover:border-danger",
-            fieldTone?.tone === "someDates" && "border-warning bg-warning-bg text-warning-fg hover:border-warning",
+            fieldTone && FIELD_TONE[fieldTone.tone],
           )}
         />
         {fieldTone ? (
@@ -339,22 +349,20 @@ export function TimePicker({
               {marks ? (
                 <div className="flex flex-col gap-0.5 border-t border-border pt-2 text-xs text-text-secondary">
                   {chosenTone ? (
-                    <p role="status" className={chosenTone.tone === "taken" ? "text-danger-fg" : "text-warning-fg"}>
+                    <p role="status" className={TEXT_TONE[chosenTone.tone]}>
                       {chosenTone.tone === "taken"
                         ? t("chosenTaken", { time: formatTime(value, locale) })
-                        : t("chosenSomeDates", { time: formatTime(value, locale), count: chosenTone.dates })}
+                        : chosenTone.tone === "closed"
+                          ? t("chosenClosed", { time: formatTime(value, locale) })
+                          : t("chosenSomeDates", { time: formatTime(value, locale), count: chosenTone.dates })}
                     </p>
                   ) : null}
-                  <p className="flex items-center gap-1.5">
-                    <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE.taken)} />
-                    {t("legendTaken")}
-                  </p>
-                  {hasAmber ? (
-                    <p className="flex items-center gap-1.5">
-                      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE.someDates)} />
-                      {t("legendSomeDates")}
+                  {shown.map((tone) => (
+                    <p key={tone} className="flex items-center gap-1.5">
+                      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE[tone])} />
+                      {tone === "taken" ? t("legendTaken") : tone === "closed" ? t("legendClosed") : t("legendSomeDates")}
                     </p>
-                  ) : null}
+                  ))}
                 </div>
               ) : null}
             </div>
@@ -366,11 +374,12 @@ export function TimePicker({
           {parseError === "outOfRange" ? t("outOfRange") : t("invalid")}
         </p>
       ) : fieldTone ? (
-        <p
-          id={toneId}
-          className={cn("text-xs", fieldTone.tone === "taken" ? "text-danger-fg" : "text-warning-fg")}
-        >
-          {fieldTone.tone === "taken" ? t("fieldTaken") : t("fieldSomeDates", { count: fieldTone.dates })}
+        <p id={toneId} className={cn("text-xs", TEXT_TONE[fieldTone.tone])}>
+          {fieldTone.tone === "taken"
+            ? t("fieldTaken")
+            : fieldTone.tone === "closed"
+              ? t("fieldClosed")
+              : t("fieldSomeDates", { count: fieldTone.dates })}
         </p>
       ) : null}
     </div>

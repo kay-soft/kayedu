@@ -116,7 +116,7 @@ import { DEFAULT_CARD_BACKGROUND } from "../lib/card-layout.ts";
 import { mapWithConcurrency } from "../lib/concurrency.ts";
 import { resolveCardLayout } from "../lib/id-card.ts";
 import { likeSearchToken } from "../lib/like.ts";
-import { studentSearchWhere } from "../lib/db/students.ts";
+import { studentSearchWhere } from "../lib/search.ts";
 import { writeRefusal } from "./lib/env.ts";
 import { boundSearchArgs, parseActionArgs, SEARCH_QUERY_MAX, searchArgs } from "../lib/validation/action-args.ts";
 import { readSource } from "./lib/source.ts";

@@ -35,6 +35,8 @@ import {
   scopedFindById,
   scopedWhere,
 } from "./tenant-scope.ts";
+import { inIdOrder, studentMatches, teacherMatches } from "./people-search.ts";
+import type { StudentSearchOptions } from "../search.ts";
 import { withoutAssistantId } from "./request-view.ts";
 import { staffInvitationFilter, staffMembershipFilter } from "./staff-filter.ts";
 import { centreReadFloor, type VisibilitySettings } from "./visibility.ts";
@@ -290,19 +292,33 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: { user: true },
         }),
 
-      /** The list screen: a lean select (never the whole User row), paged. */
-      search: (args: {
+      /**
+       * The list screen: a lean select (never the whole User row), paged. AA14
+       * (U1): with a `query`, only who `lib/search.ts` finds, in its order.
+       */
+      search: async (args: {
+        query?: string;
         where?: Prisma.MembershipWhereInput;
         take: number;
         skip?: number;
-      }) =>
-        prisma.membership.findMany({
+      }) => {
+        if (args.query?.trim()) {
+          const matches = await teacherMatches(prisma, centerId, { query: args.query, where: args.where, locale: ctx.locale });
+          const ids = matches.slice(args.skip ?? 0, (args.skip ?? 0) + args.take).map((row) => row.id);
+          const rows = await prisma.membership.findMany({
+            where: scopedWhere(centerId, { id: { in: ids }, role: TEACHER }),
+            select: TEACHER_LIST_SELECT,
+          });
+          return inIdOrder(ids, rows);
+        }
+        return prisma.membership.findMany({
           where: scopedWhere(centerId, { ...args.where, role: TEACHER }),
           orderBy: [{ active: "desc" }, { createdAt: "desc" }],
           select: TEACHER_LIST_SELECT,
           take: args.take,
           skip: args.skip,
-        }),
+        });
+      },
 
       count: (where?: Prisma.MembershipWhereInput) =>
         prisma.membership.count({
@@ -383,20 +399,43 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
       /**
        * The list screen: filtered, ordered and paged in the database, with a
        * lean `select` — never the whole `User`/`Grade` row for a list of
-       * potentially thousands (docs/02-architecture.md §14).
+       * potentially thousands (docs/02-architecture.md §14). AA14 (U1): with a
+       * `query`, only who `lib/search.ts` finds, in its order (exact code, code
+       * prefix, exact phone, phone, name).
        */
-      search: (args: {
+      search: async (args: {
+        query?: string;
+        options?: StudentSearchOptions;
         where?: Prisma.StudentProfileWhereInput;
         take: number;
         skip?: number;
-      }) =>
-        prisma.studentProfile.findMany({
+      }) => {
+        if (args.query?.trim()) {
+          const matches = await studentMatches(prisma, centerId, {
+            query: args.query,
+            options: args.options,
+            where: args.where,
+            locale: ctx.locale,
+          });
+          const ids = matches.slice(args.skip ?? 0, (args.skip ?? 0) + args.take).map((row) => row.id);
+          const rows = await prisma.studentProfile.findMany({
+            where: scopedWhere(centerId, { id: { in: ids } }),
+            select: studentListSelect(centerId),
+          });
+          return inIdOrder(ids, rows);
+        }
+        return prisma.studentProfile.findMany({
           where: scopedWhere(centerId, args.where),
           orderBy: [{ active: "desc" }, { studentCode: "asc" }],
           select: studentListSelect(centerId),
           take: args.take,
           skip: args.skip,
-        }),
+        });
+      },
+
+      /** AA14 (U1): every match of a query as light rows, ordered — for a list merged across branches. */
+      matches: (args: { query: string; options?: StudentSearchOptions; where?: Prisma.StudentProfileWhereInput }) =>
+        studentMatches(prisma, centerId, { ...args, locale: ctx.locale }),
 
       /** The distinct education systems on file among the matching students (AA4 — the teacher's filter). */
       systemsOf: (where: Prisma.StudentProfileWhereInput) =>

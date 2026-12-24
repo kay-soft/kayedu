@@ -25,7 +25,6 @@ export type DirectoryBranch = {
   trusted: boolean;
   canRequest: boolean;
   terms: TermOption[];
-  rooms: { value: string; label: string }[];
   /** AA5 — the branch's today, the earliest day a request may name. */
   todayIso: string;
 };
@@ -106,7 +105,7 @@ export function TeachAtCenterCard({
           <>
             <p className="text-sm font-medium text-text-primary">{t("sessionTitle", { center: branch.name })}</p>
             <SessionRequestForm
-              branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, rooms: branch.rooms, todayIso: branch.todayIso }]}
+              branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, todayIso: branch.todayIso }]}
               defaultSubjectId={defaultSubjectId}
               contact={contact}
               onCancel={() => setOpen(null)}

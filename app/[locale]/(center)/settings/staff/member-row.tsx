@@ -57,7 +57,8 @@ export type MemberRowData = {
    * AA7 (T29): their signature at this branch. `canEdit`: one's own, or an
    * Owner's hand on anyone's; everyone else reads only whether there is one.
    */
-  signature: { has: boolean; url: string | null; canEdit: boolean };
+  /** `from` (AA14, A3): the branch keeping the one that prints here, when it is not this one. */
+  signature: { has: boolean; url: string | null; canEdit: boolean; from: string | null };
 };
 
 export function MemberRow({
@@ -220,7 +221,11 @@ export function MemberRow({
           {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-xs text-text-secondary">
-              {t(member.signature.has ? "signature.onFile" : "signature.none")}
+              {member.signature.has
+                ? t("signature.onFile")
+                : member.signature.from
+                  ? t("signature.from", { branch: member.signature.from })
+                  : t("signature.none")}
             </span>
             {member.signature.canEdit ? (
               <SignatureControls

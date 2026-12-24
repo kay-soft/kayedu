@@ -17,14 +17,17 @@ import {
 import { usePathname } from "next/navigation";
 
 import {
+  RESTORE_MARKER_MS,
   changedFields,
   draftKey,
   mayStore,
+  pathWithoutLocale,
   readDraft,
   removeAllDrafts,
   removeDraft,
-  sameValue,
+  takeRestoreMarker,
   writeDraft,
+  writeRestoreMarker,
   type DraftRecord,
 } from "@/lib/client/draft-store";
 import { hasUnsavedForm } from "@/lib/client/unsaved-forms";
@@ -44,15 +47,20 @@ import { hasUnsavedForm } from "@/lib/client/unsaved-forms";
  * `useState(start)`. A restored value is simply where the state starts, so a
  * field that depends on another (system → grade → subject) needs no ordering.
  *
- * **What is kept.** Only fields that differ from the form's own start, in this
- * tab's `sessionStorage`, for 12 hours; never a password, a code, a file or a
- * payment field (`mayStore`). A draft is removed when the form is sent, when
- * its dialog is closed, and by "Start again" on the note.
+ * **What is kept, and for how long (AA14, A4, D-AA14-24).** Only fields that
+ * differ from the form's own start; never a password, a code, a file or a
+ * payment field (`mayStore`). A draft exists **only across a language switch**:
+ * the toggle writes it (to this tab's `sessionStorage`) with a one-time marker
+ * naming the page, and only the page reached with that marker is given it back.
+ * On any other arrival — a link, a reload, the back button — the form starts
+ * empty and whatever was stored for it is removed; leaving a form by navigation
+ * removes its draft at once. (The theme toggle rebuilds nothing, so it needs no
+ * marker.)
  */
 
 type Field = { value: unknown; baseline: unknown };
 
-/** One form on screen. Holds what is typed as it is typed; writes it shortly after, or at once on `flush`. */
+/** One form on screen. Holds what is typed as it is typed; writes it only when the language is switched. */
 class DraftSession {
   private fields = new Map<string, Field>();
   /** Restored values no field has taken yet (a closed section, a dialog still opening). */
@@ -60,7 +68,8 @@ class DraftSession {
   /** Typed, never stored. A password is asked for again; losing anything else is asked about first. */
   private unstored = new Map<string, "password" | "other">();
   private left = new Set<string>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The language toggle was pressed and the page is being rebuilt — until this moment (epoch ms). */
+  private switchingUntil = 0;
   private savedListeners = new Set<() => void>();
   private reopen = false;
   private sending = false;
@@ -79,15 +88,12 @@ class DraftSession {
     live.add(this);
     return () => {
       live.delete(this);
-      clearTimeout(this.timer);
-      // Sent and gone (the action redirected): saved, not lost.
-      if (this.sending) this.remove();
-      else this.write(false);
-      // The form is gone. Its fields' own clean-ups run after this one and say each
-      // field "left"; they must not schedule a write that drops those fields from the
-      // draft just kept — 400 ms later it removed the draft, and the page in the other
-      // language (when it took longer than that to read it) found nothing (AA-FINAL).
-      // A remount (React's strict mode) sets this back in mount().
+      // Rebuilt in the other language: keep the last thing typed. Sent and gone
+      // (the action redirected), or left by navigation: nothing is kept (A4).
+      if (!this.sending && Date.now() < this.switchingUntil) this.write(false);
+      else this.remove();
+      // The form is gone; its fields' own clean-ups run after this one. A remount
+      // (React's strict mode) sets this back in mount().
       this.over = true;
     };
   }
@@ -104,19 +110,15 @@ class DraftSession {
     this.left.delete(name);
     this.waiting.delete(name);
     this.fields.set(name, { value, baseline });
-    if (!sameValue(value, baseline)) this.schedule();
   }
 
   update(name: string, value: unknown): void {
     const field = this.fields.get(name);
-    if (!field || sameValue(field.value, value)) return;
-    field.value = value;
-    this.schedule();
+    if (field) field.value = value;
   }
 
   leave(name: string): void {
     this.left.add(name);
-    this.schedule();
   }
 
   typedUnstored(name: string, typed: boolean, password: boolean): void {
@@ -125,8 +127,9 @@ class DraftSession {
   }
 
   /** The language is about to change: store everything now, and open the dialog again after. */
-  flush(switching: boolean): void {
-    if (switching && this.dialog) this.reopen = true;
+  flush(): void {
+    this.switchingUntil = Date.now() + RESTORE_MARKER_MS;
+    this.reopen = this.dialog;
     this.write(true);
   }
 
@@ -159,14 +162,7 @@ class DraftSession {
     this.remove();
   }
 
-  private schedule(): void {
-    if (this.over) return;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.write(true), 400);
-  }
-
   private write(settled: boolean): void {
-    clearTimeout(this.timer);
     if (this.over) return;
     // A field that went away on its own (a section switched off) goes with its
     // value; when the whole form goes, its fields leave with it and are kept.
@@ -190,7 +186,6 @@ class DraftSession {
   }
 
   private remove(): void {
-    clearTimeout(this.timer);
     removeDraft(window.sessionStorage, this.key);
   }
 }
@@ -198,9 +193,24 @@ class DraftSession {
 /** The forms on screen now. The language toggle asks them all. */
 const live = new Set<DraftSession>();
 
-/** Writes every draft at once — before a language switch, and when the tab is hidden. */
-export function flushDrafts(switching: boolean): void {
-  for (const session of live) session.flush(switching);
+/** The language toggle, just before the page is rebuilt: every form's draft, and the marker that lets this page have them back. */
+export function keepDraftsAcrossSwitch(): void {
+  for (const session of live) session.flush();
+  if (live.size > 0) writeRestoreMarker(window.sessionStorage, window.location.pathname, Date.now());
+}
+
+/** The page this tab last reached by the toggle, while it is still on it. A dialog opens a moment after its page. */
+let switchedTo: string | null = null;
+
+/** Whether the page now showing was reached by the language toggle. */
+function reachedBySwitch(pathname: string): boolean {
+  switchedTo = takeRestoreMarker(window.sessionStorage, Date.now()) ?? switchedTo;
+  return switchedTo !== null && switchedTo === pathWithoutLocale(pathname);
+}
+
+/** Told every address the tab shows (`UnsavedFormsWatcher`): moving on ends the switch, also on a page with no form. */
+export function arrivedAt(pathname: string): void {
+  if (!reachedBySwitch(pathname)) switchedTo = null;
 }
 
 /** Whether switching now would lose something no draft holds (D-AA3-6). */
@@ -223,12 +233,12 @@ export function DraftOwner({ id, children }: { id: string; children: ReactNode }
   return <OwnerContext.Provider value={id}>{children}</OwnerContext.Provider>;
 }
 
-function useDraftKey(form: string): string {
+function useDraftKey(form: string): { key: string; page: string } {
   const owner = useContext(OwnerContext);
   const pathname = usePathname();
   // The page the form opened on: it must not move with the address of a page it is leaving.
   const [page] = useState(pathname);
-  return draftKey(owner, page, form);
+  return { key: draftKey(owner, page, form), page };
 }
 
 const subscribeNothing = () => () => {};
@@ -241,8 +251,11 @@ function useOnClient(): boolean {
   );
 }
 
-function currentDraft(key: string): DraftRecord | null {
-  return readDraft(window.sessionStorage, key, Date.now());
+/** The form's draft on a page reached by the toggle; on any other arrival it is removed (A4). */
+function currentDraft({ key, page }: { key: string; page: string }): DraftRecord | null {
+  if (reachedBySwitch(page)) return readDraft(window.sessionStorage, key);
+  removeDraft(window.sessionStorage, key);
+  return null;
 }
 
 // ── The form ────────────────────────────────────────────────────────────────
@@ -291,10 +304,10 @@ export function FormDraft({
   note?: ReactNode;
   children: ReactNode;
 }) {
-  const key = useDraftKey(form);
+  const { key, page } = useDraftKey(form);
   const onClient = useOnClient();
   const [round, setRound] = useState(0);
-  const record = useMemo(() => (onClient && round === 0 ? currentDraft(key) : null), [onClient, key, round]);
+  const record = useMemo(() => (onClient && round === 0 ? currentDraft({ key, page }) : null), [onClient, key, page, round]);
   const startAgain = useCallback(() => setRound((current) => current + 1), []);
 
   return (
@@ -362,15 +375,15 @@ function DraftRound({
 
 /** Whether a dialog's draft asks to be opened again — read once, when its button appears. */
 export function useOpenAgainAfterSwitch(form: string | undefined, open: () => void): void {
-  const key = useDraftKey(form ?? "");
+  const { key, page } = useDraftKey(form ?? "");
   useEffect(() => {
     if (!form) return;
-    const record = currentDraft(key);
+    const record = currentDraft({ key, page });
     if (!record?.reopen) return;
     // Once only: the next visit to this page must not open it by itself.
     writeDraft(window.sessionStorage, key, { fields: record.fields, secrets: record.secrets }, record.at);
     open();
-  }, [form, key, open]);
+  }, [form, key, page, open]);
 }
 
 /**

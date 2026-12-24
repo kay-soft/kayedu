@@ -75,6 +75,7 @@ The lists are the hand-written oracles in `scripts/lib/expected-nav.ts` (`EXPECT
 ## The world behind them
 
 - **Organization "Center 60"** — two branches, **Downtown** (centre data window **30 days**, teacher window 30) and **Nasr City** (centre window **60 days**, teacher window 30, a styled ID card). One org-level Owner; per branch a Manager, Receptionist and Accountant; six teachers at Nasr City and **eight at Downtown** (Hesham Mansour teaches at both; Mahmoud Gaber also teaches at Al Nokhba; X1 adds teacher.premium and multi.experience at Downtown); five rooms each with two joinable pairs (Downtown also has the **Studio**, Y6); **77 student records and 13 classes at Downtown** (X1 adds teacher.premium's class and its new students, Y6 Arabic · Grade 10 and 20 Grade 10 students, Y17 English · Grade 11), **45 students and 10 classes at Nasr City** (counts from the Y24 dry run's `seed:verify` section 7). Downtown has a custom payment method ("Bank transfer").
+- **Opening hours (AA14)** — Downtown: Saturday to Thursday 10:00–22:00, Friday 14:00–22:00, and one special day about a week after the seed day (12:00–20:00). No other branch has any, so nothing is restricted there. A few seeded Downtown sessions fall outside these hours; that is expected, because hours never touch a session.
 - **Branch limits (F1, U5)** — Center 60 may have **3** branches (it has two, so the platform admin can add one more at **Branches → Add to an existing center**; a fourth is refused until the limit is raised at **Branches → Centers & branch limits**). Al Nokhba Academy and both test centres have a limit of **1** and are at it. Re-running the seed puts these limits back. Since U5 **no centre account can add, edit, pause or delete a branch** — there is no Settings → Branches; the platform admin does all of it from `/admin/centers/[id]` and `/admin/organizations/[id]`.
 - **Organization "Al Nokhba Academy"** — one smaller branch (20 students, 4 classes): the isolation test bed. Farida Salah studies here *and* at Downtown.
 - **Two sign-in test centres** — Al Amal Learning Hub (ONBOARDING) and Future Skills Academy (SUSPENDED), one staff account each.
@@ -221,6 +222,17 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 | Approvals → **Schedule changes** (`manager.downtown@…`) | Both requests, each with the session or class, the proposal and the reason | **Approve** Mona's → the Reschedule dialog opens on her proposed day and time — change a time or room → **Reschedule and approve**; the session is moved (Sessions shows "Moved from …"). **Approve** Hesham's → "End this class?" → the class ends on the last day; later sessions with nothing on them are removed. Or **Decline** either |
 
 - Both are filed through the teacher's own writer (`fileScheduleRequest`), once per teacher and type — a re-run is a no-op. Their targets are 14 or more days ahead, beyond the seeded holiday, so nothing in the seed cancels them. `seed:verify` checks both.
+
+## Opening hours, free rooms, and a request the branch changed (AA14)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Settings → Opening hours** (`manager.downtown@…`) | The seeded week and one special day | **Copy to all days**, **Add special hours** on two dates with **Repeat for next week**; close a weekday that has sessions → the list of sessions left outside, **Save anyway** |
+| `/teacher/approvals` as `teacher.shared@…` (Hesham) | **Waiting for you**, at the top: his Mathematics session, asked for 16:00–17:30 and offered by Downtown at 18:00–19:30 | **See the changes** → both versions, the time in amber, the price split → **Accept** (the session is created) or **Decline** (Downtown's Owner and Manager are told). It expires three days after the seed |
+| Downtown → **Approvals** (`manager.downtown@…`) | The same request under **Waiting for the teacher**, with the deadline | **Withdraw offer** → it is back among the requests to answer. Approve another request with a changed time → it moves here and nothing is created |
+| `/teacher/classes` → **Request a class**, or `/teacher/sessions` → **Request a session**, at Downtown (`teacher.downtown@…`) | The day's opening hours, and every room with its seats, **Free** or **Busy** | A time outside the hours is refused by name; a busy room can still be asked for, with a red note |
+| Today's session at Downtown (`receptionist.downtown@…`) | **Overtime** and **Change hours** | The cut and **Void all** are off for a receptionist once there is a payment |
+| `/parent` as a parent with a linked child | **Paid EGP …** on each session, and **Purchases** | Refunded and voided amounts say so; no cut or share anywhere |
 
 ## Discounts (Y11)
 

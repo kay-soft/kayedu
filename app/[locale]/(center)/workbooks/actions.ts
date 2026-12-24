@@ -11,7 +11,6 @@ import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
@@ -490,7 +489,7 @@ export async function searchWorkbookBuyersAction(query: string): Promise<TypeAhe
   if (!args) return [];
   const [trimmed] = args;
   if (trimmed.length < 2) return [];
-  const rows = await scoped(scope).students.search({ where: studentSearchWhere(trimmed), take: 8 });
+  const rows = await scoped(scope).students.search({ query: trimmed, take: 8 });
   return rows.map((row) => ({
     id: row.id,
     primary: localDisplayName(row, row.user, locale),

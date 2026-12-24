@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * "Restored what you typed" (AA3, docs/04 §11.15) — above a form that was
- * rebuilt from its draft, after a language switch or a reload. **Start again**
+ * rebuilt from its draft, after a language switch (and only then). **Start again**
  * is the explicit discard: the form goes back to its own start. A password is
  * never kept, so the note asks for it again when one had been typed.
  */

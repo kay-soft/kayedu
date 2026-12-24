@@ -9,7 +9,7 @@ import { branchName } from "@/lib/branch-name";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
+import { rankStudents } from "@/lib/db/people-search";
 import { taughtByTeacherWhere, teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
 import { ROUTES } from "@/lib/routes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
@@ -55,17 +55,18 @@ export async function searchTaughtStudentsTypeAheadAction(
     scope.inView.map(async (ctx) => {
       // SEC-52: a relational filter, not this teacher's whole roster loaded per keystroke.
       const rows = await scoped(ctx).students.search({
-        where: { ...taughtByTeacherWhere(ctx.center.id, ctx.user.id, teacherPortalHistoryFloor(ctx)), ...studentSearchWhere(trimmed) },
+        query: trimmed,
+        options: { email: false },
+        where: taughtByTeacherWhere(ctx.center.id, ctx.user.id, teacherPortalHistoryFloor(ctx)),
         take: 8,
       });
-      return rows.map((row) => ({ row, branch: ctx.center }));
+      return rows.map((row) => ({ ...row, branch: ctx.center }));
     }),
   );
 
-  return perBranch
-    .flat()
+  return rankStudents(trimmed, perBranch.flat(), locale)
     .slice(0, 8)
-    .map(({ row, branch }) => ({
+    .map(({ branch, ...row }) => ({
       id: row.id,
       primary: localDisplayName(row, row.user, locale),
       secondary: several ? `${row.studentCode} · ${branchName(branch, locale)}` : row.studentCode,

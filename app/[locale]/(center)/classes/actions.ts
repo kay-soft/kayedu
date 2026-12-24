@@ -29,7 +29,6 @@ import type { RoomSetError } from "@/lib/db/room-sets";
 import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { studentSearchWhere } from "@/lib/db/students";
 import {
   type ClassPeriodError,
   type ScheduleConflict,
@@ -205,8 +204,8 @@ export async function searchEnrollCandidatesAction(
   );
 
   const rows = await scope.db.students.search({
+    query: trimmed,
     where: {
-      ...studentSearchWhere(trimmed),
       active: true,
       ...(excludedStudentIds.size > 0
         ? { NOT: { id: { in: [...excludedStudentIds] } } }

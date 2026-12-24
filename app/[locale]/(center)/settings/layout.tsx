@@ -33,6 +33,7 @@ export default async function SettingsLayout({
   if (ctxCan(ctx, "center.settings.edit")) {
     items.push(
       { href: ROUTES.centerSettings, labelKey: "general" },
+      { href: ROUTES.centerSettingsHours, labelKey: "hours" },
       { href: ROUTES.centerSettingsRooms, labelKey: "rooms" },
       { href: ROUTES.centerSettingsPaymentMethods, labelKey: "paymentMethods" },
       { href: ROUTES.centerSettingsTerms, labelKey: "terms" },

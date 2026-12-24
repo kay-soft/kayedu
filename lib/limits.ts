@@ -118,6 +118,8 @@ export const LIMITS = {
   // D-18 / Y9: "Request to teach here" (a new class or a session at a branch).
   teachRequestPerUser: rate("teachHere", "account", DAY, 10),
   teachRequestPerIp: rate("teachHere", "ip", DAY, 30),
+  // AA14 (U3): which rooms are free, asked as a teacher fills in a request.
+  roomAvailabilityPerUser: rate("teachHere", "account", HOUR, 120),
   // W8b, W10, W5: a premium teacher's workspaces.
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),

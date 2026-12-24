@@ -17,6 +17,7 @@ import {
 } from "@/components/center/slot-conflict-notice";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
+import { useOfferToast } from "@/components/center/use-offer-toast";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -57,8 +58,9 @@ type RoomSetProps = {
  *
  * Cancelling never touches money or attendance rows (CLAUDE.md rule 2); a
  * manager who needs that too uses the roster's own void/correct controls,
- * unchanged. `canCancel`/`canReschedule` only hide controls — the server
- * actions re-check every permission.
+ * unchanged. `canCancel`/`canReschedule`/`canChangeHours` only hide controls —
+ * the server actions re-check every permission. (AA14: Change hours is its own
+ * right, so a receptionist may see it alone.)
  *
  * Reschedule copies the session's room set by default and may pick another
  * (primary + rooms linked to it); "Edit rooms" changes the set in place for
@@ -79,6 +81,7 @@ export function SessionLifecycleActions({
   locked,
   canCancel,
   canReschedule,
+  canChangeHours,
   roomSet,
   teacherId,
   classGroupId,
@@ -93,6 +96,7 @@ export function SessionLifecycleActions({
   locked: boolean;
   canCancel: boolean;
   canReschedule: boolean;
+  canChangeHours: boolean;
   roomSet: RoomSetProps;
   /** AA6 — what Change hours opens on. */
   hours: SessionHoursView;
@@ -124,25 +128,27 @@ export function SessionLifecycleActions({
     setOpen(kind);
   }
 
-  if (locked || (!canCancel && !canReschedule)) return null;
+  if (locked || (!canCancel && !canReschedule && !canChangeHours)) return null;
 
   return (
     <>
       {canReschedule ? (
-        <>
-          <ActionBarButton onClick={() => openDialog("reschedule")}>
-            <CalendarClock className="size-4" aria-hidden />
-            {t("reschedule")}
-          </ActionBarButton>
-          <ActionBarButton onClick={() => openDialog("hours")}>
-            <ClockPlus className="size-4" aria-hidden />
-            {tHours("button")}
-          </ActionBarButton>
-          <ActionBarButton onClick={() => openDialog("rooms")}>
-            <DoorOpen className="size-4" aria-hidden />
-            {t("rooms")}
-          </ActionBarButton>
-        </>
+        <ActionBarButton onClick={() => openDialog("reschedule")}>
+          <CalendarClock className="size-4" aria-hidden />
+          {t("reschedule")}
+        </ActionBarButton>
+      ) : null}
+      {canChangeHours ? (
+        <ActionBarButton onClick={() => openDialog("hours")}>
+          <ClockPlus className="size-4" aria-hidden />
+          {tHours("button")}
+        </ActionBarButton>
+      ) : null}
+      {canReschedule ? (
+        <ActionBarButton onClick={() => openDialog("rooms")}>
+          <DoorOpen className="size-4" aria-hidden />
+          {t("rooms")}
+        </ActionBarButton>
       ) : null}
       {canCancel ? (
         <>
@@ -198,7 +204,7 @@ export function SessionLifecycleActions({
               mode="hours"
               session={hours}
               slot={{ teacherId, roomIds: effectiveRoomIds(roomSet.roomId || null, roomSet.extraRoomIds), classGroupId }}
-              onReschedule={(from) => openDialog("reschedule", from)}
+              onReschedule={canReschedule ? (from) => openDialog("reschedule", from) : undefined}
             />
           ) : null}
           <SessionRoomsDialog
@@ -268,7 +274,12 @@ export function RescheduleDialog({
   const tErrors = useTranslations("Sessions.errors");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(request?.action ?? rescheduleSessionAction, IDLE_SESSION_STATE);
+  // AA14 (U4): another day, time or room than the teacher asked for goes to them first.
+  const offerToast = useOfferToast(() => onOpenChange(false));
+  const [state, formAction, pending] = useGuardedActionState(
+    request ? offerToast(request.action) : rescheduleSessionAction,
+    IDLE_SESSION_STATE,
+  );
 
   const [draft, setDraft] = useState({
     date,

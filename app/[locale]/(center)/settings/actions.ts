@@ -790,6 +790,7 @@ export async function saveGeneralSettingsAction(
     teacherDataVisibilityDays,
     publicListing,
     openToTeacherRequests,
+    teacherConfirmDays,
     address,
     mapUrl,
   } = parsed.data;
@@ -804,6 +805,7 @@ export async function saveGeneralSettingsAction(
     teacherDataVisibilityDays,
     publicListing,
     openToTeacherRequests,
+    teacherConfirmDays,
     address,
     mapUrl,
   });
@@ -824,6 +826,7 @@ export async function saveGeneralSettingsAction(
           teacherEditDeadlineHours: before.teacherEditDeadlineHours,
           publicListing: before.publicListing,
           openToTeacherRequests: before.openToTeacherRequests,
+          teacherConfirmDays: before.teacherConfirmDays,
           // Y15: whether each is set — never the text (audit rows carry no free text).
           hasAddress: before.address !== null,
           hasMapUrl: before.mapUrl !== null,
@@ -841,6 +844,8 @@ export async function saveGeneralSettingsAction(
       publicListing,
       // Y9: who may send this branch class and session requests.
       openToTeacherRequests,
+      // AA14: how long they have to confirm what the branch changed.
+      teacherConfirmDays,
       // Y15: the branch's address and map link — set or not, never the text.
       hasAddress: address !== null,
       hasMapUrl: mapUrl !== null,

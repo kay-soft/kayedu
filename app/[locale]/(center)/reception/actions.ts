@@ -39,7 +39,6 @@ import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/wor
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
 import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { studentSearchWhere } from "@/lib/db/students";
 import { formatClockTime, formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -131,7 +130,8 @@ export async function searchStudentsForReceptionAction(
   if (trimmed.length < 2) return [];
 
   const rows = await scoped(ctx).students.search({
-    where: { ...studentSearchWhere(trimmed), active: true },
+    query: trimmed,
+    where: { active: true },
     take: 8,
   });
 

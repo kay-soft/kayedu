@@ -151,8 +151,11 @@ export async function expectGone(page: Page, text: string) {
 export async function submitConfirmingConflicts(dialog: Locator, locale: AppLocale, submitName: string) {
   const submit = dialog.getByRole("button", { name: submitName, exact: true });
   // The visible checkbox (base-ui renders a hidden native input beside it).
+  // AA14 (U2): with nothing but the branch's opening hours to confirm, the box says "save anyway".
   const confirm = dialog.getByRole("checkbox", {
-    name: new RegExp(`^${escapeRegExp(t(locale, "RoomSets.conflicts.confirm"))}`),
+    name: new RegExp(
+      `^(${["confirm", "confirmHours"].map((key) => escapeRegExp(t(locale, `RoomSets.conflicts.${key}`))).join("|")})`,
+    ),
   });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (!(await dialog.isVisible().catch(() => false))) return;

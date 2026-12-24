@@ -178,7 +178,9 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                       <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                         {waiting ? (
                           <>
-                            <Badge variant="warning">{tRequests("waiting")}</Badge>
+                            <Badge variant="warning">
+                              {tRequests(waiting.status === "AWAITING_TEACHER" ? "waitingForTeacher" : "waiting")}
+                            </Badge>
                             <WithdrawRequestButton
                               id={waiting.id}
                               centerId={branch.centerId}

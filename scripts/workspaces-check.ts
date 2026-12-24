@@ -164,6 +164,7 @@ import { RATE_LIMITS } from "../lib/rate-limit.ts";
 import { splitShare } from "../lib/money.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
 import { activeChildLinks } from "../lib/db/parents.ts";
+import { childSessionPayments } from "../lib/db/child-money.ts";
 import { attendedSessionsToRate, skipSessionRating, submitSessionRating } from "../lib/db/ratings.ts";
 import { DEFAULT_PAYMENT_METHOD_NAMES } from "../lib/db/payment-methods.ts";
 import { sessionReceiptTotals } from "../lib/db/payments.ts";
@@ -1930,7 +1931,7 @@ async function workspaceMoney(fx: {
     (await prisma.centerPaymentMethod.count({ where: { centerId: otherId } })) === 1 && (await prisma.payment.count({ where: { centerId: otherId } })) === 0,
   );
 
-  // ── 14q. The student sees attendance, never money; parents see nothing ──
+  // ── 14q. The student sees attendance, never money; a parent, the child's own ──
   const history = await studentPastAttendance(prisma, ws, s1, tomorrow);
   check(
     "The linked student's own history reads this workspace's sessions with their status (through their linked profile)",
@@ -1954,15 +1955,27 @@ async function workspaceMoney(fx: {
   await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: loginStudent.id, source: "LEGACY_VERIFIED" } });
   const links = await activeChildLinks(prisma, parent.id);
   // AA9 (T49, OLD -> NEW): "a parent reads the child's profiles at accessible
-  // BRANCHES only" → "…and the child's PERSONAL-workspace profiles", still never money.
+  // BRANCHES only" → "…and the child's PERSONAL-workspace profiles".
   check(
     "AA9 (T49): a parent linked to the student sees the child's workspace profile too (activeChildLinks reads the child's live workspaces)",
     links.length === 1 && links[0].studentUser.studentProfiles.some((profile) => profile.centerId === ws && profile.center.kind === "PERSONAL"),
   );
+  // AA14 (A2, D-AA14-22, OLD -> NEW): "no paid amount on a workspace row
+  // (D-AA9-10)" → "the child's own paid amount on branch and workspace rows;
+  // never a share or cut".
+  const childPaid = await childSessionPayments(prisma, ws, s2, [freshId]);
+  const paidRow = childPaid.get(freshId);
   check(
-    "AA9 (T49): the parent portal never shows a workspace's money — no paid amount on a workspace profile's past rows (static)",
-    /paidAmount: showMoney \? \(row\.payments\[0\]\?\.amount \?\? null\) : null/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
-      /!selected\.workspace,/.test(read("app/[locale]/(parent)/parent/page.tsx")),
+    "AA14 (A2): a parent reads the child's own paid amount on a workspace row — 200 EGP, and nothing but the amount and its state",
+    childPaid.size === 1 && paidRow?.amount === 20_000 && paidRow.state === "PAID" && Object.keys(paidRow).sort().join() === "amount,state",
+    JSON.stringify([...childPaid]),
+  );
+  check(
+    "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)",
+    (await childSessionPayments(prisma, ws, s1, [freshId])).size === 0 &&
+      (await childSessionPayments(prisma, branchId, s2, [freshId])).size === 0 &&
+      (await childSessionPayments(prisma, otherId, s2, [freshId])).size === 0 &&
+      !/selected\.workspace/.test(read("app/[locale]/(parent)/parent/page.tsx")),
   );
 
   // ── 14r. Audit: the branches' actions, ids only ─────────────────────────

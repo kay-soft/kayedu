@@ -260,7 +260,40 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.studentAssessment(payload.assessmentId),
   },
+  // AA14 (U4, D-AA14-20): the branch changed a teacher's request and waits for
+  // their answer. The teacher's own request — they may not teach there yet —
+  // so `self`; it opens their Approvals, where the request is on top.
+  REQUEST_CHANGES_PROPOSED: {
+    ids: ["requestId"],
+    audience: "self",
+    href: () => ROUTES.teacherApprovals,
+  },
+  // …and what came of it, to the branch's OWNERs and MANAGERs: the teacher
+  // accepted but the time or room had gone, declined, or never answered.
+  REQUEST_NEEDS_REVIEW: {
+    ids: ["requestId"],
+    audience: "relation",
+    href: () => ROUTES.centerApprovals,
+  },
+  REQUEST_TEACHER_DECLINED: {
+    ids: ["requestId"],
+    audience: "relation",
+    href: () => ROUTES.centerApprovals,
+  },
+  REQUEST_EXPIRED: {
+    ids: ["requestId"],
+    audience: "relation",
+    href: () => ROUTES.centerApprovals,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
+
+/** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
+export const REQUEST_OFFER_KINDS = [
+  "REQUEST_CHANGES_PROPOSED",
+  "REQUEST_NEEDS_REVIEW",
+  "REQUEST_TEACHER_DECLINED",
+  "REQUEST_EXPIRED",
+] as const satisfies readonly NotificationKind[];
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
 export const BILLING_NOTICE_KINDS = [
@@ -430,6 +463,9 @@ export const dedupeKeys = {
   familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
   // AA10: one notice per registration — the joining record and the moment.
   workspaceJoined: (studentProfileId: string, at: Date) => `workspace-joined:${studentProfileId}:${at.getTime()}`,
+  // AA14 (U4): one notice per offer — a second version of the same request is a new one.
+  requestOffer: (kind: (typeof REQUEST_OFFER_KINDS)[number], requestId: string, counterAt: Date) =>
+    `${kind}:${requestId}:${counterAt.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

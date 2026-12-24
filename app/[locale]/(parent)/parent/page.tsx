@@ -12,9 +12,13 @@ import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { ROUTES } from "@/lib/routes";
-import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
+import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
+import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { ChildPurchasesCard } from "@/components/parent/child-purchases-card";
+import { childPaymentText } from "@/components/parent/child-payment-text";
+import { sameChild } from "./child-places";
 import { ChildSelector } from "./child-selector";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
@@ -50,6 +54,8 @@ type UpcomingRow = {
   movedFrom: { date: Date; startTime: string } | null;
   /** AA12 (T36): the teacher's note for students. */
   note: string | null;
+  /** AA14 (A2): the child's own payment for it, when they paid already. */
+  payment: ChildPayment | null;
 };
 
 type PastRow = {
@@ -62,7 +68,8 @@ type PastRow = {
   /** AA12 (T51): Present / Late / Absent, or Not marked yet. */
   attendanceStatus: ScheduleStatus;
   isDropIn: boolean;
-  paidAmount: number | null;
+  /** AA14 (A2, D-AA14-22): what the child paid, at a branch or a workspace — never a share or a cut. */
+  payment: ChildPayment | null;
   teacherName: string;
   /** AA12 (T51): running now — also under "Now". */
   live: boolean;
@@ -75,15 +82,15 @@ type PastRow = {
  * requested single sessions, past attendance), against that child's own
  * `centerId`/`studentProfileId`. This is what makes "never a superset of
  * what the child can see" true by construction: a parent never sees anything
- * this module doesn't already expose to the student themselves.
+ * this module doesn't already expose to the student themselves — except, since
+ * AA14 (A2, the user's decision), the child's own paid amounts and purchases
+ * (`lib/db/child-money.ts`), at a workspace too.
  */
 async function loadChildSchedule(
   centerId: string,
   studentProfileId: string,
   timeZone: string,
   locale: string,
-  /** AA9 (T49): a workspace's money is never shown to a parent. */
-  showMoney: boolean,
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
   const now = new Date();
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
@@ -110,7 +117,14 @@ async function loadChildSchedule(
       ...bookedStarted.map((entry) => entry.session.teacherId),
     ]),
   ];
-  const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
+  const [names, payments] = await Promise.all([
+    teacherDisplayNames(prisma, centerId, teacherIds, locale),
+    childSessionPayments(prisma, centerId, studentProfileId, [
+      ...schedule.upcoming.map((row) => row.id),
+      ...bookedSessions.map((entry) => entry.session.id),
+      ...schedule.started.map((row) => row.session.id),
+    ]),
+  ]);
 
   const toUpcoming = (row: (typeof schedule.upcoming)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
     sessionId: row.id,
@@ -123,6 +137,7 @@ async function loadChildSchedule(
     bookingStatus,
     movedFrom: row.rescheduledFrom,
     note: row.studentNote,
+    payment: payments.get(row.id) ?? null,
   });
   const upcoming = [
     ...schedule.upcoming.map((row) => toUpcoming(row)),
@@ -139,7 +154,7 @@ async function loadChildSchedule(
       ...sessionLabelParts(locale, row.session),
       attendanceStatus: row.status,
       isDropIn: row.isDropIn,
-      paidAmount: showMoney ? (row.payments[0]?.amount ?? null) : null,
+      payment: payments.get(row.session.id) ?? null,
       teacherName: names.get(row.session.teacherId) ?? "—",
       live: row.live,
       note: row.session.studentNote,
@@ -153,7 +168,7 @@ async function loadChildSchedule(
       ...sessionLabelParts(locale, entry.session),
       attendanceStatus: "NOT_MARKED",
       isDropIn: false,
-      paidAmount: null,
+      payment: null,
       teacherName: names.get(entry.session.teacherId) ?? "—",
       live: entry.live,
       note: entry.session.studentNote,
@@ -242,13 +257,19 @@ export default async function ParentPage({
   // R7b: "today" is the selected child's own centre's calendar day.
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
-  const { upcoming, past, homeworkSessions } = await loadChildSchedule(
-    selected.centerId,
-    selected.studentProfileId,
-    timeZone,
-    locale,
-    !selected.workspace,
-  );
+  const [{ upcoming, past, homeworkSessions }, purchases] = await Promise.all([
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale),
+    // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
+    Promise.all(
+      sameChild(session.children, selected).map(async (place) => {
+        const [rows, zone] = await Promise.all([
+          childPurchases(prisma, place.centerId, place.studentProfileId),
+          centerTimeZone(prisma, place.centerId),
+        ]);
+        return rows.map((row) => ({ ...row, place: place.centerName, zone }));
+      }),
+    ).then((lists) => lists.flat().sort((a, b) => b.soldAt.getTime() - a.soldAt.getTime())),
+  ]);
   const tNow = await getTranslations("ScheduleNow");
   const homeworkHref = (sessionId: string) =>
     `${ROUTES.parentAssessments}?child=${encodeURIComponent(selected.studentProfileId)}&session=${encodeURIComponent(sessionId)}`;
@@ -342,6 +363,7 @@ export default async function ParentPage({
                       <span>{formatDate(row.date, locale)}</span>
                       <span>{formatTimeRange(row.startTime, row.endTime, locale)}</span>
                       {row.roomName ? <span>{row.roomName}</span> : null}
+                      {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
                     </p>
                     {/* U2 — a replacement says where it came from. */}
                     {row.movedFrom ? (
@@ -393,7 +415,7 @@ export default async function ParentPage({
                       <span>{formatDate(row.date, locale)}</span>
                       <span>{formatTime(row.startTime, locale)}</span>
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
-                      {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
+                      {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
                     </p>
                     <SessionNoteDetail note={row.note} />
                   </div>
@@ -409,6 +431,8 @@ export default async function ParentPage({
             )}
           </CardContent>
         </Card>
+
+        <ChildPurchasesCard childName={selected.childName} purchases={purchases} />
       </ResultsRegion>
     </div>
   );

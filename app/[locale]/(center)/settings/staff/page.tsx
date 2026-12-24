@@ -34,7 +34,7 @@ import { membershipBranchGrantsFor } from "@/lib/db/permissions";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/shared/empty-state";
-import { signatureUrl } from "@/lib/db/signatures";
+import { ownersFromOtherBranches, signaturesAt, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { displayName } from "@/lib/person-name";
 
@@ -54,13 +54,24 @@ export default async function StaffSettingsPage() {
   // Y2 (D-Y02): one an Owner *removed* is not (`staffMembershipFilter`).
   // Centre staff only (R9): teachers — members or pending invitations — are
   // managed on the Teachers page and filtered out here in the data layer.
-  const [members, invitations, inviteBranches] = await Promise.all([
+  const [members, invitations, inviteBranches, otherOwners] = await Promise.all([
     db.memberships.listStaffWithUser(),
     db.invitations.listStaff({ status: "PENDING" }),
     // F1: every branch where this actor may invite — the same permission the
     // action checks, resolved per branch.
     branchesWithPermission("membership.role.assign"),
+    // AA14 (A3) — the center's Owners whose membership is at another branch.
+    ownersFromOtherBranches(prisma, ctx.center.id),
   ]);
+  // What prints for each of them here: their own, or one kept at another branch.
+  const signatures = await signaturesAt(prisma, ctx.center.id, [
+    ...members.map((member) => member.userId),
+    ...otherOwners.map((owner) => owner.userId),
+  ]);
+  const signedElsewhere = (userId: string) => {
+    const signature = signatures.get(userId);
+    return signature && signature.centerId !== ctx.center.id ? branchName(signature.center, locale) : null;
+  };
 
   const canManage = ctxCan(ctx, "staff.manage");
   const canManageOwners = ctxCan(ctx, "center.ownership.manage");
@@ -86,6 +97,7 @@ export default async function StaffSettingsPage() {
       has: member.signatureKey !== null,
       url: signatureUrls.get(member.id) ?? null,
       canEdit: canSign(member),
+      from: signedElsewhere(member.userId),
     },
     name: displayName(member.user, locale),
     email: member.user.email,
@@ -193,6 +205,40 @@ export default async function StaffSettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {otherOwners.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("otherOwners.title")}</CardTitle>
+            <CardDescription>{t("otherOwners.description")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col divide-y divide-border-subtle">
+              {otherOwners.map((owner) => {
+                const from = signedElsewhere(owner.userId);
+                return (
+                  <li
+                    key={owner.userId}
+                    className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words text-text-primary" dir="auto">
+                        {displayName(owner.user, locale)}
+                      </p>
+                      <p className="text-xs break-words text-text-secondary">
+                        {t("otherOwners.role", { role: tRoles("OWNER"), branch: branchName(owner.homeBranch, locale) })}
+                      </p>
+                    </div>
+                    <span className="text-xs break-words text-text-secondary">
+                      {from ? t("signature.from", { branch: from }) : t("signature.none")}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

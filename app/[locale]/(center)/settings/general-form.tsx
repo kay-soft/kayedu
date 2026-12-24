@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { saveGeneralSettingsAction } from "@/app/[locale]/(center)/settings/actions";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { ErrorSummary } from "@/components/shared/error-summary";
+import { Field } from "@/components/shared/field";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import {
@@ -19,6 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { CENTER_TIMEZONES } from "@/lib/branch-setup";
+import { formatNumber } from "@/lib/format";
+import { TEACHER_CONFIRM_DAYS } from "@/lib/request-offers";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { ADDRESS_MAX, MAP_URL_MAX } from "@/lib/map-url";
 import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalSettingsSchema } from "@/lib/validation/settings";
@@ -41,6 +44,8 @@ export type GeneralSettingsValues = {
   publicListing: boolean;
   /** Y9 (D-Y09) — "Any teacher can send class and session requests". */
   openToTeacherRequests: boolean;
+  /** AA14 (U4) — how long a teacher has to confirm the branch's changes, in days. */
+  teacherConfirmDays: number;
   /** Y15 (D-Y15) — the branch's address and Google Maps link ("" = not set). */
   address: string;
   mapUrl: string;
@@ -337,6 +342,21 @@ function GeneralSettingsFormFields({
             description={t("teacherRequestsHint")}
             defaultChecked={values.openToTeacherRequests}
           />
+          <Field
+            id="teacherConfirmDays"
+            label={t("teacherConfirmDays")}
+            hint={t("teacherConfirmDaysHint")}
+            error={fieldErrors?.teacherConfirmDays ? tErrors(fieldErrors.teacherConfirmDays) : undefined}
+            className="mt-4 @lg:max-w-xs"
+          >
+            <Select id="teacherConfirmDays" name="teacherConfirmDays" defaultValue={String(values.teacherConfirmDays)}>
+              {TEACHER_CONFIRM_DAYS.map((days) => (
+                <option key={days} value={days}>
+                  {t("teacherConfirmDaysOption", { count: days, days: formatNumber(days, locale) })}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </CardContent>
       </Card>
 

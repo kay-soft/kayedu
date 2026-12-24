@@ -10,11 +10,14 @@ import {
 } from "@/app/[locale]/(center)/approvals/teacher-request-actions";
 import { approveBookingAction, declineBookingAction } from "@/app/[locale]/(center)/approvals/actions";
 import { ScheduleRequestCardActions } from "@/app/[locale]/(center)/approvals/schedule-request-card-actions";
+import { expireOffersAt } from "@/lib/db/request-offers";
 import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
+import type { OfferRequestType } from "@/lib/request-offers";
 import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import type { ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
 import type { NewSessionClassOption, SessionRequestPrefill } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { BookingActions } from "@/components/center/booking-actions";
+import { WaitingForTeacher } from "@/components/center/waiting-for-teacher";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -64,6 +67,13 @@ const APPROVALS_TABS = [
 ] as const;
 type ApprovalsTab = (typeof APPROVALS_TABS)[number];
 
+/** AA14 (U4) — the request type a tab's "Waiting for the teacher" lists. */
+const OFFER_TYPE_OF_TAB: Partial<Record<ApprovalsTab, OfferRequestType>> = {
+  classRequests: "NEW_CLASS",
+  sessionRequests: "NEW_SESSION",
+  scheduleChanges: "RESCHEDULE_SESSION",
+};
+
 /**
  * The Approvals queue (spec §4.1 item 9): every PENDING `ChangeRequest`
  * (types NEW_CLASS and NEW_SESSION), `Reservation` and single-session booking
@@ -81,6 +91,11 @@ type ApprovalsTab = (typeof APPROVALS_TABS)[number];
  * **Decline** may also block a non-member's future requests. F7's tabs stay;
  * the teacher queues gain a **Teacher** filter and a **newest / oldest** sort
  * (`?teacher=`, `?sort=newest`; oldest first by default).
+ *
+ * AA14 (U4): saving the dialog with something the teacher did not ask for
+ * creates nothing — their request waits for them, under **Waiting for the
+ * teacher** below the queues, until they answer, the time runs out or the
+ * branch withdraws the offer.
  */
 export default async function ApprovalsPage({
   searchParams,
@@ -97,12 +112,16 @@ export default async function ApprovalsPage({
   // Only the queues the selected tab shows are read; "All" reads every one.
   const shows = (...kinds: ApprovalsTab[]) => tab === "all" || kinds.includes(tab);
   const newest = rawSort === "newest";
+  const showsOffers = tab === "all" || OFFER_TYPE_OF_TAB[tab] !== undefined;
 
   const t = await getTranslations("Approvals");
   const tDays = await getTranslations("Classes");
   const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
+
+  // AA14 (U4): offers past their time are moved to Expired before anything reads them (rule 12).
+  await expireOffersAt(prisma, ctx.center.id);
 
   // F7 — every number on this screen (the tabs, the header, the "showing N of
   // M" notes) is one `pendingApprovalCounts` read, the same one the sidebar
@@ -134,6 +153,7 @@ export default async function ApprovalsPage({
     roomLinks,
     terms,
     allBookings,
+    offered,
   ] = await Promise.all([
     shows("classRequests")
       ? db.changeRequests.list({ status: "PENDING", type: "NEW_CLASS", ...byTeacher }, newest ? newestFirst : oldestFirst)
@@ -155,6 +175,13 @@ export default async function ApprovalsPage({
     shows("classRequests") ? db.terms.listActive() : [],
     // F6 — pending single-session bookings; an expired one is left out.
     shows("bookings") ? db.sessionBookings.listPending() : [],
+    // AA14 (U4): what this branch changed and the teacher has still to answer — not pending here, so in no count.
+    showsOffers
+      ? db.changeRequests.list(
+          { status: "AWAITING_TEACHER", ...(tab === "all" ? {} : { type: OFFER_TYPE_OF_TAB[tab] }), ...byTeacher },
+          oldestFirst,
+        )
+      : [],
   ]);
   const bookings = allBookings.slice(0, APPROVALS_PAGE_SIZE);
   // SEC-25: each queue shows one page; the rest wait behind it, counted.
@@ -216,6 +243,20 @@ export default async function ApprovalsPage({
   const classGroupById = new Map(classGroups.map((classGroup) => [classGroup.id, classGroup]));
   const roomNameById = new Map(rooms.map((room) => [room.id, room.name]));
   const activeRoomIds = new Set(rooms.filter((room) => room.active).map((room) => room.id));
+  /** AA14 (U3) — the rooms a teacher would like, when the branch can still use them: the dialog opens on them. */
+  const wishedRooms = (details: { preferredRoomId?: string | null; preferredExtraRoomIds?: string[] }) => {
+    const ids = details.preferredRoomId ? [details.preferredRoomId, ...(details.preferredExtraRoomIds ?? [])] : [];
+    return ids.length > 0 && ids.every((id) => activeRoomIds.has(id)) ? { roomId: ids[0], extraRoomIds: ids.slice(1) } : null;
+  };
+  const preferredRoomDetail = (details: { preferredRoomId?: string | null; preferredExtraRoomIds?: string[] }): RequestDetail | null =>
+    details.preferredRoomId
+      ? {
+          label: t("teacherRequests.preferredRoom"),
+          value: [details.preferredRoomId, ...(details.preferredExtraRoomIds ?? [])]
+            .map((id) => roomNameById.get(id) ?? tCommon("none"))
+            .join(" + "),
+        }
+      : null;
 
   const totalPending = counts.total;
   const tabCounts: Record<ApprovalsTab, number> = {
@@ -370,6 +411,7 @@ export default async function ApprovalsPage({
                     ...(details.sessionBookingMode ? { sessionBookingMode: details.sessionBookingMode } : {}),
                     ...(details.maxBookingSeats !== null ? { maxBookingSeats: String(details.maxBookingSeats) } : {}),
                     ...(details.startDate && details.endDate ? { startDate: details.startDate, endDate: details.endDate } : {}),
+                    ...wishedRooms(details),
                   },
                 };
 
@@ -404,6 +446,7 @@ export default async function ApprovalsPage({
                               ),
                             }
                           : null,
+                        preferredRoomDetail(details),
                         details.proposedPrice !== null
                           ? { label: t("teacherRequests.proposedPrice"), value: money(details.proposedPrice)! }
                           : null,
@@ -487,7 +530,7 @@ export default async function ApprovalsPage({
                       .filter(Boolean)
                       .join(" · ")
                   : classLabel ?? t("sessionRequests.classGone");
-                const preferred = details.preferredRoomId && activeRoomIds.has(details.preferredRoomId) ? details.preferredRoomId : null;
+                const preferred = wishedRooms(details);
                 const prefill: SessionRequestPrefill = {
                   id: request.id,
                   mode: oneOff ? "oneOff" : "class",
@@ -497,8 +540,9 @@ export default async function ApprovalsPage({
                   date: details.date,
                   startTime: details.startTime,
                   endTime: details.endTime,
-                  roomId: preferred ?? (classGroup?.roomId || null),
-                  extraRoomIds: preferred ? [] : classGroup?.roomId ? classGroup.extraRooms.map((extra) => extra.roomId) : [],
+                  roomId: preferred?.roomId ?? (classGroup?.roomId || null),
+                  extraRoomIds:
+                    preferred?.extraRoomIds ?? (classGroup?.roomId ? classGroup.extraRooms.map((extra) => extra.roomId) : []),
                   title: details.title ?? "",
                   subjectId: details.subjectId ?? "",
                   gradeId: details.gradeId ?? "",
@@ -539,12 +583,7 @@ export default async function ApprovalsPage({
                             ltr: true,
                           }
                         : null,
-                      details.preferredRoomId
-                        ? {
-                            label: t("teacherRequests.preferredRoom"),
-                            value: roomNameById.get(details.preferredRoomId) ?? tCommon("none"),
-                          }
-                        : null,
+                      preferredRoomDetail(details),
                       details.proposedPrice !== null
                         ? { label: t("teacherRequests.proposedPrice"), value: money(details.proposedPrice)! }
                         : null,
@@ -597,6 +636,7 @@ export default async function ApprovalsPage({
                       ? ctxCan(ctx, "session.cancel")
                       : canApproveClass;
                 const reschedule = type === "RESCHEDULE_SESSION" ? readRescheduleRequest(request.payload) : null;
+                const wished = reschedule ? wishedRooms(reschedule) : null;
                 let actions: ReactNode = needsPermission;
                 if (canApprove && type === "RESCHEDULE_SESSION" && session && reschedule) {
                   actions = (
@@ -610,8 +650,8 @@ export default async function ApprovalsPage({
                       roomSet={{
                         rooms: dialogData.rooms,
                         roomLinks,
-                        roomId: session.roomId ?? "",
-                        extraRoomIds: session.roomId ? session.extraRooms.map((extra) => extra.roomId) : [],
+                        roomId: wished?.roomId ?? session.roomId ?? "",
+                        extraRoomIds: wished?.extraRoomIds ?? (session.roomId ? session.extraRooms.map((extra) => extra.roomId) : []),
                         noneLabel: tCommon("none"),
                       }}
                       context={context}
@@ -639,6 +679,7 @@ export default async function ApprovalsPage({
                       details={withValue([
                         summary.current ? { label: t("scheduleRequests.currentSlot"), value: summary.current } : null,
                         summary.proposed ? { label: t("scheduleRequests.proposedSlot"), value: summary.proposed } : null,
+                        reschedule ? preferredRoomDetail(reschedule) : null,
                         summary.lastDate ? { label: t("scheduleRequests.lastDate"), value: summary.lastDate } : null,
                         classGroup
                           ? { label: t("teacherRequests.period"), value: formatDayRange(classGroup.startDate, classGroup.endDate, locale) }
@@ -753,6 +794,11 @@ export default async function ApprovalsPage({
           ) : null}
         </div>
       )}
+      {offered.length > 0 ? (
+        <div className="mt-8">
+          <WaitingForTeacher centerId={ctx.center.id} requests={offered} />
+        </div>
+      ) : null}
       </ResultsRegion>
     </div>
   );

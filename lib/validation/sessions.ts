@@ -578,7 +578,11 @@ export type SessionActionState = SlotConflictState & {
     | "closed"
     // Y11 (D-Y11) — the session-wide discount was set / cleared.
     | "discountSet"
-    | "discountCleared";
+    | "discountCleared"
+    // AA14 (U4) — approving changed the teacher's request: it went back to them, nothing is created or moved yet.
+    | "offered";
+  /** With `offered`: until when the teacher can answer, formatted. */
+  offerDeadline?: string;
   match?: SessionMatchCandidate;
   /** AA6 — the students an error is about, joined for the page's language ("discountExceedsShare"). */
   errorNames?: string;

@@ -119,7 +119,8 @@ export type ExistingScheduleSlot = ScheduleSlot &
  * `lib/db/slot-conflicts.ts`'s `describeConflicts`, never here.
  */
 export type ScheduleConflict = {
-  type: "teacher" | "room";
+  /** AA14 (U2): "hours" — outside the branch's opening hours (`lib/branch-hours.ts`), no other booking involved. */
+  type: "teacher" | "room" | "hours";
   /** The other booking's class — null when it is a one-time session (R5). */
   classGroupId: string | null;
   className: string;
@@ -131,7 +132,17 @@ export type ScheduleConflict = {
   endTime?: string;
   /** The clashing session (session conflicts only). */
   sessionId?: string;
+  /** "hours" only: that day's hours, and on how many dates of a class it happens. */
+  hours?: { closed: boolean; opensAt: string | null; closesAt: string | null };
+  dates?: number;
 };
+
+/** What makes two reads of a conflict the same one (AA14: the clashes a branch accepted with its offer). */
+export function conflictKey(conflict: ScheduleConflict): string {
+  return conflict.type === "hours"
+    ? ["hours", conflict.date ?? "", conflict.startTime ?? "", conflict.endTime ?? "", conflict.hours?.opensAt ?? "-", conflict.hours?.closesAt ?? "-"].join("|")
+    : [conflict.type, conflict.sessionId ?? "", conflict.roomId ?? conflict.teacherId ?? "", conflict.date ?? "", conflict.startTime ?? "", conflict.endTime ?? ""].join("|");
+}
 
 /** The whole set of rooms a booking occupies (R3). */
 export function occupiedRoomIds(occupant: RoomOccupant): string[] {
@@ -485,6 +496,20 @@ export const CONFLICT_POLICY = "WARN" as const;
  */
 export type ConflictDecision = "proceed" | "needsConfirmation";
 
+/**
+ * What the person agreed to: every conflict (`confirmConflicts`, the "I
+ * understand" tick), or — AA14 (U4), when a teacher accepts a branch's offer —
+ * exactly the ones the branch confirmed when it made it (`knownConflicts`,
+ * `conflictKey`): a clash that appeared since is not agreed to.
+ */
+export type ConflictAgreement = { confirmConflicts: boolean; knownConflicts?: ReadonlySet<string> };
+
+export function conflictsAgreed(conflicts: readonly ScheduleConflict[], agreement: ConflictAgreement): boolean {
+  if (agreement.confirmConflicts) return true;
+  const known = agreement.knownConflicts;
+  return known !== undefined && conflicts.every((conflict) => known.has(conflictKey(conflict)));
+}
+
 export function decideConflicts(
   conflictCount: number,
   // Kept in the signature for the writers' options; never consulted (Z3).
@@ -501,7 +526,7 @@ export function decideConflicts(
  * `dayOfWeek` for a weekly-slot clash.
  */
 export type SlotConflictInfo = {
-  type: "teacher" | "room";
+  type: "teacher" | "room" | "hours";
   className: string;
   roomName: string | null;
   teacherName: string | null;
@@ -520,6 +545,9 @@ export type SlotConflictInfo = {
   bookedTeacherName: string | null;
   /** Y5 — the other booking's primary room, shown on a teacher line. */
   bookedRoomName: string | null;
+  /** AA14 (U2), an "hours" line: the day's hours, and on how many dates of a class. */
+  hours?: { closed: boolean; opensAt: string | null; closesAt: string | null } | null;
+  dates?: number | null;
 };
 
 // ── Busy times in the time picker (Y5, docs/04 §11.15) ────────────────────
@@ -529,12 +557,14 @@ export type SlotConflictInfo = {
  * chosen date, or a class's own weekly session somewhere in the period.
  * `someDates` (amber): only individual sessions (an extra or one-time
  * session) clash, on `dates` days of the period. Times only — never a name:
- * the conflict notice is what names the booking.
+ * the conflict notice is what names the booking. AA14 (U2): `closed` (grey)
+ * is outside the branch's opening hours (`closedIntervals`), where a teacher's
+ * request is refused.
  */
 export type BusyInterval = {
   startTime: string;
   endTime: string;
-  tone: "taken" | "someDates";
+  tone: "taken" | "someDates" | "closed";
   dates: number;
 };
 
@@ -594,16 +624,16 @@ export function busyByWeekday(sessions: readonly BusySession[]): BusyInterval[][
  * A **start** clashes inside `[start, end)`. An **end** clashes when the
  * range `(from, minute)` overlaps a window — or, with no valid start yet,
  * inside `(start, end]`. Half-open like `timeRangesOverlap`: a range ending
- * exactly when a booking starts is free. Red wins over amber; for amber the
- * largest date count is reported.
+ * exactly when a booking starts is free. Closed wins over red, red over amber;
+ * for amber the largest date count is reported.
  */
 export function busyToneAt(
   intervals: readonly BusyInterval[],
   minute: number,
   edge: "start" | "end",
   from?: number | null,
-): { tone: "taken" | "someDates"; dates: number } | null {
-  let found: { tone: "taken" | "someDates"; dates: number } | null = null;
+): Pick<BusyInterval, "tone" | "dates"> | null {
+  let found: Pick<BusyInterval, "tone" | "dates"> | null = null;
   for (const interval of intervals) {
     const s = parseTimeToMinutes(interval.startTime);
     const e = parseTimeToMinutes(interval.endTime);
@@ -614,8 +644,9 @@ export function busyToneAt(
           ? from < e && s < minute
           : s < minute && minute <= e;
     if (!hit) continue;
-    if (interval.tone === "taken") return { tone: "taken", dates: interval.dates };
-    if (!found || interval.dates > found.dates) found = { tone: "someDates", dates: interval.dates };
+    if (interval.tone === "closed") return { tone: "closed", dates: interval.dates };
+    if (found?.tone === "taken") continue;
+    if (interval.tone === "taken" || !found || interval.dates > found.dates) found = { tone: interval.tone, dates: interval.dates };
   }
   return found;
 }

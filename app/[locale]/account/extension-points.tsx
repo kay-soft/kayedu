@@ -25,7 +25,7 @@ import { SignatureControls } from "@/components/shared/signature-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { premiumStatus } from "@/lib/auth/premium";
-import { branchName } from "@/lib/branch-name";
+import { branchName, orgName } from "@/lib/branch-name";
 import { hasDefaultSubject, hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { showsStudyDetails } from "@/lib/db/account-study";
@@ -453,7 +453,9 @@ export async function AssistantSection({ user }: AccountSectionProps) {
 /**
  * Account → Signature (AA7, T29; docs/04 §11.43): the person's own signature at
  * each branch they work at as staff — printed beside "Paid by" when they pay a
- * teacher. Nothing for anyone who is not centre staff (a teacher signs by hand).
+ * teacher. An Owner's comes first and is used at every branch of their center
+ * (AA14, A3); a branch row under it wins at its own branch. Nothing for anyone
+ * who is not centre staff (a teacher signs by hand).
  */
 export async function SignatureSection({ user }: AccountSectionProps) {
   const rows = await ownSignatureRows(prisma, user.id);
@@ -473,7 +475,14 @@ export async function SignatureSection({ user }: AccountSectionProps) {
             {rows.map((row, index) => (
               <li key={row.membershipId} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium break-words text-text-primary">{branchName(row.center, locale)}</p>
+                  <p className="text-sm font-medium break-words text-text-primary">
+                    {row.usedAcross ? t("owner.title") : branchName(row.center, locale)}
+                  </p>
+                  {row.usedAcross ? (
+                    <p className="text-xs break-words text-text-secondary">
+                      {t("owner.usedAcross", { center: orgName(row.usedAcross, locale) })}
+                    </p>
+                  ) : null}
                   <p className="text-xs text-text-secondary">
                     {tRoles(row.role)} · {row.signatureKey ? t("onFile") : t("none")}
                   </p>

@@ -236,6 +236,8 @@ export async function describeConflicts(
       dayOfWeek: conflict.dayOfWeek ?? null,
       startTime: conflict.startTime ?? null,
       endTime: conflict.endTime ?? null,
+      hours: conflict.hours ?? null,
+      dates: conflict.dates ?? null,
       // A session id only when it resolved inside this centre — never a link out.
       sessionId: conflict.sessionId && sessionTeacher.has(conflict.sessionId) ? conflict.sessionId : null,
       classGroupId: conflict.classGroupId,
@@ -334,6 +336,8 @@ export async function writeConfirmedConflictAudit(
     entityId: input.entityId,
     after: {
       context: input.context,
+      // AA14 (U2): saved outside the branch's opening hours, knowingly.
+      ...(input.conflicts.some((conflict) => conflict.type === "hours") ? { outsideHours: true } : {}),
       conflicts: input.conflicts.map((conflict) => ({
         type: conflict.type,
         classGroupId: conflict.classGroupId,
@@ -344,6 +348,7 @@ export async function writeConfirmedConflictAudit(
         dayOfWeek: conflict.dayOfWeek ?? null,
         startTime: conflict.startTime ?? null,
         endTime: conflict.endTime ?? null,
+        ...(conflict.hours ? { opensAt: conflict.hours.opensAt, closesAt: conflict.hours.closesAt, dates: conflict.dates ?? 1 } : {}),
       })),
     },
   });

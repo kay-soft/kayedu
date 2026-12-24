@@ -5,7 +5,7 @@ import { AlertTriangle, ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Checkbox } from "@/components/ui/checkbox";
-import { formatDate, formatTimeRange } from "@/lib/format";
+import { formatDate, formatNumber, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import type { SlotConflictInfo } from "@/lib/scheduling";
@@ -28,6 +28,9 @@ import { cn } from "@/lib/utils";
  * name links to it: the clashing session's page, else the class's page, in
  * a **new tab** so the dialog keeps what was typed. `workspaceId` points the
  * links at a PERSONAL workspace's own pages instead of the branch's.
+ *
+ * AA14 (U2): the same notice lists a time outside the branch's opening hours
+ * ("hours" lines) — staff are warned, never refused — under the one tick.
  *
  * Z-FIX2 (D-Z-FIX2): this module imports no Server Action, so a PERSONAL
  * workspace's forms — the owner's and an assistant's — use it without
@@ -77,7 +80,30 @@ export function SlotConflictNotice({
     return null;
   };
 
+  const booked = conflicts.some((conflict) => conflict.type !== "hours");
+  const outside = conflicts.some((conflict) => conflict.type === "hours");
+
+  const hoursLine = (conflict: SlotConflictInfo) => {
+    const closed = conflict.hours?.closed || !conflict.hours?.opensAt || !conflict.hours.closesAt;
+    const dates = conflict.dates ?? 1;
+    const values = {
+      hours: closed ? "" : formatTimeRange(conflict.hours!.opensAt!, conflict.hours!.closesAt!, locale),
+      time: conflict.startTime && conflict.endTime ? formatTimeRange(conflict.startTime, conflict.endTime, locale) : "",
+      day:
+        dates > 1 && conflict.dayOfWeek !== null
+          ? (dayNames[conflict.dayOfWeek] ?? "")
+          : conflict.date
+            ? formatDate(new Date(`${conflict.date}T12:00:00.000Z`), locale)
+            : "",
+      dates: formatNumber(dates, locale),
+      count: dates,
+    };
+    const kind = closed ? "closed" : "outside";
+    return t(dates > 1 ? `${kind}Weekly` : `${kind}OnDate`, values);
+  };
+
   const line = (conflict: SlotConflictInfo) => {
+    if (conflict.type === "hours") return hoursLine(conflict);
     const time =
       conflict.startTime && conflict.endTime
         ? formatTimeRange(conflict.startTime, conflict.endTime, locale)
@@ -130,7 +156,7 @@ export function SlotConflictNotice({
     >
       <p className="flex items-start gap-2 font-medium">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        <span className="min-w-0">{t("warnTitle")}</span>
+        <span className="min-w-0">{t(booked ? (outside ? "warnTitleBoth" : "warnTitle") : "warnTitleHours")}</span>
       </p>
       <ul className="flex flex-col gap-1 ps-6">
         {conflicts.map((conflict, index) => (
@@ -150,8 +176,8 @@ export function SlotConflictNotice({
           onCheckedChange={(checked) => onConfirmedChange(checked === true)}
         />
         <span className="flex flex-col">
-          <span className="font-medium">{labels?.confirm ?? t("confirm")}</span>
-          <span className="text-xs text-text-secondary">{t("confirmHint")}</span>
+          <span className="font-medium">{labels?.confirm ?? t(booked ? "confirm" : "confirmHours")}</span>
+          <span className="text-xs text-text-secondary">{t(booked ? "confirmHint" : "confirmHoursHint")}</span>
         </span>
       </label>
     </div>

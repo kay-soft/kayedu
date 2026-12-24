@@ -407,12 +407,15 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await page.waitForURL(new RegExp(`/${appLocale}/teachers(\\?.*)?$`));
 });
 
-// Y9 (D-Y09) — approve with edits: a teacher who is not a member here asks
-// Downtown for a class (a fixture request, as the teach-here form writes it);
-// the manager filters the queue to that teacher, opens Approve (the New class
-// dialog, prefilled), edits the time and saves — the class is created with the
-// edited time, the request APPROVED and the teacher added, in one step.
-test("@write approvals: a non-member's class request is approved with an edited time", async ({ as, appLocale, msg }) => {
+// Y9 (D-Y09) — a teacher who is not a member here asks Downtown for a class (a
+// fixture request, as the teach-here form writes it); the manager filters the
+// queue to that teacher and opens Approve (the New class dialog, prefilled).
+// AA14 (U4), OLD -> NEW: "saving with an edited time creates the class at once" →
+// an edited time creates nothing and waits for the teacher (Withdraw offer takes
+// it back); saved as the teacher asked, the class is created, the request
+// APPROVED and the teacher added, in one step. The hours are outside Downtown's
+// opening hours: staff confirm once more, and may (AA14, U2).
+test("@write approvals: an edited class request waits for the teacher; saved unchanged, the class is created", async ({ as, appLocale, msg }) => {
   const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
   const db = new PrismaClient();
   let classGroupId: string | null = null;
@@ -452,7 +455,11 @@ test("@write approvals: a non-member's class request is approved with an edited 
     const page = await as("manager");
     await page.goto(`/${appLocale}/approvals?type=classRequests&teacher=${teacher.id}`);
     await expectHealthy(page, appLocale);
-    const card = page.locator("article").filter({ hasText: `Requester ${tag}` }).first();
+    const card = page
+      .locator("article")
+      .filter({ hasText: `Requester ${tag}` })
+      .filter({ has: page.getByRole("button", { name: msg("Approvals.approve"), exact: true }) })
+      .first();
     await expect(card).toBeVisible();
     // Who asked (decision 5): not a member here.
     await expect(card.getByText(msg("Approvals.teacherRequests.notMember"), { exact: true })).toBeVisible();
@@ -473,6 +480,32 @@ test("@write approvals: a non-member's class request is approved with an edited 
     await submitConfirmingConflicts(dialog, appLocale, msg("Classes.request.submit"));
     await expect(dialog).toBeHidden();
 
+    // Changed: nothing exists yet, and the request waits for the teacher.
+    const waiting = await db.changeRequest.findUniqueOrThrow({ where: { id: request.id } });
+    expect([waiting.status, waiting.confirmBy !== null], "the branch's version waits for the teacher").toEqual(["AWAITING_TEACHER", true]);
+    expect(await db.classGroup.count({ where: { teacherId: teacher.id } }), "no class before the teacher accepts").toBe(0);
+    expect(await db.membership.count({ where: { userId: teacher.id } }), "nor a membership").toBe(0);
+    const offer = page
+      .locator("article")
+      .filter({ hasText: `Requester ${tag}` })
+      .filter({ has: page.getByRole("button", { name: msg("RequestOffers.withdraw"), exact: true }) })
+      .first();
+    await expect(offer).toContainText(msg("RequestOffers.waitingBadge"));
+    await expect(offer).toContainText(msg("RequestOffers.fields.slots"));
+    await offer.getByRole("button", { name: msg("RequestOffers.withdraw"), exact: true }).click();
+    await openDialog(page).getByRole("button", { name: msg("RequestOffers.withdraw"), exact: true }).click();
+    await expect
+      .poll(async () => (await db.changeRequest.findUniqueOrThrow({ where: { id: request.id } })).status, { message: "back in the queue" })
+      .toBe("PENDING");
+
+    // Saved as the teacher asked (05:00–05:30, their price); the room is the branch's to pick.
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: msg("Approvals.approve"), exact: true }).click();
+    await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    await choose(dialog, msg("RoomSets.room"), /.+/);
+    await submitConfirmingConflicts(dialog, appLocale, msg("Classes.request.submit"));
+    await expect(dialog).toBeHidden();
+
     const after = await db.changeRequest.findUniqueOrThrow({ where: { id: request.id } });
     expect(after.status, "the request is approved").toBe("APPROVED");
     const created = await db.classGroup.findFirst({
@@ -480,7 +513,7 @@ test("@write approvals: a non-member's class request is approved with an edited 
       include: { schedules: true },
     });
     classGroupId = created?.id ?? null;
-    expect(created?.schedules[0]?.startTime, "the class carries the EDITED time").toBe("06:00");
+    expect(created?.schedules[0]?.startTime, "the class carries the time the teacher asked for").toBe("05:00");
     const membership = await db.membership.findFirst({ where: { centerId: manager.centerId, userId: teacher.id, role: "TEACHER" } });
     expect(Boolean(membership?.active && membership.isTrustedTeacher), "the requester is now a trusted teacher here").toBe(true);
   } finally {

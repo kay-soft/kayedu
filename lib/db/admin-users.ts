@@ -16,13 +16,14 @@ import { generateTemporaryPassword } from "../auth/temporary-password.ts";
 import { PREMIUM_ENDING_SOON_DAYS, premiumNowWhere, premiumScheduledWhere } from "../auth/premium.ts";
 import { LIMITS, type LimitKey } from "../limits.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, zonedDateTimeToUtc } from "../scheduling.ts";
-import { likeSearchToken } from "../like.ts";
+import { arabicName, displayName, englishName } from "../person-name.ts";
+import { accountSearchWhere, parseSearch, rankPeople } from "../search.ts";
 import { setAccountGrade, type AccountGradeResult } from "./account-study.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { PLATFORM_CENTER } from "./platform.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
-import { phoneContains, searchWords } from "./students.ts";
+import { SEARCH_ORDER_CAP, inIdOrder } from "./people-search.ts";
 
 /**
  * **The platform admin's accounts console (Y19, D-Y19)** — Users, one user's
@@ -82,42 +83,50 @@ function cairoDayStart(day: string): Date {
   return zonedDateTimeToUtc(day, 0, DEFAULT_TIMEZONE);
 }
 
+const ORDER_SELECT = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
+  email: true,
+  phone: true,
+  contactPhone: true,
+  memberships: { select: { phone: true } },
+  studentProfiles: { select: { studentCode: true, phone: true } },
+} satisfies Prisma.UserSelect;
+
 /**
- * Name, email or phone — each typed word must match somewhere (the Reception
- * rule). A query written like a phone is one token in any format (`+20 100…`,
- * `0100…`, `100…`, a tail, Arabic digits), searched through `lib/phone.ts`'s
- * digits against every stored E.164 column that belongs to the person: the
- * account's `phone` and `contactPhone`, and each branch record's own phone.
+ * AA14 (U1): the ids of the accounts a query finds, in the one search's order
+ * (`lib/search.ts`) — the accounts' own names, email and phones, each branch
+ * record's phone, and the student codes.
  */
-export function adminUserSearchWhere(query: string): Prisma.UserWhereInput | undefined {
-  const typed = searchWords(query);
-  const tokens = typed.map(likeSearchToken).filter(Boolean).slice(0, 5);
-  if (typed.length === 0) return undefined;
-  if (tokens.length === 0) return { id: { in: [] } };
-  return {
-    AND: tokens.map((token) => {
-      const contains = { contains: token, mode: "insensitive" as const };
-      const phone = phoneContains(token);
-      return {
-        OR: [
-          // Z12 (D-Z12): either of the person's names.
-          { firstName: contains },
-          { lastName: contains },
-          { firstNameAr: contains },
-          { lastNameAr: contains },
-          { email: contains },
-          ...(phone
-            ? [
-                { phone },
-                { contactPhone: phone },
-                { memberships: { some: { phone } } },
-                { studentProfiles: { some: { phone } } },
-              ]
-            : []),
+async function rankedAccountIds(db: Db, query: string, where: Prisma.UserWhereInput, locale: string): Promise<string[]> {
+  const rows = await db.user.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: SEARCH_ORDER_CAP,
+    select: ORDER_SELECT,
+  });
+  return rankPeople(
+    query,
+    rows,
+    (row) => ({
+      person: {
+        names: [englishName(row), arabicName(row)],
+        codes: row.studentProfiles.map((profile) => profile.studentCode),
+        phones: [
+          row.phone,
+          row.contactPhone,
+          ...row.memberships.map((membership) => membership.phone),
+          ...row.studentProfiles.map((profile) => profile.phone),
         ],
-      };
+        email: row.email,
+      },
+      name: displayName(row, locale),
     }),
-  };
+    locale,
+  ).map((row) => row.id);
 }
 
 function kindWhere(kind: UserKind): Prisma.UserWhereInput {
@@ -164,7 +173,7 @@ function premiumWhere(filter: PremiumFilter, now: Date): Prisma.UserWhereInput {
 /** The list's `where` — search and every filter, ANDed. */
 export function adminUserListWhere(filters: AdminUserFilters, now: Date): Prisma.UserWhereInput {
   const parts: Prisma.UserWhereInput[] = [];
-  const search = adminUserSearchWhere(filters.query);
+  const search = accountSearchWhere(filters.query);
   if (search) parts.push(search);
   if (filters.kind) parts.push(kindWhere(filters.kind));
   if (filters.banned) parts.push({ bannedAt: filters.banned === "banned" ? { not: null } : null });
@@ -240,14 +249,23 @@ function toRow(row: Prisma.UserGetPayload<{ select: typeof LIST_SELECT }>): Admi
 
 type Forbidden = { ok: false; error: "forbidden" };
 
-/** Every account, newest first, 50 a page — searched and filtered. Platform admin only. */
+/** Every account, 50 a page — newest first, or in the search's order (AA14) when something is typed. Platform admin only. */
 export async function listAdminUsers(
   db: Db,
-  input: { actorUserId: string | null | undefined; filters: AdminUserFilters; page: number; now?: Date },
+  input: { actorUserId: string | null | undefined; filters: AdminUserFilters; page: number; now?: Date; locale?: string },
 ): Promise<{ ok: true; rows: AdminUserRow[]; total: number } | Forbidden> {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
   const where = adminUserListWhere(input.filters, input.now ?? new Date());
   const page = Math.max(1, Math.floor(input.page));
+  if (parseSearch(input.filters.query).kind !== "empty") {
+    const [ranked, matched] = await Promise.all([
+      rankedAccountIds(db, input.filters.query, where, input.locale ?? "en"),
+      db.user.count({ where }),
+    ]);
+    const ids = ranked.slice((page - 1) * ADMIN_USERS_PAGE_SIZE, page * ADMIN_USERS_PAGE_SIZE);
+    const found = await db.user.findMany({ where: { id: { in: ids } }, select: LIST_SELECT });
+    return { ok: true, rows: inIdOrder(ids, found).map(toRow), total: matched };
+  }
   const [rows, total] = await Promise.all([
     db.user.findMany({
       where,
@@ -264,13 +282,14 @@ export async function listAdminUsers(
 /** The type-ahead under the Users search box: at most 8 matches. Platform admin only. */
 export async function searchAdminUsers(
   db: Db,
-  input: { actorUserId: string | null | undefined; query: string },
+  input: { actorUserId: string | null | undefined; query: string; locale?: string },
 ): Promise<{ ok: true; rows: AdminUserRow[] } | Forbidden> {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
-  const where = adminUserSearchWhere(input.query);
+  const where = accountSearchWhere(input.query);
   if (!where) return { ok: true, rows: [] };
-  const rows = await db.user.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 8, select: LIST_SELECT });
-  return { ok: true, rows: rows.map(toRow) };
+  const ids = (await rankedAccountIds(db, input.query, where, input.locale ?? "en")).slice(0, 8);
+  const rows = await db.user.findMany({ where: { id: { in: ids } }, select: LIST_SELECT });
+  return { ok: true, rows: inIdOrder(ids, rows).map(toRow) };
 }
 
 // ── One account ───────────────────────────────────────────────────────────

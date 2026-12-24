@@ -45,7 +45,6 @@ import { scoped } from "@/lib/db/scoped";
 import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-workbooks";
 import { workbookFigures } from "@/lib/db/workbooks";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
-import { studentSearchWhere } from "@/lib/db/students";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { centerIdsMatch, parseScannedStudentInput } from "@/lib/id-card";
 import { Link, redirect } from "@/lib/i18n/navigation";
@@ -75,7 +74,7 @@ import { studentFacts, type StudentFacts } from "@/lib/student-facts";
  * period; changing them is a Manager/Owner class edit, not something Reception
  * runs.) Ending a session reuses R2's `EndSessionButton` →
  * `endSessionAction`, and the receipt is R2's `SessionReceipt`. AA6 (T21): a
- * live card also has **Overtime** (`session.manage`) — its end moved on the
+ * live card also has **Overtime** (`session.hours.change`) — its end moved on the
  * same session, and its branch cut for today. AA8 (T25): **Sell**
  * (`workbook.sell`) sells a code card or a workbook to a student or a
  * walk-in, with no session — the Sell dialog with every product on hand.
@@ -110,7 +109,7 @@ export default async function ReceptionPage({
     checkIn: ctxCan(ctx, "attendance.record"),
     end: ctxCan(ctx, "session.close"),
     // AA6 (T21) — Overtime; its cut and "Void all" are money, so not in support mode.
-    hours: ctxCan(ctx, "session.manage")
+    hours: ctxCan(ctx, "session.hours.change")
       ? { cut: !moneyReadOnly(ctx), voidPayments: ctxCan(ctx, "payment.void") && !moneyReadOnly(ctx) }
       : null,
   };
@@ -186,7 +185,8 @@ export default async function ReceptionPage({
     const runSearch = async (text: string) =>
       (
         await db.students.search({
-          where: { ...studentSearchWhere(text), active: true },
+          query: text,
+          where: { active: true },
           take: 8,
         })
       ).map((profile) => ({

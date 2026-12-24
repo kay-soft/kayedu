@@ -30,7 +30,6 @@ import { classSessionCounts, keptClassSessions } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
 import { formatDay, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
@@ -167,8 +166,8 @@ export default async function ClassDetailPage({
     query.length > 0
       ? (
           await db.students.search({
+            query,
             where: {
-              ...studentSearchWhere(query),
               active: true,
               ...(excludedStudentIds.size > 0
                 ? { NOT: { id: { in: [...excludedStudentIds] } } }

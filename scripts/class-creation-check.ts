@@ -46,7 +46,7 @@ import {
 } from "../lib/db/class-sessions.ts";
 import { classSlotsSchema } from "../lib/validation/classes.ts";
 import { teacherCreateSchema } from "../lib/validation/people.ts";
-import { matchesPicker } from "../lib/picker-search.ts";
+import { matchesPersonOption, matchesPicker } from "../lib/picker-search.ts";
 import { phoneMatchesQuery, phoneSearchDigits } from "../lib/phone.ts";
 import { fromTimeParts, minutesBetween, parseTimeInput, suggestEndTime, timeParts } from "../lib/time-input.ts";
 import { toAsciiDigits } from "../lib/digits.ts";
@@ -406,7 +406,7 @@ function pureChecks() {
     { label: "أحمد سالم", phone: "+201198765432" },
     { label: "Mona Adel", phone: null },
   ];
-  const found = (query: string) => people.filter((p) => matchesPicker(query, p)).map((p) => p.label);
+  const found = (query: string) => people.filter((p) => matchesPersonOption(query, p)).map((p) => p.label);
   const only = (query: string, ...expected: string[]) => {
     const got = found(query);
     check(`Picker "${query}" finds ${expected.length === 0 ? "nobody" : expected.join(" + ")}`, got.length === expected.length && expected.every((e) => got.includes(e)), got.join(", "));
@@ -428,11 +428,21 @@ function pureChecks() {
   only("1012345678", "Ahmed Salem");
   only("5678", "Ahmed Salem");
   only("٠١١٩٨", "أحمد سالم");
-  only("+20 119", "أحمد سالم");
+  only("+20 1198", "أحمد سالم");
+  // AA14 (U1): under 4 digits is never a piece of a phone, and a word starts a word.
+  only("+20 119");
+  only("567");
+  only("med");
   only("ahmed 0101", "Ahmed Salem");
   only("ahmed 0119");
   only("mona 0101");
   only("zzz");
+  check(
+    "AA14: a picker of classes looks anywhere in the label (\"10\" finds \"Grade 10\"), whatever the word order",
+    matchesPicker("10", { label: "Physics · Grade 10 · National" }) &&
+      matchesPicker("national phys", { label: "Physics · Grade 10 · National" }) &&
+      !matchesPicker("11", { label: "Physics · Grade 10 · National" }),
+  );
   check(
     "Phone search digits drop +20 / 0020 / 20 before a mobile prefix and nothing else",
     phoneSearchDigits("+20 100 123") === "100123" &&

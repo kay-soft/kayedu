@@ -10,6 +10,8 @@ import { centreTimeZone, dateKey, todayInTimezone } from "../scheduling.ts";
 import { centerLogoSrc, classImageSrc, pickClassImage, teacherPhotoSrc, type ClassImage } from "../storage-paths.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { teacherRatingAverages } from "./ratings.ts";
+import type { BranchHoursView } from "../branch-hours.ts";
+import { branchHoursView } from "./branch-hours.ts";
 import { pausedUntilFrom } from "./branch-pauses.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { cleanAddress, safeMapUrl } from "../map-url.ts";
@@ -157,6 +159,16 @@ export async function publicBranchBySlug(db: Db, slug: string): Promise<PublicBr
     select: PUBLIC_BRANCH_SELECT,
   });
   return row ? toPublicBranch(row) : null;
+}
+
+/**
+ * AA14 (U2) — a listed branch's opening hours: today's, the week and the
+ * coming special days (days and times only, never a note). Null when none are
+ * set. Takes the branch `publicBranchBySlug` answered with, so an unlisted
+ * branch's hours cannot be asked for.
+ */
+export function publicBranchHours(db: Db, branch: Pick<PublicBranch, "id">, now: Date): Promise<BranchHoursView | null> {
+  return branchHoursView(db, branch.id, now);
 }
 
 /**

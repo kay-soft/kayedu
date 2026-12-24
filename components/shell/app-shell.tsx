@@ -39,6 +39,8 @@ export type ShellBrand = {
    * KayEdu" at the foot of the sidebar.
    */
   platform?: boolean;
+  /** AA14 (U2): a line under a branch's name — its opening hours today. Staff shell only; absent when none are set. */
+  note?: string;
 };
 
 export type ShellUser = {
@@ -177,6 +179,7 @@ function SidebarContent({
                 <span className="block truncate text-sm font-semibold text-text-on-dark-strong">
                   {brand.name}
                 </span>
+                {brand.note ? <span className="block truncate text-xs text-sidebar-foreground">{brand.note}</span> : null}
               </span>
             )}
           </>

@@ -6,7 +6,6 @@ import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } f
 import { listCenterTerms } from "@/lib/db/terms";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { scopedWhere } from "@/lib/db/tenant-scope";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { classDisplayName } from "@/lib/session-label";
@@ -18,9 +17,9 @@ import { displayName } from "@/lib/person-name";
  * What the teacher's request forms offer per branch (Y9, D-Y09). Every read
  * is one branch's own, run per branch and unioned in memory (CLAUDE.md rule
  * 1) — never a `where` across branches. A branch where the teacher is a member
- * offers its own catalog picks, terms, rooms and the teacher's classes; a
+ * offers its own catalog picks, terms and the teacher's classes; a
  * branch where they are not offers the active **global** catalog (the branch
- * decides at approval, as the M15 directory did) and its terms and rooms.
+ * decides at approval, as the M15 directory did) and its terms.
  */
 
 const byLabel = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -61,23 +60,17 @@ export async function branchRequestCatalog(ctx: TenantContext, inactiveLabel: st
   return buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${inactiveLabel}`);
 }
 
-/** One branch's active terms and rooms — the period presets and the preferred-room list — and its today (AA5: no earlier day can be picked). */
+/** One branch's active terms — the period presets — and its today (AA5: no earlier day can be picked). Its rooms come with what is free (AA14, `lib/db/room-availability.ts`). */
 export async function branchRequestExtras(
   centerId: string,
-): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[]; todayIso: string }> {
-  const [terms, rooms, settings] = await Promise.all([
+): Promise<{ terms: TermOption[]; todayIso: string }> {
+  const [terms, settings] = await Promise.all([
     listCenterTerms(prisma, centerId, { activeOnly: true }),
-    prisma.room.findMany({
-      where: scopedWhere(centerId, { active: true }),
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
     prisma.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
   const today = todayInTimezone(centreTimeZone(settings));
   return {
     terms: terms.map((term) => termOption(term, today)),
-    rooms: rooms.map((room) => ({ value: room.id, label: room.name })),
     todayIso: dateKey(today),
   };
 }

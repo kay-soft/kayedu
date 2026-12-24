@@ -1112,6 +1112,62 @@ async function main() {
     );
   }
 
+  // ── AA14 ──────────────────────────────────────────────────────────────────
+  console.log("  AA14 — opening hours and a request waiting for its teacher");
+  {
+    const week = await prisma.branchWeeklyHours.findMany({ where: { center: { slug: Y_DOWNTOWN } }, orderBy: { dayOfWeek: "asc" } });
+    check(
+      "Downtown opens every day until 22:00: from 14:00 on Friday, from 10:00 on the other six",
+      week.map((row) => `${row.dayOfWeek} ${row.closed ? "closed" : `${row.opensAt}-${row.closesAt}`}`).join(", ") ===
+        "0 10:00-22:00, 1 10:00-22:00, 2 10:00-22:00, 3 10:00-22:00, 4 10:00-22:00, 5 14:00-22:00, 6 10:00-22:00",
+      JSON.stringify(week.map((row) => [row.dayOfWeek, row.closed, row.opensAt, row.closesAt])),
+    );
+    const special = await prisma.branchHoursException.findMany({ where: { center: { slug: Y_DOWNTOWN } } });
+    check(
+      "…with one special day, 12:00–20:00 (open, with a note), never a Friday",
+      special.length === 1 &&
+        !special[0].closed &&
+        special[0].opensAt === "12:00" &&
+        special[0].closesAt === "20:00" &&
+        (special[0].note ?? "").length > 0 &&
+        special[0].date.getUTCDay() !== 5,
+      `${special.length} special day(s)`,
+    );
+    check(
+      "No other branch has opening hours, so nothing is restricted there",
+      (await prisma.branchWeeklyHours.count({ where: { center: { slug: { not: Y_DOWNTOWN } } } })) === 0 &&
+        (await prisma.branchHoursException.count({ where: { center: { slug: { not: Y_DOWNTOWN } } } })) === 0,
+    );
+    const hesham = await yUser("teacher.shared");
+    const offered = hesham
+      ? await prisma.changeRequest.findMany({ where: { requestedBy: hesham.id, type: "NEW_SESSION", center: { slug: Y_DOWNTOWN } } })
+      : [];
+    const [request] = offered;
+    const asked = request ? readSessionRequest(request.payload) : null;
+    const offer = request?.counterPayload ? readSessionRequest(request.counterPayload) : null;
+    // Read on or after its deadline it is EXPIRED — a page read moves it (rule 12), so both are the seed's.
+    check(
+      "teacher.shared: one session request on his Mathematics class, asked for 16:00–17:30 and offered 18:00–19:30 the same day — waiting for him (or expired, three days on)",
+      offered.length === 1 &&
+        ["AWAITING_TEACHER", "EXPIRED"].includes(request.status) &&
+        asked?.startTime === "16:00" &&
+        asked.endTime === "17:30" &&
+        offer?.startTime === "18:00" &&
+        offer.endTime === "19:30" &&
+        offer.date === asked.date &&
+        request.counterBy !== null &&
+        request.counterAt !== null &&
+        request.confirmBy !== null &&
+        request.confirmBy.getTime() - request.counterAt.getTime() === 3 * 24 * 60 * 60 * 1000 &&
+        !request.declinedByTeacher,
+      request ? JSON.stringify([request.status, asked, offer]) : `${offered.length} request(s)`,
+    );
+    check(
+      "…its audit row names the changed fields and nothing else about it (changeRequest.counter)",
+      request !== undefined && (await prisma.auditLog.count({ where: { action: "changeRequest.counter", entityId: request.id } })) === 1,
+    );
+  }
+
   // ── Y11 ───────────────────────────────────────────────────────────────────
   console.log("  Y11 — discounts");
   {

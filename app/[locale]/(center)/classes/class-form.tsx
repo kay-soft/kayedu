@@ -23,6 +23,7 @@ import {
 } from "@/components/center/slot-conflict-notice";
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
 import { useBusyTimes } from "@/components/center/use-busy-times";
+import { useOfferToast } from "@/components/center/use-offer-toast";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
@@ -52,7 +53,8 @@ type TeacherMode = "select" | "new";
  * Y9 (D-Y09) — the dialog opened by **Approve** on a teacher's class request:
  * prefilled from the request (whatever it carries; an old request leaves the
  * rest empty), the teacher fixed to the requester (shown, never posted), and
- * the save approving the request in the same transaction as the class.
+ * the save approving the request in the same transaction as the class — or,
+ * when staff changed something (AA14, U4), sending it back to the teacher.
  */
 export type ClassRequestPrefill = {
   id: string;
@@ -129,8 +131,9 @@ export function NewClassDialogContent({
     createClassWithNewTeacherAction,
     IDLE_CLASS_STATE,
   );
+  const offerToast = useOfferToast();
   const [approveState, approveAction, approvePending] = useGuardedActionState(
-    approveClassRequestAction,
+    offerToast(approveClassRequestAction),
     IDLE_CLASS_STATE,
   );
   const [submittedMode, setSubmittedMode] = useState<TeacherMode>("select");
@@ -144,8 +147,8 @@ export function NewClassDialogContent({
     request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
   );
   const [placement, setPlacement] = useDraftState<ClassPlacementInputs>("placement", {
-    roomId: null,
-    extraRoomIds: [],
+    roomId: request?.values.roomId || null,
+    extraRoomIds: request?.values.extraRoomIds ?? [],
     startDate: request?.values.startDate ?? "",
     endDate: request?.values.endDate ?? "",
   });
@@ -196,7 +199,7 @@ export function NewClassDialogContent({
   );
 
   useEffect(() => {
-    if (state.status === "created") onOpenChange(false);
+    if (state.status === "created" || state.status === "offered") onOpenChange(false);
   }, [state.status, onOpenChange]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {

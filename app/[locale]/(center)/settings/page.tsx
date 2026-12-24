@@ -10,6 +10,7 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { scoped } from "@/lib/db/scoped";
+import { teacherConfirmDays } from "@/lib/request-offers";
 import { DEFAULT_CENTER_VISIBILITY_DAYS, DEFAULT_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 
 /**
@@ -45,6 +46,7 @@ export default async function GeneralSettingsPage() {
           teacherDataVisibilityDays: settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS,
           publicListing: settings?.publicListing ?? true,
           openToTeacherRequests: settings?.openToTeacherRequests ?? true,
+          teacherConfirmDays: teacherConfirmDays(settings),
           address: settings?.address ?? "",
           mapUrl: settings?.mapUrl ?? "",
         }}

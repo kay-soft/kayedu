@@ -16,6 +16,7 @@ import {
   type SessionHoursView,
 } from "../session-hours.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { hoursConflicts } from "./branch-hours.ts";
 import { SESSION_DISCOUNT_SELECT } from "./discounts.ts";
 import { notifySessionHoursChanged } from "./notifications.ts";
 import {
@@ -302,7 +303,7 @@ async function changeHoursIn(
   let conflicts: DatedConflict[] = [];
   if (hoursChanged) {
     const occupancy = await loadSessionOccupancy(tx, centerId, options.locale, session.date, session.date);
-    conflicts = findSessionConflicts(
+    const clashes = findSessionConflicts(
       {
         classGroupId: session.classGroupId,
         excludeSessionId: session.id,
@@ -314,6 +315,8 @@ async function changeHoursIn(
       },
       occupancy,
     ).map((conflict) => ({ ...conflict, date: dateKey(session.date) }));
+    // AA14 (U2): Overtime and Change hours past the branch's opening hours warn too.
+    conflicts = [...(await hoursConflicts(tx, centerId, [{ date: session.date, ...after }])), ...clashes];
     if (decideConflicts(conflicts.length, CONFLICT_POLICY, options.confirmConflicts) === "needsConfirmation") {
       return { ok: false, error: "conflictsNeedConfirmation", conflicts };
     }

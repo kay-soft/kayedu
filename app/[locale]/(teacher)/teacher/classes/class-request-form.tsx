@@ -13,6 +13,14 @@ import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
 import { RequestFormSection } from "@/components/teacher/request-form-section";
 import { RequestPriceField } from "@/components/teacher/request-price-field";
+import {
+  ConfirmDaysLine,
+  RoomWishField,
+  WeekdayHoursLine,
+  useBranchHoursError,
+  useRoomAvailability,
+  wishedRooms,
+} from "@/components/teacher/room-availability";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -26,8 +34,16 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { useDraftState } from "@/lib/client/form-draft";
+import type { WeeklySlotRow } from "@/lib/scheduling";
 
 export type SelectOption = { value: string; label: string };
+
+/** The weekly times and dates as typed so far — what the room check asks about (AA14, U3). */
+const BLANK_WHEN: { slots: WeeklySlotRow[]; startDate: string; endDate: string } = {
+  slots: [{ dayOfWeek: 6, startTime: "", endTime: "" }],
+  startDate: "",
+  endDate: "",
+};
 
 export type ClassRequestBranch = {
   id: string;
@@ -47,7 +63,8 @@ export type ClassRequestBranch = {
  * can propose from the New class dialog — education system, grade, subject,
  * the weekly rows, the class period (or a term), the price per session
  * (required since AA4, T55, with the branch's cut and the split beside it — the
- * branch still sets the final price and its cut), the joining options and a note. Never a room set or a centre cut. A branch where the
+ * branch still sets the final price and its cut), a wished room marked free or
+ * busy (AA14, U3), the joining options and a note. Never the room set or a centre cut. A branch where the
  * teacher is not a member also shows their contact (name and email read-only,
  * a phone they can edit).
  *
@@ -85,6 +102,19 @@ export function ClassRequestForm({
   const [systemId, setSystemId] = useDraftState("systemId", "");
   const system = branch?.catalog.systems.find((option) => option.value === systemId) ?? null;
   const [round, setRound] = useState(0);
+  const [when, setWhen] = useDraftState("when", BLANK_WHEN);
+  const [room, setRoom] = useDraftState("room", "");
+  const availability = useRoomAvailability({
+    centerId: branchId,
+    teacherId,
+    rooms: wishedRooms(room),
+    request: branchId === "" ? null : { kind: "class", ...when },
+  });
+  function startAgain() {
+    setSystemId("");
+    setWhen(BLANK_WHEN);
+    setRoom("");
+  }
 
   const send = teacherId ? assistantCreateClassRequestAction : createClassRequestAction;
   const [state, formAction] = useGuardedActionState(async (previous: TeacherActionState, formData: FormData) => {
@@ -92,13 +122,14 @@ export function ClassRequestForm({
     // A sent request clears the form (a fresh mount); a refusal keeps it.
     if (next.status === "created") {
       setRound((value) => value + 1);
-      setSystemId("");
+      startAgain();
       onSent?.(branch && !branch.member ? t("submittedTeachHere") : t("submitted"));
     }
     return next;
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  const hoursError = useBranchHoursError(state);
   // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
   const own = useOwnOverlapConfirmation(state);
 
@@ -116,7 +147,11 @@ export function ClassRequestForm({
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
-      {state.error && state.error !== OWN_OVERLAP_ERROR ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {hoursError ? (
+        <FormMessage>{hoursError}</FormMessage>
+      ) : state.error && state.error !== OWN_OVERLAP_ERROR ? (
+        <FormMessage>{tErrors(state.error)}</FormMessage>
+      ) : null}
       {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
@@ -131,7 +166,7 @@ export function ClassRequestForm({
               onValueChange={(next) => {
                 setBranchId(next);
                 // Each branch has its own picks: the fields below start again.
-                setSystemId("");
+                startAgain();
               }}
               placeholder={tScope("branchPlaceholder")}
               required
@@ -168,7 +203,13 @@ export function ClassRequestForm({
         </RequestFormSection>
 
         <RequestFormSection title={t("sectionWhen")} description={t("sectionWhenHint")}>
-          <WeeklyScheduleRows idPrefix="request-slot" error={error("slots")} />
+          <WeeklyScheduleRows
+            idPrefix="request-slot"
+            error={error("slots")}
+            onChange={(slots) => setWhen((value) => ({ ...value, slots }))}
+            busyByDay={availability.busyByDay}
+          />
+          <WeekdayHoursLine days={when.slots.map((slot) => slot.dayOfWeek)} hoursByDay={availability.hoursByDay} />
           <ClassPeriodFields
             idPrefix="request-period"
             terms={branch?.terms ?? []}
@@ -177,6 +218,14 @@ export function ClassRequestForm({
             minIso={branch?.todayIso}
             startError={error("startDate")}
             endError={error("endDate")}
+            onChange={({ startDate, endDate }) => setWhen((value) => ({ ...value, startDate, endDate }))}
+          />
+          <RoomWishField
+            idPrefix="request"
+            availability={availability}
+            value={room}
+            onChange={setRoom}
+            error={error("preferredRoomId")}
           />
         </RequestFormSection>
 
@@ -235,6 +284,7 @@ export function ClassRequestForm({
           <Textarea id="request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />
         </Field>
         <p className="text-xs text-text-muted">{t("branchDecides")}</p>
+        <ConfirmDaysLine days={availability.confirmDays} />
       </div>
 
       <OwnScheduleNotice idPrefix="class-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />

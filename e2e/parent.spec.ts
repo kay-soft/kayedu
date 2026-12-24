@@ -1,7 +1,12 @@
+import { PrismaClient } from "@prisma/client";
+
+import { formatMoney } from "../lib/format";
 import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
+import { ACCOUNTS } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { t } from "./support/i18n";
 import { signUp, signUpProjectOnly } from "./support/signup";
-import { field, firstDetailLink, openDialog } from "./support/ui";
+import { dayFromToday, field, firstDetailLink, openDialog } from "./support/ui";
 
 /**
  * Journey 8 — the parent (SYS Part A, F3): the child selector and the
@@ -33,6 +38,43 @@ test("a parent whose one child studies at two branches sees both", async ({ as, 
   const page = await as("parentNokhba");
   await page.goto(`/${appLocale}/parent`);
   await expectHealthy(page, appLocale);
+});
+
+// AA14 (A2, D-AA14-22): the child's own paid amounts, and a Purchases section — never a share or a cut.
+test("a parent sees what was paid for the child's sessions, and the child's purchases", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  try {
+    const link = await db.familyLink.findFirstOrThrow({
+      where: { status: "ACTIVE", parentUser: { email: ACCOUNTS.parentFamily.email } },
+      orderBy: { createdAt: "asc" },
+      select: { studentUser: { select: { studentProfiles: { select: { id: true, centerId: true } } } } },
+    });
+    const [profile] = link.studentUser.studentProfiles;
+    const paid = await db.payment.findFirst({
+      where: {
+        centerId: profile.centerId,
+        studentProfileId: profile.id,
+        voided: false,
+        refunded: false,
+        session: { date: { gte: dayFromToday(-20), lt: dayFromToday(0) } },
+      },
+      select: { amount: true },
+    });
+    const page = await as("parentFamily");
+    await page.goto(`/${appLocale}/parent?child=${profile.id}`);
+    await expectHealthy(page, appLocale);
+    if (paid) {
+      await expect(
+        page.getByText(t(appLocale, "ParentPortal.money.paid", { amount: formatMoney(paid.amount, appLocale) }), { exact: true }).first(),
+      ).toBeVisible();
+    }
+    const purchases = page.locator("#purchases");
+    await expect(purchases.getByText(msg("ParentPortal.purchases.title"), { exact: true })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(msg("Sessions.receipt.centerShare"));
+    await expect(page.locator("main")).not.toContainText(msg("Sessions.receipt.teacherShare"));
+  } finally {
+    await db.$disconnect();
+  }
 });
 
 test("@write a new parent sign-up links nothing; it links with the branch's printed code, then unlinks", async ({ page, as, appLocale, msg, e2eTag: tag }, testInfo) => {

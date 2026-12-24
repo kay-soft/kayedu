@@ -190,6 +190,13 @@ enum ChangeRequestStatus {
   // Y10 (D-Y10): withdrawn by the teacher (or their assistant) while PENDING.
   // Every queue and count reads PENDING only, so it drops out of them.
   CANCELLED
+  // AA14 (U4, D-AA14-15): the branch approved with changes; the teacher must
+  // Accept or Decline `counterPayload` before `confirmBy`. Not PENDING, so the
+  // branch's queue and counts leave it out.
+  AWAITING_TEACHER
+  // AA14 (U4, D-AA14-17): the teacher did not answer by `confirmBy`. Written
+  // lazily by the next read or write of the request (no cron, rule 12).
+  EXPIRED
 }
 
 enum ConflictPolicy {
@@ -357,6 +364,15 @@ enum NotificationKind {
   // Payload exactly {assessmentId}. Written by "Finish grading" when the score
   // is already visible to the student, else computed on read once it is.
   ASSESSMENT_GRADED
+  // AA14 (U4, D-AA14-20): a class or session request the branch changed.
+  // Payload exactly {requestId}, centerId set. To the teacher: the branch
+  // offers something else. To the branch's OWNERs and MANAGERs: the time was no
+  // longer free when the teacher accepted, the teacher declined, or the days to
+  // answer ran out.
+  REQUEST_CHANGES_PROPOSED
+  REQUEST_NEEDS_REVIEW
+  REQUEST_TEACHER_DECLINED
+  REQUEST_EXPIRED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -396,6 +412,9 @@ model User {
   lastName        String
   firstNameAr     String?
   lastNameAr      String?
+  // AA14 (U1, D-AA14-2): the four name columns folded for search — lib/search.ts
+  // `foldSearchText`. Written only by the trigger `kayedu_name_search`.
+  nameSearch      String    @default("")
   email           String?   @unique
   // SEC-2a (D-01): Supabase's `email_confirmed_at` for this login, mirrored on
   // every sync. Null for a staff-created person who has never signed in. When
@@ -731,6 +750,9 @@ model Center {
   teacherRequestBlocks TeacherRequestBlock[]
   studentBlocks     StudentBlock[]
   holidays          Holiday[]
+  // AA14 (U2): opening hours — the week, and single dates that differ.
+  weeklyHours       BranchWeeklyHours[]
+  hoursExceptions   BranchHoursException[]
   terms             CenterTerm[]
   auditLogs         AuditLog[]
   // Y20 (D-Y20): KayEdu support sessions opened at this branch.
@@ -861,8 +883,50 @@ model CenterSettings {
   // Null: not set. Edited in Settings → General (`center.settings.edit`).
   address                  String?
   mapUrl                   String?
+  // AA14 (U4, D-AA14-18): how many days a teacher has to accept a request the
+  // branch changed — 1, 2, 3, 5 or 7 (a CHECK). Settings → General.
+  teacherConfirmDays       Int            @default(3)
   createdAt                DateTime       @default(now())
   updatedAt                DateTime       @updatedAt
+}
+
+/// AA14 (U2, D-AA14-6): the branch's usual opening hours, one row per weekday
+/// (0 = Sunday, as `ClassSchedule.dayOfWeek`). No rows at all = no hours set =
+/// no restriction (every branch before AA14). "HH:MM" in the branch's timezone;
+/// `closesAt` is after `opensAt` (no overnight hours) and a closed day carries
+/// no times (hand-written CHECKs). Written only by lib/db/branch-hours.ts.
+model BranchWeeklyHours {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  dayOfWeek Int
+  opensAt   String?
+  closesAt  String?
+  closed    Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@unique([centerId, dayOfWeek])
+  @@index([centerId])
+}
+
+/// AA14 (U2, D-AA14-6): different hours, or closed, on one date — it wins over
+/// the weekly row. `date` is a UTC-midnight day marker, like `Holiday.date`.
+/// Unlike a holiday it cancels nothing: it refuses teachers' requests and warns
+/// staff. Same CHECKs as the weekly rows; `note` is at most 120 characters.
+model BranchHoursException {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  date      DateTime
+  opensAt   String?
+  closesAt  String?
+  closed    Boolean  @default(false)
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([centerId, date])
+  @@index([centerId])
 }
 
 model Membership {
@@ -883,6 +947,8 @@ model Membership {
   lastName         String?
   firstNameAr      String?
   lastNameAr       String?
+  // AA14 (U1, D-AA14-2): the four name columns folded for search (see User).
+  nameSearch       String    @default("")
   email            String?
   phone            String?
   altPhone         String?
@@ -1437,6 +1503,8 @@ model StudentProfile {
   lastName           String?
   firstNameAr        String?
   lastNameAr         String?
+  // AA14 (U1, D-AA14-2): the four name columns folded for search (see User).
+  nameSearch         String        @default("")
   email              String?
   phone              String?
   altPhone           String?
@@ -2619,8 +2687,21 @@ model ChangeRequest {
   resolvedBy  String?
   resolvedAt  DateTime?
   createdAt   DateTime            @default(now())
+  // AA14 (U4, D-AA14-15): the branch's version when it changed what the teacher
+  // asked for — the same v2 shape as `payload` plus what only the branch sets
+  // (rooms, cut), built by lib/teacher-requests.ts. `counterBy` is the staff
+  // member's User id; `confirmBy` = counterAt + CenterSettings.teacherConfirmDays.
+  // Cleared when the request goes back to PENDING (withdrawn, or no longer free).
+  counterPayload    Json?
+  counterBy         String?
+  counterAt         DateTime?
+  confirmBy         DateTime?
+  // DECLINED by the teacher (they refused the branch's version), not the branch.
+  declinedByTeacher Boolean   @default(false)
 
   @@index([centerId])
+  // AA14: a teacher's own requests across branches (their Approvals tab).
+  @@index([requestedBy, status])
 }
 
 /// Y9 (D-Y09): a teacher who is not a member here and whose requests this

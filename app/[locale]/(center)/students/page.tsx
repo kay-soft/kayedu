@@ -34,7 +34,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
+import { studentSearchWhere } from "@/lib/search";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
@@ -93,13 +93,13 @@ export default async function StudentsPage({
   const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
   const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
-  const where = {
-    AND: [filterWhere, ...(searchWhere ? [searchWhere] : []), ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])],
-  };
+  const listWhere = { AND: [filterWhere, ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])] };
+  const where = searchWhere ? { AND: [listWhere, searchWhere] } : listWhere;
 
   const [students, total, differingCount, latestOpen] = await Promise.all([
     db.students.search({
-      where,
+      query,
+      where: listWhere,
       take: pageSize,
       skip: (page - 1) * pageSize,
     }),

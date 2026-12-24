@@ -70,7 +70,7 @@ export default async function AdminUsersPage({
   const locale = await getLocale();
   const t = await getTranslations("AdminUsers");
   const now = new Date();
-  const result = await listAdminUsers(prisma, { actorUserId: admin.id, filters, page, now });
+  const result = await listAdminUsers(prisma, { actorUserId: admin.id, filters, page, now, locale });
   const rows = result.ok ? result.rows : [];
   const total = result.ok ? result.total : 0;
 

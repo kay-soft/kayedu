@@ -63,14 +63,19 @@ export function Calendar({
   mode,
   value,
   onChange,
+  days,
+  onDaysChange,
   todayIso,
   minIso,
   marked,
   className,
 }: {
-  mode: "single" | "range";
+  /** `multiple` (AA14, U2 — "several dates"): each press adds or removes a day; `days` holds them. */
+  mode: "single" | "range" | "multiple";
   value: CalendarRange;
   onChange: (next: CalendarRange) => void;
+  days?: readonly string[];
+  onDaysChange?: (next: string[]) => void;
   /** Today, computed server-side so it cannot drift from the query's own "now". */
   todayIso: string;
   /**
@@ -120,6 +125,11 @@ export function Calendar({
 
   function select(day: Date) {
     const iso = dateKey(day);
+    if (mode === "multiple") {
+      const current = days ?? [];
+      onDaysChange?.(current.includes(iso) ? current.filter((entry) => entry !== iso) : [...current, iso].sort());
+      return;
+    }
     if (mode === "single") {
       onChange({ from: iso, to: null });
       return;
@@ -199,6 +209,7 @@ export function Calendar({
         ref={gridRef}
         role="grid"
         aria-label={t("gridLabel")}
+        aria-multiselectable={mode === "single" ? undefined : true}
         className="grid grid-cols-7"
         onMouseLeave={() => setHovered(null)}
       >
@@ -212,7 +223,9 @@ export function Calendar({
           const isSpanStart = hasSpan && key === dateKey(spanStart!);
           const isSpanEnd = hasSpan && key === dateKey(spanEnd!);
           const isEndpoint =
-            value.from === key || value.to === key || isSpanStart || isSpanEnd;
+            mode === "multiple"
+              ? (days ?? []).includes(key)
+              : value.from === key || value.to === key || isSpanStart || isSpanEnd;
           const inSpan = hasSpan && day > spanStart! && day < spanEnd!;
           const isToday = key === todayIso;
           const mark = marked?.get(key);

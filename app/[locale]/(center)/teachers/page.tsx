@@ -28,7 +28,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { branchesWithPermission, ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { parseListStatus, teacherListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
-import { teacherSearchWhere } from "@/lib/db/students";
+import { teacherSearchWhere } from "@/lib/search";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
@@ -110,7 +110,8 @@ export default async function TeachersPage({
 
   const [teachers, total, addBranches] = await Promise.all([
     db.teachers.search({
-      where,
+      query,
+      where: filterWhere,
       take: pageSize,
       skip: (page - 1) * pageSize,
     }),

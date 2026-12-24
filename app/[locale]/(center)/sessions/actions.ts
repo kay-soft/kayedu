@@ -48,7 +48,7 @@ import {
 } from "@/lib/db/sessions";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
+import { claimStudentCode } from "@/lib/db/students";
 import { scopedData } from "@/lib/db/tenant-scope";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -170,8 +170,8 @@ export async function searchAddAttendeeCandidatesAction(
   ]);
 
   const rows = await db.students.search({
+    query: trimmed,
     where: {
-      ...studentSearchWhere(trimmed),
       active: true,
       ...(rosterIds.size > 0 ? { NOT: { id: { in: [...rosterIds] } } } : {}),
     },
@@ -1192,10 +1192,10 @@ const HOURS_FIELD_ERRORS: Record<string, string> = {
 
 /**
  * Change hours / Overtime (AA6, T17, T21, D-AA6) — the same session at new
- * hours, and its own branch cut. `session.manage`, the right that reschedules a
- * session and has always edited its cut. Voiding its payments, and a new cut
- * once there are any, also need `payment.void` (the data layer refuses without
- * it). Both are money, so support mode refuses them before anything is read.
+ * hours, and its own branch cut. `session.hours.change` (AA14, D-AA14-21), which
+ * the reception desk holds by default. Voiding its payments, and a new cut once
+ * there are any, also need `payment.void` (the data layer refuses without it).
+ * Both are money, so support mode refuses them before anything is read.
  * Every write and every audit row is `changeSessionHours`'s own transaction.
  */
 export async function changeSessionHoursAction(
@@ -1205,7 +1205,7 @@ export async function changeSessionHoursAction(
   const scope = await sessionScope();
   if (isPickBranch(scope)) return scope;
   const { ctx, db } = scope;
-  if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
+  if (!ctxCan(ctx, "session.hours.change")) return FORBIDDEN;
 
   const parsed = sessionHoursSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };

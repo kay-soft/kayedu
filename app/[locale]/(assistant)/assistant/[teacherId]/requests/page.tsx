@@ -20,6 +20,7 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatDay, formatMoney, formatTimeRange } from "@/lib/format";
 import { isScheduleRequestType, readClassRequest, readSessionRequest, scheduleRequestTarget } from "@/lib/teacher-requests";
+import { REQUEST_STATUS_BADGE, requestStatusKey } from "@/lib/request-offers";
 import { branchRequestExtras } from "@/lib/teacher-request-options";
 import { classDisplayName } from "@/lib/session-label";
 
@@ -27,8 +28,6 @@ export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.work.requests");
   return { title: t("title") };
 }
-
-const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger", CANCELLED: "neutral" } as const;
 
 /**
  * Requests for the teacher, by their assistant (W7b, D-W37 item 5; docs/04
@@ -40,6 +39,8 @@ const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "dange
  * declining are the centre's. Y10 (D-Y10): the list also shows the teacher's
  * schedule requests (reschedule, cancel, end a class — filed from the class
  * page), and a pending request can be **withdrawn** (backlog 51 delivered).
+ * AA14 (U4): one the branch changed reads "Waiting for the teacher" — only the
+ * teacher answers it.
  */
 export default async function AssistantRequestsPage({ params }: { params: Promise<{ teacherId: string }> }) {
   const { teacherId } = await params;
@@ -119,7 +120,6 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 member: true,
                 classes: entry.classes,
                 catalog: entry.catalog,
-                rooms: entry.extras.rooms,
                 todayIso: entry.extras.todayIso,
               }))}
             />
@@ -177,6 +177,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 const times = session
                   ? [{ key: "session", when: session.date ? formatDay(new Date(`${session.date}T00:00:00.000Z`), locale) : null, start: session.startTime, end: session.endTime }]
                   : (klass?.slots ?? []).map((slot) => ({ key: `${slot.dayOfWeek}-${slot.startTime}`, when: dayNames[slot.dayOfWeek], start: slot.startTime, end: slot.endTime }));
+                const status = requestStatusKey(request);
                 return (
                   <li
                     key={request.id}
@@ -204,8 +205,10 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                       {schedule?.reason ? <p className="mt-1 text-xs text-text-secondary">{schedule.reason}</p> : null}
                     </div>
                     <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                      <Badge variant={STATUS_BADGE[request.status]}>{tClasses(`status.${request.status}`)}</Badge>
-                      {request.status === "PENDING" ? (
+                      <Badge variant={REQUEST_STATUS_BADGE[status]}>
+                        {status === "AWAITING_TEACHER" ? t("waitingForTeacher") : tClasses(`status.${status}`)}
+                      </Badge>
+                      {status === "PENDING" || status === "AWAITING_TEACHER" ? (
                         <WithdrawRequestButton
                           id={request.id}
                           centerId={entry.branch.centerId}

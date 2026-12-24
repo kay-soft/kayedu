@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import type { ReceptionSessionCard } from "@/lib/db/reception";
 import { formatNumber, formatTimeRange } from "@/lib/format";
 import { Link, useRouter } from "@/lib/i18n/navigation";
+import { matchesPicker } from "@/lib/picker-search";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -90,12 +91,10 @@ export function SessionCards({
   const [text, setText] = useState("");
 
   const visible = useMemo(() => {
-    const needle = text.trim().toLowerCase();
-    return cards.filter((card) => {
-      if (filter !== "ALL" && card.displayStatus !== filter) return false;
-      if (needle.length === 0) return true;
-      return `${card.label} ${card.teacherName ?? ""}`.toLowerCase().includes(needle);
-    });
+    return cards.filter(
+      (card) =>
+        (filter === "ALL" || card.displayStatus === filter) && matchesPicker(text, { label: card.label, altLabel: card.teacherName }),
+    );
   }, [cards, filter, text]);
 
   if (cards.length === 0) {

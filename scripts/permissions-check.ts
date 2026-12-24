@@ -354,6 +354,7 @@ async function main() {
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
   checkDiscountPermissions();
+  checkHoursPermission();
   checkWorkbookPermissions();
   await checkTeacherOnlyActions(centerA.id);
   await checkSupportMode(centerA.id, centerB.id);
@@ -689,6 +690,48 @@ function checkDiscountPermissions() {
       /discountNeedsPermission\(discount\) && !ctxCan\(ctx, "payment\.discount"\)/.test(reception) &&
       /if \(!ctxCan\(ctx, "session\.discount"\)\) return FORBIDDEN;/.test(actions),
   );
+}
+
+// ── AA14 (A1, D-AA14-21): Change hours and Overtime are their own action ─────
+
+/** OLD -> NEW (listed): "Change hours and Overtime check session.manage" -> "check session.hours.change; RECEPTIONIST holds it by baseline". */
+function checkHoursPermission() {
+  console.log("");
+  console.log("AA14 — session.hours.change");
+  const action = "session.hours.change" as const;
+  const holders = (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check("OWNER, MANAGER and RECEPTIONIST hold it by baseline; ACCOUNTANT and TEACHER do not", PERMISSIONS.includes(action) && holders.join() === "MANAGER,OWNER,RECEPTIONIST", holders.join());
+  check(
+    "TEACHER never holds it, even with a stray stored row; ACCOUNTANT can be granted it",
+    !can("TEACHER", action, { [action]: true }) && !editableActionsFor("TEACHER").includes(action) && can("ACCOUNTANT", action, { [action]: true }) && !can("ACCOUNTANT", action, {}),
+  );
+  check(
+    "A receptionist holds neither Manage sessions nor Void payment by baseline: once a session has payments the cut stays off for them",
+    !DEFAULT_ROLE_GRANTS.RECEPTIONIST.includes("session.manage") && !DEFAULT_ROLE_GRANTS.RECEPTIONIST.includes("payment.void"),
+  );
+  const read = (...path: string[]) => readSource(join(ROOT, ...path));
+  const actions = read("app", "[locale]", "(center)", "sessions", "actions.ts");
+  const body = actions.slice(actions.indexOf("export async function changeSessionHoursAction"));
+  const own = body.slice(0, body.indexOf("\nexport ", 1) === -1 ? undefined : body.indexOf("\nexport ", 1));
+  check(
+    "The action checks it server-side, before anything is read or written, and a new cut on recorded payments still needs payment.void",
+    /if \(!ctxCan\(ctx, "session\.hours\.change"\)\) return FORBIDDEN;/.test(own) && !/ctxCan\(ctx, "session\.manage"\)/.test(own) && /mayVoidPayments: ctxCan\(ctx, "payment\.void"\)/.test(own),
+  );
+  check(
+    "The session page's Change hours and the desk's Overtime show by the same action",
+    /const canChangeHours = ctxCan\(ctx, "session\.hours\.change"\)/.test(read("app", "[locale]", "(center)", "sessions", "[id]", "page.tsx")) &&
+      /hours: ctxCan\(ctx, "session\.hours\.change"\)/.test(read("app", "[locale]", "(center)", "reception", "page.tsx")),
+  );
+  const migration = read("prisma", "migrations", "20261224180000_aa14_hours_requests_search", "migration.sql");
+  check(
+    "The AA14 migration adds the three baseline rows at every BRANCH center and keeps a center's own row (static)",
+    /'session\.hours\.change', true/.test(migration) && /\('OWNER'\), \('MANAGER'\), \('RECEPTIONIST'\)/.test(migration) && /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration) && !/UPDATE "PermissionGrant"|DELETE FROM "PermissionGrant"/.test(migration),
+  );
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
+    check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.session_hours_change));
+  }
 }
 
 // ── Y13 (D-Y13 item 2): the four workbook actions ───────────────────────────

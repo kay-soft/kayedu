@@ -17,6 +17,8 @@ import {
   parseCalendarMonth,
 } from "@/lib/calendar";
 import { prisma } from "@/lib/db/client";
+import { childPaymentText } from "@/components/parent/child-payment-text";
+import { childSessionPayments } from "@/lib/db/child-money";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { bookedCalendarEntries, childBookedUpcoming, studentCalendarMonth } from "@/lib/db/student-portal";
 import { ROUTES } from "@/lib/routes";
@@ -30,6 +32,7 @@ import { dateKey, todayInTimezone } from "@/lib/scheduling";
  * can see. The child is one of `requireParentUser()`'s options (ACTIVE family
  * links, active profiles at accessible branches, F3) — the `?child=` param is
  * re-checked against that list, never trusted. No write path of any kind.
+ * AA14 (A2): a session's row also shows what the child paid for it.
  */
 export default async function ParentCalendarPage({
   searchParams,
@@ -77,9 +80,19 @@ export default async function ParentCalendarPage({
     childBookedUpcoming(prisma, selected.centerId, selected.studentProfileId, now),
   ]);
   const enrolledIds = new Set(rows.map((row) => row.sessionId));
-  const entries = [...rows, ...bookedCalendarEntries(booked, range, enrolledIds)].map((row) =>
-    studentCalendarEntry(row, selected.centerName, locale, tCommon("none")),
+  const payments = await childSessionPayments(
+    prisma,
+    selected.centerId,
+    selected.studentProfileId,
+    rows.map((row) => row.sessionId),
   );
+  const entries = [...rows, ...bookedCalendarEntries(booked, range, enrolledIds)].map((row) => {
+    const payment = payments.get(row.sessionId);
+    return {
+      ...studentCalendarEntry(row, selected.centerName, locale, tCommon("none")),
+      paid: payment ? childPaymentText(payment, tParent, locale) : undefined,
+    };
+  });
 
   return (
     <div className="flex flex-col gap-6">

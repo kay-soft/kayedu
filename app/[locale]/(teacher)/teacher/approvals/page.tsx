@@ -16,7 +16,7 @@ import { ResultsRegion } from "@/components/shared/results-region";
 import { SectionHeader } from "@/components/shared/section-header";
 import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
-import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchesInView, getTeacherScope } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { branchName, type BilingualName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
@@ -49,7 +49,9 @@ type TeacherApprovalsTab = (typeof TEACHER_APPROVALS_TABS)[number];
  *
  * AA2 (T54): above the queue, the teacher's **own** pending requests at every
  * branch, each with Withdraw (`OwnPendingRequests`) — theirs to take back, so
- * no grant is asked for and the Branch filter does not touch them.
+ * no grant is asked for and the Branch filter does not touch them. AA14 (U4):
+ * a request the branch changed is answered here too, so a teacher no branch
+ * lets approve students still gets this part of the page — and only it.
  */
 export default async function TeacherApprovalsPage({
   searchParams,
@@ -57,9 +59,17 @@ export default async function TeacherApprovalsPage({
   searchParams: Promise<{ type?: string; branch?: string }>;
 }) {
   const scope = await getTeacherScope();
-  const ctx = firstGranting(scope, "reservation.manage.own");
-  await requirePermission(ctx, "reservation.manage.own");
   const granting = scope.inView.filter((branch) => ctxCan(branch, "reservation.manage.own"));
+  if (granting.length === 0) {
+    const tOwn = await getTranslations("TeacherApprovals");
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title={tOwn("title")} />
+        <OwnPendingRequests teacherUserId={scope.user.id} />
+      </div>
+    );
+  }
+  await requirePermission(granting[0], "reservation.manage.own");
   const withBranch = granting.length > 1;
 
   const { type: rawType, branch: rawBranch } = await searchParams;

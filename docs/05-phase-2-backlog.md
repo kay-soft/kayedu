@@ -788,6 +788,16 @@
 
 ---
 
+## 81. Opening hours past midnight
+
+**What it is.** A branch open from, say, 18:00 to 02:00, as one row on its opening hours.
+
+**Why deferred.** The user's decision for the first version (AA14, D-AA14-6): closing must be after opening on the same day, and the last closing time is 23:59. A session cannot cross midnight either, so hours that do would describe a time no session can be planned in.
+
+**Depends on.** Sessions that end on the next day (`Session` stores one date with a start and an end), then `lib/branch-hours.ts` and the two CHECKs on the hours tables.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

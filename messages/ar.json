@@ -97,7 +97,11 @@
       "chosenTaken": "{time} محجوز",
       "chosenSomeDates": "{time} يتعارض في {count, plural, one {تاريخ واحد} two {تاريخين} few {# تواريخ} many {# تاريخًا} other {# تاريخ}}",
       "legendTaken": "الأحمر: محجوز في هذه القاعة أو لهذا المدرّس",
-      "legendSomeDates": "الكهرماني: يتعارض مع حصص منفردة في بعض التواريخ"
+      "legendSomeDates": "الكهرماني: يتعارض مع حصص منفردة في بعض التواريخ",
+      "closed": "مغلق",
+      "chosenClosed": "{time} خارج ساعات العمل",
+      "fieldClosed": "خارج ساعات العمل",
+      "legendClosed": "رمادي: خارج ساعات عمل الفرع"
     },
     "toast": {
       "close": "إغلاق الإشعار",
@@ -499,7 +503,13 @@
     },
     "signature": {
       "onFile": "التوقيع محفوظ",
-      "none": "لا يوجد توقيع"
+      "none": "لا يوجد توقيع",
+      "from": "التوقيع محفوظ: من {branch}"
+    },
+    "otherOwners": {
+      "title": "المالكون من الفروع الأخرى",
+      "description": "يصلون إلى كل فروع هذا المركز، ويُغيَّر توقيعهم من فرعهم.",
+      "role": "{role} · {branch}"
     }
   },
   "People": {
@@ -1217,10 +1227,10 @@
     },
     "request": {
       "title": "الموافقة على طلب مجموعة",
-      "description": "عدّل أي شيء اقترحه المدرس ثم احفظ — يُنشئ ذلك المجموعة ويوافق على الطلب.",
-      "submit": "إنشاء المجموعة والموافقة",
+      "description": "احفظها كما طلبها المدرس فتُنشأ المجموعة الآن. وإذا غيّرت شيئًا يؤكده المدرس أولًا.",
+      "submit": "الموافقة على الطلب",
       "teacherMember": "يدرّس في هذا الفرع",
-      "teacherNew": "جديد على هذا الفرع — الحفظ يضيفه هنا أيضًا كمدرس موثوق."
+      "teacherNew": "جديد على هذا الفرع — عند إنشاء المجموعة يُضاف هنا أيضًا كمدرس موثوق."
     },
     "copy": {
       "button": "نسخ إلى الفصل التالي",
@@ -1310,7 +1320,15 @@
       "unknownTeacher": "المدرّس",
       "confirm": "أفهم ذلك، أنشئه على أي حال",
       "confirmHint": "يُحفظ الحجز المزدوج ويُسجَّل في سجل التدقيق.",
-      "opensInNewTab": "(يفتح في علامة تبويب جديدة)"
+      "opensInNewTab": "(يفتح في علامة تبويب جديدة)",
+      "warnTitleHours": "هذا الموعد خارج مواعيد عمل الفرع",
+      "warnTitleBoth": "هذا الموعد يحجز قاعة أو مدرّسًا مرتين، وهو خارج مواعيد عمل الفرع",
+      "closedOnDate": "الفرع مغلق يوم {day}",
+      "outsideOnDate": "الفرع مغلق في الموعد {time} يوم {day} (المواعيد {hours})",
+      "closedWeekly": "الفرع مغلق يوم {day} — {count, plural, one {موعد واحد} two {موعدان} few {# مواعيد} other {# موعدًا}} من مواعيد هذه المجموعة",
+      "outsideWeekly": "الفرع مغلق في الموعد {time} يوم {day} (المواعيد {hours}) — {count, plural, one {موعد واحد} two {موعدان} few {# مواعيد} other {# موعدًا}} من مواعيد هذه المجموعة",
+      "confirmHours": "أفهم ذلك، احفظ على أي حال",
+      "confirmHoursHint": "يُحفظ الموعد خارج مواعيد العمل ويُسجَّل في سجل التدقيق."
     }
   },
   "Sessions": {
@@ -1766,8 +1784,8 @@
       "zeroPriceHint": "لن يُحصَّل من أحد مقابلها. تُعلَّم الحصة وإيصالها بأنها مجانية.",
       "request": {
         "title": "الموافقة على طلب حصة",
-        "description": "عدّل أي شيء اقترحه المدرس ثم احفظ — يُنشئ ذلك الحصة ويوافق على الطلب.",
-        "submit": "إنشاء الحصة والموافقة",
+        "description": "احفظها كما طلبها المدرس فتُنشأ الحصة الآن. وإذا غيّرت شيئًا يؤكده المدرس أولًا.",
+        "submit": "الموافقة على الطلب",
         "extraOn": "حصة إضافية لمجموعة {class}",
         "oneOff": "حصة لمرة واحدة"
       },
@@ -2189,7 +2207,7 @@
     "decline": "رفض",
     "changeRequests": {
       "title": "طلبات الفصول",
-      "description": "فصول جديدة طلب المعلمون فتحها في هذا الفرع. القبول لا ينشئ الفصل — أنشئه من صفحة الفصول باستخدام هذه التفاصيل.",
+      "description": "مجموعات جديدة يريد المدرسون فتحها في هذا الفرع. وافق على الطلب كما هو فتُنشأ المجموعة؛ وإذا غيّرت شيئًا يؤكده المدرس أولًا.",
       "empty": "لا توجد طلبات فصول معلقة.",
       "requestedOn": "طُلب في {date}",
       "approved": "مقبول",
@@ -2204,7 +2222,7 @@
     },
     "sessionRequests": {
       "title": "طلبات الحصص",
-      "description": "حصص لمرة واحدة طلب المعلمون إضافتها إلى مجموعة يدرّسونها بالفعل. القبول ينشئ الحصة فورًا.",
+      "description": "حصص يريد المدرسون إضافتها. وافق على الطلب كما هو فتُنشأ فورًا؛ وإذا غيّرت شيئًا يؤكده المدرس أولًا.",
       "empty": "لا توجد طلبات حصص معلقة.",
       "classGone": "هذه المجموعة لم تعد موجودة.",
       "fields": {
@@ -2360,8 +2378,8 @@
       "hasPaymentsHint": "على هذه الحصة مدفوعات. ألغِها أو استردّها أولًا — تُرفض الموافقة حتى ذلك الحين.",
       "approved": "تمت الموافقة",
       "rescheduleDialogTitle": "الموافقة على طلب تغيير الموعد",
-      "rescheduleDialogBody": "{session}. اليوم والوقت اللذان اقترحهما المدرس مُعبّآن — غيّر ما تشاء قبل الحفظ.",
-      "rescheduleSubmit": "تغيير الموعد والموافقة",
+      "rescheduleDialogBody": "{session}. يوم المدرس ووقته مكتوبان هنا. إذا غيّرت شيئًا يؤكده المدرس أولًا.",
+      "rescheduleSubmit": "الموافقة على الطلب",
       "cancelConfirmTitle": "إلغاء هذه الحصة؟",
       "cancelConfirmBody": "ستُلغى {session}. يُبلَّغ طلابها ومن حجزوها، وتُلغى حجوزاتها المفتوحة.",
       "cancelSubmit": "إلغاء الحصة والموافقة",
@@ -2552,7 +2570,8 @@
       "card": "كارت الطالب",
       "permissions": "الصلاحيات",
       "staff": "المستخدمون والصلاحيات",
-      "branding": "الهوية البصرية"
+      "branding": "الهوية البصرية",
+      "hours": "مواعيد العمل"
     },
     "common": {
       "add": "إضافة",
@@ -2666,7 +2685,10 @@
       "addressLabel": "العنوان",
       "addressHint": "سطر واحد، حتى {max} حرف. اتركه فارغًا لإخفائه.",
       "mapUrlLabel": "رابط الخريطة",
-      "mapUrlHint": "رابط من خرائط Google يبدأ بـ https://‏ — من زر «مشاركة» في خرائط Google ‏(maps.app.goo.gl) أو من شريط العنوان ‏(google.com/maps)."
+      "mapUrlHint": "رابط من خرائط Google يبدأ بـ https://‏ — من زر «مشاركة» في خرائط Google ‏(maps.app.goo.gl) أو من شريط العنوان ‏(google.com/maps).",
+      "teacherConfirmDays": "المهلة المتاحة للمدرس لتأكيد تغييراتكم",
+      "teacherConfirmDaysHint": "عندما تغيّرون طلب مدرس، لا يُنشأ شيء حتى يقبل. بعد هذه المهلة تنتهي صلاحية الطلب.",
+      "teacherConfirmDaysOption": "{count, plural, one {يوم واحد} two {يومان} few {{days} أيام} other {{days} يومًا}}"
     },
     "catalog": {
       "title": "الكتالوج الأكاديمي",
@@ -2914,7 +2936,8 @@
         "workbook_view": "عرض المذكرات",
         "workbook_manage": "إدارة المذكرات (المخزون ومدفوعات المدرسين)",
         "workbook_sell": "بيع المذكرات",
-        "workbook_own_view": "عرض مذكراته"
+        "workbook_own_view": "عرض مذكراته",
+        "session_hours_change": "تغيير مواعيد الحصة والوقت الإضافي"
       },
       "notGrantable": "لا يُمنح لهذا الدور أبدًا — حماية من المنصة، وليس إعدادًا للفرع.",
       "cellLabel": "{action} — {role}",
@@ -2940,6 +2963,88 @@
         "storage": "تعذّر حفظ الشعار. حاول لاحقًا.",
         "mediaNotConnected": "تخزين الشعار غير متصل بعد، فلم يُحفظ شيء. سيعمل بعد تفعيل تخزين الوسائط.",
         "failed": "حدث خطأ ما. حاول مرة أخرى."
+      }
+    },
+    "hours": {
+      "title": "مواعيد العمل",
+      "description": "متى يكون الفرع مفتوحًا. لا يستطيع المدرّسون طلب مجموعة أو حصة خارج هذه المواعيد؛ ويظهر تحذير لفريق الفرع ويمكنه المتابعة. الأوقات بتوقيت الفرع.",
+      "weekTitle": "الأسبوع",
+      "weekDescription": "مواعيد كل يوم. اليوم الخاص في الأسفل يتقدّم عليها.",
+      "notSet": "لم تُحدَّد مواعيد عمل بعد، فلا يوجد أي تقييد. ابدأ بـ«ضبط كل الأيام» ثم غيّر الأيام المختلفة.",
+      "setAll": "ضبط كل الأيام",
+      "setAllApply": "تطبيق على كل يوم",
+      "open": "مفتوح",
+      "closed": "مغلق",
+      "closedAllDay": "مغلق طوال اليوم",
+      "opensAt": "يفتح",
+      "closesAt": "يغلق",
+      "to": "إلى",
+      "copyAll": "نسخ إلى كل الأيام",
+      "copyAllFrom": "نسخ مواعيد {day} إلى كل الأيام",
+      "copyWeekdays": "نسخ إلى أيام الأسبوع (الأحد–الخميس)",
+      "copyWeekdaysFrom": "نسخ مواعيد {day} إلى الأيام من الأحد إلى الخميس",
+      "rules": "الأوقات بخطوات من 15 دقيقة، وفي اليوم نفسه. تغيير المواعيد لا يلغي أي حصة ولا ينقلها.",
+      "saveWeek": "حفظ المواعيد",
+      "weekSaved": "حُفظت مواعيد العمل",
+      "weekRemoved": "أُزيلت مواعيد العمل",
+      "removeWeek": "إزالة المواعيد",
+      "removeWeekTitle": "إزالة مواعيد الأسبوع؟",
+      "removeWeekDescription": "لن تكون للفرع مواعيد أسبوعية، فلا يوجد تقييد إلا في الأيام الخاصة.",
+      "goBack": "رجوع",
+      "cancel": "إلغاء",
+      "save": "حفظ",
+      "saveAnyway": "احفظ على أي حال",
+      "newHours": "المواعيد الجديدة في ذلك اليوم: {hours}",
+      "outsideTitle": "{count, plural, one {حصة واحدة} two {حصتان} few {# حصص} other {# حصة}} خارج هذه المواعيد",
+      "outsideDescription": "كانت مُجدولة قبل هذا التغيير.",
+      "outsideMore": "{count, plural, one {وواحدة أخرى} two {واثنتان أخريان} other {و{number} أخرى}}",
+      "outsideNote": "الحفظ لا يلغي شيئًا ولا ينقله. أعد جدولة هذه الحصص أو ألغِها بنفسك عند الحاجة.",
+      "specialTitle": "أيام خاصة",
+      "specialDescription": "مواعيد مختلفة أو إغلاق في تواريخ معيّنة. لإلغاء حصص يوم كامل، أضف عطلة من صفحة المجموعات.",
+      "addSpecial": "إضافة مواعيد خاصة",
+      "editTitle": "تعديل المواعيد الخاصة",
+      "dialogDescription": "اختر التواريخ ثم المواعيد.",
+      "specialEmpty": "لا توجد أيام خاصة قادمة",
+      "specialEmptyHint": "أضف يومًا لعيد أو فترة امتحانات أو يوم تفتحون فيه متأخرًا.",
+      "past": "أيام خاصة سابقة ({number})",
+      "datesLabel": "التواريخ",
+      "pickDays": "تاريخ واحد أو أكثر",
+      "pickRange": "فترة من التواريخ",
+      "noneChosen": "لم تختر تاريخًا بعد",
+      "chosen": "اخترت {count, plural, one {تاريخًا واحدًا} two {تاريخين} few {{number} تواريخ} other {{number} تاريخًا}}",
+      "marked": "مواعيد خاصة",
+      "hoursLabel": "المواعيد في هذه التواريخ",
+      "closedHint": "تُرفض الطلبات ويظهر تحذير للفريق. الحصص المُجدولة تبقى كما هي.",
+      "note": "ملاحظة",
+      "notePlaceholder": "مواعيد رمضان",
+      "repeatNextWeek": "تكرار للأسبوع التالي",
+      "repeatHint": "تُضاف المواعيد نفسها بعد سبعة أيام أيضًا.",
+      "replaces": "{count, plural, one {تاريخ واحد من هذه التواريخ له} two {تاريخان من هذه التواريخ لهما} few {# من هذه التواريخ لها} other {# من هذه التواريخ لها}} مواعيد خاصة بالفعل؛ ستحلّ الجديدة محلها.",
+      "specialSaved": "{count, plural, one {حُفظت المواعيد الخاصة} two {حُفظت المواعيد الخاصة لتاريخين} few {حُفظت المواعيد الخاصة لـ{number} تواريخ} other {حُفظت المواعيد الخاصة لـ{number} تاريخًا}}",
+      "edit": "تعديل",
+      "editNamed": "تعديل {date}",
+      "repeat": "تكرار الأسبوع التالي",
+      "repeatNamed": "تكرار {date} في الأسبوع التالي",
+      "repeated": "أُضيفت المواعيد نفسها يوم {date}",
+      "delete": "حذف",
+      "deleteNamed": "حذف {date}",
+      "deleteTitle": "حذف المواعيد الخاصة يوم {date}؟",
+      "deleteDescription": "يعود هذا التاريخ إلى مواعيد الأسبوع.",
+      "deleted": "حُذفت المواعيد الخاصة يوم {date}",
+      "errors": {
+        "fixDays": "بعض الأيام تحتاج إلى مواعيد. راجع الصفوف المحدّدة.",
+        "hoursRequired": "اختر الوقتين، أو اجعل اليوم مغلقًا.",
+        "hoursRange": "يجب أن يكون وقت الإغلاق بعد وقت الفتح.",
+        "hoursStep": "استخدم أوقاتًا بخطوات من 15 دقيقة.",
+        "invalidHours": "هذه المواعيد غير صحيحة. راجع الأوقات.",
+        "invalidDates": "اختر تواريخ من اليوم فصاعدًا.",
+        "tooManyDates": "اختر 60 تاريخًا على الأكثر في المرة الواحدة.",
+        "pickDates": "اختر تاريخًا واحدًا على الأقل.",
+        "noteTooLong": "اجعل الملاحظة أقل من 120 حرفًا.",
+        "duplicateDate": "لهذا التاريخ مواعيد خاصة بالفعل. عدّلها بدلًا من ذلك.",
+        "notFound": "هذا اليوم الخاص لم يعد موجودًا.",
+        "forbidden": "ليست لديك صلاحية تغيير مواعيد العمل.",
+        "pickBranch": "اختر فرعًا أولًا."
       }
     }
   },
@@ -3674,7 +3779,10 @@
       "PENDING": "قيد المراجعة",
       "APPROVED": "مقبول",
       "DECLINED": "مرفوض",
-      "CANCELLED": "مسحوب"
+      "CANCELLED": "مسحوب",
+      "AWAITING_TEACHER": "في انتظارك",
+      "DECLINED_BY_TEACHER": "رفضت التغييرات",
+      "EXPIRED": "انتهت صلاحيته"
     },
     "request": {
       "button": "طلب مجموعة",
@@ -3771,10 +3879,12 @@
     "bookingTime": "الوقت",
     "own": {
       "title": "طلباتي المعلقة",
-      "description": "ما طلبته من الفروع ولم يُبتّ فيه بعد. اسحب الطلب إن لم تعد بحاجة إليه.",
+      "description": "ما طلبته من أحد الفروع وما زال مفتوحًا. اسحب الطلب إذا لم تعد تحتاجه.",
       "empty": "ليس لديك طلبات قيد الانتظار.",
       "sentOn": "أُرسل في {date}",
-      "showMore": "{count, plural, one {عرض طلب آخر} two {عرض طلبين آخرين} few {عرض {count, number, arab} طلبات أخرى} many {عرض {count, number, arab} طلبًا آخر} other {عرض {count, number, arab} طلب آخر}}"
+      "showMore": "{count, plural, one {عرض طلب آخر} two {عرض طلبين آخرين} few {عرض {count, number, arab} طلبات أخرى} many {عرض {count, number, arab} طلبًا آخر} other {عرض {count, number, arab} طلب آخر}}",
+      "waitingForYou": "في انتظارك",
+      "changedLine": "غيّر الفرع طلبك. اقبل أو ارفض قبل {deadline}."
     }
   },
   "TeacherCenters": {
@@ -3806,7 +3916,10 @@
         "PENDING": "معلّق",
         "APPROVED": "مقبول",
         "DECLINED": "مرفوض",
-        "CANCELLED": "مسحوب"
+        "CANCELLED": "مسحوب",
+        "AWAITING_TEACHER": "في انتظارك",
+        "DECLINED_BY_TEACHER": "رفضت التغييرات",
+        "EXPIRED": "انتهت صلاحيته"
       }
     }
   },
@@ -4082,7 +4195,7 @@
   },
   "ParentPortal": {
     "title": "أبنائي",
-    "subtitle": "نسخة للقراءة فقط من جدول ابنك — لا يمكن تغيير أي شيء من هذا الحساب.",
+    "subtitle": "عرض للقراءة فقط لجدول ابنك ومدفوعاته ومشترياته. لا يمكن تغيير أي شيء من هذا الحساب.",
     "noChildren": "لا يوجد ابن مرتبط بعد",
     "childSelectorLabel": "الابن",
     "filterDate": "تصفية حسب التاريخ",
@@ -4105,7 +4218,22 @@
     "noBranch": "{names} — تظهر الحصص هنا بعد الانضمام إلى فرع.",
     "linkAnother": "ربط ابن آخر",
     "homeworkLink": "الواجبات",
-    "childOnlyLabel": "الابن"
+    "childOnlyLabel": "الابن",
+    "money": {
+      "paid": "مدفوع {amount}",
+      "refunded": "{amount} · مسترد",
+      "voided": "{amount} · ملغى",
+      "voidedBadge": "ملغاة"
+    },
+    "purchases": {
+      "title": "المشتريات",
+      "description": "المذكرات وبطاقات الأكواد التي اشتُريت باسم {child}، في كل فرع ومجموعة خاصة.",
+      "empty": "لا توجد مشتريات بعد",
+      "emptyHint": "تظهر المذكرات وبطاقات الأكواد هنا بعد بيعها.",
+      "more": "{count, plural, one {عرض عملية شراء أخرى} two {عرض عمليتي شراء أخريين} few {عرض {count, number, arab} عمليات شراء أخرى} many {عرض {count, number, arab} عملية شراء أخرى} other {عرض {count, number, arab} عملية شراء أخرى}}",
+      "copies": "{count, plural, one {نسخة واحدة} two {نسختان} few {{count, number, arab} نسخ} many {{count, number, arab} نسخة} other {{count, number, arab} نسخة}}",
+      "codes": "{count, plural, one {بطاقة أكواد واحدة} two {بطاقتا أكواد} few {{count, number, arab} بطاقات أكواد} many {{count, number, arab} بطاقة أكواد} other {{count, number, arab} بطاقة أكواد}}"
+    }
   },
   "AdminCenters": {
     "title": "الفروع",
@@ -5642,7 +5770,11 @@
       "FAMILY_AUTO_LINKED": "تم ربطك بـ {name} كولي أمر — رقم ولي الأمر المسجّل لديه هو رقمك.",
       "FAMILY_AUTO_LINKED_STUDENT": "تم ربط {name} بحسابك كولي أمر.",
       "WORKSPACE_JOINED": "انضم {name} إلى {workspace} من خلال رابط التسجيل الخاص بك.",
-      "ASSESSMENT_GRADED": "{type, select, EXAM {صُحِّح امتحانك «{title}» لـ{className} في {branch} (أُغلق {end}) — اطّلع على نتيجتك.} other {صُحِّح واجبك «{title}» لـ{className} في {branch} (موعد تسليمه {end}) — اطّلع على نتيجتك.}}"
+      "ASSESSMENT_GRADED": "{type, select, EXAM {صُحِّح امتحانك «{title}» لـ{className} في {branch} (أُغلق {end}) — اطّلع على نتيجتك.} other {صُحِّح واجبك «{title}» لـ{className} في {branch} (موعد تسليمه {end}) — اطّلع على نتيجتك.}}",
+      "REQUEST_CHANGES_PROPOSED": "{type, select, NEW_CLASS {عدّل {branch} طلبك لمجموعة جديدة.} NEW_SESSION {عدّل {branch} طلبك لحصة.} RESCHEDULE_SESSION {عدّل {branch} طلبك لنقل حصة.} other {عدّل {branch} طلبك.}} {deadline, select, none {افتحه لترى ما تغيّر.} other {اقبل أو ارفض قبل {deadline}.}}",
+      "REQUEST_NEEDS_REVIEW": "{type, select, NEW_CLASS {قبل {teacher} تعديلاتك على مجموعته في {branch}، لكن لا يمكن إنشاؤها كما عُرضت. راجع الطلب مرة أخرى.} NEW_SESSION {قبل {teacher} تعديلاتك على حصته في {branch}، لكن لا يمكن إنشاؤها كما عُرضت. راجع الطلب مرة أخرى.} other {قبل {teacher} تعديلاتك في {branch}، لكن لا يمكن نقل الحصة كما عُرضت. راجع الطلب مرة أخرى.}}",
+      "REQUEST_TEACHER_DECLINED": "{type, select, NEW_CLASS {رفض {teacher} تعديلاتك على طلب المجموعة في {branch}.} NEW_SESSION {رفض {teacher} تعديلاتك على طلب الحصة في {branch}.} other {رفض {teacher} تعديلاتك على طلب نقل الحصة في {branch}.}}",
+      "REQUEST_EXPIRED": "{type, select, NEW_CLASS {لم يؤكد {teacher} تعديلاتك على طلب المجموعة في {branch} في الوقت المحدد. انتهت صلاحية الطلب.} NEW_SESSION {لم يؤكد {teacher} تعديلاتك على طلب الحصة في {branch} في الوقت المحدد. انتهت صلاحية الطلب.} other {لم يؤكد {teacher} تعديلاتك على طلب نقل الحصة في {branch} في الوقت المحدد. انتهت صلاحية الطلب.}}"
     },
     "rowActions": "خيارات الإشعار",
     "delete": "حذف",
@@ -6148,6 +6280,7 @@
       "selfServicePerIp": "إجراءات الخدمة الذاتية لكل شبكة",
       "teachRequestPerUser": "طلبات المدرسين لكل حساب",
       "teachRequestPerIp": "طلبات المدرسين لكل شبكة",
+      "roomAvailabilityPerUser": "التحقق من القاعات المتاحة لكل مدرس",
       "workspaceStudentAddPerUser": "الطلاب المضافون إلى مساحات العمل لكل مدرس",
       "workspaceInvitePerUser": "إعادة إرسال دعوات مساحة العمل لكل مدرس",
       "workspaceShareCodePerUser": "رموز المشاركة وروابط التسجيل التي ينشئها المعلّم لمساحات العمل",
@@ -6405,7 +6538,8 @@
           "NEW_CLASS": "مجموعة"
         },
         "viaAssistant": "عبر مساعد",
-        "filedOn": "أُرسل في {date}"
+        "filedOn": "أُرسل في {date}",
+        "waitingForTeacher": "في انتظار المدرس"
       },
       "overview": {
         "title": "نظرة عامة",
@@ -6886,9 +7020,6 @@
       "date": "التاريخ",
       "start": "البداية",
       "end": "النهاية",
-      "preferredRoom": "القاعة المفضلة",
-      "preferredRoomHint": "رغبة فقط — الفرع يختار القاعات.",
-      "preferredRoomNone": "بدون تفضيل",
       "note": "ملاحظة للفرع",
       "notePlaceholder": "أي شيء آخر يجب أن يعرفه الفرع",
       "submit": "إرسال الطلب",
@@ -6935,7 +7066,8 @@
       "branchPaused": "الفرع متوقف في هذا التاريخ. اختر تاريخًا آخر.",
       "systemRequired": "اختر النظام التعليمي.",
       "priceRequired": "أدخل سعرك للحصة، أكبر من صفر.",
-      "pastDateNotAllowed": "هذا الموعد مضى بالفعل. اختر يومًا أو وقتًا لاحقًا — الفرع وحده يضيف حصة ماضية."
+      "pastDateNotAllowed": "هذا الموعد مضى بالفعل. اختر يومًا أو وقتًا لاحقًا — الفرع وحده يضيف حصة ماضية.",
+      "outsideBranchHours": "الفرع مغلق في هذا الوقت. اختر وقتًا داخل ساعات العمل."
     },
     "terms": {
       "chooseFirst": "اختر الفرع والنظام التعليمي لترى نصيب الفرع.",
@@ -6947,6 +7079,27 @@
       "split": "تحدد {price} ← يأخذ الفرع {branch} ← تستلم {teacher}",
       "belowCut": "هذا السعر أقل من نصيب الفرع. حدد سعرًا أعلى.",
       "note": "يحدد الفرع السعر النهائي ونصيبه عند الموافقة."
+    },
+    "availability": {
+      "room": "القاعة المفضلة",
+      "roomHint": "رغبة فقط — الفرع هو من يختار القاعات.",
+      "roomHintNoTime": "رغبة فقط — الفرع هو من يختار القاعات. اختر اليوم والوقت لترى المتاح منها.",
+      "limited": "تحققت مرات كثيرة هذه الساعة، لذلك لا تظهر القاعات المتاحة والمشغولة الآن. ما زال بإمكانك إرسال الطلب.",
+      "none": "بلا تفضيل",
+      "roomSeats": "{room} · {count, plural, one {مقعد واحد} two {مقعدان} few {{seats} مقاعد} other {{seats} مقعدًا}}",
+      "free": "متاحة",
+      "busy": "مشغولة في هذا الوقت",
+      "busyDates": "مشغولة في {dates} من {total} مواعيد",
+      "chosenBusy": "هذه القاعة مشغولة في هذا الوقت. يمكنك طلبها رغم ذلك، لكن سيكون على الفرع إيجاد قاعة أخرى.",
+      "chosenBusyDates": "هذه القاعة مشغولة في {dates} من {total} مواعيد. يمكنك طلبها رغم ذلك، لكن سيكون على الفرع إيجاد قاعة أخرى.",
+      "hoursDay": "مفتوح {hours} يوم {day}",
+      "closedDay": "الفرع مغلق يوم {day}",
+      "hoursTitle": "ساعات العمل:",
+      "weekdayHours": "{day} {hours}",
+      "weekdayClosed": "{day} مغلق",
+      "confirmDays": "إذا غيّر الفرع طلبك، سيكون لديك {count, plural, one {يوم واحد} two {يومان} few {{days} أيام} other {{days} يومًا}} لتأكيده.",
+      "refusedOutside": "الفرع مفتوح {hours} يوم {day}. اختر وقتًا داخل ساعات العمل.",
+      "refusedClosed": "الفرع مغلق يوم {day}. اختر يومًا آخر."
     }
   },
   "ScheduleRequests": {
@@ -7014,8 +7167,12 @@
       "required": "هذا الحقل مطلوب.",
       "tooLong": "هذا أطول من اللازم.",
       "failed": "حدث خطأ ما. حاول مرة أخرى.",
-      "pastDateNotAllowed": "مضى هذا اليوم والوقت بالفعل. اختر موعدًا لاحقًا."
-    }
+      "pastDateNotAllowed": "مضى هذا اليوم والوقت بالفعل. اختر موعدًا لاحقًا.",
+      "outsideBranchHours": "الفرع مغلق في هذا الوقت. اختر وقتًا داخل ساعات العمل."
+    },
+    "waitingForYou": "بانتظار ردّك",
+    "waitingForTeacher": "في انتظار المدرس",
+    "seeOffer": "عرض مقترح الفرع"
   },
   "Discounts": {
     "button": "خصم",
@@ -8409,7 +8566,7 @@
     "removeFor": "إزالة توقيع {name}",
     "title": "توقيعك",
     "titleFor": "توقيع {name}",
-    "description": "يُطبع بجانب «دفعها» على إيصالات المدرسين المدفوع لهم في هذا الفرع.",
+    "description": "يُطبع بجانب «دفعها» على أوراق المدرسين الذين يدفع لهم هذا الشخص.",
     "current": "المستخدم الآن",
     "currentAlt": "التوقيع المستخدم الآن",
     "noPreview": "لا يمكن عرض الصورة الآن.",
@@ -8431,7 +8588,7 @@
     },
     "section": {
       "title": "التوقيع",
-      "description": "توقيع لكل فرع تعمل فيه. يُطبع بجانب «دفعها» عندما تدفع لمدرس هناك."
+      "description": "يُطبع بجانب «دفعها» عندما تدفع لمدرس. وإذا كان للفرع توقيع خاص، فهو المستخدم في ذلك الفرع."
     },
     "errors": {
       "signatureMissing": "ارسم توقيعًا أو اختر صورة أولًا.",
@@ -8444,6 +8601,10 @@
       "supportNoSignature": "لا يمكن لـ KayEdu تغيير توقيع في وضع الدعم.",
       "pickBranch": "اختر فرعًا أولًا. لا يمكن تعديل بيانات فرع واحد من الإدارة الكاملة.",
       "failed": "حدث خطأ ما. حاول مرة أخرى."
+    },
+    "owner": {
+      "title": "توقيعك",
+      "usedAcross": "مستخدم في كل فروع {center}"
     }
   },
   "StudentFacts": {
@@ -8861,5 +9022,94 @@
     "noSessions": "لا توجد حصص مسجّل حضورها بعد.",
     "noExams": "لا توجد امتحانات مصحّحة بعد.",
     "noHomework": "لا توجد واجبات مصحّحة بعد."
+  },
+  "RequestOffers": {
+    "title": "غيّر الفرع طلبك",
+    "see": "عرض التغييرات",
+    "tableLabel": "ما طلبته وما يعرضه الفرع",
+    "field": "البند",
+    "youAsked": "طلبت",
+    "branchOffers": "يعرض الفرع",
+    "theyAsked": "طلب المدرس",
+    "yourVersion": "عرضكم",
+    "changed": "تغيّر",
+    "fields": {
+      "educationSystem": "النظام التعليمي",
+      "grade": "الصف",
+      "subject": "المادة",
+      "date": "التاريخ",
+      "time": "الوقت",
+      "slots": "المواعيد الأسبوعية",
+      "period": "مدة المجموعة",
+      "rooms": "القاعة",
+      "price": "سعر الحصة",
+      "cut": "نسبة الفرع",
+      "maxStudents": "أقصى عدد للطلاب",
+      "bookingMode": "حجز حصة واحدة أونلاين",
+      "bookingSeats": "مقاعد حجز الحصة الواحدة",
+      "revision": "مراجعة"
+    },
+    "type": {
+      "NEW_CLASS": "مجموعة جديدة",
+      "NEW_SESSION": "حصة جديدة",
+      "RESCHEDULE_SESSION": "تغيير الموعد"
+    },
+    "none": "غير محدد",
+    "noPreference": "بلا تفضيل",
+    "branchSets": "يحددها الفرع",
+    "cutFixed": "{amount} لكل طالب",
+    "cutPercent": "{percent} من السعر",
+    "noLimit": "بلا حد",
+    "roomSeats": "مقاعد القاعة",
+    "booking": {
+      "OFF": "متوقف",
+      "INSTANT": "فوري",
+      "APPROVAL": "يحتاج موافقة"
+    },
+    "revisionYes": "نعم",
+    "revisionNo": "لا",
+    "revisionSeats": "{count, plural, one {مقعد واحد} two {مقعدان} few {# مقاعد} other {# مقعدًا}}",
+    "revisionBookings": "{count, plural, one {حجز واحد} two {حجزان} few {# حجوزات} other {# حجزًا}} على الأكثر",
+    "moneyPrice": "السعر {price}",
+    "moneyBranch": "يأخذ الفرع {amount}",
+    "moneyYou": "تحصل أنت على {amount}",
+    "moneyTeacher": "يحصل المدرس على {amount}",
+    "answerBy": "اقبل أو ارفض قبل {deadline}. بعد ذلك تنتهي صلاحية الطلب.",
+    "acceptHint": "القبول ينشئها فورًا كما يعرضها الفرع تمامًا.",
+    "accept": "قبول",
+    "decline": "رفض",
+    "declineTitle": "رفض تغييرات الفرع؟",
+    "declineBody": "ينتهي طلبك ولا يُنشأ شيء. يمكنك إرسال طلب جديد لاحقًا.",
+    "accepted": "تم القبول",
+    "declined": "تم الرفض",
+    "waitingTitle": "في انتظار المدرس",
+    "waitingDescription": "غيّرتم هذه الطلبات، لذلك يؤكدها المدرس أولًا. لا يُنشأ شيء حتى يقبل.",
+    "waitingBadge": "في انتظار المدرس",
+    "teacherAnswersBy": "يمكن للمدرس الرد حتى {deadline}",
+    "showMore": "{count, plural, one {عرض # أخرى} other {عرض # أخرى}}",
+    "sentToTeacher": "غيّرت الطلب، لذلك أُرسل إلى المدرس ليؤكده. يمكنه الرد حتى {deadline}.",
+    "withdraw": "سحب العرض",
+    "withdrawTitle": "سحب هذا العرض؟",
+    "withdrawBody": "يعود الطلب إلى الموافقات كما أرسله المدرس.",
+    "withdrawn": "تم سحب العرض. عاد الطلب إلى الموافقات.",
+    "errors": {
+      "forbidden": "غير مسموح لك بهذا.",
+      "pickBranch": "اختر فرعًا أولًا. لا يمكن للإدارة العامة تغيير بيانات فرع واحد.",
+      "notFound": "هذا الطلب لم يعد موجودًا.",
+      "notPending": "هذا الطلب لم يعد في انتظار رد.",
+      "offerExpired": "انتهت مهلة الرد، لذلك انتهت صلاحية الطلب.",
+      "offerClosed": "لم يعد الفرع يستقبل هذا الطلب.",
+      "noLongerFree": "لم يعد الوقت متاحًا — سينظر الفرع في الطلب مرة أخرى.",
+      "needsReview": "لا يمكن إنشاؤها كما هي — سينظر الفرع في الطلب مرة أخرى.",
+      "failed": "حدث خطأ ما. حاول مرة أخرى."
+    }
+  },
+  "BranchHours": {
+    "title": "مواعيد العمل",
+    "openToday": "مفتوح اليوم {hours}",
+    "closedToday": "مغلق اليوم",
+    "closed": "مغلق",
+    "all": "كل المواعيد",
+    "special": "أيام خاصة"
   }
 }

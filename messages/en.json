@@ -97,7 +97,11 @@
       "chosenTaken": "{time} is taken",
       "chosenSomeDates": "{time} clashes on {count, plural, one {# date} other {# dates}}",
       "legendTaken": "Red: taken in this room or by this teacher",
-      "legendSomeDates": "Amber: clashes with single sessions on some dates"
+      "legendSomeDates": "Amber: clashes with single sessions on some dates",
+      "closed": "closed",
+      "chosenClosed": "{time} is outside the opening hours",
+      "fieldClosed": "Outside the opening hours",
+      "legendClosed": "Gray: outside the branch's opening hours"
     },
     "toast": {
       "close": "Dismiss notification",
@@ -499,7 +503,13 @@
     },
     "signature": {
       "onFile": "Signature on file",
-      "none": "No signature"
+      "none": "No signature",
+      "from": "Signature on file: from {branch}"
+    },
+    "otherOwners": {
+      "title": "Owners from other branches",
+      "description": "They reach every branch of this center. Their signature is changed at their own branch.",
+      "role": "{role} · {branch}"
     }
   },
   "People": {
@@ -1217,10 +1227,10 @@
     },
     "request": {
       "title": "Approve class request",
-      "description": "Edit anything the teacher proposed, then save — this creates the class and approves the request.",
-      "submit": "Create class and approve",
+      "description": "Save it as the teacher asked and the class is created now. Change something, and the teacher confirms first.",
+      "submit": "Approve request",
       "teacherMember": "Teaches at this branch",
-      "teacherNew": "New to this branch — saving also adds them here as a trusted teacher."
+      "teacherNew": "New to this branch — once the class is created they're also added here as a trusted teacher."
     },
     "copy": {
       "button": "Copy to next term",
@@ -1310,7 +1320,15 @@
       "unknownTeacher": "The teacher",
       "confirm": "I understand, create anyway",
       "confirmHint": "The double-booking is saved and recorded in the audit log.",
-      "opensInNewTab": "(opens in a new tab)"
+      "opensInNewTab": "(opens in a new tab)",
+      "warnTitleHours": "This is outside the branch's opening hours",
+      "warnTitleBoth": "This double-books a room or a teacher, and is outside the branch's opening hours",
+      "closedOnDate": "The branch is closed on {day}",
+      "outsideOnDate": "The branch is closed at {time} on {day} (hours {hours})",
+      "closedWeekly": "The branch is closed on {day} — {count, plural, one {# date} other {# dates}} of this class",
+      "outsideWeekly": "The branch is closed at {time} on {day} (hours {hours}) — {count, plural, one {# date} other {# dates}} of this class",
+      "confirmHours": "I understand, save anyway",
+      "confirmHoursHint": "It is saved outside the opening hours and recorded in the audit log."
     }
   },
   "Sessions": {
@@ -1766,8 +1784,8 @@
       "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free.",
       "request": {
         "title": "Approve session request",
-        "description": "Edit anything the teacher proposed, then save — this creates the session and approves the request.",
-        "submit": "Create session and approve",
+        "description": "Save it as the teacher asked and the session is created now. Change something, and the teacher confirms first.",
+        "submit": "Approve request",
         "extraOn": "Extra session on {class}",
         "oneOff": "One-time session"
       },
@@ -2189,7 +2207,7 @@
     "decline": "Decline",
     "changeRequests": {
       "title": "Class requests",
-      "description": "New classes teachers have asked to open at this branch. Approving does not create the class — create it at Classes using these details.",
+      "description": "New classes teachers want to open at this branch. Approve one as asked and the class is created; if you change something, the teacher confirms first.",
       "empty": "No pending class requests.",
       "requestedOn": "Requested {date}",
       "approved": "Approved",
@@ -2204,7 +2222,7 @@
     },
     "sessionRequests": {
       "title": "Session requests",
-      "description": "One-off sessions teachers have asked to add to a class they already teach. Approving creates the session right away.",
+      "description": "Sessions teachers want to add. Approve one as asked and it's created right away; if you change something, the teacher confirms first.",
       "empty": "No pending session requests.",
       "classGone": "That class no longer exists.",
       "fields": {
@@ -2360,8 +2378,8 @@
       "hasPaymentsHint": "This session has payments. Void or refund them first — approving is refused until then.",
       "approved": "Approved",
       "rescheduleDialogTitle": "Approve reschedule request",
-      "rescheduleDialogBody": "{session}. The teacher's proposed day and time are filled in — change anything before saving.",
-      "rescheduleSubmit": "Reschedule and approve",
+      "rescheduleDialogBody": "{session}. The teacher's day and time are filled in. If you change something, the teacher confirms first.",
+      "rescheduleSubmit": "Approve request",
       "cancelConfirmTitle": "Cancel this session?",
       "cancelConfirmBody": "{session} will be cancelled. Its students and bookers are told, and its open bookings are cancelled.",
       "cancelSubmit": "Cancel session and approve",
@@ -2552,7 +2570,8 @@
       "card": "ID card",
       "permissions": "Permissions",
       "staff": "Users & roles",
-      "branding": "Branding"
+      "branding": "Branding",
+      "hours": "Opening hours"
     },
     "common": {
       "add": "Add",
@@ -2666,7 +2685,10 @@
       "addressLabel": "Address",
       "addressHint": "One line, up to {max} characters. Leave it empty to hide it.",
       "mapUrlLabel": "Map link",
-      "mapUrlHint": "A Google Maps link that starts with https:// — from Share in Google Maps (maps.app.goo.gl) or the address bar (google.com/maps)."
+      "mapUrlHint": "A Google Maps link that starts with https:// — from Share in Google Maps (maps.app.goo.gl) or the address bar (google.com/maps).",
+      "teacherConfirmDays": "How long a teacher has to confirm your changes",
+      "teacherConfirmDaysHint": "When you change a teacher's request, nothing is created until they accept. After this time the request expires.",
+      "teacherConfirmDaysOption": "{count, plural, one {{days} day} other {{days} days}}"
     },
     "catalog": {
       "title": "Academic catalog",
@@ -2914,7 +2936,8 @@
         "workbook_view": "View workbooks",
         "workbook_manage": "Manage workbooks (stock, teacher payments)",
         "workbook_sell": "Sell workbooks",
-        "workbook_own_view": "View own workbooks"
+        "workbook_own_view": "View own workbooks",
+        "session_hours_change": "Change session hours and Overtime"
       },
       "notGrantable": "Never grantable to this role — a platform safeguard, not a branch setting.",
       "cellLabel": "{action} — {role}",
@@ -2940,6 +2963,88 @@
         "storage": "The logo could not be stored. Try again later.",
         "mediaNotConnected": "Logo storage isn't connected yet, so nothing was saved. It will work once media storage is switched on.",
         "failed": "Something went wrong. Try again."
+      }
+    },
+    "hours": {
+      "title": "Opening hours",
+      "description": "When the branch is open. Teachers can't request a class or session outside these hours; your staff get a warning and may go ahead. Times are the branch's own.",
+      "weekTitle": "The week",
+      "weekDescription": "Each day's hours. A special day below wins over them.",
+      "notSet": "No opening hours are set yet, so nothing is restricted. Start with \"Set all days\", then change the days that differ.",
+      "setAll": "Set all days",
+      "setAllApply": "Apply to every day",
+      "open": "Open",
+      "closed": "Closed",
+      "closedAllDay": "Closed all day",
+      "opensAt": "Opens",
+      "closesAt": "Closes",
+      "to": "to",
+      "copyAll": "Copy to all days",
+      "copyAllFrom": "Copy {day}'s hours to all days",
+      "copyWeekdays": "Copy to weekdays (Sun–Thu)",
+      "copyWeekdaysFrom": "Copy {day}'s hours to the weekdays, Sunday to Thursday",
+      "rules": "Times go in 15-minute steps, within one day. Changing the hours never cancels or moves a session.",
+      "saveWeek": "Save hours",
+      "weekSaved": "Opening hours saved",
+      "weekRemoved": "Opening hours removed",
+      "removeWeek": "Remove hours",
+      "removeWeekTitle": "Remove the weekly hours?",
+      "removeWeekDescription": "The branch will have no weekly hours, so nothing is restricted except on special days.",
+      "goBack": "Go back",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saveAnyway": "Save anyway",
+      "newHours": "New hours that day: {hours}",
+      "outsideTitle": "{count, plural, one {# session is} other {# sessions are}} outside these hours",
+      "outsideDescription": "They were planned before this change.",
+      "outsideMore": "{count, plural, one {and # more} other {and {number} more}}",
+      "outsideNote": "Saving cancels and moves nothing. Reschedule or cancel these sessions yourself if you need to.",
+      "specialTitle": "Special days",
+      "specialDescription": "Different hours, or closed, on certain dates. To cancel a day's sessions, add a holiday in Classes instead.",
+      "addSpecial": "Add special hours",
+      "editTitle": "Edit special hours",
+      "dialogDescription": "Choose the dates, then the hours.",
+      "specialEmpty": "No special days ahead",
+      "specialEmptyHint": "Add one for a feast, an exam period or a day you open late.",
+      "past": "Past special days ({number})",
+      "datesLabel": "Dates",
+      "pickDays": "One or more dates",
+      "pickRange": "A date range",
+      "noneChosen": "No date chosen yet",
+      "chosen": "{count, plural, one {# date} other {{number} dates}} chosen",
+      "marked": "special hours",
+      "hoursLabel": "Hours on these dates",
+      "closedHint": "Requests are refused and staff are warned. Sessions already planned stay.",
+      "note": "Note",
+      "notePlaceholder": "Ramadan hours",
+      "repeatNextWeek": "Repeat for next week",
+      "repeatHint": "Also adds the same hours seven days later.",
+      "replaces": "{count, plural, one {# of these dates already has} other {# of these dates already have}} special hours; the new ones replace them.",
+      "specialSaved": "{count, plural, one {Special hours saved} other {Special hours saved for {number} dates}}",
+      "edit": "Edit",
+      "editNamed": "Edit {date}",
+      "repeat": "Repeat next week",
+      "repeatNamed": "Repeat {date} next week",
+      "repeated": "Same hours added on {date}",
+      "delete": "Delete",
+      "deleteNamed": "Delete {date}",
+      "deleteTitle": "Delete the special hours on {date}?",
+      "deleteDescription": "That date goes back to the weekly hours.",
+      "deleted": "Special hours on {date} deleted",
+      "errors": {
+        "fixDays": "Some days need their hours. Check the marked rows.",
+        "hoursRequired": "Choose both times, or mark the day closed.",
+        "hoursRange": "Closing time must be after opening time.",
+        "hoursStep": "Use times in 15-minute steps.",
+        "invalidHours": "These hours aren't valid. Check the times.",
+        "invalidDates": "Choose dates from today on.",
+        "tooManyDates": "Choose at most 60 dates at a time.",
+        "pickDates": "Choose at least one date.",
+        "noteTooLong": "Keep the note under 120 characters.",
+        "duplicateDate": "That date already has special hours. Edit those instead.",
+        "notFound": "This special day no longer exists.",
+        "forbidden": "You don't have permission to change the opening hours.",
+        "pickBranch": "Choose a branch first."
       }
     }
   },
@@ -3674,7 +3779,10 @@
       "PENDING": "Pending review",
       "APPROVED": "Approved",
       "DECLINED": "Declined",
-      "CANCELLED": "Withdrawn"
+      "CANCELLED": "Withdrawn",
+      "AWAITING_TEACHER": "Waiting for you",
+      "DECLINED_BY_TEACHER": "You declined the changes",
+      "EXPIRED": "Expired"
     },
     "request": {
       "button": "Request a class",
@@ -3771,10 +3879,12 @@
     "bookingTime": "Time",
     "own": {
       "title": "My pending requests",
-      "description": "What you asked a branch for and is still waiting. Withdraw one if you no longer need it.",
+      "description": "What you asked a branch for and is still open. Withdraw one if you no longer need it.",
       "empty": "You have no requests waiting.",
       "sentOn": "Sent {date}",
-      "showMore": "{count, plural, one {Show # more} other {Show # more}}"
+      "showMore": "{count, plural, one {Show # more} other {Show # more}}",
+      "waitingForYou": "Waiting for you",
+      "changedLine": "The branch changed your request. Accept or decline by {deadline}."
     }
   },
   "TeacherCenters": {
@@ -3806,7 +3916,10 @@
         "PENDING": "Pending",
         "APPROVED": "Approved",
         "DECLINED": "Declined",
-        "CANCELLED": "Withdrawn"
+        "CANCELLED": "Withdrawn",
+        "AWAITING_TEACHER": "Waiting for you",
+        "DECLINED_BY_TEACHER": "You declined the changes",
+        "EXPIRED": "Expired"
       }
     }
   },
@@ -4082,7 +4195,7 @@
   },
   "ParentPortal": {
     "title": "My children",
-    "subtitle": "A read-only mirror of your child's own schedule — nothing here can be changed from this account.",
+    "subtitle": "A read-only view of your child's schedule, payments and purchases. Nothing here can be changed from this account.",
     "noChildren": "No child linked yet",
     "childSelectorLabel": "Child",
     "filterDate": "Filter by date",
@@ -4105,7 +4218,22 @@
     "noBranch": "{names} — classes appear here once they join a branch.",
     "linkAnother": "Link another child",
     "homeworkLink": "Homework",
-    "childOnlyLabel": "Child"
+    "childOnlyLabel": "Child",
+    "money": {
+      "paid": "Paid {amount}",
+      "refunded": "{amount} · Refunded",
+      "voided": "{amount} · Voided",
+      "voidedBadge": "Voided"
+    },
+    "purchases": {
+      "title": "Purchases",
+      "description": "Workbooks and code cards bought for {child}, at every branch and private class.",
+      "empty": "No purchases yet",
+      "emptyHint": "Workbooks and code cards appear here after they are sold.",
+      "more": "{count, plural, one {Show # more purchase} other {Show # more purchases}}",
+      "copies": "{count, plural, one {# copy} other {# copies}}",
+      "codes": "{count, plural, one {# code card} other {# code cards}}"
+    }
   },
   "AdminCenters": {
     "title": "Branches",
@@ -5642,7 +5770,11 @@
       "FAMILY_AUTO_LINKED": "You are now linked to {name} as their parent — their parent phone on file is yours.",
       "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent.",
       "WORKSPACE_JOINED": "{name} joined {workspace} through your registration link.",
-      "ASSESSMENT_GRADED": "{type, select, EXAM {Your exam “{title}” for {className} at {branch} (closed {end}) is marked — see your result.} other {Your homework “{title}” for {className} at {branch} (due {end}) is marked — see your result.}}"
+      "ASSESSMENT_GRADED": "{type, select, EXAM {Your exam “{title}” for {className} at {branch} (closed {end}) is marked — see your result.} other {Your homework “{title}” for {className} at {branch} (due {end}) is marked — see your result.}}",
+      "REQUEST_CHANGES_PROPOSED": "{type, select, NEW_CLASS {{branch} changed your request for a new class.} NEW_SESSION {{branch} changed your request for a session.} RESCHEDULE_SESSION {{branch} changed your request to move a session.} other {{branch} changed your request.}} {deadline, select, none {Open it to see what changed.} other {Accept or decline by {deadline}.}}",
+      "REQUEST_NEEDS_REVIEW": "{type, select, NEW_CLASS {{teacher} accepted your changes to their class at {branch}, but it can’t be created as it was offered. Look at the request again.} NEW_SESSION {{teacher} accepted your changes to their session at {branch}, but it can’t be created as it was offered. Look at the request again.} other {{teacher} accepted your changes at {branch}, but the session can’t be moved as it was offered. Look at the request again.}}",
+      "REQUEST_TEACHER_DECLINED": "{type, select, NEW_CLASS {{teacher} declined your changes to their class request at {branch}.} NEW_SESSION {{teacher} declined your changes to their session request at {branch}.} other {{teacher} declined your changes to their reschedule request at {branch}.}}",
+      "REQUEST_EXPIRED": "{type, select, NEW_CLASS {{teacher} didn’t confirm your changes to their class request at {branch} in time. The request has expired.} NEW_SESSION {{teacher} didn’t confirm your changes to their session request at {branch} in time. The request has expired.} other {{teacher} didn’t confirm your changes to their reschedule request at {branch} in time. The request has expired.}}"
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6148,6 +6280,7 @@
       "selfServicePerIp": "Self-service actions per network",
       "teachRequestPerUser": "Teacher requests per account",
       "teachRequestPerIp": "Teacher requests per network",
+      "roomAvailabilityPerUser": "Free-room checks per teacher",
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
       "workspaceShareCodePerUser": "Workspace share codes and registration links made per teacher",
@@ -6405,7 +6538,8 @@
           "NEW_CLASS": "Class"
         },
         "viaAssistant": "via assistant",
-        "filedOn": "Sent {date}"
+        "filedOn": "Sent {date}",
+        "waitingForTeacher": "Waiting for the teacher"
       },
       "overview": {
         "title": "Overview",
@@ -6886,9 +7020,6 @@
       "date": "Date",
       "start": "Start",
       "end": "End",
-      "preferredRoom": "Preferred room",
-      "preferredRoomHint": "A wish — the branch picks the rooms.",
-      "preferredRoomNone": "No preference",
       "note": "Note to the branch",
       "notePlaceholder": "Anything else the branch should know",
       "submit": "Send request",
@@ -6935,7 +7066,8 @@
       "branchPaused": "The branch is paused on that date. Choose another date.",
       "systemRequired": "Choose an education system.",
       "priceRequired": "Enter your price per session, above 0.",
-      "pastDateNotAllowed": "That has already passed. Choose a later day or time — only the branch can add a past session."
+      "pastDateNotAllowed": "That has already passed. Choose a later day or time — only the branch can add a past session.",
+      "outsideBranchHours": "The branch is closed at that time. Choose a time inside its opening hours."
     },
     "terms": {
       "chooseFirst": "Choose the branch and the education system to see the branch's cut.",
@@ -6947,6 +7079,27 @@
       "split": "You set {price} → the branch takes {branch} → you receive {teacher}",
       "belowCut": "This price is less than the branch's cut. Set a higher price.",
       "note": "The branch sets the final price and its cut when it approves."
+    },
+    "availability": {
+      "room": "Preferred room",
+      "roomHint": "A wish — the branch picks the rooms.",
+      "roomHintNoTime": "A wish — the branch picks the rooms. Choose the day and time to see which are free.",
+      "limited": "You've checked many times this hour, so free and busy rooms aren't shown for now. You can still send the request.",
+      "none": "No preference",
+      "roomSeats": "{room} · {count, plural, one {{seats} seat} other {{seats} seats}}",
+      "free": "Free",
+      "busy": "Busy at this time",
+      "busyDates": "Busy on {dates} of {total} dates",
+      "chosenBusy": "This room is busy at this time. You can still ask for it, but the branch will have to find another room.",
+      "chosenBusyDates": "This room is busy on {dates} of {total} dates. You can still ask for it, but the branch will have to find another room.",
+      "hoursDay": "Open {hours} on {day}",
+      "closedDay": "The branch is closed on {day}",
+      "hoursTitle": "Opening hours:",
+      "weekdayHours": "{day} {hours}",
+      "weekdayClosed": "{day} closed",
+      "confirmDays": "If the branch changes your request, you'll have {count, plural, one {{days} day} other {{days} days}} to confirm it.",
+      "refusedOutside": "The branch is open {hours} on {day}. Choose a time inside its opening hours.",
+      "refusedClosed": "The branch is closed on {day}. Choose another day."
     }
   },
   "ScheduleRequests": {
@@ -7014,8 +7167,12 @@
       "required": "This field is required.",
       "tooLong": "This is too long.",
       "failed": "Something went wrong. Try again.",
-      "pastDateNotAllowed": "That day and time have already passed. Choose a later one."
-    }
+      "pastDateNotAllowed": "That day and time have already passed. Choose a later one.",
+      "outsideBranchHours": "The branch is closed at that time. Choose a time inside its opening hours."
+    },
+    "waitingForYou": "Waiting for you",
+    "waitingForTeacher": "Waiting for the teacher",
+    "seeOffer": "See the branch's offer"
   },
   "Discounts": {
     "button": "Discount",
@@ -8409,7 +8566,7 @@
     "removeFor": "Remove {name}'s signature",
     "title": "Your signature",
     "titleFor": "{name}'s signature",
-    "description": "It prints beside “Paid by” on the papers of teachers paid at this branch.",
+    "description": "It prints beside “Paid by” on the papers of teachers this person pays.",
     "current": "In use now",
     "currentAlt": "The signature in use now",
     "noPreview": "The picture can't be shown right now.",
@@ -8431,7 +8588,7 @@
     },
     "section": {
       "title": "Signature",
-      "description": "One for each branch you work at. It prints beside “Paid by” when you pay a teacher there."
+      "description": "It prints beside “Paid by” when you pay a teacher. A branch's own signature, if there is one, is used at that branch."
     },
     "errors": {
       "signatureMissing": "Draw a signature or choose a picture first.",
@@ -8444,6 +8601,10 @@
       "supportNoSignature": "KayEdu can't change a signature in support mode.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
       "failed": "Something went wrong. Try again."
+    },
+    "owner": {
+      "title": "Your signature",
+      "usedAcross": "Used at every branch of {center}"
     }
   },
   "StudentFacts": {
@@ -8861,5 +9022,94 @@
     "noSessions": "No marked sessions yet.",
     "noExams": "No graded exams yet.",
     "noHomework": "No graded homework yet."
+  },
+  "RequestOffers": {
+    "title": "The branch changed your request",
+    "see": "See the changes",
+    "tableLabel": "What you asked for and what the branch offers",
+    "field": "Detail",
+    "youAsked": "You asked",
+    "branchOffers": "The branch offers",
+    "theyAsked": "The teacher asked",
+    "yourVersion": "Your offer",
+    "changed": "Changed",
+    "fields": {
+      "educationSystem": "Education system",
+      "grade": "Grade",
+      "subject": "Subject",
+      "date": "Date",
+      "time": "Time",
+      "slots": "Weekly times",
+      "period": "Class period",
+      "rooms": "Room",
+      "price": "Price per session",
+      "cut": "Branch's cut",
+      "maxStudents": "Most students",
+      "bookingMode": "Single sessions online",
+      "bookingSeats": "Single-session seats",
+      "revision": "Revision"
+    },
+    "type": {
+      "NEW_CLASS": "New class",
+      "NEW_SESSION": "New session",
+      "RESCHEDULE_SESSION": "Reschedule"
+    },
+    "none": "Not set",
+    "noPreference": "No preference",
+    "branchSets": "The branch sets it",
+    "cutFixed": "{amount} per student",
+    "cutPercent": "{percent} of the price",
+    "noLimit": "No limit",
+    "roomSeats": "The room's seats",
+    "booking": {
+      "OFF": "Off",
+      "INSTANT": "Instant",
+      "APPROVAL": "Needs approval"
+    },
+    "revisionYes": "Yes",
+    "revisionNo": "No",
+    "revisionSeats": "{count, plural, one {# seat} other {# seats}}",
+    "revisionBookings": "at most {count, plural, one {# booking} other {# bookings}}",
+    "moneyPrice": "Price {price}",
+    "moneyBranch": "the branch takes {amount}",
+    "moneyYou": "you receive {amount}",
+    "moneyTeacher": "the teacher receives {amount}",
+    "answerBy": "Accept or decline by {deadline}. After that the request expires.",
+    "acceptHint": "Accepting creates it at once, exactly as the branch offers it.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "declineTitle": "Decline the branch's changes?",
+    "declineBody": "Your request ends and nothing is created. You can send a new one later.",
+    "accepted": "Accepted",
+    "declined": "Declined",
+    "waitingTitle": "Waiting for the teacher",
+    "waitingDescription": "You changed these requests, so the teacher confirms first. Nothing is created until they accept.",
+    "waitingBadge": "Waiting for the teacher",
+    "teacherAnswersBy": "The teacher can answer until {deadline}",
+    "showMore": "{count, plural, one {Show # more} other {Show # more}}",
+    "sentToTeacher": "You changed the request, so it went to the teacher to confirm. They can answer until {deadline}.",
+    "withdraw": "Withdraw offer",
+    "withdrawTitle": "Withdraw this offer?",
+    "withdrawBody": "The request goes back to your approvals, as the teacher sent it.",
+    "withdrawn": "Offer withdrawn. The request is back in your approvals.",
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
+      "notFound": "That request no longer exists.",
+      "notPending": "This request isn't waiting for an answer any more.",
+      "offerExpired": "The time to answer has passed, so the request expired.",
+      "offerClosed": "The branch isn't taking this request any more.",
+      "noLongerFree": "The time is no longer free — the branch will look at it again.",
+      "needsReview": "This can't be created as it is — the branch will look at it again.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "BranchHours": {
+    "title": "Opening hours",
+    "openToday": "Open today {hours}",
+    "closedToday": "Closed today",
+    "closed": "Closed",
+    "all": "All hours",
+    "special": "Special days"
   }
 }

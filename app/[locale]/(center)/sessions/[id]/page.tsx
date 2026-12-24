@@ -47,7 +47,6 @@ import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
-import { studentSearchWhere } from "@/lib/db/students";
 import {
   formatDate,
   formatDateTime,
@@ -62,7 +61,7 @@ import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
 import { ResultsRegion } from "@/components/shared/results-region";
-import { displayName, localDisplayName } from "@/lib/person-name";
+import { displayName, localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 import { studentFacts, type StudentFacts } from "@/lib/student-facts";
 
 const MAX_CANDIDATES = 8;
@@ -123,6 +122,8 @@ export default async function SessionDetailPage({
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
   const timeZone = sessionTimeZone(session, centreTimeZone(ctx.settings));
   const canReschedule = ctxCan(ctx, "session.manage");
+  // AA14 (A1) — Change hours is its own right; the reception desk holds it by default.
+  const canChangeHours = ctxCan(ctx, "session.hours.change");
   // Y14 (D-Y14) — the workbooks this session offers: the Workbooks card, the
   // "Bought" rows of every payment form here, and Sell workbook.
   const canViewWorkbooks = ctxCan(ctx, "workbook.view");
@@ -235,6 +236,7 @@ export default async function SessionDetailPage({
       studentProfileId,
       attendeeId: attendee?.id ?? null,
       name: localDisplayName(profile, profile.user, locale),
+      altName: otherLanguageName(localPersonName(profile, profile.user), locale),
       studentCode: profile.studentCode,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
@@ -301,8 +303,8 @@ export default async function SessionDetailPage({
       : null,
     query.length > 0
       ? db.students.search({
+          query,
           where: {
-            ...studentSearchWhere(query),
             active: true,
             ...(rosterStudentIds.size > 0
               ? { NOT: { id: { in: [...rosterStudentIds] } } }
@@ -390,7 +392,10 @@ export default async function SessionDetailPage({
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
   const hasActions =
-    canEnd || canDelete || canSetSessionDiscount || (!rosterReadOnly && (canCancelSession || canReschedule));
+    canEnd ||
+    canDelete ||
+    canSetSessionDiscount ||
+    (!rosterReadOnly && (canCancelSession || canReschedule || canChangeHours));
 
   // AA6 (T17, T21) — "Change hours": its new hours, its own cut (money, so never
   // in support mode, and nothing to cut on a free session), its payments.
@@ -402,7 +407,7 @@ export default async function SessionDetailPage({
       0,
     ),
     canVoid,
-    canChangeCut: canReschedule && priced && !moneyReadOnly(ctx),
+    canChangeCut: canChangeHours && priced && !moneyReadOnly(ctx),
   });
 
   const receiptCard = (
@@ -546,6 +551,7 @@ export default async function SessionDetailPage({
                 locked={rosterReadOnly}
                 canCancel={canCancelSession}
                 canReschedule={canReschedule}
+                canChangeHours={canChangeHours}
                 hours={hours}
                 canVoid={canVoid}
                 canRefund={ctxCan(ctx, "payment.refund") && !moneyReadOnly(ctx)}

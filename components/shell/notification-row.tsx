@@ -5,6 +5,7 @@ import {
   CalendarX2,
   CircleCheck,
   CircleX,
+  ClipboardList,
   Clock,
   FileQuestion,
   GraduationCap,
@@ -68,6 +69,12 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   FAMILY_AUTO_LINKED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
   // AA10: someone joined the teacher's workspace through a registration link — done, green.
   WORKSPACE_JOINED: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
+  // AA14: a request that waits for an answer (the teacher's, or the branch's
+  // again) — pending, amber; one the teacher declined or let run out — red.
+  REQUEST_CHANGES_PROPOSED: { icon: ClipboardList, tone: "bg-warning-bg text-warning-fg" },
+  REQUEST_NEEDS_REVIEW: { icon: ClipboardList, tone: "bg-warning-bg text-warning-fg" },
+  REQUEST_TEACHER_DECLINED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
+  REQUEST_EXPIRED: { icon: Clock, tone: "bg-danger-bg text-danger-fg" },
 };
 
 /**

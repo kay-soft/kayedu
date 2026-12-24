@@ -7,6 +7,7 @@ import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { OfferAnswer } from "@/components/teacher/offer-answer";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,12 +24,15 @@ import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
 import { prisma } from "@/lib/db/client";
 import { teacherClassOverview } from "@/lib/db/assistant-reads";
+import { expireOwnOffers } from "@/lib/db/request-offers";
 import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
 import { formatDate, formatDay, formatDayRange, formatNumber, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { offerViews } from "@/lib/request-offer-view";
+import { REQUEST_STATUS_BADGE, requestStatusKey } from "@/lib/request-offers";
 import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { sessionDisplayName } from "@/lib/session-label";
 import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, requestsAllowed, scheduleRequestTarget } from "@/lib/teacher-requests";
@@ -39,13 +43,6 @@ import {
   requestContactFor,
 } from "@/lib/teacher-request-options";
 import { EmptyState } from "@/components/shared/empty-state";
-
-const REQUEST_BADGE = {
-  PENDING: "warning",
-  APPROVED: "success",
-  DECLINED: "danger",
-  CANCELLED: "neutral",
-} as const;
 
 const CLASS_BADGE = { running: "success", upcoming: "info", ended: "neutral", inactive: "neutral" } as const;
 type ClassStatus = keyof typeof CLASS_BADGE;
@@ -66,7 +63,8 @@ const TABS = ["classes", "requests"] as const;
  * - **My requests** (where a branch in view grants `changeRequest.create`):
  *   the request-a-class form (Y9) and every request the teacher filed at those
  *   branches — class requests and the Y10 schedule requests — each with its
- *   status and, while pending, **Withdraw**.
+ *   status and, while pending, **Withdraw**. AA14 (U4): one the branch changed
+ *   is answered here too ("See the changes").
  *
  * **Request a class** (AA5, T42) is the page's main action on **both** tabs,
  * as "Request a session" is on Sessions. Its Branch select lists the branches
@@ -95,6 +93,8 @@ export default async function TeacherClassesPage({
   const now = new Date();
 
   // The tab counts: the classes in the list, and the teacher's own pending requests.
+  // AA14 (U4): an offer they never answered has expired by now — moved before anything counts it (rule 12).
+  await expireOwnOffers(prisma, scope.user.id, now);
   const [classesPerBranch, pendingCounts] = await Promise.all([
     Promise.all(
       listed.map(async (ctx) => {
@@ -106,7 +106,7 @@ export default async function TeacherClassesPage({
     Promise.all(
       granting
         .filter((ctx) => listed.includes(ctx))
-        .map((ctx) => scoped(ctx).changeRequests.count({ requestedBy: ctx.user.id, status: "PENDING" })),
+        .map((ctx) => scoped(ctx).changeRequests.count({ requestedBy: ctx.user.id, status: { in: ["PENDING", "AWAITING_TEACHER"] } })),
     ),
   ]);
   const classes = classesPerBranch
@@ -301,7 +301,10 @@ export default async function TeacherClassesPage({
         if (target.sessionId) ids.sessionIds.push(target.sessionId);
         if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
       }
-      const targets = await scheduleRequestTargets(prisma, branch.center.id, ids);
+      const [targets, offers] = await Promise.all([
+        scheduleRequestTargets(prisma, branch.center.id, ids),
+        offerViews(branch.center.id, requests.filter((request) => request.status === "AWAITING_TEACHER")),
+      ]);
       // A past request keeps naming the entry it asked for even if the platform
       // has since deactivated it (R8), so this reads the full lists — each
       // branch's own names. (The form above offers only what is still on offer.)
@@ -312,6 +315,7 @@ export default async function TeacherClassesPage({
         systemNameById: new Map(systems.map((system) => [system.id, system.name])),
         requests,
         targets,
+        offers,
       };
     }),
   );
@@ -357,6 +361,8 @@ export default async function TeacherClassesPage({
                 const headline = schedule
                   ? schedule.target ?? tRequests("targetGone")
                   : [subject, grade].filter(Boolean).join(" · ") || tCommon("none");
+                const status = requestStatusKey(request, now);
+                const offer = entry.offers.get(request.id);
                 return (
                   <li
                     key={request.id}
@@ -383,8 +389,9 @@ export default async function TeacherClassesPage({
                       {schedule?.reason ? <p className="mt-1 text-xs text-text-secondary">{schedule.reason}</p> : null}
                     </div>
                     <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                      <Badge variant={REQUEST_BADGE[request.status]}>{t(`status.${request.status}`)}</Badge>
-                      {request.status === "PENDING" ? (
+                      <Badge variant={REQUEST_STATUS_BADGE[status]}>{t(`status.${status}`)}</Badge>
+                      {offer ? <OfferAnswer centerId={entry.branch.center.id} view={offer} headline={headline} /> : null}
+                      {status === "PENDING" || status === "AWAITING_TEACHER" ? (
                         <WithdrawRequestButton id={request.id} centerId={entry.branch.center.id} action={withdrawRequestAction} />
                       ) : null}
                     </div>

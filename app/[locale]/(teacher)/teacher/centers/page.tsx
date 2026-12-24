@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeachAtCenterCard } from "@/app/[locale]/(teacher)/teacher/centers/teach-at-center-card";
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { OfferAnswer } from "@/components/teacher/offer-answer";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -14,15 +15,16 @@ import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { catalogGradesByIds, catalogSubjectsByIds, catalogSystemsByIds } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
+import { expireOwnOffers } from "@/lib/db/request-offers";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
 import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
+import { offerViews } from "@/lib/request-offer-view";
+import { REQUEST_STATUS_BADGE, requestStatusKey } from "@/lib/request-offers";
 import { centerLogoSrc } from "@/lib/storage-paths";
 import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
 import { branchRequestExtras, globalRequestCatalog, requestContactFor } from "@/lib/teacher-request-options";
 import { EmptyState } from "@/components/shared/empty-state";
-
-const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger", CANCELLED: "neutral" } as const;
 
 /**
  * The centre directory (M15, spec §4.2 item 7 / §5.1 "Teacher onboarding";
@@ -31,7 +33,9 @@ const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "dange
  * branches they already teach at marked, and asks any branch open to requests
  * for a class or a one-time session (`requestToTeachAction` through the shared
  * forms). Under it, their own requests to branches they don't teach at, with
- * each one's status. Goes through the existing `ChangeRequest`/`/approvals`
+ * each one's status — and, for one the branch changed (AA14, U4), the answer:
+ * a teacher with no branch yet has no other page for it. Goes through the
+ * existing `ChangeRequest`/`/approvals`
  * machinery — never a parallel workflow.
  */
 export default async function TeacherCentersPage() {
@@ -55,6 +59,7 @@ export default async function TeacherCentersPage() {
 
   // The teacher's own requests at branches they don't teach at — their own
   // rows (`requestedBy`), one read per such branch.
+  await expireOwnOffers(prisma, session.user.id);
   const nameById = new Map(branches.map((branch) => [branch.id, branchName(branch, locale)]));
   const elsewhere = branches.filter((branch) => !branch.member);
   const ownRequests = (
@@ -64,14 +69,39 @@ export default async function TeacherCentersPage() {
           where: { centerId: branch.id, requestedBy: session.user.id },
           orderBy: { createdAt: "desc" },
           take: 10,
-          select: { id: true, centerId: true, type: true, status: true, payload: true, createdAt: true },
+          select: {
+            id: true,
+            centerId: true,
+            type: true,
+            status: true,
+            payload: true,
+            createdAt: true,
+            counterPayload: true,
+            confirmBy: true,
+            declinedByTeacher: true,
+          },
         }),
       ),
     )
   )
     .flat()
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    // One waiting for the teacher first, then the newest.
+    .sort(
+      (a, b) =>
+        Number(b.status === "AWAITING_TEACHER") - Number(a.status === "AWAITING_TEACHER") ||
+        b.createdAt.getTime() - a.createdAt.getTime(),
+    )
     .slice(0, 20);
+  const awaiting = ownRequests.filter((request) => request.status === "AWAITING_TEACHER");
+  const offers = new Map(
+    (
+      await Promise.all(
+        [...new Set(awaiting.map((request) => request.centerId))].map((centerId) =>
+          offerViews(centerId, awaiting.filter((request) => request.centerId === centerId)),
+        ),
+      )
+    ).flatMap((entries) => [...entries]),
+  );
   const subjectIds = new Set<string>();
   const gradeIds = new Set<string>();
   const systemIds = new Set<string>();
@@ -129,7 +159,6 @@ export default async function TeacherCentersPage() {
                 trusted: branch.canRequest,
                 canRequest: branch.canRequest,
                 terms: extrasById.get(branch.id)?.terms ?? [],
-                rooms: extrasById.get(branch.id)?.rooms ?? [],
                 // Only a branch that takes requests opens a form, and it has its extras.
                 todayIso: extrasById.get(branch.id)?.todayIso ?? "",
               }}
@@ -163,6 +192,8 @@ export default async function TeacherCentersPage() {
                   ]
                     .filter(Boolean)
                     .join(" · ") || tCommon("none");
+                const status = requestStatusKey(request);
+                const offer = offers.get(request.id);
                 return (
                   <li
                     key={request.id}
@@ -193,9 +224,10 @@ export default async function TeacherCentersPage() {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                      <Badge variant={STATUS_BADGE[request.status]}>{t(`ownRequests.status.${request.status}`)}</Badge>
-                      {/* Y10 (D-Y10): withdraw a request the branch has not decided yet. */}
-                      {request.status === "PENDING" ? (
+                      <Badge variant={REQUEST_STATUS_BADGE[status]}>{t(`ownRequests.status.${status}`)}</Badge>
+                      {offer ? <OfferAnswer centerId={request.centerId} view={offer} headline={headline} /> : null}
+                      {/* Y10 (D-Y10): withdraw a request that is not decided yet. */}
+                      {status === "PENDING" || status === "AWAITING_TEACHER" ? (
                         <WithdrawRequestButton id={request.id} centerId={request.centerId} action={withdrawRequestAction} />
                       ) : null}
                     </div>

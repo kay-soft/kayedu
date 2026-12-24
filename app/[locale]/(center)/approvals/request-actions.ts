@@ -7,18 +7,24 @@ import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
 import {
   approveCancelRequest,
-  approveClassRequest,
   approveEndClassRequest,
-  approveRescheduleRequest,
-  approveSessionRequest,
   declineTeacherRequest,
+  type ApproveSessionRequestResult,
 } from "@/lib/db/approvals";
+import {
+  answerClassRequest,
+  answerRescheduleRequest,
+  answerSessionRequest,
+  withdrawOffer,
+  type OfferSent,
+} from "@/lib/db/request-offers";
 import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { CONFLICT_POLICY } from "@/lib/scheduling";
+import { formatDateTime } from "@/lib/format";
+import { CONFLICT_POLICY, centreTimeZone } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
 import { readRescheduleRequest } from "@/lib/teacher-requests";
 import { approvalIdSchema, declineRequestSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
@@ -38,6 +44,11 @@ import {
  * → zod → one data-layer call that creates the class or session, marks the
  * request APPROVED and (for a non-member) adds the requester as this branch's
  * teacher, all in one transaction with its audit rows → revalidate.
+ *
+ * AA14 (U4, D-AA14-15): when the dialog's values differ from what the teacher
+ * asked for, nothing is created — the branch's version goes to the teacher to
+ * confirm (`answer*`, `lib/db/request-offers.ts`) and the action says until
+ * when (`offered`).
  *
  * The teacher is always the requester and a session's class is always the
  * request's — both read from the request on the server, never from the form
@@ -64,6 +75,12 @@ function revalidateAfterApproval(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerClasses}`);
   revalidatePath(`/${locale}${ROUTES.centerSessions}`);
   revalidatePath(`/${locale}${ROUTES.centerTeachers}`);
+}
+
+/** The branch's version went to the teacher: the dialog closes and says until when they can answer. */
+async function offeredState(ctx: TenantContext, locale: string, sent: OfferSent): Promise<{ status: "offered"; offerDeadline: string }> {
+  revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+  return { status: "offered", offerDeadline: formatDateTime(sent.confirmBy, await getLocale(), centreTimeZone(ctx.settings)) };
 }
 
 /** A class refusal → the field it belongs to (the New class dialog's own mapping). */
@@ -124,7 +141,7 @@ export async function approveClassRequestAction(
     return { fieldErrors: { subjectId: "subjectNotInGrade" } };
   }
 
-  const result = await approveClassRequest(
+  const result = await answerClassRequest(
     prisma,
     ctx.center.id,
     request.data.id,
@@ -166,6 +183,7 @@ export async function approveClassRequestAction(
     }
     return classFieldError(result.error);
   }
+  if ("offered" in result) return offeredState(ctx, value.locale, result);
 
   revalidateAfterApproval(value.locale);
   return { status: "created", sessions: { created: result.report.created, deleted: 0, updated: 0, kept: 0 } };
@@ -198,7 +216,7 @@ export async function approveSessionRequestAction(
   const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const withPlaceholders = { ...raw, teacherId: FROM_REQUEST, classGroupId: FROM_REQUEST };
 
-  let approved: Awaited<ReturnType<typeof approveSessionRequest>>;
+  let approved: ApproveSessionRequestResult | OfferSent;
   let locale: string;
   const options = { actorUserId: ctx.user.id, can: (permission: Parameters<typeof ctxCan>[1]) => ctxCan(ctx, permission) };
   if (raw.mode === "oneOff") {
@@ -206,7 +224,7 @@ export async function approveSessionRequestAction(
     if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
     const value = parsed.data;
     locale = value.locale;
-    approved = await approveSessionRequest(
+    approved = await answerSessionRequest(
       prisma,
       ctx.center.id,
       request.data.id,
@@ -234,7 +252,7 @@ export async function approveSessionRequestAction(
     if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
     const value = parsed.data;
     locale = value.locale;
-    approved = await approveSessionRequest(
+    approved = await answerSessionRequest(
       prisma,
       ctx.center.id,
       request.data.id,
@@ -270,9 +288,26 @@ export async function approveSessionRequestAction(
     if (field) return { fieldErrors: { [field]: approved.error } };
     return { error: approved.error };
   }
+  if ("offered" in approved) return offeredState(ctx, locale, approved);
 
   revalidateAfterApproval(locale);
   return { status: "created", newSessionId: approved.sessionId };
+}
+
+/**
+ * AA14 (U4) — "Withdraw offer": the branch takes its version back and the
+ * request is pending again, as the teacher sent it. `approvals.manage`; audited
+ * by the data layer.
+ */
+export async function withdrawOfferAction(_state: ApprovalsActionState, formData: FormData): Promise<ApprovalsActionState> {
+  const ctx = await approvalsScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const result = await withdrawOffer(prisma, { centerId: ctx.center.id, requestId: parsed.data.id, actorUserId: ctx.user.id });
+  revalidatePath(`/${parsed.data.locale}${ROUTES.centerApprovals}`);
+  return result.ok ? { status: "offerWithdrawn" } : { error: result.error };
 }
 
 /**
@@ -314,7 +349,7 @@ function revalidateAfterScheduleApproval(locale: string): void {
  * Approve a teacher's reschedule request **with edits** (Y10): the staff
  * Reschedule dialog, opened on the proposed date and time, posts here. The
  * session is the request's (the posted `sessionId` is never read);
- * `approveRescheduleRequest` calls the unchanged `rescheduleSession` — its
+ * `answerRescheduleRequest` calls the unchanged `rescheduleSession` — its
  * conflict confirmation, pause, past-date and payment (D-07) rules — and
  * marks the request approved on the same transaction. Needs `approvals.manage`
  * and `session.manage`.
@@ -335,7 +370,7 @@ export async function approveRescheduleRequestAction(
   const { locale, date, startTime, endTime, roomId, extraRoomIds, confirmConflicts } = parsed.data;
   const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
 
-  const result = await approveRescheduleRequest(
+  const result = await answerRescheduleRequest(
     prisma,
     ctx.center.id,
     request.data.id,
@@ -376,6 +411,7 @@ export async function approveRescheduleRequestAction(
     }
     return { error: result.error };
   }
+  if ("offered" in result) return offeredState(ctx, locale, result);
 
   revalidateAfterScheduleApproval(locale);
   return {

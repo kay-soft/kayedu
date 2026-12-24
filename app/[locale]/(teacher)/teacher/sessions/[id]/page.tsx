@@ -342,7 +342,9 @@ export default async function TeacherSessionDetailPage({
                 {waiting ? (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-primary">
-                      <Badge variant="warning">{tRequests("waiting")}</Badge>
+                      <Badge variant="warning">
+                        {tRequests(waiting.status === "AWAITING_TEACHER" ? "waitingForYou" : "waiting")}
+                      </Badge>
                       {waiting.type === "RESCHEDULE_SESSION"
                         ? tRequests("reschedulePendingLine", {
                             slot: (() => {
@@ -352,6 +354,12 @@ export default async function TeacherSessionDetailPage({
                           })
                         : tRequests("cancelPendingLine")}
                     </p>
+                    {/* AA14 (U4): the branch offered something else — the answer is on Approvals. */}
+                    {waiting.status === "AWAITING_TEACHER" ? (
+                      <LinkButton href={ROUTES.teacherApprovals} variant="outline">
+                        {tRequests("seeOffer")}
+                      </LinkButton>
+                    ) : null}
                     <WithdrawRequestButton id={waiting.id} centerId={ctx.center.id} action={withdrawRequestAction} />
                   </div>
                 ) : (

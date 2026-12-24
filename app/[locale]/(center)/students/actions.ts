@@ -20,7 +20,7 @@ import { writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
-import { studentDeleteBlockers, studentSearchWhere } from "@/lib/db/students";
+import { studentDeleteBlockers } from "@/lib/db/students";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
@@ -126,7 +126,7 @@ async function resolveSystem(
 
 /**
  * Bounded, server-checked results for the Students list's live search — the
- * exact same `studentSearchWhere` the full-page search already uses, just
+ * exact same search (`lib/search.ts`) the full page uses, just
  * capped short for a dropdown instead of paginated. Re-checks permission
  * itself rather than trusting that the page that rendered the input did —
  * every action in this file follows that rule.
@@ -144,7 +144,7 @@ export async function searchStudentsTypeAheadAction(
   if (trimmed.length < 2) return [];
 
   const rows = await scope.db.students.search({
-    where: studentSearchWhere(trimmed),
+    query: trimmed,
     take: 8,
   });
 

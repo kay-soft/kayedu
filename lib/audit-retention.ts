@@ -122,6 +122,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // Rooms, branch settings and catalogs.
   "room.",
   "center.settings.update",
+  // AA14 (U2): opening hours and special days — days and times only.
+  "branch.hours.",
   "center.logo.update",
   "center.logo.remove",
   "catalog.selection.update",

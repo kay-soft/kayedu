@@ -23,11 +23,7 @@ import {
 } from "@/lib/db/identity";
 import { createTeacherMembership } from "@/lib/db/teacher-membership";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
-import {
-  studentSearchWhere,
-  teacherDeleteBlockers,
-  teacherSearchWhere,
-} from "@/lib/db/students";
+import { teacherDeleteBlockers } from "@/lib/db/students";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { redirect } from "@/lib/i18n/navigation";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -110,7 +106,7 @@ export async function searchTeachersTypeAheadAction(
   if (trimmed.length < 2) return [];
 
   const rows = await scope.db.teachers.search({
-    where: teacherSearchWhere(trimmed),
+    query: trimmed,
     take: 8,
   });
 
@@ -152,8 +148,8 @@ export async function searchBlockCandidatesAction(
   const blockedUserIds = blocks.map((block) => block.blockedUserId);
 
   const rows = await db.students.search({
+    query: trimmed,
     where: {
-      ...studentSearchWhere(trimmed),
       active: true,
       ...(blockedUserIds.length > 0 ? { NOT: { userId: { in: blockedUserIds } } } : {}),
     },

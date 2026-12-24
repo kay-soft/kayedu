@@ -73,7 +73,7 @@ export type TeacherMembershipOptions = {
   /** Set only after staff confirmed the match panel ("Use this person"). */
   linkUserId: string | null;
   /** Where the add came from — recorded on the audit row. AA9: "teacher.import", the Excel import. */
-  via: "teacher.add" | "class.create" | "changeRequest.approve" | "teacher.import";
+  via: "teacher.add" | "class.create" | "changeRequest.approve" | "changeRequest.teacherAccept" | "teacher.import";
   /**
    * Y9 (D-Y09): approving a non-member's own request adds **that account**
    * — the requester is known, so no phone or email is matched (a phone is

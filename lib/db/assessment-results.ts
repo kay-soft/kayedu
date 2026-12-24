@@ -35,7 +35,7 @@ import { teacherPortalHistoryFloor } from "./teacher-portal.ts";
 import { assistantReadFloor, teacherHistoryFloor } from "./visibility.ts";
 import { resolveWorkspaceAccess, workspaceCan } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { localDisplayName } from "../person-name.ts";
+import { localDisplayName, localPersonName, otherLanguageName } from "../person-name.ts";
 
 /**
  * The teacher's results (W4, D-W11, D-W33), one branch at a time: a page in All
@@ -278,9 +278,14 @@ export async function readAssessmentResults(
     enrolments.map((enrolment) => ({
       studentProfileId: enrolment.studentProfileId,
       name: studentName(enrolment.studentProfile, locale),
+      altName: otherLanguageName(localPersonName(enrolment.studentProfile, enrolment.studentProfile.user), locale),
       enrolledAt: enrolment.enrolledAt,
     })),
-    attempts.map((attempt) => ({ ...attempt, name: studentName(attempt.studentProfile, locale) })),
+    attempts.map((attempt) => ({
+      ...attempt,
+      name: studentName(attempt.studentProfile, locale),
+      altName: otherLanguageName(localPersonName(attempt.studentProfile, attempt.studentProfile.user), locale),
+    })),
     now,
   );
   const summary = summariseResults(students);

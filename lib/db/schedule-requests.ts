@@ -14,6 +14,8 @@ import {
 } from "../teacher-requests.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { requestPlaceRefusal, type RequestPlaceRefusal } from "./request-checks.ts";
+import { expireOffersAt } from "./request-offers.ts";
 import { classLabelSelect } from "./assessments.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { centerTimeZone, WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
@@ -61,9 +63,16 @@ export type FileScheduleRequestError =
   | "notBeforeEnd"
   | "alreadyRequested";
 
-export type FileScheduleRequestResult = { ok: true; id: string } | { ok: false; error: FileScheduleRequestError };
+export type FileScheduleRequestResult =
+  | { ok: true; id: string }
+  | { ok: false; error: FileScheduleRequestError }
+  /** AA14 (U2, U3) — RESCHEDULE_SESSION: outside the branch's opening hours, or a room that isn't its own. */
+  | ({ ok: false } & RequestPlaceRefusal);
 
-/** A PENDING schedule request already waiting on this session or class. */
+/** What still waits on a request: the branch's answer, or (AA14, U4) the teacher's to what the branch changed. */
+const WAITING: ChangeRequestStatus[] = ["PENDING", "AWAITING_TEACHER"];
+
+/** A schedule request already waiting on this session or class. */
 async function pendingOnTarget(
   tx: Prisma.TransactionClient,
   centerId: string,
@@ -74,7 +83,7 @@ async function pendingOnTarget(
     : { payload: { path: ["classGroupId"], equals: target.classGroupId ?? "" } };
   const types: ScheduleRequestType[] = target.sessionId ? ["RESCHEDULE_SESSION", "CANCEL_SESSION"] : ["END_CLASS"];
   const count = await tx.changeRequest.count({
-    where: scopedWhere(centerId, { status: "PENDING" as ChangeRequestStatus, type: { in: types }, ...where }),
+    where: scopedWhere(centerId, { status: { in: WAITING }, type: { in: types }, ...where }),
   });
   return count > 0;
 }
@@ -93,6 +102,8 @@ export async function fileScheduleRequest(
   const now = input.now ?? new Date();
   const target = scheduleRequestTarget(request.type, request.details);
   if (!target.sessionId && !target.classGroupId) return { ok: false, error: "notFound" };
+  // AA14 (U4): an offer the teacher never answered no longer holds the session.
+  await expireOffersAt(db, centerId, { requestedBy: teacherUserId, now });
 
   return db.$transaction(async (tx): Promise<FileScheduleRequestResult> => {
     if (actor.kind === "assistant") {
@@ -160,6 +171,8 @@ export async function fileScheduleRequest(
         if (next.date === dateKey(session.date) && next.startTime === session.startTime && next.endTime === session.endTime) {
           return { ok: false, error: "sameSlot" };
         }
+        const place = await requestPlaceRefusal(tx, centerId, next, now);
+        if (place) return { ok: false, ...place };
       }
       sessionId = session.id;
       classGroupId = session.classGroupId;
@@ -197,7 +210,8 @@ export async function fileScheduleRequest(
 export type WithdrawRequestResult = { ok: true } | { ok: false; error: "forbidden" | "notFound" | "notPending" };
 
 /**
- * Withdraw a PENDING request (Y10, delivers backlog 51) — any type, the
+ * Withdraw a waiting request (Y10, delivers backlog 51) — PENDING, or (AA14,
+ * U4) one the branch changed and the teacher has not answered — any type, the
  * teacher's own (`requestedBy` = the teacher; another teacher's id is
  * `notFound`). The row is locked and re-read, so a withdraw racing an
  * approval resolves one way: whichever locks first wins and the other sees
@@ -216,6 +230,7 @@ export async function withdrawChangeRequest(
 ): Promise<WithdrawRequestResult> {
   const { centerId, requestId, teacherUserId, actor } = input;
   const now = input.now ?? new Date();
+  await expireOffersAt(db, centerId, { requestedBy: teacherUserId, now });
   return db.$transaction(async (tx): Promise<WithdrawRequestResult> => {
     if (actor.kind === "assistant") {
       const allowed = await assistantMayAt(tx, {
@@ -230,7 +245,7 @@ export async function withdrawChangeRequest(
     const locked = await tx.$queryRaw<{ status: ChangeRequestStatus; requestedBy: string }[]>`
       SELECT "status", "requestedBy" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
     if (locked.length === 0 || locked[0].requestedBy !== teacherUserId) return { ok: false, error: "notFound" };
-    if (locked[0].status !== "PENDING") return { ok: false, error: "notPending" };
+    if (!WAITING.includes(locked[0].status)) return { ok: false, error: "notPending" };
     const actorUserId = actor.kind === "assistant" ? actor.assistantUserId : teacherUserId;
     await tx.changeRequest.update({
       where: { id: requestId },
@@ -244,7 +259,7 @@ export async function withdrawChangeRequest(
         action: "changeRequest.withdraw",
         entityType: "ChangeRequest",
         entityId: requestId,
-        before: { status: "PENDING" },
+        before: { status: locked[0].status },
         after: { status: "CANCELLED" },
       });
     }
@@ -253,21 +268,23 @@ export async function withdrawChangeRequest(
 }
 
 /**
- * The teacher's PENDING schedule requests at this branch, by target — what
- * the teacher's class and session pages show ("Waiting for the branch" with
- * Withdraw) and use to hide a second request on the same row.
+ * The teacher's waiting schedule requests at this branch, by target — what
+ * the teacher's class and session pages show ("Waiting for the branch", or —
+ * AA14 — "for you", with Withdraw) and use to hide a second request on the
+ * same row.
  */
 export async function pendingScheduleRequestsFor(
-  db: Db,
+  db: PrismaClient,
   input: { centerId: string; teacherUserId: string },
 ) {
+  await expireOffersAt(db, input.centerId, { requestedBy: input.teacherUserId });
   const rows = await db.changeRequest.findMany({
     where: scopedWhere(input.centerId, {
       requestedBy: input.teacherUserId,
-      status: "PENDING" as ChangeRequestStatus,
+      status: { in: WAITING },
       type: { in: [...SCHEDULE_REQUEST_TYPES] },
     }),
-    select: { id: true, type: true, payload: true, createdAt: true },
+    select: { id: true, type: true, payload: true, createdAt: true, status: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 200,
   });
