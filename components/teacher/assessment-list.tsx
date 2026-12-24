@@ -48,7 +48,7 @@ export async function AssessmentList({
   const locale = await getLocale();
 
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="@container flex flex-col gap-3">
       {entries.map(({ row, branchName, branchZone, progress, isPrivate }) => {
         const zone = row.session ? sessionZone(row.session, branchZone) : branchZone;
         const timing =
@@ -65,7 +65,7 @@ export async function AssessmentList({
         return (
           <li
             key={row.id}
-            className="flex flex-col gap-3 rounded-xl border border-border p-4 transition-ui hover:border-border-strong hover:shadow-card-hover sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-xl border border-border p-4 transition-ui hover:border-border-strong hover:shadow-card-hover @2xl:flex-row @2xl:items-center @2xl:justify-between"
           >
             <Link href={routes.detail(row.id)} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center">
               <p dir="auto" className="min-w-0 break-words text-sm font-semibold text-text-primary">
@@ -80,7 +80,7 @@ export async function AssessmentList({
                 <span>{t("questionCount", { count: row._count.questions })}</span>
               </p>
             </Link>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 @2xl:max-w-[60%] @2xl:justify-end">
               <Badge variant="neutral">{t(`type.${row.type}`)}</Badge>
               <Badge variant={row.status === "PUBLISHED" ? "info" : "neutral"}>{t(`status.${row.status}`)}</Badge>
               {isPrivate ? <Badge variant="neutral">{t("privateTag")}</Badge> : null}

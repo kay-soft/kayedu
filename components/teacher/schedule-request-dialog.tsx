@@ -76,7 +76,7 @@ export function ScheduleRequestDialog({
           type="button"
           variant="outline"
           size={compact ? "sm" : "default"}
-          className={compact ? "h-11 w-full sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
+          className={compact ? "h-11 w-full max-sm:px-2 max-sm:leading-tight max-sm:whitespace-normal sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
           onClick={openDialog}
         >
           {icon}

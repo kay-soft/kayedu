@@ -229,14 +229,16 @@ export default async function TeacherSessionDetailPage({
               {roster.length === 0 ? (
                 <EmptyState compact icon={<Users />} title={t("roster.empty")} description={t("roster.emptyHint")} />
               ) : (
-                <ul className="flex flex-col gap-2">
+                // UI1: two across where the card is wide, so 21 students are not 21 rows beside a short earnings card.
+                <div className="@container">
+                <ul className="grid gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
                   {roster.map((row) => (
                     <li
                       key={row.id}
-                      className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border p-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-text-primary">
+                        <p className="text-sm font-medium break-words text-text-primary">
                           {row.name}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
@@ -257,6 +259,7 @@ export default async function TeacherSessionDetailPage({
                     </li>
                   ))}
                 </ul>
+                </div>
               )}
             </CardContent>
           </Card>

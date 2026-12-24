@@ -42,9 +42,9 @@ export function SessionPlaceFilters({
   const t = useTranslations("TeacherSessions.filters");
   const showPlace = branches.length + workspaces.length > 1;
   return (
-    <UrlFilterForm className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+    <UrlFilterForm className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
       {showPlace ? (
-        <div className="flex flex-col gap-1.5 sm:w-64">
+        <div className="col-span-2 flex flex-col gap-1.5 sm:w-64">
           <Label htmlFor="filter-place">{t("place")}</Label>
           <Select
             id="filter-place"
@@ -72,7 +72,7 @@ export function SessionPlaceFilters({
           />
         </div>
       ) : null}
-      <div className="flex flex-col gap-1.5 sm:w-48">
+      <div className="flex min-w-0 flex-col gap-1.5 sm:w-48">
         <Label htmlFor="filter-grade">{t("grade")}</Label>
         <Select
           id="filter-grade"
@@ -82,7 +82,7 @@ export function SessionPlaceFilters({
           options={[{ value: "", label: t("allGrades") }, ...grades.map((grade) => ({ value: grade.id, label: grade.name }))]}
         />
       </div>
-      <div className="flex flex-col gap-1.5 sm:w-48">
+      <div className="flex min-w-0 flex-col gap-1.5 sm:w-48">
         <Label htmlFor="filter-system">{t("system")}</Label>
         <Select
           id="filter-system"
