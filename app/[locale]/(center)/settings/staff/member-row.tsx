@@ -155,7 +155,17 @@ export function MemberRow({
               <span
                 className="wrap-anywhere text-xs text-text-secondary"
               >
-                <Ltr>{member.email ?? "—"}</Ltr>
+                {/* A long address breaks before its @, not mid-word (UI1). */}
+                <Ltr>
+                  {member.email ? (
+                    <>
+                      {member.email.split("@")[0]}
+                      <wbr />@{member.email.split("@")[1]}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </Ltr>
               </span>
             </>
           ),
@@ -165,7 +175,7 @@ export function MemberRow({
           // to "M…" (docs/04 §14.8).
           key: "role",
           label: t("columns.role"),
-          className: "tbl:w-64 tbl:shrink-0",
+          className: "tbl:w-52 tbl:shrink-0",
           content: roleCell,
         },
       ]}

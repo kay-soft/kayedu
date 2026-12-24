@@ -2,7 +2,7 @@
 
 import { startTransition, useState, type ComponentProps, type FormEvent } from "react";
 
-import { RequestDialog } from "@/components/teacher/request-dialog";
+import { REQUEST_DIALOG_ACTIONS, RequestDialog } from "@/components/teacher/request-dialog";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateClassRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
@@ -191,6 +191,7 @@ export function ClassRequestForm({
               idPrefix="request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
               preferredSubjectId={defaultSubjectId}
+              branchMissing={branch === null}
               onSystemChange={setSystemId}
               noneLabel={t("none")}
               errors={{
@@ -289,7 +290,7 @@ export function ClassRequestForm({
 
       <OwnScheduleNotice idPrefix="class-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={onCancel ? REQUEST_DIALOG_ACTIONS : "flex flex-col gap-2 sm:flex-row"}>
         <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (
           <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>

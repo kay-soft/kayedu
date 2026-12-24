@@ -179,7 +179,7 @@ function SidebarContent({
                 <span className="block truncate text-sm font-semibold text-text-on-dark-strong">
                   {brand.name}
                 </span>
-                {brand.note ? <span className="block truncate text-xs text-sidebar-foreground">{brand.note}</span> : null}
+                {brand.note ? <span className="block text-xs text-sidebar-foreground">{brand.note}</span> : null}
               </span>
             )}
           </>

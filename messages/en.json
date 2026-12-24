@@ -2986,7 +2986,7 @@
       "to": "to",
       "copyAll": "Copy to all days",
       "copyAllFrom": "Copy {day}'s hours to all days",
-      "copyWeekdays": "Copy to weekdays (Sun–Thu)",
+      "copyWeekdays": "Copy to Sun–Thu",
       "copyWeekdaysFrom": "Copy {day}'s hours to the weekdays, Sunday to Thursday",
       "rules": "Times go in 15-minute steps, within one day. Changing the hours never cancels or moves a session.",
       "saveWeek": "Save hours",
@@ -5506,6 +5506,7 @@
     "grade": "Grade",
     "subject": "Subject",
     "chooseSystem": "Choose an education system",
+    "branchFirst": "Choose a branch first.",
     "noSystems": "This branch has not picked an education system yet. Add one in Settings → Catalog.",
     "noSubjectsHere": "No subject is taught in this grade and education system here.",
     "subjectCleared": "The subject was cleared: it isn't taught in this grade and education system here."
@@ -7093,7 +7094,8 @@
     "availability": {
       "room": "Preferred room",
       "roomHint": "A wish — the branch picks the rooms.",
-      "roomHintNoTime": "A wish — the branch picks the rooms. Choose the day and time to see which are free.",
+      "checking": "Checking which rooms are free…",
+      "roomHintNoTime": "A wish — the branch picks the rooms. Choose the times and dates to see which are free.",
       "limited": "You've checked many times this hour, so free and busy rooms aren't shown for now. You can still send the request.",
       "none": "No preference",
       "roomSeats": "{room} · {count, plural, one {{seats} seat} other {{seats} seats}}",
@@ -7420,7 +7422,7 @@
     },
     "payments": {
       "title": "Teacher payments",
-      "description": "What the branch paid the teacher for this workbook: advances before copies sell, payouts for copies sold.",
+      "description": "What the branch paid the teacher: advances before the sales, payouts for what is sold.",
       "summary": "Earned {earned} · Advances {advances} · Payouts {payouts}",
       "empty": "No payments to the teacher yet.",
       "kind": {
@@ -7673,7 +7675,7 @@
     },
     "settlement": {
       "title": "Settlement",
-      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now.",
+      "description": "Where the branch stands with the teacher: what the sales earned, what the teacher was paid, and what is owed now.",
       "workspaceDescription": "In your workspace you sell your own copies, so there is nobody to settle with.",
       "workspaceSummary": "You earned {earned}, all yours."
     },

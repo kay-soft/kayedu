@@ -184,7 +184,7 @@ export default async function StaffSettingsPage() {
               <SettingsListHeader
                 columns={[
                   { key: "name", label: t("columns.name") },
-                  { key: "role", label: t("columns.role"), className: "w-64 shrink-0" },
+                  { key: "role", label: t("columns.role"), className: "w-52 shrink-0" },
                 ]}
                 statusLabel={tCommon("status")}
                 actionsLabel={tCommon("actions")}

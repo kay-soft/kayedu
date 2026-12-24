@@ -40,6 +40,7 @@ export function CatalogPickerFields({
   preferredSubjectId = null,
   noneLabel,
   errors,
+  branchMissing,
   onSystemChange,
 }: {
   idPrefix: string;
@@ -48,6 +49,8 @@ export function CatalogPickerFields({
   preferredSubjectId?: string | null;
   noneLabel: string;
   errors?: Partial<Record<keyof CatalogPickerValues, string | undefined>>;
+  /** UI1: the form has a Branch field above and nothing is chosen there yet. */
+  branchMissing?: boolean;
   onSystemChange?: (educationSystemId: string) => void;
 }) {
   const t = useTranslations("CatalogPicker");
@@ -99,7 +102,7 @@ export function CatalogPickerFields({
       <Field
         id={`${idPrefix}-educationSystemId`}
         label={t("educationSystem")}
-        hint={data.systems.length === 0 ? t("noSystems") : undefined}
+        hint={branchMissing ? t("branchFirst") : data.systems.length === 0 ? t("noSystems") : undefined}
         error={errors?.educationSystemId}
       >
         <Select
