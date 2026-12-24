@@ -1,8 +1,7 @@
 /**
- * Column widths shared by the list header and every row (docs/04 §14.6). The
- * fixed columns are narrow enough that the name and teacher keep their room
- * at 768, where the old widths had squeezed them to nothing; the room joins
- * as its own column from `lg` and sits under the teacher before that.
+ * Column widths shared by the list header and every row (docs/04 §14.6). They
+ * apply only where the list is drawn as a table (`tbl:` — UI1, docs/04 §19.3);
+ * a narrower list draws cards.
  *
  * Z17 (D-Z17): its own plain module. It lived in `session-row.tsx`, a "use
  * client" module — a server page that imports a value from a client module gets
@@ -12,11 +11,11 @@
  * client row (the cells).
  */
 export const SESSION_COLUMNS = {
-  when: "md:w-36 md:shrink-0 lg:w-44",
-  name: "md:min-w-0 md:flex-[2]",
-  teacher: "md:min-w-0 md:flex-1",
-  room: "lg:min-w-0 lg:flex-1",
-  marked: "md:w-20 md:shrink-0 md:text-end",
-  price: "md:w-24 md:shrink-0 md:text-end",
-  status: "md:w-28 md:shrink-0",
+  when: "tbl:w-36 tbl:shrink-0",
+  name: "tbl:min-w-0 tbl:flex-[2]",
+  teacher: "tbl:min-w-0 tbl:flex-1",
+  room: "tbl:min-w-0 tbl:flex-1",
+  marked: "tbl:w-20 tbl:shrink-0 tbl:text-end",
+  price: "tbl:w-24 tbl:shrink-0 tbl:text-end",
+  status: "tbl:w-28 tbl:shrink-0",
 } as const;

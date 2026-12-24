@@ -258,7 +258,7 @@ export function SessionCards({
                     ) : null}
                     {/* Y11 — "Discount for this session", while it can still take payments. */}
                     {canSetDiscount && card.acceptsCheckIn && card.price > 0 ? (
-                      <SessionDiscountButton sessionId={card.id} discount={card.discount} className="w-full" />
+                      <SessionDiscountButton sessionId={card.id} discount={card.discount} short className="w-full px-2" />
                     ) : null}
                     {/* AA6 (T21) — the teacher went on: the end moves, and the cut if it must. */}
                     {card.overtime ? (

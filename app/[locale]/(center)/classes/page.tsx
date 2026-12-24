@@ -9,10 +9,10 @@ import {
 } from "@/app/[locale]/(center)/classes/class-row";
 import { ClassFilters } from "@/app/[locale]/(center)/classes/class-filters";
 import { HolidaysDialog } from "@/app/[locale]/(center)/classes/holidays-dialog";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
-import { PageHeader } from "@/components/shared/page-header";
+import { HeaderActions, PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import {
@@ -170,7 +170,7 @@ export default async function ClassesPage({
         title={t("title")}
         description={t("subtitle", { count: total })}
         action={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <HeaderActions>
           <HolidaysDialog
             holidays={holidays.map((holiday) => ({
               id: holiday.id,
@@ -203,7 +203,7 @@ export default async function ClassesPage({
             }}
           />
           </BottomActionBar>
-          </div>
+          </HeaderActions>
         }
       />
 
@@ -246,11 +246,11 @@ export default async function ClassesPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="min-w-0 flex-[2]">{t("columns.subject")}</span>
                   <span className="min-w-0 flex-1">{t("columns.teacher")}</span>
-                  <span className="hidden min-w-0 flex-1 lg:block">{t("columns.room")}</span>
+                  <span className="min-w-0 flex-1">{t("columns.room")}</span>
                   <span className="w-24 shrink-0 text-end">{t("columns.price")}</span>
                   <span className="w-20 shrink-0 text-end">{t("columns.enrolled")}</span>
                   <span className="w-24 shrink-0">{tCommon("status")}</span>
@@ -266,7 +266,7 @@ export default async function ClassesPage({
                     canManage={ctxCan(ctx, "class.manage")}
                   />
                 ))}
-              </ul>
+              </ListTable>
             )}
 
             <Pagination

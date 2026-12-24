@@ -304,7 +304,8 @@ export default async function ReceptionPage({
                 />
               </BranchWorkbookScope>
             ) : null}
-            <LinkButton href={ROUTES.centerSessions}>
+            {/* UI1: on a phone the menu has Sessions; the row stays one line, so the search starts higher. */}
+            <LinkButton href={ROUTES.centerSessions} className="max-sm:hidden">
               <CalendarPlus className="size-4" aria-hidden />
               {t("addSessionShortcut")}
             </LinkButton>

@@ -9,7 +9,7 @@ import {
 import { SessionFilters } from "@/app/[locale]/(center)/sessions/session-filters";
 import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
 import { SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { cn } from "@/lib/utils";
 import { Pagination } from "@/components/center/pagination";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
@@ -357,12 +357,12 @@ export default async function SessionsPage({
                 }
               />
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className={SESSION_COLUMNS.when}>{t("columns.when")}</span>
                   <span className={SESSION_COLUMNS.name}>{t("columns.class")}</span>
                   <span className={SESSION_COLUMNS.teacher}>{t("columns.teacher")}</span>
-                  <span className={cn("hidden lg:block", SESSION_COLUMNS.room)}>{t("columns.room")}</span>
+                  <span className={SESSION_COLUMNS.room}>{t("columns.room")}</span>
                   <span className={SESSION_COLUMNS.marked}>{t("columns.marked")}</span>
                   <span className={SESSION_COLUMNS.price}>{t("columns.price")}</span>
                   <span className={SESSION_COLUMNS.status}>{tCommon("status")}</span>
@@ -371,7 +371,7 @@ export default async function SessionsPage({
                 {tableRows.map((row) => (
                   <SessionRow key={row.sessionId} session={row} locale={locale} />
                 ))}
-              </ul>
+              </ListTable>
             )}
 
             <Pagination page={page} pageSize={pageSize} total={total} buildHref={buildHref} />

@@ -12,6 +12,7 @@ import {
 } from "@/app/[locale]/(center)/settings/actions";
 import {
   SETTINGS_ACTION_BUTTON,
+  SETTINGS_QUIET_DANGER,
   SettingsList,
   SettingsListHeader,
   SettingsListRow,
@@ -35,6 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { useDraftState } from "@/lib/client/form-draft";
 
@@ -210,8 +212,8 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
           <ConfirmAction
             label={tCommon("delete")}
             icon={<Trash2 className="size-4" aria-hidden />}
-            variant="destructive"
-            triggerClassName={SETTINGS_ACTION_BUTTON}
+            variant="ghost"
+            triggerClassName={cn(SETTINGS_ACTION_BUTTON, SETTINGS_QUIET_DANGER)}
             title={t("deleteConfirm.title")}
             description={tCommon("deleteConfirm")}
             confirmLabel={tCommon("deleteYes")}

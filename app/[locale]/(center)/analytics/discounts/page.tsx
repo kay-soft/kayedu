@@ -287,6 +287,8 @@ export default async function DiscountsAnalyticsPage({
             </PageSection>
 
             {/* Who gave them: the staff member who recorded each discounted payment. */}
+            {/* UI1: short lists sit side by side from xl. */}
+            <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
             <PageSection title={t("byStaff.title")} description={t("byStaff.description")}>
               <PartsList rows={staffRows} locale={locale} countLabel={(count) => t("payments", { count })} parts={parts} />
             </PageSection>
@@ -304,6 +306,7 @@ export default async function DiscountsAnalyticsPage({
                 <EmptyState compact title={t("byTeacher.empty")} />
               )}
             </PageSection>
+            </div>
 
             {/* The sessions with the most discount, each linking to it. */}
             <PageSection
