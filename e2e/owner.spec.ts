@@ -69,7 +69,11 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
   const page = await as("owner");
   await selectBranch(page, appLocale);
   const subject = appLocale === "ar" ? "الجغرافيا" : "Geography";
-  const [gradeOne, gradeTwelve] = appLocale === "ar" ? ["الصف الأول", "الصف الثاني عشر"] : ["Grade 1", "Grade 12"];
+  // A branch's catalog names come in the account's remembered language (M13, `lib/db/scoped.ts`),
+  // and one e2e account serves both locales — so a name may be either (as SYSTEM_NAME does).
+  const subjectName = /^(Geography|الجغرافيا)$/;
+  const gradeOne = /^(Grade 1|الصف الأول)$/;
+  const gradeTwelve = /^(Grade 12|الصف الثاني عشر)$/;
   const setWhere = async (mode: "all" | "chosen") => {
     await page.goto(`/${appLocale}/settings/catalog`);
     await rowWith(page, subject).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
@@ -83,7 +87,7 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
     await expect(page.getByRole("button", { name: msg("Settings.common.save"), exact: true })).toHaveCount(0);
   };
   /** Whether a new class here may be Geography in `grade`. */
-  const offeredIn = async (grade: string) => {
+  const offeredIn = async (grade: RegExp) => {
     await page.goto(`/${appLocale}/classes`);
     await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
     const dialog = openDialog(page);
@@ -91,11 +95,11 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
     await choose(dialog, msg("CatalogPicker.grade"), grade);
     await dialog.getByLabel(field(msg("CatalogPicker.subject"))).first().click();
     await expect(page.getByRole("option").first()).toBeVisible();
-    return (await page.getByRole("option", { name: subject, exact: true }).count()) > 0;
+    return (await page.getByRole("option", { name: subjectName }).count()) > 0;
   };
   try {
     await setWhere("chosen");
-    await expect(rowWith(page, subject)).toContainText(gradeTwelve);
+    await expect(rowWith(page, subject)).toContainText(/Grade 12|الصف الثاني عشر/);
     expect(await offeredIn(gradeTwelve), "offered in the chosen grade").toBe(true);
     expect(await offeredIn(gradeOne), "not offered in another grade").toBe(false);
   } finally {

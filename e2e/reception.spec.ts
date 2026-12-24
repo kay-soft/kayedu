@@ -105,7 +105,11 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const voidDialog = openDialog(manager);
   await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: checked in by mistake");
   await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();
-  await expect(manager.getByText(msg("Sessions.receipt.paymentVoided")).first()).toBeVisible();
+  // AA7 old → new: the receipt opens on the short one — the void is one line under Changes
+  // ("Payment voided" was matched only as a substring, and in Arabic only in the hidden Details tab).
+  const shortChanges = manager.locator("[data-receipt-short-changes]").first();
+  await expect(shortChanges).toContainText(tPattern(appLocale, "Sessions.receipt.short.voidedAmount"));
+  await expect(shortChanges).toContainText("e2e: checked in by mistake");
 
   // Back at the desk: End session (session.close is the receptionist's) — irreversible, confirmed.
   await desk.reload();

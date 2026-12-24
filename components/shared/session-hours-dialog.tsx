@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarClock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -124,6 +124,17 @@ export function SessionHoursDialog({
   const cutLocked = session.activePayments > 0 && !session.canVoid;
   const asksAboutPayments = hoursChanged && !isReschedule && session.activePayments > 0;
   const voidsAll = asksAboutPayments && choice === "void";
+  // React 19 resets this `<form action>` after every answer, and a reset puts each radio back to
+  // how it was first drawn (Keep). After a refused save, a retry with nothing touched posted
+  // "keep" under a dialog that said Void all (AA-FINAL). Keep the native radios equal to the
+  // choice shown: layout effects run after React's reset.
+  const choiceInputs = useRef(new Map<string, HTMLInputElement>());
+  useLayoutEffect(() => {
+    for (const [option, input] of choiceInputs.current) {
+      input.defaultChecked = option === choice;
+      input.checked = option === choice;
+    }
+  }, [choice, asksAboutPayments]);
 
   const fieldError = (name: string) => (fieldErrors[name] ? errorText(fieldErrors[name]) : undefined);
   const timeError =
@@ -301,6 +312,10 @@ export function SessionHoursDialog({
                       value={option}
                       checked={choice === option}
                       onChange={() => setChoice(option)}
+                      ref={(input) => {
+                        if (input) choiceInputs.current.set(option, input);
+                        else choiceInputs.current.delete(option);
+                      }}
                       disabled={unavailable}
                       className="mt-0.5 size-4 shrink-0 accent-danger"
                     />

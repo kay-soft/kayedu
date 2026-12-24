@@ -7,7 +7,7 @@ import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
-import { t, tPattern } from "./support/i18n";
+import { t, tFormat, tPattern } from "./support/i18n";
 import { insertCopyableClass } from "./support/session-fixtures";
 import { SYSTEM_NAME, choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pastDateCell, pickDate, selectBranch, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
@@ -321,6 +321,9 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   // Y6: a new class takes single-session bookings Instantly by default.
   await expect(dialog.locator('input[name="sessionBookingMode"]')).toHaveValue("INSTANT");
 
+  // AA4 (T11, D-AA4-4): a class names its education system; choosing it fills the price and the cut (AA-FINAL).
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+
   // Teacher: New teacher (R6) — created in the same transaction as the class.
   await dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true }).click();
   await fillNamePair(dialog, { first: "Eetoo", last: lastName });
@@ -517,8 +520,9 @@ test("New class (AA4): System, Grade, Subject in order; the system prefills the 
   await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
   await expect(price).toHaveValue(/^240/);
   await expect(cut).toHaveValue("20");
-  // Every grade is offered in every system, and so is every subject.
-  await choose(dialog, msg("CatalogPicker.grade"), appLocale === "ar" ? "الصف الأول" : "Grade 1");
+  // Every grade is offered in every system, and so is every subject. A branch's catalog names come
+  // in the account's remembered language (M13), and one e2e account serves both locales.
+  await choose(dialog, msg("CatalogPicker.grade"), /^(Grade 1|الصف الأول)$/);
   await choose(dialog, msg("CatalogPicker.subject"), /^(Geography|الجغرافيا)$/);
   // Egyptian National: 120 EGP, and the platform's 30 EGP because the branch set no cut.
   await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
@@ -566,11 +570,11 @@ test("@write Classes: Copy to next term makes the class again with its student",
     await check.click();
 
     // One class, nothing in its way: the button says how many go.
-    const copy = dialog.getByRole("button", { name: t(appLocale, "Classes.copy.copy", { count: 1 }), exact: true });
+    const copy = dialog.getByRole("button", { name: tFormat(appLocale, "Classes.copy.copy", { count: 1 }), exact: true });
     await expect(copy).toBeEnabled();
     expect(await fixture.copies(), "checking writes nothing").toHaveLength(0);
     await copy.click();
-    await expect(dialog.getByText(t(appLocale, "Classes.copy.finished", { done: 1, total: 1 }), { exact: true })).toBeVisible();
+    await expect(dialog.getByText(tFormat(appLocale, "Classes.copy.finished", { done: 1, total: 1 }), { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: msg("Classes.copy.close"), exact: true }).click();
 
     const made = await fixture.copies();

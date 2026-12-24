@@ -353,6 +353,13 @@ function CatalogRow({
   );
   const tToast = useTranslations("Toasts");
   useActionFeedback(updateState, { success: tToast("saved") });
+  // A save went through: the row goes back to showing what was saved. It used to stay in
+  // edit mode behind the "Saved" toast, so nothing on the row said it had saved (AA-FINAL).
+  const [seenUpdate, setSeenUpdate] = useState(updateState);
+  if (updateState !== seenUpdate) {
+    setSeenUpdate(updateState);
+    if (updateState.status) setEditing(false);
+  }
   useActionFeedback(deselectState, { success: tToast("catalogRemoved") });
   useActionFeedback(toggleState, { success: tToast("saved") });
 

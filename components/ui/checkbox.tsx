@@ -29,6 +29,24 @@ function Checkbox({
   // AA3: an uncontrolled, named box keeps its tick inside a `FormDraft` (docs/02 §8).
   const kept = useDraftForm() !== null && checked === undefined && props.name !== undefined;
   const [on, setOn] = useDraftState(kept ? draftName(props.name!, props.id) : null, defaultChecked ?? false);
+
+  // What the box shows. Base UI posts it through a hidden native checkbox whose `checked`
+  // React sets, but never its `defaultChecked`; React 19 resets a `<form action>` after every
+  // answer, and a reset puts each box back to its `defaultChecked`. So after a refused submit
+  // the box still looked ticked while the next submit posted it unticked — a conflict tick
+  // given before the answer came back was never sent, and Save kept coming back refused
+  // (AA-FINAL, found by AA6's Overtime test). Keep the native box equal to what is shown:
+  // `defaultChecked` always, and `checked` again after a reset (layout effects run after it).
+  const [uncontrolled, setUncontrolled] = React.useState(defaultChecked ?? false);
+  const shown = Boolean(kept ? on : (checked ?? uncontrolled));
+  const nativeInput = React.useRef<HTMLInputElement | null>(null);
+  React.useLayoutEffect(() => {
+    const input = nativeInput.current;
+    if (!input) return;
+    input.defaultChecked = shown;
+    input.checked = shown;
+  }, [shown]);
+
   return (
     <CheckboxPrimitive.Root
       indeterminate={indeterminate}
@@ -45,11 +63,13 @@ function Checkbox({
         className,
       )}
       {...props}
+      inputRef={nativeInput}
       checked={kept ? on : checked}
       defaultChecked={kept ? undefined : defaultChecked}
       onCheckedChange={(next, details) => {
         if (kept) setOn(next);
         onCheckedChange?.(next, details);
+        if (!kept && checked === undefined && !details.isCanceled) setUncontrolled(next);
       }}
     >
       <CheckboxPrimitive.Indicator className="flex items-center justify-center">
