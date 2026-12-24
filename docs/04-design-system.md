@@ -1578,3 +1578,11 @@ Every KPI row is two across from 360px, money included. `StatCard` steps the fig
 - A dialog takes the height there is. Its body scrolls and its header and buttons stay in view.
 - On a phone, a dialog's main action is always above Cancel.
 - The navy panel of the signed-out pages stays on screen beside a form taller than the window.
+
+### 19.6 The next page is on its way
+
+Next keeps the old page on screen until the new one is ready. `NavigationProgress` (`components/shared/navigation-progress.tsx`, once, in the root layout) draws a 3px line in the brand colour along the top of the window while that lasts. It listens to every link, shows only after `--motion-pending-delay` (300ms), pulses gently (steady under reduced motion), and gives up after 12s. A link that changes only the query is left to `ResultsRegion`, which dims the list.
+
+### 19.7 An empty field is "required"
+
+A field nobody filled in says **This field is required**. "No longer available" and "no longer exists" are only for a choice that was made and has gone since.

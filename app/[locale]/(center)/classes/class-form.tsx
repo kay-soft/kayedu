@@ -281,7 +281,12 @@ export function NewClassDialogContent({
       </div>
 
       <div hidden={mode !== "select"}>
-        <Field id="class-create-teacherId" label={t("fields.teacher")} error={fieldError("teacherId")}>
+        <Field
+          id="class-create-teacherId"
+          label={t("fields.teacher")}
+          // UI1: nobody chosen is "required", not a record that no longer exists.
+          error={state.fieldErrors?.teacherId && teacherId === "" ? tErrors("required") : fieldError("teacherId")}
+        >
           <TeacherPicker
             id="class-create-teacherId"
             teachers={teachers}

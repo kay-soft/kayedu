@@ -636,6 +636,8 @@ function checkBrand() {
     const size = there && file.endsWith(".png") ? pngSize(file) : box ? { width: Number(box[1]), height: Number(box[2]) } : null;
     check(`${file} exists, with the proportions the page keeps for it`, size !== null && Math.abs(size.width / size.height / shape - 1) < 0.02, size ? `${size.width}×${size.height}` : "missing or unreadable");
   }
+  const progress = stripComments(read("components/shared/navigation-progress.tsx"));
+  check("A tapped link always answers: one progress line, in the root layout, only after the pending delay (UI1)", /<NavigationProgress \/>/.test(read("app/[locale]/layout.tsx")) && /motion-appear-late/.test(progress) && /event\.defaultPrevented/.test(progress));
   const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
   check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
   check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));

@@ -105,6 +105,8 @@ export function SessionRequestForm({
   const [classId, setClassId] = useDraftState("classId", "");
   const chosenClass = branch?.classes.find((option) => option.value === classId) ?? null;
   const [round, setRound] = useState(0);
+  // UI1: the branch the last try was sent with — an empty one is "required", not "no longer available".
+  const [sentBranchId, setSentBranchId] = useState<string | null>(null);
   const [when, setWhen] = useDraftState("when", BLANK_WHEN);
   const [room, setRoom] = useDraftState("room", "");
   const availability = useRoomAvailability({
@@ -133,6 +135,8 @@ export function SessionRequestForm({
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  const branchError =
+    sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
   const hoursError = useBranchHoursError(state);
   // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
   const own = useOwnOverlapConfirmation(state);
@@ -141,6 +145,7 @@ export function SessionRequestForm({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     own.apply(formData);
+    setSentBranchId(branchId);
     startTransition(() => formAction(formData));
   }
 
@@ -163,7 +168,7 @@ export function SessionRequestForm({
 
       {branches.length > 1 ? (
         <FieldGrid>
-          <Field id="session-request-branch" label={tScope("branch")}>
+          <Field id="session-request-branch" label={tScope("branch")} error={branchError}>
             <Select
               id="session-request-branch"
               name="centerId"
@@ -175,6 +180,7 @@ export function SessionRequestForm({
               }}
               placeholder={tScope("branchPlaceholder")}
               required
+              aria-invalid={branchError ? true : undefined}
               options={branches.map((entry) => ({
                 value: entry.id,
                 label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
