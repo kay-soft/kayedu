@@ -410,7 +410,7 @@ export async function WorkbookDetailView({
                         <LinkButton
                           href={receiptHref(sale.id)}
                           variant="ghost"
-                          className="w-full md:h-10 md:w-auto"
+                          className="w-full sm:w-auto md:h-10"
                         >
                           <Printer className="size-4" aria-hidden />
                           {t("sales.receipt")}

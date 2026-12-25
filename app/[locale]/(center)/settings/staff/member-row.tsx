@@ -175,7 +175,7 @@ export function MemberRow({
           // to "M…" (docs/04 §14.8).
           key: "role",
           label: t("columns.role"),
-          className: "tbl:w-52 tbl:shrink-0",
+          className: "tbl:w-56 tbl:shrink-0",
           content: roleCell,
         },
       ]}

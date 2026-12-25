@@ -50,7 +50,7 @@ export default async function AdminOrganizationsPage() {
                     <BrandAvatar name={name} size="sm" />
                     <Link
                       href={ROUTES.adminOrganization(organization.id)}
-                      className="min-w-0 flex-1 truncate hover:underline"
+                      className="min-w-0 flex-1 break-words hover:underline"
                     >
                       {name}
                     </Link>

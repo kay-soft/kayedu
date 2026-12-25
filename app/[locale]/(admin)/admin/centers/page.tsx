@@ -116,7 +116,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                   />
                   <Link
                     href={ROUTES.adminCenter(center.id)}
-                    className="min-w-0 flex-1 truncate hover:underline"
+                    className="min-w-0 flex-1 break-words hover:underline"
                   >
                     {branchName(center, locale)}
                   </Link>
@@ -209,7 +209,7 @@ function HealthBlock({
         {figures.map((figure) => (
           <div key={figure.key} className="flex min-w-0 flex-col">
             <dt className="text-xs text-text-muted">{tHealth(`figures.${figure.key}`)}</dt>
-            <dd className="truncate text-sm font-medium text-text-primary">{figure.value}</dd>
+            <dd className="break-words text-sm font-medium text-text-primary">{figure.value}</dd>
           </div>
         ))}
       </dl>

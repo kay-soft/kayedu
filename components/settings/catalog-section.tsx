@@ -163,7 +163,7 @@ export function CatalogSection({
             <SettingsListHeader
               columns={[
                 { key: "name", label: t("fields.name") },
-                ...(showDetails ? [{ key: "details", label: t("fields.details") }] : []),
+                ...(showDetails ? [{ key: "details", label: t("fields.details"), className: "min-w-0 tbl:flex-[1.8]" }] : []),
               ]}
               statusLabel={tCommon("status")}
               actionsLabel={tCommon("actions")}
@@ -486,6 +486,7 @@ function CatalogRow({
               {
                 key: "details",
                 label: t("fields.details"),
+                className: "min-w-0 tbl:flex-[1.8]",
                 // The price is money: formatted with its currency in the
                 // locale's digits — it had been a bare "200.00".
                 content: (

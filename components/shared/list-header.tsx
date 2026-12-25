@@ -36,7 +36,7 @@ export function ListHeader({
 /**
  * The list itself (UI1, docs/04 §19.3): cards while it is narrow, one across on
  * a phone and two from 40rem, and a table once it has 56rem of its own width
- * (`short`: 42rem, for three or four columns). It asks the list, not the screen:
+ * (`short`: 43rem, for three or four columns). It asks the list, not the screen:
  * at 1024px beside the sidebar a list has some 700px, and as a table it cut names
  * and phone numbers. Its rows use the `tbl:` variant where they had used `md:`.
  */

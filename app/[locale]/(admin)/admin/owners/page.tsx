@@ -44,7 +44,7 @@ export default async function AdminOwnersPage() {
             <Card key={owner.userId}>
               <CardHeader>
                 <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Link href={ROUTES.adminUser(owner.userId)} className="min-w-0 truncate rounded-sm focus-ring hover:underline">
+                  <Link href={ROUTES.adminUser(owner.userId)} className="min-w-0 break-words rounded-sm focus-ring hover:underline">
                     {displayName(owner, locale)}
                   </Link>
                   {owner.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}

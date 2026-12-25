@@ -151,7 +151,7 @@ export default async function AdminUsersPage({
                       <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.4]">
                         <Link
                           href={ROUTES.adminUser(row.id)}
-                          className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
+                          className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                         >
                           {displayName(row, locale)}
                         </Link>

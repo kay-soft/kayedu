@@ -17,7 +17,7 @@
 @custom-variant dense (&:where(.dense, .dense *));
 
 /* UI1 (docs/04 §19.3): a list draws its rows as a table only where the LIST is
-   wide enough, whatever the screen: 56rem, or 42rem for a short one of three or
+   wide enough, whatever the screen: 56rem, or 43rem for a short one of three or
    four columns. Narrower, its rows are cards, one or two across. The containers
    are `ListTable`'s (components/shared/list-header.tsx). */
 /* A window with very little height: a phone on its side, a short browser window
@@ -28,7 +28,7 @@
   @container list (width >= 56rem) {
     @slot;
   }
-  @container shortlist (width >= 42rem) {
+  @container shortlist (width >= 43rem) {
     @slot;
   }
 }

@@ -75,7 +75,7 @@ export function HoursTimes({
       .map((time) => ({ value: time, label: formatTime(time, locale) }));
 
   return (
-    <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+    <div className="grid min-w-[min(100%,15rem)] flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
       <Select
         id={`${idPrefix}-opens`}
         name={`${idPrefix}-opens`}

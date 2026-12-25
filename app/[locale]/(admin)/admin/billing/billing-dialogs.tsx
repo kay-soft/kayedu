@@ -78,7 +78,7 @@ export function PremiumPriceButton({ price }: { price: number | null }) {
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className={triggerClass(true)} onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto md:h-10" onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
           {price === null ? t("set") : t("edit")}
         </Button>

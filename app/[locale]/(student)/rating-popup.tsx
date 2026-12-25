@@ -126,8 +126,8 @@ function RatingRow({
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border p-3">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-text-primary">{name}</p>
-        <p className="truncate text-xs text-text-muted">
+        <p className="break-words text-sm font-medium text-text-primary">{name}</p>
+        <p className="break-words text-xs text-text-muted">
           {t("meta", { teacher: session.teacherName, center: session.centerName, date: session.date })}
         </p>
       </div>

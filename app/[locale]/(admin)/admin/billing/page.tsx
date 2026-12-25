@@ -173,7 +173,7 @@ export default async function AdminBillingPage({
                         <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.3]">
                           <Link
                             href={ROUTES.adminBillingOrganization(row.organizationId)}
-                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
+                            className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                           >
                             {name}
                           </Link>
@@ -249,7 +249,7 @@ export default async function AdminBillingPage({
                         <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.3]">
                           <Link
                             href={ROUTES.adminBillingTeacher(row.userId)}
-                            className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
+                            className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                           >
                             {name}
                           </Link>

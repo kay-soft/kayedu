@@ -385,7 +385,7 @@ export default async function ReceptionPage({
                           href={`${ROUTES.centerReception}?studentId=${result.studentProfileId}`}
                           className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border p-3 transition-ui focus-ring hover:border-border-strong hover:bg-surface-hover active:bg-surface-active"
                         >
-                          <span className="truncate text-sm font-medium text-text-primary">
+                          <span className="break-words text-sm font-medium text-text-primary">
                             {result.name}
                           </span>
                           <span className="shrink-0 text-xs text-text-secondary">

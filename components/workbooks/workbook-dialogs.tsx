@@ -1065,7 +1065,7 @@ export function VoidSaleButton({ saleId, kind = "WORKBOOK" }: { saleId: string; 
   return (
     <DialogLauncher
       button={(open) => (
-        <Button type="button" variant="ghost" className="h-11 w-full px-3 md:h-10 md:w-auto" onClick={open}>
+        <Button type="button" variant="ghost" className="h-11 w-full px-3 sm:w-auto md:h-10" onClick={open}>
           <Ban className="size-4" aria-hidden />
           {t("button")}
         </Button>

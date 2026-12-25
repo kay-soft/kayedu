@@ -71,12 +71,12 @@ export function TeachAtCenterCard({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="@container flex flex-col gap-3">
         {branch.member ? (
           branch.trusted ? (
             <>
               <p className="text-sm text-text-secondary">{t("memberHint")}</p>
-              <RowActions className="sm:grid sm:grid-cols-2">
+              <RowActions className="sm:grid sm:grid-cols-1 @min-[16.5rem]:grid-cols-2">
                 <LinkButton href={ROUTES.teacherClasses} variant="outline" className="w-full px-2">
                   <BookOpen className="size-4" aria-hidden />
                   {t("requestClass")}
@@ -115,7 +115,7 @@ export function TeachAtCenterCard({
         ) : (
           <>
             <p className="text-sm text-text-secondary">{t("requestHint")}</p>
-            <RowActions className="sm:grid sm:grid-cols-2">
+            <RowActions className="sm:grid sm:grid-cols-1 @min-[16.5rem]:grid-cols-2">
               <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={() => setOpen("class")}>
                 <BookOpen className="size-4" aria-hidden />
                 {t("requestClass")}

@@ -149,7 +149,7 @@ export function UnbanUserButton({ userId, name }: { userId: string; name: string
       label={t("open")}
       icon={<ShieldCheck className="size-4" aria-hidden />}
       variant="outline"
-      triggerClassName="h-11 w-full px-4"
+      triggerClassName="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal"
       title={t("title", { name })}
       description={t("description")}
       confirmLabel={t("confirm")}
@@ -174,7 +174,7 @@ export function SignOutEverywhereButton({ userId, name }: { userId: string; name
       label={t("open")}
       icon={<LogOut className="size-4" aria-hidden />}
       variant="outline"
-      triggerClassName="h-11 w-full px-4"
+      triggerClassName="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal"
       title={t("title", { name })}
       description={t("description")}
       confirmLabel={t("confirm")}
@@ -205,7 +205,7 @@ export function TemporaryPasswordControl({ userId, name }: { userId: string; nam
         label={t("open")}
         icon={<KeyRound className="size-4" aria-hidden />}
         variant="outline"
-        triggerClassName="h-11 w-full px-4"
+        triggerClassName="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal"
         title={t("title", { name })}
         description={t("description")}
         confirmLabel={t("confirm")}
@@ -247,7 +247,7 @@ export function EditUserButton(props: {
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal" onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
           {t("open")}
         </Button>
@@ -350,7 +350,7 @@ export function UserGradeButton(props: StudyProps) {
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal" onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
           {t("open")}
         </Button>

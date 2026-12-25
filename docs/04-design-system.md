@@ -1553,6 +1553,9 @@ Checked at fifteen sizes, from 360 to 3840px wide, in both languages and both th
 - The buttons of a card, a list row or a section go in `RowActions` (`components/shared/action-bar.tsx`): two across on a phone, an odd last one across the whole row, one wrapping row from `sm`. Never one full row per button.
 - In all of them a long label takes two lines on a phone, never past the button's edge.
 - A block that only repeats the single row under it is not shown (the Earnings total with one branch).
+- A button is full width only while its row is stacked: a row that goes side by side at `sm` holds buttons with `sm:w-auto`, never `md:w-auto`. Between the two sizes the button takes the row and crushes the text beside it.
+- Two buttons in a card inside a grid follow the card's own width (`@container`), not the screen's: one above the other when the card is under 16.5rem inside.
+- A `StatCard` value in words ("No ratings yet") is a sentence, not a figure: 16px, 18px from `sm`, and it may wrap.
 
 ### 19.3 Table lists
 
@@ -1564,7 +1567,7 @@ A table list is `ListTable` + `ListHeader` + rows that use the `tbl:` variant. I
 | 40 to 56rem | cards, two columns |
 | from 56rem | the table |
 
-A list with few columns (Settings) passes `short`: two columns from 34rem, the table from 42rem.
+A list with few columns (Settings) passes `short`: two columns from 34rem, the table from 43rem.
 
 - **Nothing that identifies a row is cut with "…".** Names, class names, rooms, phones and emails wrap.
 - A row's destructive verb is quiet (ghost). The confirmation carries the weight.
