@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { Role } from "@prisma/client";
@@ -8,6 +7,8 @@ import type { Role } from "@prisma/client";
 import { signUpAction, type AuthFormState } from "@/app/[locale]/(auth)/actions";
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { IntentCards, type SignupIntentValue } from "@/app/[locale]/(auth)/register/intent-cards";
+import { Under15Question, type Under15Answer } from "@/app/[locale]/(auth)/register/under-15-question";
+import { AcceptTermsBox } from "@/components/legal/accept-terms-box";
 import { Field } from "@/components/shared/field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
@@ -24,7 +25,7 @@ import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
 import { DraftNote } from "@/components/shared/draft-note";
-import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 const initialState: AuthFormState = {};
 
@@ -56,7 +57,10 @@ function RegisterFormFields({
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
   useDraftSaved(state.status ? state : null);
-  const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
+  // AA3: kept across a language switch, like every other field here.
+  const [intent, setIntent] = useDraftState<SignupIntentValue | null>("signupIntent", defaultIntent);
+  // GO1 (D-GO1-6): a student's own answer; nothing is picked for them.
+  const [under15, setUnder15] = useDraftState<Under15Answer | null>("under15", null);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
   const form = useKeptForm({
@@ -98,6 +102,11 @@ function RegisterFormFields({
           error={fieldError("signupIntent")}
         />
       )}
+
+      {/* GO1 (D-GO1-6): one question, only for a student. No birth date. */}
+      {!invite && intent === "STUDENT" ? (
+        <Under15Question value={under15} onChange={setUnder15} error={fieldError("under15")} />
+      ) : null}
 
       {/* AA4 (T35): only a teacher is asked, and may leave it for later. */}
       {!invite && intent === "TEACHER" && subjects.length > 0 ? (
@@ -194,6 +203,9 @@ function RegisterFormFields({
           aria-invalid={form.error("confirmPassword") ? true : undefined}
         />
       </Field>
+
+      {/* GO1 (D-GO1-4): everyone who creates an account, invited staff included. */}
+      <AcceptTermsBox id="acceptTerms" error={fieldError("acceptTerms")} />
 
       <SubmitButton className="w-full" pending={pending}>
         {t("register.submit")}

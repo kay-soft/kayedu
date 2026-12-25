@@ -516,6 +516,19 @@ model User {
   // request then lands on the forced change screen until the person picks a
   // new password (lib/auth/account.ts's `completeForcedPasswordChange`).
   mustChangePassword Boolean @default(false)
+  // GO1 (D-GO1-4): the version of the Terms of Use and Privacy Policy this
+  // person agreed to (lib/legal.ts's `LEGAL.version`) and when — both written
+  // on the server, both or neither (hand-written CHECK `User_terms_check`).
+  // Null on an account older than GO1, and on a person who never signed in.
+  // They belong to whoever signs in, so they travel with the login when it is
+  // linked or unlinked (lib/db/account-link.ts).
+  termsVersion    String?
+  termsAcceptedAt DateTime?
+  // GO1 (D-GO1-6): a student's own answer to "Are you under 15?" at sign-up.
+  // Null = never asked. True = the person needs a parent's or guardian's
+  // consent; recorded only, nothing is blocked. No birth date is kept. Travels
+  // with the login like the two above.
+  declaredUnder15 Boolean?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1482,6 +1495,13 @@ model ClassSchedule {
 // PEOPLE IN CENTER
 // ─────────────────────────────────────────────────────────────
 
+/// GO1 (D-GO1-7): how a guardian's consent reached the branch — a signed paper
+/// staff recorded, or a linked parent's own confirmation in the parent portal.
+enum GuardianConsentMethod {
+  SIGNED_PAPER
+  PARENT_PORTAL
+}
+
 model StudentProfile {
   id                 String        @id @default(uuid())
   userId             String
@@ -1529,6 +1549,17 @@ model StudentProfile {
   // self-registered student to complete their profile exactly once — never a
   // second time, and never at all for a staff-created one.
   profileCompletedAt DateTime?
+  // GO1 (D-GO1-7): a parent's or guardian's consent, as THIS branch has it on
+  // record. `Needed` is staff's own answer; null follows the account's
+  // `declaredUnder15`. The other three say it was received — how, when, and who
+  // recorded it (the staff member, or the parent themselves) — all or none
+  // (hand-written CHECK `StudentProfile_guardianConsent_check`). `ByUserId` is a
+  // plain id, no FK: the record outlives an account. Written only by
+  // lib/db/guardian-consent.ts, audited `student.consent`. It blocks nothing.
+  guardianConsentNeeded   Boolean?
+  guardianConsentMethod   GuardianConsentMethod?
+  guardianConsentAt       DateTime?
+  guardianConsentByUserId String?
   active             Boolean       @default(true)
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt

@@ -56,6 +56,9 @@ export const signupIntentSchema = z.enum(["STUDENT", "PARENT", "TEACHER"], {
   error: "intentRequired",
 });
 
+/** GO1 (D-GO1-4): the box that agrees to the Terms and the Privacy Policy — ticked by the person, never pre-ticked. */
+export const acceptTermsField = z.literal("on", { error: "termsRequired" });
+
 const signUpFields = {
   ...personNameFields,
   phone: requiredPhone,
@@ -64,6 +67,7 @@ const signUpFields = {
   confirmPassword: z.string().max(72, "tooLong"),
   locale: localeSchema,
   next: z.string().max(512).optional(),
+  acceptTerms: acceptTermsField,
 };
 
 const passwordsMatch = {
@@ -81,9 +85,30 @@ export const signUpSchema = z
       .max(64, "tooLong")
       .optional()
       .transform((value) => (value && value.length > 0 ? value : undefined)),
+    // GO1 (D-GO1-6): asked of a student only, yes or no — no birth date.
+    under15: z.enum(["yes", "no"]).optional(),
     ...signUpFields,
   })
-  .refine(passwordsMatch.check, passwordsMatch.params);
+  .refine(passwordsMatch.check, passwordsMatch.params)
+  .refine((value) => value.signupIntent !== "STUDENT" || value.under15 !== undefined, {
+    path: ["under15"],
+    message: "under15Required",
+  });
+
+/**
+ * GO1 (D-GO1-5): "please agree again", once, when a new final version is
+ * published. The version is the one the page showed: the action refuses it when
+ * a newer one was published meanwhile. No user id — the session says who.
+ */
+export const acceptTermsSchema = z.object({
+  acceptTerms: acceptTermsField,
+  version: z.string().min(1).max(40),
+  locale: localeSchema,
+  next: z.string().max(512).optional(),
+});
+
+export type AcceptTermsState = { error?: string; fieldErrors?: Record<string, string> };
+export const IDLE_ACCEPT_TERMS_STATE: AcceptTermsState = {};
 
 /**
  * Y3 (D-Y03): a sign-up that started from a staff invitation link. No "I'm

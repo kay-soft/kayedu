@@ -1463,7 +1463,15 @@ Instructions: `docs/UI2-approvals.md`; log: `docs/UI2-log.md`; decisions D-UI2-1
 
 **Built:** a contact on a branch's record links a sign-up only while the person is nobody else's; `SIGNUP_PHONE_AUTOLINK`, off on production until M20; the two out-of-date checks; three small fixes from docs/12 (`errorReportPerIp`, `lib/body-limit.ts`, teachers' phones on Sessions).
 
-**Done when:** `check:security`, `check:permissions`, `check:people` and `check:parent` pass, with the attack tests that failed before the fix. **Before M20 turns the phone link on:** D-UI2-7.
+**Done when:** `check:security`, `check:permissions`, `check:people` and `check:parent` pass, with the attack tests that failed before the fix. **Before M20 turns the phone link on:** D-UI2-7 (decided, see GO3).
+
+#### GO1 — Leftovers, Terms and Privacy, guardian consent (25 Dec 2026)
+
+Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO1-1…12.
+
+**Built:** migration `20261226000000_go1_terms_consent` (additive), on staging and dev; `/terms` and `/privacy` (**drafts for a lawyer**), `lib/legal.ts`; the agreement box and the under-15 question at sign-up; `/accept-terms` for a new final version; a guardian's consent on the student's page, its printed form, the Consent missing filter and the parent's own confirmation; `docs/13-legal-review.md`; package updates.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`, `check:people`, `check:parent`, `check:admin`, `check:permissions`, `check:public`, `check:account` and `check:security` pass on a local database. One line of `check:security` UI2-LINK waits for approval (the log). **Before real people:** `docs/13-legal-review.md` answered and the final text published.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

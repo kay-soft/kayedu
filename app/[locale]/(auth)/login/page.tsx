@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
 import { LoginForm } from "@/app/[locale]/(auth)/login/login-form";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
@@ -29,6 +30,7 @@ export default async function LoginPage({
       </AuthCard>
       {/* Z14 (D-Z14): for someone who came from an ad and has not decided yet. */}
       <AboutKayEduLink />
+      <LegalLinks />
     </>
   );
 }

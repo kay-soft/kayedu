@@ -41,6 +41,7 @@ import {
   emailChangeMode,
   productionAuthProblems,
 } from "../lib/auth/auth-config.ts";
+import { signUpAgreementCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -284,7 +285,7 @@ check(
 // ── Z13 (D-Z13): sign-up requires the account's phone ─────────────────────
 {
   const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
-  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en" };
+  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en", acceptTerms: "on", under15: "no" };
   const noPhone = signUpSchema.safeParse(base);
   const withPhone = signUpSchema.safeParse({ ...base, phone: "٠١٠١٢٣٤٥٦٧٨" });
   check(
@@ -436,7 +437,7 @@ check(
     "AA4: a default subject travels only with the TEACHER intent",
     metadata("TEACHER").defaultSubjectId === "subject-1" && metadata("STUDENT").defaultSubjectId === null && metadata("PARENT").defaultSubjectId === null,
   );
-  const base = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678", email: "a@b.co", password: "Passw0rd!x", confirmPassword: "Passw0rd!x", locale: "en" };
+  const base = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678", email: "a@b.co", password: "Passw0rd!x", confirmPassword: "Passw0rd!x", locale: "en", acceptTerms: "on" };
   const without = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER" });
   const withOne = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER", defaultSubjectId: "subject-1" });
   check("AA4: …and is optional at sign-up", without.success && without.data.defaultSubjectId === undefined && withOne.success && withOne.data.defaultSubjectId === "subject-1");
@@ -651,6 +652,8 @@ console.log("\nW5 - the role switcher's list and its cookie");
   );
   check("the switcher is a full-width bottom sheet below sm", /inset-x-0 top-auto bottom-0/.test(switcher));
 }
+
+signUpAgreementCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} account check(s) failed.`);

@@ -33,6 +33,8 @@ export const ROUTES = {
   accountSuspended: "/account-suspended",
   /** Y19 (D-Y19): the forced change after a temporary password, before anything else. */
   changePassword: "/change-password",
+  /** GO1 (D-GO1-5): "please agree again", once, when a new final version of the legal pages is published. */
+  acceptTerms: "/accept-terms",
   selectCenter: "/select-center",
   /**
    * F3: a parent accepts a code here. The code travels in the URL fragment
@@ -60,6 +62,9 @@ export const ROUTES = {
    * an ad or a shared link. Static, no data read (`(landing)` route group).
    */
   kayedu: "/kayedu",
+  // GO1 (D-GO1-1): the Terms of Use and the Privacy Policy — public, static, printable.
+  terms: "/terms",
+  privacy: "/privacy",
   // F5: the public Explore pages — guests, no sign-in (`(public)` route group).
   explore: "/explore",
   exploreBranch: (slug: string) => `/explore/${encodeURIComponent(slug)}`,
@@ -82,6 +87,8 @@ export const ROUTES = {
   centerStudentsPromote: "/students/promote",
   centerStudentCard: (id: string) => `/students/${id}/card`,
   centerStudentPaper: (id: string) => `/students/${id}/paper`,
+  // GO1 (D-GO1-8): the guardian consent form to sign, printed in either language.
+  centerStudentConsent: (id: string, language: "ar" | "en") => `/students/${id}/consent?lang=${language}`,
   // Classes, schedules & enrollment (M4).
   centerClasses: "/classes",
   centerClass: (id: string) => `/classes/${id}`,

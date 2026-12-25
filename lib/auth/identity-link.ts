@@ -5,6 +5,7 @@ import { z } from "zod";
 // "which app `User` is this login?" — kept loadable outside Next so
 // `npm run check:security` runs the REAL linking rule, not a copy of it.
 import { normalizeEmail } from "../identity.ts";
+import { knownTermsVersion } from "../legal.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
 import { findLinkTarget, linkLoginToPerson } from "../db/account-link.ts";
@@ -26,6 +27,8 @@ export type AuthIdentity = {
   id: string;
   email?: string | null;
   email_confirmed_at?: string | null;
+  /** When Supabase created the login — the auth server's own clock (GO1). */
+  created_at?: string | null;
   user_metadata?: Record<string, unknown> | null;
 };
 
@@ -72,6 +75,10 @@ const metadataSchema = z.object({
   // AA4 (T35): a teacher's default subject, picked on the sign-up form — checked
   // against the catalog before it is stored, and dropped when it is not on offer.
   default_subject: z.string().trim().max(64).optional().catch(undefined),
+  // GO1 (D-GO1-4): the version agreed to at sign-up — kept only when it is one
+  // this app showed (lib/legal.ts) — and a student's "Are you under 15?".
+  terms_version: z.string().max(40).optional().catch(undefined),
+  under_15: z.boolean().optional().catch(undefined),
 });
 
 export function profileFromMetadata(identity: AuthIdentity): {
@@ -85,6 +92,10 @@ export function profileFromMetadata(identity: AuthIdentity): {
   phone: string | null;
   /** AA4: a catalog subject id as sent — never trusted; only with the TEACHER intent. */
   defaultSubjectId: string | null;
+  /** GO1: a version this app really showed, or null. */
+  termsVersion: string | null;
+  /** GO1: only with the STUDENT intent; null = not asked. */
+  declaredUnder15: boolean | null;
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
@@ -97,6 +108,8 @@ export function profileFromMetadata(identity: AuthIdentity): {
     lastNameAr: meta.last_name_ar || null,
     phone: normalizePhone(meta.phone),
     defaultSubjectId: (signupIntent === "TEACHER" && meta.default_subject) || null,
+    termsVersion: knownTermsVersion(meta.terms_version),
+    declaredUnder15: signupIntent === "STUDENT" ? (meta.under_15 ?? null) : null,
   };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
@@ -116,6 +129,16 @@ function confirmedAt(identity: AuthIdentity): Date | null {
   if (!identity.email_confirmed_at) return null;
   const date = new Date(identity.email_confirmed_at);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * When the person agreed (GO1): the moment the auth server created the login,
+ * which is the moment the ticked form was sent — never a time the browser
+ * gave. The server's own clock when that is missing or lies ahead.
+ */
+function agreedAt(identity: AuthIdentity, now: Date): Date {
+  const created = identity.created_at ? new Date(identity.created_at) : null;
+  return created && !Number.isNaN(created.getTime()) && created <= now ? created : now;
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -170,6 +193,7 @@ export async function resolveAppIdentity(
   if (holder?.authId) return { kind: "blocked" };
 
   const profile = profileFromMetadata(identity);
+  const terms = profile.termsVersion ? { version: profile.termsVersion, at: agreedAt(identity, new Date()) } : null;
   // Rule 2's lookup budget is the staff lookup's (D-08), per login — checked
   // before the transaction; a spent budget makes a normal account, never an error.
   const mayLook = await checkRateLimits([{ name: "identityLookupPerUser", key: `signup-link:${identity.id}` }]);
@@ -191,6 +215,8 @@ export async function resolveAppIdentity(
           firstNameAr: profile.firstNameAr,
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
+          terms,
+          declaredUnder15: profile.declaredUnder15,
         }, target);
         if (linked) {
           const person =
@@ -225,6 +251,9 @@ export async function resolveAppIdentity(
           locale: profile.locale,
           signupIntent: profile.signupIntent,
           defaultSubjectId: subject?.id ?? null,
+          termsVersion: terms?.version ?? null,
+          termsAcceptedAt: terms?.at ?? null,
+          declaredUnder15: profile.declaredUnder15,
         },
       });
       // AA9 (T8, D-AA9): every unlinked child whose parent phone is this

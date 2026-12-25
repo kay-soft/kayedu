@@ -8,7 +8,7 @@ import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, tPattern, type AppLocale } from "./support/i18n";
-import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
+import { E2E_PASSWORD, acceptTerms, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
 import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
@@ -312,6 +312,7 @@ test("@write invite journey: a guest registers from the link with no intent card
     await guest.getByLabel(msg("Auth.fields.phone"), { exact: true }).fill(e2ePhone());
     await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
     await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await acceptTerms(guest, appLocale); // GO1: invited staff agree too; nobody asks them their age
     const toast = guest
       .getByText(msg("Auth.invite.acceptedToast", { role: msg("Roles.RECEPTIONIST"), branch: SEED.downtown }), { exact: true })
       .first()

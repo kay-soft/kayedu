@@ -14,10 +14,12 @@ import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
+import { consentForChild } from "@/lib/db/guardian-consent";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ChildPurchasesCard } from "@/components/parent/child-purchases-card";
 import { childPaymentText } from "@/components/parent/child-payment-text";
+import { ChildConsentRequest } from "./child-consent";
 import { sameChild } from "./child-places";
 import { ChildSelector } from "./child-selector";
 import { ParentDateFilter } from "./parent-date-filter";
@@ -257,7 +259,7 @@ export default async function ParentPage({
   // R7b: "today" is the selected child's own centre's calendar day.
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
-  const [{ upcoming, past, homeworkSessions }, purchases] = await Promise.all([
+  const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
     loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
@@ -269,6 +271,13 @@ export default async function ParentPage({
         return rows.map((row) => ({ ...row, place: place.centerName, zone }));
       }),
     ).then((lists) => lists.flat().sort((a, b) => b.soldAt.getTime() - a.soldAt.getTime())),
+    // GO1 (D-GO1-9): what each of the child's branches has on record about the parent's
+    // consent — a branch's own record, so one read per branch; never a private workspace.
+    Promise.all(
+      sameChild(session.children, selected)
+        .filter((place) => !place.workspace)
+        .map(async (place) => ({ place, consent: await consentForChild(prisma, place.centerId, place.studentProfileId) })),
+    ),
   ]);
   const tNow = await getTranslations("ScheduleNow");
   const homeworkHref = (sessionId: string) =>
@@ -305,6 +314,22 @@ export default async function ParentPage({
           {t("noBranch", { names: withoutBranch.map((child) => child.childName).join(locale === "ar" ? "، " : ", ") })}
         </FormMessage>
       ) : null}
+
+      {/* GO1 (D-GO1-9): the portal's one write — only while a branch waits for it. */}
+      {consents.map(({ place, consent }) =>
+        consent?.state === "missing" ? (
+          <ChildConsentRequest
+            key={place.studentProfileId}
+            studentProfileId={place.studentProfileId}
+            child={place.childName}
+            branch={place.centerName}
+          />
+        ) : consent?.state === "received" && consent.at ? (
+          <p key={place.studentProfileId} className="text-xs text-text-secondary">
+            {t("consent.received", { child: place.childName, branch: place.centerName, date: formatDate(consent.at, locale) })}
+          </p>
+        ) : null,
+      )}
 
       {/* AA12 (T51, D-AA12-9): the child's session running now, at the top. */}
       <ScheduleNow rows={nowRows} heading="parent" />

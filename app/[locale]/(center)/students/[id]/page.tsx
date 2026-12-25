@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
+import { GuardianConsentCard } from "@/app/[locale]/(center)/students/[id]/guardian-consent-card";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
 import {
   CancelParentCodeButton,
@@ -38,6 +39,8 @@ import { countOtherCenterRelations } from "@/lib/db/identity";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
+import { actorNames } from "@/lib/db/payments";
+import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
 import { idCardGeneratedAt } from "@/lib/db/storage";
@@ -187,6 +190,12 @@ export default async function StudentDetailPage({
   const globalAccountGrade =
     accountDiffers && !offeredAccountGrade && accountGradeId ? await catalogGradeById(prisma, accountGradeId) : null;
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
+
+  // GO1: who recorded or confirmed the guardian's consent — this branch's own
+  // name for a staff member, the account's name for a parent.
+  const consentBy = student.guardianConsentByUserId
+    ? (await actorNames(prisma, ctx.center.id, [student.guardianConsentByUserId])).get(student.guardianConsentByUserId)
+    : undefined;
 
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
@@ -432,6 +441,26 @@ export default async function StudentDetailPage({
               <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
               <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
+            </DetailCard>
+
+            {/* GO1 (D-GO1-7): recorded only — nothing on this page waits for it. */}
+            <DetailCard title={t("consent.title")} description={t("consent.description")}>
+              <GuardianConsentCard
+                studentProfileId={student.id}
+                state={guardianConsentState(student)}
+                needed={guardianConsentNeeded(student)}
+                declaredUnder15={student.user.declaredUnder15}
+                received={
+                  student.guardianConsentMethod && student.guardianConsentAt
+                    ? {
+                        method: student.guardianConsentMethod,
+                        date: formatDate(student.guardianConsentAt, locale),
+                        by: consentBy ? displayName(consentBy, locale) : null,
+                      }
+                    : null
+                }
+                readOnly={ctx.support !== null}
+              />
             </DetailCard>
 
             {/* Z13 (D-Z13 decision 4): the login this record belongs to, with

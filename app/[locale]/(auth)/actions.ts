@@ -48,6 +48,7 @@ import {
   switchExperienceSchema,
 } from "@/lib/validation/auth";
 import type { Role, User } from "@prisma/client";
+import { LEGAL } from "@/lib/legal";
 import { logBestEffort } from "@/lib/log";
 import { endSupportSession } from "@/lib/db/support-sessions";
 import { phoneHeldByAccount } from "@/lib/db/account";
@@ -191,6 +192,8 @@ export async function signUpAction(
   // AA4 (T35): only a teacher's sign-up carries one.
   const defaultSubjectId =
     "defaultSubjectId" in parsed.data && signupIntent === "TEACHER" ? parsed.data.defaultSubjectId : undefined;
+  // GO1 (D-GO1-6): only a student's sign-up carries the answer.
+  const under15 = "under15" in parsed.data && signupIntent === "STUDENT" ? parsed.data.under15 === "yes" : undefined;
 
   if (invite) {
     // The invitation is bound to its email (D-01): the field is read-only on
@@ -237,6 +240,10 @@ export async function signUpAction(
         signup_intent: signupIntent,
         // AA4: stored on the account at first sight, if it is still on offer.
         default_subject: defaultSubjectId,
+        // GO1 (D-GO1-4): the schema refused an unticked box; the version is the
+        // server's, never the form's. Both are stored at first sight.
+        terms_version: LEGAL.version,
+        under_15: under15,
       },
     },
   });

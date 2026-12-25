@@ -40,9 +40,11 @@
  *  8. Never a superset of the child; cross-centre denial; inactive profile and
  *     suspended centre hidden.
  *  9. Rate limit — 10 attempts an hour per account and per IP.
- * 10. No write path — the PARENT ceiling and no "use server" under (parent).
+ * 10. No write path but one — the PARENT ceiling, and one Server Action under
+ *     (parent): the guardian's consent (GO1).
  * 11. AA9 (T8, T49) — parents linked by the parent phone (`scripts/lib/aa9-cases.ts`).
  * 14. AA14 (A2) — the child's own paid amounts and purchases (`scripts/lib/aa14-money-cases.ts`).
+ * 15. GO1 (D-GO1-9) — a linked parent confirms a guardian's consent (`scripts/lib/go1-cases.ts`).
  *
  * Old → new (the AA9 prompt's allowed changes):
  *  - "a FamilyLink is created only by accepting a code; a phone never links a
@@ -56,6 +58,10 @@
  *  - "no paid amount on a workspace row" → "the child's own paid amount on
  *    branch and workspace rows, and the child's purchases; never a share or
  *    cut" (section 14).
+ * Old → new (the GO1 prompt's allowed change, D-GO1-9):
+ *  - "no Server Action under app/[locale]/(parent)/ — no write path is
+ *    reachable from this surface" → "only this one action:
+ *    confirmChildConsentAction, in consent-actions.ts" (section 10).
  *
  * Needs a reachable database (writes throwaway rows and cleans up). Not for
  * the shared dev project as routine verification (CLAUDE.md rule 8).
@@ -102,6 +108,7 @@ import { PERMISSIONS, permissionsFor, type PermissionGrants } from "../lib/auth/
 import { readSource } from "./lib/source.ts";
 import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
 import { childMoneyCases, childPaymentPureCases } from "./lib/aa14-money-cases.ts";
+import { parentConsentCases } from "./lib/go1-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -220,10 +227,17 @@ function staticChecks() {
   const parentDir = join(ROOT, "app", "[locale]", "(parent)");
   const parentFiles = walk(parentDir);
   check("At least one file exists under app/[locale]/(parent)/ (the sweep is exercising something)", parentFiles.length > 0);
+  // GO1 (OLD -> NEW, listed in the prompt): "no Server Action at all" -> "only this one".
   const serverActionFiles = parentFiles.filter((file) => /["']use server["']/.test(readSource(file)));
+  const consentActions = join(parentDir, "parent", "consent-actions.ts");
+  const consentSource = stripComments(readSource(consentActions));
   check(
-    "No file under app/[locale]/(parent)/ declares a Server Action (\"use server\") — no write path is reachable from this surface at all",
-    serverActionFiles.length === 0,
+    "One file under app/[locale]/(parent)/ declares a Server Action, and it exports only confirmChildConsentAction — the portal's one write",
+    serverActionFiles.length === 1 &&
+      serverActionFiles[0] === consentActions &&
+      (consentSource.match(/["']use server["']/g) ?? []).length === 1 &&
+      (consentSource.match(/^export (?!type )/gm) ?? []).length === 1 &&
+      /^export async function confirmChildConsentAction\(/m.test(consentSource),
     serverActionFiles.join(", "),
   );
 
@@ -710,6 +724,7 @@ async function main() {
   console.log("\n14. The child's own money (AA14, A2)");
   childPaymentPureCases(check);
   await childMoneyCases(prisma, check);
+  await parentConsentCases(prisma, check);
 }
 
 /**

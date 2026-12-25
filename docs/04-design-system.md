@@ -1592,3 +1592,15 @@ Next keeps the old page on screen until the new one is ready. `NavigationProgres
 ### 19.7 An empty field is "required"
 
 A field nobody filled in says **This field is required**. "No longer available" and "no longer exists" are only for a choice that was made and has gone since. A form says it itself, in the page's language: `noValidate` on the form, so the browser's own bubble (in the browser's language) never gets there first.
+
+---
+
+## 20. Legal pages and a guardian's consent (GO1)
+
+- **`/terms` and `/privacy`** — one layout, `LegalDocument`, in the public shell: the title (the page's one `h1`), an amber "Draft, under legal review" notice while the text is a draft, the version and the date, **Print** and a link to the other text. Then the contents list, a card beside the text from `lg` (16rem, sticky) and above it below, 44px rows on a phone; and numbered sections at a reading width (`max-w-prose`). A missing company fact shows "To be completed". On paper: the text only.
+- **The agreement box** (`AcceptTermsBox`) — a 20px checkbox with its sentence in a 44px row, the two names as links that open a new tab. Never ticked for the person. Its message shows under it.
+- **"Are you under 15?"** — two radio cards side by side at every width, 44px, chosen in brand. Yes shows an info notice; it blocks nothing.
+- **`/accept-terms`** — a signed-out frame like the forced password change: the box, **Agree and continue** full width, a ghost **Sign out**.
+- **Guardian consent** on a student's page — a `DetailCard` with one badge: Received green, Missing amber, Not needed and Not known yet neutral. Its buttons stack full width on a phone. Recording and removing ask first.
+- **The consent form** — a print sheet with the shared toolbar, in the language staff picked and in that language's direction, always light, one page, with the draft mark.
+- **"Your consent is needed"** — a card above the child's schedule in the parent portal, shown only while a branch waits.

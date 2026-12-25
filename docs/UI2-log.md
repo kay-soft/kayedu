@@ -2,7 +2,7 @@
 
 - **Date:** 25 December 2026, on `ui-overnight`, beside the logo work
 - **Brief:** `docs/UI2-approvals.md`
-- **State:** built and checked on a local database. `npm run build` has **not** been run: it waits until the logo is committed.
+- **State:** built and checked on a local database. `npm run build` passes on `a11be1b`, after the logo was committed.
 - **Migration:** none. **Reseed:** not needed.
 
 ## In short
@@ -10,7 +10,7 @@
 - **The attack no longer works.** A branch can't type its own phone or email on a person that another branch also holds, sign up with it, and become that person.
 - **On production, a phone links nobody at sign-up** until M20 sends codes. A confirmed email still links, and staff can still link by hand.
 - **The two out-of-date checks pass again**, and three small problems from `docs/12` are fixed.
-- **One variant is still open** and needs your answer before M20: see "Needs your approval".
+- **One variant was left open** and is now decided, see GO3 (`docs/GO-batch.md`): "Needs your approval" below.
 
 ## What a user will notice
 
@@ -25,12 +25,14 @@
 
 - **D-UI2-1 to D-UI2-5:** as given in the brief.
 - **D-UI2-6 (mine):** "that one center" is read as one **branch**. Branches are how records are separated, and Unlink and Link by hand already work that way. Someone at two branches of the same center links only by their own phone or email.
-- **D-UI2-7 (open):** the variant below.
+- **D-UI2-7 (decided, see GO3):** the variant below.
 - **D-UI2-8 (mine):** when staff confirm "Use this person", the match is checked again while the record is being added. Otherwise a sign-up in between could receive the new record.
 - **What counts as a record elsewhere:** student profiles, memberships, workspace profiles, classes, sessions, payouts, workbooks, requests and bookings, active or not. Also a staff role, an assistant link, or a child. A parent's link to a student does not count, or most students with a linked parent could not link.
 - **Can staff change a shared person's own phone or email?** No. Every place that writes them was read. Only the person, the login itself, and Unlink or Link by hand do, and those two refuse a shared person. A test now fails if a new place appears.
 
 ## Needs your approval
+
+**Decided, see GO3** in `docs/GO-batch.md`. The question, as it was asked:
 
 **D-UI2-7: the branch that registers a person first.** When a branch registers someone new, the phone it types becomes the person's own phone. If it types **its own** number with the person's real email, and another center later adds them by that email, that number still opens both centers' records. Tried on the local database: it works where the phone link is on. It can't happen on production while the switch is off, but a WhatsApp code would not stop it, because the number really is the attacker's.
 
@@ -70,7 +72,7 @@ Left from item 5, with what each needs:
 
 `tsc`, `eslint`, `prisma validate`, `check:design`, `check:rtl` and `check:public` pass.
 
-**Not run:** `npm run build` (waiting), `check:all`, e2e, any seed. **e2e steps made stale:** none found. `e2e/claim.spec.ts` "by phone" needs the switch on, as it is on staging.
+**Not run:** `check:all`, e2e, any seed. `npm run build` was run later and passes on `a11be1b`. **e2e steps made stale:** none found. `e2e/claim.spec.ts` "by phone" needs the switch on, as it is on staging.
 
 ## Assertions changed
 
@@ -82,9 +84,11 @@ New: `check:security` UI2-LINK, UI2-SWITCH and UI2-SMALL.
 ## Found on the way
 
 - **`check:parent` was already failing** on the last commit. AA14's test paid a student again after a void without checking them in first, which the product requires. I added that step to the set-up. No assertion changed.
-- **`check:admin` was already failing** on the last commit, in 4 places, all in the Users list. They search for `watchc`, the middle of a word, and for part of an email without `@`. AA14's search rule (D-AA14-1) finds neither, so the tests look out of date. **Not changed: they need your approval.** Proposed: search from the start of a word, and use an email with its `@`.
+- **`check:admin` was already failing** on the last commit, in 4 places, all in the Users list. They search for `watchc`, the middle of a word, and for part of an email without `@`. AA14's search rule (D-AA14-1) finds neither, so the tests look out of date. Proposed: search from the start of a word, and use an email with its `@`. **Approved and done in GO1.** One correction: `watchc` is the start of the test's surname "Watchcase", not the middle of a word. Only the emails were wrong.
 
 ## Packages with warnings (`npm audit`, not changed)
+
+*Handled in GO1: what was updated and what is left is in `docs/batch-GO-log.md`.*
 
 **In production** (5 high, 2 moderate):
 

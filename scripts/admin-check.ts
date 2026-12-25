@@ -1387,13 +1387,17 @@ async function checkAdminUsers(adminId: string, centerId: string) {
     check(`Phone search finds the account by "${query}"`, await finds(query));
   }
   check("The contact phone finds it too (+201234567890 as 01234567890)", await finds("01234567890"));
-  check("Part of a name, part of an email and several words find it", (await finds("watchc")) && (await finds(`${Y19_EMAIL_PREFIX}tar`)) && (await finds("yasmin watch")));
+  check("Part of a name, part of an email and several words find it", (await finds("watchc")) && (await finds(`${Y19_EMAIL_PREFIX}target@`)) && (await finds("yasmin watch")));
+  // GO1: the search rule since AA14 (D-AA14-1) — a word from its start, an email with its "@".
+  check("The middle of a word, and part of an email without its @, find nobody", !(await finds("atchcase")) && !(await finds(`${Y19_EMAIL_PREFIX}tar`)));
   check("An unrelated query does not find it", !(await finds("zzz-no-such-person")));
   const typeAhead = await searchAdminUsers(prisma, { actorUserId: adminId, query: "Watchcase" });
   check("The type-ahead returns at most 8, the account among them", typeAhead.ok && typeAhead.rows.length <= 8 && typeAhead.rows.some((row) => row.id === target.id));
+  // GO1: the four fixtures, each by its own email with its "@" (approved: an email needs one since AA14).
   const scoped = (filters: Partial<AdminUserFilters>) =>
-    listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query: Y19_EMAIL_PREFIX, ...filters }, page: 1 });
-  const ids = (result: Awaited<ReturnType<typeof scoped>>) => (result.ok ? result.rows.map((row) => row.id) : []);
+    Promise.all([target, bare, otherAdmin, owner].map((fixture) =>
+      listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query: fixture.email!, ...filters }, page: 1 })));
+  const ids = (results: Awaited<ReturnType<typeof scoped>>) => results.flatMap((result) => (result.ok ? result.rows.map((row) => row.id) : []));
   check("Kind filter: owner = staff, the other admin = admin, the bare account = none", ids(await scoped({ kind: "staff" })).includes(owner.id) &&
     ids(await scoped({ kind: "admin" })).includes(otherAdmin.id) && ids(await scoped({ kind: "none" })).includes(bare.id) && !ids(await scoped({ kind: "none" })).includes(owner.id));
   check("Premium filter: none of the fixtures is premium now; all are never-premium", ids(await scoped({ premium: "active" })).length === 0 && ids(await scoped({ premium: "never" })).includes(target.id));

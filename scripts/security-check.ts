@@ -38,7 +38,10 @@ import {
 } from "../lib/auth/session-cutoff.ts";
 import { updateAccountProfile } from "../lib/db/account.ts";
 import { banUser, setTemporaryPassword, unbanUser } from "../lib/db/admin-users.ts";
-import { accountRestriction, isRestrictionExempt, restrictedPath } from "../lib/auth/account-status.ts";
+import { accountRestriction, isRestrictionExempt, restrictedPath, termsQuestionPath } from "../lib/auth/account-status.ts";
+import { acceptCurrentTerms } from "../lib/db/terms-acceptance.ts";
+import { LEGAL } from "../lib/legal.ts";
+import { termsQuestionSteps } from "./lib/go1-cases.ts";
 import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
@@ -702,6 +705,60 @@ async function main() {
   });
 
   // UI2 (D-UI2-2, approved old -> new): the phone link was "always on".
+  await assertSec("GO1", "agreeing to the Terms and the under-15 answer belong to the login, and nobody answers for another person", async () => {
+    const createdAt = new Date(Date.now() - 60_000);
+    const signUp = async (email: string, created: Date, metadata: Record<string, unknown>) => {
+      const id = randomUUID();
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
+      const identity = await resolveAppIdentity(
+        prisma,
+        { id, email, created_at: created.toISOString(), email_confirmed_at: new Date().toISOString(), user_metadata: { signup_intent: "STUDENT", first_name: "Sec", last_name: "Terms", ...metadata } },
+        { REQUIRE_EMAIL_CONFIRMATION: "false" },
+      );
+      if (identity.kind !== "user") throw new Error(`GO1 sign-up: ${identity.kind}`);
+      createdUserIds.add(identity.user.id);
+      return prisma.user.findUniqueOrThrow({ where: { id: identity.user.id } });
+    };
+    const agreed = { terms_version: LEGAL.version, under_15: true };
+    const fresh = await signUp(EMAIL("go1-fresh"), createdAt, agreed);
+    const ahead = await signUp(EMAIL("go1-ahead"), new Date(Date.now() + 86_400_000), agreed);
+    const made = await signUp(EMAIL("go1-made-up"), createdAt, { terms_version: "made-up" });
+
+    // A student a branch typed becomes the login's; Unlink and Link move the two answers with it.
+    const typed = await makeUser("go1-typed", { authId: null });
+    await makeStudent(orgCenter.id, typed);
+    const read1 = await signUp(EMAIL("go1-typed"), createdAt, agreed);
+    const scope = { centerId: orgCenter.id, actorUserId: manager.id, userId: typed.id, relation: "student" as const };
+    const unlinked = await unlinkAccount(prisma, scope);
+    const record = await prisma.user.findUniqueOrThrow({ where: { id: typed.id } });
+    const account = await prisma.user.findUniqueOrThrow({ where: { authId: read1.authId! } });
+    createdUserIds.add(account.id);
+    const lookup = parseAccountLookup(EMAIL("go1-typed"));
+    const relinked = lookup ? await linkAccountByHand(prisma, { ...scope, lookup }) : null;
+    const back = await prisma.user.findUniqueOrThrow({ where: { id: typed.id } });
+    const holds = (user: { termsVersion: string | null; termsAcceptedAt: Date | null; declaredUnder15: boolean | null }) =>
+      user.termsVersion === LEGAL.version && user.termsAcceptedAt?.getTime() === createdAt.getTime() && user.declaredUnder15 === true;
+
+    // Agreeing later: only a person with a login, only their own row, and the first time stays.
+    const noLogin = await makeUser("go1-no-login", { authId: null });
+    const forNobody = await acceptCurrentTerms(prisma, noLogin.id, new Date(), "v-next");
+    const first = await acceptCurrentTerms(prisma, fresh.id, new Date(2030, 0, 1), "v-next");
+    const second = await acceptCurrentTerms(prisma, fresh.id, new Date(2031, 0, 1), "v-next");
+    const later = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } });
+    const others = await prisma.user.count({ where: { termsVersion: "v-next" } });
+    return [
+      ["a new account keeps the version, the auth server's time and the answer", holds(fresh)],
+      ["a time that lies ahead is replaced by the server's own", ahead.termsAcceptedAt !== null && ahead.termsAcceptedAt <= new Date()],
+      ["a version KayEdu never showed is not stored, and neither is a time", made.termsVersion === null && made.termsAcceptedAt === null],
+      ["linked to the person a branch typed: both come with the login", read1.id === typed.id && holds(read1)],
+      ["Unlink: the branch's record has agreed to nothing; the login keeps its own", unlinked.ok && record.termsVersion === null && record.termsAcceptedAt === null && record.declaredUnder15 === null && account.id !== typed.id && holds(account)],
+      ["Link to an account by hand: they come back with it", relinked?.ok === true && holds(back)],
+      ["nobody agrees for a person without a login", !forNobody && (await prisma.user.findUniqueOrThrow({ where: { id: noLogin.id } })).termsVersion === null],
+      ["agreeing again writes nobody else's account and keeps the first time", first && !second && others === 1 && later.termsAcceptedAt?.getFullYear() === 2030],
+      ...termsQuestionSteps(termsQuestionPath),
+    ];
+  });
+
   await assertSec("UI2-SWITCH", "the sign-up phone link is off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
     const signUp = async (tag: string, phone: string, env: Record<string, string>) => {
       const id = randomUUID();
@@ -1955,6 +2012,8 @@ async function main() {
         password,
         confirmPassword: password,
         locale: "en",
+        acceptTerms: "on", // GO1: the box and the under-15 answer are required at sign-up
+        under15: "no",
       });
     const change = (newPassword: string) =>
       changePasswordSchema.safeParse({ currentPassword: "old", newPassword, confirmPassword: newPassword, signOutOthers: "true", locale: "en" });

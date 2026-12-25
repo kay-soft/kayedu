@@ -194,6 +194,10 @@ export type LinkingLogin = {
   firstNameAr: string | null;
   lastNameAr: string | null;
   locale: "ar" | "en";
+  /** GO1 (D-GO1-4): the version agreed to at sign-up, and when. */
+  terms?: { version: string; at: Date } | null;
+  /** GO1 (D-GO1-6): the student's own "Are you under 15?"; null = not asked. */
+  declaredUnder15?: boolean | null;
 };
 
 /**
@@ -245,6 +249,14 @@ export async function linkLoginToPerson(
     data.firstNameAr = login.firstNameAr;
     data.lastNameAr = login.lastNameAr;
   }
+
+  // GO1: what was agreed and answered at sign-up comes with the login — a
+  // person who never signed in had agreed to nothing.
+  if (login.terms) {
+    data.termsVersion = login.terms.version;
+    data.termsAcceptedAt = login.terms.at;
+  }
+  if (typeof login.declaredUnder15 === "boolean") data.declaredUnder15 = login.declaredUnder15;
 
   const linked = await tx.user.updateMany({ where: { id: person.id, authId: null }, data });
   if (linked.count !== 1) return null;
@@ -402,6 +414,10 @@ export async function unlinkAccount(
         sessionCutoffAt: null,
         sessionCutoffKeepId: null,
         mustChangePassword: false,
+        // GO1: the agreement and the age answer are the login's, not the record's.
+        termsVersion: null,
+        termsAcceptedAt: null,
+        declaredUnder15: null,
       },
     });
     if (detached.count !== 1) return { ok: false, error: "notLinked" } as const;
@@ -417,6 +433,9 @@ export async function unlinkAccount(
         firstNameAr: person.firstNameAr,
         lastNameAr: person.lastNameAr,
         locale: person.locale,
+        termsVersion: person.termsVersion,
+        termsAcceptedAt: person.termsAcceptedAt,
+        declaredUnder15: person.declaredUnder15,
       },
     });
 
@@ -514,6 +533,10 @@ export async function linkAccountByHand(
         ...(account.email ? { email: account.email, emailVerifiedAt: account.emailVerifiedAt } : {}),
         ...(account.phone ? { phone: account.phone } : {}),
         locale: account.locale,
+        // GO1: with the login, what it agreed to and answered.
+        termsVersion: account.termsVersion,
+        termsAcceptedAt: account.termsAcceptedAt,
+        declaredUnder15: account.declaredUnder15,
       },
     });
     if (linked.count !== 1) throw new Error("account link raced");

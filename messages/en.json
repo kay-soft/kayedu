@@ -299,7 +299,13 @@
       "phoneHintPlain": "An Egyptian mobile. It is your account's number.",
       "subject": "Subject you teach",
       "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
-      "subjectNone": "Choose later"
+      "subjectNone": "Choose later",
+      "under15": {
+        "legend": "Are you under 15?",
+        "yes": "Yes",
+        "no": "No",
+        "ask": "Ask a parent or guardian to agree. Your branch will give them a form to sign, or they can confirm from their own KayEdu account."
+      }
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -372,7 +378,9 @@
       "rateLimited": "Too many attempts — wait a few minutes and try again.",
       "emailNotConfirmed": "Confirm your email address first, then accept the invitation.",
       "intentRequired": "Choose how you are joining.",
-      "phoneHasAccount": "This phone number already has an account — sign in instead."
+      "phoneHasAccount": "This phone number already has an account — sign in instead.",
+      "termsRequired": "Tick the box to agree before you continue.",
+      "under15Required": "Choose yes or no."
     },
     "shell": {
       "headline": "Run the whole center from one screen.",
@@ -421,6 +429,13 @@
     },
     "about": {
       "link": "What is KayEdu?"
+    },
+    "acceptTerms": {
+      "title": "Our terms have changed",
+      "description": "Please read them and agree to continue. We ask once for each new version.",
+      "submit": "Agree and continue",
+      "submitting": "Saving…",
+      "signOut": "Sign out"
     }
   },
   "Staff": {
@@ -591,7 +606,10 @@
       "tooManyStudents": "That is more students than one promotion can carry.",
       "accountGradeNotOffered": "This branch does not offer the grade on the student's account.",
       "promotionNoNextGrade": "That is the last grade — there is no next grade to promote to.",
-      "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again."
+      "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again.",
+      "supportNoConsent": "Support mode can't change a guardian's consent. Only the branch can.",
+      "consentAlreadyReceived": "The consent is already recorded.",
+      "consentNotReceived": "No consent is recorded, so there is nothing to remove."
     },
     "listFilters": {
       "open": "Filters",
@@ -610,7 +628,10 @@
       "currentOnly": "Current classes only",
       "system": "Education system",
       "allSystems": "All systems",
-      "taughtSystem": "System taught here"
+      "taughtSystem": "System taught here",
+      "consent": "Guardian consent",
+      "consentAny": "All students",
+      "consentMissing": "Consent missing"
     }
   },
   "Teachers": {
@@ -890,6 +911,45 @@
     "account": {
       "title": "Account",
       "description": "The login this record belongs to."
+    },
+    "consent": {
+      "title": "Guardian consent",
+      "description": "Whether a parent or guardian agreed that this branch keeps this student's data.",
+      "state": {
+        "received": "Received",
+        "missing": "Missing",
+        "notNeeded": "Not needed",
+        "unknown": "Not known yet"
+      },
+      "neededLabel": "Needed",
+      "neededYes": "Yes",
+      "neededNo": "No",
+      "neededUnknown": "Nobody has said",
+      "fromStudent": "The student said at sign-up that they are under 15.",
+      "fromStudentNo": "The student said at sign-up that they are not under 15.",
+      "receivedLabel": "Received",
+      "method": {
+        "SIGNED_PAPER": "Signed paper",
+        "PARENT_PORTAL": "Confirmed by a parent in their account"
+      },
+      "receivedOn": "On",
+      "recordedBy": "Recorded by",
+      "confirmedBy": "Confirmed by",
+      "markNeeded": "Consent is needed",
+      "markNotNeeded": "Consent is not needed",
+      "markReceived": "Record signed paper",
+      "remove": "Remove the consent",
+      "receivedTitle": "Record the signed consent?",
+      "receivedBody": "Do this only when the signed paper is in your hands. Your name and the date are kept with it.",
+      "removeTitle": "Remove the recorded consent?",
+      "removeBody": "For a mistake, or when the parent or guardian takes it back. The student is then shown as missing consent if one is needed.",
+      "printTitle": "Consent form to sign",
+      "printAr": "Print in Arabic",
+      "printEn": "Print in English",
+      "supportNote": "Support mode can't change this.",
+      "nothingBlocked": "Nothing is blocked while the consent is missing.",
+      "saved": "Consent saved.",
+      "printHint": "Give the form to the parent or guardian to sign, then record it here."
     }
   },
   "Classes": {
@@ -4206,7 +4266,7 @@
   },
   "ParentPortal": {
     "title": "My children",
-    "subtitle": "A read-only view of your child's schedule, payments and purchases. Nothing here can be changed from this account.",
+    "subtitle": "Follow your child's schedule, payments and purchases. You can only read them here; ask the branch to change anything.",
     "noChildren": "No child linked yet",
     "childSelectorLabel": "Child",
     "filterDate": "Filter by date",
@@ -4244,6 +4304,22 @@
       "more": "{count, plural, one {Show # more purchase} other {Show # more purchases}}",
       "copies": "{count, plural, one {# copy} other {# copies}}",
       "codes": "{count, plural, one {# code card} other {# code cards}}"
+    },
+    "consent": {
+      "title": "Your consent is needed",
+      "body": "{branch} needs a parent or guardian to agree that it keeps and uses {child}'s data on KayEdu.",
+      "read": "Read the Privacy Policy",
+      "confirm": "I agree for my child",
+      "confirmTitle": "Confirm your consent?",
+      "confirmBody": "You confirm that you are {child}'s parent or legal guardian, and that you agree that {branch} keeps and uses their data as the Privacy Policy says. To take it back later, tell the branch.",
+      "received": "Consent for {child} at {branch}: received on {date}.",
+      "saved": "Thank you. The branch can see your consent now.",
+      "errors": {
+        "notFound": "This child is no longer linked to you.",
+        "alreadyReceived": "The branch already has a consent for this child.",
+        "notNeeded": "The branch isn't asking for a consent for this child.",
+        "failed": "Something went wrong. Try again."
+      }
     }
   },
   "AdminCenters": {
@@ -4962,7 +5038,8 @@
           "update": "Student photo changed"
         },
         "promote": "Grade promoted",
-        "unblock": "Student unblocked"
+        "unblock": "Student unblocked",
+        "consent": "Guardian consent changed"
       },
       "term": {
         "create": "Term added",
@@ -5234,6 +5311,11 @@
       "save": "Save",
       "saving": "Saving…",
       "saved": "Your subject was saved."
+    },
+    "legal": {
+      "title": "Terms and privacy",
+      "agreed": "You agreed to version {version} on {date}.",
+      "notAgreed": "The rules for using KayEdu, and what it keeps about you."
     }
   },
   "AdminOrganizations": {
@@ -5499,7 +5581,9 @@
       "tagline": "KayEdu — the platform for education centers, in Arabic and English.",
       "about": "What is KayEdu?",
       "explore": "Explore classes",
-      "register": "Create an account"
+      "register": "Create an account",
+      "terms": "Terms of Use",
+      "privacy": "Privacy Policy"
     }
   },
   "CatalogPicker": {
@@ -9130,5 +9214,362 @@
     "closed": "Closed",
     "all": "All hours",
     "special": "Special days"
+  },
+  "Legal": {
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy",
+    "nav": "Terms and privacy",
+    "accept": "I agree to the <terms>Terms of Use</terms> and the <privacy>Privacy Policy</privacy>.",
+    "newTab": "(opens in a new tab)"
+  },
+  "LegalPages": {
+    "draftTitle": "Draft, under legal review",
+    "draftBody": "A lawyer has not approved this text yet. It describes what KayEdu does today, and it can change before it is final.",
+    "version": "Version",
+    "effective": "Applies from",
+    "toBeCompleted": "To be completed",
+    "contents": "Contents",
+    "print": "Print",
+    "facts": {
+      "legalName": "Company name",
+      "commercialRegistration": "Commercial registration",
+      "address": "Address",
+      "contactEmail": "Contact email",
+      "dataProtectionContact": "Data protection contact"
+    },
+    "privacy": {
+      "title": "Privacy Policy",
+      "description": "What KayEdu keeps about you, why, who can see it, where it is stored and for how long.",
+      "other": "Read the Terms of Use",
+      "sections": {
+        "short": {
+          "title": "In short",
+          "blocks": [
+            [
+              "KayEdu is a system that education centers use to run their branches. Teachers, students and parents have accounts on it.",
+              "Most of what is kept about a student is typed by their branch or their teacher, and each branch keeps its own record.",
+              "We do not sell personal data, and there are no advertising or tracking cookies.",
+              "The data is stored outside Egypt.",
+              "KayEdu staff can open a branch, or look at a teacher's private workspace, to give support or to check abuse."
+            ]
+          ]
+        },
+        "company": {
+          "title": "Who we are",
+          "blocks": [
+            "KayEdu is run by the company below. Write to it about anything on this page."
+          ]
+        },
+        "roles": {
+          "title": "Who decides what",
+          "blocks": [
+            "Your branch decides what it records about its students and staff, and why. A teacher decides the same for the students of their own private workspace. KayEdu runs the system that keeps those records, and decides about your account itself.",
+            "Which legal role each one has is still under legal review."
+          ]
+        },
+        "collect": {
+          "title": "What is kept",
+          "blocks": [
+            "Everyone with an account:",
+            [
+              "Your name in English and in Arabic, your email and your mobile number.",
+              "Your password, in a protected form that nobody can read.",
+              "Your language, light or dark, and the page you start on.",
+              "The version of these pages you agreed to, and when.",
+              "Your notices inside KayEdu."
+            ],
+            "Students, as well:",
+            [
+              "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date.",
+              "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
+              "Your classes, sessions, attendance, bookings and requests.",
+              "Payments, discounts, refunds, and the workbooks and code cards you bought.",
+              "Your answers in exams and homework, your marks and your teacher's comments.",
+              "The ratings you gave to sessions."
+            ],
+            "Parents, as well:",
+            [
+              "The children you are linked to, and how the link was made.",
+              "A consent you confirmed for your child."
+            ],
+            "Teachers and assistants, as well:",
+            [
+              "Your subjects, classes, sessions and requests, and your public profile and photo if you add them.",
+              "Your share of each payment, and what was paid to you.",
+              "For an assistant: the teacher you work for, and what they allow you to do."
+            ],
+            "Branch staff, as well:",
+            [
+              "Your role and permissions, your signature if you add one, and a log of important actions: who did what, and when."
+            ],
+            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day."
+          ]
+        },
+        "why": {
+          "title": "Why it is kept",
+          "blocks": [
+            [
+              "To run the branch: classes, attendance, payments, exams and teachers' shares.",
+              "To show each person their own schedule, results and payments.",
+              "To let a parent follow their child.",
+              "To protect accounts, find mistakes and settle disputes about money or attendance.",
+              "To give support, and to bill branches and premium teachers."
+            ],
+            "The legal ground for each of these is under legal review."
+          ]
+        },
+        "who": {
+          "title": "Who can see it",
+          "blocks": [
+            [
+              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
+              "Teachers see the students in their classes: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. In their own private workspace they see the contact details they typed.",
+              "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
+              "Linked parents see their child's schedule, attendance, payments, purchases, homework and visible results. They do not see other students.",
+              "Students see their own record.",
+              "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. Nothing about a student is public."
+            ]
+          ]
+        },
+        "support": {
+          "title": "When KayEdu staff look",
+          "blocks": [
+            "We want to say this clearly:",
+            [
+              "KayEdu staff can open a branch in support mode. For up to 60 minutes they see the branch's screens as its owner does, and they can change things other than money. They must write a reason, and what they change is recorded in KayEdu's own log. The branch does not see that log.",
+              "KayEdu staff can open a teacher's private workspace, for support or to check abuse. They can only read it. They must write a reason. **The teacher is not told.**",
+              "KayEdu staff can see an account's details, keep notes about it, suspend it, end its sign-ins or set a temporary password for it."
+            ]
+          ]
+        },
+        "branches": {
+          "title": "Each branch keeps its own record",
+          "blocks": [
+            "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it."
+          ]
+        },
+        "where": {
+          "title": "Where it is stored, and by whom",
+          "blocks": [
+            "These companies store or carry the data for KayEdu:",
+            [
+              "Supabase: the database and sign-in, in Frankfurt, Germany.",
+              "Vercel: runs the website, in Frankfurt, Germany, and delivers its pages from servers in other countries too.",
+              "Cloudinary: photos, logos, signatures and student cards, on its own servers outside Egypt."
+            ],
+            "We plan to use these later. They receive nothing today:",
+            [
+              "Resend, to send emails.",
+              "WhatsApp (Meta), to send codes.",
+              "Sentry, to tell us about errors."
+            ],
+            "This means the data leaves Egypt. What the law asks for this is under legal review."
+          ]
+        },
+        "long": {
+          "title": "How long it is kept",
+          "blocks": [
+            [
+              "The log of routine actions: 30 days.",
+              "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
+              "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
+              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted."
+            ]
+          ]
+        },
+        "children": {
+          "title": "Children",
+          "blocks": [
+            "Most students on KayEdu are under 18. A student who signs up is asked whether they are under 15. If they are, the account is marked as needing a parent's or guardian's consent.",
+            "The branch records whether it received that consent: a signed paper, or a linked parent's own confirmation in their account. A teacher who uses a private workspace asks for it on their own.",
+            "Today KayEdu records this and does not block the account. The rules for under 15 and for under 18 are under legal review."
+          ]
+        },
+        "rights": {
+          "title": "What you can ask for",
+          "blocks": [
+            [
+              "To see what is kept about you, or to get a copy.",
+              "To correct it.",
+              "To have it deleted, where nothing requires it to be kept.",
+              "To take back a consent. This does not change what happened before.",
+              "To complain."
+            ],
+            "For a branch's record, ask the branch first. For your account, or if the branch does not answer, write to the data protection contact at the top of this page. A parent or guardian can ask for their child. We may ask for proof of who you are. The time we have to answer is under legal review."
+          ]
+        },
+        "breach": {
+          "title": "If something goes wrong",
+          "blocks": [
+            "If personal data is lost, or seen by someone who should not see it, we stop the cause, find out who is affected, and tell the branches concerned. Who else must be told, and how fast, is under legal review."
+          ]
+        },
+        "cookies": {
+          "title": "Cookies",
+          "blocks": [
+            "Cookies are small files kept by your browser. KayEdu uses only the ones it needs to work:",
+            [
+              "To keep you signed in.",
+              "To remember your language, and light or dark.",
+              "To remember the branch or view you opened last, and small choices such as a closed menu."
+            ],
+            "When you change the language in the middle of a form, what you typed is kept in that browser tab so that it is not lost. Passwords are never kept this way. There are no advertising or analytics cookies."
+          ]
+        },
+        "changes": {
+          "title": "Changes to this policy",
+          "blocks": [
+            "Each version has a number, shown at the top. When a new final version is published, everyone with an account is asked to agree once, the next time they open KayEdu."
+          ]
+        }
+      }
+    },
+    "terms": {
+      "title": "Terms of Use",
+      "description": "The rules for using KayEdu: accounts, who is responsible for what, payments, exams, and what happens when an agreement ends.",
+      "other": "Read the Privacy Policy",
+      "sections": {
+        "short": {
+          "title": "In short",
+          "blocks": [
+            [
+              "KayEdu is the system. The branch, or the teacher with a private workspace, gives the lessons.",
+              "KayEdu records payments. It does not take, move or hold money.",
+              "Refunds are between the family and the branch.",
+              "Keep your account to yourself, and type only what is true."
+            ]
+          ]
+        },
+        "company": {
+          "title": "Who runs KayEdu",
+          "blocks": [
+            "KayEdu is run by the company below. In these terms, “we” means that company."
+          ]
+        },
+        "accounts": {
+          "title": "Your account",
+          "blocks": [
+            [
+              "One person, one account. Use your real name, your own email and your own mobile number.",
+              "Keep your password to yourself. You are responsible for what is done with your account until you tell us or your branch that someone else has it.",
+              "If a branch registered you before, your new account can open that branch's record of you.",
+              "A student under 15 needs a parent or guardian to agree.",
+              "A parent links to a child only with a code from the child or the branch, or with the number the branch has on the child's record. Do not link to a child who is not yours."
+            ]
+          ]
+        },
+        "responsible": {
+          "title": "Who is responsible for what",
+          "blocks": [
+            "The branch is responsible for:",
+            [
+              "what it types about students, parents and staff, and that it is allowed to keep it;",
+              "a parent's or guardian's consent where one is needed;",
+              "who on its staff can see and do what;",
+              "its lessons, prices, rooms, teachers and timetable."
+            ],
+            "A teacher with a private workspace has the same responsibilities for that workspace.",
+            "KayEdu is responsible for:",
+            [
+              "running the system and keeping it protected;",
+              "keeping each branch's data apart from the others;",
+              "helping when something does not work."
+            ]
+          ]
+        },
+        "use": {
+          "title": "What is not allowed",
+          "blocks": [
+            [
+              "Using someone else's account, or pretending to be someone else.",
+              "Trying to see data that is not yours, or to get around a limit or a permission.",
+              "Copying students' or parents' details out of KayEdu for any other purpose.",
+              "Uploading something offensive or illegal, or something you have no right to use.",
+              "Disturbing the service: attacks, automatic requests or harmful files."
+            ]
+          ]
+        },
+        "payments": {
+          "title": "Payments",
+          "blocks": [
+            "**KayEdu records payments. It does not process or hold money.** A family pays the branch, or the teacher, directly. The branch then records what was paid, and KayEdu works out the branch's part and the teacher's part from the rules the branch set.",
+            "What a branch or a premium teacher pays to KayEdu itself is in their own agreement with us."
+          ]
+        },
+        "refunds": {
+          "title": "Refunds",
+          "blocks": [
+            "A refund is between the family and the branch or teacher who took the money. KayEdu only records it. We cannot give back money that we never received."
+          ]
+        },
+        "exams": {
+          "title": "Exams, homework and ratings",
+          "blocks": [
+            [
+              "Teachers write the exams and homework, and they are responsible for the questions and the marks. Multiple-choice answers are marked by the system. Written answers are marked by the teacher or their assistant.",
+              "The teacher decides when a score and the correct answers are shown. Questions about a mark go to the teacher or the branch.",
+              "Students can rate a session they attended from 1 to 5. Only a teacher's average is public. Rate honestly, and only your own sessions."
+            ]
+          ]
+        },
+        "suspension": {
+          "title": "Stopping an account or a branch",
+          "blocks": [
+            "We can suspend an account that breaks these terms or puts others at risk. The person sees the reason when they sign in. We can also suspend a branch, for example when its agreement with us has ended. A branch can stop a person's access to that branch at any time."
+          ]
+        },
+        "ending": {
+          "title": "Ending an agreement and getting data back",
+          "blocks": [
+            "When a center ends its agreement with KayEdu, it can ask for a copy of its data. There is no export button yet, so we prepare it on request. What the copy contains, and how fast it comes, is written in the center's agreement.",
+            "After a branch is deleted it can be brought back for 30 days. When the data is erased for good after that is under legal review.",
+            "A person who wants to close their account writes to us. Records that a branch keeps stay with the branch."
+          ]
+        },
+        "liability": {
+          "title": "What we are liable for (draft)",
+          "blocks": [
+            "**To be written by a lawyer.** What we want it to say: we work to keep KayEdu running and correct, but we do not promise that it never stops or never has a mistake. We are not responsible for the lessons, or for what happens between a family, a teacher and a branch. Nothing here removes a right that the law gives you."
+          ]
+        },
+        "law": {
+          "title": "Which law applies (draft)",
+          "blocks": [
+            "**To be confirmed by a lawyer.** What we want it to say: the law of the Arab Republic of Egypt applies, and Egyptian courts decide a dispute. Which language counts when the Arabic and English texts differ is also to be confirmed."
+          ]
+        },
+        "changes": {
+          "title": "Changes to these terms",
+          "blocks": [
+            "Each version has a number, shown at the top. When a new final version is published, everyone with an account is asked to agree once, the next time they open KayEdu."
+          ]
+        }
+      }
+    },
+    "consentForm": {
+      "title": "Parent or guardian consent",
+      "draft": "Draft, under legal review",
+      "intro": "This form is for the parent or guardian of the student below. Please read it, sign it and give it back to the branch.",
+      "student": "Student",
+      "code": "Student code",
+      "grade": "Grade",
+      "branch": "Branch",
+      "whatTitle": "What you are agreeing to",
+      "what": [
+        "The branch uses KayEdu, a computer system, to run its classes.",
+        "The branch keeps in it: the student's name, mobile number and grade, your name and number, classes, attendance, payments, purchases, and exam and homework answers and marks.",
+        "Branch staff see it as far as their permissions allow. The student's teachers and their assistants see what they need for their classes. You can follow the student from your own account.",
+        "KayEdu staff can open the branch's data to give support or to check abuse.",
+        "The data is stored outside Egypt, by the companies named in KayEdu's Privacy Policy."
+      ],
+      "rightsTitle": "Your rights",
+      "rights": "You can ask the branch to show you, correct or delete this data, and you can take back your consent at any time by telling the branch. The full policy is at <address></address>.",
+      "statement": "I am the parent or legal guardian of this student. I have read this form and I agree that the branch keeps and uses this data as described.",
+      "name": "Name of the parent or guardian",
+      "relation": "Relation to the student",
+      "signature": "Signature",
+      "date": "Date",
+      "receivedBy": "Received at the branch by"
+    }
   }
 }

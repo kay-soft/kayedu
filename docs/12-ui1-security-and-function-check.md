@@ -9,7 +9,7 @@
 
 ### 1. High: a branch can take over a person that another center registered — CLOSED at UI2
 
-**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant is left for the founders (D-UI2-7):** a branch that registers the person *first* with its own phone. It needs the phone link, which is off on production.
+**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant was left for the founders (D-UI2-7; decided, see GO3):** a branch that registers the person *first* with its own phone. It needs the phone link, which is off on production.
 
 - **Where:** `lib/db/account-link.ts:64` (`contactWhere`) and `:89` (`findLinkTarget`); adding by email is allowed by `lib/db/identity.ts:56` (`isLinkableMatch`).
 - **How it could be used.** Center A registered a teacher or student who has no login yet. A person working at center B adds the same person by their email. Center B now has its own contact details for them, which it may edit. The worker changes the phone or email there to their own, and signs up with it. The sign-up looks at the contact details of **every** branch, finds this person, and gives the new login **all** their records, center A's too: a teacher's classes, students and earnings, or a student's record.

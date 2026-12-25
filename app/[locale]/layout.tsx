@@ -75,7 +75,9 @@ export default async function RootLayout({
   // other page still reads its session and renders per request.
   setRequestLocale(locale);
 
-  const messages = await getMessages();
+  // GO1: the Terms, the Privacy Policy and the consent form are long, and only
+  // server pages print them — they are not sent to the browser with every page.
+  const messages = Object.fromEntries(Object.entries(await getMessages()).filter(([namespace]) => namespace !== "LegalPages"));
   const dir = locale === "ar" ? "rtl" : "ltr";
 
   return (

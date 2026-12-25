@@ -22,6 +22,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { shellFrameFor } from "@/components/shell/experience-frame";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { OpenRoleSwitcherButton } from "@/components/shell/open-role-switcher-button";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,6 +32,7 @@ import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/t
 import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
+import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { HubShell } from "@/components/shell/hub-shell";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
@@ -185,6 +187,18 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             </div>
             <AccountPasswordForm />
           </div>
+        </PageSection>
+
+        {/* GO1: the two texts, and the version this person agreed to. */}
+        <PageSection
+          title={t("legal.title")}
+          description={
+            user.termsVersion && user.termsAcceptedAt
+              ? t("legal.agreed", { version: user.termsVersion, date: formatDate(user.termsAcceptedAt, locale) })
+              : t("legal.notAgreed")
+          }
+        >
+          <LegalLinks className="-ms-3 justify-start" />
         </PageSection>
       </div>
   );

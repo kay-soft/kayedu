@@ -51,13 +51,13 @@ import { sessionLabelParts } from "@/lib/session-label";
  *
  * Y7 (D-Y07): filters in the URL (T4) — `?status=` (Active by default,
  * Inactive, All), `?grade=` and (AA4) `?system=` (what this branch has on file) in the
- * filter row, a sheet on a phone; "Grade differs from account" is a toggle
+ * filter row, with (GO1) `?consent=missing`; a sheet on a phone; "Grade differs from account" is a toggle
  * chip in the header beside Promote students, with its count.
  */
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string; consent?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
@@ -70,6 +70,7 @@ export default async function StudentsPage({
     status: statusParam,
     grade: gradeParam,
     system: systemParam,
+    consent: consentParam,
   } = await searchParams;
   const status = parseListStatus(statusParam);
   // F4: "Grade differs from account" - students whose own account grade is set and unlike this branch's.
@@ -91,7 +92,9 @@ export default async function StudentsPage({
   // Only a grade this branch has on its list filters anything; a stale id is ignored.
   const grade = grades.some((row) => row.id === gradeParam) ? gradeParam! : "";
   const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
-  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null });
+  // GO1 (D-GO1-7): a guardian's consent is needed here and not received.
+  const consentMissing = consentParam === "missing";
+  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null, consentMissing });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
   const listWhere = { AND: [filterWhere, ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])] };
   const where = searchWhere ? { AND: [listWhere, searchWhere] } : listWhere;
@@ -140,23 +143,24 @@ export default async function StudentsPage({
     latestOpen && isWithinUndoWindow(latestOpen.createdAt, now) ? latestOpen : null;
 
   // Every href keeps the list's state; the page resets to 1 whenever a filter changes.
-  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; system?: string; page?: number }) => {
+  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; system?: string; consentMissing?: boolean; page?: number }) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (state.gradeDiffers) params.set("gradeDiffers", "1");
     if (state.status && state.status !== "active") params.set("status", state.status);
     if (state.grade) params.set("grade", state.grade);
     if (state.system) params.set("system", state.system);
+    if (state.consentMissing) params.set("consent", "missing");
     if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
   };
-  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, system, page: targetPage });
+  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, system, consentMissing, page: targetPage });
   // The chip toggles its own param and keeps the search and the filters.
-  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade, system });
+  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade, system, consentMissing });
   // Reset clears the filter row; the search and the chip stay.
   const resetHref = listHref({ gradeDiffers });
-  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "";
+  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "" || consentMissing;
 
   return (
     <div className="flex flex-col gap-6">
@@ -242,6 +246,7 @@ export default async function StudentsPage({
             grades={grades.map(toOption)}
             system={system}
             systems={systems.map(toOption)}
+            consentMissing={consentMissing}
             resetHref={resetHref}
           />
 

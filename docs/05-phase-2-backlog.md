@@ -803,6 +803,16 @@
 - **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
 - **Depends on:** nothing.
 
+## 84. A guardian's consent in a private workspace (GO1)
+
+**What it is.** The Guardian consent card, the printed form, the filter and the parent's own confirmation, for a student in a teacher's PERSONAL workspace. Today only a branch has them; the draft Privacy Policy says the teacher asks for the consent on their own.
+
+**Why deferred.** GO1 asked for it on the branch's student page (D-GO1-10). A workspace has no students' list filter and its own student page, and what a teacher with no center must do is one of the lawyer's questions.
+
+**Depends on.** The lawyer's answer about under 15 and about who is responsible in a private workspace (`13-legal-review.md`, questions 1 and 5).
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

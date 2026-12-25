@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { RegisterForm } from "@/app/[locale]/(auth)/register/register-form";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
@@ -68,6 +69,7 @@ export default async function RegisterPage({
       </AuthCard>
       {/* Z14 (D-Z14): an invited Owner already knows; everyone else may not. */}
       {joining ? null : <AboutKayEduLink />}
+      <LegalLinks className={joining ? "mt-4" : undefined} />
     </>
   );
 }

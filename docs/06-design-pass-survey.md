@@ -94,6 +94,9 @@ Both pages render in the signed-out frame (`AuthFrame`) with the language toggle
 ### `app/[locale]/(restricted)/change-password/page.tsx` — **Y19 (new)**
 "Choose a new password": `NewPasswordField` with its live checklist, a confirm field (kept form), **Save and continue** full width and a ghost **Sign out**. One column, 44px. §11.50.
 
+### `app/[locale]/(restricted)/accept-terms/page.tsx` — **GO1 (new)**
+"Our terms have changed": links to both texts, the agreement box, **Agree and continue** full width and a ghost **Sign out**. One column, 44px. Shown only once a final text is published. docs/04 §20.
+
 ## Account (every experience)
 
 ### `app/[locale]/account/page.tsx`
@@ -602,6 +605,12 @@ The public teacher profile: `PageHeader` with the chosen photo as `leading` and 
 ### `app/[locale]/(landing)/kayedu/page.tsx` — **Z14 (new)**
 What is KayEdu? — public, signed in or not, **static** (prerendered per locale; no data, no session — `check:public`). In `PublicShell` with `signedIn={null}` (the guest links) and `bleed`: a navy hero (eyebrow, the one `h1`, lead, **Create an account** + **Explore classes**, four anchor pills to the audience bands, the Reception mock-up with a check-in toast); one band per audience — centres (a payment mock-up with frozen shares, nine features 1 / 2 / 3 columns), teachers (a two-branch day and earnings; a Premium card), students (a class card), parents (a week in the four status colours) — each two columns from `lg`, the mock-up alternating sides; three pillars; How a centre starts (three numbered cards and a sign-up callout); an FAQ of eight native `<details>`; a navy closing band with the contact line. Mock-ups are HTML/CSS from the tokens, one `role="img"` each, names as muted bars. Entrance motion: `reveal-rise` / `reveal-on-scroll`, none under reduced motion. Exempt from `PageHeader` (the hero carries the `h1`). docs/04 §11.59.
 
+### `app/[locale]/(landing)/terms/page.tsx` — **GO1 (new)**
+The Terms of Use: `LegalDocument` in the guest `PublicShell` — the draft notice, version, contents list (beside the text from `lg`, above it below), numbered sections, Print. Static. Exempt from `PageHeader` (it carries the `h1`). docs/04 §20.
+
+### `app/[locale]/(landing)/privacy/page.tsx` — **GO1 (new)**
+The Privacy Policy: the same layout and rules as `/terms`.
+
 ### `app/[locale]/[...rest]/page.tsx` — **DES (new)**
 The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the bilingual `app/[locale]/not-found.tsx` instead of Next's bare English default page. Renders nothing itself.
 
@@ -614,6 +623,9 @@ Print sheet — outside the shell by design. No change.
 Print sheet. No change.
 
 **DES:** the shared `PrintToolbar`, with a card-specific hint (card size, card paper, no margins).
+
+### `app/[locale]/(print)/students/[id]/consent/page.tsx` — **GO1 (new)**
+Print sheet: the guardian consent form for one student, in the language and direction of `?lang=`, with the shared `PrintToolbar`, the draft mark and lines to sign. docs/04 §20.
 
 ### `app/[locale]/(print)/students/[id]/paper/page.tsx`
 Print sheet. No change.
