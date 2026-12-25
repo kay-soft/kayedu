@@ -12,13 +12,16 @@ export type BrandAsset = {
 };
 
 /** The full logo for light backgrounds. */
-export const BRAND_FULL: BrandAsset = { src: "/brand/kayedu-logo.svg", width: 138, height: 40 };
+export const BRAND_FULL: BrandAsset = { src: "/brand/kayedu-logo-on-dark.png", width: 394, height: 480 };
+
+/** True when only the version for dark backgrounds exists: `BRAND_FULL` is that one, and light pages put it on a navy plate. */
+export const BRAND_FULL_NEEDS_PLATE_ON_LIGHT: boolean = true;
 
 /** The full logo for the navy sidebar and dark mode. `null`: the light one is drawn on a white plate. */
-export const BRAND_FULL_ON_DARK: BrandAsset | null = { src: "/brand/kayedu-logo-on-dark.svg", width: 138, height: 40 };
+export const BRAND_FULL_ON_DARK: BrandAsset | null = { src: "/brand/kayedu-logo-on-dark.png", width: 394, height: 480 };
 
 /** The icon alone, square. */
-export const BRAND_MARK: BrandAsset = { src: "/brand/kayedu-mark.svg", width: 64, height: 64 };
+export const BRAND_MARK: BrandAsset = { src: "/brand/kayedu-mark.png", width: 256, height: 256 };
 
 /** True when the icon cannot be read on navy, so it also needs the white plate there. */
 export const BRAND_MARK_NEEDS_PLATE_ON_DARK: boolean = false;

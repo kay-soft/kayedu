@@ -181,6 +181,17 @@ The first ten on `ui-overnight` with staging, each in English and then in Arabic
 14. **Link to an account** for a student who is at two branches. Expected: it is refused, with a clear message.
 15. **The logo:** put your files in `brand-source/`, run `npm run brand:import`, read the plan, then run it with `-- --apply`. Look at the sidebar, Sign in, What is KayEdu, a print and the browser tab.
 
+## LOGO1: the real logo (25 Dec 2026)
+
+- **Installed** with `npm run brand:import -- --apply`. Which file became which, and every size, is in `docs/11`.
+- **The transparent file is the version for dark backgrounds**: "EDU" and the globe are white. No version for light backgrounds was supplied, so light pages show it on a small navy plate. The import and `KayEduLogo` learned this case (`BRAND_FULL_NEEDS_PLATE_ON_LIGHT`), the mirror of the white plate they had. The sidebar has no plate and no box.
+- **The icon is the cap with its tassel**, cut from the transparent logo pixel for pixel. It ends 46px above the letters and does not touch the globe. It is the browser tab, the phone icon, the narrow sidebar and "Powered by KayEdu".
+- **Heights went up**, because the icon is above the name: 160px on the sign-in panel, 56 above the card, 48 in the sidebar, 36 to 40 in the bars.
+- **Colour:** the logo is `#0062fe`, the app `#2563eb`. The logo's blue is a little stronger; they do not clash. Nothing was changed. Option: move the app's brand blue to the logo's.
+- **Looked at** at 375, 768, 1366 and 1920, English and Arabic, light and dark: sign-in, Explore, the public footer, page not found, the sidebar, the narrow sidebar, the phone menu, a branch's foot. In English only: the "My branches" bar and one teacher's slip (in print style, on screen). Also the tab icon at 16 and 32px, the phone icon and the share image. **Not seen:** the phone bar of a person with several roles (no such test account was found; it draws the same icon at 32px), a real phone, a real printer, WhatsApp.
+- **Checks:** `tsc`, `eslint`, `npm run build` and `check:design` pass. No assertion changed.
+- **Still needed from the founders:** `logo-full`, for light backgrounds, best as an SVG with the icon beside the name.
+
 ## Every page
 
 155 routes. "eye": looked at on screenshots. "script": measured at all fifteen sizes, in both languages. "opened": the page sends you on. The result is the last pass on the final build; "taste" is a point left alone.

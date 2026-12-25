@@ -1371,13 +1371,13 @@ A form dialog is a full-screen sheet below `sm`; only `narrow` is a bottom sheet
 
 ## 16. Brand assets (Y23, UI1)
 
-KayEdu's own logo is **static files in the repository**, never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them. The files today are **placeholders**.
+KayEdu's own logo is **static files in the repository**, never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them. The real artwork is in since LOGO1; it is a **stacked** logo (icon above the name) with a version for **dark** backgrounds only.
 
 **[docs/11-logo-placement.md](11-logo-placement.md) is the one source for where the logo goes and how big it is on each screen**, and for the files to supply (UI1, D-UI1-11). What a developer needs here:
 
 - **Installing.** The artwork goes in `brand-source/`; `npm run brand:import` shows what it would do and `-- --apply` writes `public/brand/*`, `app/icon.png` (512), `app/apple-icon.png` (180, opaque), `app/favicon.ico` (16, 32, 48, 64), `app/opengraph-image.png` (1200 × 630, opaque) and `lib/brand-assets.ts`. Any shape works, as an SVG or a PNG at least 120px tall. It trims empty edges, keeps the safe areas, and never stretches, recolours, mirrors or traces.
-- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`.** The **height is fixed**: 24 / 32 / 40px. The width follows the artwork's proportions in `lib/brand-assets.ts`, up to 128 / 192 / 288px; a wider logo is drawn smaller, whole. One place narrows or lowers it with the CSS variables (`max-md:[--logo-h:1.5rem]`, `max-sm:[--logo-max:6.5rem]`), never with `h-*` or `w-*`.
-- **`tone`.** `light` is the page's own surface, so it swaps to the on-dark file in dark mode; `dark` is the navy sidebar or panel. With no on-dark file (`BRAND_FULL_ON_DARK = null`) the normal logo sits on a white plate (`bg-logo-plate`, `rounded-md`, 4px). The mark gets the plate too when the import found it unreadable on navy.
+- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`.** The **height is fixed**: 24 / 32 / 40px. The width follows the artwork's proportions in `lib/brand-assets.ts`, up to 128 / 192 / 288px; a wider logo is drawn smaller, whole. One place narrows or lowers it with the CSS variables (`max-md:[--logo-h:1.5rem]`, `max-sm:[--logo-max:6.5rem]`), never with `h-*` or `w-*`. LOGO1: the stacked logo is drawn taller in each place this way (160 on the auth panel, 56 above a card, 48 in the sidebar, 36 to 40 in a bar).
+- **`tone`.** `light` is the page's own surface, so it swaps to the on-dark file in dark mode; `dark` is the navy sidebar or panel. With no on-dark file (`BRAND_FULL_ON_DARK = null`) the normal logo sits on a white plate (`bg-logo-plate`, `rounded-md`, 4px). With **only** the on-dark file (`BRAND_FULL_NEEDS_PLATE_ON_LIGHT`, the case today) light pages draw it on the same plate in navy (`bg-sidebar`). The mark gets the plate too when the import found it unreadable on navy.
 - **Alt text** is a message, `Shell.logoAlt` ("KayEdu logo" / "شعار كايإدو"); `decorative` blanks it where the words "KayEdu" sit beside it.
 - **`<PoweredByKayEdu tone="light | dark" />`**: the mark at 16px and `Shell.poweredBy` in `text-xs` muted text. One line; never a link (a printout has nowhere to click).
 
@@ -1385,7 +1385,7 @@ KayEdu's own logo is **static files in the repository**, never Cloudinary (Cloud
 
 | Surface | What is drawn |
 |---|---|
-| **Auth frame** — sign-in, register, invite, family, assistant and workspace joins, account-pending, select-center, and the two restricted pages | The full logo, **dark tone, `lg`**, on the navy panel from `lg`; the **light** full logo, `md`, in the header below `lg` (kept as an invisible spacer from `lg` so the language toggle stays put). The card itself carries no logo. |
+| **Auth frame** — sign-in, register, invite, family, assistant and workspace joins, account-pending, select-center, and the two restricted pages | The full logo, **dark tone, `lg`** (160px), on the navy panel from `lg`; the **light** full logo, `md` (56px), in the header below `lg` (kept as an invisible spacer from `lg` so the language toggle stays put). The card itself carries no logo. |
 | **Public header and Explore's shell** | The light full logo, `md`; in Explore it links to Explore. *(Z14: the same shell frames `/kayedu`, and the public footer carries the mark, `sm`, decorative beside "KayEdu — …".)* |
 | **404, error pages** | The root and locale error pages through `PublicHeader`; the print group's two through `PublicHeader` too. A group's other 404 and error pages render inside their own shell (the shell's own brand row). |
 | **Root landing** (`/`) | Never rendered — it only redirects (to Explore, the hub, or the one experience), so the logo is on whichever of those it lands on. |

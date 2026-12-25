@@ -1,6 +1,13 @@
 import { useTranslations } from "next-intl";
 
-import { BRAND_FULL, BRAND_FULL_ON_DARK, BRAND_MARK, BRAND_MARK_NEEDS_PLATE_ON_DARK, type BrandAsset } from "@/lib/brand-assets";
+import {
+  BRAND_FULL,
+  BRAND_FULL_NEEDS_PLATE_ON_LIGHT,
+  BRAND_FULL_ON_DARK,
+  BRAND_MARK,
+  BRAND_MARK_NEEDS_PLATE_ON_DARK,
+  type BrandAsset,
+} from "@/lib/brand-assets";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,7 +31,8 @@ import { cn } from "@/lib/utils";
  * first paint; a print and a print page keep the light one.
  *
  * With no version for dark backgrounds, the normal logo sits on a small white
- * plate there. The logo is never recoloured and never mirrored.
+ * plate there; with *only* that version, it sits on a small navy plate on light
+ * pages (LOGO1). The logo is never recoloured and never mirrored.
  *
  * The alt text is a message (`Shell.logoAlt`), so it reads in the page's
  * language. The files are small and static, hence the plain `<img>`.
@@ -38,7 +46,7 @@ const SIZE = {
 /** The same heights in px, for the `<img>` attributes that reserve the space. */
 const HEIGHT = { sm: 24, md: 32, lg: 40 } as const;
 
-const PLATE = "inline-flex w-fit shrink-0 rounded-md bg-logo-plate p-1";
+const PLATE = "inline-flex w-fit shrink-0 rounded-md p-1";
 
 export type KayEduLogoSize = keyof typeof SIZE;
 
@@ -58,7 +66,7 @@ export function KayEduLogo({
   className?: string;
 }) {
   const t = useTranslations("Shell");
-  const image = (asset: BrandAsset, shown: string, plate = false) => {
+  const image = (asset: BrandAsset, shown: string, plate = false, plateColour = "bg-logo-plate") => {
     const aspect = asset.width / asset.height;
     const picture = (outer: string | false) => (
       // eslint-disable-next-line @next/next/no-img-element -- a static brand file
@@ -74,7 +82,7 @@ export function KayEduLogo({
       />
     );
     return plate ? (
-      <span className={cn(PLATE, SIZE[size], shown, className)}>{picture(false)}</span>
+      <span className={cn(PLATE, plateColour, SIZE[size], shown, className)}>{picture(false)}</span>
     ) : (
       picture(cn(SIZE[size], shown, className))
     );
@@ -94,7 +102,7 @@ export function KayEduLogo({
   if (tone === "dark") return onDark("block");
   return (
     <>
-      {image(BRAND_FULL, "block dark:hidden")}
+      {image(BRAND_FULL, "block dark:hidden", BRAND_FULL_NEEDS_PLATE_ON_LIGHT, "bg-sidebar")}
       {onDark("hidden dark:block")}
     </>
   );

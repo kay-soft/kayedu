@@ -1,5 +1,7 @@
 # The KayEdu logo: put the files here
 
+**Still needed (25 Dec 2026): `logo-full`,** the logo with **dark** text and a dark globe, for white pages. Best as an SVG with the icon beside the name. The files named `KAYEDU-logo-...` are the originals; the other pictures here were made from them.
+
 Put the real logo files in this folder. Then run one command and the app uses
 them everywhere. Visitors can never open this folder.
 
@@ -7,7 +9,7 @@ them everywhere. Visitors can never open this folder.
 
 | File name | Must you have it? | What it is |
 |---|---|---|
-| `logo-full.svg` or `logo-full.png` | **Yes** | The icon and the name, for **light** backgrounds. **Transparent.** |
+| `logo-full.svg` or `logo-full.png` | **Yes**, or at least `logo-full-on-dark` | The icon and the name, for **light** backgrounds. **Transparent.** |
 | `icon.svg` or `icon.png` | **Yes** | The icon alone, without the name. Square. **Transparent.** |
 | `logo-full-on-dark.svg` or `logo-full-on-dark.png` | Better to have it | The same as `logo-full`, with **light** text, for the navy sidebar and dark mode. **Transparent.** |
 | `logo-with-background.png` | Better to have it | The full logo on its own background colour. For the picture of a shared link, and the colour behind the phone icon. |
@@ -37,6 +39,8 @@ the name will be very small in the menu.
 
 ## What happens if one is missing
 
+- No `logo-full`: on light pages the version for dark backgrounds sits on a
+  small navy plate.
 - No `logo-full-on-dark`: the normal logo sits on a small white plate in the
   sidebar and in dark mode.
 - No `logo-with-background`: the shared link shows the logo on navy (or on white

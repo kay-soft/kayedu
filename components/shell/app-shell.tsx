@@ -152,6 +152,7 @@ function SidebarContent({
         className={cn(
           "flex min-h-17 items-center gap-3 border-b border-sidebar-border px-4 py-4",
           collapsed && "justify-center px-2",
+          brand.platform && "py-2", // LOGO1: room for a taller logo in the same row
         )}
       >
         {brand.platform ? (
@@ -160,7 +161,7 @@ function SidebarContent({
             <KayEduLogo variant="mark" tone="dark" size="md" />
           ) : (
             <span className="flex min-w-0 flex-1 items-center">
-              <KayEduLogo tone="dark" size="md" />
+              <KayEduLogo tone="dark" size="md" className="[--logo-h:3rem]" />
             </span>
           )
         ) : (
@@ -498,7 +499,7 @@ export function AppShell({
                 <>
                   {experiences ? <KayEduLogo variant="mark" size="md" className="sm:hidden" /> : null}
                   <span className={cn("flex", experiences && "max-sm:hidden")}>
-                    <KayEduLogo size="sm" className="max-sm:[--logo-max:6.5rem]" />
+                    <KayEduLogo size="sm" className="[--logo-h:2.25rem] max-sm:[--logo-max:6.5rem]" />
                   </span>
                 </>
               ) : (

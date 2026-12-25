@@ -11,7 +11,7 @@ import { KayEduLogo } from "@/components/shared/kayedu-logo";
 export function PublicHeader() {
   return (
     <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6">
-      <KayEduLogo size="md" />
+      <KayEduLogo size="md" className="[--logo-h:3.5rem]" />
       <span className="flex items-center">
         <LocaleToggle />
         <ThemeToggle />

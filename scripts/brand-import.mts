@@ -28,9 +28,9 @@ const APPLY = args.includes("--apply");
 const fromAt = args.indexOf("--from");
 const SOURCE = fromAt >= 0 && args[fromAt + 1] ? resolve(args[fromAt + 1]) : join(ROOT, "brand-source");
 
-/** The tallest place the full logo is drawn is 40px (docs/11); a sharp screen needs three times that. */
+/** 120px is three times the least useful height. The tallest place, the sign-in panel, draws it at 160px (docs/11): 480 stays sharp. */
 const FULL_MIN_HEIGHT = 120;
-const FULL_KEEP_HEIGHT = 320;
+const FULL_KEEP_HEIGHT = 480;
 /** `app/icon.png` is 512px, and nothing is ever enlarged. */
 const ICON_MIN = 512;
 const ICON_ADVISED = 1024;
@@ -258,20 +258,23 @@ async function main() {
     withBackground: find("logo-with-background.png"),
   };
   for (const [label, file] of Object.entries({
-    "logo-full (required)": names.full,
+    "logo-full": names.full,
     "logo-full-on-dark": names.onDark,
     "icon (required)": names.icon,
     "logo-with-background": names.withBackground,
   })) {
     console.log(`  ${file ? "found  " : "missing"}  ${file ?? label}`);
   }
-  const missing = [names.full ? null : "logo-full.svg or logo-full.png", names.icon ? null : "icon.svg or icon.png"].filter(Boolean);
-  if (!names.full || !names.icon) throw new Refusal(`Put ${missing.join(", and ")} in the folder first. brand-source/README.md says how it should look.`);
+  const missing = [names.full || names.onDark ? null : "logo-full.svg or logo-full.png", names.icon ? null : "icon.svg or icon.png"].filter(Boolean);
+  if (!names.icon || missing.length) throw new Refusal(`Put ${missing.join(", and ")} in the folder first. brand-source/README.md says how it should look.`);
 
   // The full logo, light and dark.
-  const full = await transparent(names.full);
-  const lightAsset = await fullLogo("kayedu-logo", full);
-  if ((await lostOn(full.png, WHITE)) > 0.2) notes.push(`Part of ${full.file} nearly disappears on white. Is it the version for dark backgrounds?`);
+  const full = names.full ? await transparent(names.full) : null;
+  let lightAsset: Written | null = null;
+  if (full) {
+    lightAsset = await fullLogo("kayedu-logo", full);
+    if ((await lostOn(full.png, WHITE)) > 0.2) notes.push(`Part of ${full.file} nearly disappears on white. Is it the version for dark backgrounds?`);
+  }
 
   let darkAsset: Written | null = null;
   let onDark: Artwork | null = null;
@@ -283,6 +286,16 @@ async function main() {
     notes.push("There is no logo-full-on-dark, so the normal logo sits on a small white plate in the sidebar and in dark mode.");
     for (const kind of ["svg", "png"]) {
       const old = `public/brand/kayedu-logo-on-dark.${kind}`;
+      if (existsSync(join(ROOT, old))) removals.push(old);
+    }
+  }
+
+  // Only the version for dark backgrounds: it is drawn on a navy plate on light pages (LOGO1).
+  const navyPlate = lightAsset === null;
+  if (navyPlate) {
+    notes.push("There is no logo-full, so on light pages the version for dark backgrounds sits on a small navy plate.");
+    for (const kind of ["svg", "png"]) {
+      const old = `public/brand/kayedu-logo.${kind}`;
       if (existsSync(join(ROOT, old))) removals.push(old);
     }
   }
@@ -335,14 +348,15 @@ async function main() {
       outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(whole, SHARE, SHARE, edge.colour), what: "1200 x 630px, the whole picture: a shared link" });
     }
   } else {
-    const [art, colour] = onDark ? ([onDark.png, NAVY] as const) : ([full.png, WHITE] as const);
+    const [art, colour] = onDark ? ([onDark.png, NAVY] as const) : ([full!.png, WHITE] as const);
     notes.push(`There is no logo-with-background, so the shared-link picture is the logo on ${hex(colour)}, and the phone icon is the icon on ${hex(phone)}.`);
     outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(art, SHARE, { width: 800, height: 400 }, colour), what: `1200 x 630px on ${hex(colour)}: a shared link` });
   }
 
   const asset = (value: Written | null) => (value ? `{ src: "${value.src}", width: ${value.width}, height: ${value.height} }` : "null");
   const generated = readFileSync(join(ROOT, "lib/brand-assets.ts"), "utf8")
-    .replace(/(export const BRAND_FULL: BrandAsset = ).*;/, `$1${asset(lightAsset)};`)
+    .replace(/(export const BRAND_FULL: BrandAsset = ).*;/, `$1${asset(lightAsset ?? darkAsset)};`)
+    .replace(/(export const BRAND_FULL_NEEDS_PLATE_ON_LIGHT: boolean = ).*;/, `$1${navyPlate};`)
     .replace(/(export const BRAND_FULL_ON_DARK: BrandAsset \| null = ).*;/, `$1${asset(darkAsset)};`)
     .replace(/(export const BRAND_MARK: BrandAsset = ).*;/, `$1${asset(markAsset)};`)
     .replace(/(export const BRAND_MARK_NEEDS_PLATE_ON_DARK: boolean = ).*;/, `$1${markPlate};`);
