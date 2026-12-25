@@ -731,3 +731,6 @@ Every `page.tsx` opened from a production build at fifteen sizes, 360 to 3840, i
 - **`(assistant)/assistant/[teacherId]`** — two columns; **`requests`** — the teacher's requests under the short form.
 - **`(admin)/admin/centers`**, **`organizations`**, **`owners`** — four cards across from 1920, five from 2400; **`users/[id]`** — each section in a card; **`workspaces/[id]`** — Open is a normal button.
 - **`(public)/explore`** and its pages — an English address reads in the right order on an Arabic page.
+- **`(admin)/admin/announcements`**, **`(admin)/admin/billing`**, **`(center)/workbooks/[id]`** (pass 3) — the buttons keep their own width from 640px, so the text beside them is not crushed.
+- **`(teacher)/teacher/centers`** (pass 3) — a card's two request buttons stand side by side only when the card has room.
+- **`(center)/settings/hours`** (pass 3) — a day's row follows its own width; **`settings/staff`** — the role has a fixed column, so emails keep their space.
