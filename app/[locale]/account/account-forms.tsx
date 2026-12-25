@@ -48,6 +48,7 @@ function AccountProfileFormFields({
   lastNameAr,
   phone,
   phoneState,
+  asksAboutRecords,
   preferredLocale,
   className,
 }: {
@@ -60,6 +61,8 @@ function AccountProfileFormFields({
   phone: string;
   /** GO2 (D-GO2): whether the saved number was confirmed; null where phones are not verified. */
   phoneState: "confirmed" | "unconfirmed" | null;
+  /** GO3: say what the number is used for ("is this you?"). */
+  asksAboutRecords: boolean;
   preferredLocale: "ar" | "en";
   className?: string;
 }) {
@@ -114,6 +117,7 @@ function AccountProfileFormFields({
               aria-invalid={form.error("phone") ? true : undefined}
             />
           </Field>
+          {asksAboutRecords ? <p className="text-xs text-text-secondary">{t("phoneRecords")}</p> : null}
           {/* GO2: about the saved number, not the one being typed. */}
           {phoneState ? (
             <p className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 md:min-h-8">

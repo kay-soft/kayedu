@@ -10,6 +10,7 @@ import { normalizeContact, normalizeEmail, type ContactInput, type ContactMatchF
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits, type RateLimitName } from "../rate-limit.ts";
 import { requireEmailConfirmation } from "../auth/auth-config.ts";
+import { lockPhone } from "./phone-release.ts";
 import type { MatchCandidate } from "../validation/people.ts";
 import { displayName, type PersonNameInput } from "../person-name.ts";
 
@@ -265,6 +266,9 @@ export async function describeMatch(
  *   already holds the relationship being added **here** (refused as a
  *   duplicate, never linked). The caller shows the match panel and only
  *   links once staff confirm "Use this person" (never a silent merge, spec §5).
+ *   GO3 (D-GO3-1): "already here" is read off **this centre's own record** (or
+ *   the global email), and `matchedOn` names only what matched there. A phone
+ *   another centre has for the same person is never the reason for an answer.
  * - `conflict` — two such people. Merging identities is a manual, audited
  *   admin action (docs/02 §3).
  * - `none` — nobody staff may link to: create a new person. `others` carries
@@ -317,22 +321,33 @@ export async function resolveContact(
   if (people.length === 0) return { kind: "none", others: [] };
 
   const ids = people.map((person) => person.user.id);
+  const own = { userId: true, email: true, phone: true } as const;
   const here =
     context.adding === "student"
       ? await db.studentProfile.findMany({
           where: { centerId: context.centerId, userId: { in: ids } },
-          select: { userId: true },
+          select: own,
         })
       : await db.membership.findMany({
           where: { centerId: context.centerId, userId: { in: ids }, role: "TEACHER" },
-          select: { userId: true },
+          select: own,
         });
-  const alreadyHere = new Set(here.map((row) => row.userId));
+  const recordHere = new Map(here.map((row) => [row.userId, row]));
+  // GO3 (D-GO3-1): what this centre may know the match by — its own record, or the person's own email.
+  const known = people.map((person) => {
+    const record = recordHere.get(person.user.id);
+    return {
+      ...person,
+      matchedOn: person.matchedOn.filter((field) =>
+        field === "email" ? person.globalEmail || record?.email === email : record?.phone === phone,
+      ),
+    };
+  });
 
-  const actionable = people.filter(
-    (person) => isLinkableMatch(person) || alreadyHere.has(person.user.id),
+  const actionable = known.filter(
+    (person) => isLinkableMatch(person) || (recordHere.has(person.user.id) && person.matchedOn.length > 0),
   );
-  const others = people.filter((person) => !actionable.includes(person));
+  const others = people.filter((person) => !actionable.some((match) => match.user.id === person.user.id));
   if (actionable.length === 0) return { kind: "none", others };
   if (actionable.length === 1) return { kind: "matched", match: actionable[0], others };
   return { kind: "conflict" };
@@ -387,6 +402,9 @@ export async function createPerson(
   // record, and nobody's global contact is squatted or blocked by it.
   const email = normalizeEmail(data.email);
   const phone = normalizePhone(data.phone);
+  // GO3 (D-GO3-1): two centres adding one number at the same moment take turns,
+  // so the second is not told anything the first was not.
+  if (phone) await lockPhone(tx, phone);
   const [emailTaken, phoneTaken] = await Promise.all([
     email ? tx.user.findUnique({ where: { email }, select: { id: true } }) : null,
     phone ? tx.user.findUnique({ where: { phone }, select: { id: true } }) : null,

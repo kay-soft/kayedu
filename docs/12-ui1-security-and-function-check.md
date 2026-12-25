@@ -9,7 +9,7 @@
 
 ### 1. High: a branch can take over a person that another center registered — CLOSED at UI2
 
-**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant was left for the founders (D-UI2-7; decided, see GO3):** a branch that registers the person *first* with its own phone. It needs the phone link, which is off on production.
+**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant was left for the founders (D-UI2-7), and GO3 closed it (D-GO3-3):** a branch that registers the person *first* with its own phone. A phone now opens nothing by itself, and the question it asks is about the one record the number is written on: that branch is offered its own record back, never center A's. Both are tests in `check:phone-match` and `check:security` UI2-LINK.
 
 - **Where:** `lib/db/account-link.ts:64` (`contactWhere`) and `:89` (`findLinkTarget`); adding by email is allowed by `lib/db/identity.ts:56` (`isLinkableMatch`).
 - **How it could be used.** Center A registered a teacher or student who has no login yet. A person working at center B adds the same person by their email. Center B now has its own contact details for them, which it may edit. The worker changes the phone or email there to their own, and signs up with it. The sign-up looks at the contact details of **every** branch, finds this person, and gives the new login **all** their records, center A's too: a teacher's classes, students and earnings, or a student's record.
@@ -18,9 +18,9 @@
 
 ### 2. High until M20: a sign-up's phone is not checked — CLOSED on production at UI2
 
-**Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. Dev and staging still link by phone.
+**Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. **Since GO3** nowhere does a phone link by itself: the person is asked, center by center, and a stranger who only typed the number is asked nothing while phone codes are on.
 
-**GO2 (D-GO2-9) built the missing check:** while phone codes are on, only a phone its owner confirmed with a code links anything, a typed one links nothing. They are on once the WhatsApp keys are set (`14-whatsapp-setup.md`). In test mode the code is on the screen, so it proves nothing: it must be off before real centers.
+**GO2 (D-GO2-9) built the missing check:** while phone codes are on, only a phone its owner confirmed with a code counts for anything, a typed one for nothing. They are on once the WhatsApp keys are set (`14-whatsapp-setup.md`). In test mode the code is on the screen, so it proves nothing: it must be off before real centers.
 
 - **Where:** `lib/auth/identity-link.ts:181`, `lib/db/account-link.ts:89`.
 - **How it could be used.** Anyone who knows the phone number on the record of a student or teacher with no login can sign up with that number and becomes that person. No code is sent to the phone.

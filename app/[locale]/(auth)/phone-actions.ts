@@ -6,9 +6,11 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { confirmAccountPhone } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
 import { sendPhoneCode } from "@/lib/db/phone-codes";
+import { openPhoneQuestions } from "@/lib/db/phone-questions";
+import { shareAsk } from "@/lib/db/student-phone";
 import { redirect } from "@/lib/i18n/navigation";
 import { checkRateLimits } from "@/lib/rate-limit";
-import { ROUTES, safeNextPath } from "@/lib/routes";
+import { ROUTES, phoneRecordsPath, safeNextPath } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { confirmPhoneSchema, sendPhoneCodeSchema, type ConfirmPhoneState, type SendPhoneCodeState } from "@/lib/validation/phone-code";
 
@@ -31,6 +33,15 @@ export async function sendPhoneCodeAction(_prev: SendPhoneCodeState, formData: F
   return { status: "sent", onScreen: sent.onScreen };
 }
 
+/**
+ * GO3 (D-GO3-2, -9): the confirmed number is what "is this you?" and "send it to
+ * your centers?" are asked about, so they come next — each can wait — and then `href`.
+ */
+async function afterConfirming(userId: string, href: string): Promise<string> {
+  const [questions, share] = await Promise.all([openPhoneQuestions(prisma, userId), shareAsk(prisma, userId)]);
+  return questions.length > 0 || share ? phoneRecordsPath(href) : href;
+}
+
 export async function confirmPhoneAction(_prev: ConfirmPhoneState, formData: FormData): Promise<ConfirmPhoneState> {
   const parsed = confirmPhoneSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -43,8 +54,7 @@ export async function confirmPhoneAction(_prev: ConfirmPhoneState, formData: For
   const allowed = await checkRateLimits([{ name: "phoneCodeTryPerIp", key: await clientIp() }]);
   if (!allowed) return { error: "rateLimited" };
   const result = await confirmAccountPhone(prisma, { userId: user.id, code });
-  // Linked to a branch's record just now: the root decides again where she lands.
-  if (result.ok) return { status: "confirmed", href: (result.linked ? null : safeNextPath(next)) ?? "/" };
+  if (result.ok) return { status: "confirmed", href: await afterConfirming(user.id, safeNextPath(next) ?? "/") };
   if (result.error === "codeInvalid") return { fieldErrors: { code: "codeInvalid" } };
   // Confirmed meanwhile (a second tab): nothing is left to do.
   if (result.error === "nothingToConfirm" && accountPhone(user)) return { status: "confirmed", href: safeNextPath(next) ?? "/" };

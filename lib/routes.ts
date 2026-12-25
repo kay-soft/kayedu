@@ -26,6 +26,8 @@ export const ROUTES = {
   resetPassword: "/reset-password",
   /** GO2: "Confirm your phone" — after sign-up (it can be skipped) and from Account. `?next=`. */
   confirmPhone: "/confirm-phone",
+  // GO3 (D-GO3-2): "is this you?" — the centres that wrote the account's phone on a record.
+  phoneRecords: "/your-centers",
   /**
    * Y2 (D-Y02): where a session past its cut-off is sent — a route handler
    * that signs it out (scope "local"), clears its cookies and lands on
@@ -336,6 +338,11 @@ export function authConfirmUrl(locale: "ar" | "en", next?: string): string | und
 /** GO2 (D-GO2): "Confirm your phone", then on to `next` (a same-origin path; the page checks it again). */
 export function confirmPhonePath(next?: string): string {
   return next ? `${ROUTES.confirmPhone}?next=${encodeURIComponent(next)}` : ROUTES.confirmPhone;
+}
+
+/** GO3 (D-GO3-2): "Is this you?", then on to `next` (a same-origin path; the page checks it again). */
+export function phoneRecordsPath(next?: string): string {
+  return next ? `${ROUTES.phoneRecords}?next=${encodeURIComponent(next)}` : ROUTES.phoneRecords;
 }
 
 /**

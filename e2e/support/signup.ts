@@ -33,7 +33,7 @@ export async function signUp(
   page: Page,
   locale: AppLocale,
   /** Z12: the English name must be letters only (`nameTag` for a run tag); the Arabic one defaults. */
-  /** Z13: `phone` defaults to a fresh one (`e2ePhone`); pass a branch's to be linked to that record. */
+  /** Z13: `phone` defaults to a fresh one (`e2ePhone`); GO3: pass a branch's to be asked about that record on `/your-centers`. */
   /** GO2: while phone codes are on, "Confirm your phone" comes next: skipped, or `confirmPhone` for a journey that needs the phone to link. */
   person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string; phone?: string; confirmPhone?: boolean },
   intent: SignupIntent = "STUDENT",

@@ -51,7 +51,7 @@ function RegisterFormFields({
    * "I'm joining as", and its email is fixed (the invitation is bound to it).
    */
   invite?: { token: string; email: string; branch: string; role: Role };
-  /** UI2 (D-UI2-2): SIGNUP_PHONE_AUTOLINK — off, the form does not promise the link. */
+  /** SIGNUP_PHONE_AUTOLINK (D-UI2-2, GO3): off, nobody is asked "is this you?" and the form does not say so. */
   phoneLinks: boolean;
   /** GO2 (D-GO2): the number is confirmed with a WhatsApp code after this form. */
   confirmsPhone: boolean;
@@ -142,10 +142,9 @@ function RegisterFormFields({
         translateOther={(key) => tErrors(key)}
       />
 
-      {/* Z13 (D-Z13): the account's phone — required. A branch that already
-          registered this number is linked at once (lib/db/account-link.ts), where
-          SIGNUP_PHONE_AUTOLINK is on. */}
-      <Field id="phone" label={t("fields.phone")} hint={t(confirmsPhone ? "register.phoneHintConfirm" : phoneLinks ? "register.phoneHint" : "register.phoneHintPlain")} error={fieldError("phone")}>
+      {/* Z13 (D-Z13): the account's phone — required. */}
+      <div className="flex flex-col gap-1">
+      <Field id="phone" label={t("fields.phone")} hint={t(confirmsPhone ? "register.phoneHintConfirm" : "register.phoneHintPlain")} error={fieldError("phone")}>
         <Input
           id="phone"
           name="phone"
@@ -158,6 +157,10 @@ function RegisterFormFields({
           aria-invalid={form.error("phone") ? true : undefined}
         />
       </Field>
+      {/* GO3: what the number is used for — while the questions are on (SIGNUP_PHONE_AUTOLINK),
+          and never for a parent, who is not asked about a student's record (D-GO3-8). */}
+      {phoneLinks && intent !== "PARENT" ? <p className="text-xs text-text-secondary">{t("register.phoneRecords")}</p> : null}
+      </div>
 
       <Field
         id="email"

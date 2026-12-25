@@ -17,6 +17,9 @@ import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form"
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
 import { JoinFamilyForm } from "@/components/family/join-family-form";
+import { AlsoStudiesButton, UndoNotMeButton } from "@/components/phone-records/account-controls";
+import { PhoneQuestionsList } from "@/components/phone-records/phone-questions-list";
+import { PhoneShareForm } from "@/components/phone-records/phone-share-form";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
@@ -35,6 +38,9 @@ import { yearPromptView } from "@/lib/year-prompt-view";
 import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
+import { alsoStudiesState, phoneQuestionsForAccount } from "@/lib/db/phone-questions";
+import { shareAsk } from "@/lib/db/student-phone";
+import { centerList, phoneQuestionViews } from "@/lib/phone-question-view";
 import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
@@ -55,6 +61,83 @@ import { catalogLabel } from "@/lib/catalog";
  * Sign-in & security, so a later section slots in without moving the others.
  */
 export type AccountSectionProps = { user: User };
+
+/**
+ * Account → "Centers with your number" (GO3, D-GO3-2/-4/-8/-9): the records this
+ * account is asked about, the "Not me" answers that can still be undone, "Send
+ * it to your centers?", and a parent's "I also study at a center". Nothing while
+ * none of the four applies.
+ */
+export async function PhoneRecordsSection({ user }: AccountSectionProps) {
+  const [{ questions, undoable }, share, also, t, locale] = await Promise.all([
+    phoneQuestionsForAccount(prisma, user.id),
+    shareAsk(prisma, user.id),
+    alsoStudiesState(prisma, user),
+    getTranslations("PhoneRecords"),
+    getLocale(),
+  ]);
+  if (questions.length === 0 && undoable.length === 0 && !share && also === "hidden") return null;
+
+  return (
+    <PageSection id="phone-records" title={t("account.title")} description={t("account.description")}>
+      {share ? (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h3">{t("share.title")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <PhoneShareForm centers={centerList(share.centers, locale)} />
+          </CardContent>
+        </Card>
+      ) : null}
+      {questions.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h3">{t("title")}</CardTitle>
+            <CardDescription>{t("description")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PhoneQuestionsList {...phoneQuestionViews(questions, locale)} />
+          </CardContent>
+        </Card>
+      ) : null}
+      {undoable.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h3">{t("account.undoTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col divide-y divide-border">
+              {undoable.map((answer) => (
+                <li key={answer.answerId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium break-words text-text-primary">{branchName(answer.branch, locale)}</p>
+                    <p className="text-sm break-words text-text-secondary">{displayName(answer.person, locale)}</p>
+                    <p className="text-xs text-text-muted">{t("account.until", { date: formatDate(answer.until, locale) })}</p>
+                  </div>
+                  <UndoNotMeButton answerId={answer.answerId} label={branchName(answer.branch, locale)} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
+      {also === "off" ? (
+        <Card>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-text-secondary">{t("account.alsoHint")}</p>
+            <AlsoStudiesButton />
+          </CardContent>
+        </Card>
+      ) : also === "on" ? (
+        <p className="flex items-start gap-2 text-sm text-text-secondary">
+          <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+          {t("account.alsoOn")}
+        </p>
+      ) : null}
+    </PageSection>
+  );
+}
 
 /**
  * Account → Study details (F4, docs/04 §11.23): the student's own grade and

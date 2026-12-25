@@ -50,6 +50,7 @@ import { releasePhone } from "../lib/db/admin-users.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { linkParentsOfProfile } from "../lib/db/family-auto-link.ts";
 import { checkPhoneCode, phoneCodeCounts, sendPhoneCode, spendPhoneCode } from "../lib/db/phone-codes.ts";
+import { answerThatsMe, openPhoneQuestions } from "../lib/db/phone-questions.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import { LIMITS, PASSWORD_RESET_PHONE_ONLY_DAYS, PASSWORD_RESET_VISIT_MINUTES, PHONE_CODE } from "../lib/limits.ts";
 import { consoleSender } from "../lib/phone-code/console.ts";
@@ -523,20 +524,25 @@ async function links() {
   const number = await freePhone();
   const kid = await makeStudent(branch.id, "to-link", { phone: number });
   const before = await signUp("off", number, OFF, "STUDENT");
-  check("With verification off, a sign-up links by its phone as before", before.id === kid.user.id);
-  // Undo it, so the same record can be tried with verification on.
-  await prisma.user.update({ where: { id: kid.user.id }, data: { authId: null, phone: null, email: email("to-link") } });
+  // GO3 (approved OLD -> NEW 1): "links by its phone as before" -> it is asked.
+  const askedOff = await openPhoneQuestions(prisma, before.id, OFF);
+  check("With verification off, a sign-up by its phone links nobody and is asked at once", before.id !== kid.user.id && (await reload(kid.user)).authId === null && sameJson(askedOff.map((item) => item.recordId), [kid.profile.id]));
 
   const signedUp = await signUp("on", number, ON, "STUDENT");
   check("With it on, the same sign-up links nothing", signedUp.id !== kid.user.id && (await reload(kid.user)).authId === null && signedUp.phoneConfirmedAt === null);
+  check("…and asks nothing either", (await openPhoneQuestions(prisma, signedUp.id, ON)).length === 0);
+  // GO3 (approved OLD -> NEW 1): "Confirming it does" -> confirming asks, and only That's me links.
   const confirmed = await confirm(signedUp, number);
-  const person = await reload(kid.user);
+  const askedOn = await openPhoneQuestions(prisma, signedUp.id, ON);
+  check("Confirming it asks, and links nothing by itself", confirmed.ok && !confirmed.linked && confirmed.userId === signedUp.id && sameJson(askedOn.map((item) => item.recordId), [kid.profile.id]) && (await prisma.studentProfile.count({ where: { userId: signedUp.id } })) === 0);
+  const yes = await answerThatsMe(prisma, { userId: signedUp.id, recordId: kid.profile.id }, ON);
+  const [person, record] = [await reload(signedUp), await prisma.studentProfile.findUniqueOrThrow({ where: { id: kid.profile.id } })];
   check(
-    "Confirming it does: she is the branch's student now, with her own login, email and confirmed phone",
-    confirmed.ok && confirmed.linked && confirmed.userId === kid.user.id && person.authId === signedUp.authId && person.phone === number && person.phoneConfirmedAt !== null && person.email === signedUp.email,
+    "That's me does: the branch's record is hers now, and she has her own login, email and confirmed phone",
+    yes.ok && record.userId === signedUp.id && person.authId === signedUp.authId && person.phone === number && person.phoneConfirmedAt !== null && person.email === signedUp.email,
   );
-  const linkAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: kid.user.id, centerId: branch.id }, orderBy: { createdAt: "desc" } });
-  check("…audited at the branch, ids and the matched field only", sameJson(linkAudit?.after, { linked: true, matchedOn: "phone", via: "phoneConfirm" }));
+  const linkAudit = await prisma.auditLog.findFirst({ where: { action: "person.phone.yes", entityId: kid.profile.id } });
+  check("…audited with ids only, and not on the branch's own trail", linkAudit !== null && linkAudit.centerId === null && forbiddenAuditKey(linkAudit.after) === null && !JSON.stringify(linkAudit).includes(number.slice(3)));
 
   const switchOff = await freePhone();
   const kept = await makeStudent(branch.id, "switch-off", { phone: switchOff });

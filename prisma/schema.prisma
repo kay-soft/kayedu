@@ -378,6 +378,14 @@ enum NotificationKind {
   // the account (someone else confirmed it, or KayEdu released it).
   PASSWORD_RESET
   PHONE_REMOVED
+  // GO3 (D-GO3). To the account: a branch's record holds its phone — "is this
+  // you?", computed on read, payload {recordId} (a student profile or a TEACHER
+  // membership) with the branch as centerId; the branch took its record off this
+  // account ("Wrong person"), payload {}. To a branch's OWNERs and MANAGERs: a
+  // student sent it a new number, payload {studentProfileId}.
+  PHONE_RECORD_FOUND
+  RECORD_UNLINKED
+  STUDENT_NEW_NUMBER
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -385,6 +393,15 @@ enum NotificationKind {
 enum PhoneCodePurpose {
   CONFIRM
   RESET
+}
+
+// GO3 (D-GO3-4): why one account is not asked about one record any more.
+// NOT_ME — the person's own answer (they may undo it for 7 days). UNLINKED —
+// that branch unlinked this account by hand, so its question does not come
+// straight back; the person is never shown this one.
+enum PhoneAnswerKind {
+  NOT_ME
+  UNLINKED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -557,6 +574,14 @@ model User {
   // consent; recorded only, nothing is blocked. No birth date is kept. Travels
   // with the login like the two above.
   declaredUnder15 Boolean?
+  // GO3 (D-GO3-8): when a parent's account pressed "I also study at a center".
+  // From then on it is asked about student records that hold its own confirmed
+  // phone. It opens nothing. Null for everyone else. Travels with the login.
+  alsoStudiesAt   DateTime?
+  // GO3 (D-GO3-9): set when this account confirmed a number that differs from
+  // the one a branch it studies at has on record — "Send it to your centers?"
+  // waits for one answer, which clears it. Travels with the login.
+  phoneShareAskAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -627,6 +652,8 @@ model User {
   // numbers KayEdu released from it.
   phoneCodes                PhoneCode[]
   phoneReleases             PhoneRelease[]
+  // GO3 (D-GO3-4) — the records this account said are not theirs.
+  phoneAnswers              PhoneAnswer[]
 
   // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
   // premium (backlog entry 44's "an index if the list grows").
@@ -690,6 +717,60 @@ model PhoneRelease {
 
   @@index([phone, releasedAt])
   @@index([userId])
+}
+
+/**
+ * "Not me" (GO3, D-GO3-4): one account's closed question about one branch
+ * record that holds its phone — a student profile **or** a TEACHER membership
+ * (exactly one: a hand-written CHECK). It closes the question while the branch
+ * has not written the number again: `phoneWrittenAt` is the record's own date
+ * at that moment. `undoneAt` = the person took it back. Rows stay, so the "at
+ * most 2 more times in 30 days" can be counted (lib/limits.ts
+ * `PHONE_QUESTION`). Read by the account alone, never by a branch: no
+ * centre-side read, page or audit row says that someone answered. Written only
+ * by lib/db/phone-questions.ts (and moved with the login by
+ * lib/db/account-link.ts). `centerId` is the record's branch.
+ */
+model PhoneAnswer {
+  id               String          @id @default(uuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  centerId         String
+  center           Center          @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String?
+  studentProfile   StudentProfile? @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  membershipId     String?
+  membership       Membership?     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  kind             PhoneAnswerKind
+  phone            String
+  phoneWrittenAt   DateTime?
+  answeredAt       DateTime        @default(now())
+  undoneAt         DateTime?
+
+  @@index([userId, answeredAt])
+  @@index([centerId])
+  @@index([studentProfileId])
+  @@index([membershipId])
+}
+
+/**
+ * "This student has a new number" (GO3, D-GO3-9): the student said yes to
+ * "Send it to your centers?", and this branch has not answered yet. One per
+ * student record — a newer number replaces it. Use it copies `phone` onto the
+ * record, Ignore leaves the record alone; both delete the row. Shown only while
+ * `phone` is still the account's confirmed number. Tenant table: a branch
+ * reads its own row and nothing about the others.
+ */
+model StudentNewNumber {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String         @unique
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  phone            String
+  createdAt        DateTime       @default(now())
+
+  @@index([centerId])
 }
 
 /**
@@ -898,6 +979,9 @@ model Center {
   sessionWorkbooks        SessionWorkbook[]
   // Z7 (D-Z07) — the access codes of a CODE product, one per copy.
   workbookCodes           WorkbookCode[]
+  // GO3 (D-GO3) — answers about this branch's records (never read here), and new numbers students sent it.
+  phoneAnswers            PhoneAnswer[]
+  studentNewNumbers       StudentNewNumber[]
 
   @@index([organizationId])
 }
@@ -1095,6 +1179,8 @@ model Membership {
   assessments  Assessment[]
   // Y16 (D-Y16) — public profiles that picked this branch photo.
   publicProfilePhotos TeacherPublicProfile[]
+  // GO3 (D-GO3-4) — accounts that said this record is not theirs (never read by the branch).
+  phoneAnswers        PhoneAnswer[]
 
   @@unique([userId, centerId, role])
   @@index([centerId])
@@ -1682,6 +1768,10 @@ model StudentProfile {
   workspaceShareCodes  WorkspaceShareCode[]
   // Y13 (D-Y13) — workbooks this student bought at the desk.
   workbookSales        WorkbookSale[]
+  // GO3 (D-GO3) — accounts that said this record is not theirs (never read by
+  // the branch), and the new number the student sent.
+  phoneAnswers         PhoneAnswer[]
+  newNumber            StudentNewNumber?
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])

@@ -111,7 +111,7 @@ async function parentPhonesThatLink(db: Db, profile: ParentPhones): Promise<stri
   ]);
 }
 
-export type AutoLinkVia = "staffSave" | "signup" | "phoneChange" | "phoneConfirm" | "workspaceMove" | "backfill";
+export type AutoLinkVia = "staffSave" | "signup" | "phoneChange" | "phoneConfirm" | "workspaceMove" | "recordMove" | "backfill";
 
 /**
  * Whether this (parent, student) pair would be linked now, and if not why —
@@ -209,8 +209,12 @@ export async function linkParentsOfProfile(
     centerId: string;
     studentProfileId: string;
     actorUserId: string | null;
-    /** T49: a workspace profile that just moved to the student's own account (`moveWorkspaceProfileToAccount`). */
-    via?: "staffSave" | "workspaceMove";
+    /**
+     * T49: a workspace profile that just moved to the student's own account
+     * (`moveWorkspaceProfileToAccount`). GO3: a branch's record that moved
+     * ("That's me", "Wrong person" — `lib/db/record-move.ts`).
+     */
+    via?: "staffSave" | "workspaceMove" | "recordMove";
   },
   env: Record<string, string | undefined> = process.env,
 ): Promise<AutoLinkOutcome> {

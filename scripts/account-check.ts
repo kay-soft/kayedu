@@ -331,7 +331,7 @@ check(
   intentReaders.join(", "),
 );
 check(
-  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study and subject gates and the student-account refusal",
+  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study and subject gates, the student-account refusal and D-GO3-8",
   intentReaders.every((file) =>
     [
       "app/[locale]/(auth)/actions.ts",
@@ -341,13 +341,31 @@ check(
       "lib/auth/identity-link.ts",
       "lib/auth/onboarding.ts",
       "lib/auth/tenant.ts",
+      "lib/db/account-link.ts", // GO3 (D-GO3-8, approved OLD -> NEW): see the next check
       "lib/db/account-study.ts",
       "lib/db/account.ts", // AA4 (T35, D-AA4-14): whether Account shows "My subject"; approved at AA13 (item 18)
       "lib/db/parents.ts",
+      "lib/db/phone-questions.ts", // GO3 (D-GO3-8, approved OLD -> NEW): see the next check
       "lib/validation/auth.ts",
     ].includes(file),
   ),
   intentReaders.join(", "),
+);
+// GO3 (approved OLD -> NEW: "no linking code reads the sign-up answer"): only
+// D-GO3-8 reads it, and only to hide the student question or skip a student's
+// record. Every comparison with it is one of these three; the rest copies it.
+const intentTests = (path: string) => (code(path).match(/[^\n]*signupIntent (?:===|!==)[^\n]*/g) ?? []).map((line) => line.trim());
+check(
+  "GO3: linking code compares the sign-up answer only to skip a student's record (email) or keep the answer with the login",
+  intentTests("lib/db/account-link.ts").join("|") ===
+    '...(contact.signupIntent === "PARENT" ? { studentProfiles: { none: {} } } : {}),|if (login.signupIntent === "PARENT") data.signupIntent = "PARENT";',
+  intentTests("lib/db/account-link.ts").join(" | "),
+);
+check(
+  "GO3: …and the phone questions only to hide the student ones, inside the one function that decides it",
+  intentTests("lib/db/phone-questions.ts").length === 2 &&
+    intentTests("lib/db/phone-questions.ts").every((line) => functionBody("lib/db/phone-questions.ts", "asksAboutStudents").includes(line)),
+  intentTests("lib/db/phone-questions.ts").join(" | "),
 );
 const signUpAction = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
 check(

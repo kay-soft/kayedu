@@ -43,7 +43,7 @@ import { logBestEffort } from "./log.ts";
 
 export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
 /** What one count is attached to. */
-export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "link" | "total";
+export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "student" | "link" | "total";
 
 export type LimitDefinition = {
   group: LimitGroup;
@@ -92,6 +92,14 @@ export const PASSWORD_RESET_PHONE_ONLY_DAYS = 60;
 /** GO2: how long a password-reset link's visit may choose a new password. */
 export const PASSWORD_RESET_VISIT_MINUTES = 60;
 
+/**
+ * GO3 (D-GO3-4): "That's me" / "Not me". `undoDays` — how long a "Not me" can
+ * be taken back. `repeats` — how many more times the same number on the same
+ * record asks the same account, within `repeatDays`, after its branch wrote the
+ * number again. Then nothing is shown, and nobody is told why.
+ */
+export const PHONE_QUESTION = { undoDays: 7, repeats: 2, repeatDays: 30 } as const;
+
 export const LIMITS = {
   // Sign-in, sign-up and the confirmation email — per email and per client IP (SEC-2a).
   signInPerEmail: guard("signIn", "email", 10 * MINUTE, 10),
@@ -126,6 +134,13 @@ export const LIMITS = {
   // per-minute lookup limit. Protective, like the lookups it stands in for.
   peopleImportPerUser: guard("identity", "account", HOUR, 10),
   peopleImportPerCenter: guard("identity", "branch", HOUR, 20),
+  // GO3 (D-GO3-5): how often a branch may change the phone on one student's
+  // record, since each change asks a different person "is this you?". Counted by
+  // lib/db/student-phone.ts from the changes themselves, over the last hour (the
+  // limiter's buckets are fixed windows and cannot say when to try again).
+  studentPhoneChangePerStudent: guard("identity", "student", HOUR, 3),
+  // GO3: answering "That's me" / "Not me", undoing, sending a new number.
+  phoneAnswerPerUser: guard("identity", "account", HOUR, 40),
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),

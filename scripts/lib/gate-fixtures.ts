@@ -37,6 +37,8 @@ export const GATE_FIXTURE_STEMS = [
   "payments-check",
   "people-check",
   "permissions-check",
+  // GO3 (D-GO3): one account, many centres, joined by the student's own phone.
+  "phone-match-check",
   // GO2 (D-GO2): phones, codes and password reset.
   "phone-verification-check",
   "ratings-check",

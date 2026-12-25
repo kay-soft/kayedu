@@ -8,14 +8,15 @@ import { dedupeKeys } from "../notifications/kinds.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { createPlaceholderPerson, deletePersonIfOrphaned } from "./identity.ts";
+import { createPlaceholderPerson } from "./identity.ts";
 import { queueNotificationEmails } from "../notify/email.ts";
 import { workspaceTeacherNames } from "./notifications.ts";
 import { claimClassSeat } from "./reservations.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { claimStudentCode } from "./students.ts";
 import { linkParentsOfProfile } from "./family-auto-link.ts";
-import { FAMILY_LIMITS, familySlotsInUse, issueBranchCode, lockParent, lockStudent, type FamilyRefusal, type IssuedCode } from "./parents.ts";
+import { issueBranchCode, type FamilyRefusal, type IssuedCode } from "./parents.ts";
+import { moveFamily, removeEmptiedPerson } from "./record-move.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import {
   LIVE_WORKSPACE,
@@ -467,91 +468,6 @@ function pendingForUser(userId: string): Prisma.WorkspaceInvitationWhereInput {
   };
 }
 
-/**
- * Whether the placeholder holds anything but the profile that just left it —
- * a stricter reading of "holds no other relation" than `deletePersonIfOrphaned`'s
- * own (which counts memberships and profiles), so a deletion can never cascade
- * a family link, a request or a claim away.
- */
-async function placeholderHoldsNothingElse(tx: Tx, userId: string): Promise<boolean> {
-  const row = await tx.user.findUnique({
-    where: { id: userId },
-    select: {
-      authId: true,
-      isPlatformAdmin: true,
-      personalOrganization: { select: { id: true } },
-      _count: {
-        select: {
-          memberships: true,
-          studentProfiles: true,
-          reservations: true,
-          sessionBookings: true,
-          familyLinksAsParent: true,
-          familyLinksAsStudent: true,
-          familyInvitations: true,
-          accountClaims: true,
-          sessionRatings: true,
-          assistantsAsTeacher: true,
-          assistantLinks: true,
-          workspaceInvitations: true,
-        },
-      },
-    },
-  });
-  if (!row || row.authId || row.isPlatformAdmin || row.personalOrganization) return false;
-  return Object.values(row._count).every((count) => count === 0);
-}
-
-/**
- * AA9 (T49, D-AA9-9): a workspace profile's placeholder may already carry a
- * parent (a parent phone auto-link, or a workspace parent code accepted).
- * When the profile moves to the student's own account, each ACTIVE link and
- * each PENDING code moves with it — never onto a pair the account already
- * has, and never past F3's slots (3 per student). Whatever cannot move stays
- * on the placeholder, which is then kept (`placeholderHoldsNothingElse`):
- * nothing is deleted or revoked here. Each moved link is audited
- * `family.link.move` (ids only), at the workspace.
- */
-async function moveFamilyToAccount(
-  tx: Tx,
-  input: { centerId: string; placeholderUserId: string; accountUserId: string },
-): Promise<void> {
-  const [links, codes] = await Promise.all([
-    tx.familyLink.findMany({ where: { studentUserId: input.placeholderUserId, status: "ACTIVE" }, select: { id: true, parentUserId: true } }),
-    tx.familyInvitation.findMany({ where: { studentUserId: input.placeholderUserId, status: "PENDING" }, select: { id: true } }),
-  ]);
-  if (links.length === 0 && codes.length === 0) return;
-  for (const id of [input.placeholderUserId, input.accountUserId].sort()) await lockStudent(tx, id);
-  for (const id of [...new Set(links.map((link) => link.parentUserId))].sort()) await lockParent(tx, id);
-
-  let slots = await familySlotsInUse(tx, input.accountUserId);
-  for (const link of links) {
-    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
-    if (link.parentUserId === input.accountUserId) continue;
-    const pairExists = await tx.familyLink.findUnique({
-      where: { parentUserId_studentUserId: { parentUserId: link.parentUserId, studentUserId: input.accountUserId } },
-      select: { id: true },
-    });
-    if (pairExists) continue;
-    await tx.familyLink.update({ where: { id: link.id }, data: { studentUserId: input.accountUserId } });
-    await writeAuditRow(tx, {
-      centerId: input.centerId,
-      actorUserId: input.accountUserId,
-      action: "family.link.move",
-      entityType: "FamilyLink",
-      entityId: link.id,
-      before: { studentUserId: input.placeholderUserId },
-      after: { studentUserId: input.accountUserId },
-    });
-    slots += 1;
-  }
-  for (const code of codes) {
-    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
-    await tx.familyInvitation.update({ where: { id: code.id }, data: { studentUserId: input.accountUserId } });
-    slots += 1;
-  }
-}
-
 export type WorkspaceProfileMove = { moved: false } | { moved: true; placeholderRemoved: boolean };
 
 /**
@@ -581,16 +497,18 @@ export async function moveWorkspaceProfileToAccount(
   // AA9 (T49, D-AA9-9): the parent follows the child — the placeholder's
   // family links and waiting parent codes move to the account, then the
   // profile's parent phone links its parent there too (T8).
-  await moveFamilyToAccount(tx, input);
+  await moveFamily(
+    tx,
+    { centerId: input.centerId, studentProfileId: input.studentProfileId, fromUserId: input.placeholderUserId, toUserId: input.accountUserId },
+    { all: true, actorUserId: input.accountUserId },
+  );
   await linkParentsOfProfile(tx, {
     centerId: input.centerId,
     studentProfileId: input.studentProfileId,
     actorUserId: input.accountUserId,
     via: "workspaceMove",
   });
-  const placeholderRemoved =
-    (await placeholderHoldsNothingElse(tx, input.placeholderUserId)) &&
-    (await deletePersonIfOrphaned(input.placeholderUserId, tx));
+  const placeholderRemoved = await removeEmptiedPerson(tx, input.placeholderUserId);
   return { moved: true, placeholderRemoved };
 }
 

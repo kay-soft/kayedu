@@ -6,7 +6,7 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { formatPhone } from "@/lib/phone";
+import { PHONE_INPUT_MAX, formatPhone } from "@/lib/phone";
 
 export type GradeOption = { value: string; label: string };
 
@@ -195,7 +195,7 @@ export function ParentFields({
             inputMode="tel"
             dir="ltr"
             defaultValue={formatPhone(values?.parentPhone)}
-            maxLength={20}
+            maxLength={PHONE_INPUT_MAX}
             placeholder={tPeople("phonePlaceholder")}
             aria-invalid={fieldErrors?.parentPhone ? true : undefined}
           />
@@ -214,7 +214,7 @@ export function ParentFields({
             inputMode="tel"
             dir="ltr"
             defaultValue={formatPhone(values?.parentAltPhone)}
-            maxLength={20}
+            maxLength={PHONE_INPUT_MAX}
             placeholder={tPeople("phonePlaceholder")}
             aria-invalid={fieldErrors?.parentAltPhone ? true : undefined}
           />

@@ -17,6 +17,8 @@ import {
   seedLocalName,
 } from "@/lib/db/identity";
 import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
+import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
 import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
 import { writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
@@ -27,6 +29,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
 import { redirect } from "@/lib/i18n/navigation";
+import { limitValue } from "@/lib/limits";
 import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { ID_CARDS_BUCKET, studentIdCardPath } from "@/lib/storage-paths";
@@ -35,6 +38,7 @@ import { staffConsentSchema } from "@/lib/validation/guardian-consent";
 import {
   gradePromotionConfirmSchema,
   gradePromotionUndoSchema,
+  newNumberSchema,
   studentActionSchema,
   studentActiveSchema,
   studentCreateSchema,
@@ -347,14 +351,16 @@ export async function updateStudentAction(
     parentLastNameAr,
     parentPhone,
     parentAltPhone,
+    phoneChange,
   } = parsed.data;
 
   const student = await scope.db.students.findDetailById(studentProfileId);
   if (!student) return NOT_FOUND;
 
-  const [grade, system] = await Promise.all([
+  const [grade, system, perHour] = await Promise.all([
     resolveGrade(scope.db, gradeId, student.gradeId),
     resolveSystem(scope.db, educationSystemId, student.educationSystemId),
+    limitValue("studentPhoneChangePerStudent"),
   ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
   if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
@@ -365,7 +371,18 @@ export async function updateStudentAction(
   // AA9 (T8, D-AA9): saving a parent phone links the account that holds it
   // (lib/db/family-auto-link.ts), on the save's own transaction. Changing or
   // clearing the phone ends nothing — only explicit, audited revocation does.
-  await prisma.$transaction(async (tx) => {
+  // GO3 (D-GO3-5): the phone first, by its own rule (lib/db/student-phone.ts) —
+  // refused or still to be asked about, nothing of this form is saved.
+  const phoneChanged = await prisma.$transaction(async (tx) => {
+    const changed = await changeStudentPhone(tx, {
+      centerId: scope.ctx.center.id,
+      studentProfileId: student.id,
+      phone,
+      choice: phoneChange ?? null,
+      actorUserId: scope.ctx.user.id,
+      perHour,
+    });
+    if (!changed.ok) return changed;
     await tx.studentProfile.updateMany({
       where: scopedWhere(scope.ctx.center.id, { id: student.id }),
       data: {
@@ -376,7 +393,6 @@ export async function updateStudentAction(
         gradeId: grade.id,
         educationSystemId: system.id,
         email,
-        phone,
         altPhone,
         parentFirstName,
         parentLastName,
@@ -389,11 +405,51 @@ export async function updateStudentAction(
     if (parentPhone || parentAltPhone) {
       await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
     }
-  });
+    return changed;
+  }, WRITE_TRANSACTION_OPTIONS);
+  if (!phoneChanged.ok) {
+    if (phoneChanged.error === "askWhose") return { status: "askWhose" };
+    if (phoneChanged.error === "tooManyPhoneChanges") {
+      return { fieldErrors: { phone: "tooManyPhoneChanges" }, minutes: phoneChanged.minutes };
+    }
+    return { error: phoneChanged.error };
+  }
 
   revalidateStudentDetail(locale, student.id);
   revalidateStudentPrintables(locale, student.id);
   revalidateStudentList(locale);
+  return { status: "saved" };
+}
+
+/**
+ * GO3 (D-GO3-9): the number this student confirmed and sent to this branch —
+ * *Use it* puts it on the record, *Ignore* leaves the record as it is.
+ */
+export async function answerNewNumberAction(
+  _state: PeopleActionState,
+  formData: FormData,
+): Promise<PeopleActionState> {
+  const scope = await studentScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = newNumberSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "generic" };
+  const { locale, studentProfileId, newNumberId, use } = parsed.data;
+
+  const answered = await answerNewNumber(prisma, {
+    centerId: scope.ctx.center.id,
+    studentProfileId,
+    newNumberId,
+    actorUserId: scope.ctx.user.id,
+    use,
+  });
+  revalidateStudentDetail(locale, studentProfileId);
+  if (!answered.ok) return { error: "newNumberGone" };
+  if (use) {
+    revalidateStudentPrintables(locale, studentProfileId);
+    revalidateStudentList(locale);
+  }
   return { status: "saved" };
 }
 

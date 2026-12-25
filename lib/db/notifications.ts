@@ -910,8 +910,11 @@ export type NotificationSubjects = {
    * reader's language; read through that branch's scope only.
    */
   linkedPeople: Map<string, string>;
-  /** AA10: a WORKSPACE_JOINED notice's person — `<centerId>:<studentProfileId>`, the workspace's own record. */
-  workspaceProfiles: Map<string, string>;
+  /**
+   * A notice about one student record — `<centerId>:<studentProfileId>`, that
+   * centre's own record: WORKSPACE_JOINED (AA10), STUDENT_NEW_NUMBER (GO3).
+   */
+  studentRecords: Map<string, string>;
   /** AA14 (U4): a request the branch changed — by its id. */
   requests: Map<string, { id: string; type: ChangeRequestType; teacher: string; confirmBy: Date | null }>;
 };
@@ -981,7 +984,8 @@ export async function loadNotificationSubjects(
     // AA14 (U4): what was asked, and by whom (this branch's record of them).
     if (payload.requestId) entry.requestIds.add(payload.requestId);
     // AA10 (T33): the workspace's own record of who joined through a link.
-    if (row.kind === "WORKSPACE_JOINED" && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
+    // GO3: the branch's own record of the student whose number changed.
+    if ((row.kind === "WORKSPACE_JOINED" || row.kind === "STUDENT_NEW_NUMBER") && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
@@ -1132,8 +1136,8 @@ export async function loadNotificationSubjects(
     accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
-    // AA10: "<centerId>:<studentProfileId>" → the workspace's own record's name.
-    workspaceProfiles: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
+    // "<centerId>:<studentProfileId>" → that centre's own record's name.
+    studentRecords: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
     requests: new Map(perCenter.flatMap((entry) => entry.requests.map((row) => [row.id, row] as const))),
   };
 }

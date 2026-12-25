@@ -22,7 +22,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * releasing it all wait here, so two accounts confirming one number at once
  * cannot both get it. Held until the transaction ends.
  */
-export async function lockPhone(tx: Prisma.TransactionClient, phone: string): Promise<void> {
+export async function lockPhone(tx: Db, phone: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`phone:${phone}`}, 0))`;
 }
 

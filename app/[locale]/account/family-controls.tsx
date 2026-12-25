@@ -20,6 +20,7 @@ import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatFamilyCodeForDisplay } from "@/lib/family-code";
+import { PHONE_INPUT_MAX } from "@/lib/phone";
 import { familyJoinUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
@@ -159,7 +160,7 @@ function InviteParentDialog({
             dir="ltr"
             placeholder="01012345678"
             required
-            maxLength={20}
+            maxLength={PHONE_INPUT_MAX}
           />
         </Field>
       </div>

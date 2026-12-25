@@ -45,6 +45,7 @@ import { termsQuestionSteps } from "./lib/go1-cases.ts";
 import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { resetPasswordByCode, type PasswordResetPort } from "../lib/auth/password-reset.ts";
 import { sendPhoneCode } from "../lib/db/phone-codes.ts";
+import { openPhoneQuestions } from "../lib/db/phone-questions.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { PASSWORD_MIN_LENGTH } from "../lib/password-policy.ts";
@@ -318,9 +319,15 @@ async function main() {
   // first, then email; ambiguous → nobody; never a relink of a person with a
   // login; never by parentPhone or a staff membership. The confirmation and
   // production-guard steps are unchanged.
-  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by phone, then email — never a relink (auto-confirm simulated ON)", async () => {
+  // GO3 (D-GO3, approved OLD -> NEW 1 and 2): by **phone** a sign-up links
+  // nobody any more. Each record the number is written on is its own question,
+  // and only "That's me" links (check:phone-match). By email it is as before.
+  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by email, and by phone only asks — never a relink (auto-confirm simulated ON)", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
     const confirmedNow = () => new Date().toISOString();
+    /** What the new login is asked about, by record id. */
+    const askedOf = async (identity: Awaited<ReturnType<typeof resolveAppIdentity>>) =>
+      identity.kind === "user" ? (await openPhoneQuestions(prisma, identity.user.id, devEnv)).map((item) => item.recordId).sort().join() : "";
     /** A first sign-in of a fresh login; its link-lookup budget key is cleaned up. */
     const signUp = (identity: { id: string; email: string; user_metadata?: Record<string, unknown> }) => {
       rateLimitKeys.add(`identityLookupPerUser:signup-link:${identity.id}`);
@@ -350,36 +357,40 @@ async function main() {
     // 2. Never a relink: another login with the same email, or the same phone.
     const again = await signUp({ id: randomUUID(), email: victimEmail });
 
-    // 3. Phone first: P holds the phone (a teacher here); Q holds the sign-up's email.
+    // 3. P holds the phone (a teacher here); Q holds the sign-up's email.
     const phoneP = await freePhone();
     const p = await person("PhoneP", { phone: phoneP });
-    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
+    const pRecord = await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
     const q = await person("EmailQ", { email: EMAIL("emailq") });
     await makeStudent(orgCenter.id, q, { email: EMAIL("emailq") });
     const byPhone = await signUp({ id: randomUUID(), email: EMAIL("emailq"), user_metadata: { phone: phoneP } });
+    const byPhoneAsked = await askedOf(byPhone);
     const pAfter = await prisma.user.findUniqueOrThrow({ where: { id: p.id } });
     const qAfter = await prisma.user.findUniqueOrThrow({ where: { id: q.id } });
-    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: p.id } });
+    const phoneAudits = await prisma.auditLog.count({ where: { action: "account.link", entityId: p.id } });
     const reusedPhone = await signUp({ id: randomUUID(), email: EMAIL("phone-again"), user_metadata: { phone: phoneP } });
 
-    // 4. Several people, none holding it as their own phone → nobody, and no fall-through to email.
+    // 4. Several people with the phone on a record: none is linked, each record is its own question.
     const phoneY = await freePhone();
     const r1 = await person("R1", {});
     const r2 = await person("R2", {});
-    await makeStudent(orgCenter.id, r1, { phone: phoneY });
-    await makeStudent(otherCenter.id, r2, { phone: phoneY });
+    const r1Record = await makeStudent(orgCenter.id, r1, { phone: phoneY });
+    const r2Record = await makeStudent(otherCenter.id, r2, { phone: phoneY });
     const r3 = await person("R3", { email: EMAIL("r3") });
     await makeStudent(orgCenter.id, r3, { email: EMAIL("r3") });
-    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r3"), user_metadata: { phone: phoneY } });
+    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r-none"), user_metadata: { phone: phoneY } });
+    const ambiguousAsked = await askedOf(ambiguous);
     const rAfter = await prisma.user.findMany({ where: { id: { in: [r1.id, r2.id, r3.id] } }, select: { authId: true } });
 
-    // 5. Several people, one holding it as `User.phone` → that one.
+    // 5. Several people, one holding it as `User.phone` only: what counts is the record it is written on.
     const phoneT = await freePhone();
     const t1 = await person("T1", { phone: phoneT });
     await makeStudent(siblingCenter.id, t1);
     const t2 = await person("T2", {});
-    await makeStudent(orgCenter.id, t2, { phone: phoneT });
+    const t2Record = await makeStudent(orgCenter.id, t2, { phone: phoneT });
     const tieBreak = await signUp({ id: randomUUID(), email: EMAIL("tie"), user_metadata: { phone: phoneT } });
+    const tieAsked = await askedOf(tieBreak);
+    const tAfter = await prisma.user.findMany({ where: { id: { in: [t1.id, t2.id] } }, select: { authId: true } });
 
     // 6. Never by parentPhone, never by a staff membership, never with no branch record.
     const phoneZ = await freePhone();
@@ -454,12 +465,12 @@ async function main() {
       ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
       ["the person is told; a link writes no branch notice (AA1)", personNotice === 1 && branchNotices === 0],
       ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
-      ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
-      ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],
-      ["phone: audited with matchedOn phone", (phoneAudit?.after as { matchedOn?: string } | null)?.matchedOn === "phone"],
+      ["by phone nobody is linked: its holder is asked about, the email's holder is the login", byPhone.kind === "user" && byPhone.user.id === q.id && pAfter.authId === null && qAfter.authId !== null && byPhoneAsked === pRecord.id],
+      ["the email stays with the person it links, and the phone's holder gets none", qAfter.email === EMAIL("emailq") && pAfter.email === null],
+      ["no link is audited for the phone's holder", phoneAudits === 0],
       ["never a relink: the same phone again makes a new account, without the phone", reusedPhone.kind === "user" && reusedPhone.user.id !== p.id && reusedPhone.user.phone === null],
-      ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
-      ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
+      ["several matches by phone → nobody linked, each record its own question; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null) && ambiguousAsked === [r1Record.id, r2Record.id].sort().join()],
+      ["a person's own User.phone picks nobody: only the record it is written on is asked about", tieBreak.kind === "user" && ![t1.id, t2.id].includes(tieBreak.user.id) && tAfter.every((row) => row.authId === null) && tieAsked === t2Record.id],
       ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
       ["AA9: the separate family auto-link makes that sign-up the child's parent (source PARENT_PHONE) — never the child", parentPhoneLink?.status === "ACTIVE" && parentPhoneLink.source === "PARENT_PHONE"],
       ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
@@ -492,6 +503,10 @@ async function main() {
   // UI2 (D-UI2-1, approved old -> new): "a phone or email on any branch's
   // record links the sign-up" -> "only when everything that person has is at
   // that one branch; otherwise only the person's own phone or email".
+  // GO3 (D-GO3-3, approved OLD -> NEW 1 and 3): by phone nothing links, and each
+  // branch's record is offered only to the number written on it. Every attack
+  // case stands; each is tried by a record's email too, the one contact that
+  // still links by itself.
   await assertSec("UI2-LINK", "a contact typed on one branch's record never opens a person another branch also holds", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
     let counter = 0;
@@ -559,6 +574,15 @@ async function main() {
     const studentPhone = await freePhone();
     await makeStudent(orgCenter.id, student, { phone: studentPhone });
     const byStudentPhone = await signUp({ phone: studentPhone });
+    // GO3: what each attacker is offered: the record their own number is written on, and never centre A's.
+    const offered = async (identity: Awaited<ReturnType<typeof signUp>>) =>
+      identity.kind === "user" ? (await openPhoneQuestions(prisma, identity.user.id, devEnv)).map((item) => item.centerId).join() : "no user";
+    const offeredTeacher = await offered(byPhone.identity);
+    const offeredStudent = await offered(byStudentPhone);
+    const mailStudent = await person("att-student-mail");
+    await makeStudent(otherCenter.id, mailStudent, { email: EMAIL("ui2-att-student-mail") });
+    await makeStudent(orgCenter.id, mailStudent, { email: EMAIL("ui2-mallory-student") });
+    const byStudentEmail = await signUp({ email: EMAIL("ui2-mallory-student") });
 
     // 3. Whatever the other place holds counts: an ended membership, another
     //    branch of the same centre, a workspace's profile, a class left behind.
@@ -583,9 +607,11 @@ async function main() {
     for (const [index, [label, hold]] of elsewhere.entries()) {
       const victim = await person(`else-${index}`, { email: null });
       const phone = await freePhone();
-      await teacherAt(orgCenter.id, victim.id, { phone });
+      const local = EMAIL(`ui2-else-local-${index}`);
+      await teacherAt(orgCenter.id, victim.id, { phone, email: local });
       await hold(victim.id);
       elsewhereSteps.push([`${label} elsewhere counts: the branch's phone links nobody`, await notLinked(await signUp({ phone }), victim.id)]);
+      elsewhereSteps.push([`${label} elsewhere counts: the branch's email links nobody`, await notLinked(await signUp({ email: local }), victim.id)]);
     }
     await prisma.classGroup.deleteMany({ where: { centerId: otherCenter.id, subjectId: leftSubject.id } });
     await prisma.catalogSubject.delete({ where: { id: leftSubject.id } });
@@ -594,7 +620,8 @@ async function main() {
     //    sign-up runs; the sign-up waits for it, then sees it.
     const raced = await person("raced", { email: null });
     const racedPhone = await freePhone();
-    await teacherAt(orgCenter.id, raced.id, { phone: racedPhone });
+    // GO3: by the record's email too — the contact whose link has to wait for the insert.
+    await teacherAt(orgCenter.id, raced.id, { phone: racedPhone, email: EMAIL("ui2-raced-local") });
     const desk = await gatePrisma({ sweepUsers: false });
     let racedIdentity: Awaited<ReturnType<typeof signUp>>;
     try {
@@ -606,18 +633,20 @@ async function main() {
         await new Promise((done) => setTimeout(done, 1_500));
       }, WRITE_TRANSACTION_OPTIONS);
       await whenInserted;
-      [racedIdentity] = await Promise.all([signUp({ phone: racedPhone }), adding]);
+      [racedIdentity] = await Promise.all([signUp({ phone: racedPhone, email: EMAIL("ui2-raced-local") }), adding]);
     } finally {
       await desk.$disconnect();
     }
 
-    // 5. What still links: a person at one branch only, by either contact on its
-    //    record; and a shared person by a phone or email that is their own.
+    // 5. What still links: a person at one branch only, by the email on its record;
+    //    and a shared person by their own email. A phone asks (GO3), and a shared
+    //    person's own phone opens nothing it is not written on.
     const onePhone = await freePhone();
     const oneByPhone = await person("one-phone", { email: null });
     await teacherAt(orgCenter.id, oneByPhone.id, { phone: onePhone });
     await makeStudent(orgCenter.id, oneByPhone);
     const linkedOnePhone = await signUp({ phone: onePhone });
+    const offeredOnePhone = await offered(linkedOnePhone);
     const oneByEmail = await person("one-email", { email: null });
     await makeStudent(orgCenter.id, oneByEmail, { email: EMAIL("ui2-one-email-local") });
     const linkedOneEmail = await signUp({ email: EMAIL("ui2-one-email-local") });
@@ -626,6 +655,7 @@ async function main() {
     await teacherAt(orgCenter.id, sharedPhone.id);
     await teacherAt(otherCenter.id, sharedPhone.id);
     const linkedOwnPhone = await signUp({ phone: ownPhone });
+    const offeredOwnPhone = await offered(linkedOwnPhone);
     const sharedEmail = await person("shared-email");
     const sharedLocalPhone = await freePhone();
     await teacherAt(orgCenter.id, sharedEmail.id, { phone: sharedLocalPhone });
@@ -643,9 +673,9 @@ async function main() {
     // 7. Centre A confirmed "Use this person" by email; before its add is
     //    written, a sign-up becomes that person and the email is the login's.
     const stale = await person("stale");
-    const stalePhone = await freePhone();
-    await teacherAt(orgCenter.id, stale.id, { phone: stalePhone });
-    await signUp({ phone: stalePhone });
+    // GO3: by the email on the one branch's record — a phone no longer makes a sign-up that person.
+    await teacherAt(orgCenter.id, stale.id, { email: EMAIL("ui2-stale-local") });
+    await signUp({ email: EMAIL("ui2-stale-local") });
     const typed = { firstName: "Victim", lastName: "stale", firstNameAr: null, lastNameAr: null, email: EMAIL("ui2-stale"), phone: null, altPhone: null };
     const staleAdded = await prisma.$transaction((tx) =>
       addTeacherMembership(tx, otherCenter.id, { ...typed, locale: "en" }, { actorUserId: manager.id, linkUserId: stale.id, via: "teacher.add", refusePrivileged: false }),
@@ -697,11 +727,13 @@ async function main() {
       ["the attack by phone fails: the new login is not that teacher", await notLinked(byPhone.identity, byPhone.victim.id)],
       ["the attack by email fails: the new login is not that teacher", await notLinked(byEmail.identity, byEmail.victim.id)],
       ["the attack on a student fails", await notLinked(byStudentPhone, student.id)],
+      ["the attack on a student by email fails", await notLinked(byStudentEmail, mailStudent.id)],
+      ["GO3: each attacker is offered centre B's own record only, never centre A's", offeredTeacher === orgCenter.id && offeredStudent === orgCenter.id],
       ...elsewhereSteps,
       ["a record added at the same moment is seen: nobody is linked", await notLinked(racedIdentity, raced.id)],
-      ["one branch only: its record's phone still links", isUser(linkedOnePhone, oneByPhone.id)],
+      ["one branch only: its record's phone asks, and links nobody", !isUser(linkedOnePhone, oneByPhone.id) && (await loginOf(oneByPhone.id)) === null && offeredOnePhone === orgCenter.id],
       ["one branch only: its record's email still links", isUser(linkedOneEmail, oneByEmail.id)],
-      ["two centres: the person's own phone still links", isUser(linkedOwnPhone, sharedPhone.id)],
+      ["two centres: the person's own phone opens neither record: it is written on none", !isUser(linkedOwnPhone, sharedPhone.id) && (await loginOf(sharedPhone.id)) === null && offeredOwnPhone === ""],
       ["two centres: the person's own email still links, when only a branch's phone matched", isUser(linkedOwnEmail, sharedEmail.id)],
       ["the other way round: a staff add confirmed before a sign-up became the person is refused (matchGone)", staleAdd === "matchGone" && staleStudent === "matchGone" && staleRows === 0],
       ["…and the desk's add of a new student asks the same thing in its transaction", /if \(userId && !\(await isStillLinkable\(tx, userId, email\)\)\) throw new MatchGoneError\(\)/.test(read("app/[locale]/(center)/sessions/actions.ts"))],
@@ -784,7 +816,8 @@ async function main() {
     ];
   });
 
-  await assertSec("UI2-SWITCH", "the sign-up phone link is off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
+  // GO3 (approved OLD -> NEW 1): where the phone linked, it asks now; the switch is the questions'.
+  await assertSec("UI2-SWITCH", "the sign-up phone's questions are off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
     const signUp = async (tag: string, phone: string, env: Record<string, string>) => {
       const id = randomUUID();
       rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
@@ -804,14 +837,15 @@ async function main() {
       ["\"true\", production", { ...production, SIGNUP_PHONE_AUTOLINK: "true" }, true],
     ];
     const steps: Step[] = [];
-    for (const [index, [label, env, links]] of cases.entries()) {
+    for (const [index, [label, env, asks]] of cases.entries()) {
       const phone = await freePhone();
       const user = await createPerson({ firstName: "Switch", lastName: "Case", email: null, phone, altPhone: null, locale: "en" }, prisma);
       createdUserIds.add(user.id);
-      await makeStudent(orgCenter.id, user, { phone });
+      const record = await makeStudent(orgCenter.id, user, { phone });
       const got = await signUp(`ui2-switch-${index}`, phone, env);
-      steps.push([`${label}: the phone ${links ? "links" : "links nobody"}`, got !== null && (got === user.id) === links]);
-      if (links) continue;
+      const asked = got ? (await openPhoneQuestions(prisma, got, env)).map((item) => item.recordId).join() : "";
+      steps.push([`${label}: the phone ${asks ? "asks" : "asks nothing"}, and links nobody`, got !== null && got !== user.id && asked === (asks ? record.id : "")]);
+      if (asks) continue;
       // The confirmed email still links the person with the switch off.
       const email = EMAIL(`ui2-switch-mail-${index}`);
       const mailed = await createPerson({ firstName: "Switch", lastName: "Mail", email, phone: null, altPhone: null, locale: "en" }, prisma);

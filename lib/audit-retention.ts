@@ -73,6 +73,11 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "student.unblock",
   // GO1 (D-GO1-7): a guardian's consent recorded, confirmed or taken back.
   "student.consent",
+  // GO3 (D-GO3-7): whose record it is — "That's me", "Not me" and its undo
+  // (written with no centre, so no branch's trail holds them), a phone changed
+  // on a student's record, and a new number sent, used or ignored.
+  "person.phone.",
+  "student.phone.",
   "workspace.invitation.",
   "workspace.code.",
   "workspace.student.invite",

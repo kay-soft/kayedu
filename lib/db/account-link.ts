@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient, User } from "@prisma/client";
+import type { Prisma, PrismaClient, SignupIntent, User } from "@prisma/client";
 
 // Relative imports on purpose — `lib/auth/identity-link.ts` runs this at
 // sign-up, and `npm run check:security` exercises both outside the Next.js
@@ -10,61 +10,57 @@ import { confirmedPhoneWhere, phoneToConfirm, phoneVerificationOn } from "../aut
 import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
 import { checkPhoneCode, forgetPhoneCode, spendPhoneCode, type LivePhoneCode } from "./phone-codes.ts";
-import { lastReleaseOf, lockPhone, writtenSince } from "./phone-release.ts";
+import { lockPhone } from "./phone-release.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /**
- * **Account links (Z13, D-Z13 — the founder's decision, reversing D-01 and
- * D-02 (a) for linking).** A person a branch registered (a student profile,
- * or a TEACHER membership, at a live branch) who has never signed in
- * (`User.authId` null) is linked to a new login **at once** when the login's
- * phone — then its email — equals theirs. No claim, no staff step. The rules,
- * here and nowhere else:
+ * **Account links (Z13, D-Z13; by phone re-decided at GO3, D-GO3).** A person a
+ * branch registered (a student profile, or a TEACHER membership, at a live
+ * branch) who has never signed in (`User.authId` null) is linked to a new login
+ * **at once** when the login's **email** equals theirs. No claim, no staff step.
  *
- * 0. **Whose contact it is (UI2, D-UI2-1).** The person's own `User.phone` or
- *    `User.email` always counts. A contact a branch typed on its own record
- *    counts only while **everything** the person has is at that one branch
- *    (`personReachesBeyond`): otherwise a branch could type its own phone on a
- *    shared person and sign up as them. Decided inside the linking transaction,
- *    on the locked person, so a record added at the same moment is seen.
- * 1. **Phone first**, and only with `SIGNUP_PHONE_AUTOLINK` on (UI2, D-UI2-2:
- *    off on production until phones are verified). **While verification is on
- *    (GO2, D-GO2) only a confirmed phone links**: a sign-up's is not confirmed
- *    yet, so it links by email at most, and its phone links in
- *    `confirmAccountPhone`, below. The phone (lib/phone.ts) against `User.phone`
- *    and the phone on the person's TEACHER membership or student profile at
- *    any live branch. Never `parentPhone` (parents link by one-time codes, F3),
- *    never a staff membership (staff join by invitation only), never a PERSONAL
- *    workspace's profile (a workspace links by invitation or share code,
- *    D-W39/D-W43).
- * 2. **Then email**, by the same rule — `User.email` or the branch records'
- *    email — only when the phone matched nobody it may link (rule 0).
+ * **A phone links nobody any more (GO3).** Confirming a number asks its owner,
+ * one centre at a time, "is this you?" — `lib/db/phone-questions.ts` — and only
+ * "That's me" moves that centre's record.
+ *
+ * The rules by email, here and nowhere else:
+ *
+ * 0. **Whose contact it is (UI2, D-UI2-1).** The person's own `User.email`
+ *    always counts. One a branch typed on its own record counts only while
+ *    **everything** the person has is at that one branch
+ *    (`personReachesBeyond`): otherwise a branch could type its own address on
+ *    a shared person and sign up as them. Decided inside the linking
+ *    transaction, on the locked person, so a record added at the same moment is
+ *    seen.
+ * 1. **Whose record.** A TEACHER membership or a student profile at a live
+ *    branch. Never a staff membership (staff join by invitation only), never a
+ *    PERSONAL workspace's profile (a workspace links by invitation or share
+ *    code, D-W39/D-W43).
+ * 2. **A parent never becomes a student (GO3, D-GO3-8).** A login that signed up
+ *    as PARENT is never linked to a person with a student record: a branch
+ *    often writes the mother's address on her child.
  * 3. **One person** among the matches: linked. **Several**: the one whose
- *    `User.phone` (or `User.email`) is exactly it; if none, nobody — a normal
- *    new account, no message naming anyone, and no fall-through to email.
+ *    `User.email` is exactly it; if none, nobody — a normal new account, no
+ *    message naming anyone.
  * 4. **Never a relink.** Only a person with no login is a candidate: a phone or
  *    email never moves a person who already has one.
- *    A number KayEdu released (GO2) matches a branch's record only when the
- *    branch wrote it after the release (`lib/db/phone-release.ts`).
  * 5. The link is one transaction: `authId` (and the login's email) set on the
- *    person, their phone kept; audited `account.link` at each branch that holds
- *    their record (ids and the matched field only, never the value); the person
- *    told "Your account is linked to <branch>'s record". The branch is told
- *    nothing (AA1, D-AA1 — reverses Z13's notice to its OWNERs and MANAGERs):
- *    the person's page shows the linked account.
+ *    person; audited `account.link` at each branch that holds their record (ids
+ *    and the matched field only, never the value); the person told "Your account
+ *    is linked to <branch>'s record". The branch is told nothing (AA1, D-AA1 —
+ *    reverses Z13's notice to its OWNERs and MANAGERs): the person's page shows
+ *    the linked account.
  *
  * Staff fix a link by hand (decision 4): `unlinkAccount` and
  * `linkAccountByHand`, both scoped to the acting branch's own record.
  */
-
-export type LinkMatchField = "phone" | "email";
-export type LinkTarget = { userId: string; matchedOn: LinkMatchField };
 
 /** A branch, not a teacher's workspace, and not deleted (rule 13). */
 const LIVE_BRANCH = { ...BRANCH_ONLY, deletedAt: null } satisfies Prisma.CenterWhereInput;
@@ -77,49 +73,41 @@ const HAS_BRANCH_RECORD: Prisma.UserWhereInput = {
   ],
 };
 
-/** A contact on a branch's own record — a phone only as written since its last release (GO2). */
-function localContact(field: LinkMatchField, value: string, releasedAt: Date | null) {
-  return field === "phone" ? { phone: value, phoneWrittenAt: writtenSince(releasedAt) } : { email: value };
-}
-
-function contactWhere(field: LinkMatchField, value: string, releasedAt: Date | null): Prisma.UserWhereInput {
-  const own: Prisma.UserWhereInput = field === "phone" ? { phone: value } : { email: value };
-  const local = localContact(field, value, releasedAt);
+/** "This email is this person's": their own, or the one on a branch's record of them. */
+function emailWhere(email: string): Prisma.UserWhereInput {
   return {
     OR: [
-      { AND: [own, HAS_BRANCH_RECORD] },
-      { studentProfiles: { some: { ...local, center: LIVE_BRANCH } } },
-      { memberships: { some: { ...local, role: "TEACHER", center: LIVE_BRANCH } } },
+      { AND: [{ email }, HAS_BRANCH_RECORD] },
+      { studentProfiles: { some: { email, center: LIVE_BRANCH } } },
+      { memberships: { some: { email, role: "TEACHER", center: LIVE_BRANCH } } },
     ],
   };
 }
 
-/** Decision 2's candidates: people with no login whose contact equals `value`. */
-async function unlinkedPeopleBy(db: Db, field: LinkMatchField, value: string, releasedAt: Date | null) {
-  return db.user.findMany({
-    where: { authId: null, isPlatformAdmin: false, ...contactWhere(field, value, releasedAt) },
-    select: { id: true, phone: true, email: true },
-    take: 20,
-  });
+/** The login's own contact, and what it said it joined as. */
+export type LinkContact = { email: string | null; signupIntent?: SignupIntent | null };
+
+/** Rules 1–2: a person with no login this email may be. */
+function candidateWhere(email: string, contact: LinkContact): Prisma.UserWhereInput {
+  return {
+    authId: null,
+    isPlatformAdmin: false,
+    ...emailWhere(email),
+    // D-GO3-8: the sign-up answer grants nothing — it only takes a student's record away from a parent.
+    ...(contact.signupIntent === "PARENT" ? { studentProfiles: { none: {} } } : {}),
+  };
 }
 
 /**
- * Rule 0 (UI2, D-UI2-1): whether this contact may open this person to a new
+ * Rule 0 (UI2, D-UI2-1): whether this email may open this person to a new
  * login — their own always; one on a branch's record only when that branch is
  * the only place that holds anything of theirs.
  */
-async function contactMayLink(
-  db: Db,
-  person: { id: string; phone: string | null; email: string | null },
-  field: LinkMatchField,
-  value: string,
-  releasedAt: Date | null,
-): Promise<boolean> {
-  if (person[field] === value) return true;
-  const local = localContact(field, value, releasedAt);
+async function emailMayLink(db: Db, person: { id: string; email: string | null }, email: string): Promise<boolean> {
+  if (person.email === email) return true;
   const [profiles, memberships] = await Promise.all([
-    db.studentProfile.findMany({ where: { userId: person.id, ...local, center: LIVE_BRANCH }, select: { centerId: true } }),
-    db.membership.findMany({ where: { userId: person.id, ...local, role: "TEACHER", center: LIVE_BRANCH }, select: { centerId: true } }),
+    db.studentProfile.findMany({ where: { userId: person.id, email, center: LIVE_BRANCH }, select: { centerId: true } }),
+    db.membership.findMany({ where: { userId: person.id, email, role: "TEACHER", center: LIVE_BRANCH }, select: { centerId: true } }),
   ]);
   const branches = new Set([...profiles, ...memberships].map((row) => row.centerId));
   if (branches.size !== 1) return false;
@@ -137,50 +125,29 @@ async function lockPerson(tx: Prisma.TransactionClient, userId: string): Promise
 }
 
 /**
- * Who a new login is — by phone, then email (rules 0–4). Null: nobody (no
- * match, one the contact may not open, or several with none holding the
- * contact as their own).
+ * Who a new login is, by its email (rules 0–4): the person's id. Null: nobody
+ * (no match, one the email may not open, or several with none holding it as
+ * their own).
  */
-export async function findLinkTarget(
-  db: Db,
-  /** `phoneConfirmed` (GO2): the login just proved this phone with a code. */
-  contact: { phone: string | null; email: string | null; phoneConfirmed?: boolean },
-  env: Record<string, string | undefined> = process.env,
-): Promise<LinkTarget | null> {
-  const phoneCounts = signupPhoneAutoLinkEnabled(env) && (!phoneVerificationOn(env) || contact.phoneConfirmed === true);
-  const values: Record<LinkMatchField, string | null> = {
-    phone: phoneCounts ? normalizePhone(contact.phone) : null,
-    email: normalizeEmail(contact.email),
-  };
-  for (const field of ["phone", "email"] as const) {
-    const value = values[field];
-    if (!value) continue;
-    const releasedAt = field === "phone" ? await lastReleaseOf(db, value) : null;
-    const people = await unlinkedPeopleBy(db, field, value, releasedAt);
-    if (people.length === 0) continue;
-    if (people.length === 1) {
-      if (await contactMayLink(db, people[0], field, value, releasedAt)) return { userId: people[0].id, matchedOn: field };
-      // A branch's contact that may not open them (rule 0): as if it matched nobody.
-      continue;
-    }
-    const own = people.find((person) => person[field] === value);
-    // Ambiguous: nobody, and no fall-through to the email (rule 3).
-    return own ? { userId: own.id, matchedOn: field } : null;
-  }
-  return null;
+export async function findLinkTarget(db: Db, contact: LinkContact): Promise<string | null> {
+  const email = normalizeEmail(contact.email);
+  if (!email) return null;
+  const people = await db.user.findMany({
+    where: candidateWhere(email, contact),
+    select: { id: true, email: true },
+    take: 20,
+  });
+  if (people.length === 1) return (await emailMayLink(db, people[0], email)) ? people[0].id : null;
+  return people.find((person) => person.email === email)?.id ?? null;
 }
 
 /**
  * The target read again on the locked person (rule 0): still without a login,
- * and still one this contact may open. Null when not.
+ * and still one this email may open. Null when not.
  */
-async function linkablePerson(tx: Prisma.TransactionClient, target: LinkTarget, value: string): Promise<User | null> {
-  const releasedAt = target.matchedOn === "phone" ? await lastReleaseOf(tx, value) : null;
-  const person = await tx.user.findFirst({
-    where: { id: target.userId, authId: null, isPlatformAdmin: false, ...contactWhere(target.matchedOn, value, releasedAt) },
-  });
-  if (!person || !(await contactMayLink(tx, person, target.matchedOn, value, releasedAt))) return null;
-  return person;
+async function linkablePerson(tx: Prisma.TransactionClient, personId: string, email: string, contact: LinkContact): Promise<User | null> {
+  const person = await tx.user.findFirst({ where: { id: personId, ...candidateWhere(email, contact) } });
+  return person && (await emailMayLink(tx, person, email)) ? person : null;
 }
 
 /**
@@ -190,8 +157,12 @@ async function linkablePerson(tx: Prisma.TransactionClient, target: LinkTarget, 
  * - `waits` — someone holds it unconfirmed (an account, or a person with no
  *   login): it waits on `pendingPhone` until she confirms it, and nothing tells
  *   her someone else typed it;
- * - `taken` — another account holds it confirmed; or verification is off and
- *   anyone holds it (as before GO2).
+ * - `takes` — verification is off, the phone questions are on
+ *   (SIGNUP_PHONE_AUTOLINK), and only a person with no login holds it: they give
+ *   it up (`takeFromRecord`), and their branches keep their own copies. Before
+ *   GO3 the sign-up became that person, number included;
+ * - `taken` — another account holds it (confirmed, while verification is on);
+ *   or verification and the questions are both off and anyone holds it.
  */
 export async function phonePlace(
   db: Db,
@@ -199,11 +170,16 @@ export async function phonePlace(
   /** The account typing it, or null at sign-up. */
   userId: string | null,
   env: Record<string, string | undefined> = process.env,
-): Promise<"free" | "waits" | "taken"> {
+): Promise<"free" | "waits" | "takes" | "taken"> {
   const holder = await db.user.findUnique({ where: { phone }, select: { id: true, authId: true, phoneConfirmedAt: true } });
   if (!holder || holder.id === userId) return "free";
-  if (!phoneVerificationOn(env)) return "taken";
+  if (!phoneVerificationOn(env)) return !holder.authId && signupPhoneAutoLinkEnabled(env) ? "takes" : "taken";
   return holder.authId && holder.phoneConfirmedAt ? "taken" : "waits";
+}
+
+/** A person with no login gives up a number an account now holds (`phonePlace`'s "takes"). */
+export async function takeFromRecord(tx: Prisma.TransactionClient, phone: string): Promise<void> {
+  await tx.user.updateMany({ where: { phone, authId: null }, data: { phone: null } });
 }
 
 /** The live branches holding this person's record (a student profile or a TEACHER membership). */
@@ -247,6 +223,8 @@ export type LinkingLogin = {
   firstNameAr: string | null;
   lastNameAr: string | null;
   locale: "ar" | "en";
+  /** GO3 (D-GO3-8): what it joined as — a PARENT stays one, whoever's record it takes. */
+  signupIntent?: SignupIntent | null;
   /** GO1 (D-GO1-4): the version agreed to at sign-up, and when. */
   terms?: { version: string; at: Date } | null;
   /** GO1 (D-GO1-6): the student's own "Are you under 15?"; null = not asked. */
@@ -254,35 +232,34 @@ export type LinkingLogin = {
 };
 
 /**
- * Links a new login to `target` (decision 2), on `tx`. The person keeps their
- * names and phone; the login's email becomes theirs (it is the sign-in) — taken
- * off another person with no login who held it as their global email, never off
- * an account. An Arabic name typed at sign-up fills only a missing pair. The
- * sign-up's "I'm joining as" is not copied: the person already has a branch,
- * so it would route nothing (F4 — onboarding is for an account with none).
- * Returns the person, or null when the target gained a login, or a record the
- * contact may not open, meanwhile (the caller then makes a normal account).
+ * Links a new login to the person `findLinkTarget` found, on `tx`. The person
+ * keeps their names; the login's email becomes theirs (it is the sign-in) —
+ * taken off another person with no login who held it as their global email,
+ * never off an account. An Arabic name typed at sign-up fills only a missing
+ * pair. The sign-up's "I'm joining as" is not copied: the person already has a
+ * branch, so it would route nothing (F4 — onboarding is for an account with
+ * none) — except PARENT, which hides the student questions (D-GO3-8). Returns
+ * the person, or null when they gained a login, or a record the email may not
+ * open, meanwhile (the caller then makes a normal account).
  */
 export async function linkLoginToPerson(
   tx: Prisma.TransactionClient,
   login: LinkingLogin,
-  target: LinkTarget,
+  personId: string,
   now: Date = new Date(),
   env: Record<string, string | undefined> = process.env,
 ): Promise<User | null> {
   // UI2 (D-UI2-1): decided again on the locked person — a record another
   // centre added since `findLinkTarget` looked closes the link.
-  await lockPerson(tx, target.userId);
-  const matched = target.matchedOn === "phone" ? normalizePhone(login.phone) : normalizeEmail(login.email);
-  if (!matched) return null;
-  const person = await linkablePerson(tx, target, matched);
-  if (!person) return null;
-
+  await lockPerson(tx, personId);
   const email = normalizeEmail(login.email);
+  const person = email ? await linkablePerson(tx, personId, email, login) : null;
+  if (!email || !person) return null;
+
   const data: Prisma.UserUpdateManyMutationInput = { authId: login.authId, locale: login.locale };
-  if (email && person.email === email) {
+  if (person.email === email) {
     data.emailVerifiedAt = login.emailConfirmedAt;
-  } else if (email) {
+  } else {
     const holder = await tx.user.findUnique({ where: { email }, select: { id: true, authId: true } });
     if (!holder || !holder.authId) {
       // A person with no login who held this address globally keeps it on
@@ -293,17 +270,19 @@ export async function linkLoginToPerson(
     }
   }
   const phone = normalizePhone(login.phone);
-  if (phoneVerificationOn(env)) {
-    // GO2: the number she typed is the one she is asked to confirm; the one the
-    // branch typed stays until she does. Held confirmed elsewhere: not hers.
-    if (phone && phone !== person.phone) {
-      const place = await phonePlace(tx, phone, person.id, env);
+  if (phone && phone !== person.phone) {
+    const place = await phonePlace(tx, phone, person.id, env);
+    if (phoneVerificationOn(env)) {
+      // GO2: the number she typed is the one she is asked to confirm; the one the
+      // branch typed stays until she does. Held confirmed elsewhere: not hers.
       if (place === "free" && !person.phone) data.phone = phone;
       else if (place !== "taken") data.pendingPhone = phone;
+    } else if (place === "takes" || (place === "free" && (!person.phone || signupPhoneAutoLinkEnabled(env)))) {
+      // GO3: the questions go to the number she typed, not to the one a branch
+      // wrote. With the questions off, the branch's stays, as before GO3.
+      if (place === "takes") await takeFromRecord(tx, phone);
+      data.phone = phone;
     }
-  } else if (!person.phone && phone) {
-    const taken = await tx.user.findUnique({ where: { phone }, select: { id: true } });
-    if (!taken) data.phone = phone;
   }
   if (!person.firstNameAr && !person.lastNameAr && login.firstNameAr && login.lastNameAr) {
     data.firstNameAr = login.firstNameAr;
@@ -317,22 +296,17 @@ export async function linkLoginToPerson(
     data.termsAcceptedAt = login.terms.at;
   }
   if (typeof login.declaredUnder15 === "boolean") data.declaredUnder15 = login.declaredUnder15;
+  if (login.signupIntent === "PARENT") data.signupIntent = "PARENT";
 
   const linked = await tx.user.updateMany({ where: { id: person.id, authId: null }, data });
   if (linked.count !== 1) return null;
 
-  await recordAutoLink(tx, person.id, target.matchedOn, "signup", now);
+  await recordAutoLink(tx, person.id, now);
   return tx.user.findUniqueOrThrow({ where: { id: person.id } });
 }
 
 /** Rule 5's record of an automatic link: an audit row at each branch, and the person told. */
-async function recordAutoLink(
-  tx: Prisma.TransactionClient,
-  personId: string,
-  matchedOn: LinkMatchField,
-  via: "signup" | "phoneConfirm",
-  now: Date,
-): Promise<void> {
+async function recordAutoLink(tx: Prisma.TransactionClient, personId: string, now: Date): Promise<void> {
   const centerIds = await linkedBranchIds(tx, personId);
   for (const centerId of centerIds.length > 0 ? centerIds : [null]) {
     await writeAuditRow(tx, {
@@ -342,23 +316,27 @@ async function recordAutoLink(
       entityType: "User",
       entityId: personId,
       before: { linked: false },
-      after: { linked: true, matchedOn, via },
+      after: { linked: true, matchedOn: "email", via: "signup" },
     });
   }
   await linkNotices(tx, personId, centerIds, now);
 }
 
 /**
- * Moves a blank account's login onto a person who has none — the login, its
- * email, phone and settings, and what it agreed to. The emptied account row
- * goes when nothing refers to it (the append-only audit log, or KayEdu's notes,
- * would; it then stays as an empty record). False when the account changed
- * meanwhile; nothing is written then.
+ * Moves a blank account's login (`accountIsBlank`) onto a person who has none —
+ * the login, its email, phone and settings, what it agreed to, and its answers
+ * to the phone questions. The emptied account row goes when nothing refers to it
+ * (the append-only audit log, or KayEdu's notes, would; it then stays as an
+ * empty record). False when the account changed meanwhile; nothing is written
+ * then.
  */
-async function moveLogin(tx: Prisma.TransactionClient, account: User, person: User): Promise<boolean> {
+export async function moveLogin(tx: Prisma.TransactionClient, account: User, person: User): Promise<boolean> {
   const released = await tx.user.updateMany({
     where: { id: account.id, authId: account.authId },
-    data: { authId: null, email: null, emailVerifiedAt: null, phone: null, phoneConfirmedAt: null, pendingPhone: null },
+    data: {
+      authId: null, email: null, emailVerifiedAt: null, phone: null, phoneConfirmedAt: null, pendingPhone: null,
+      phoneShareAskAt: null, alsoStudiesAt: null,
+    },
   });
   if (released.count !== 1) return false;
 
@@ -388,9 +366,14 @@ async function moveLogin(tx: Prisma.TransactionClient, account: User, person: Us
       educationSystemId: person.educationSystemId ?? account.educationSystemId,
       defaultSubjectId: person.defaultSubjectId ?? account.defaultSubjectId,
       theme: person.theme ?? account.theme,
+      // GO3 (D-GO3-8): who is asked "is this you?" goes with the login too.
+      signupIntent: person.signupIntent ?? account.signupIntent,
+      alsoStudiesAt: account.alsoStudiesAt,
+      phoneShareAskAt: account.phoneShareAskAt,
     },
   });
   if (linked.count !== 1) throw new Error("account link raced");
+  await tx.phoneAnswer.updateMany({ where: { userId: account.id }, data: { userId: person.id } });
 
   const [auditRows, notes] = await Promise.all([
     tx.auditLog.count({ where: { actorUserId: account.id } }),
@@ -403,8 +386,8 @@ async function moveLogin(tx: Prisma.TransactionClient, account: User, person: Us
 // ── A number belongs to whoever proves it (GO2, D-GO2) ──────────────────────
 
 export type ConfirmPhoneResult =
-  /** `userId` is who the login is now — a branch's record of her, when the number linked one. */
-  | { ok: true; userId: string; linked: boolean }
+  /** `linked` is always false since GO3: a confirmed number asks (lib/db/phone-questions.ts), it links nobody. */
+  | { ok: true; userId: string; linked: false }
   | { ok: false; error: "nothingToConfirm" | "codeInvalid" | "phoneTaken" };
 
 /**
@@ -414,13 +397,14 @@ export type ConfirmPhoneResult =
  * 1. an account that held it **unconfirmed** loses only its phone, and is told;
  *    so does every other account waiting for it. One that holds it
  *    **confirmed** keeps it, and she is refused;
- * 2. a blank new account whose number is a person's a branch registered becomes
- *    that person (`findLinkTarget`, rules 0–4, phone only) — what sign-up did
- *    before phones were verified;
- * 3. otherwise a person with no login who held the number gives it up — every
- *    branch keeps its own copy on its own record;
- * 4. then a child whose parent phone it is gets her as a parent
- *    (`linkChildrenOfAccount`).
+ * 2. a person with no login who held the number gives it up — every branch keeps
+ *    its own copy on its own record;
+ * 3. a child whose parent phone it is gets her as a parent
+ *    (`linkChildrenOfAccount`);
+ * 4. **it links her to no record (GO3, D-GO3-2).** The branches that wrote it on
+ *    a record become her questions (`openPhoneQuestions`), and when a branch she
+ *    is already linked to has another number, she is asked once whether to send
+ *    this one (`phoneShareAskAt`, D-GO3-9).
  *
  * One transaction, one at a time per number (`lockPhone`): of two accounts
  * confirming one number, the first gets it. Audited `account.phone.confirm`,
@@ -457,14 +441,7 @@ async function giveNumber(
   const heldBy = holder && holder.id !== userId ? holder : null;
   if (heldBy?.authId && heldBy.phoneConfirmedAt) return { ok: false, error: "phoneTaken" };
 
-  const target = (await accountIsBlank(tx, userId)) ? await findLinkTarget(tx, { phone, email: null, phoneConfirmed: true }, env) : null;
-  let person: User | null = null;
-  if (target) {
-    await lockPerson(tx, target.userId);
-    person = await linkablePerson(tx, target, phone);
-  }
-
-  if (heldBy && heldBy.id !== person?.id) await tx.user.update({ where: { id: heldBy.id }, data: { phone: null } });
+  if (heldBy) await tx.user.update({ where: { id: heldBy.id }, data: { phone: null } });
   const waiting = await tx.user.findMany({ where: { pendingPhone: phone, id: { not: userId } }, select: { id: true, authId: true } });
   await tx.user.updateMany({ where: { id: { in: waiting.map((other) => other.id) } }, data: { pendingPhone: null } });
   const losers = [heldBy, ...waiting].filter((other) => other?.authId).map((other) => other!.id);
@@ -476,25 +453,31 @@ async function giveNumber(
     dedupeKey: dedupeKeys.phoneRemoved(now),
   })));
 
-  const confirmed = { phone, phoneConfirmedAt: now, pendingPhone: null };
-  if (person) {
-    if (!(await moveLogin(tx, { ...account, ...confirmed }, person))) throw new Error("account link raced");
-    await recordAutoLink(tx, person.id, "phone", "phoneConfirm", now);
-  } else {
-    await tx.user.update({ where: { id: userId }, data: confirmed });
-  }
-  const ownerId = person?.id ?? userId;
+  const elsewhere = await otherNumberOnFile(tx, userId, phone);
+  await tx.user.update({
+    where: { id: userId },
+    data: { phone, phoneConfirmedAt: now, pendingPhone: null, phoneShareAskAt: elsewhere ? now : null },
+  });
   await writeAuditRow(tx, {
     centerId: null,
-    actorUserId: ownerId,
+    actorUserId: userId,
     action: "account.phone.confirm",
     entityType: "User",
-    entityId: ownerId,
+    entityId: userId,
     before: { confirmed: false },
     after: { confirmed: true, movedFromUserId: heldBy?.id ?? null, stoppedWaiting: waiting.length },
   });
-  await linkChildrenOfAccount(tx, { userId: ownerId, via: "phoneConfirm" }, env);
-  return { ok: true, userId: ownerId, linked: person !== null };
+  await linkChildrenOfAccount(tx, { userId, via: "phoneConfirm" }, env);
+  return { ok: true, userId, linked: false };
+}
+
+/** Whether a branch this student is linked to has another number for them, or none (D-GO3-9). */
+async function otherNumberOnFile(db: Db, userId: string, phone: string): Promise<boolean> {
+  const record = await db.studentProfile.findFirst({
+    where: { userId, active: true, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
+    select: { id: true },
+  });
+  return record !== null;
 }
 
 /**
@@ -502,7 +485,7 @@ async function giveNumber(
  * nothing waits on its own row that moving the login would leave behind — a
  * premium period, a code or invitation, a payment, a rating, a year's decision.
  */
-async function accountIsBlank(db: Db, userId: string): Promise<boolean> {
+export async function accountIsBlank(db: Db, userId: string): Promise<boolean> {
   if (await accountIsSomeone(db, userId)) return false;
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -575,11 +558,11 @@ async function accountIsSomeone(db: Db, userId: string): Promise<boolean> {
  * record at another centre, active or not (a workspace included), a class,
  * session, payout or workbook there, a staff role here, a family or assistant
  * link, or KayEdu's admin role. A login opens or leaves the whole person, so a
- * branch may only link, unlink — or, since UI2, vouch by a contact it typed
- * (`contactMayLink`) — when the person is nobody else's. A parent's link **to**
+ * branch may only link, unlink — or, since UI2, vouch by an email it typed
+ * (`emailMayLink`) — when the person is nobody else's. A parent's link **to**
  * the person as a student is not a record of theirs and does not count.
  */
-async function personReachesBeyond(db: Db, userId: string, centerId: string): Promise<boolean> {
+export async function personReachesBeyond(db: Db, userId: string, centerId: string): Promise<boolean> {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: {
@@ -609,19 +592,20 @@ async function personReachesBeyond(db: Db, userId: string, centerId: string): Pr
   return (await db.workbook.count({ where: { teacherId: userId, centerId: { not: centerId } } })) > 0;
 }
 
-/** "Linked account: <email/phone>" on a student's or teacher's page — the login's own contact. */
+/**
+ * "Linked account: <email/phone>" on a student's or teacher's page — the login's
+ * own contact. GO3 (D-GO3-9): its phone only while it is the one this branch
+ * already has, so a number the student changed and did not send stays theirs.
+ */
 export type LinkedAccountSummary = { linked: false } | { linked: true; email: string | null; phone: string | null };
 
-export async function linkedAccountSummary(
-  db: Db,
-  params: { centerId: string; userId: string; relation: LinkRelation },
-): Promise<LinkedAccountSummary | null> {
-  const user = await db.user.findFirst({
-    where: { id: params.userId, ...recordHere(params.centerId, params.relation) },
-    select: { authId: true, email: true, phone: true },
-  });
-  if (!user) return null;
-  return user.authId ? { linked: true, email: user.email, phone: user.phone } : { linked: false };
+export function linkedAccountOf(record: {
+  phone: string | null;
+  user: { authId: string | null; email: string | null; phone: string | null };
+}): LinkedAccountSummary {
+  const { user } = record;
+  if (!user.authId) return { linked: false };
+  return { linked: true, email: user.email, phone: user.phone === record.phone ? user.phone : null };
 }
 
 export type AccountLinkResult =
@@ -638,6 +622,10 @@ export type AccountLinkResult =
  * on a person with no login again. Refused when the person is anyone's beyond
  * this branch's record (`personReachesBeyond`): a branch never moves another
  * centre's relation off a login. Audited `account.unlink` (ids only).
+ *
+ * GO3: the record then stands as anyone's again, but the login just taken off it
+ * is not asked "is this you?" about it until the branch writes the number again
+ * (`PhoneAnswer` UNLINKED) — else Unlink would undo itself.
  */
 export async function unlinkAccount(
   db: PrismaClient,
@@ -672,6 +660,10 @@ export async function unlinkAccount(
         termsVersion: null,
         termsAcceptedAt: null,
         declaredUnder15: null,
+        // GO3: who is asked "is this you?" — the login's too.
+        signupIntent: null,
+        alsoStudiesAt: null,
+        phoneShareAskAt: null,
       },
     });
     if (detached.count !== 1) return { ok: false, error: "notLinked" } as const;
@@ -696,8 +688,14 @@ export async function unlinkAccount(
         termsVersion: person.termsVersion,
         termsAcceptedAt: person.termsAcceptedAt,
         declaredUnder15: person.declaredUnder15,
+        signupIntent: person.signupIntent,
+        alsoStudiesAt: person.alsoStudiesAt,
       },
     });
+    await tx.phoneAnswer.updateMany({ where: { userId: person.id }, data: { userId: account.id } });
+    await closeQuestionsHere(tx, { centerId: params.centerId, recordUserId: person.id, accountUserId: account.id });
+    // A number they had sent this branch goes with them.
+    await tx.studentNewNumber.deleteMany({ where: { centerId: params.centerId, studentProfile: { userId: person.id } } });
 
     await writeAuditRow(tx, {
       centerId: params.centerId,
@@ -710,6 +708,32 @@ export async function unlinkAccount(
     });
     return { ok: true, userId: person.id } as const;
   }, WRITE_TRANSACTION_OPTIONS);
+}
+
+/** The records this branch keeps are not asked again of the login it just took off them, as they stand. */
+async function closeQuestionsHere(
+  tx: Prisma.TransactionClient,
+  { centerId, recordUserId, accountUserId }: { centerId: string; recordUserId: string; accountUserId: string },
+): Promise<void> {
+  const held = { centerId, userId: recordUserId, phone: { not: null } };
+  const written = { id: true, phone: true, phoneWrittenAt: true } as const;
+  const [profiles, memberships] = await Promise.all([
+    tx.studentProfile.findMany({ where: held, select: written }),
+    tx.membership.findMany({ where: { ...held, role: "TEACHER" }, select: written }),
+  ]);
+  const answer = (record: { phone: string | null; phoneWrittenAt: Date | null }) => ({
+    userId: accountUserId,
+    centerId,
+    kind: "UNLINKED" as const,
+    phone: record.phone!,
+    phoneWrittenAt: record.phoneWrittenAt,
+  });
+  await tx.phoneAnswer.createMany({
+    data: [
+      ...profiles.map((record) => ({ ...answer(record), studentProfileId: record.id })),
+      ...memberships.map((record) => ({ ...answer(record), membershipId: record.id })),
+    ],
+  });
 }
 
 /** The account a staff member looks up to link by hand — by exact phone or email. */

@@ -161,8 +161,19 @@ export const studentUpdateSchema = z
     ...base,
     ...studentFields,
     studentProfileId: recordId,
+    // GO3 (D-GO3-5): whose the new phone is, asked only on a record that belongs
+    // to an account. Absent = not asked yet; the server then asks and saves nothing.
+    phoneChange: z.enum(["sameStudent", "wrongPerson"]).optional(),
   })
   .superRefine(refineParentName);
+
+/** GO3 (D-GO3-9): the number a student sent — Use it / Ignore. */
+export const newNumberSchema = z.object({
+  ...base,
+  studentProfileId: recordId,
+  newNumberId: recordId,
+  use: z.enum(["true", "false"]).transform((value) => value === "true"),
+});
 
 export const studentActionSchema = z.object({
   ...base,
@@ -295,7 +306,9 @@ export type MatchCandidate = {
 export type PeopleActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted" | "matchFound" | "generated";
+  status?: "created" | "saved" | "deleted" | "matchFound" | "generated" | "askWhose";
+  /** GO3 (D-GO3-5): minutes until this student's phone may change again (`tooManyPhoneChanges`). */
+  minutes?: number;
   match?: MatchCandidate;
   /** A short-lived signed URL for a freshly generated ID card. */
   downloadUrl?: string;

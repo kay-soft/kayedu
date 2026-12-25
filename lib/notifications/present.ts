@@ -205,6 +205,19 @@ export async function presentNotifications(
         text = t("kinds.ACCOUNT_LINKED", { branch });
         break;
       }
+      // GO3 (D-GO3): "<branch> has a record with your phone number", a record
+      // the branch took off the reader's account, and a student's new number —
+      // the branch's own record's name, as ACCOUNT_LINKED_BRANCH reads it.
+      case "PHONE_RECORD_FOUND":
+      case "RECORD_UNLINKED": {
+        text = t(`kinds.${row.kind}`, { branch });
+        break;
+      }
+      case "STUDENT_NEW_NUMBER": {
+        const name = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        text = t("kinds.STUDENT_NEW_NUMBER", { name: name ? isolate(name) : fallback, branch });
+        break;
+      }
       case "ACCOUNT_LINKED_BRANCH": {
         const name = row.centerId && payload.userId ? subjects.linkedPeople.get(`${row.centerId}:${payload.userId}`) : undefined;
         text = t("kinds.ACCOUNT_LINKED_BRANCH", { name: name ? isolate(name) : fallback, branch });
@@ -221,7 +234,7 @@ export async function presentNotifications(
       }
       // AA10 (T33): "<name> joined <workspace> through your registration link".
       case "WORKSPACE_JOINED": {
-        const name = row.centerId && payload.studentProfileId ? subjects.workspaceProfiles.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        const name = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
         text = t("kinds.WORKSPACE_JOINED", { name: name ? isolate(name) : fallback, workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback });
         break;
       }

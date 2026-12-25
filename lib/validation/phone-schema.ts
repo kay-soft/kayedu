@@ -3,7 +3,7 @@ import { z } from "zod";
 // Relative import on purpose (matches lib/validation/people.ts and
 // lib/validation/sessions.ts): this module stays resolvable outside the
 // Next.js runtime, so the gate scripts can exercise the real schema.
-import { normalizePhone } from "../phone.ts";
+import { PHONE_INPUT_MAX, normalizePhone } from "../phone.ts";
 
 /**
  * The one zod phone schema every form-parsing schema in the app shares (M18,
@@ -18,7 +18,7 @@ import { normalizePhone } from "../phone.ts";
 export const optionalPhone = z
   .string()
   .trim()
-  .max(20, "tooLong")
+  .max(PHONE_INPUT_MAX, "tooLong")
   .optional()
   .transform((value, ctx) => {
     if (!value || value.length === 0) return null;
@@ -38,7 +38,7 @@ export const optionalPhone = z
 export const requiredPhone = z
   .string()
   .trim()
-  .max(20, "tooLong")
+  .max(PHONE_INPUT_MAX, "tooLong")
   .transform((value, ctx) => {
     if (value.length === 0) {
       ctx.addIssue({ code: "custom", message: "required" });

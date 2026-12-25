@@ -5,7 +5,7 @@ import type { Prisma, PrismaClient, Role, User } from "@prisma/client";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
-import { phonePlace } from "./account-link.ts";
+import { phonePlace, takeFromRecord } from "./account-link.ts";
 import { accountPhone, phoneVerificationOn } from "../auth/phone-verification.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -44,7 +44,8 @@ export type AccountProfileResult = { ok: true } | { ok: false; fieldErrors: { ph
  * or a person a branch created) is refused, and nothing is written. A change
  * is audited `account.phone.change` on the same transaction — whether a
  * phone is set, never the number (D-20). It never links a person to a branch
- * record: that is a new sign-up's (`lib/db/account-link.ts`). AA9 (T8): a new
+ * record: a number asks, one centre at a time (`lib/db/phone-questions.ts`),
+ * and no centre's own copy changes (D-GO3-9). AA9 (T8): a new
  * phone does link the account as the parent of a child whose parent phone it
  * is (`lib/db/family-auto-link.ts`), on the same transaction.
  *
@@ -71,8 +72,11 @@ export async function updateAccountProfile(
     if (phoneChanged && input.phone) {
       const holder = await tx.user.findUnique({ where: { phone: input.phone }, select: { id: true } });
       if (holder && holder.id !== userId) {
-        waits = (await phonePlace(tx, input.phone, userId, env)) === "waits";
-        if (!waits) return { ok: false, fieldErrors: { phone: "phoneInUse" } } as const;
+        const place = await phonePlace(tx, input.phone, userId, env);
+        if (place === "taken") return { ok: false, fieldErrors: { phone: "phoneInUse" } } as const;
+        waits = place === "waits";
+        // GO3: a person with no login gives it up, as at sign-up.
+        if (place === "takes") await takeFromRecord(tx, input.phone);
       }
     }
     const numbers = waits ? { phone: null, pendingPhone: input.phone } : { phone: input.phone, pendingPhone: null };
@@ -134,6 +138,24 @@ export async function accountByConfirmedPhone(
 ): Promise<User | null> {
   if (!phoneVerificationOn(env)) return null;
   return db.user.findFirst({ where: { phone, phoneConfirmedAt: { not: null }, authId: { not: null } } });
+}
+
+// ── Whose records are asked about, and who gets a new number (GO3) ──────────
+
+/**
+ * "I also study at a center" (D-GO3-8), pressed and confirmed once by an account
+ * that is not asked about student records. Own row only. It opens nothing: from
+ * then on the account's own confirmed phone is asked about too
+ * (`lib/db/phone-questions.ts`), and its children stay linked.
+ */
+export async function setAlsoStudies(db: Db, userId: string, now: Date = new Date()): Promise<void> {
+  await db.user.updateMany({ where: { id: userId, authId: { not: null }, alsoStudiesAt: null }, data: { alsoStudiesAt: now } });
+}
+
+/** "Send it to your centers?" is asked once (D-GO3-9): true for the one answer that closed it. */
+export async function closeShareAsk(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+  const { count } = await tx.user.updateMany({ where: { id: userId, phoneShareAskAt: { not: null } }, data: { phoneShareAskAt: null } });
+  return count === 1;
 }
 
 /** Today as `User.lastUsedOn` stores it: a UTC day. */

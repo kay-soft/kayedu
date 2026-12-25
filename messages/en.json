@@ -299,7 +299,6 @@
       "joining": "You're joining {branch} as {role}",
       "inviteSubtitle": "Create your account to accept the invitation.",
       "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
-      "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history.",
       "phoneHintPlain": "An Egyptian mobile. It is your account's number.",
       "subject": "Subject you teach",
       "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
@@ -310,7 +309,8 @@
         "no": "No",
         "ask": "Ask a parent or guardian to agree. Your branch will give them a form to sign, or they can confirm from their own KayEdu account."
       },
-      "phoneHintConfirm": "An Egyptian mobile. You can confirm it with a code after this step."
+      "phoneHintConfirm": "An Egyptian mobile. You can confirm it with a code after this step.",
+      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -365,7 +365,7 @@
       "required": "This field is required.",
       "tooLong": "This value is too long.",
       "invalidEmail": "Enter a valid email address.",
-      "invalidPhone": "Enter a valid Egyptian mobile number.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "passwordTooShort": "Password must be at least 8 characters.",
       "passwordNeedsLetter": "Password must include at least one letter.",
       "passwordNeedsDigit": "Password must include at least one digit.",
@@ -383,7 +383,7 @@
       "rateLimited": "Too many attempts — wait a few minutes and try again.",
       "emailNotConfirmed": "Confirm your email address first, then accept the invitation.",
       "intentRequired": "Choose how you are joining.",
-      "phoneHasAccount": "This phone number already has an account — sign in instead. Is this a new number for you? Contact KayEdu.",
+      "phoneHasAccount": "This phone number already has an account — sign in instead. Is this a new number for you? Contact KayEdu. Sharing a phone with a brother or sister? Use another number, and ask your center to write it on your record.",
       "termsRequired": "Tick the box to agree before you continue.",
       "under15Required": "Choose yes or no.",
       "invalidSignIn": "Wrong phone, email or password.",
@@ -635,7 +635,7 @@
       "required": "This field is required.",
       "tooLong": "This value is too long.",
       "invalidEmail": "Enter a valid email address.",
-      "invalidPhone": "Enter a valid Egyptian mobile number.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "contactRequired": "Add a phone number or an email — a teacher needs one to be matched and to sign in later.",
       "samePromotionGrade": "Choose a different grade to promote to.",
       "contactConflict": "The email and the phone belong to two different people. Correct one of them, or ask a super admin to merge the identities.",
@@ -668,7 +668,10 @@
       "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again.",
       "supportNoConsent": "Support mode can't change a guardian's consent. Only the branch can.",
       "consentAlreadyReceived": "The consent is already recorded.",
-      "consentNotReceived": "No consent is recorded, so there is nothing to remove."
+      "consentNotReceived": "No consent is recorded, so there is nothing to remove.",
+      "tooManyPhoneChanges": "You can change this number again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "newNumberGone": "This number is not waiting any more. Reload the page.",
+      "recordChanged": "This record was changed a moment ago. Reload the page, then try again."
     },
     "listFilters": {
       "open": "Filters",
@@ -1009,6 +1012,22 @@
       "nothingBlocked": "Nothing is blocked while the consent is missing.",
       "saved": "Consent saved.",
       "printHint": "Give the form to the parent or guardian to sign, then record it here."
+    },
+    "phoneChange": {
+      "hint": "New number? Change it here. Don't add the student again.",
+      "question": "This record belongs to a KayEdu account. Whose is the new number?",
+      "sameStudent": "Same student, new number",
+      "sameStudentHint": "Only the number changes here. The account stays linked.",
+      "wrongPerson": "Wrong person",
+      "wrongPersonHint": "Takes this record off that account. Its classes, attendance and payments stay here, and the owner of the new number is asked if it is theirs.",
+      "pickOne": "Choose one, then save again. Nothing was saved yet."
+    },
+    "newNumber": {
+      "title": "This student has a new number",
+      "body": "The student confirmed <phone></phone> and sent it to you. Use it here?",
+      "use": "Use it",
+      "ignore": "Ignore",
+      "answered": "Saved."
     }
   },
   "Classes": {
@@ -5227,7 +5246,8 @@
         "confirmed": "Confirmed",
         "unconfirmed": "Not confirmed"
       },
-      "confirmPhone": "Confirm it"
+      "confirmPhone": "Confirm it",
+      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records."
     },
     "onFile": {
       "title": "How {branch} has you on file",
@@ -5266,7 +5286,7 @@
       "required": "This field is required.",
       "tooLong": "This is too long.",
       "invalidEmail": "Enter a valid email address.",
-      "invalidPhone": "Enter a valid Egyptian mobile number.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "passwordTooShort": "Password must be at least 8 characters.",
       "passwordNeedsLetter": "Password must include at least one letter.",
       "passwordNeedsDigit": "Password must include at least one digit.",
@@ -5557,7 +5577,7 @@
       "reasonRequired": "Give a reason — it is kept on the record.",
       "required": "This field is required.",
       "tooLong": "This value is too long.",
-      "invalidPhone": "Enter a valid Egyptian mobile number."
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015."
     }
   },
   "Onboarding": {
@@ -5945,7 +5965,10 @@
       "REQUEST_TEACHER_DECLINED": "{type, select, NEW_CLASS {{teacher} declined your changes to their class request at {branch}.} NEW_SESSION {{teacher} declined your changes to their session request at {branch}.} other {{teacher} declined your changes to their reschedule request at {branch}.}}",
       "REQUEST_EXPIRED": "{type, select, NEW_CLASS {{teacher} didn’t confirm your changes to their class request at {branch} in time. The request has expired.} NEW_SESSION {{teacher} didn’t confirm your changes to their session request at {branch} in time. The request has expired.} other {{teacher} didn’t confirm your changes to their reschedule request at {branch} in time. The request has expired.}}",
       "PASSWORD_RESET": "Your password was changed with \"Forgot password?\". If it wasn't you, change it now and contact KayEdu.",
-      "PHONE_REMOVED": "The phone number was removed from your account, because it now belongs to someone else. Add your number in Account."
+      "PHONE_REMOVED": "The phone number was removed from your account, because it now belongs to someone else. Add your number in Account.",
+      "PHONE_RECORD_FOUND": "{branch} has a record with your phone number. Is it you?",
+      "RECORD_UNLINKED": "{branch} took a student record off your account, because it belongs to someone else.",
+      "STUDENT_NEW_NUMBER": "{name} has a new phone number. Open their page at {branch} to use it or ignore it."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6268,7 +6291,7 @@
       "notFound": "Choose one from the list.",
       "required": "Required.",
       "tooLong": "Too long.",
-      "invalidPhone": "Enter a valid Egyptian mobile number.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "noPhone": "This account has no phone number.",
       "releaseReasonRequired": "Write why the number is released."
     },
@@ -6404,7 +6427,8 @@
       "branch": "per branch",
       "link": "per link",
       "phone": "per phone number",
-      "total": "for all of KayEdu"
+      "total": "for all of KayEdu",
+      "student": "per student"
     },
     "window": {
       "minutes": "{count, plural, one {minute} other {# minutes}}",
@@ -6494,7 +6518,9 @@
       "phoneCodePerUserDay": "Codes sent for one account in a day",
       "phoneCodePerIp": "Codes asked for from one network",
       "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
-      "phoneCodeTryPerIp": "Code tries per network"
+      "phoneCodeTryPerIp": "Code tries per network",
+      "studentPhoneChangePerStudent": "Phone changes on one student's record",
+      "phoneAnswerPerUser": "“That's me” and “Not me” answers per account"
     },
     "edit": {
       "open": "Edit",
@@ -7121,7 +7147,7 @@
     },
     "errors": {
       "phoneRequired": "Enter the student's phone number.",
-      "invalidPhone": "Enter an Egyptian mobile number, e.g. 01012345678.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "duplicatePhone": "A student with this phone is already in this workspace.",
       "nameRequired": "Enter a name.",
       "tooLong": "Use 60 characters or fewer.",
@@ -7254,7 +7280,7 @@
       "invalidTimeRange": "The end time must be after the start time.",
       "invalidNumber": "Enter a whole number.",
       "invalidAmount": "Enter an amount in EGP, like 150 or 150.50.",
-      "invalidPhone": "Enter an Egyptian mobile number, like 010 1234 5678.",
+      "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "invalidDate": "Enter a valid date.",
       "endBeforeStart": "The end date must be on or after the start date.",
       "periodTooLong": "A class period can be at most a year long.",
@@ -8449,7 +8475,7 @@
   "AccountLink": {
     "label": "Linked account",
     "notLinked": "Not linked yet",
-    "noContact": "Linked (no email or phone on the account)",
+    "noContact": "Linked (no email on the account)",
     "unlink": "Unlink",
     "unlinkTitle": "Unlink this account?",
     "unlinkBody": "The login keeps working as a new, empty account. This record and all its history stay here, not linked to anyone.",
@@ -8473,7 +8499,7 @@
       "sameAccount": "This is already this person's account.",
       "alreadyLinked": "This person is already linked to an account.",
       "notLinked": "This person isn't linked to an account.",
-      "recordElsewhere": "This person also has another record on KayEdu, so staff can't link an account to it here. Contact KayEdu.",
+      "recordElsewhere": "Staff can't link an account here. Ask the student to confirm their number in their KayEdu account. They will then be asked about this record.",
       "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
       "notFound": "This record no longer exists.",
       "forbidden": "You are not allowed to do this.",
@@ -9382,6 +9408,7 @@
             [
               "Your name in English and in Arabic, your email and your mobile number.",
               "Whether you confirmed your mobile number, and the last day you used KayEdu.",
+              "Your answers to “Is this you?”: which center's record you said is yours or not, and when.",
               "Your password, in a protected form that nobody can read.",
               "Your language, light or dark, and the page you start on.",
               "The version of these pages you agreed to, and when.",
@@ -9454,7 +9481,9 @@
         "branches": {
           "title": "Each branch keeps its own record",
           "blocks": [
-            "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it."
+            "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it.",
+            "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.",
+            "If you change your number, no center is told unless you choose to send it."
           ]
         },
         "where": {
@@ -9705,5 +9734,58 @@
       "expires": "This code expires in {minutes} minutes."
     },
     "testModeFor": "This is the message <phone></phone> will get."
+  },
+  "PhoneRecords": {
+    "title": "Is this you?",
+    "description": "These centers have a record with your phone number. Press “That's me” only for your own record.",
+    "siblings": "Do you share this phone with a brother or sister? Press “Not me” on their record.",
+    "teacher": "Teacher",
+    "yes": "That's me",
+    "no": "Not me",
+    "yesDone": "Done. This center is in your account now.",
+    "noTitle": "Are you sure?",
+    "noBody": "The record at {branch} will not be added to your account. The center is not told. You can undo this in Account for 7 days.",
+    "noDone": "Done. You can undo this in Account for 7 days.",
+    "childTitle": "Is this record yours, not your child's?",
+    "childBody": "This record belongs to a child who is linked to you. If you go on, it becomes yours and leaves your child.",
+    "oneTeacher": "Your past classes can come with you from one of these centers only. The others will then disappear from this list: ask them to invite you by email, or ask to teach there.",
+    "later": "Answer later",
+    "continue": "Continue",
+    "emptyTitle": "Nothing to answer",
+    "emptyBody": "When a center writes your number on a record, you will see it here.",
+    "notice": {
+      "title": "{count, plural, one {A center has a record with your phone number} other {# centers have a record with your phone number}}",
+      "body": "Is it you? Nothing opens until you answer.",
+      "open": "Answer"
+    },
+    "account": {
+      "title": "Centers with your number",
+      "description": "Which centers' records are yours.",
+      "undoTitle": "You said “Not me”",
+      "until": "You can undo this until {date}.",
+      "undo": "Undo",
+      "undone": "Done. You can answer it again.",
+      "also": "I also study at a center",
+      "alsoHint": "For a parent who is a student too. We will then ask you about student records with your own number.",
+      "alsoTitle": "Do you also study at a center?",
+      "alsoBody": "We will ask you about student records with your own number. This opens nothing by itself, and your children stay linked to you.",
+      "alsoConfirm": "Yes, I study too",
+      "alsoDone": "Saved. We will ask you about student records too.",
+      "alsoOn": "You also study at a center. We ask you about student records with your own number."
+    },
+    "share": {
+      "title": "Send your new number to your centers?",
+      "body": "These centers have another number for you: {centers}. Each one decides whether to use the new one.",
+      "yes": "Send it",
+      "no": "Don't send",
+      "sent": "Sent to your centers.",
+      "notSent": "No center was told."
+    },
+    "errors": {
+      "gone": "This is not open any more. Reload the page.",
+      "tooLate": "The 7 days are over, so this can't be undone.",
+      "rateLimited": "Too many answers. Wait a while, then try again.",
+      "failed": "Something went wrong. Try again."
+    }
   }
 }

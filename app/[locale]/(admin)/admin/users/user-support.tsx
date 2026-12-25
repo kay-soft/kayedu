@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { PHONE_INPUT_MAX } from "@/lib/phone";
 import { BAN_REASON_MAX } from "@/lib/admin-user-filters";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { type StudyPickerData } from "@/lib/student-grade-options";
@@ -351,7 +352,7 @@ function EditUserDialog({
             type="tel"
             inputMode="tel"
             dir="ltr"
-            maxLength={20}
+            maxLength={PHONE_INPUT_MAX}
             defaultValue={contactPhone}
             aria-describedby="admin-user-contactPhone-hint"
             aria-invalid={fieldError("contactPhone") ? true : undefined}

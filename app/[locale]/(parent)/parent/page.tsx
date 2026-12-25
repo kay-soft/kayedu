@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History, Link2, Users } from "lucide-react";
 
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -204,6 +205,8 @@ export default async function ParentPage({
   const locale = await getLocale();
 
   const tErrors = await getTranslations("Family.errors");
+  // GO3 (D-GO3-8): a parent who teaches, or who also studies at a centre. A link only.
+  const phoneQuestions = <PhoneQuestionsNotice userId={session.user.id} next={ROUTES.parentHome} />;
   const withoutBranch = session.linkedChildren.filter((child) => child.branchCount === 0);
   const linkAnother = (
     <LinkButton href={accountPath("parent")} variant="outline" className="w-full sm:w-fit">
@@ -218,6 +221,7 @@ export default async function ParentPage({
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("subtitle")} />
+        {phoneQuestions}
         <Card>
           <CardContent className="flex flex-col gap-4">
             <EmptyState
@@ -239,6 +243,7 @@ export default async function ParentPage({
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("subtitle")} action={linkAnother} />
+        {phoneQuestions}
         <EmptyState
           icon={<Users />}
           tone="info"
@@ -308,6 +313,7 @@ export default async function ParentPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} action={linkAnother} />
+      {phoneQuestions}
 
       {withoutBranch.length > 0 ? (
         <FormMessage tone="info">

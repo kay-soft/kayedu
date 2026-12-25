@@ -57,7 +57,7 @@ async function freePhone(prisma: PrismaClient): Promise<string> {
 const national = (phone: string) => `0${phone.slice(3)}`;
 
 /** The template texts, as the route builds them (both headers from the messages). */
-function importTexts(kind: ImportKind, locale: "ar" | "en"): ImportTexts {
+export function importTexts(kind: ImportKind, locale: "ar" | "en"): ImportTexts {
   const en = messages("en").PeopleImport;
   const ar = messages("ar").PeopleImport;
   const own = locale === "ar" ? ar : en;

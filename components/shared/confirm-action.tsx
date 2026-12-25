@@ -25,6 +25,7 @@ export function ConfirmAction({
   title,
   description,
   confirmLabel,
+  cancelLabel,
   action,
   fields,
   disabled,
@@ -41,6 +42,8 @@ export function ConfirmAction({
   description: string;
   /** Defaults to the trigger's label. */
   confirmLabel?: string;
+  /** Defaults to "Keep it" — wrong where nothing is kept (GO3: "Are you sure?" on an answer). */
+  cancelLabel?: string;
   /** The form action the one-tap form used (`useActionState`'s, or a Server Action). */
   action: (formData: FormData) => void | Promise<void>;
   /** Hidden fields posted with it. */
@@ -77,7 +80,7 @@ export function ConfirmAction({
       }
       title={title}
       description={description}
-      cancelLabel={t("keep")}
+      cancelLabel={cancelLabel ?? t("keep")}
       submitLabel={confirmLabel ?? label}
       submitVariant={tone}
       formProps={{

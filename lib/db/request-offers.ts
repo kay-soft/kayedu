@@ -348,7 +348,7 @@ async function lockRow(tx: Tx, centerId: string, requestId: string): Promise<Loc
  * OWNERs and its active MANAGERs (their own membership there, or a branch
  * grant to it).
  */
-async function branchLeadIds(tx: Tx, centerId: string): Promise<string[]> {
+export async function branchLeadIds(tx: Tx, centerId: string): Promise<string[]> {
   const center = await tx.center.findUnique({ where: { id: centerId }, select: { organizationId: true } });
   if (!center) return [];
   const rows = await tx.membership.findMany({

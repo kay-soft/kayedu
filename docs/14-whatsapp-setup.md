@@ -93,7 +93,9 @@ In Vercel → the project → Settings → Environment Variables → Production:
 | `WHATSAPP_PHONE_NUMBER_ID` | the Phone number ID from step 3 |
 | `PHONE_CODE_ON_SCREEN` | **delete it.** KayEdu refuses to start with test mode and WhatsApp keys together |
 
-Then deploy again. Two more switches are now safe, because only a proved phone links anything: set `SIGNUP_PHONE_AUTOLINK` and `PARENT_PHONE_AUTOLINK` to `true` to link a student or teacher to a center's record, and a parent to their child, when they confirm their phone.
+Then deploy again. Two more switches are now safe, because only a proved phone counts. Set both to `true`:
+- `SIGNUP_PHONE_AUTOLINK`: a student or teacher who confirms their phone is asked "Is this you?" for each center that wrote it on a record.
+- `PARENT_PHONE_AUTOLINK`: a parent who confirms their phone is linked to their child.
 
 Only if you chose another template name: `WHATSAPP_TEMPLATE_NAME`. Only if a developer asks: `WHATSAPP_GRAPH_VERSION` (now `v27.0`).
 

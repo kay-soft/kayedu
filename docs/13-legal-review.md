@@ -23,6 +23,8 @@ Everything below is in the database (Supabase) unless the last column says other
 | Everyone with an account | Password, stored so that nobody can read it; sign-in times | The person | Supabase's sign-in service |
 | Everyone with an account | Whether the mobile number was confirmed with a code, a number waiting to be confirmed, and the last **day** the account was used | The app | |
 | Everyone with an account | A code sent by WhatsApp: stored so that nobody can read it, deleted once used, or about a day after it stops working | The app | WhatsApp (Meta), when it is switched on |
+| Everyone with an account | "Not me" to a center's record: which record, the number, when, and whether it was undone. Whether a parent said "I also study at a center" | The account's owner | |
+| Student, at one branch | A new mobile number the student sent, until the branch uses or ignores it | The student | |
 | A number KayEdu took off an account | The number, the reason and when | KayEdu staff | |
 | Everyone with an account | The version of the Terms and Privacy Policy they agreed to, and when | The app | |
 | Everyone with an account | Notices inside the app | The app | |
@@ -54,6 +56,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Teacher's assistant | Only what the teacher allows |
 | Linked parent | Their child's schedule, attendance, payments, purchases, homework and visible results. Never another child's |
 | Student | Their own record |
+| The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me" |
 | Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. Nothing about a student |
 | **KayEdu staff** | See section 4 |
 
@@ -111,6 +114,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 - **Accounts older than this feature were never asked.** They show as "Not known yet" until the branch says.
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
+- **A wrong or shared number shows a name.** If a center writes a wrong number on a student's record, the owner of that number sees the center's name and the student's name, and could press "That's me". The center can take the record back: it changes the number and chooses "Wrong person". Brothers and sisters who share a phone see each other's names the same way.
 - **The 5 years for logs is our own guess,** not a legal answer.
 
 ## 8. When the text is approved

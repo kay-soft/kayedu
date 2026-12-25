@@ -11,6 +11,7 @@ import {
   AssistantSection,
   DefaultSubjectSection,
   FamilySection,
+  PhoneRecordsSection,
   PremiumSection,
   PrivateClassSection,
   SignatureSection,
@@ -26,13 +27,14 @@ import { LegalLinks } from "@/components/legal/legal-links";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { emailChangeMode } from "@/lib/auth/auth-config";
+import { emailChangeMode, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
 import { accountPhone, phoneToConfirm, phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
+import { alsoStudiesState } from "@/lib/db/phone-questions";
 import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { HubShell } from "@/components/shell/hub-shell";
@@ -64,7 +66,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass, alsoStudies] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
@@ -73,6 +75,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
     shellExperiences(user.id, null),
     // Z3 (D-Z03 item 1): who is offered "Join a private class".
     offersPrivateClassJoinTo(user),
+    // GO3 (D-GO3-8): "off" is a parent who is not asked about student records.
+    alsoStudiesState(prisma, user),
   ]);
   const defaultRow = experiences?.defaultKey
     ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
@@ -99,6 +103,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               phone={accountPhone(user) ?? ""}
               // GO2 (D-GO2): said only where phones are verified, and only for an account that has one.
               phoneState={phoneVerificationOn() && accountPhone(user) ? (phoneToConfirm(user) ? "unconfirmed" : "confirmed") : null}
+              asksAboutRecords={signupPhoneAutoLinkEnabled() && alsoStudies !== "off"}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 
@@ -167,6 +172,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
           </div>
           {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
           <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            {/* GO3 (D-GO3): whose records a branch wrote this account's number on. */}
+            <PhoneRecordsSection user={user} />
             <StudyDetailsSection user={user} />
             <FamilySection user={user} />
           </div>

@@ -3068,7 +3068,7 @@ async function seedParents(centres: Centre[]) {
  * one is left as it is.
  */
 /**
- * Z13 (D-Z13): the two people a sign-up can be linked to by phone — a
+ * Z13 (D-Z13; GO3, D-GO3-2): the two people a sign-up is asked about by phone — a
  * Downtown student (enrolled in a class there, so the portal has something to
  * show) and a Nasr City teacher, both with no email and no login. Through the
  * real writers (`createPerson` + the student code + the profile, as

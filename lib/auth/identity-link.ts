@@ -6,9 +6,9 @@ import { z } from "zod";
 // `npm run check:security` runs the REAL linking rule, not a copy of it.
 import { normalizeEmail } from "../identity.ts";
 import { knownTermsVersion } from "../legal.ts";
-import { normalizePhone } from "../phone.ts";
+import { PHONE_INPUT_MAX, normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
-import { findLinkTarget, linkLoginToPerson, phonePlace } from "../db/account-link.ts";
+import { findLinkTarget, linkLoginToPerson, phonePlace, takeFromRecord } from "../db/account-link.ts";
 import { linkChildrenOfAccount } from "../db/family-auto-link.ts";
 import { phoneVerificationOn } from "./phone-verification.ts";
 import { checkRateLimits } from "../rate-limit.ts";
@@ -36,7 +36,7 @@ export type AuthIdentity = {
 /**
  * What a login resolves to (SEC-2a; Z13, D-Z13):
  * - `user` — the app `User` this login is linked to: on first sight, a
- *   person a branch created whose phone (then email) equals the login's
+ *   person a branch created whose email equals the login's
  *   (`lib/db/account-link.ts`), else a new `User`;
  * - `unconfirmed` — `REQUIRE_EMAIL_CONFIRMATION=true` and Supabase has not
  *   confirmed the email: no app `User` at all, nothing created or linked;
@@ -73,7 +73,7 @@ const metadataSchema = z.object({
   // F4: client-controlled like the rest — anything but one of the three
   // values is dropped. It routes onboarding and authorises nothing.
   signup_intent: z.enum(["STUDENT", "PARENT", "TEACHER"]).optional().catch(undefined),
-  phone: capped(20).optional(),
+  phone: capped(PHONE_INPUT_MAX).optional(),
   // AA4 (T35): a teacher's default subject, picked on the sign-up form — checked
   // against the catalog before it is stored, and dropped when it is not on offer.
   default_subject: z.string().trim().max(64).optional().catch(undefined),
@@ -157,18 +157,20 @@ function isUniqueViolation(error: unknown): boolean {
  *    and no other person holds it; `emailVerifiedAt` mirrors Supabase. The
  *    change is audited `account.email.change` (F2) in the same transaction.
  *    A phone or email never moves a login that is already someone.
- * 2. Z13 (D-Z13, reversing D-01; re-decided at UI2, D-UI2-1/-2): a new login
- *    whose phone — then email — equals a person a branch created who has no
+ * 2. Z13 (D-Z13, reversing D-01; re-decided at UI2, D-UI2-1, and GO3): a new
+ *    login whose **email** equals that of a person a branch created who has no
  *    login is **linked to that person at once**, in one transaction (audited
- *    `account.link`, the person told). A contact on a branch's record counts
- *    only while the person is nobody else's; the phone counts only with
- *    SIGNUP_PHONE_AUTOLINK on — and, while phone verification is on (GO2), not
- *    here at all: it links when it is confirmed. Ambiguous matches link nobody. Rate-limited
- *    with the identity-lookup limit (D-08): a limit hit makes a normal
- *    account. Nobody linked: a normal account, and nothing says why.
+ *    `account.link`, the person told). One on a branch's record counts only
+ *    while the person is nobody else's, and a login that joined as PARENT never
+ *    becomes a person with a student record (D-GO3-8). Ambiguous matches link
+ *    nobody. Rate-limited with the identity-lookup limit (D-08): a limit hit
+ *    makes a normal account. Nobody linked: a normal account, and nothing says
+ *    why. **The phone links nobody (GO3):** each branch that wrote it on a
+ *    record is a question for its owner (`lib/db/phone-questions.ts`).
  * 3. Otherwise a new `User` is created for the login — with the sign-up's
- *    phone when no one holds it. GO2: while verification is on, a number someone
- *    else holds unconfirmed waits on `pendingPhone` until she confirms it.
+ *    phone when no one holds it (`phonePlace`; GO3: a person with no login gives
+ *    it up). GO2: while verification is on, a number someone else holds
+ *    unconfirmed waits on `pendingPhone` until she confirms it.
  * 4. AA9 (T8, D-AA9): either way, the account's phone then links it as the
  *    parent of every child whose parent phone equals it
  *    (`lib/db/family-auto-link.ts`, behind PARENT_PHONE_AUTOLINK), on the
@@ -209,7 +211,7 @@ export async function resolveAppIdentity(
         ? await tx.catalogSubject.findFirst({ where: { id: profile.defaultSubjectId, active: true }, select: { id: true } })
         : null;
       // Rule 2: the automatic link.
-      const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }, env) : null;
+      const target = mayLook ? await findLinkTarget(tx, { email, signupIntent: profile.signupIntent }) : null;
       if (target) {
         const linked = await linkLoginToPerson(tx, {
           authId: identity.id,
@@ -219,6 +221,7 @@ export async function resolveAppIdentity(
           firstNameAr: profile.firstNameAr,
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
+          signupIntent: profile.signupIntent,
           terms,
           declaredUnder15: profile.declaredUnder15,
         }, target, new Date(), env);
@@ -240,7 +243,8 @@ export async function resolveAppIdentity(
         await tx.user.update({ where: { id: emailHolder.id }, data: { email: null, emailVerifiedAt: null } });
       }
       const place = profile.phone ? await phonePlace(tx, profile.phone, null, env) : "free";
-      const phoneTaken = place !== "free";
+      if (profile.phone && place === "takes") await takeFromRecord(tx, profile.phone);
+      const phoneTaken = place === "waits" || place === "taken";
       const created = await tx.user.create({
         data: {
           authId: identity.id,

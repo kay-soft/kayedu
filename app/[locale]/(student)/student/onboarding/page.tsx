@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { OnboardingFlow } from "@/app/[locale]/(student)/student/onboarding/onboarding-flow";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { getCurrentUser } from "@/lib/auth/session";
 import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
@@ -41,6 +42,8 @@ export default async function StudentOnboardingPage() {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
       <PageHeader title={t("title")} description={t("description")} />
+      {/* GO3 (D-GO3-2): a centre may have registered this student already. */}
+      <PhoneQuestionsNotice userId={user!.id} next="/" />
       <OnboardingFlow
         data={data}
         gradeId={user!.gradeId ?? ""}

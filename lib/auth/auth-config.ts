@@ -41,11 +41,11 @@ export function parentPhoneAutoLinkEnabled(env: Env = process.env): boolean {
 }
 
 /**
- * UI2 (D-UI2-2): `SIGNUP_PHONE_AUTOLINK` — whether a phone typed at sign-up
- * links the new login to a person a branch registered
- * (lib/db/account-link.ts). "true" / "false" decide; unset means on everywhere
- * but a production deployment. While phone codes are on, the link happens when
- * the phone is confirmed, never when it is typed (GO2, D-GO2-9), so a real
+ * UI2 (D-UI2-2), re-decided at GO3 (D-GO3-2, -10): `SIGNUP_PHONE_AUTOLINK` —
+ * whether an account is asked "is this you?" about the records branches wrote
+ * its phone on (lib/db/phone-questions.ts); only "That's me" links. "true" /
+ * "false" decide; unset means on everywhere but a production deployment. While
+ * phone codes are on, only a confirmed phone asks (GO2, D-GO2-9), so a real
  * centre turns this on together with the WhatsApp keys (docs/00 §2.1 A). The
  * email link does not depend on it.
  */

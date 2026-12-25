@@ -2,6 +2,7 @@
 
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
+import { openPhoneQuestions } from "@/lib/db/phone-questions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
@@ -35,7 +36,7 @@ import {
 import { invitationByToken } from "@/lib/db/platform";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { redirect } from "@/lib/i18n/navigation";
-import { ROUTES, authConfirmUrl, confirmPhonePath, homePathForRole, safeNextPath } from "@/lib/routes";
+import { ROUTES, authConfirmUrl, confirmPhonePath, homePathForRole, phoneRecordsPath, safeNextPath } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   acceptInvitationSchema,
@@ -230,8 +231,8 @@ export async function signUpAction(
 
   // Z13 (D-Z13, the founder's decision — reverses D-02 (a)): the phone is the
   // account's, and unique. One another account already holds is refused here
-  // ("sign in instead"); one only a branch's record holds is how the sign-up
-  // is linked to that record (lib/db/account-link.ts). GO2 (D-GO2): while phones
+  // ("sign in instead"); one a branch's record holds is what "is this you?"
+  // is asked about (GO3, lib/db/phone-questions.ts). GO2 (D-GO2): while phones
   // are verified, only one another account confirmed — a number someone merely
   // typed is accepted here, and moves to whoever confirms it.
   if (await phoneHeldByAccount(prisma, phone)) return { fieldErrors: { phone: "phoneHasAccount" } };
@@ -279,8 +280,8 @@ export async function signUpAction(
     return { status: "emailConfirmationRequired", email };
   }
 
-  // Z13 (D-Z13): a person a branch registered with this phone (then email)
-  // is this account from now on — linked here, in one transaction.
+  // A person a branch registered with this email is this account from now on
+  // (D-Z13) — linked here, in one transaction. By phone she is asked (GO3).
   const identity = await syncUserFromAuth(data.user);
   if (identity.kind !== "user") {
     await supabase.auth.signOut();
@@ -307,15 +308,22 @@ export async function signUpAction(
     return {};
   }
 
-  const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
-
-  redirect({ href: confirmFirst(identity.user, target), locale });
+  // Without a `next` the root decides where she lands after a first step: one of them may give her a centre.
+  const target = safeNextPath(next);
+  const step = await firstStep(identity.user, target ?? "/");
+  redirect({ href: step ?? target ?? (await resolveLandingPath(identity.user)), locale });
   return {};
 }
 
-/** GO2 (D-GO2): "Confirm your phone" on the way to `href`, while this account has a number to prove. It can be skipped there. */
-function confirmFirst(user: User, href: string): string {
-  return phoneToConfirm(user) ? confirmPhonePath(href) : href;
+/**
+ * What a new account is asked on the way to `href`, or null; it can be skipped
+ * there. GO2 (D-GO2): "Confirm your phone", while it has a number to prove — the
+ * questions follow the code (`confirmPhoneAction`). GO3 (D-GO3-2): with nothing
+ * to prove (verification off), "Is this you?" at once.
+ */
+async function firstStep(user: User, href: string): Promise<string | null> {
+  if (phoneToConfirm(user)) return confirmPhonePath(href);
+  return (await openPhoneQuestions(prisma, user.id)).length > 0 ? phoneRecordsPath(href) : null;
 }
 
 /**
@@ -325,7 +333,8 @@ function confirmFirst(user: User, href: string): string {
 async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>, locale: string, user: User): Promise<AuthFormState> {
   await setActiveCenterId(result.centerId);
   await setLastExperienceCookie({ key: staffExperienceKey(result.centerId), centerId: result.centerId });
-  return { accepted: { href: confirmFirst(user, homePathForRole(result.role)), role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
+  const home = homePathForRole(result.role);
+  return { accepted: { href: (await firstStep(user, home)) ?? home, role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
 }
 
 /**

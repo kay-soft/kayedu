@@ -1168,6 +1168,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/forgot-password/page.tsx": "signed-out screen (GO2) — AuthCard carries the heading",
   "app/[locale]/(auth)/reset-password/page.tsx": "auth screen (GO2, a visit a reset link opened) — AuthCard carries the heading",
   "app/[locale]/(auth)/confirm-phone/page.tsx": "auth screen (GO2, after sign-up or from Account) — AuthCard carries the heading",
+  "app/[locale]/(auth)/your-centers/page.tsx": "auth screen (GO3, after the phone is confirmed, or from a card or a notice) — AuthCard carries the heading",
   "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/accept-terms/page.tsx": "restricted screen (GO1) in the signed-out frame — AuthCard carries the heading",

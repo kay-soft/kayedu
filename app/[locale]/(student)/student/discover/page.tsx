@@ -10,6 +10,7 @@ import { Pagination } from "@/components/center/pagination";
 import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
 import { ViewTabs } from "@/components/explore/view-tabs";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -57,6 +58,8 @@ export default async function StudentDiscoverPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("pageSubtitle")} />
+      {/* GO3 (D-GO3-2): home for a student with no centre yet. */}
+      <PhoneQuestionsNotice userId={session.user.id} next="/" />
 
       <ViewTabs
         label={t("viewsLabel")}

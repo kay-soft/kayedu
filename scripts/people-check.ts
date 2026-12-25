@@ -22,6 +22,7 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { resolveAppIdentity } from "../lib/auth/identity-link.ts";
+import { answerThatsMe, openPhoneQuestions } from "../lib/db/phone-questions.ts";
 import { readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type BlockScope, type Prisma, type Role } from "@prisma/client";
@@ -1972,7 +1973,8 @@ async function main() {
     }
   }
 
-  // ── Z13 (D-Z13): a sign-up with a branch student's phone is that student ──
+  // ── GO3 (D-GO3-2, approved OLD -> NEW 1): a sign-up with a branch student's
+  // phone was that student at once; it is asked now, and only "That's me" links ──
   {
     const phone = `012${String(randomInt(0, 99_999_999)).padStart(8, "0")}`;
     const staffMade = await registerStudent(centerA.id, {
@@ -1996,23 +1998,33 @@ async function main() {
       },
       { REQUIRE_EMAIL_CONFIRMATION: "false" },
     );
+    const loginId = signedUp.kind === "user" ? signedUp.user.id : "";
+    const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
+    const asked = await openPhoneQuestions(prisma, loginId, devEnv);
+    const untouched = await prisma.studentProfile.findUniqueOrThrow({ where: { id: staffMade.profileId } });
+    check(
+      "GO3: a sign-up with a branch student's phone is asked about that record, and is not that student yet",
+      loginId !== "" && loginId !== staffMade.userId && untouched.userId === staffMade.userId && asked.map((item) => item.recordId).join() === staffMade.profileId,
+      JSON.stringify({ kind: signedUp.kind, asked: asked.length }),
+    );
+    const yes = await answerThatsMe(prisma, { userId: loginId, recordId: staffMade.profileId }, devEnv);
     const after = await prisma.studentProfile.findUniqueOrThrow({ where: { id: staffMade.profileId } });
     check(
-      "Z13: a sign-up with a branch student's phone becomes that student — the same record, code and local name (rule 4)",
+      "GO3: That's me makes the record hers — the same record, code and local name (rule 4)",
       signedUp.kind === "user" &&
-        signedUp.user.id === staffMade.userId &&
-        after.userId === staffMade.userId &&
+        yes.ok &&
+        after.userId === loginId &&
         after.studentCode === before.studentCode &&
         after.firstName === before.firstName &&
         after.phone === before.phone,
       JSON.stringify({ kind: signedUp.kind }),
     );
     check(
-      "Z13: the person keeps the names the branch typed; the sign-up's own names do not overwrite them",
-      signedUp.kind === "user" && signedUp.user.firstName === "Linked",
+      "GO3: the record keeps the names the branch typed; the sign-up's own names do not overwrite them",
+      after.firstName === "Linked" && after.lastName === "Student" && (await prisma.user.findUniqueOrThrow({ where: { id: loginId } })).firstName === "Self",
     );
     // The link's audit rows are append-only: removed through the gate's maintenance path before the centre goes.
-    await deleteAuditRows(prisma, { action: "account.link", entityId: staffMade.userId });
+    await deleteAuditRows(prisma, { OR: [{ action: "account.link", entityId: staffMade.userId }, { actorUserId: loginId }] });
   }
 
   // Deleting the center takes its memberships with it; the person does not.

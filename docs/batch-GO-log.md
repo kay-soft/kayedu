@@ -11,15 +11,17 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 |---|---|---|---|---|---|
 | GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done |
 | GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | `check:security` UI2-LINK and SYS-STORAGE, `check:admin` (all approved) | done |
+| GO3 | One account, many centers | "Is this you?" for each center that wrote her phone on a record; only That's me opens it; a changed or new number; a parent never becomes her child | `20261227120000_go3_phone_answers` | `check:security`, `check:people`, `check:account`, `check:phone-verification` (only the five changes the prompt allows) | done; **not to `main` without GO3B** |
 
 ## Decisions register
 
 - **D-GO1-1…12**: `docs/00-master-product-spec.md` §5.1 "GO1", and the GO1 section below.
 - **D-GO2-1…12**: `docs/00-master-product-spec.md` §5.1 "GO2", and the GO2 section below.
+- **D-GO3-1…20**: `docs/00-master-product-spec.md` §5.1 "GO3", and the GO3 section below. 1 to 9 are the founder's, 10 to 20 the agent's.
 
 ## Needs your approval
 
-**Nothing is waiting. All three below were approved by the founder on 25 Dec 2026, applied as written, and pass.** No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
+**Nothing is waiting, GO3 included: it needed no change outside the five its prompt allows. All three below, from GO1 and GO2, were approved by the founder on 25 Dec 2026, applied as written, and pass.** No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
 - **The Terms (1):** `lib/db/terms-acceptance.ts` makes one write, of `termsVersion` and `termsAcceptedAt` alone. Its only caller is the accept-terms action, with the signed-in person's own id. On a real row, nothing else changes except `updatedAt`, the row's own "last changed" time.
 - **The password reset (2):** a new line, GO2-RESET. Only the reset action names `lib/supabase/reset-auth.ts`, and the flow calls it once. The real flow is run: a wrong code, 61 days without use, and a KayEdu admin's account each set no password. A right code on an account used today sets one, once.
 - **Result on a throwaway local database:** `check:security` 93 passed, 0 failed. `check:admin` 409 passed, 0 failed. `tsc` and `eslint` pass. No app code had to change.
@@ -192,3 +194,72 @@ The three requests, as they were written:
   6. **A reset link by email works only in the browser that asked for it,** until you change one line in Supabase's email template (`docs/deploy-vercel.md` §3).
   7. The Privacy Policy draft changed without a new version number, because nobody has been asked to agree to a final one.
 - **For GO4's go-live list (`docs/16`):** set the WhatsApp keys (`docs/14`, Kamal); delete `PHONE_CODE_ON_SCREEN` everywhere, clear the confirmations made with it, and remove test mode from the code (`docs/14` §7); set the two phone-link switches; set the Turnstile keys; change the reset email's link; reset a password by email once, on the real domain.
+
+## GO3 — One account, many centers, joined by the student's own phone
+- Status: done. **It must not go to `main` before GO3B** (your rule at the top of `docs/GO-batch.md`).
+- Testing items: none.
+- Items: D-GO3-1 to D-GO3-9: done, except one part of D-GO3-6. A teacher with a history whose account is already somebody cannot be moved yet (below, "What is missing for teachers").
+- **Prove it first,** on the old code, on a local database:
+  1. A mother signs up as Parent with the phone on her child's record: **her login became the child.** By email: the same. Both are fixed.
+  2. A second child signs up with the number his sister has: refused, as expected. The refusal now says what to do.
+- What changed:
+  - **Centers add students as always.** A number that another center uses is accepted, and the screen and the answer are the ones for a new number. It is the same in Excel and at the desk. Attaching a person by email no longer fills in their phone.
+  - **"Is this you?"** A person who proves a number sees every center that wrote it on a record: the center, the name on the record, **That's me** and **Not me**. Only That's me opens the record, with its classes, attendance and payments unchanged. A center that adds her later asks on her home page and in her notifications.
+  - **Not me** asks "Are you sure?", can be undone in Account for 7 days, and tells the center nothing.
+  - **A center changes a student's phone.** When the record belongs to an account, staff choose **Same student, new number** or **Wrong person**. At most 3 changes an hour; the refusal says in how many minutes.
+  - **A student with a new number** is asked once "Send your new number to your centers?". Each center then sees **Use it** and **Ignore**.
+  - **A parent is never asked "That's me" about a student,** and never becomes one by email. She has **"I also study at a center"** in Account.
+  - **Phones are accepted in every shape in your list,** also with hidden marks from a paste, and a wrong one says what is wrong.
+  - Your privacy sentence is on the Privacy page, under the phone field at sign-up and in Account. A person who picks Parent does not see it.
+- Decisions taken (D-GO3; the full text is in `docs/00` §5.1):
+  - 10: `SIGNUP_PHONE_AUTOLINK` is the one switch for the questions, also when WhatsApp codes are on. On production it is off until you set it.
+  - 11: a question is worked out each time a page opens, and only the answers are saved. At most three notices about one record in 30 days.
+  - 12: only centers ask. A private workspace keeps its invitation and share code.
+  - 13: how a teacher's record moves (next bullet).
+  - 14: the email is now looked at on its own. Before, a phone that matched several people also stopped the email link.
+  - 15: with phone codes off, an account takes a number that only a person with no login holds. Each center keeps its own copy.
+  - 16: after **Unlink**, that login is not asked about the record again until the center writes the number again. Else Unlink would undo itself.
+  - 17: a center sees the account's phone only when it equals its own copy. So it cannot notice a number the student did not send.
+  - 18: the 3 changes are counted in any 60 minutes, and emptying the field counts. When staff are asked or refused, nothing on the form is saved.
+  - 19: "Send it?" also comes after a first confirmation, when a center has another number for her, or none.
+  - 20: a child's own record asks a linked parent once more before That's me. The parents of a record follow it when it moves.
+- **What is missing for teachers (D-GO3-6).** Classes, sessions, payments and payouts name the teacher by their person id, on rows that nothing in the app may change.
+  - A teacher record with nothing on it yet moves like a student's.
+  - A teacher with a history: the login moves onto the teacher instead, and no money row is touched. This works once, for an account that is still nobody.
+  - Any other teacher record is not shown. The center adds them by email, or they ask to teach there. The list of what would have to move is in `docs/05` entry 24.
+- Migration: `20261227120000_go3_phone_answers`, applied to staging and then dev. It adds two small tables with row security, two empty columns on the person and three kinds of notice. No row was changed. A read-only comparison before it showed exactly these additions on both databases, and no difference afterwards.
+- Seed: no data changed, only the comments about the two people to sign up as (Salma and Sherif). **Not run, and no reseed is needed.**
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`: all pass. On a throwaway local database, none failed: `check:phone-match` 139 (new), `check:security` 93, `check:people` 255, `check:parent` 144, `check:account` 149, `check:isolation` 48, `check:workspaces` 550, `check:phone-verification` 135; and, because this touches them, `check:notifications` 310, `check:admin` 409, `check:class-creation` 198, `check:gate-fixtures` 14, `check:rls`.
+  - The new gate was tested too: five rules were broken on purpose, one at a time (whose number counts, the parent rule, a record that has a login, the end of the repeats, the hourly limit), and it failed each time. The code was put back.
+- Not run: `check:all` and e2e (GO-FINAL runs them). No gate ran on staging or dev. Nothing was opened in a browser, and no WhatsApp message was sent.
+- Tests written:
+  - Run: `scripts/phone-match-check.ts`, new, in CI after `check:phone-verification`.
+  - **Written, not run:** `e2e/claim.spec.ts`. Its journey by phone is now "Not me, undone, That's me; then the center changes the number". Its journey by email is unchanged. The suite signs up as many accounts as before.
+- Assertions changed, old → new, all five allowed by the prompt. **Every attack case is still there and still fails.**
+  1. "A sign-up's phone links it at once" → "it is asked, and only That's me links": `check:security` SEC-01 (the phone's holder), UI2-LINK ("one branch only: its record's phone") and UI2-SWITCH; `check:people` Z13; `check:phone-verification` (with codes off, and after confirming).
+  2. "Several matches by phone link nobody" → "each match is its own question", and "the one whose own phone it is" → "only the record it is written on": `check:security` SEC-01.
+  3. UI2-LINK, a person at two centers, by their own phone: "still links" → "opens neither record, because it is written on none".
+  4. "An email on a student's record links whatever it joined as" → "not when it joined as Parent": the new gate.
+  5. `check:account`: the two linking files may read the sign-up answer, and two new lines hold them to D-GO3-8.
+  - **Added:** `check:security` tries the attacks by email too, because the email is the link that still happens by itself. That is: a student's record, the four kinds of record a person can have elsewhere, and a record added at the same moment. It also checks that each attacker is offered center B's own record only.
+  - No security rule was changed elsewhere. The list of notice kinds has three more, and `check:design` knows the new page.
+- Docs changed: `docs/00` (§2.1, §4, §5, §5.1), `01`, `02` (§2, §3, §16, §17), `03`, `04` §22 (new) and §11.58, `05` (entry 24 and a note), `06`, `07`, `12`, `13`, `14`, `deploy-vercel.md`, `staging.md`, `dev-accounts.md`, `CLAUDE.md` rule 4, both env example files. The Privacy Policy draft has your sentence and says that the answers are kept.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide). Your `.env` has test mode on, so the codes show on the page. **Use new students and new accounts:** your computer writes to the dev database that the team is using.
+  1. As the manager of Downtown and then of Nasr City, add one new student with the same new phone. Expected: both save, and Nasr City gets no message about Downtown.
+  2. Sign up as a **Student** with that phone and confirm it. Expected: "Is this you?" with both centers and the name each one typed, and nothing else.
+  3. Press **That's me** at Downtown. At Nasr City press **Not me** and confirm. Expected: you see Downtown only.
+  4. Open Account → **Centers with your number** and press **Undo**. Expected: Nasr City asks again. Press **That's me**. Expected: both centers are in your account.
+  5. At Downtown, open the student and type the same phone as `+20 …`. Expected: it saves and asks nothing.
+  6. Change it to another number. Expected: "Whose is the new number?", and nothing saved. Choose **Same student, new number** and save. Expected: the account stays linked.
+  7. Change it again and choose **Wrong person**. Expected: the account loses Downtown and gets a notice; the student's history stays at Downtown. After three changes in an hour, a fourth says in how many minutes you can change it.
+  8. As the student, change your phone in Account and confirm it. Expected: "Send your new number to your centers?". Press **Send it**. Expected: on the student's page at Nasr City, "This student has a new number" with **Use it** and **Ignore**.
+  9. Write a new number on another student's record, and sign up with it as a **Parent**. Expected: no question about the student, no privacy sentence under the phone field, and **"I also study at a center"** in Account.
+  10. Sign up with a number that another account has confirmed. Expected: the refusal ends with the sentence about a brother or sister.
+  11. In Arabic, check the questions page, the two choices on the student's form, and that every number reads left to right.
+- For review:
+  1. **Do not test this branch on an account the team uses.** Your computer writes to dev, and the version on Vercel does not know the three new notices. An account that gets one can lose its notifications page on Vercel until `main` is deployed.
+  2. **For the go-live list (GO4):** `SIGNUP_PHONE_AUTOLINK` has to be set to `true` together with the WhatsApp keys. If it is forgotten, nobody is asked anything.
+  3. **A second child with the same phone at one center** is still refused when he is first added, by hand and in Excel. That is the center's own duplicate rule, which you asked to keep. Staff add him with no number, or with his own. Do you want that rule to stay?
+  4. **A student who asks to join a center that already has her record** gets a second record when the center approves. It was like this before; a merge tool would fix it (`docs/05` entry 24).
+  5. **A wrong number shows a name.** If a center types a wrong number on a record, its owner sees the center's name and the student's name, and could press That's me. The center takes it back with **Wrong person**. It is in `docs/13` for the lawyer.
+  6. People who were already linked by phone on dev and staging stay linked. Nobody is asked again.

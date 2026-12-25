@@ -3,6 +3,7 @@ import { CalendarClock, History } from "lucide-react";
 
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
 import { LeaveClassButton } from "@/app/[locale]/(student)/student/reservations/leave-class-button";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,7 @@ import {
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
+import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ScheduleDateFilter } from "./schedule-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
@@ -305,6 +307,8 @@ export default async function StudentSchedulePage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
+      {/* GO3 (D-GO3-2): "a center has a record with your phone number". */}
+      <PhoneQuestionsNotice userId={session.user.id} next={ROUTES.studentSchedule} />
 
       {/* AA12 (T51, D-AA12-9): a session running now, at the top. */}
       <ScheduleNow rows={nowRows} heading="student" />

@@ -299,6 +299,30 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.account,
   },
+  // GO3 (D-GO3-2): a branch's record holds the reader's own phone — "is this
+  // you?". Computed on read (`syncPhoneRecordNotices`), one per record each time
+  // the branch writes the number; hidden once it is no longer asked
+  // (`hiddenPhoneRecordNoticeIds`). `recordId` is a student profile or a
+  // TEACHER membership; the text names the branch and nothing from the record.
+  PHONE_RECORD_FOUND: {
+    ids: ["recordId"],
+    audience: "self",
+    href: () => ROUTES.phoneRecords,
+  },
+  // GO3 (D-GO3-5): the branch took its record off the reader's account ("Wrong
+  // person"). `self`: they no longer reach that branch.
+  RECORD_UNLINKED: {
+    ids: [],
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
+  // GO3 (D-GO3-9): a student sent this branch their new number — to its OWNERs
+  // and MANAGERs. The number itself is on the student's page only.
+  STUDENT_NEW_NUMBER: {
+    ids: ["studentProfileId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -478,6 +502,11 @@ export const dedupeKeys = {
   // GO2: one notice per reset, and one per number taken (unique per reader).
   passwordReset: (at: Date) => `password-reset:${at.getTime()}`,
   phoneRemoved: (at: Date) => `phone-removed:${at.getTime()}`,
+  // GO3: one question notice per record per time its branch wrote the number;
+  // one per record taken off an account; one per new number sent.
+  phoneRecord: (recordId: string, writtenAt: Date | null) => `phone-record:${recordId}:${writtenAt?.getTime() ?? 0}`,
+  recordUnlinked: (centerId: string, at: Date) => `record-unlinked:${centerId}:${at.getTime()}`,
+  studentNewNumber: (studentProfileId: string, at: Date) => `student-new-number:${studentProfileId}:${at.getTime()}`,
   // AA10: one notice per registration — the joining record and the moment.
   workspaceJoined: (studentProfileId: string, at: Date) => `workspace-joined:${studentProfileId}:${at.getTime()}`,
   // AA14 (U4): one notice per offer — a second version of the same request is a new one.

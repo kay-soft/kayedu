@@ -86,6 +86,7 @@ jobs:
       - run: npm run check:config
       - run: npm run check:people
       - run: npm run check:phone-verification
+      - run: npm run check:phone-match
       - run: npm run check:classes
       - run: npm run check:payments
       - run: npm run check:payment-methods
