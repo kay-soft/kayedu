@@ -144,7 +144,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13; since UI2 only where `SIGNUP_PHONE_AUTOLINK` is on, D-UI2-2):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13; since UI2 only where `SIGNUP_PHONE_AUTOLINK` is on, D-UI2-2):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** was not this entry, and **GO2 built it** (D-GO2-9): a code by WhatsApp confirms the phone, a confirmed phone signs in with the password, and the code resets a forgotten password. What stays here: a code **instead of** a password, SMS for people without WhatsApp, and MFA. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -811,6 +811,14 @@
 
 **Depends on.** The lawyer's answer about under 15 and about who is responsible in a private workspace (`13-legal-review.md`, questions 1 and 5).
 
+## 85. Confirm a phone by writing to KayEdu first (GO2)
+
+**What it is.** A **Confirm by WhatsApp** button that opens WhatsApp with a ready message; the person sends it, and the message proves the number because it comes from it. Messages from people cost KayEdu nothing.
+
+**Why deferred.** The code KayEdu sends costs $0.0036 to an Egyptian number (Meta's rate card, 25 Dec 2026), so the saving is under $4 for 1,000 people. This way also needs a public address that receives messages from Meta and checks their signature, and it is easier to trick someone into sending a message than into reading out a code. The comparison is in `14-whatsapp-setup.md` §6.
+
+**Depends on.** The WhatsApp keys in use, and enough codes a month to matter (about 50,000).
+
 ---
 
 ## Also deferred (carried forward, no change in reasoning)
@@ -826,5 +834,5 @@ Already listed in `00-master-product-spec.md` §6 before it became a pointer. Re
 | **Marketplace monetization** | Discover is a browse surface, not a market; taking a platform cut of a center's revenue is a business-model change, not a feature. |
 | **Student debt / credit balances** | Explicitly rejected (§2): attend = pay, or not counted. Refunds at M14 are **cash-back only** and deliberately create no balance (`00-master-product-spec.md` §5 "Refunds"). |
 | **Packages / subscriptions / prepaid** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. **Discounts left this row at Y11 (D-Y11)** with the designed answer it asked for: a discount is an amount off one payment's price, frozen on that payment with the part each side bore (`00-master-product-spec.md` §5 "Center cut with a discount"). A package or subscription still needs its own: money taken once for many sessions has no single session to snapshot against. |
-| **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. |
+| **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. *(GO2 uses WhatsApp for one thing: a code to confirm a phone or reset a password. It is not a notification.)* |
 | **Full parent portal (as previously scoped)** | **No longer deferred.** A parent role and a per-child mirror of the student portal are Phase 1 as of M16 (`00-master-product-spec.md` §4.5). What stays out is everything §6 originally bundled under "parent portal" that belongs to other entries here: parent messaging (entry 9), homework/grades visibility (entry 5), and online payment by a parent (entry 7). |

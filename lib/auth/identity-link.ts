@@ -8,8 +8,9 @@ import { normalizeEmail } from "../identity.ts";
 import { knownTermsVersion } from "../legal.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
-import { findLinkTarget, linkLoginToPerson } from "../db/account-link.ts";
+import { findLinkTarget, linkLoginToPerson, phonePlace } from "../db/account-link.ts";
 import { linkChildrenOfAccount } from "../db/family-auto-link.ts";
+import { phoneVerificationOn } from "./phone-verification.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import {
@@ -53,7 +54,8 @@ export type AppIdentity =
  * app's form), so it is parsed, trimmed and capped like any other input
  * (SEC-41). Z13 (D-Z13): the phone typed at sign-up rides here too — the
  * account's phone, normalized through lib/phone.ts (anything else is dropped).
- * It is not verified yet (WhatsApp code at M20 — docs/00 §2.1).
+ * It is not verified here: a WhatsApp code confirms it afterwards, while
+ * verification is on (GO2, lib/auth/phone-verification.ts).
  */
 const capped = (max: number) =>
   z
@@ -160,11 +162,13 @@ function isUniqueViolation(error: unknown): boolean {
  *    login is **linked to that person at once**, in one transaction (audited
  *    `account.link`, the person told). A contact on a branch's record counts
  *    only while the person is nobody else's; the phone counts only with
- *    SIGNUP_PHONE_AUTOLINK on. Ambiguous matches link nobody. Rate-limited
+ *    SIGNUP_PHONE_AUTOLINK on — and, while phone verification is on (GO2), not
+ *    here at all: it links when it is confirmed. Ambiguous matches link nobody. Rate-limited
  *    with the identity-lookup limit (D-08): a limit hit makes a normal
  *    account. Nobody linked: a normal account, and nothing says why.
  * 3. Otherwise a new `User` is created for the login — with the sign-up's
- *    phone when no one holds it.
+ *    phone when no one holds it. GO2: while verification is on, a number someone
+ *    else holds unconfirmed waits on `pendingPhone` until she confirms it.
  * 4. AA9 (T8, D-AA9): either way, the account's phone then links it as the
  *    parent of every child whose parent phone equals it
  *    (`lib/db/family-auto-link.ts`, behind PARENT_PHONE_AUTOLINK), on the
@@ -217,14 +221,14 @@ export async function resolveAppIdentity(
           locale: profile.locale,
           terms,
           declaredUnder15: profile.declaredUnder15,
-        }, target);
+        }, target, new Date(), env);
         if (linked) {
           const person =
             subject && !linked.defaultSubjectId
               ? await tx.user.update({ where: { id: linked.id }, data: { defaultSubjectId: subject.id } })
               : linked;
           // AA9 (T8): a parent phone on a child's record equal to this account's phone links them.
-          await linkChildrenOfAccount(tx, { userId: person.id, via: "signup" });
+          await linkChildrenOfAccount(tx, { userId: person.id, via: "signup" }, env);
           return person;
         }
       }
@@ -235,15 +239,15 @@ export async function resolveAppIdentity(
       if (emailHolder && !emailHolder.authId) {
         await tx.user.update({ where: { id: emailHolder.id }, data: { email: null, emailVerifiedAt: null } });
       }
-      const phoneTaken = profile.phone
-        ? await tx.user.findUnique({ where: { phone: profile.phone }, select: { id: true } })
-        : null;
+      const place = profile.phone ? await phonePlace(tx, profile.phone, null, env) : "free";
+      const phoneTaken = place !== "free";
       const created = await tx.user.create({
         data: {
           authId: identity.id,
           email: emailHolder?.authId ? null : email,
           emailVerifiedAt: confirmed,
           phone: phoneTaken ? null : profile.phone,
+          pendingPhone: place === "waits" ? profile.phone : null,
           firstName: profile.firstName,
           lastName: profile.lastName,
           firstNameAr: profile.firstNameAr,
@@ -258,8 +262,10 @@ export async function resolveAppIdentity(
       });
       // AA9 (T8, D-AA9): every unlinked child whose parent phone is this
       // account's phone is linked to it (lib/db/family-auto-link.ts) — the
-      // account's signupIntent is not changed.
-      await linkChildrenOfAccount(tx, { userId: created.id, via: "signup" });
+      // account's signupIntent is not changed. While phones are verified (GO2)
+      // a new account has confirmed nothing yet, so there is nothing to link:
+      // it happens when the code is right (`confirmAccountPhone`).
+      if (!phoneVerificationOn(env)) await linkChildrenOfAccount(tx, { userId: created.id, via: "signup" });
       return created;
     };
     // The link reads and writes a dozen rows (audit and notices per branch):

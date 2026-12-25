@@ -18,11 +18,14 @@ import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
 import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
+import { ROUTES, confirmPhonePath } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { accountProfileSchema, changeEmailSchema, changePasswordSchema } from "@/lib/validation/account";
@@ -44,6 +47,7 @@ function AccountProfileFormFields({
   firstNameAr,
   lastNameAr,
   phone,
+  phoneState,
   preferredLocale,
   className,
 }: {
@@ -54,6 +58,8 @@ function AccountProfileFormFields({
   lastNameAr: string;
   /** Z13 (D-Z13): the account's phone (`User.phone`) — the one a sign-up typed. */
   phone: string;
+  /** GO2 (D-GO2): whether the saved number was confirmed; null where phones are not verified. */
+  phoneState: "confirmed" | "unconfirmed" | null;
   preferredLocale: "ar" | "en";
   className?: string;
 }) {
@@ -88,11 +94,12 @@ function AccountProfileFormFields({
           />
 
           <FieldGrid>
+          <div className="flex min-w-0 flex-col gap-1">
           <Field
             id="account-phone"
             label={t("phone")}
             optional
-            hint={t("phoneHint")}
+            hint={t(phoneState ? "phoneHintVerified" : "phoneHint")}
             error={errorText(form.error("phone"))}
           >
             <Input
@@ -107,6 +114,21 @@ function AccountProfileFormFields({
               aria-invalid={form.error("phone") ? true : undefined}
             />
           </Field>
+          {/* GO2: about the saved number, not the one being typed. */}
+          {phoneState ? (
+            <p className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 md:min-h-8">
+              <Badge variant={phoneState === "confirmed" ? "success" : "warning"}>{t(`phoneState.${phoneState}`)}</Badge>
+              {phoneState === "unconfirmed" ? (
+                <Link
+                  href={confirmPhonePath(ROUTES.account)}
+                  className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-brand focus-ring hover:underline md:min-h-8"
+                >
+                  {t("confirmPhone")}
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+          </div>
 
           <Field
             id="account-preferredLocale"

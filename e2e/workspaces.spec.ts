@@ -312,9 +312,9 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     const pupilRow = await db.user.findUniqueOrThrow({ where: { email: pupil.email } });
     userIds.push(teacherRow.id, pupilRow.id);
 
-    // Staging-guarded setup: premium, the student's staff-typed User.phone, one workspace with one class.
+    // Staging-guarded setup: premium, the student's User.phone (confirmed: GO2, only such a phone is invited while phone codes are on), one workspace with one class.
     await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
-    await db.user.update({ where: { id: pupilRow.id }, data: { phone: `+20${national.slice(1)}` } });
+    await db.user.update({ where: { id: pupilRow.id }, data: { phone: `+20${national.slice(1)}`, phoneConfirmedAt: new Date() } });
     const workspaceName = `Biology ${e2eTag}`;
     const created = await createWorkspace(db, teacherRow.id, { name: workspaceName });
     if (!created.ok) throw new Error(`e2e workspace students: ${created.error}`);
@@ -642,7 +642,7 @@ test("@write workspace money: check in, record a payment, void it, check in agai
 
     // Staging-guarded setup: premium, a workspace, a class, the linked enrolled student, a session 20 minutes in.
     await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
-    await db.user.update({ where: { id: pupilRow.id }, data: { phone } });
+    await db.user.update({ where: { id: pupilRow.id }, data: { phone, phoneConfirmedAt: new Date() } });
     const workspaceName = `Chemistry ${e2eTag}`;
     const created = await createWorkspace(db, teacherRow.id, { name: workspaceName });
     if (!created.ok) throw new Error(`e2e workspace money: ${created.error}`);
@@ -1149,7 +1149,7 @@ test("@write workspace assessments: the owner builds and publishes an exam for a
 
     // Staging-guarded setup: premium, a workspace, a class, the linked enrolled student.
     await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
-    await db.user.update({ where: { id: pupilRow.id }, data: { phone } });
+    await db.user.update({ where: { id: pupilRow.id }, data: { phone, phoneConfirmedAt: new Date() } });
     const workspaceName = `Biology ${e2eTag}`;
     const created = await createWorkspace(db, teacherRow.id, { name: workspaceName });
     if (!created.ok) throw new Error(`e2e workspace assessments: ${created.error}`);

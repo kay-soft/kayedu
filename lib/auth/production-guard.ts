@@ -10,6 +10,7 @@ import {
 } from "./auth-config.ts";
 
 import { appOriginProblem } from "../app-origin.ts";
+import { enforcePhoneCodeSettings } from "./phone-verification.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -63,6 +64,9 @@ export async function enforceProductionAuthSettings(env: Env = process.env): Pro
         "link (admin API, marked confirmed). DEMO ONLY until SMTP exists: remove it before a real centre (M20). !!!\n",
     );
   }
+  // GO2 (D-GO2): the code printed in a terminal, or shown on the page, where it
+  // must not be — on any deployment, not only production, so before the line below.
+  enforcePhoneCodeSettings(env);
   if (!isProductionDeployment(env)) return;
   if (unverifiedEmailChangeRequested(env) && requireEmailConfirmation(env)) {
     throw new AuthMisconfiguredError(productionAuthProblems(env, null)[0]);

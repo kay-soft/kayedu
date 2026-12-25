@@ -18,12 +18,14 @@ import { logBestEffort } from "./log.ts";
  *   `/admin/limits` (`lib/db/platform-limits.ts`), always within
  *   `[min, max]`. A stored value outside the range (the range changed in code
  *   later) is clamped into it on read, never trusted as-is.
- * - **What it counts** = per account, per client IP, per email or per branch,
- *   in a fixed window (`windowMs`), or — a cap (`windowMs: null`) — how many
- *   one account may hold at once. The window is not editable; only the count.
+ * - **What it counts** = per account, per client IP, per email, per phone,
+ *   per branch or in total, in a fixed window (`windowMs`), or — a cap
+ *   (`windowMs: null`) — how many one account may hold at once. The window is
+ *   not editable; only the count.
  * - **Security floor (D-Z11 item 5):** the limits that protect sign-in, sign-up
- *   and the confirmation email, identity lookups, the current-password check
- *   and the one-time codes (family, assistant, workspace) are `floor: true`:
+ *   and the confirmation email, password reset, phone codes, identity
+ *   lookups, the current-password check and the one-time codes (family,
+ *   assistant, workspace) are `floor: true`:
  *   their max is 3× the default, so no override can switch them off. Every
  *   other limit's max is 10× the default. Every min is 1 — a 0 would refuse
  *   everyone (the database CHECK holds `value >= 0` whatever writes the row).
@@ -39,9 +41,9 @@ import { logBestEffort } from "./log.ts";
  * asserts every key has both.
  */
 
-export type LimitGroup = "signIn" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
+export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
 /** What one count is attached to. */
-export type LimitSubject = "account" | "ip" | "email" | "branch" | "link";
+export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "link" | "total";
 
 export type LimitDefinition = {
   group: LimitGroup;
@@ -77,6 +79,19 @@ function cap(group: LimitGroup, value: number): CapDefinition {
   return { group, per: "account", windowMs: null, default: value, min: 1, max: value * 10, floor: false };
 }
 
+/** GO2 (D-GO2): a phone code's digits, minutes and tries (a file the browser may read). */
+export { PHONE_CODE } from "./phone-code/rules.ts";
+
+/**
+ * GO2 (D-GO2): a WhatsApp code alone resets a password only while the account
+ * was used within this many days. After that the number may be someone else's
+ * by now, so the link sent to the account's email is needed too.
+ */
+export const PASSWORD_RESET_PHONE_ONLY_DAYS = 60;
+
+/** GO2: how long a password-reset link's visit may choose a new password. */
+export const PASSWORD_RESET_VISIT_MINUTES = 60;
+
 export const LIMITS = {
   // Sign-in, sign-up and the confirmation email — per email and per client IP (SEC-2a).
   signInPerEmail: guard("signIn", "email", 10 * MINUTE, 10),
@@ -85,6 +100,24 @@ export const LIMITS = {
   signUpPerIp: guard("signIn", "ip", HOUR, 10),
   resendPerEmail: guard("signIn", "email", 10 * MINUTE, 3),
   resendPerIp: guard("signIn", "ip", 10 * MINUTE, 10),
+  // GO2 (D-GO2): sign-in with a phone counts on the phone, never on the email it
+  // belongs to — sharing one count would say which phone goes with which email.
+  signInPerPhone: guard("signIn", "phone", 10 * MINUTE, 10),
+  // GO2: "Forgot password?" — asking, whether the account exists or not.
+  resetPerEmail: guard("signIn", "email", HOUR, 3),
+  resetPerPhone: guard("signIn", "phone", HOUR, 3),
+  resetPerIp: guard("signIn", "ip", HOUR, 10),
+  // GO2: every phone code sent (to confirm a phone or reset a password), so
+  // nobody can flood a phone or run up KayEdu's WhatsApp bill. The last one is
+  // the whole platform's day.
+  phoneCodePerPhone: guard("phoneCodes", "phone", HOUR, 6),
+  phoneCodePerPhoneDay: guard("phoneCodes", "phone", DAY, 12),
+  phoneCodePerUser: guard("phoneCodes", "account", HOUR, 4),
+  phoneCodePerUserDay: guard("phoneCodes", "account", DAY, 8),
+  phoneCodePerIp: guard("phoneCodes", "ip", HOUR, 30),
+  phoneCodeTotalPerDay: guard("phoneCodes", "total", DAY, 500),
+  // GO2: typing a code. Each code also dies after PHONE_CODE.tries.
+  phoneCodeTryPerIp: guard("phoneCodes", "ip", 10 * MINUTE, 30),
   // D-08: every path that can reveal who owns a contact — per staff member and per branch.
   identityLookupPerUser: guard("identity", "account", MINUTE, 20),
   identityLookupPerCenter: guard("identity", "branch", MINUTE, 60),
@@ -141,7 +174,7 @@ export type RateLimitKey = { [K in LimitKey]: (typeof LIMITS)[K] extends RateDef
 export const LIMIT_KEYS = Object.keys(LIMITS) as LimitKey[];
 
 /** The order the console groups them in. */
-export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments"];
+export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "phoneCodes", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments"];
 
 export function isLimitKey(key: string): key is LimitKey {
   return Object.prototype.hasOwnProperty.call(LIMITS, key);

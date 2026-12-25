@@ -5,7 +5,7 @@
 ## ⚠ Read this first
 
 - **The dev database holds seeded demo data** (~23 `@example.com` accounts sharing one password — `docs/dev-accounts.md`). Pointing a deployment at it puts those logins on the public internet.
-- **Sign-up is open** (`/register`). Anyone who finds the URL can create an account. Rate limits exist (Postgres-backed, SEC-67) but there is **no CAPTCHA yet** (M20).
+- **Sign-up is open** (`/register`). Anyone who finds the URL can create an account. Rate limits exist (Postgres-backed, SEC-67). The CAPTCHA (Cloudflare Turnstile, GO2) is **off until you set its two keys** (§1).
 - Supabase *Confirm email* is **off** on dev. A **production** Vercel deployment refuses to start in that state unless you set the demo override (below). A **preview** deployment does not run the guard at all.
 - Staging for the database gates and the e2e suite (a separate project from this deployment's, though it may be the same one) is set up in `docs/staging.md` (S1): `.env.staging`, `KAYEDU_ENV=staging`, `npm run db:deploy:staging`.
 - **Z1 (4 Dec 2026): every page showed "This screen didn't load" on Vercel, signed out too, while `next dev` was fine.** The Vercel log was not captured; the failure was reproduced with a local production build: the root layout turned `NEXT_PUBLIC_APP_URL` into `metadataBase` with a bare `new URL(…)`, and a value without `https://` threw `TypeError: Invalid URL` while resolving every page's metadata — the page's form rendered, then the boundary replaced it (log: `⨯ TypeError: Invalid URL … code: 'ERR_INVALID_URL', input: '<the value>'`). Nothing else that differs in production reproduced it (the start-up guard fails with a plain 500 before any page; the proxy's Prisma reads are supported and fail open). Fixed in code (`lib/app-origin.ts` never throws); set the variable with its scheme anyway (§1). The failure taught the release order in §6 — **`npm run build` first** — and the log lines in §7.
@@ -29,7 +29,11 @@ Set them in Vercel → Project → Settings → Environment Variables, per envir
 | `REQUIRE_EMAIL_CONFIRMATION` | **`true` in production** | server | A literal `true`. Needs Supabase *Confirm email* on **and** working SMTP. |
 | `ALLOW_AUTO_CONFIRM_DEMO` | No — **demo only** | server | `yes` only for a demo deployment with *Confirm email* off. See §4. Ignored if `REQUIRE_EMAIL_CONFIRMATION=true`. |
 | `ALLOW_UNVERIFIED_EMAIL_CHANGE` | No — **demo only** | server | `yes` lets Account settings change a person's email without a confirmation link, until SMTP exists. Off → the email field is read-only. See §4. Ignored if `REQUIRE_EMAIL_CONFIRMATION=true` — and production **refuses to start** with both set. |
-| `SIGNUP_PHONE_AUTOLINK` | **Leave unset** until M20 | server | `true` / `false` — whether a phone typed at sign-up links the new account to a person a branch registered (UI2, D-UI2-2). Unset = **off** on production, on elsewhere. Phones are not verified yet: set `true` on a real deployment only when M20's WhatsApp code is live and GO3 has built D-UI2-7's answer (`docs/00` §5.1). A confirmed email still links, and staff can link by hand. |
+| `SIGNUP_PHONE_AUTOLINK`, `PARENT_PHONE_AUTOLINK` | **Leave unset** until the WhatsApp keys are in | server | `true` / `false` — whether an account's phone links it to a person a branch registered (UI2, D-UI2-2), and a parent to their child (AA9). Unset = **off** on production, on elsewhere. Since GO2 only a **confirmed** phone links while phone codes are on, so both may be `true` on a real deployment once the WhatsApp keys below are set. (GO3 will ask the person before a sign-up's phone links her to a record, D-UI2-7: `docs/00` §5.1.) A confirmed email still links, and staff can link by hand. |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Before a real centre (GO2) | **server only** | Turn on the WhatsApp codes: confirming a phone, signing in with it, resetting a password by code. With one or none set, the feature is off and no screen mentions it. Step by step: `docs/14-whatsapp-setup.md`. |
+| `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_GRAPH_VERSION` | No | server | Only if the template is not called `kayedu_code`, or a developer changes Meta's version (`v27.0`). |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Before a real centre (GO2) | server (the secret never leaves it) | Cloudflare dashboard → Turnstile → Add widget → the deployment's domain, mode Managed. Both set = a check that a person, not a script, sends sign-in, sign-up and password reset. Don't also turn on Supabase's own CAPTCHA setting: it would refuse every sign-in, because our server has already used the token. |
+| `PHONE_CODE_ON_SCREEN` | **Demo only, temporary** (GO2) | server | `yes` = test mode: the code is shown on the page and nothing is sent, so anyone can confirm any number. Works on a deployment only while `ALLOW_AUTO_CONFIRM_DEMO=yes` is set. **The server refuses to start** with it when that override is gone, beside a WhatsApp key, or with `REQUIRE_EMAIL_CONFIRMATION=true`. Delete it, and the confirmations made with it, before a real centre (`docs/14-whatsapp-setup.md` §7). |
 | `KAYEDU_ENV` | Only off-Vercel | server | `production` marks a non-Vercel production host. Vercel sets `VERCEL_ENV` itself — don't set either by hand on Vercel. The value `staging` (S1) is for your **machine and CI**, not a deployment: it points the scripts and e2e at `.env.staging` and lets the write-guard allow them (`docs/staging.md`). It is not "production" to the start-up guard. |
 
 `NODE_ENV` and `NEXT_RUNTIME` are set by Next/Vercel.
@@ -42,6 +46,7 @@ Set them in Vercel → Project → Settings → Environment Variables, per envir
 | `SEED_PASSWORD`, `SEED_ADMIN_PASSWORD`, `SEED_EMAIL_DOMAIN` | Seed credentials. The seed is run from a developer machine, never by the deployment. |
 | `DEV_PROJECT_REF` | The seed/wipe fence for the dev project. Meaningless — and a smell — on a deployment. |
 | `KAYEDU_QUERY_LOG`, `KAYEDU_DB_STATS` | Dev diagnostics; log every SQL statement. |
+| `PHONE_CODE_CONSOLE` | Prints phone codes in a terminal, for a developer's machine. The server refuses to start with it on any deployment. |
 | `E2E_*`, `GATE_*`, `QUERY_COUNT_PORT` | Local test tooling. |
 | Any secret under a `NEXT_PUBLIC_` name | It would ship to every browser. |
 
@@ -75,7 +80,8 @@ Supabase → Authentication → URL Configuration:
 - **Site URL:** the deployment's origin (same as `NEXT_PUBLIC_APP_URL`).
 - **Redirect URLs (allow-list):** `https://<origin>/**` — at minimum `https://<origin>/en/auth/confirm` and `https://<origin>/ar/auth/confirm` (the confirmation link lands on `/{locale}/auth/confirm`). Add `http://localhost:3000/**` only on a dev project. For Vercel previews add the specific preview origin; a wildcard preview pattern widens the allow-list, so prefer not to.
 - **Confirm email** (Authentication → Sign In / Providers → Email): **on** for any real use. It needs a real SMTP sender — Supabase's built-in mailer is rate-limited and not for production (M20). With it off, use the demo override (§4) and treat every sign-up as unverified.
-- Also at M20: CAPTCHA on sign-up/sign-in, leaked-password protection, delete the legacy dev auth users.
+- **"Forgot password?" by email (GO2)** appears once `REQUIRE_EMAIL_CONFIRMATION=true`. Its link lands on `/{locale}/auth/confirm` like the confirmation one, so the redirect list above covers it. With Supabase's own email template the link works **only in the browser that asked for it**: on another device the person sees "Ask for a new link". To make it work everywhere, change Authentication → Emails → **Reset password** so its link is `{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery`. The app accepts both.
+- Also at M20: the Turnstile keys (§1), leaked-password protection, delete the legacy dev auth users.
 
 ## 4. The confirm-email guard and the demo override
 

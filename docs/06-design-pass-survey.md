@@ -75,6 +75,15 @@ Where any signed-in account redeems a teacher's private-class share code (D-W43)
 ### `app/[locale]/(auth)/join/[token]/page.tsx` — **AA10 (new)**
 A workspace registration link (D-AA10-5 … D-AA10-9); open to guests. `AuthCard`. Signed out: **Sign in** (primary) and **Create an account** (outline), full width, both returning to the link through `next=`. Signed in: "Signed in as …", a `bg-surface-subtle` panel with the class or session, the workspace's colour dot and name "· with <teacher>", a two-column fact list and "Registering is free. You pay the teacher at the session"; a session has one **Register**, a class two 44px radio cards (**Enroll in the class** / **Just this one session**, with a **Session** select). One `FormMessage` for every refusal (one line for an unknown, expired or revoked link). `04-design-system.md` §11.63.
 
+### `app/[locale]/(auth)/forgot-password/page.tsx` — **GO2 (new)**
+"Forgot password?" from the sign-in screen; open to guests. `AuthCard` with one field (a phone, an email, or either, by what works on the deployment) and **Continue**. By email it ends in an info panel ("Check your email"). By phone the same card goes on to the 6-digit code and the new password twice, with **Ask for another code** (outline) below. An account unused for 60 days ends in an info `FormMessage` that a link went to its email too. With neither way available: one info line, no field. A ghost **Back to sign in** closes every state. The answer never says whether an account exists. `04-design-system.md` §21.
+
+### `app/[locale]/(auth)/reset-password/page.tsx` — **GO2 (new)**
+Where an emailed reset link ends: `AuthCard` with the new password twice and **Save and continue**. A visit no fresh link opened gets an amber notice and **Ask for a new link**. `04-design-system.md` §21.
+
+### `app/[locale]/(auth)/confirm-phone/page.tsx` — **GO2 (new)**
+"Confirm your phone", after sign-up or from Account. `AuthCard`: the number (LTR), **Send code**, then the code field, **Confirm** and **Send a new code**; below a rule **Skip for now** with "You can confirm it later in Account" and **Wrong number?**, or **Back to Account** when it was opened there. In test mode an amber box, "Test mode: no message was sent", shows the WhatsApp message with its code and **Use this code**. `04-design-system.md` §21.
+
 ### `app/[locale]/(auth)/select-center/page.tsx`
 Branch cards had hover but **no selected state** — the branch you are already in looked like the others — and the "Whole Management" card was always brand-tinted, even when not selected. **R10a:** `AuthCard`; the active branch/roll-up gets a brand outline, tint and a check (not colour alone); idle cards share one hover state.
 **F3:** the empty state gains a third start, **I'm a parent: link my child** (to `/family/join`); a staff member or teacher who is also a parent gets a ghost **Your children (parent view)** link under their branches.

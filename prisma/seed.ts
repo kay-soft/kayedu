@@ -319,11 +319,18 @@ async function linkAuth(user: User, def: PersonDef, isPlatformAdmin = false): Pr
   });
   // Seed accounts are created confirmed (`email_confirm: true`), so the app
   // row carries the stamp too (SEC-2a: REQUIRE_EMAIL_CONFIRMATION reads it).
-  return user.authId === authId && user.emailVerifiedAt
+  // GO2 (D-GO2-9): so does its phone — while phone codes are on, only a confirmed
+  // one signs in, links a child or can be invited to a private class.
+  const phoneSettled = !user.phone || user.phoneConfirmedAt !== null;
+  return user.authId === authId && user.emailVerifiedAt && phoneSettled
     ? user
     : prisma.user.update({
         where: { id: user.id },
-        data: { authId, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
+        data: {
+          authId,
+          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+          ...(phoneSettled ? {} : { phoneConfirmedAt: new Date() }),
+        },
       });
 }
 

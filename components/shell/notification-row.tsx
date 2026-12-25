@@ -12,6 +12,7 @@ import {
   KeyRound,
   Link2,
   Megaphone,
+  PhoneOff,
   ReceiptText,
   Sparkles,
   UserPlus,
@@ -61,6 +62,9 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   PREMIUM_ENDED: { icon: Sparkles, tone: "bg-danger-bg text-danger-fg" },
   // Y22: a KayEdu announcement — information, blue.
   PLATFORM_ANNOUNCEMENT: { icon: Megaphone, tone: "bg-info-bg text-info-fg" },
+  // GO2: the reader's own sign-in changed — amber: check it was you.
+  PASSWORD_RESET: { icon: KeyRound, tone: "bg-warning-bg text-warning-fg" },
+  PHONE_REMOVED: { icon: PhoneOff, tone: "bg-warning-bg text-warning-fg" },
   // Z13: an account linked to a branch's record — done, green.
   ACCOUNT_LINKED: { icon: Link2, tone: "bg-success-bg text-success-fg" },
   ACCOUNT_LINKED_BRANCH: { icon: Link2, tone: "bg-success-bg text-success-fg" },

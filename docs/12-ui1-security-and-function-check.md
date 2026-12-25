@@ -20,6 +20,8 @@
 
 **Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. Dev and staging still link by phone.
 
+**GO2 (D-GO2-9) built the missing check:** while phone codes are on, only a phone its owner confirmed with a code links anything, a typed one links nothing. They are on once the WhatsApp keys are set (`14-whatsapp-setup.md`). In test mode the code is on the screen, so it proves nothing: it must be off before real centers.
+
 - **Where:** `lib/auth/identity-link.ts:181`, `lib/db/account-link.ts:89`.
 - **How it could be used.** Anyone who knows the phone number on the record of a student or teacher with no login can sign up with that number and becomes that person. No code is sent to the phone.
 - **Known:** D-Z13 accepts this until M20 sends WhatsApp codes. But the parent link has a switch that is off in production (`PARENT_PHONE_AUTOLINK`, `lib/auth/auth-config.ts:31`), and the student and teacher link has **none**.

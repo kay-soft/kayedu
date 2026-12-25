@@ -373,6 +373,18 @@ enum NotificationKind {
   REQUEST_NEEDS_REVIEW
   REQUEST_TEACHER_DECLINED
   REQUEST_EXPIRED
+  // GO2 (D-GO2): this person's own account. Payload {} and no centerId. Their
+  // password was changed through "Forgot password?"; their phone number left
+  // the account (someone else confirmed it, or KayEdu released it).
+  PASSWORD_RESET
+  PHONE_REMOVED
+}
+
+// GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
+// RESET: "Forgot password?" by phone.
+enum PhoneCodePurpose {
+  CONFIRM
+  RESET
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -431,6 +443,22 @@ model User {
   // U4: every phone column in this schema stores E.164 `+20XXXXXXXXXX`, only
   // ever written through lib/phone.ts's `normalizePhone` (docs/01 "Phone numbers").
   phone           String?   @unique
+  // GO2 (D-GO2): when this person proved `phone` is theirs with a WhatsApp
+  // code. Null = not confirmed. It says something about `phone` as it is now:
+  // the trigger `kayedu_phone_confirmation` clears it whenever `phone` changes,
+  // whoever writes it. While verification is on, only a confirmed phone signs
+  // in, resets a password or links anything (lib/auth/phone-verification.ts).
+  phoneConfirmedAt DateTime?
+  // GO2 (D-GO2): the number this account typed and has not confirmed, while
+  // someone else still holds it on `phone` (which is unique). Several accounts
+  // may wait for one number; the first to confirm it gets it. Never an
+  // identity key: nothing signs in, links or matches on it.
+  pendingPhone    String?
+  // GO2 (D-GO2): the last day (UTC) this account was open in a browser, saved
+  // at most once a day. Only "Forgot password?" by phone reads it: after
+  // PASSWORD_RESET_PHONE_ONLY_DAYS the email is needed too. Null = unknown,
+  // which counts as not used.
+  lastUsedOn      DateTime? @db.Date
   altPhone        String?
   // F2: the person's own self-declared phone. Since Z13 (D-Z13) Account
   // settings writes `phone` above instead (the account's phone; the Z13
@@ -595,11 +623,73 @@ model User {
   announcementsUnpublished  PlatformAnnouncement[] @relation("PlatformAnnouncementUnpublishedBy")
   adminNotesAbout           AdminNote[] @relation("AdminNoteUser")
   adminNotesWritten         AdminNote[] @relation("AdminNoteAuthor")
+  // GO2 (D-GO2) — the live WhatsApp codes this account asked for, and the
+  // numbers KayEdu released from it.
+  phoneCodes                PhoneCode[]
+  phoneReleases             PhoneRelease[]
 
   // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
   // premium (backlog entry 44's "an index if the list grows").
   @@index([createdAt])
   @@index([premiumUntil])
+  // GO2: the accounts waiting for a number, when someone confirms it.
+  @@index([pendingPhone])
+}
+
+/**
+ * One WhatsApp code (GO2, D-GO2). One live code per phone (`phone` is unique: a
+ * new code replaces the old one), for one account and one purpose. Only a
+ * salted scrypt hash is stored, never the code. Dead after ten minutes, five
+ * tries or one use (lib/limits.ts `PHONE_CODE`); the row goes when it is used,
+ * or when the next code is sent and it is over a day old. Written only by
+ * lib/db/phone-codes.ts. Global, like `User`: no `centerId`.
+ */
+model PhoneCode {
+  id        String           @id @default(uuid())
+  phone     String           @unique
+  purpose   PhoneCodePurpose
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  tries     Int              @default(0)
+  createdAt DateTime         @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/**
+ * How many WhatsApp codes KayEdu paid to send, per day (GO2, D-GO2): two
+ * counts, never a number or an account. The admin console shows them.
+ */
+model PhoneCodeDay {
+  day    DateTime @id @db.Date
+  sent   Int      @default(0)
+  failed Int      @default(0)
+}
+
+/**
+ * "Release this number" (GO2, D-GO2): KayEdu took a number off an account
+ * because it belongs to someone else now. The row is the rule's memory: a
+ * record where the number was written before `releasedAt`
+ * (`phoneWrittenAt`, `parentPhoneWrittenAt`, `parentAltPhoneWrittenAt`) links
+ * nobody by it until that centre writes it again. The reason stays here, never
+ * in the audit row. `userId` is the account that lost it (null once that row is
+ * gone; the rule stays). Written only by lib/db/admin-users.ts.
+ */
+model PhoneRelease {
+  id         String   @id @default(uuid())
+  phone      String
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  releasedBy String
+  reason     String
+  releasedAt DateTime @default(now())
+
+  @@index([phone, releasedAt])
+  @@index([userId])
 }
 
 /**
@@ -967,6 +1057,11 @@ model Membership {
   email            String?
   phone            String?
   altPhone         String?
+  // GO2 (D-GO2): when this centre last wrote `phone` here (the trigger
+  // `kayedu_membership_phone_written` sets it when the number changes; saving
+  // the same number again does not count). Null = before GO2, or no phone.
+  // Read against `PhoneRelease`: an older number links nobody.
+  phoneWrittenAt   DateTime?
   // Teacher-only (U9): this person's photo AT THIS BRANCH — a key in the
   // private `avatars` bucket under `{centerId}/`, never a URL. Set by the
   // teacher (their portal) or by the branch (`teacher.manage`); either can
@@ -1536,6 +1631,11 @@ model StudentProfile {
   parentLastNameAr   String?
   parentPhone        String?
   parentAltPhone     String?
+  // GO2 (D-GO2): when this centre last wrote each of the three numbers (the
+  // trigger `kayedu_profile_phone_written`; see Membership.phoneWrittenAt).
+  phoneWrittenAt          DateTime?
+  parentPhoneWrittenAt    DateTime?
+  parentAltPhoneWrittenAt DateTime?
   // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
   // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
   // the column and the stored objects stay until the photo backlog line

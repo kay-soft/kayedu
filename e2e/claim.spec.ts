@@ -49,6 +49,8 @@ for (const matchedOn of ["phone", "email"] as const) {
       // email it is the branch's own (CP-B: the two were swapped).
       email,
       phone: matchedOn === "phone" ? phone : e2ePhone(),
+      // GO2 (D-GO2-9): while phone codes are on, a phone links once it is confirmed.
+      confirmPhone: matchedOn === "phone",
     });
     // Straight into the student portal — no "waiting for a branch".
     await expect(page).toHaveURL(/\/student\//);

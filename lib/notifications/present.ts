@@ -192,6 +192,12 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // GO2 (D-GO2): the reader's own sign-in — nothing to fill in.
+      case "PASSWORD_RESET":
+      case "PHONE_REMOVED": {
+        text = t(`kinds.${row.kind}`);
+        break;
+      }
       // Z13 (D-Z13): "Your account is linked to <branch>'s record" (the
       // person), and "<name> signed up and was linked to their record at
       // <branch>" (the branch's OWNERs and MANAGERs — its own record's name).

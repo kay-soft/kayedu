@@ -7,6 +7,7 @@ import { THEMES } from "../theme.ts";
 import { personNameFields } from "./person-name.ts";
 // Z13 (D-Z13): the account's phone — required at sign-up, one normalizer.
 import { requiredPhone } from "./phone-schema.ts";
+import { looksLikePhone, normalizePhone } from "../phone.ts";
 
 export const localeSchema = z.enum(["ar", "en"]);
 /** AA3: what the light/dark toggle may save. */
@@ -44,6 +45,28 @@ export const signInSchema = z.object({
   locale: localeSchema,
   next: z.string().max(512).optional(),
 });
+
+/**
+ * GO2 (D-GO2): a phone (stored form) or an email (lower case), in one field —
+ * sign-in while phones are verified, and "Forgot password?". An "@" makes it an
+ * email, so an address that starts with a phone number stays an address.
+ */
+export const phoneOrEmail = z
+  .string()
+  .trim()
+  .min(1, "required")
+  .max(254, "tooLong")
+  .transform((value, ctx) => {
+    const phone = value.includes("@") ? null : normalizePhone(value);
+    if (phone && looksLikePhone(value)) return phone;
+    const parsed = email.safeParse(value);
+    if (parsed.success) return parsed.data;
+    ctx.addIssue({ code: "custom", message: looksLikePhone(value) ? "invalidPhone" : "invalidPhoneOrEmail" });
+    return z.NEVER;
+  });
+
+/** Sign-in while phone verification is on: the same form, whose first field also takes a phone. */
+export const phoneSignInSchema = signInSchema.extend({ email: phoneOrEmail });
 
 /** "Send the confirmation email again" (SEC-2a). */
 export const resendConfirmationSchema = z.object({

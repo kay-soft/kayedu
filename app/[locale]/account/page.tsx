@@ -27,6 +27,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { emailChangeMode } from "@/lib/auth/auth-config";
+import { accountPhone, phoneToConfirm, phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
@@ -95,7 +96,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               lastName={user.lastName}
               firstNameAr={user.firstNameAr ?? ""}
               lastNameAr={user.lastNameAr ?? ""}
-              phone={user.phone ?? ""}
+              phone={accountPhone(user) ?? ""}
+              // GO2 (D-GO2): said only where phones are verified, and only for an account that has one.
+              phoneState={phoneVerificationOn() && accountPhone(user) ? (phoneToConfirm(user) ? "unconfirmed" : "confirmed") : null}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 
@@ -169,7 +172,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
           </div>
         </div>
 
-        <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
+        <PageSection id="security" title={t("securitySection")} description={t("securitySectionDescription")}>
           {/* Two columns: Password is about as tall as Email and Other devices together,
               so those two stack beside it and the bottoms line up. Below lg it is one
               column in the order Email, Password, Other devices. */}

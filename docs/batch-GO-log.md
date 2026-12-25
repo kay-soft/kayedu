@@ -10,10 +10,12 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 | Prompt | Goal | What changed (one line) | Migration | Assertions changed | Status |
 |---|---|---|---|---|---|
 | GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done; one assertion needs your approval |
+| GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | none edited | done; two more assertions need your approval |
 
 ## Decisions register
 
 - **D-GO1-1…12**: `docs/00-master-product-spec.md` §5.1 "GO1", and the GO1 section below.
+- **D-GO2-1…12**: `docs/00-master-product-spec.md` §5.1 "GO2", and the GO2 section below.
 
 ## Needs your approval
 
@@ -23,6 +25,17 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
    - **NEW (proposed):** the same list plus `"lib/db/terms-acceptance.ts", // the person's own agreement to the Terms (GO1)`.
    - **Why it is safe:** the file writes only the version and the time, only on the signed-in person's own account, and never a phone or an email. New `check:security` GO1 cases hold it to that.
    - It was not edited, because it protects who can become whom and was not in GO1's list.
+   - **Still open after GO2.** GO2 adds no file to this list. In the same edit, the note beside `lib/db/admin-users.ts` ("never User.phone or email") should say "never User.email; User.phone only to empty it (GO2, Release this number)".
+2. **`check:security`, SYS-STORAGE, "only the adapter, … import the service-role client"** (GO2). It fails until you approve.
+   - **Why:** the test lists the files that may use Supabase's strongest key. A person who resets a password by phone code is not signed in, so only that key can save the new password. GO2 adds one small file for it.
+   - **OLD:** `file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper`
+   - **NEW (proposed):** the same, plus `&& file !== "lib/supabase/reset-auth.ts"`, and its name in the test's sentence.
+   - **Why it is safe:** the file does one thing, setting one login's password. Only `reset-actions.ts` calls it, after the code, the 60-day rule and the limits. `check:phone-verification` fails if a second file imports it.
+3. **`check:admin`, "Every Users action starts with requirePlatformAdmin()"** (GO2). It fails until you approve: 1 failed, 408 passed.
+   - **Why:** the test counts the actions on the Users page. "Release this number" is one more.
+   - **OLD:** `exportedActions.length === 7`
+   - **NEW (proposed):** `exportedActions.length === 8`
+   - **Why it is safe:** the new action starts with the same admin check as the other seven. The rest of the assertion still tests that for all eight.
 
 ## Log template (append one section per prompt)
 
@@ -108,3 +121,66 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
   2. **What is KayEdu?** has a question about who sees the data, and its answer does not mention that KayEdu's staff can open a branch. The policy does. You may want them to say the same.
   3. **A parent's identity is not proven**, so a child could get someone else to agree. It is question 5 in `docs/13-legal-review.md`.
   4. **`unzipper`:** one line in `next.config.ts` might let the forced version build. It would change how the Excel import is packed on Vercel, so I did not do it without a test there.
+
+---
+
+## GO2 — Phone sign-in, password reset, WhatsApp codes, bot protection
+- Status: done. Three assertions wait for your approval (above): one from GO1, two from GO2.
+- **Nothing changes for people until the keys are set.** With no key and no test mode, sign-in, sign-up and Account work as before, and no screen mentions phone codes. One new line on sign-in says who can help with a forgotten password.
+- Testing items: none.
+- Items: section 1 (sign-in by phone, reset): done. Section 2 (codes, test mode, ownership, release, daily count, `docs/14`): done. Section 3 (Turnstile): done.
+- **Prove it first:** on the old code, the real owner of a number was refused at sign-up and in Account when someone else had only typed it. Both cases failed there, are fixed, and are in the new gate.
+- What changed (with verification on):
+  - **After sign-up, "Confirm your phone".** A 6-digit code comes by WhatsApp. It can be skipped and done later in Account, which says Confirmed or Not confirmed.
+  - **Sign in with a confirmed phone or an email.** A wrong phone, email or password all get the same words.
+  - **"Forgot password?"** sends a link to the email, or a code to the confirmed phone. It never says whether an account exists. The other devices are signed out and the person is told.
+  - **After 60 days without use, the code alone is not enough:** a link goes to the account's email too. The same always holds for KayEdu's admins.
+  - **A number belongs to whoever proves it.** A typed number no longer blocks its real owner. When she confirms it, it moves to her, and the other account loses only its phone.
+  - **"Release this number"** on `/admin/users/[id]`, with a reason, for a number that now belongs to someone else.
+  - **Only a confirmed phone links** a student, a teacher, a parent's child or a private-class invitation.
+  - **`/admin/platform`** shows how many WhatsApp codes were sent today and in 30 days. **`/admin/limits`** has the new limits, with 500 codes a day in total.
+  - **Turnstile** on sign-in, sign-up and reset, once its two keys are set.
+- Decisions taken (D-GO2; the full text is in `docs/00` §5.1, where each one says what the prompt gave and what was mine):
+  1. One switch decides who sends a code. A refused setting stops the server and also counts as off.
+  2. The code's limits: 6 an hour and 12 a day for a phone, 4 and 8 for an account, 30 an hour for a network, 500 a day in total.
+  3. Test mode as you approved it.
+  4. A phone and an email have separate sign-in counts. One shared count would tell a stranger which phone belongs to which email.
+  5. The reset does its work after the answer, so the time it takes says nothing.
+  6. The 60-day rule counts days in UTC and saves one date per account.
+  7. Changing the phone in Account gives the old number up at once.
+  8. The database itself dates when a branch wrote a number, so no screen can forget it.
+  9. An account that is still nobody becomes the branch's person when it confirms the phone. Any other account stays itself.
+  10. The confirmed phone, the last day used and the sign-out rules move with a login when staff link or unlink it.
+  11. A wrong Turnstile key of ours counts as "Cloudflare is down", so a typing mistake cannot lock everybody out of sign-in.
+  12. The daily count holds two numbers: sent and not sent.
+- Migration: `20261226120000_go2_phone_verification`, applied to staging and then dev. It adds columns, three small tables with row security, and three triggers. No row was changed. A read-only comparison of both databases with the schema shows no difference afterwards.
+- Seed: `prisma/seed.ts` now marks the phone of a demo account with a login as confirmed. **Not run.** Nothing breaks without a reseed. Until the next one, a demo account's phone shows Not confirmed in test mode, and cannot be invited to a private class.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 430, `check:rtl` 7, `check:audit-retention`, `check:gate-fixtures`: all pass. On a throwaway local database: `check:phone-verification` 133, `check:people` 254, `check:parent` 144, `check:account` 147, `check:public` 125, `check:notifications` 310, `check:workspaces` 550: none failed. `check:rls` passes locally, on staging and on dev.
+  - `check:security`: 90 passed, **2 failed**. `check:admin`: 408 passed, **1 failed**. These are the three lines above.
+  - The new gate was tested too: four rules were broken on purpose, one at a time, and it failed each time.
+- Not run: `check:all` and e2e (GO-FINAL runs them). Nothing was opened in a browser. **No real WhatsApp message was sent and Cloudflare was not called:** both were tested with stand-ins.
+- Tests written:
+  - Run: `scripts/phone-verification-check.ts`, new, in CI after `check:people`.
+  - **Written, not run:** `e2e/phone.spec.ts` (new, four tests; three need test mode). `e2e/support/signup.ts`, `support/fixtures.ts`, `claim`, `owner`, `admin` and `workspaces` specs: they now work with phone codes on or off.
+- Assertions changed: none about security. `check:design` has the three new pages in its list of pages that carry their own heading, and one more form that keeps a draft. The list of notice kinds has two more. **All gates now ignore the phone-code, WhatsApp and Turnstile settings of the computer they run on** (`scripts/lib/gate-db.ts`), so a gate can never send a real message.
+- Docs changed: `docs/00` (§2.1, §2.2, §4, §5.1), `01`, `02` (§2, §3, §13, §16, §17), `03`, `04` §21, `05` (entry 85 and two notes), `06`, `07` (SEC-27, SEC-66), `12`, `13`, **`14` (new, for Kamal)**, `deploy-vercel.md`, `staging.md`, `CLAUDE.md`, both env example files. The Privacy Policy draft now names WhatsApp and Cloudflare.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide). Your `.env` has test mode on, so they work on your computer today:
+  1. Sign up with a new number. Expected: "Confirm your phone". Press **Send code**: an amber box says that no message was sent, and shows the message. Press **Use this code**, then **Confirm**.
+  2. Sign up again with another number and press **Skip for now**. Expected: you go on, and Account says Not confirmed, with a link to confirm.
+  3. Sign out, and sign in with the confirmed number. Then try the number from step 2. Expected: "Wrong phone, email or password."
+  4. Type a wrong code five times, then the right one. Expected: refused. A new code works.
+  5. Press **Forgot password?** and type the confirmed number. Expected: a code box and two password fields. Save, then sign in with the new password. Your other browser is signed out.
+  6. Type a number that no account has. Expected: the same sentence and the same next step.
+  7. Sign up as a second person with the number from step 2, and confirm it. Expected: she gets it. The first account finds a notice, and its phone is empty.
+  8. As KayEdu's admin, open that second person and press **Release this number**. Expected: a reason is required, the phone goes, and the person is told.
+  9. In Arabic, check that the number, the code and the message read correctly, and that the code field goes left to right.
+  10. Remove `PHONE_CODE_ON_SCREEN` from `.env` and restart. Expected: sign-in asks for an email, and nothing mentions a code.
+- For review:
+  1. **Test mode is on in your `.env` and `.env.staging`.** On Vercel, set it only while the demo switch is on. Without that switch, or beside a WhatsApp key, the server refuses to start.
+  2. **A phone confirmed in test mode was not really proved.** Clear those confirmations before the WhatsApp keys go in (`docs/14` §7).
+  3. **Deploy `main` soon after merging.** The old version on Vercel shares the dev database and does not know the two new notices. If you test a reset, a release or a moved number from your computer, the bell of that account can fail on the old version until the new one is there.
+  4. **The Arabic template text is ours.** Meta publishes only the English one. Kamal compares it when he creates the template.
+  5. **Someone can still annoy:** they can ask for up to 6 codes an hour to one phone, or use up the day's 500. The limits are on `/admin/limits`, and the most it can cost is about $1.80 a day.
+  6. **A reset link by email works only in the browser that asked for it,** until you change one line in Supabase's email template (`docs/deploy-vercel.md` §3).
+  7. The Privacy Policy draft changed without a new version number, because nobody has been asked to agree to a final one.
+- **For GO4's go-live list (`docs/16`):** set the WhatsApp keys (`docs/14`, Kamal); delete `PHONE_CODE_ON_SCREEN` everywhere, clear the confirmations made with it, and remove test mode from the code (`docs/14` §7); set the two phone-link switches; set the Turnstile keys; change the reset email's link; reset a password by email once, on the real domain.

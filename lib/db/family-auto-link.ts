@@ -3,11 +3,13 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose — `npm run check:parent` and sign-up
 // (`lib/auth/identity-link.ts`) run this module outside the Next.js runtime.
 import { parentPhoneAutoLinkEnabled } from "../auth/auth-config.ts";
+import { confirmedPhoneWhere } from "../auth/phone-verification.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notify } from "./notifications.ts";
 import { FAMILY_LIMITS, familySlotsInUse, isStudentAccount, lockParent, lockStudent } from "./parents.ts";
+import { lastReleaseOf, numbersStillGood, writtenSince } from "./phone-release.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
@@ -43,9 +45,15 @@ import { scopedWhere } from "./tenant-scope.ts";
  *    `linkChildrenOfAccount`. Never on a read, never from a student's own
  *    profile completion.
  * 5. **The flag.** `PARENT_PHONE_AUTOLINK` (lib/auth/auth-config.ts): on in dev
- *    and staging, off in production unless set — phones are not verified
- *    until M20's WhatsApp code, so until then a person who registers another
- *    person's phone could be linked to that person's children (docs/00 §2.1 A).
+ *    and staging, off in production unless set. While phones are **not**
+ *    verified, a person who registers another person's phone could be linked to
+ *    that person's children (docs/00 §2.1 A), so production leaves it off.
+ * 6. **Only a confirmed phone, while verification is on (GO2, D-GO2)** — then
+ *    the flag is safe to turn on. An account links when it confirms its number
+ *    (`confirmAccountPhone`), not when it types it.
+ * 7. **A released number starts clean (GO2).** A parent phone written before
+ *    KayEdu released that number links nobody until the centre writes it again
+ *    (`lib/db/phone-release.ts`).
  *
  * Locks: every student first (sorted), then every parent (sorted) — the same
  * advisory keys as lib/db/parents.ts, whose single-pair paths take student
@@ -54,6 +62,7 @@ import { scopedWhere } from "./tenant-scope.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
+type Env = Record<string, string | undefined>;
 
 export const FAMILY_AUTO_LINK_SOURCE = "PARENT_PHONE" as const;
 
@@ -74,15 +83,35 @@ const LINKABLE_PROFILE = {
   center: { OR: [ACCESSIBLE_CENTER, LIVE_WORKSPACE] },
 } satisfies Prisma.StudentProfileWhereInput;
 
-/** An account a parent phone may reach (rule 1, the account half). */
-const PARENT_ACCOUNT = { authId: { not: null }, isPlatformAdmin: false } satisfies Prisma.UserWhereInput;
+/** An account a parent phone may reach (rules 1 and 6, the account half). */
+const parentAccount = (env: Env) =>
+  ({ authId: { not: null }, isPlatformAdmin: false, ...confirmedPhoneWhere(env) }) satisfies Prisma.UserWhereInput;
+
+/** The columns `parentPhonesOf` and `parentPhonesThatLink` read. */
+const PARENT_PHONES = { parentPhone: true, parentAltPhone: true, parentPhoneWrittenAt: true, parentAltPhoneWrittenAt: true } as const;
+type ParentPhones = {
+  parentPhone: string | null;
+  parentAltPhone: string | null;
+  parentPhoneWrittenAt: Date | null;
+  parentAltPhoneWrittenAt: Date | null;
+};
 
 /** The two parent phones of a record, normalized, distinct, nulls dropped. */
 export function parentPhonesOf(profile: { parentPhone: string | null; parentAltPhone: string | null }): string[] {
   return [...new Set([normalizePhone(profile.parentPhone), normalizePhone(profile.parentAltPhone)].filter((value): value is string => value !== null))];
 }
 
-export type AutoLinkVia = "staffSave" | "signup" | "phoneChange" | "workspaceMove" | "backfill";
+/** The parent phones of a record that may link (rule 7): each written after its last release. */
+async function parentPhonesThatLink(db: Db, profile: ParentPhones): Promise<string[]> {
+  const phone = normalizePhone(profile.parentPhone);
+  const alt = normalizePhone(profile.parentAltPhone);
+  return numbersStillGood(db, [
+    ...(phone ? [{ phone, writtenAt: profile.parentPhoneWrittenAt }] : []),
+    ...(alt ? [{ phone: alt, writtenAt: profile.parentAltPhoneWrittenAt }] : []),
+  ]);
+}
+
+export type AutoLinkVia = "staffSave" | "signup" | "phoneChange" | "phoneConfirm" | "workspaceMove" | "backfill";
 
 /**
  * Whether this (parent, student) pair would be linked now, and if not why —
@@ -188,13 +217,13 @@ export async function linkParentsOfProfile(
   if (!parentPhoneAutoLinkEnabled(env)) return NONE;
   const profile = await tx.studentProfile.findFirst({
     where: scopedWhere(input.centerId, { id: input.studentProfileId, ...LINKABLE_PROFILE }),
-    select: { userId: true, parentPhone: true, parentAltPhone: true, user: { select: { authId: true } } },
+    select: { userId: true, ...PARENT_PHONES, user: { select: { authId: true } } },
   });
   if (!profile) return NONE;
-  const phones = parentPhonesOf(profile);
+  const phones = await parentPhonesThatLink(tx, profile);
   if (phones.length === 0) return NONE;
   const parents = await tx.user.findMany({
-    where: { ...PARENT_ACCOUNT, phone: { in: phones }, id: { not: profile.userId } },
+    where: { ...parentAccount(env), phone: { in: phones }, id: { not: profile.userId } },
     select: { id: true },
   });
   if (parents.length === 0) return NONE;
@@ -215,7 +244,7 @@ export async function linkParentsOfProfile(
 }
 
 /**
- * (b) This account signed up, or changed its `User.phone` — every student
+ * (b) This account signed up, changed or confirmed its `User.phone` — every student
  * whose parent phone (on an active profile at a live branch or workspace)
  * equals it, on the caller's transaction. One audit row per link, at the
  * matched record's centre, the account as actor.
@@ -228,17 +257,22 @@ export async function linkParentsOfProfile(
 export async function childrenMatchingAccount(
   db: Db,
   userId: string,
+  env: Env = process.env,
 ): Promise<{ accountId: string; children: { userId: string; centerId: string; hasLogin: boolean }[] }> {
   const account = await db.user.findFirst({
-    where: { id: userId, ...PARENT_ACCOUNT, phone: { not: null } },
+    where: { id: userId, ...parentAccount(env), phone: { not: null } },
     select: { id: true, phone: true },
   });
   if (!account?.phone) return { accountId: userId, children: [] };
+  const written = writtenSince(await lastReleaseOf(db, account.phone));
   const profiles = await db.studentProfile.findMany({
     where: {
       ...LINKABLE_PROFILE,
       userId: { not: account.id },
-      OR: [{ parentPhone: account.phone }, { parentAltPhone: account.phone }],
+      OR: [
+        { parentPhone: account.phone, parentPhoneWrittenAt: written },
+        { parentAltPhone: account.phone, parentAltPhoneWrittenAt: written },
+      ],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { userId: true, centerId: true, user: { select: { authId: true } } },
@@ -253,11 +287,11 @@ export async function childrenMatchingAccount(
 
 export async function linkChildrenOfAccount(
   tx: Tx,
-  input: { userId: string; via: "signup" | "phoneChange" | "backfill" },
+  input: { userId: string; via: "signup" | "phoneChange" | "phoneConfirm" | "backfill" },
   env: Record<string, string | undefined> = process.env,
 ): Promise<AutoLinkOutcome> {
   if (!parentPhoneAutoLinkEnabled(env)) return NONE;
-  const { accountId, children } = await childrenMatchingAccount(tx, input.userId);
+  const { accountId, children } = await childrenMatchingAccount(tx, input.userId, env);
   if (children.length === 0) return NONE;
 
   await lockAll(tx, children.map((child) => child.userId), [accountId]);
@@ -290,13 +324,13 @@ export async function autoLinkBlockedByCap(
   if (!parentPhoneAutoLinkEnabled(env)) return false;
   const profile = await db.studentProfile.findFirst({
     where: scopedWhere(centerId, { id: studentProfileId, ...LINKABLE_PROFILE }),
-    select: { userId: true, parentPhone: true, parentAltPhone: true },
+    select: { userId: true, ...PARENT_PHONES },
   });
   if (!profile) return false;
-  const phones = parentPhonesOf(profile);
+  const phones = await parentPhonesThatLink(db, profile);
   if (phones.length === 0) return false;
   const parents = await db.user.findMany({
-    where: { ...PARENT_ACCOUNT, phone: { in: phones }, id: { not: profile.userId } },
+    where: { ...parentAccount(env), phone: { in: phones }, id: { not: profile.userId } },
     select: { id: true, familyLinksAsParent: { where: { studentUserId: profile.userId }, select: { id: true } } },
   });
   // A pair that exists (active or revoked) is never auto-linked: nothing waits.

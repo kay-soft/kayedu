@@ -11,6 +11,7 @@ import {
   type AccountResult,
 } from "@/lib/auth/account";
 import { getAuthUser, getCurrentUser, getSessionClaims } from "@/lib/auth/session";
+import { phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { clientIp } from "@/lib/auth/request-ip";
 import { updateAccountProfile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
@@ -123,7 +124,8 @@ export async function updateAccountProfileAction(
     phone: parsed.data.phone,
     locale: parsed.data.preferredLocale,
   });
-  if (!result.ok) return { fieldErrors: result.fieldErrors };
+  // GO2 (D-GO2): while phones are verified, "in use" means another account confirmed it: say what to do.
+  if (!result.ok) return { fieldErrors: phoneVerificationOn() ? { phone: "phoneHasAccount" } : result.fieldErrors };
   revalidateAccount(locale);
   return { status: "saved" };
 }

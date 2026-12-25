@@ -1604,3 +1604,14 @@ A field nobody filled in says **This field is required**. "No longer available" 
 - **Guardian consent** on a student's page — a `DetailCard` with one badge: Received green, Missing amber, Not needed and Not known yet neutral. Its buttons stack full width on a phone. Recording and removing ask first.
 - **The consent form** — a print sheet with the shared toolbar, in the language staff picked and in that language's direction, always light, one page, with the draft mark.
 - **"Your consent is needed"** — a card above the child's schedule in the parent portal, shown only while a branch waits.
+
+## 21. Phone codes, password reset and the person check (GO2)
+
+- **The code field** (`PhoneCodeField`) — one input for the six digits, never six boxes: LTR in both languages, large, centred and spaced, with digits of one width, the phone's number keyboard, and `one-time-code` so the phone can offer the code by itself. Its error shows under it.
+- **`/confirm-phone`** — `AuthCard` with one job at a time: first the number and **Send code**, then the field, **Confirm** (primary) and **Send a new code** (outline). Below a rule: **Skip for now** and **Wrong number? Change it in Account**, both ghost. Every button is full width. Opened from Account, the two become **Back to Account**.
+- **`/forgot-password`** — the same card goes from the contact, to the code with the new password, to the result. It never says whether an account exists, so what it says after a request is `info`, never green.
+- **`/reset-password`** — the new password twice. A link that no longer works is an amber notice with **Ask for a new link**.
+- **Test mode** (`TestCodeBox`, temporary) — an amber box, so nobody takes it for a real message: a title that says nothing was sent, the message in the page's language, and **Use this code**.
+- **A phone in Account** has one badge: **Confirmed** green, **Not confirmed** amber with **Confirm your phone** beside it. No badge at all while phone codes are off.
+- **The person check** (Cloudflare Turnstile, `TurnstileField`) — above the submit button, in the page's language and theme, at the form's full width (300px is its own minimum, which fits 375px). It takes no room while its keys are missing. Its colours and words are Cloudflare's, the only ones in the product that are not ours.
+- **Release this number** on `/admin/users/[id]` — the ban's own dialog: what it does, a required reason, a red button.

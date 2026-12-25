@@ -8,6 +8,7 @@ import { dateKey, dayMarker, weekRangeUtc, zonedDateTimeToUtc } from "../schedul
 import { activePlansMonthly, organizationStandings, premiumMonthlyPrice } from "./billing.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber, sumMoney } from "./money-sums.ts";
+import { phoneCodeCounts } from "./phone-codes.ts";
 import {
   PLATFORM_CENTER,
   PLATFORM_ORGANIZATION,
@@ -69,6 +70,8 @@ export type ActiveBranch = {
 };
 
 export type PlatformDashboard = {
+  /** GO2 (D-GO2): WhatsApp codes KayEdu paid for — counts only, never a number. */
+  phoneCodes: { today: number; month: number; failedMonth: number };
   /** Non-voided platform payments by the Cairo month they were paid in. */
   revenue: RevenueMonth[];
   /** Active plans (an organization with a live branch) at their monthly price, plus premium accounts × the premium price. */
@@ -260,7 +263,7 @@ export async function platformDashboard(
   const now = input.now ?? new Date();
   const months = dashboardMonths(now);
   const branchIds = (await db.center.findMany({ where: PLATFORM_CENTER, select: { id: true } })).map((center) => center.id);
-  const [revenue, expected, overdue, organizations, branches, counts, signups, activity, mostActive] = await Promise.all([
+  const [revenue, expected, overdue, organizations, branches, counts, signups, activity, mostActive, phoneCodes] = await Promise.all([
     revenueByMonth(db, months),
     expectedMonthly(db, now),
     overdueTotal(db, now),
@@ -270,10 +273,12 @@ export async function platformDashboard(
     signupsByWeek(db, dashboardWeeks(now)),
     activityByMonth(db, months, branchIds),
     mostActiveBranches(db, now),
+    phoneCodeCounts(db, now),
   ]);
   return {
     ok: true,
     dashboard: {
+      phoneCodes,
       revenue,
       expectedMonthly: expected,
       overdue,

@@ -45,6 +45,12 @@ export type SessionClaims = {
   sessionId: string | null;
   /** Epoch seconds: the earliest `amr` timestamp — when this session signed in. */
   signedInAt: number | null;
+  /**
+   * GO2 (D-GO2): epoch seconds — when this session was opened by an emailed link
+   * (`recovery`, or `otp` for a token_hash link), or null. Only the
+   * password-reset page reads it (`resetVisitOpen`, lib/auth/password-reset.ts).
+   */
+  openedByLinkAt?: number | null;
 };
 
 function base64UrlDecode(segment: string): string {
@@ -72,7 +78,16 @@ export function readSessionClaims(accessToken: string | null | undefined): Sessi
           .map((entry) => (entry && typeof entry === "object" ? (entry as { timestamp?: unknown }).timestamp : null))
           .filter((stamp): stamp is number => typeof stamp === "number" && Number.isFinite(stamp))
       : [];
-    return { subject, sessionId, signedInAt: stamps.length > 0 ? Math.min(...stamps) : null };
+    const linkStamps = (Array.isArray(claims.amr) ? claims.amr : [])
+      .filter((entry) => ["recovery", "otp"].includes((entry as { method?: string } | null)?.method ?? ""))
+      .map((entry) => (entry as { timestamp?: unknown }).timestamp)
+      .filter((stamp): stamp is number => typeof stamp === "number" && Number.isFinite(stamp));
+    return {
+      subject,
+      sessionId,
+      signedInAt: stamps.length > 0 ? Math.min(...stamps) : null,
+      openedByLinkAt: linkStamps.length > 0 ? Math.max(...linkStamps) : null,
+    };
   } catch {
     return empty;
   }

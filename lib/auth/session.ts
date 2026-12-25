@@ -2,6 +2,7 @@ import { cache } from "react";
 import { getLocale } from "next-intl/server";
 import type { User as AuthUser } from "@supabase/supabase-js";
 import type { User } from "@prisma/client";
+import { saveAccountDay } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseEnv } from "@/lib/supabase/env";
@@ -9,6 +10,7 @@ import { resolveAppIdentity, type AppIdentity } from "@/lib/auth/identity-link";
 import { isSessionCutOff, readSessionClaims, type SessionClaims } from "@/lib/auth/session-cutoff";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
 import { redirect } from "@/lib/i18n/navigation";
+import { logBestEffort } from "@/lib/log";
 import { ROUTES } from "@/lib/routes";
 
 type VerifiedAuth = {
@@ -84,6 +86,9 @@ export function syncUserFromAuth(authUser: AuthUser): Promise<AppIdentity> {
  * a temporary password to the forced change, from every page, Server Action
  * and route handler alike (`lib/auth/account-status.ts`). The `User` row is
  * already loaded, so it costs nothing.
+ *
+ * GO2 (D-GO2): a request that gets past both is a signed-in visit, so the day
+ * is saved here — the first one of the day only.
  */
 export const getAppIdentity = cache(async (): Promise<AppIdentity | null> => {
   const identity = await getCutOffCheckedIdentity();
@@ -93,6 +98,7 @@ export const getAppIdentity = cache(async (): Promise<AppIdentity | null> => {
       redirect({ href: restrictedPath(restriction), locale: await getLocale() });
       throw new Error("redirect failed");
     }
+    await saveAccountDay(prisma, identity.user).catch(logBestEffort("account day"));
   }
   return identity;
 });

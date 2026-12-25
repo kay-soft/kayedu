@@ -262,7 +262,8 @@
       "optional": "optional",
       "firstNamePlaceholder": "e.g. Mona",
       "lastNamePlaceholder": "e.g. Kamel",
-      "phone": "Mobile number"
+      "phone": "Mobile number",
+      "phoneOrEmail": "Mobile number or email"
     },
     "guest": {
       "link": "Continue as guest"
@@ -272,7 +273,10 @@
       "subtitle": "One KayEdu account, every branch you belong to.",
       "submit": "Sign in",
       "noAccount": "No account yet?",
-      "registerLink": "Create one"
+      "registerLink": "Create one",
+      "forgot": "Forgot password?",
+      "forgotAsk": "Forgot your password? Ask your branch or KayEdu.",
+      "resetDone": "Your password is changed. Sign in with the new one."
     },
     "register": {
       "title": "Create your account",
@@ -305,7 +309,8 @@
         "yes": "Yes",
         "no": "No",
         "ask": "Ask a parent or guardian to agree. Your branch will give them a form to sign, or they can confirm from their own KayEdu account."
-      }
+      },
+      "phoneHintConfirm": "An Egyptian mobile. You can confirm it with a code after this step."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -378,9 +383,26 @@
       "rateLimited": "Too many attempts — wait a few minutes and try again.",
       "emailNotConfirmed": "Confirm your email address first, then accept the invitation.",
       "intentRequired": "Choose how you are joining.",
-      "phoneHasAccount": "This phone number already has an account — sign in instead.",
+      "phoneHasAccount": "This phone number already has an account — sign in instead. Is this a new number for you? Contact KayEdu.",
       "termsRequired": "Tick the box to agree before you continue.",
-      "under15Required": "Choose yes or no."
+      "under15Required": "Choose yes or no.",
+      "invalidSignIn": "Wrong phone, email or password.",
+      "invalidPhoneOrEmail": "Enter a mobile number or an email address.",
+      "botCheckFailed": "We could not check that you are a person. Wait for the check above the button, then try again.",
+      "botCheckUnavailable": "The security check is not answering right now. Try again in a few minutes.",
+      "codeFormat": "Enter the 6 digits of the code.",
+      "codeInvalid": "This code is wrong or no longer works. Check it, or ask for a new one.",
+      "codeRateLimited": "Too many codes were asked for. Wait an hour, then try again.",
+      "codeNotSent": "The code could not be sent. Check that this number uses WhatsApp, then try again.",
+      "nothingToConfirm": "There is no number to confirm on this account.",
+      "phoneTaken": "Another account has already confirmed this number. Sign in with it instead. Is this a new number for you? Contact KayEdu.",
+      "resetNeedsEmail": "Enter the email address of your account.",
+      "resetNeedsPhone": "Enter the mobile number of your account.",
+      "resetOff": "A password can't be reset here right now. Ask your branch or KayEdu.",
+      "resetAskKayEdu": "This account has not been used for a while, so the code is not enough. Contact KayEdu to get back in.",
+      "resetLinkEnded": "This link no longer works. Ask for a new one.",
+      "weakPassword": "This password is too easy to guess. Choose another one.",
+      "failed": "That didn't work. Try again."
     },
     "shell": {
       "headline": "Run the whole center from one screen.",
@@ -436,6 +458,43 @@
       "submit": "Agree and continue",
       "submitting": "Saving…",
       "signOut": "Sign out"
+    },
+    "forgot": {
+      "title": "Forgot your password?",
+      "subtitle": {
+        "both": "Enter the mobile number or email of your account. We send a WhatsApp code to the number, or a link to the email.",
+        "email": "Enter the email of your account and we send a link to choose a new password.",
+        "phone": "Enter the mobile number of your account and we send a code by WhatsApp."
+      },
+      "contact": {
+        "both": "Mobile number or email",
+        "email": "Email",
+        "phone": "Mobile number"
+      },
+      "submit": "Continue",
+      "off": "A password can't be reset here right now. Ask your branch or KayEdu to help you get back in.",
+      "backToLogin": "Back to sign in",
+      "emailAsked": {
+        "title": "Check your email",
+        "body": "If an account uses this address, a link to choose a new password is on its way. It works once, for an hour. Open it on this device."
+      },
+      "codeAsked": "If an account confirmed <phone></phone>, a code is on its way to it by WhatsApp. Enter it with your new password.",
+      "newPassword": "New password",
+      "save": "Change password",
+      "emailToo": "The code is right. This account has not been used for a while, so we need one more step. We also sent a link to the email on this account: open it on this device to choose your new password.",
+      "again": "Didn't get it? Ask for another code"
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "description": "Your other devices are signed out when you save it.",
+      "newPassword": "New password",
+      "save": "Save and continue",
+      "endedTitle": "This link no longer works",
+      "ended": "A link works once, for an hour, and only in the browser that asked for it. Ask for a new one.",
+      "askAgain": "Ask for a new link"
+    },
+    "botCheck": {
+      "notLoaded": "The security check did not load. Check your connection, or reload the page."
     }
   },
   "Staff": {
@@ -4682,6 +4741,13 @@
       "title": "Adoption trend",
       "description": "Branches created per month, most recent six months.",
       "newCenters": "{count} new"
+    },
+    "phoneCodes": {
+      "title": "WhatsApp codes",
+      "description": "Each message costs KayEdu money. Counts only, by UTC day.",
+      "today": "Sent today",
+      "month": "Sent in the last 30 days",
+      "failed": "Not sent: {count}"
     }
   },
   "AdminAnnouncements": {
@@ -5155,7 +5221,13 @@
       "saving": "Saving…",
       "saved": "Your details are saved.",
       "phone": "Mobile number",
-      "phoneHint": "Your account's number — the one you signed up with. No other account can use it. It does not change any branch's record."
+      "phoneHint": "Your account's number — the one you signed up with. No other account can use it. It does not change any branch's record.",
+      "phoneHintVerified": "Your account's number. Confirm it to sign in with it. A new number has to be confirmed again. It does not change any branch's record.",
+      "phoneState": {
+        "confirmed": "Confirmed",
+        "unconfirmed": "Not confirmed"
+      },
+      "confirmPhone": "Confirm it"
     },
     "onFile": {
       "title": "How {branch} has you on file",
@@ -5214,7 +5286,8 @@
       "notRequired": "Your password doesn't need to be changed.",
       "phoneInUse": "This phone number is already in use. Use another number, or ask your branch.",
       "gradeRequired": "Choose your grade.",
-      "systemRequired": "Choose your education system."
+      "systemRequired": "Choose your education system.",
+      "phoneHasAccount": "Another account has confirmed this number. If it is yours, sign in with that account instead. Is this a new number for you? Contact KayEdu."
     },
     "study": {
       "title": "Study details",
@@ -5870,7 +5943,9 @@
       "REQUEST_CHANGES_PROPOSED": "{type, select, NEW_CLASS {{branch} changed your request for a new class.} NEW_SESSION {{branch} changed your request for a session.} RESCHEDULE_SESSION {{branch} changed your request to move a session.} other {{branch} changed your request.}} {deadline, select, none {Open it to see what changed.} other {Accept or decline by {deadline}.}}",
       "REQUEST_NEEDS_REVIEW": "{type, select, NEW_CLASS {{teacher} accepted your changes to their class at {branch}, but it can’t be created as it was offered. Look at the request again.} NEW_SESSION {{teacher} accepted your changes to their session at {branch}, but it can’t be created as it was offered. Look at the request again.} other {{teacher} accepted your changes at {branch}, but the session can’t be moved as it was offered. Look at the request again.}}",
       "REQUEST_TEACHER_DECLINED": "{type, select, NEW_CLASS {{teacher} declined your changes to their class request at {branch}.} NEW_SESSION {{teacher} declined your changes to their session request at {branch}.} other {{teacher} declined your changes to their reschedule request at {branch}.}}",
-      "REQUEST_EXPIRED": "{type, select, NEW_CLASS {{teacher} didn’t confirm your changes to their class request at {branch} in time. The request has expired.} NEW_SESSION {{teacher} didn’t confirm your changes to their session request at {branch} in time. The request has expired.} other {{teacher} didn’t confirm your changes to their reschedule request at {branch} in time. The request has expired.}}"
+      "REQUEST_EXPIRED": "{type, select, NEW_CLASS {{teacher} didn’t confirm your changes to their class request at {branch} in time. The request has expired.} NEW_SESSION {{teacher} didn’t confirm your changes to their session request at {branch} in time. The request has expired.} other {{teacher} didn’t confirm your changes to their reschedule request at {branch} in time. The request has expired.}}",
+      "PASSWORD_RESET": "Your password was changed with \"Forgot password?\". If it wasn't you, change it now and contact KayEdu.",
+      "PHONE_REMOVED": "The phone number was removed from your account, because it now belongs to someone else. Add your number in Account."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6193,7 +6268,9 @@
       "notFound": "Choose one from the list.",
       "required": "Required.",
       "tooLong": "Too long.",
-      "invalidPhone": "Enter a valid Egyptian mobile number."
+      "invalidPhone": "Enter a valid Egyptian mobile number.",
+      "noPhone": "This account has no phone number.",
+      "releaseReasonRequired": "Write why the number is released."
     },
     "detail": {
       "metaTitle": "Account",
@@ -6211,7 +6288,7 @@
         "ban": "Ban"
       },
       "email": "Email",
-      "phone": "Phone (staff-entered)",
+      "phone": "Account phone",
       "contactPhone": "Contact phone (their own)",
       "created": "Created",
       "lastSignIn": "Last sign-in",
@@ -6243,7 +6320,11 @@
       "noLoginHint": "This person has never signed in, so there is no password to set.",
       "banHint": "Blocks every page and action until you unban them.",
       "unbanHint": "They see \"Your account is suspended\" until you unban them.",
-      "workspacesTitle": "Workspaces (read-only view)"
+      "workspacesTitle": "Workspaces (read-only view)",
+      "phoneConfirmed": "Confirmed",
+      "phoneNotConfirmed": "Not confirmed",
+      "pendingPhone": "Waiting to confirm",
+      "phoneReleases": "Phone numbers released from this account"
     },
     "audit": {
       "platform_user_ban": "Banned",
@@ -6254,7 +6335,17 @@
       "platform_premium_grant": "Premium granted",
       "platform_premium_extend": "Premium extended",
       "platform_premium_revoke": "Premium revoked",
-      "user_sessions_cutoff": "Sessions ended"
+      "user_sessions_cutoff": "Sessions ended",
+      "platform_user_phone_release": "Phone number released"
+    },
+    "releasePhone": {
+      "open": "Release this number",
+      "title": "Release {name}'s phone number?",
+      "description": "Only for a number that now belongs to someone else. This account loses the number and is told; its records, links, email and password stay. The new owner can then sign up with the number and confirm it. Old records with this number link to nobody until a branch writes it again.",
+      "reason": "Reason (only KayEdu sees it)",
+      "reasonHint": "Up to {max} characters. Don't write the number or a name.",
+      "confirm": "Release number",
+      "done": "The number was released from {name}'s account."
     }
   },
   "AdminOwners": {
@@ -6311,7 +6402,9 @@
       "ip": "per network (IP address)",
       "email": "per email address",
       "branch": "per branch",
-      "link": "per link"
+      "link": "per link",
+      "phone": "per phone number",
+      "total": "for all of KayEdu"
     },
     "window": {
       "minutes": "{count, plural, one {minute} other {# minutes}}",
@@ -6350,6 +6443,10 @@
       "assessments": {
         "title": "Exams and homework",
         "description": "Starting an attempt and saving answers, per student."
+      },
+      "phoneCodes": {
+        "title": "Phone codes (WhatsApp)",
+        "description": "Every code sent to confirm a phone or reset a password, and every try. KayEdu pays for each message. A security floor."
       }
     },
     "items": {
@@ -6386,7 +6483,18 @@
       "peopleImportPerUser": "Excel imports per staff member",
       "peopleImportPerCenter": "Excel imports per branch",
       "workspaceJoinLinkPerUser": "Registration link tries per account",
-      "workspaceJoinLinkPerLink": "Registrations per link"
+      "workspaceJoinLinkPerLink": "Registrations per link",
+      "signInPerPhone": "Sign-in attempts per phone",
+      "resetPerEmail": "\"Forgot password?\" per email",
+      "resetPerPhone": "\"Forgot password?\" per phone",
+      "resetPerIp": "\"Forgot password?\" per network",
+      "phoneCodePerPhone": "Codes sent to one phone in an hour",
+      "phoneCodePerPhoneDay": "Codes sent to one phone in a day",
+      "phoneCodePerUser": "Codes sent for one account in an hour",
+      "phoneCodePerUserDay": "Codes sent for one account in a day",
+      "phoneCodePerIp": "Codes asked for from one network",
+      "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
+      "phoneCodeTryPerIp": "Code tries per network"
     },
     "edit": {
       "open": "Edit",
@@ -9273,6 +9381,7 @@
             "Everyone with an account:",
             [
               "Your name in English and in Arabic, your email and your mobile number.",
+              "Whether you confirmed your mobile number, and the last day you used KayEdu.",
               "Your password, in a protected form that nobody can read.",
               "Your language, light or dark, and the page you start on.",
               "The version of these pages you agreed to, and when.",
@@ -9338,7 +9447,7 @@
             [
               "KayEdu staff can open a branch in support mode. For up to 60 minutes they see the branch's screens as its owner does, and they can change things other than money. They must write a reason, and what they change is recorded in KayEdu's own log. The branch does not see that log.",
               "KayEdu staff can open a teacher's private workspace, for support or to check abuse. They can only read it. They must write a reason. **The teacher is not told.**",
-              "KayEdu staff can see an account's details, keep notes about it, suspend it, end its sign-ins or set a temporary password for it."
+              "KayEdu staff can see an account's details, keep notes about it, suspend it, end its sign-ins or set a temporary password for it. They can also take a mobile number off an account when the number now belongs to someone else. They must write a reason, and the account is told."
             ]
           ]
         },
@@ -9360,8 +9469,9 @@
             "We plan to use these later. They receive nothing today:",
             [
               "Resend, to send emails.",
-              "WhatsApp (Meta), to send codes.",
-              "Sentry, to tell us about errors."
+              "WhatsApp (Meta), to send codes: your mobile number, the code and your language.",
+              "Sentry, to tell us about errors.",
+              "Cloudflare, to tell people from robots when someone signs in, signs up or resets a password."
             ],
             "This means the data leaves Egypt. What the law asks for this is under legal review."
           ]
@@ -9571,5 +9681,29 @@
       "date": "Date",
       "receivedBy": "Received at the branch by"
     }
+  },
+  "PhoneCode": {
+    "title": "Confirm your phone",
+    "description": "A code shows the number is yours. Then you can sign in with it, and get back in if you forget your password.",
+    "willSendTo": "We will send a code by WhatsApp to <phone></phone>.",
+    "sentTo": "The code was sent by WhatsApp to <phone></phone>.",
+    "send": "Send code",
+    "sendAgain": "Send a new code",
+    "code": "Code",
+    "codeHint": "6 digits. It works for {minutes} minutes.",
+    "confirm": "Confirm",
+    "confirmed": "Your phone is confirmed.",
+    "skip": "Skip for now",
+    "skipHint": "You can confirm it later in Account.",
+    "wrongNumber": "Wrong number? Change it in Account",
+    "back": "Back to Account",
+    "testMode": "Test mode: no message was sent",
+    "useCode": "Use this code",
+    "message": {
+      "body": "<code></code> is your verification code.",
+      "security": "For your security, do not share this code.",
+      "expires": "This code expires in {minutes} minutes."
+    },
+    "testModeFor": "This is the message <phone></phone> will get."
   }
 }

@@ -364,6 +364,11 @@ export const banUserSchema = z.object({
   reason: z.string({ error: "reasonRequired" }).trim().min(1, "reasonRequired").max(BAN_REASON_MAX, "reasonTooLong"),
 });
 
+/** "Release this number" (GO2): the account, and why — as long as a ban's reason, but only KayEdu reads it. */
+export const releasePhoneSchema = banUserSchema.extend({
+  reason: z.string({ error: "releaseReasonRequired" }).trim().min(1, "releaseReasonRequired").max(BAN_REASON_MAX, "reasonTooLong"),
+});
+
 /** Unban, sign out everywhere and the temporary password: the account alone. */
 export const adminUserTargetSchema = z.object({
   locale: localeSchema,

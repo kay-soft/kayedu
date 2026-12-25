@@ -7,6 +7,8 @@ import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { branchName } from "@/lib/branch-name";
 import { signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
+import { phoneVerificationOn } from "@/lib/auth/phone-verification";
+import { turnstileSiteKey } from "@/lib/auth/turnstile";
 import { catalogLabel } from "@/lib/catalog";
 import { listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -65,6 +67,8 @@ export default async function RegisterPage({
           subjects={subjects}
           invite={joining ?? undefined}
           phoneLinks={signupPhoneAutoLinkEnabled()}
+          confirmsPhone={phoneVerificationOn()}
+          turnstileKey={turnstileSiteKey()}
         />
       </AuthCard>
       {/* Z14 (D-Z14): an invited Owner already knows; everyone else may not. */}

@@ -82,6 +82,7 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "workspace.join",
   // KayEdu: users (ban, sign-out, passwords), support mode, billing, premium,
   // a branch's lifecycle, deletes and limits.
+  // GO2 (D-GO2): "platform.user.phone.release" — a number KayEdu took off an account — is one of these.
   "platform.user.",
   "platform.support.",
   // AA10 (T37): KayEdu opening a teacher's workspace read-only (a support session).

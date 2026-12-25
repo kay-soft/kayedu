@@ -82,7 +82,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export async function ensureStudentProfile(
   tx: Prisma.TransactionClient,
   centerId: string,
-  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "altPhone" | "gradeId" | "educationSystemId">,
+  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "pendingPhone" | "altPhone" | "gradeId" | "educationSystemId">,
 ) {
   const existing = await tx.studentProfile.findFirst({
     where: { userId: user.id, centerId },
@@ -100,7 +100,9 @@ export async function ensureStudentProfile(
       firstNameAr: user.firstNameAr,
       lastNameAr: user.lastNameAr,
       email: user.email,
-      phone: user.phone,
+      // GO2: the number she typed, even while it waits to be confirmed — here it
+      // is the branch's way to call her, not a proof of who she is.
+      phone: user.phone ?? user.pendingPhone,
       altPhone: user.altPhone,
       ...seeded,
     }),

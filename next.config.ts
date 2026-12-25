@@ -31,7 +31,9 @@ const contentSecurityPolicy = [
   // (api.cloudinary.com), never res.cloudinary.com — only the host in use.
   `img-src 'self' data: blob: ${supabaseOrigin} https://api.cloudinary.com`.replace(/\s+/g, " ").trim(),
   `connect-src 'self' ${supabaseOrigin}`.trim(),
-  "script-src 'self' 'unsafe-inline'",
+  // GO2: Cloudflare Turnstile's script and frame — used only with its keys set.
+  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+  "frame-src 'self' https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
 ].join("; ");

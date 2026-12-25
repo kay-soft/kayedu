@@ -21,6 +21,9 @@ Everything below is in the database (Supabase) unless the last column says other
 |---|---|---|---|
 | Everyone with an account | Name in English and Arabic, email, mobile number, language, light or dark, the view they open first | The person; a branch, for a person it registers | |
 | Everyone with an account | Password, stored so that nobody can read it; sign-in times | The person | Supabase's sign-in service |
+| Everyone with an account | Whether the mobile number was confirmed with a code, a number waiting to be confirmed, and the last **day** the account was used | The app | |
+| Everyone with an account | A code sent by WhatsApp: stored so that nobody can read it, deleted once used, or about a day after it stops working | The app | WhatsApp (Meta), when it is switched on |
+| A number KayEdu took off an account | The number, the reason and when | KayEdu staff | |
 | Everyone with an account | The version of the Terms and Privacy Policy they agreed to, and when | The app | |
 | Everyone with an account | Notices inside the app | The app | |
 | Student | Grade, education system, answer to "Are you under 15?" (yes or no; no birth date) | The student | |
@@ -60,7 +63,8 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 
 - **Open a branch** ("support mode") for up to 60 minutes. They see what the owner sees and can change things, but **not money**, and not a guardian's consent. They must type a reason. What they change is recorded in KayEdu's own log. **The branch does not see that log.**
 - **Open a teacher's private workspace**, to give support or check abuse. Read only, with a reason. **The teacher is not told.**
-- **Look at an account:** its details and private notes. They can suspend it, sign it out, or set a temporary password.
+- **Look at an account:** its details and private notes. They can suspend it, sign it out, or set a temporary password. **They cannot see a password.**
+- **Release a phone number** that now belongs to someone else. They must type a reason. The account is told, and keeps everything except the number.
 
 ## 5. The companies that hold or carry the data
 
@@ -70,7 +74,8 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Vercel | Runs the website | Frankfurt, Germany; pages are delivered from servers in other countries too | Yes |
 | Cloudinary | Photos, logos, signatures, class pictures, student cards. Private files, opened by links that stop working after 10 minutes | Outside Egypt. The exact place still has to be confirmed in our account | Yes |
 | Resend | Sending emails | To be confirmed | Not yet |
-| Meta (WhatsApp) | Sending codes to phones | To be confirmed | Not yet |
+| Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
+| Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors | To be confirmed | Not yet |
 
 **So the personal data of Egyptian minors is stored outside Egypt.** We have not checked the data agreement of any of these companies with a lawyer. Any new company gets added to this table and to the Privacy Policy before it is switched on.
@@ -105,6 +110,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 - **The under 15 answer is the student's own word.** Staff can correct it for their branch.
 - **Accounts older than this feature were never asked.** They show as "Not known yet" until the branch says.
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
+- **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
 - **The 5 years for logs is our own guess,** not a legal answer.
 
 ## 8. When the text is approved

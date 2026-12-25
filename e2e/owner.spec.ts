@@ -8,7 +8,7 @@ import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, tPattern, type AppLocale } from "./support/i18n";
-import { E2E_PASSWORD, acceptTerms, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
+import { E2E_PASSWORD, acceptTerms, e2ePhone, signUp, signUpProjectOnly, skipPhoneStep } from "./support/signup";
 import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
@@ -319,6 +319,7 @@ test("@write invite journey: a guest registers from the link with no intent card
       .waitFor({ state: "visible", timeout: 120_000 });
     await guest.getByRole("button", { name: msg("Auth.register.submit"), exact: true }).click();
     await toast;
+    await skipPhoneStep(guest, appLocale); // GO2: only while phone codes are on
     await guest.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
     await expectHealthy(guest, appLocale);
 
@@ -347,6 +348,7 @@ test("@write invite journey: an invitee already signed in with the invited email
     .waitFor({ state: "visible", timeout: 120_000 });
   await page.goto(link);
   await toast;
+  await skipPhoneStep(page, appLocale); // GO2: only while phone codes are on
   await page.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("button", { name: msg("Auth.invite.accept"), exact: true })).toHaveCount(0);

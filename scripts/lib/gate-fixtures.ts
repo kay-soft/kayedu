@@ -37,6 +37,8 @@ export const GATE_FIXTURE_STEMS = [
   "payments-check",
   "people-check",
   "permissions-check",
+  // GO2 (D-GO2): phones, codes and password reset.
+  "phone-verification-check",
   "ratings-check",
   "reception-check",
   "rooms-check",

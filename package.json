@@ -21,6 +21,7 @@
     "check:isolation": "node scripts/with-env.ts scripts/isolation-check.ts",
     "check:config": "node scripts/with-env.ts scripts/config-check.ts",
     "check:people": "node scripts/with-env.ts scripts/people-check.ts",
+    "check:phone-verification": "node scripts/with-env.ts scripts/phone-verification-check.ts",
     "check:classes": "node scripts/with-env.ts scripts/classes-check.ts",
     "check:filters": "node scripts/with-env.ts scripts/filters-check.ts",
     "check:payments": "node scripts/with-env.ts scripts/payments-check.ts",

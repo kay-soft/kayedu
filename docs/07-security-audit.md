@@ -52,7 +52,7 @@
 
 ### 1.1 Fix status after SEC-2c (updated at SYS)
 
-**70 FIXED, 2 OPEN, 3 DEFERRED** (SEC-2a fixed 43, SEC-2b 19, SEC-2c 7, SYS 1 — SEC-62, on the user's decision for option (a)). "FIXED" means the change shipped and `npm run check:security` asserts it as `SEC-NN`. **OPEN** means a decision blocks it; **DEFERRED** means it is decided and scheduled — every one to **M20**, because it needs something only M20 brings (email delivery, Sentry, a person's dashboard action). The decisions SEC-2a, SEC-2b and SEC-2c used are in §6 (marked "decided"); none of the six remaining findings is a Critical or a High.
+**71 FIXED, 2 OPEN, 2 DEFERRED** (SEC-2a fixed 43, SEC-2b 19, SEC-2c 7, SYS 1 — SEC-62, on the user's decision for option (a); GO2 1 — SEC-66, held by `check:phone-verification`). "FIXED" means the change shipped and `npm run check:security` asserts it as `SEC-NN`. **OPEN** means a decision blocks it; **DEFERRED** means it is decided and scheduled — every one to **M20**, because it needs something only M20 brings (email delivery, Sentry, a person's dashboard action). The decisions SEC-2a, SEC-2b and SEC-2c used are in §6 (marked "decided"); none of the six remaining findings is a Critical or a High.
 
 | ID | Status | What changed / why open |
 |---|---|---|
@@ -82,7 +82,7 @@
 | SEC-24 | FIXED | D-17 (b): every money aggregate is a raw `SUM(...)::bigint` (analytics, the receipt, the Sessions tile); a price is capped at 100,000 EGP (`MAX_PRICE_PIASTRES`, ~30× a realistic session price); a settlement total beyond `integer` is refused (`totalTooLarge`). |
 | SEC-25 | FIXED | SEC-2c (D-18): `requestToTeachAction` refuses anyone who already teaches somewhere (`alreadyTeaching`), allows one PENDING request per (requester, centre) under a per-pair advisory lock (`alreadyRequested`), and is limited per account (10/day) and per IP (30/day); each Approvals queue loads one page of 50 (`APPROVALS_PAGE_SIZE`) and shows how many more wait. |
 | SEC-26 | FIXED | SEC-2c (D-18): `reserveOrEnroll` holds an account to 30 PENDING reservations and 30 ACTIVE enrolments when instant-enrolling (`SELF_SERVICE_CAPS`; `reservationLimit`/`enrollmentLimit`), serialized per account so a race cannot pass the cap (asserted with two clients in parallel); the action is limited to 30/hour per account and 300/hour per IP. The lifecycle check was SEC-16. No verified-account requirement beyond production's email confirmation; CAPTCHA stays M20. |
-| SEC-27 | FIXED | Sign-in, sign-up and confirmation resend are throttled per email and per client IP in the shared store, before Supabase is called. CAPTCHA and leaked-password protection are recorded for M20 (`00` §2.1-A). |
+| SEC-27 | FIXED | Sign-in, sign-up and confirmation resend are throttled per email and per client IP in the shared store, before Supabase is called. **CAPTCHA (Cloudflare Turnstile) is built since GO2** on sign-in, sign-up and password reset, off until its keys are set (D-GO2-11). Leaked-password protection is recorded for M20 (`00` §2.1-A). |
 | SEC-28 | FIXED | Headers in `next.config.ts` on every route; CSP ships report-only — enforcing it is an M20 item (moved from backlog entry 22 at SEC-2c). |
 | SEC-29 | OPEN (D-20 part fixed) | D-20: audit rows carry ids, amounts, counts, statuses and dates only (SEC-2b). **Retention and erasure stay OPEN on OD-2** — a legal decision (how long a deactivated minor's record is kept, how an erasure request is honoured while money/attendance history stays). The legal review is now an explicit M20 box (`00` §2.1-B); the anonymisation routine follows the rule, not before it. |
 | SEC-30 | FIXED | `supabase/m10-rls-and-storage.sql` deleted; the lockdown migration covers every table; the grep gate is replaced by `check:rls`. |
@@ -121,7 +121,7 @@
 | SEC-63 | FIXED | `lockAttendeeRow` takes `centerId` and filters on it in SQL. |
 | SEC-64 | FIXED | Photos capped at about 1 MB (under the Server Action body) and shrunk in the browser first. (D-27 (b)) |
 | SEC-65 | FIXED | Photo upload and removal are audited (`student.photo.update`/`.remove`). No rate limit was added — D-28 asked for the audit. (D-28) |
-| SEC-66 | DEFERRED (M20) | The auth-confirm route exists (`/[locale]/auth/confirm`); the password-reset flow needs real email delivery, which needs the domain (OD-1) — M20. |
+| SEC-66 | FIXED (GO2) | "Forgot password?" by an email link or a WhatsApp code (D-GO2-5, D-GO2-6). The answer never says whether an account exists, a reset ends the other sessions, and it is audited and told. Each way appears only where it works: email needs the M20 sender and `REQUIRE_EMAIL_CONFIRMATION=true`, the phone needs the WhatsApp keys. |
 | SEC-67 | FIXED | The in-process `Map` is replaced by the `RateLimitBucket` table, with pruning. |
 | SEC-68 | FIXED | `poweredByHeader: false`. |
 | SEC-69 | FIXED | `vercel.json` pins `fra1`. |

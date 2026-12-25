@@ -20,6 +20,12 @@ export const ROUTES = {
   notifications: "/notifications",
   /** Where Supabase's confirmation link lands (SEC-66). */
   authConfirm: "/auth/confirm",
+  /** GO2 (D-GO2): "Forgot password?" — asks for a link by email or a code by WhatsApp. */
+  forgotPassword: "/forgot-password",
+  /** GO2: where the emailed reset link ends — a new password, once. */
+  resetPassword: "/reset-password",
+  /** GO2: "Confirm your phone" — after sign-up (it can be skipped) and from Account. `?next=`. */
+  confirmPhone: "/confirm-phone",
   /**
    * Y2 (D-Y02): where a session past its cut-off is sent — a route handler
    * that signs it out (scope "local"), clears its cookies and lands on
@@ -325,6 +331,11 @@ export function authConfirmUrl(locale: "ar" | "en", next?: string): string | und
   const url = `${origin}/${locale}${ROUTES.authConfirm}`;
   // Y3: a sign-up from an invitation link comes back to it once confirmed.
   return next ? `${url}?next=${encodeURIComponent(next)}` : url;
+}
+
+/** GO2 (D-GO2): "Confirm your phone", then on to `next` (a same-origin path; the page checks it again). */
+export function confirmPhonePath(next?: string): string {
+  return next ? `${ROUTES.confirmPhone}?next=${encodeURIComponent(next)}` : ROUTES.confirmPhone;
 }
 
 /**

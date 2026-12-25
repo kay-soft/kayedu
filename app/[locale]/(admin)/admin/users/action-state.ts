@@ -8,7 +8,7 @@ import type { GradeBlockerView } from "@/lib/validation/school-year";
 export type AdminUserActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "banned" | "unbanned" | "signedOut" | "saved" | "unchanged" | "gradeSaved" | "passwordSet";
+  status?: "banned" | "unbanned" | "signedOut" | "saved" | "unchanged" | "gradeSaved" | "passwordSet" | "phoneReleased";
   /** The temporary password — in this one answer only, never stored. */
   temporaryPassword?: string;
   /** `classesRunning`: the classes of the current grade still running. */

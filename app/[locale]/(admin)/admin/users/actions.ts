@@ -8,6 +8,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import {
   banUser,
+  releasePhone,
   searchAdminUsers,
   setTemporaryPassword,
   setUserGradeByAdmin,
@@ -26,6 +27,7 @@ import {
   adminUserProfileSchema,
   adminUserTargetSchema,
   banUserSchema,
+  releasePhoneSchema,
 } from "@/lib/validation/admin";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { displayName } from "@/lib/person-name";
@@ -72,6 +74,19 @@ export async function banUserAction(_prev: AdminUserActionState, formData: FormD
   }
   revalidateUser(locale, userId);
   return { status: "banned" };
+}
+
+/** GO2 (D-GO2): "Release this number" — the reason stays on the record, never in the audit row. */
+export async function releasePhoneAction(_prev: AdminUserActionState, formData: FormData): Promise<AdminUserActionState> {
+  const admin = await requirePlatformAdmin();
+  const parsed = releasePhoneSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, userId, reason } = parsed.data;
+  // The schema has refused an empty or a long reason already.
+  const result = await releasePhone(prisma, { actorUserId: admin.id, userId, reason });
+  if (!result.ok) return { error: result.error };
+  revalidateUser(locale, userId);
+  return { status: "phoneReleased" };
 }
 
 export async function unbanUserAction(_prev: AdminUserActionState, formData: FormData): Promise<AdminUserActionState> {

@@ -30,9 +30,9 @@ export function isProductionDeployment(env: Env = process.env): boolean {
 /**
  * AA9 (D-AA9, T8): `PARENT_PHONE_AUTOLINK` — whether a student's parent phone
  * links the account that holds it (lib/db/family-auto-link.ts). "true" / "false"
- * decide; unset means on everywhere but a production deployment. Phones are not
- * verified until M20's WhatsApp code, so a real centre turns it on only after
- * that (docs/00 §2.1 A: "verify the phone before auto-linking a parent").
+ * decide; unset means on everywhere but a production deployment. While phone
+ * codes are on, only a phone its owner confirmed links anything (GO2, D-GO2-9),
+ * so a real centre turns this on together with the WhatsApp keys (docs/00 §2.1 A).
  */
 export function parentPhoneAutoLinkEnabled(env: Env = process.env): boolean {
   if (env.PARENT_PHONE_AUTOLINK === "true") return true;
@@ -44,8 +44,9 @@ export function parentPhoneAutoLinkEnabled(env: Env = process.env): boolean {
  * UI2 (D-UI2-2): `SIGNUP_PHONE_AUTOLINK` — whether a phone typed at sign-up
  * links the new login to a person a branch registered
  * (lib/db/account-link.ts). "true" / "false" decide; unset means on everywhere
- * but a production deployment. Phones are not verified until M20's WhatsApp
- * code, so a real centre turns it on only after that (docs/00 §2.1 A). The
+ * but a production deployment. While phone codes are on, the link happens when
+ * the phone is confirmed, never when it is typed (GO2, D-GO2-9), so a real
+ * centre turns this on together with the WhatsApp keys (docs/00 §2.1 A). The
  * email link does not depend on it.
  */
 export function signupPhoneAutoLinkEnabled(env: Env = process.env): boolean {

@@ -285,6 +285,20 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.centerApprovals,
   },
+  // GO2 (D-GO2): the reader's password was reset with a link or a phone code —
+  // so they know, if it was not them. Opens Account → Sign-in & security.
+  PASSWORD_RESET: {
+    ids: [],
+    audience: "self",
+    href: () => `${ROUTES.account}#security`,
+  },
+  // …and the phone was taken off the reader's account: someone else confirmed
+  // the number, or KayEdu released it. Never says who, nor the number.
+  PHONE_REMOVED: {
+    ids: [],
+    audience: "self",
+    href: () => ROUTES.account,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -461,6 +475,9 @@ export const dedupeKeys = {
   // AA9: one notice per link — the other person and the moment it was made.
   familyAutoLinked: (studentUserId: string, at: Date) => `family-auto-linked:${studentUserId}:${at.getTime()}`,
   familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
+  // GO2: one notice per reset, and one per number taken (unique per reader).
+  passwordReset: (at: Date) => `password-reset:${at.getTime()}`,
+  phoneRemoved: (at: Date) => `phone-removed:${at.getTime()}`,
   // AA10: one notice per registration — the joining record and the moment.
   workspaceJoined: (studentProfileId: string, at: Date) => `workspace-joined:${studentProfileId}:${at.getTime()}`,
   // AA14 (U4): one notice per offer — a second version of the same request is a new one.

@@ -1,12 +1,13 @@
 "use client";
 
 import { startTransition, useEffect, useState, type FormEvent } from "react";
-import { Ban, KeyRound, LogOut, Pencil, ShieldCheck } from "lucide-react";
+import { Ban, KeyRound, LogOut, Pencil, PhoneOff, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { IDLE_ADMIN_USER_STATE, type AdminUserActionState } from "@/app/[locale]/(admin)/admin/users/action-state";
 import {
   banUserAction,
+  releasePhoneAction,
   signOutUserAction,
   temporaryPasswordAction,
   unbanUserAction,
@@ -74,27 +75,42 @@ export function BanUserButton({ userId, name, compact = false }: { userId: strin
   );
 }
 
-function BanDialog({
-  open,
-  onOpenChange,
-  userId,
-  name,
-}: {
+type ReasonDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userId: string;
   name: string;
+};
+
+function BanDialog(props: ReasonDialogProps) {
+  return <ReasonDialog {...props} text="ban" action={banUserAction} done="banned" />;
+}
+
+/** Ban, and GO2's "Release this number": what it does, a reason, and a red button. */
+function ReasonDialog({
+  open,
+  onOpenChange,
+  userId,
+  name,
+  text,
+  action,
+  done,
+}: ReasonDialogProps & {
+  text: "ban" | "releasePhone";
+  action: (state: AdminUserActionState, formData: FormData) => Promise<AdminUserActionState>;
+  done: AdminUserActionState["status"];
 }) {
-  const t = useTranslations("AdminUsers.ban");
+  const t = useTranslations(`AdminUsers.${text}`);
   const tShared = useTranslations("Shared");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(banUserAction, IDLE_ADMIN_USER_STATE);
+  const [state, formAction, pending] = useGuardedActionState(action, IDLE_ADMIN_USER_STATE);
   const [reason, setReason] = useState("");
+  const reasonId = `${text}-reason`;
   useActionFeedback(state, { success: () => t("done", { name }) });
   useEffect(() => {
-    if (state.status === "banned") onOpenChange(false);
-  }, [state, onOpenChange]);
+    if (state.status === done) onOpenChange(false);
+  }, [state, done, onOpenChange]);
 
   return (
     <DialogShell
@@ -115,25 +131,41 @@ function BanDialog({
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ban-reason">{t("reason")}</Label>
+          <Label htmlFor={reasonId}>{t("reason")}</Label>
           <Textarea
-            id="ban-reason"
+            id={reasonId}
             name="reason"
             required
             rows={3}
             maxLength={BAN_REASON_MAX}
             value={reason}
             onChange={(event) => setReason(event.currentTarget.value)}
-            aria-describedby="ban-reason-hint"
+            aria-describedby={`${reasonId}-hint`}
             aria-invalid={state.fieldErrors?.reason ? true : undefined}
           />
-          <p id="ban-reason-hint" className="text-xs text-text-muted">
+          <p id={`${reasonId}-hint`} className="text-xs text-text-muted">
             {t("reasonHint", { max: BAN_REASON_MAX })}
           </p>
           {state.fieldErrors?.reason ? <FieldError>{errorText(state.fieldErrors.reason)}</FieldError> : null}
         </div>
       </div>
     </DialogShell>
+  );
+}
+
+/** GO2 (D-GO2): "Release this number" — beside the account's phone, for one that now belongs to someone else. */
+export function ReleasePhoneButton({ userId, name }: { userId: string; name: string }) {
+  const t = useTranslations("AdminUsers.releasePhone");
+  return (
+    <DialogLauncher
+      button={(openDialog) => (
+        <Button type="button" variant="outline" className="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal" onClick={openDialog}>
+          <PhoneOff className="size-4" aria-hidden />
+          {t("open")}
+        </Button>
+      )}
+      render={(dialog) => <ReasonDialog {...dialog} userId={userId} name={name} text="releasePhone" action={releasePhoneAction} done="phoneReleased" />}
+    />
   );
 }
 

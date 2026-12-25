@@ -3,6 +3,7 @@ import type { EnrollmentStatus, Prisma, PrismaClient, WorkspaceInvitationStatus 
 // Relative imports on purpose: `npm run check:workspaces` runs this module
 // directly, outside the Next.js runtime (the lib/db/workspaces.ts reasoning).
 // The client is injected.
+import { phoneVerificationOn } from "../auth/phone-verification.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
@@ -87,7 +88,10 @@ export const WORKSPACE_STUDENT_NAME_MAX = 60;
  * "Invite again", match or not** (D-W27, D-W39 item 3). The account a phone
  * addresses is `User.phone` equal to the stored E.164 form, with a login
  * (`"authId" IS NOT NULL`); the workspace's own teacher and an account
- * already holding a profile in this workspace count as no match. On a match
+ * already holding a profile in this workspace count as no match. GO2 (D-GO2):
+ * while phone verification is on, so does an account that has not confirmed
+ * the phone; and a number KayEdu released counts only when it was written on
+ * this profile after the release (`lib/db/phone-release.ts`). On a match
  * the statement inserts the PENDING invitation and its `WORKSPACE_INVITATION`
  * notice (ids only; the database's payload CHECK applies, and the dedupe key
  * is `dedupeKeys.workspaceInvitation`); otherwise it inserts nothing. Because
@@ -97,11 +101,17 @@ export const WORKSPACE_STUDENT_NAME_MAX = 60;
  */
 async function inviteIfMatched(tx: Tx, access: WorkspaceAccess, studentProfileId: string, phone: string | null) {
   const dedupePrefix = dedupeKeys.workspaceInvitation("");
+  const anyPhone = !phoneVerificationOn();
   const rows = await tx.$queryRaw<{ invitationId: string; targetUserId: string }[]>`
     WITH target AS (
       SELECT u."id" FROM "User" u
       WHERE u."phone" = ${phone} AND u."authId" IS NOT NULL AND u."id" <> ${access.ownerUserId}
         AND NOT EXISTS (SELECT 1 FROM "StudentProfile" p WHERE p."centerId" = ${access.centerId} AND p."userId" = u."id")
+        AND (${anyPhone}::boolean OR u."phoneConfirmedAt" IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM "PhoneRelease" r JOIN "StudentProfile" own ON own."id" = ${studentProfileId} AND own."centerId" = ${access.centerId}
+          WHERE r."phone" = u."phone" AND (own."phoneWrittenAt" IS NULL OR own."phoneWrittenAt" <= r."releasedAt")
+        )
       LIMIT 1
     ), invitation AS (
       INSERT INTO "WorkspaceInvitation" ("id", "centerId", "studentProfileId", "targetUserId", "status")

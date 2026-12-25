@@ -26,6 +26,7 @@ import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
+import { TurnstileField } from "@/components/auth/turnstile-field";
 
 const initialState: AuthFormState = {};
 
@@ -36,6 +37,8 @@ function RegisterFormFields({
   subjects = [],
   invite,
   phoneLinks,
+  confirmsPhone,
+  turnstileKey,
 }: {
   next?: string;
   defaultEmail?: string;
@@ -50,6 +53,9 @@ function RegisterFormFields({
   invite?: { token: string; email: string; branch: string; role: Role };
   /** UI2 (D-UI2-2): SIGNUP_PHONE_AUTOLINK — off, the form does not promise the link. */
   phoneLinks: boolean;
+  /** GO2 (D-GO2): the number is confirmed with a WhatsApp code after this form. */
+  confirmsPhone: boolean;
+  turnstileKey: string | null;
 }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
@@ -139,7 +145,7 @@ function RegisterFormFields({
       {/* Z13 (D-Z13): the account's phone — required. A branch that already
           registered this number is linked at once (lib/db/account-link.ts), where
           SIGNUP_PHONE_AUTOLINK is on. */}
-      <Field id="phone" label={t("fields.phone")} hint={t(phoneLinks ? "register.phoneHint" : "register.phoneHintPlain")} error={fieldError("phone")}>
+      <Field id="phone" label={t("fields.phone")} hint={t(confirmsPhone ? "register.phoneHintConfirm" : phoneLinks ? "register.phoneHint" : "register.phoneHintPlain")} error={fieldError("phone")}>
         <Input
           id="phone"
           name="phone"
@@ -206,6 +212,8 @@ function RegisterFormFields({
 
       {/* GO1 (D-GO1-4): everyone who creates an account, invited staff included. */}
       <AcceptTermsBox id="acceptTerms" error={fieldError("acceptTerms")} />
+
+      <TurnstileField siteKey={turnstileKey} action="sign_up" resetOn={state} />
 
       <SubmitButton className="w-full" pending={pending}>
         {t("register.submit")}
