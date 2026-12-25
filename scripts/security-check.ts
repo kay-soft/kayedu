@@ -131,6 +131,9 @@ import { readBodyWithin } from "../lib/body-limit.ts";
 import { unpacksWithin } from "../lib/xlsx-guard.ts";
 import { boundSearchArgs, parseActionArgs, SEARCH_QUERY_MAX, searchArgs } from "../lib/validation/action-args.ts";
 import { readSource } from "./lib/source.ts";
+import { STATIC_PAGES, THEME_SCRIPT_HASH, contentSecurityPolicy, isStaticPage } from "../lib/csp.ts";
+import { cleanEvent, errorCode } from "../lib/monitoring/event.ts";
+import { NOTHING_COLLECTED, monitoringDsn, monitoringOptions } from "../lib/monitoring/options.ts";
 
 const prisma = await gatePrisma();
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -1876,18 +1879,82 @@ async function main() {
     ];
   });
 
-  await assertSec("SEC-28", "security headers ship on every route (CSP report-only)", async () => {
+  await assertSec("SEC-28", "security headers ship on every route, and the Content-Security-Policy is enforced (GO4)", async () => {
     const config = (await import("../next.config.ts")).default;
     const routes = (await config.headers?.()) ?? [];
     const all = routes.find((route) => route.source === "/:path*")?.headers ?? [];
     const value = (key: string) => all.find((header) => header.key === key)?.value ?? "";
+    const policy = value("Content-Security-Policy");
+    const live = { NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: "https://ref.supabase.co" };
+    const page = contentSecurityPolicy("bm9uY2U=", live);
+    const script = /script-src ([^;]*)/.exec(page)?.[1] ?? "";
+    const proxy = read("proxy.ts");
+    // The pages made ahead of time carry no nonce: the list and the pages agree.
+    const madeAhead = walk("app").filter((file) => /\/page\.tsx$/.test(file) && /export const dynamic = "error"/.test(read(file))).map((file) => file.replace(/^app\/\[locale\]/, "").replace(/\/\([a-z]+\)/g, "").replace(/\/page\.tsx$/, ""));
     return [
-      ["X-Frame-Options SAMEORIGIN + CSP frame-ancestors 'self'", value("X-Frame-Options") === "SAMEORIGIN" && /frame-ancestors 'self'/.test(value("Content-Security-Policy-Report-Only"))],
+      ["X-Frame-Options SAMEORIGIN + CSP frame-ancestors 'self'", value("X-Frame-Options") === "SAMEORIGIN" && /frame-ancestors 'self'/.test(policy)],
       ["nosniff", value("X-Content-Type-Options") === "nosniff"],
       ["Referrer-Policy strict-origin-when-cross-origin", value("Referrer-Policy") === "strict-origin-when-cross-origin"],
       ["Permissions-Policy turns camera, microphone, geolocation off", /camera=\(\)/.test(value("Permissions-Policy")) && /microphone=\(\)/.test(value("Permissions-Policy")) && /geolocation=\(\)/.test(value("Permissions-Policy"))],
       ["HSTS", /max-age=\d+/.test(value("Strict-Transport-Security"))],
-      ["CSP is report-only for now (enforcing it is backlog)", value("Content-Security-Policy-Report-Only") !== "" && value("Content-Security-Policy") === ""],
+      ["the CSP is enforced, not report-only", policy !== "" && value("Content-Security-Policy-Report-Only") === ""],
+      ["a page's own policy: an inline script runs by its nonce or the theme's hash only", script.includes("'nonce-bm9uY2U='") && script.includes(THEME_SCRIPT_HASH) && !script.includes("unsafe-inline") && !script.includes("unsafe-eval") && !/\*|https:(?!\/\/)/.test(script)],
+      ["plugins, foreign forms and a foreign <base> are refused", /object-src 'none'/.test(page) && /form-action 'self'/.test(page) && /base-uri 'self'/.test(page)],
+      ["the browser may call this site and Supabase only, and Sentry only with its key", /connect-src 'self' https:\/\/ref\.supabase\.co;/.test(page) && /connect-src 'self' https:\/\/ref\.supabase\.co https:\/\/o1\.ingest\.example;/.test(contentSecurityPolicy(null, { ...live, NEXT_PUBLIC_SENTRY_DSN: "https://k@o1.ingest.example/1" }))],
+      ["the proxy makes a new number for every request, never one a visitor sent", /crypto\.getRandomValues\(new Uint8Array\(16\)\)/.test(proxy) && /else request\.headers\.delete\(CSP\)/.test(proxy) && !/headers\.get\(CSP\)/.test(proxy)],
+      [`only the pages made ahead of time go without a nonce (${madeAhead.join(", ")})`, JSON.stringify([...STATIC_PAGES].sort()) === JSON.stringify(madeAhead.sort()) && isStaticPage("/terms/") && !isStaticPage("/dashboard") && !isStaticPage("/terms/x")],
+    ];
+  });
+
+  // GO4 (D-GO4-1): what an error report may hold, over the real function.
+  await assertSec("GO4-SENTRY", "an error report names nobody, and nothing is sent without the key", () => {
+    const secret = /Sara|Ahmed|2012345|kayedu\.test|SECRET|cookie|breadcrumb|@/i;
+    const dirty = {
+      type: undefined, event_id: "e1", timestamp: 1, platform: "javascript", message: "Sara Ahmed", server_name: "SECRET", transaction: "/en/students/SECRET",
+      user: { id: "SECRET", email: "sara@kayedu.test", ip_address: "1.2.3.4" }, request: { url: "https://x/en/join/SECRET?phone=+201234567890", cookies: { a: "SECRET" }, headers: { cookie: "SECRET" }, data: "Sara" },
+      breadcrumbs: [{ message: "Sara" }], extra: { name: "Sara" }, contexts: { form: { name: "Sara" } }, modules: { a: "SECRET" },
+      tags: { side: "browser", route: "/[locale]/students/[id]", code: "P2002", phone: "+201234567890", boundary: "Sara Ahmed <x>" },
+      exception: { values: [{ type: "TypeError", value: "Sara Ahmed +201234567890", mechanism: { type: "x", data: { a: "SECRET" } }, stacktrace: { frames: [
+        { filename: "https://kayedu.example/en/join/SECRET?a=Sara", function: "render", lineno: 3, colno: 4, vars: { name: "Sara" }, context_line: "Sara", abs_path: "SECRET" },
+        { filename: "https://kayedu.example/_next/static/chunks/a1.js?v=SECRET", function: "Sara Ahmed +2012345", lineno: 1 },
+      ] } }] },
+    } as unknown as Parameters<typeof cleanEvent>[0];
+    const sent = cleanEvent(dirty);
+    const text = JSON.stringify(sent);
+    const options = monitoringOptions("https://k@o1.ingest.example/1", { environment: "production", release: undefined });
+    const shipped = [...walk("app"), ...walk("components"), ...walk("lib"), "instrumentation.ts", "instrumentation-client.ts", "proxy.ts"];
+    const users = shipped.filter((file) => /(?:from|import\()\s*["']@sentry\//.test(read(file))).sort();
+    return [
+      ["nothing of the person, the address, the form, the cookies or the message is left", !secret.test(text)],
+      ["what is left still finds the fault: class, code, route pattern, file and line", sent?.exception?.values?.[0].type === "TypeError" && sent.tags?.code === "P2002" && sent.transaction === "/[locale]/students/[id]" && sent.exception.values[0].stacktrace?.frames?.[1].filename === "/_next/static/chunks/a1.js"],
+      ["a report with no error in it is not sent", cleanEvent({ type: undefined, message: "Sara" } as Parameters<typeof cleanEvent>[0]) === null],
+      ["the code is a code, never the message around it", errorCode(new Error("Sara Ahmed")) === undefined && errorCode(Object.assign(new Error("Sara"), { code: "P2002" })) === "P2002" && errorCode(Object.assign(new Error("x"), { code: "Sara Ahmed" })) === undefined],
+      ["Sentry's own collecting is off: no integrations, breadcrumbs, tracing, person, cookies, headers, bodies or variables", options.defaultIntegrations === false && options.integrations.length === 0 && options.maxBreadcrumbs === 0 && options.beforeSendTransaction() === null && options.traceLifecycle === "static" && options.beforeBreadcrumb() === null && !("tracesSampleRate" in options) && Object.values(NOTHING_COLLECTED).flatMap((kind) => (typeof kind === "object" ? Object.values(kind) : [kind])).every((kind) => !kind)],
+      ["every report passes cleanEvent", options.beforeSend === cleanEvent],
+      ["no key, or not a key: off", [undefined, "", "yes", "https://o1.ingest.example/1", "javascript:alert(1)"].every((key) => monitoringDsn(key) === null) && monitoringDsn("https://k@o1.ingest.example/1") !== null],
+      [`only lib/monitoring talks to Sentry (${users.join(", ")})`, users.length > 0 && users.every((file) => file.startsWith("lib/monitoring/"))],
+      ["no replay, feedback or tracing is ever asked for", !/replayIntegration|feedbackIntegration|browserTracing|tracesSampleRate|sendDefaultPii|setUser\(/.test(users.map(read).join("\n"))],
+    ];
+  });
+
+  await assertSec("GO4-GLOBAL-ERROR", "the last screen stands when the root layout fails (SEC-75)", () => {
+    const source = read("app/global-error.tsx");
+    return [
+      ["it is a client component with its own <html> and <body>", /^"use client";/.test(source) && /<html lang=\{locale\} dir=/.test(source) && /<body/.test(source)],
+      ["it needs no translation provider", !/next-intl/.test(source) && /messages\/global-error\.json/.test(source)],
+      ["it never shows the error", !/error\.message|error\.stack|\{error\}/.test(source)],
+    ];
+  });
+
+  // GO4 (OD-4): behaviour, isolation and totals are check:export's.
+  await assertSec("GO4-EXPORT", "one way out for a branch's data, and one password check in front of it", () => {
+    const shipped = [...walk("app"), ...walk("components"), ...walk("lib")];
+    const callers = (name: RegExp, own: string) => shipped.filter((file) => file !== own && name.test(read(file)));
+    return [
+      ["only the export route builds the file", callers(/\bcenterExport\(/, "lib/db/center-export.ts").join() === "app/api/center-export/route.ts"],
+      ["the password probe is reached only through verifyCurrentPassword's callers", callers(/\bpasswordSignsIn\b/, "lib/supabase/password-probe.ts").sort().join() === "app/[locale]/account/actions.ts,app/api/center-export/route.ts"],
+      ["the probe keeps no session behind", /persistSession: false/.test(read("lib/supabase/password-probe.ts")) && /signOut\(\{ scope: "local" \}\)/.test(read("lib/supabase/password-probe.ts"))],
+      ["the compare script only reads, and prints no address", /SET TRANSACTION READ ONLY/.test(read("scripts/backup-compare.ts")) && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|CREATE)\b/.test(read("scripts/backup-compare.ts").replace(/\/\*[\s\S]*?\*\//g, "")) && !/console\.\w+\([^)]*(source|copy|url)\b[^)]*\$\{(source|copy|url)/.test(read("scripts/backup-compare.ts"))],
     ];
   });
 

@@ -1,4 +1,4 @@
-import { isValidTimeRange, type BusyInterval, type ScheduleConflict } from "./scheduling.ts";
+import { dateKey, isValidTimeRange, type BusyInterval, type ScheduleConflict } from "./scheduling.ts";
 
 /**
  * AA14 (U2, D-AA14-6) — **a branch's opening hours, as a rule.** Pure: the
@@ -58,14 +58,14 @@ export function weekdayOf(day: string): number {
 export function shiftDay(day: string, days: number): string {
   const date = new Date(`${day}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+  return dateKey(date);
 }
 
 /** A real calendar day, "YYYY-MM-DD". */
 export function isDayKey(value: string): boolean {
   if (!DAY_KEY.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return !Number.isNaN(date.getTime()) && dateKey(date) === value;
 }
 
 /**

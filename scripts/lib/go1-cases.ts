@@ -317,5 +317,5 @@ export function legalPageCases(check: Check): void {
       legalProblems({ ...complete, version: "2027-01-draft-2" }).length === 1,
   );
   check("GO1: the version in force is the last one listed, and none repeats", LEGAL.version === TERMS_VERSIONS.at(-1) && new Set(TERMS_VERSIONS).size === TERMS_VERSIONS.length);
-  check("GO1: the long texts are not sent to the browser with every page", /namespace !== "LegalPages"/.test(code("app/[locale]/layout.tsx")));
+  check("GO1: the long texts are not sent to the browser with every page", /pickMessages\(/.test(code("app/[locale]/layout.tsx")) && !/LegalPages/.test(code("lib/i18n/client-messages.ts")));
 }

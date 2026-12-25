@@ -198,6 +198,9 @@ Consistent (`EntityManager`). **R10a:** its list header uses `ListHeader` via th
 ### `app/[locale]/(center)/settings/hours/page.tsx`
 AA14 (U2): the week's opening hours and the special days. Added to this survey at UI1, which looked at it for the first time (`docs/batch-UI-log.md`).
 
+### `app/[locale]/(center)/settings/export/page.tsx` (Data export)
+**GO4:** new, the Owner's only and never in support mode. Two cards: the form first — an optional From / To for the file's totals sheet, the password, one Download button (full width on a phone, and it says so while the file is being written) — then what the file holds and what it leaves out. A wrong password is said on its field; every other answer above the button. Same at 375 and 1366, both languages, both themes. docs/04 §23.
+
 ### `app/[locale]/(center)/settings/rooms/page.tsx`
 **T3:** the separate "Rooms that can be combined" card and its "needs two rooms" note are gone; the list is `rooms-manager.tsx` (Add room button, shared settings list with a "Combines with" column) and add/edit are one dialog that carries "Can be combined with" (chips + checklist, 04 §11.12). **T1:** the Status badge was hidden under the Edit button and the Actions header did not line up with the buttons; the rooms list is now the shared settings-list layout (04 §14.8).
 

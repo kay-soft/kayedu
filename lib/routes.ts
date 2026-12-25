@@ -138,6 +138,8 @@ export const ROUTES = {
   // F8: the branch logo.
   centerSettingsBranding: "/settings/branding",
   centerSettingsPermissions: "/settings/permissions",
+  /** GO4 (OD-4): an Owner's copy of the branch's data. */
+  centerSettingsExport: "/settings/export",
   // F1: the organization's branches and an Owner's Add branch.
   centerStaff: "/settings/staff",
   teacherDashboard: "/teacher/dashboard",

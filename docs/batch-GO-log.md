@@ -13,6 +13,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 | GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | `check:security` UI2-LINK and SYS-STORAGE, `check:admin` (all approved) | done |
 | GO3 | One account, many centers | "Is this you?" for each center that wrote her phone on a record; only That's me opens it; a changed or new number; a parent never becomes her child | `20261227120000_go3_phone_answers` | `check:security`, `check:people`, `check:account`, `check:phone-verification` (only the five changes the prompt allows) | done; **not to `main` without GO3B** |
 | GO3B | A branch's parent link opens only that branch | A parent sees what the link was made for: one branch, or everything when the student invited them; a branch closes only itself; "Is this your child?"; "Missing a center?" | `20261228120000_go3b_parent_branches` | `check:parent`, `check:security` (only changes the prompt allows) | done; `check:catalog` approved afterwards |
+| GO4 | Ready to run | Error reports without personal data (off until the key is set); page headers that block; the owner's Excel export; lighter pages; a backup guide and a go-live list | none | `check:security` SEC-28, `check:design`, `check:public`, `check:account` (all because the code moved or got stricter) | done; **a restore was not run**, as the prompt says |
 
 ## Decisions register
 
@@ -20,6 +21,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 - **D-GO2-1…12**: `docs/00-master-product-spec.md` §5.1 "GO2", and the GO2 section below.
 - **D-GO3-1…20**: `docs/00-master-product-spec.md` §5.1 "GO3", and the GO3 section below. 1 to 9 are the founder's, 10 to 20 the agent's.
 - **D-GO3B-1…19**: `docs/00-master-product-spec.md` §5.1 "GO3B", and the GO3B section below. 1 to 10 are the founder's, 11 to 19 the agent's.
+- **D-GO4-1…10**: `docs/00-master-product-spec.md` §5.1 "GO4", and the GO4 section below. The scope of the export (3, 4, 6) is the founder's, the rest the agent's.
 
 ## Needs your approval
 
@@ -352,3 +354,78 @@ The three requests, as they were written:
   2. **On Vercel, until the merge,** a branch that removes a parent still ends the whole link, for every branch. It stays ended after the merge. The parent then needs a new code.
   3. **For the go-live list (GO4):** `PARENT_PHONE_AUTOLINK` is now also the switch for "Is this your child?". Set it to `true` together with the WhatsApp keys.
   4. **A wrong number shows a child's name.** If a center types a wrong number as the student's phone, a parent with that number sees the center's name and the student's name, and could press My child. The center takes it back with **Wrong person**. It is in `docs/13` for the lawyer.
+
+---
+
+## GO4 — Ready to run: error monitoring, safer headers, data export, backups
+
+- Status: done
+- Testing items: none
+- Items:
+  - **1. Sentry:** done, off until `NEXT_PUBLIC_SENTRY_DSN` is set.
+  - **2. Content-Security-Policy:** done, **enforced**. Nothing blocks it.
+  - **3. Data export:** done (OD-4 answered).
+  - **4. Backups:** done, except the restore itself. The prompt forbids running one, so nobody knows yet that it works.
+  - **5. Lighter pages:** done, not reverted.
+  - **6. Going live:** done. `docs/00` §2.1 is ticked where this batch finished something.
+- What changed:
+  - An owner has **Settings → Data export**: one Excel file of the branch, after typing their password.
+  - The six pages measured are 54% to 84% smaller (table below).
+  - If the whole page fails, a person sees "This screen didn't load" in their language, not a bare English page.
+  - The browser now refuses any script that is not ours.
+  - The Terms and the Privacy Policy say that an owner can download the branch's records, and what Sentry will receive.
+  - Two new guides: `docs/15-backup-and-restore.md` and `docs/16-go-live.md`.
+- Page sizes, in KB, before → after. "Sent" is what travels to the phone (compressed):
+
+| Page | EN, full | EN, sent | AR, full | AR, sent |
+|---|---|---|---|---|
+| Sign in | 446 → 81 | 118 → 21 | 606 → 96 | 141 → 24 |
+| Center: Dashboard | 512 → 119 | 125 → 20 | 673 → 126 | 150 → 23 |
+| Center: Sessions | 534 → 248 | 129 → 54 | 697 → 301 | 154 → 62 |
+| Teacher: Sessions | 503 → 158 | 125 → 34 | 665 → 188 | 149 → 39 |
+| Student: Schedule | 653 → 286 | 129 → 32 | 822 → 310 | 154 → 36 |
+| Parent: Home | 541 → 149 | 126 → 22 | 706 → 160 | 151 → 24 |
+
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the error's **message** is never sent to Sentry, because it can quote a name or a phone. A report says what kind of error, on which page, and where in our code.
+  - 2: `/kayedu`, `/terms` and `/privacy` stay static, so they keep the weaker rule for scripts. They show no data.
+  - 3 to 6: what the export holds, who may take it (only an Owner, 3 an hour, 6 a day for a branch), and that it leaves in pieces.
+  - 7: the list of texts for each area is written by a command from the code, and a check fails when it is old.
+  - 8 and 9: a copy is proved by comparing figures. Our own backup is the data only; the tables come from our migrations.
+  - 10: the first KayEdu admin is made by hand in the database. There is no button for it.
+- Migration: none
+- Seed: none
+- New package: `@sentry/nextjs` 11.29.0. The lockfile is accepted by npm 11.6 and 11.21. `npm audit`: the same 5 high findings as at GO1.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`: pass.
+  - No database: `check:design` 431, `check:rtl` 7, `check:public` 125, `check:account` 149, `check:audit-retention` 26, `check:gate-fixtures` 14, `check:timezone` 84, and the new `check:messages` 87: none failed.
+  - On a throwaway local database: `check:security` 96, `check:analytics` 75, and the new `check:export` 82; and, because this touches them, `check:permissions` 149, `check:admin` 409, `check:branches` 68, `check:catalog` 186, `check:class-creation` 198, `check:isolation` 64, `check:parent` 212, `check:people` 255, `check:reception` 129, `check:settlements` 90, `check:student-portal` 249, `check:visibility` 68: none failed.
+  - **In a headless browser** (the prompt asks for it, item 2), on the built app: 710 page visits in English and Arabic, over every kind of area, and 30 print views. **Nothing was blocked that should not be.** Turnstile (Cloudflare's test keys), the scan field, pictures and the export work. Three scripts put into a page on purpose were refused.
+  - Not visited, because the test data has none: a workspace on `/admin/workspaces/[id]`, `/confirm-phone`, `/accept-terms`, a parent's assessment page, a teacher's public page, `/student/profile`.
+  - **Sentry, against a fake receiver:** 13 reports, from the server and the browser, in both languages. No name, phone, email, id or cookie in any. No report was sent to the real Sentry.
+  - **`backup:compare`:** an exact local copy passes (1,143 figures). A copy with one piastre changed, one index missing or row security off fails.
+- Not run: `check:all` and e2e (GO-FINAL runs them). No gate ran on staging or dev. **No restore was run**; the copy command for the logins needs a real Supabase project and was not tried.
+- Tests written:
+  - Run: `scripts/export-check.ts`, `scripts/messages-check.ts`, and three groups in `check:security` (GO4-SENTRY, GO4-GLOBAL-ERROR, GO4-EXPORT). Both new checks are in CI.
+  - **Written, not run:** `e2e/data-export.spec.ts` (the owner reaches it; a manager does not; a wrong password; a whole file).
+- Assertions changed, old → new. None is about money, permissions, tenant isolation, reveal rules or audit content:
+  - `check:security` SEC-28: "the policy is report-only for now" → "the policy is enforced", with new lines for the nonce, the theme script's hash and the list of static pages. Stricter.
+  - `check:design`: under Whole Management the settings layout returns "the page alone" → "the page alone, inside its texts (`AreaMessages`)".
+  - `check:public` GO1, "the long legal texts are not sent to the browser": the layout filters them out → no area's list holds them. Same promise.
+  - `check:account`, "the password check never uses this session": it read `account/actions.ts` → it reads `lib/supabase/password-probe.ts`, where the code now lives, and also that the file touches no cookie and the action has no second way. Stricter.
+- Docs changed: `docs/00` (§2.1, §2.2, §5.1), `01`, `02` (§2, §6, §8, §13, §16), `03`, `04` (§23), `05` (22 and 83 done, 86 and 87 new), `06`, `07` (SEC-28, SEC-75), `08`, `12`, `13`, the new `15` and `16`, `deploy-vercel.md`, `CLAUDE.md`, both env example files.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As an owner, open Settings → **Data export**. Leave the dates empty, type a wrong password. Expected: "That is not your password." on the field, and no file.
+  2. Type the right one. Expected: an Excel file. Open it: ten sheets and the totals, in the language you used, right to left in Arabic.
+  3. Pick last month, download again, and compare the totals sheet with Analytics for the same month. Expected: the same.
+  4. Open Audit trail. Expected: "Branch data exported", with your name.
+  5. As a manager, look at Settings. Expected: no Data export. Open `/en/settings/export` by hand. Expected: you are not let in.
+  6. As a KayEdu admin in support mode, do the same. Expected: refused.
+  7. Walk through every menu item as each role. Expected: **no empty label or button without words**. A missing text now shows as nothing.
+  8. On the reception page, scan a card. Print a receipt, a student card and a settlement slip. Expected: as before.
+- For review:
+  1. **The restore is the one part nobody has proved.** `docs/16` step 15 asks for it before the first real center.
+  2. **`docs/16` steps 1, 9 and 12 need other people** (domain, Meta, lawyer). Start them now.
+  3. The export has no sheet for "which student is in which class", because your list did not. It is backlog entry 87.
+  4. **A person who only opens the site when Sentry has an error:** their browser talks to Sentry directly, so Sentry sees their network address for that moment. We tell it not to keep it. It is in the Privacy draft and in `docs/13` for the lawyer.
+  5. Two small faults from before GO4 were fixed on the way: opening hours could show a flicker on a phone (the server and the browser write the space in "4:00 PM" differently), and `check:timezone` failed on two lines of `lib/branch-hours.ts` from AA14. What people see did not change.

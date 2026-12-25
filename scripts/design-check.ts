@@ -2058,7 +2058,7 @@ function checkBranchScopeGuard() {
   check(
     "The settings layout renders only the page under a roll-up (no branch's settings chrome)",
     settingsCtx !== undefined &&
-      guardedAfter(settingsLayout, settingsCtx, /if \(requireBranchScope\(ctx\)\) return children;/, 1),
+      guardedAfter(settingsLayout, settingsCtx, /if \(requireBranchScope\(ctx\)\) return <AreaMessages area="centerSettings">\{children\}<\/AreaMessages>;/, 1),
   );
 
   const shell = stripComments(read("app/[locale]/(center)/center-shell.tsx"));

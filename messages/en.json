@@ -2716,7 +2716,8 @@
       "permissions": "Permissions",
       "staff": "Users & roles",
       "branding": "Branding",
-      "hours": "Opening hours"
+      "hours": "Opening hours",
+      "export": "Data export"
     },
     "common": {
       "add": "Add",
@@ -5031,6 +5032,9 @@
       "center": {
         "settings": {
           "update": "Branch settings changed"
+        },
+        "data": {
+          "export": "Branch data exported"
         }
       },
       "catalog": {
@@ -6527,7 +6531,9 @@
       "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
       "phoneCodeTryPerIp": "Code tries per network",
       "studentPhoneChangePerStudent": "Phone changes on one student's record",
-      "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account"
+      "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account",
+      "dataExportPerUser": "Data exports per owner",
+      "dataExportPerCenter": "Data exports per branch"
     },
     "edit": {
       "open": "Edit",
@@ -9489,6 +9495,7 @@
           "title": "Each branch keeps its own record",
           "blocks": [
             "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it.",
+            "The owner of a branch can download that branch's records as an Excel file. Another branch's records, exam answers and pictures are not in it.",
             "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.",
             "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children.",
             "If you change your number, no center is told unless you choose to send it."
@@ -9507,7 +9514,7 @@
             [
               "Resend, to send emails.",
               "WhatsApp (Meta), to send codes: your mobile number, the code and your language.",
-              "Sentry, to tell us about errors.",
+              "Sentry, to tell us about errors: the kind of error, the page and the place in our code. No name, number, email or message. Your browser contacts it directly, so it sees your network address; we tell it not to keep it.",
               "Cloudflare, to tell people from robots when someone signs in, signs up or resets a password."
             ],
             "This means the data leaves Egypt. What the law asks for this is under legal review."
@@ -9668,7 +9675,7 @@
         "ending": {
           "title": "Ending an agreement and getting data back",
           "blocks": [
-            "When a center ends its agreement with KayEdu, it can ask for a copy of its data. There is no export button yet, so we prepare it on request. What the copy contains, and how fast it comes, is written in the center's agreement.",
+            "At any time, a center's owner can download a copy of each branch's records as an Excel file. If the center's access has already ended, it can ask us for that copy. What else it gets when the agreement ends, and how fast, is written in the agreement.",
             "After a branch is deleted it can be brought back for 30 days. When the data is erased for good after that is under legal review.",
             "A person who wants to close their account writes to us. Records that a branch keeps stay with the branch."
           ]
@@ -9812,6 +9819,209 @@
       "failed": "Something went wrong. Try again.",
       "parentLimit": "This child already has 3 parents at this center. Ask the center to remove one first.",
       "childLimit": "You already have 10 children linked, the most one account can hold."
+    }
+  },
+  "DataExport": {
+    "title": "Data export",
+    "description": "Your own copy of this branch's data, as one Excel file. Only an owner can take it.",
+    "from": "From",
+    "to": "To",
+    "periodHint": "Leave both empty for the whole history. The period applies to sessions, attendance, payments, expenses, workbook sales and settlements; students, teachers, classes and workbooks are always all there.",
+    "password": "Your password",
+    "passwordHint": "We ask again because the file holds people's contacts and all the money.",
+    "download": "Download Excel file",
+    "preparing": "Preparing the file…",
+    "done": "The file is in your downloads. Keep it somewhere safe.",
+    "aboutTitle": "What is in the file",
+    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
+    "leftOut": "Not in the file:",
+    "leftOutItems": {
+      "accounts": "whether someone has a KayEdu account",
+      "exams": "exams, homework, answers and marks",
+      "pictures": "photos and signatures",
+      "codes": "parent codes and access codes",
+      "others": "anything from another branch"
+    },
+    "careful": "Every export is written in the branch's audit trail. The file is not protected once it is on your device: do not send it to anyone who should not see these contacts.",
+    "errors": {
+      "signInRequired": "Your session has ended. Sign in again.",
+      "pickBranch": "Pick one branch first.",
+      "supportNoExport": "KayEdu support can't export a branch's data. Only its owner can.",
+      "forbidden": "Only an owner can export the branch's data.",
+      "badInput": "Check the dates and your password, then try again.",
+      "badRange": "The end is before the start.",
+      "passwordMissing": "Enter your password.",
+      "wrongPassword": "That is not your password.",
+      "tooManyTries": "Too many password attempts — wait a few minutes, then try again.",
+      "tooManyExports": "This branch's data was exported several times already. Try again later.",
+      "incomplete": "The file did not arrive whole, so it was not saved. Try again, or choose a shorter period.",
+      "failed": "The file could not be made. Try again."
+    }
+  },
+  "DataExportFile": {
+    "sheets": {
+      "students": "Students",
+      "teachers": "Teachers",
+      "classes": "Classes",
+      "sessions": "Sessions",
+      "attendance": "Attendance",
+      "payments": "Payments",
+      "expenses": "Expenses",
+      "workbooks": "Workbooks",
+      "workbookSales": "Workbook sales",
+      "settlements": "Settlements",
+      "totals": "Totals"
+    },
+    "columns": {
+      "studentCode": "Student code",
+      "firstName": "First name (English)",
+      "lastName": "Last name (English)",
+      "firstNameAr": "First name (Arabic)",
+      "lastNameAr": "Last name (Arabic)",
+      "phone": "Phone",
+      "altPhone": "Alternative phone",
+      "email": "Email",
+      "grade": "Grade",
+      "educationSystem": "Education system",
+      "parentFirstName": "Parent first name (English)",
+      "parentLastName": "Parent last name (English)",
+      "parentFirstNameAr": "Parent first name (Arabic)",
+      "parentLastNameAr": "Parent last name (Arabic)",
+      "parentPhone": "Parent phone",
+      "parentAltPhone": "Parent alternative phone",
+      "active": "Active",
+      "addedOn": "Added on",
+      "trusted": "Trusted teacher",
+      "subject": "Subject",
+      "teacher": "Teacher",
+      "weekly": "Weekly times",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "price": "Price (EGP)",
+      "cutType": "Branch cut type",
+      "cutValue": "Branch cut",
+      "classRef": "Class reference",
+      "date": "Session or expense date",
+      "startTime": "Start",
+      "endTime": "End",
+      "session": "Session",
+      "kind": "Kind",
+      "status": "Status",
+      "closedAt": "Closed at",
+      "sessionRef": "Session reference",
+      "student": "Student",
+      "attendance": "Attendance",
+      "dropIn": "Drop-in",
+      "recordedAt": "Recorded at",
+      "recordedBy": "Recorded by",
+      "state": "State",
+      "discount": "Discount (EGP)",
+      "collected": "Collected (EGP)",
+      "branchShare": "Branch share (EGP)",
+      "teacherShare": "Teacher share (EGP)",
+      "method": "Payment method",
+      "refunded": "Refunded (EGP)",
+      "refundBranchShare": "Refunded from branch share (EGP)",
+      "refundTeacherShare": "Refunded from teacher share (EGP)",
+      "refundedAt": "Refunded at",
+      "refundReason": "Refund reason",
+      "voidedAt": "Voided at",
+      "voidReason": "Void reason",
+      "discountReason": "Discount reason",
+      "receipt": "Receipt",
+      "paymentRef": "Payment reference",
+      "category": "Category",
+      "amount": "Amount (EGP)",
+      "note": "Note",
+      "title": "Title",
+      "product": "Product",
+      "received": "Received",
+      "returned": "Returned",
+      "adjusted": "Written off or corrected",
+      "sold": "Sold",
+      "onHand": "On hand",
+      "salesTotal": "Sales (EGP)",
+      "paidToTeacher": "Paid to the teacher (EGP)",
+      "owedToTeacher": "Still owed to the teacher (EGP)",
+      "workbookRef": "Workbook reference",
+      "soldAt": "Sold at",
+      "buyer": "Buyer",
+      "quantity": "Copies",
+      "unitPrice": "Price per copy (EGP)",
+      "createdAt": "Created at",
+      "periodFrom": "Period from",
+      "periodTo": "Period to",
+      "paidAt": "Paid at",
+      "paidBy": "Paid by",
+      "settlementRef": "Settlement reference",
+      "total": "Total"
+    },
+    "days": {
+      "0": "Sunday",
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday"
+    },
+    "totals": {
+      "payments": "Payments counted (number)",
+      "collected": "Collected, after refunds (EGP)",
+      "branchShare": "Branch share, after refunds (EGP)",
+      "teacherShare": "Teachers' share, after refunds (EGP)",
+      "refunded": "Refunded (EGP)",
+      "voided": "Voided, not counted (EGP)",
+      "discounts": "Discounts given (EGP)",
+      "expenses": "Expenses (EGP)",
+      "workbookSales": "Workbook sales (EGP)",
+      "workbookBranchShare": "Workbook sales: branch share (EGP)",
+      "workbookTeacherShare": "Workbook sales: teachers' share (EGP)",
+      "settlementsPaid": "Settlements paid (EGP)"
+    },
+    "values": {
+      "yes": "Yes",
+      "no": "No",
+      "notStaff": "Not on this branch's staff",
+      "cutFixed": "Fixed amount (EGP)",
+      "cutPercent": "Percent",
+      "cutChanged": "The branch cut was changed; recorded again",
+      "wholeHistory": "Whole history",
+      "periodFrom": "Period from",
+      "periodTo": "Period to",
+      "kind": {
+        "class": "Class",
+        "extra": "Extra session",
+        "oneOff": "One-time session",
+        "revision": "Revision"
+      },
+      "sessionStatus": {
+        "SCHEDULED": "Scheduled",
+        "LIVE": "Live",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled",
+        "MOVED": "Moved to another date"
+      },
+      "attendance": {
+        "PRESENT": "Present",
+        "LATE": "Late",
+        "ABSENT": "Absent"
+      },
+      "money": {
+        "counted": "Counted",
+        "voided": "Voided",
+        "refunded": "Refunded"
+      },
+      "product": {
+        "WORKBOOK": "Workbook",
+        "CODE": "Code card"
+      },
+      "settlement": {
+        "DRAFT": "Draft",
+        "APPROVED": "Approved",
+        "PAID": "Paid",
+        "CANCELLED": "Cancelled"
+      }
     }
   }
 }

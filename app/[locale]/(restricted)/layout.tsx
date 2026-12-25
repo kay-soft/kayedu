@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AuthFrame } from "@/components/shared/auth-frame";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { AreaMessages } from "@/components/shell/area-messages";
 
 /**
  * The two pages a restricted account reaches (Y19, D-Y19): "Your account is
@@ -12,15 +13,17 @@ import { ThemeToggle } from "@/components/shared/theme-toggle";
  */
 export default function RestrictedLayout({ children }: { children: ReactNode }) {
   return (
-    <AuthFrame
-      headerEnd={
-        <>
-          <LocaleToggle persist={false} />
-          <ThemeToggle persist={false} />
-        </>
-      }
-    >
-      {children}
-    </AuthFrame>
+    <AreaMessages area="restricted">
+      <AuthFrame
+        headerEnd={
+          <>
+            <LocaleToggle persist={false} />
+            <ThemeToggle persist={false} />
+          </>
+        }
+      >
+        {children}
+      </AuthFrame>
+    </AreaMessages>
   );
 }

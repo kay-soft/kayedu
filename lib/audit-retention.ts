@@ -68,6 +68,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   // Security: sign-ins, credentials, identity links and access to a person's data.
   "user.sessions.cutoff",
   "account.",
+  // GO4 (OD-4): an Owner took a copy of a branch's data.
+  "center.data.export",
   "family.",
   "student.block",
   "student.unblock",

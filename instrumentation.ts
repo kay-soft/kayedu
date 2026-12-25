@@ -14,7 +14,8 @@ import type { Instrumentation } from "next";
  *   report) leads straight to the failing route in the Vercel log. Next prints
  *   the error and its stack itself; this line adds the route. Never the
  *   request's path, query, headers or the error's message: those can carry a
- *   person's data.
+ *   person's data. Since GO4 the same failure also goes to Sentry when its key
+ *   is set, by the same rule (lib/monitoring/event.ts).
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
@@ -23,6 +24,10 @@ export async function register(): Promise<void> {
   // Z2 (D-Z02): which file store this instance uses — once, never a secret.
   const { storageDescription } = await import("./lib/storage");
   console.info(`[kayedu] file storage: ${storageDescription()}`);
+  // GO4 (D-GO4-1): error reports, off without the key. A bad key must not stop the server.
+  const { startServerMonitoring } = await import("./lib/monitoring/server");
+  const reporting = await startServerMonitoring().catch(() => false);
+  console.info(`[kayedu] error monitoring: ${reporting ? "on" : "off"}`);
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
@@ -33,4 +38,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
     `[kayedu] request error route=${context.routePath} type=${context.routeType} method=${request.method} ` +
       `digest=${digest} error=${name}${code}`,
   );
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { reportServerError } = await import("./lib/monitoring/server");
+  await reportServerError(error, { route: context.routePath, routeType: context.routeType, method: request.method });
 };

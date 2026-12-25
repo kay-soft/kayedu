@@ -53,7 +53,7 @@
 
 ### 1.1 Fix status after SEC-2c (updated at SYS)
 
-**71 FIXED, 2 OPEN, 2 DEFERRED** (SEC-2a fixed 43, SEC-2b 19, SEC-2c 7, SYS 1 — SEC-62, on the user's decision for option (a); GO2 1 — SEC-66, held by `check:phone-verification`). "FIXED" means the change shipped and `npm run check:security` asserts it as `SEC-NN`. **OPEN** means a decision blocks it; **DEFERRED** means it is decided and scheduled — every one to **M20**, because it needs something only M20 brings (email delivery, Sentry, a person's dashboard action). The decisions SEC-2a, SEC-2b and SEC-2c used are in §6 (marked "decided"); none of the six remaining findings is a Critical or a High.
+**72 FIXED, 2 OPEN, 1 DEFERRED** (SEC-2a fixed 43, SEC-2b 19, SEC-2c 7, SYS 1 — SEC-62, on the user's decision for option (a); GO2 1 — SEC-66, held by `check:phone-verification`; GO4 1 — SEC-75). "FIXED" means the change shipped and `npm run check:security` asserts it as `SEC-NN`. **OPEN** means a decision blocks it; **DEFERRED** means it is decided and scheduled — every one to **M20**, because it needs something only M20 brings (email delivery, a person's dashboard action). The decisions SEC-2a, SEC-2b and SEC-2c used are in §6 (marked "decided"); none of the three remaining findings is a Critical or a High.
 
 | ID | Status | What changed / why open |
 |---|---|---|
@@ -84,7 +84,7 @@
 | SEC-25 | FIXED | SEC-2c (D-18): `requestToTeachAction` refuses anyone who already teaches somewhere (`alreadyTeaching`), allows one PENDING request per (requester, centre) under a per-pair advisory lock (`alreadyRequested`), and is limited per account (10/day) and per IP (30/day); each Approvals queue loads one page of 50 (`APPROVALS_PAGE_SIZE`) and shows how many more wait. |
 | SEC-26 | FIXED | SEC-2c (D-18): `reserveOrEnroll` holds an account to 30 PENDING reservations and 30 ACTIVE enrolments when instant-enrolling (`SELF_SERVICE_CAPS`; `reservationLimit`/`enrollmentLimit`), serialized per account so a race cannot pass the cap (asserted with two clients in parallel); the action is limited to 30/hour per account and 300/hour per IP. The lifecycle check was SEC-16. No verified-account requirement beyond production's email confirmation; CAPTCHA stays M20. |
 | SEC-27 | FIXED | Sign-in, sign-up and confirmation resend are throttled per email and per client IP in the shared store, before Supabase is called. **CAPTCHA (Cloudflare Turnstile) is built since GO2** on sign-in, sign-up and password reset, off until its keys are set (D-GO2-11). Leaked-password protection is recorded for M20 (`00` §2.1-A). |
-| SEC-28 | FIXED | Headers in `next.config.ts` on every route; CSP ships report-only — enforcing it is an M20 item (moved from backlog entry 22 at SEC-2c). |
+| SEC-28 | FIXED | Headers in `next.config.ts` on every route; the CSP shipped report-only and is **enforced since GO4** (`lib/csp.ts`, a nonce per request from `proxy.ts`; `/kayedu`, `/terms` and `/privacy` are static and keep `'unsafe-inline'` for scripts). |
 | SEC-29 | OPEN (D-20 part fixed) | D-20: audit rows carry ids, amounts, counts, statuses and dates only (SEC-2b). **Retention and erasure stay OPEN on OD-2** — a legal decision (how long a deactivated minor's record is kept, how an erasure request is honoured while money/attendance history stays). The legal review is now an explicit M20 box (`00` §2.1-B); the anonymisation routine follows the rule, not before it. |
 | SEC-30 | FIXED | `supabase/m10-rls-and-storage.sql` deleted; the lockdown migration covers every table; the grep gate is replaced by `check:rls`. |
 | SEC-31 | FIXED | Deny-all, zero policies on `public` (D-19 (a)); `check:rls` fails on any policy. |
@@ -131,7 +131,7 @@
 | SEC-72 | FIXED | The approval loaders select the requester's id and name only. |
 | SEC-73 | OPEN | Page and action gates differ on `/settings/staff`, the block actions and the Add-teacher dialog. None is an escalation, but aligning them changes who may do what — permission semantics, which CLAUDE.md says to decide, not assume. Options: (a) `/settings/staff` asserts the union of its actions' permissions and each control hides itself; (b) split the page by permission; (c) document the difference as intended. The Add-teacher dialog giving an existing staff member a TEACHER role is part of the same question. |
 | SEC-74 | FIXED | Auth half at SEC-2a; money half now: `parseEgpToPiastres` accepts plain decimal EGP only (no `1e3`, `0x10`, `0.001`), folds Arabic-Indic digits, and the client previews use it; the general-settings audit row includes `teacherEditDeadlineHours`. |
-| SEC-75 | DEFERRED (M20; logging half fixed) | SEC-2c: Prisma uses `errorFormat: "minimal"` in production, so an error message no longer quotes the failed call's arguments (names, phones) into the server log. A root `global-error.tsx` is built with Sentry at M20: it renders outside next-intl's provider and Sentry's integration captures through it — building it twice gains nothing, and without it Next's own generic page leaks nothing. |
+| SEC-75 | FIXED | **GO4:** a root `app/global-error.tsx`, and error reports built from an allow-list, without the error's message (`check:security` GO4-SENTRY, GO4-GLOBAL-ERROR). Before that, SEC-2c: Prisma uses `errorFormat: "minimal"` in production, so an error message no longer quotes the failed call's arguments (names, phones) into the server log. |
 
 ### 1.2 SEC-2c notes
 
@@ -1554,9 +1554,9 @@ Info items have no behaviour change and no gate unless one is stated.
   - The client previews re-implement EGP→piastres with `Math.round(x*100)`; display only.
   - `signInSchema.password` and `next` have no max length.
   - `saveGeneralSettingsAction`'s audit row omits `teacherEditDeadlineHours`.
-- **SEC-75:** Prisma logs errors in production (`lib/db/client.ts:10-13`). **(SEC-2c: logging half FIXED — `errorFormat: "minimal"` in production; `global-error.tsx` DEFERRED to M20 with Sentry.)**
+- **SEC-75:** Prisma logs errors in production (`lib/db/client.ts:10-13`). **(SEC-2c: logging half FIXED — `errorFormat: "minimal"` in production; `global-error.tsx` added at GO4.)**
   - These are constraint and field names, not secrets.
-  - There is no `global-error.tsx`, so root-layout errors fall back to Next's generic page.
+  - There was no `global-error.tsx`, so root-layout errors fell back to Next's generic page *(added at GO4)*.
 
 ---
 ## 4. Repro scripts

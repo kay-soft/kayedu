@@ -29,6 +29,8 @@ export const GATE_FIXTURE_STEMS = [
   "classes-check",
   "config-check",
   "enrollment-check",
+  // GO4 (OD-4): the owner's data export.
+  "export-check",
   "isolation-check",
   "notifications-check",
   "one-off-sessions-check",

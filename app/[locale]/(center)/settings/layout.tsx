@@ -6,7 +6,9 @@ import {
   SettingsNav,
   type SettingsNavItem,
 } from "@/components/settings/settings-nav";
+import { AreaMessages } from "@/components/shell/area-messages";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
+import { moneyReadOnly } from "@/lib/auth/support";
 import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES, homePathForRole } from "@/lib/routes";
@@ -25,7 +27,7 @@ export default async function SettingsLayout({
   const ctx = await getTenantContext("center");
   // T6: under "Whole Management" every settings page is the pick-a-branch
   // screen, with no branch's settings header or sub-navigation around it.
-  if (requireBranchScope(ctx)) return children;
+  if (requireBranchScope(ctx)) return <AreaMessages area="centerSettings">{children}</AreaMessages>;
   const t = await getTranslations("Settings");
 
   const items: SettingsNavItem[] = [];
@@ -57,6 +59,11 @@ export default async function SettingsLayout({
     items.push({ href: ROUTES.centerStaff, labelKey: "staff" });
   }
 
+  // GO4 (OD-4): the Owner's copy of the branch's data — never KayEdu's in support mode.
+  if (ctxCan(ctx, "center.data.export") && !moneyReadOnly(ctx)) {
+    items.push({ href: ROUTES.centerSettingsExport, labelKey: "export" });
+  }
+
   // U5: there is no Settings → Branches. Only a platform admin creates,
   // edits, pauses or deletes a branch (`/admin/organizations/[id]`).
 
@@ -66,15 +73,17 @@ export default async function SettingsLayout({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("subtitle")} />
+    <AreaMessages area="centerSettings">
+      <div className="flex flex-col gap-6">
+        <PageHeader title={t("title")} description={t("subtitle")} />
 
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <SettingsNav items={items} />
-        {/* `dense` (Y23, docs/04 §15): a settings page's controls may be 40px
-            from md — the same opt-in as Account and the teacher Profile. */}
-        <div className="dense min-w-0">{children}</div>
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-8">
+          <SettingsNav items={items} />
+          {/* `dense` (Y23, docs/04 §15): a settings page's controls may be 40px
+              from md — the same opt-in as Account and the teacher Profile. */}
+          <div className="dense min-w-0">{children}</div>
+        </div>
       </div>
-    </div>
+    </AreaMessages>
   );
 }

@@ -144,6 +144,9 @@ export const LIMITS = {
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
+  // GO4 (OD-4): an Owner's copy of a branch's data — counted once the password is right.
+  dataExportPerUser: guard("account", "account", HOUR, 3),
+  dataExportPerCenter: guard("account", "branch", DAY, 6),
   // UI2 (D-UI2-5): the error screen's one log line, callable by anyone — generous,
   // since a whole centre's Wi-Fi is one address.
   errorReportPerIp: guard("account", "ip", HOUR, 120),

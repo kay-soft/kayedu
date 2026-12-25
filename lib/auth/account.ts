@@ -71,11 +71,12 @@ export type AccountResult =
 /**
  * The gate every credential change passes (F2): rate-limited per account and
  * per client IP **before** Supabase is asked — a wrong guess counts like any
- * other — then the current password, checked by a real password sign-in.
+ * other — then the current password, checked by a real password sign-in. Since
+ * GO4 an Owner's data export passes it too (`app/api/center-export/route.ts`).
  */
-async function verifyCurrentPassword(
-  port: AccountAuthPort,
-  caller: AccountCaller,
+export async function verifyCurrentPassword(
+  port: Pick<AccountAuthPort, "verifyPassword">,
+  caller: Pick<AccountCaller, "authEmail" | "ip"> & { user: { id: string } },
   password: string,
 ): Promise<AccountResult | null> {
   const allowed = await checkRateLimits([

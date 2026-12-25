@@ -2,18 +2,20 @@ import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Cairo, Geist_Mono } from "next/font/google";
 import { notFound } from "next/navigation";
-import { NextIntlClientProvider, hasLocale } from "next-intl";
-import { getMessages, setRequestLocale } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { getMessages, getTimeZone, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
 import { NavigationProgress } from "@/components/shared/navigation-progress";
+import { RootMessages } from "@/components/shell/message-scope";
 import { NavigationTrail } from "@/components/shell/navigation-trail";
 import { ThemeScript } from "@/components/shell/theme-script";
 import { UnsavedFormsWatcher } from "@/components/shell/unsaved-forms-watcher";
 import { appOrigin } from "@/lib/app-origin";
 import { noIndexDemo } from "@/lib/auth/auth-config";
-import { FORMATS } from "@/lib/i18n/formats";
+import { CLIENT_MESSAGES } from "@/lib/i18n/client-messages";
+import { pickMessages } from "@/lib/i18n/pick-messages";
 import { routing } from "@/lib/i18n/routing";
 import "../globals.css";
 
@@ -75,9 +77,9 @@ export default async function RootLayout({
   // other page still reads its session and renders per request.
   setRequestLocale(locale);
 
-  // GO1: the Terms, the Privacy Policy and the consent form are long, and only
-  // server pages print them — they are not sent to the browser with every page.
-  const messages = Object.fromEntries(Object.entries(await getMessages()).filter(([namespace]) => namespace !== "LegalPages"));
+  // GO4 (D-GO4-7): only what every page's browser components say; each area's
+  // layout adds its own (`AreaMessages`). Server pages read the whole file.
+  const messages = pickMessages(await getMessages(), CLIENT_MESSAGES.root);
   const dir = locale === "ar" ? "rtl" : "ltr";
 
   return (
@@ -89,7 +91,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col">
-        <NextIntlClientProvider messages={messages} formats={FORMATS}>
+        <RootMessages locale={locale} timeZone={await getTimeZone()} messages={messages}>
           <UiDirection direction={dir}>
             <ThemeScript />
             {/* AA3 (docs/02 §8): drafts and the unsaved-changes question. */}
@@ -106,7 +108,7 @@ export default async function RootLayout({
               <NavigationTrail />
             </Suspense>
           </UiDirection>
-        </NextIntlClientProvider>
+        </RootMessages>
       </body>
     </html>
   );

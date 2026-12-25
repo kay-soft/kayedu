@@ -80,7 +80,7 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Resend | Sending emails | To be confirmed | Not yet |
 | Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
 | Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
-| Sentry | Telling us about errors | To be confirmed | Not yet |
+| Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |
 
 **So the personal data of Egyptian minors is stored outside Egypt.** We have not checked the data agreement of any of these companies with a lawyer. Any new company gets added to this table and to the Privacy Policy before it is switched on.
 
@@ -99,9 +99,9 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 7 | Students registered by a branch | A branch can register a student who never opened the app. What must the family be told, and when? | The branch can print the consent form | A notice at registration |
 | 8 | Consent taken back | What must happen to the data? Can a parent do it in the app? | The branch can remove a recorded consent. The parent has to ask the branch | A button for the parent |
 | 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent | The parent portal |
-| 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
+| 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | We plan a weekly copy of the whole database, encrypted, kept for three months (`15-backup-and-restore.md`). It has not started. Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
-| 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | No export button | The export tool |
+| 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | **The owner** of a center can download each branch's records as an Excel file, after typing their password. It is written in the branch's log. Another branch's records, exam answers, pictures, and whether someone has an account are not in it. **A person** (student, parent, teacher) has no such button | A copy for one person |
 | 13 | Breach notice | Who must be told, by whom, how fast, and saying what? What must our contract with a center say? | The draft says we tell the branches concerned | A written breach plan |
 | 14 | KayEdu's access | May KayEdu staff open a branch or a private workspace as in section 4? Must the branch or the teacher be told, before or after? | They are not told. The draft policy says so openly | Support mode; a notice to the teacher |
 | 15 | Agreeing at sign-up | Is one box for both texts enough? May someone under 18 accept the Terms at all? Must people who already have an account agree? | One box, never ticked for the person. A new final version asks everybody once | The sign-up form |
@@ -117,6 +117,8 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
 - **A wrong or shared number shows a name.** If a center writes a wrong number on a student's record, the owner of that number sees the center's name and the student's name, and could press "That's me" or "My child". The center can take it back: it changes the number and chooses "Wrong person", which closes that record for them. Brothers and sisters who share a phone see each other's names the same way.
 - **The 5 years for logs is our own guess,** not a legal answer.
+- **An owner's downloaded file is outside KayEdu.** It holds every student's and parent's contacts, and nothing protects it once it is on a laptop. The page says so, and each download is logged.
+- **A backup remembers what was deleted.** If we ever restore one, what a family asked us to delete comes back, and must be deleted again. The backup guide says so.
 
 ## 8. When the text is approved
 

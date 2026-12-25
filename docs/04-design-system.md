@@ -1629,3 +1629,8 @@ A field nobody filled in says **This field is required**. "No longer available" 
 - **Whose number is it?** on a student's edit form — two radio cards under the phone field, two across from `sm`, each with what it does in one line, and an amber line saying nothing was saved. No card is chosen for the person.
 - **"This student has a new number"** — a `Card` above the student's form: the number (LTR), **Use it** (primary), **Ignore** (outline).
 - **A control that leaves with its own answer** — a question, a card, an undo — takes its feedback from `useDepartingActionState` (`lib/ui/action-feedback.ts`), which says the result as it arrives. `useActionFeedback` would never run: the component is already gone.
+
+## 23. Data export and the last error screen (GO4)
+
+- **Settings → Data export** — `SectionHeader` and two cards. The form first: **From** and **To** (both optional, two across from `sm`), one line on what they do, the password, and **Download Excel file**, full width on a phone. While the file is written the button is busy and says **Preparing the file…**; the page never shows a percentage, because nobody knows the size before the end. A wrong password is said on its own field; every other answer stands above the button. Then what is in the file, what is not, as a plain list, and one line about keeping it safe. The item is the last one in the settings menu, and only an Owner has it.
+- **The last screen** (`app/global-error.tsx`) — shown when the root layout itself fails, so it brings its own `<html>`, font and theme. The same words as every error screen, centred, with **Try again** (primary) and **Go to your home screen** (outline), 44px, full width on a phone. The language comes from the address. Nothing technical is shown.

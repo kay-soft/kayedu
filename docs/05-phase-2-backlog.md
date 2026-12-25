@@ -234,9 +234,9 @@
 
 ---
 
-## 22. ~~Enforce the Content-Security-Policy~~ — moved to M20 (SEC-2c)
+## 22. ~~Enforce the Content-Security-Policy~~ — done at GO4
 
-**Moved, not dropped.** Enforcing the policy SEC-2a ships as `Content-Security-Policy-Report-Only` is now an **M20** build item (`03-build-order.md` M20, `00-master-product-spec.md` §2.1-C): it needs a browser pass over every route group in both locales and a reporting endpoint (Sentry's CSP intake), both of which M20 brings. The number is kept so older references still resolve; an item lives in one list only.
+**Done at GO4** (D-GO4-2, `02-architecture.md` §13): the policy blocks, with a nonce for each request. The number is kept so older references still resolve.
 
 ---
 
@@ -354,7 +354,7 @@
 
 **Why deferred.** It deletes minors' records and money history, so what may be erased, after how long, and with what export first is exactly the retention question **OD-2** (legal review for minors' data, D-20's retention half) is open on. Building an eraser before that answer would either erase what the law requires us to keep or keep what it requires us to erase. A soft delete is reversible and harmless meanwhile.
 
-**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
+**Depends on.** OD-2 answered (retention and erasure rules); the Owner's export exists since GO4 (a centre may be owed one before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
 
 ---
 
@@ -638,9 +638,9 @@
 
 **What it is.** A download of the Earnings page's figures — per source, per class, per week — for the period shown.
 
-**Why deferred.** Out of scope for W8d by decision (D-W41). Export scope for the whole product is still an open decision (OD-4), and a file leaving the server is a new data surface to review.
+**Why deferred.** Out of scope for W8d by decision (D-W41). GO4's export (OD-4) is a branch's records for its Owner; a teacher's own file is another surface to review.
 
-**Depends on.** OD-4; the same per-source reads (`lib/db/teacher-earnings.ts`), formatted through `lib/format.ts`; the assistant's windows applied identically.
+**Depends on.** GO4's writer (`lib/xlsx-stream.ts`); the same per-source reads (`lib/db/teacher-earnings.ts`), formatted through `lib/format.ts`; the assistant's windows applied identically.
 
 ---
 
@@ -804,10 +804,9 @@
 
 ---
 
-## 83. Send only the texts a page needs (UI1)
-- **What:** every page carries all the texts of its language, about 400 KB before compression. Send each page the part it uses.
-- **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
-- **Depends on:** nothing.
+## 83. ~~Send only the texts a page needs (UI1)~~ — done at GO4
+
+**Done at GO4** (D-GO4-7, `02-architecture.md` §8). The number is kept so older references still resolve.
 
 ## 84. A guardian's consent in a private workspace (GO1)
 
@@ -824,6 +823,22 @@
 **Why deferred.** The code KayEdu sends costs $0.0036 to an Egyptian number (Meta's rate card, 25 Dec 2026), so the saving is under $4 for 1,000 people. This way also needs a public address that receives messages from Meta and checks their signature, and it is easier to trick someone into sending a message than into reading out a code. The comparison is in `14-whatsapp-setup.md` §6.
 
 **Depends on.** The WhatsApp keys in use, and enough codes a month to matter (about 50,000).
+
+## 86. Readable line numbers in the error reports (GO4)
+
+**What it is.** Sending Sentry the map from the built files back to our source, so that a report names `components/…/file.tsx:42` and not a place in a compressed file.
+
+**Why deferred.** It needs a second, secret Sentry key on Vercel and a change to the build, and the maps are our source code, held by another company. A report already names the page, the kind of error and the digest that leads to the full error in Vercel's log.
+
+**Depends on.** The Sentry account (`16-go-live.md` step 11), and a week of real reports that show whether it is needed.
+
+## 87. More in the owner's export (GO4)
+
+**What it is.** A sheet with which student is in which class, and the export of a teacher's private workspace.
+
+**Why deferred.** The founder's list for the first version does not have them (D-GO4-3). Attendance and payments already show which classes a student came to.
+
+**Depends on.** An owner or a teacher who asks for it, or the lawyer's answer on copies (`13-legal-review.md`, question 12).
 
 ---
 

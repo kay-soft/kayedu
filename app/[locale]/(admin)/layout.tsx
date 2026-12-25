@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { adminShell } from "@/app/[locale]/(admin)/admin-shell";
 import { AppShell } from "@/components/shell/app-shell";
+import { AreaMessages } from "@/components/shell/area-messages";
 import { schedulePruneAfterResponse } from "@/lib/db/audit-prune-after";
 
 /**
@@ -17,9 +18,11 @@ export default async function AdminLayout({
   const frame = await adminShell();
   schedulePruneAfterResponse();
   return (
-    <AppShell {...frame.props}>
-      {frame.lead}
-      {frame.replace ?? children}
-    </AppShell>
+    <AreaMessages area="admin">
+      <AppShell {...frame.props}>
+        {frame.lead}
+        {frame.replace ?? children}
+      </AppShell>
+    </AreaMessages>
   );
 }

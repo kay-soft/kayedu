@@ -141,6 +141,8 @@ check("Account actions take the user from the session, never from the form", !/f
 // ── 3. Credential changes: password first, no claim, audited ids-only ───────
 console.log("\nPassword and email changes");
 const account = code("lib/auth/account.ts");
+// GO4: the probe has a file of its own, shared with the data export.
+const probe = code("lib/supabase/password-probe.ts");
 const verify = functionBody("lib/auth/account.ts", "verifyCurrentPassword");
 check(
   "the current password is rate-limited per account and per IP before Supabase is asked",
@@ -159,7 +161,7 @@ const sync = functionBody("lib/auth/identity-link.ts", "syncLinkedUser");
 check("the email sync audits account.email.change with the write", /"account\.email\.change"/.test(sync) && /\$transaction/.test(sync));
 check("account.email.change carries no address (D-20)", !/after:\s*\{[^}]*\bemail\b/.test(sync));
 check("changePassword audits account.password.change, centerId null", /"account\.password\.change"/.test(account) && /centerId:\s*null/.test(account));
-check("The password probe never uses this session's cookie client", /persistSession:\s*false/.test(actions));
+check("The password probe never uses this session's cookie client", /persistSession:\s*false/.test(probe) && !/cookies|supabase\/server/.test(probe) && /verifyPassword: passwordSignsIn/.test(actions) && !/signInWithPassword/.test(actions));
 
 // ── 4. The ALLOW_UNVERIFIED_EMAIL_CHANGE override ───────────────────────────
 console.log("\nALLOW_UNVERIFIED_EMAIL_CHANGE");
