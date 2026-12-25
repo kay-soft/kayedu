@@ -8,12 +8,18 @@
  * size) and `check:settlements` runs `slipCases` (the payer's signature, the
  * teacher's own slip). The database ones make their own throwaway branches on
  * an injected clock and remove them, pass or fail.
+ *
+ * AA14 (A3, D-AA14-23 — D-AA7-7 re-decided): `slipCases` also covers one
+ * signature across a center's branches (`oneSignatureCases`). OLD → NEW: "a
+ * signature is never taken from another branch" → "…except the signer's own
+ * OWNER or home-membership signature within the same organization".
  */
 import { join } from "node:path";
 
 import type { PrismaClient, Role } from "@prisma/client";
 
 import { can } from "../../lib/auth/permissions.ts";
+import { grantMembershipBranch, revokeMembershipBranch } from "../../lib/db/permissions.ts";
 import {
   discountsBySession,
   discountsByStaff,
@@ -41,9 +47,12 @@ import { payTeacherForSession } from "../../lib/db/settlements.ts";
 import {
   clearMembershipSignature,
   ownSignatureRows,
+  ownersFromOtherBranches,
   payerAt,
+  payerSignatureUrl,
   sessionPayer,
   setMembershipSignature,
+  signaturesAt,
   type SignatureActor,
   type SignatureStore,
 } from "../../lib/db/signatures.ts";
@@ -69,6 +78,8 @@ const TZ = "Africa/Cairo";
 const TODAY = "2027-03-10";
 const at = (key: string, hours: number, minutes = 0) => zonedDateTimeToUtc(key, hours * 60 + minutes, TZ);
 const NOW = at(TODAY, 12);
+/** AA14's money cases use this same branch and clock. */
+export { NOW as CASES_NOW, at as casesAt };
 const PREFIX = "aa7-cases-";
 const ROOT = join(import.meta.dirname, "..", "..");
 
@@ -87,7 +98,7 @@ async function cleanup(prisma: PrismaClient): Promise<void> {
   await prisma.user.deleteMany({ where: { email: { startsWith: PREFIX } } });
 }
 
-async function withCleanup(prisma: PrismaClient, title: string, run: () => Promise<void>): Promise<void> {
+export async function withCleanup(prisma: PrismaClient, title: string, run: () => Promise<void>): Promise<void> {
   console.log(`\n${title}`);
   await cleanup(prisma);
   try {
@@ -97,12 +108,15 @@ async function withCleanup(prisma: PrismaClient, title: string, run: () => Promi
   }
 }
 
-async function makeCenter(prisma: PrismaClient, tag: string) {
+/** A branch, in a center of its own — or in `siblingOf`'s center (AA14, A3). */
+export async function makeCenter(prisma: PrismaClient, tag: string, siblingOf?: { organizationId: string }) {
   const center = await prisma.center.create({
     data: {
       slug: `${PREFIX}${tag}`,
       name: `${PREFIX}${tag}`,
-      organization: { create: { name: `${PREFIX}${tag}` } },
+      organization: siblingOf
+        ? { connect: { id: siblingOf.organizationId } }
+        : { create: { name: `${PREFIX}${tag}` } },
       settings: { create: { timezone: TZ } },
     },
   });
@@ -122,7 +136,7 @@ async function makeMember(prisma: PrismaClient, centerId: string, tag: string, r
 }
 
 /** A branch of its own with one session of 120 EGP (the branch takes 30), today 11:00–13:00. */
-async function makeWorld(prisma: PrismaClient, tag: string) {
+export async function makeWorld(prisma: PrismaClient, tag: string) {
   const center = await makeCenter(prisma, tag);
   const centerId = center.id;
   const desk = await makeMember(prisma, centerId, `${tag}-desk`, "RECEPTIONIST");
@@ -651,7 +665,112 @@ export function signatureCases(prisma: PrismaClient, check: Check): Promise<void
 
 // ── check:settlements ───────────────────────────────────────────────────────
 
-export function slipCases(prisma: PrismaClient, check: Check): Promise<void> {
+export async function slipCases(prisma: PrismaClient, check: Check): Promise<void> {
+  await paidSlipCases(prisma, check);
+  await oneSignatureCases(prisma, check);
+}
+
+/** AA14 (A3, D-AA14-23) — here, else the OWNER membership's, else a granted home membership's; one organization only. */
+function oneSignatureCases(prisma: PrismaClient, check: Check): Promise<void> {
+  return withCleanup(prisma, "AA14 (A3) — one signature across a center's branches", async () => {
+    const home = await makeCenter(prisma, "one-home");
+    const branch = await makeCenter(prisma, "one-branch", home);
+    const elsewhere = await makeCenter(prisma, "one-elsewhere");
+    const owner = await makeMember(prisma, home.id, "one-owner", "OWNER");
+    const manager = await makeMember(prisma, home.id, "one-manager", "MANAGER");
+    const sign = async (centerId: string, membershipId: string, version = "v1") => {
+      const signatureKey = membershipSignaturePath(centerId, membershipId, version);
+      await prisma.membership.update({ where: { id: membershipId }, data: { signatureKey } });
+      return signatureKey;
+    };
+    const at = async (centerId: string, userId: string) =>
+      (await signaturesAt(prisma, centerId, [userId])).get(userId) ?? null;
+
+    const ownerKey = await sign(home.id, owner.membership.id);
+    const managerKey = await sign(home.id, manager.membership.id);
+    const fromHome = await at(branch.id, owner.user.id);
+    check(
+      "An Owner signs at a sibling branch with the signature of their OWNER membership, kept at its own branch",
+      fromHome?.key === ownerKey && fromHome.centerId === home.id && fromHome.center.name === home.name,
+      JSON.stringify(fromHome),
+    );
+    const payer = await payerAt(prisma, branch.id, owner.user.id);
+    check(
+      "The payer at the sibling carries it with the branch that keeps it — its link is made for that branch, and none without one",
+      payer?.signatureKey === ownerKey &&
+        payer.signatureCenterId === home.id &&
+        (await payerSignatureUrl({ ...payer, signatureCenterId: null })) === null,
+    );
+    check(
+      "Never across organizations: the same Owner is blank at another center's branch",
+      (await at(elsewhere.id, owner.user.id)) === null &&
+        (await payerAt(prisma, elsewhere.id, owner.user.id))?.signatureKey === null,
+    );
+
+    check("A manager with no grant is blank at the sibling", (await at(branch.id, manager.user.id)) === null);
+    await grantMembershipBranch(prisma, manager.membership.id, branch.id, owner.user.id);
+    check(
+      "Granted the branch, their home membership's signature prints there",
+      (await at(branch.id, manager.user.id))?.key === managerKey,
+    );
+    await revokeMembershipBranch(prisma, manager.membership.id, branch.id);
+    check("…and stops when the grant does", (await at(branch.id, manager.user.id)) === null);
+
+    const localRow = await prisma.membership.create({
+      data: scopedData(branch.id, { userId: owner.user.id, role: "RECEPTIONIST" as const, joinedAt: new Date() }),
+    });
+    check(
+      "A membership here with no signature still falls back to the Owner's",
+      (await at(branch.id, owner.user.id))?.key === ownerKey,
+    );
+    const localKey = await sign(branch.id, localRow.id);
+    check(
+      "The person's own signature here wins, here only",
+      (await at(branch.id, owner.user.id))?.key === localKey && (await at(home.id, owner.user.id))?.key === ownerKey,
+    );
+    const rows = await ownSignatureRows(prisma, owner.user.id);
+    check(
+      "Account lists one row for the whole center first (used across it), then the row of the other branch",
+      rows.length === 2 &&
+        rows[0].membershipId === owner.membership.id &&
+        rows[0].usedAcross !== null &&
+        rows[1].membershipId === localRow.id &&
+        rows[1].usedAcross === null,
+      JSON.stringify(rows.map((row) => [row.center.name, row.role, row.usedAcross])),
+    );
+    check(
+      "Users & Roles at the sibling lists no Owner twice: with a membership here, only that row",
+      (await ownersFromOtherBranches(prisma, branch.id)).length === 0,
+    );
+    await prisma.membership.delete({ where: { id: localRow.id } });
+    const listed = await ownersFromOtherBranches(prisma, branch.id);
+    check(
+      "Without one, the Owner is listed with their home branch, and never at another center",
+      listed.length === 1 &&
+        listed[0].userId === owner.user.id &&
+        listed[0].homeBranch.name === home.name &&
+        !("email" in listed[0].user) &&
+        (await ownersFromOtherBranches(prisma, elsewhere.id)).length === 0,
+      JSON.stringify(listed),
+    );
+    const asSiblingOwner: SignatureActor = { centerId: branch.id, actorUserId: owner.user.id, can: () => true, support: false };
+    const cleared = await clearMembershipSignature(prisma, asSiblingOwner, owner.membership.id, memoryStore().store);
+    check(
+      "It is changed only where it is kept: from the sibling branch the row is not found",
+      !cleared.ok && cleared.error === "notFound" && (await at(home.id, owner.user.id))?.key === ownerKey,
+    );
+    await prisma.membership.update({
+      where: { id: owner.membership.id },
+      data: { active: false, removedAt: new Date(), removedBy: manager.user.id },
+    });
+    check(
+      "An Owner membership that was removed gives no signature anywhere",
+      (await at(branch.id, owner.user.id)) === null && (await at(home.id, owner.user.id)) === null,
+    );
+  });
+}
+
+function paidSlipCases(prisma: PrismaClient, check: Check): Promise<void> {
   return withCleanup(prisma, "AA7 — the slip: who paid, their signature, the teacher's own view", async () => {
     const { centerId, desk, teacher, session, arrive, pay } = await makeWorld(prisma, "slip");
     const otherCenter = await makeCenter(prisma, "slip-other");
@@ -716,7 +835,7 @@ export function slipCases(prisma: PrismaClient, check: Check): Promise<void> {
         !JSON.stringify(settlementRow).includes(key),
     );
     check(
-      "The payer's signature at one branch is never used at another",
+      "The payer's signature is never used at another center's branch (AA14, A3: only within the same organization)",
       (await payerAt(prisma, otherCenter.id, desk.user.id))?.signatureKey === null,
     );
 

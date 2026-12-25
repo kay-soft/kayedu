@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
 
 /**
+ * The request form's own Send and Cancel inside its dialog (UI1): they stay at
+ * the foot of the scrolling body, like every other dialog's buttons.
+ */
+export const REQUEST_DIALOG_ACTIONS =
+  "sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row-reverse sm:justify-start short:py-2";
+
+/**
  * A teacher's request form in a dialog (Z3, D-Z03 item 6, docs/04 §11.12): a
  * page-header button opens the unchanged request form (`SessionRequestForm`,
  * `ClassRequestForm`) in the shared `DialogShell` — a full-screen sheet below

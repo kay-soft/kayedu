@@ -999,6 +999,9 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
       date: true,
       startTime: true,
       endTime: true,
+      // AA13 — what Change hours measures its two hours from (`scheduledStart`).
+      scheduledStartTime: true,
+      originalStartTime: true,
       status: true,
       rescheduledToId: true,
       closedAt: true,

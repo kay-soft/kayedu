@@ -23,8 +23,10 @@ import {
 } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import {
+  MatchGoneError,
   createPerson,
   describeMatch,
+  isStillLinkable,
   resolveContact,
   seedLocalName,
 } from "@/lib/db/identity";
@@ -48,7 +50,7 @@ import {
 } from "@/lib/db/sessions";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
+import { claimStudentCode } from "@/lib/db/students";
 import { scopedData } from "@/lib/db/tenant-scope";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -86,6 +88,7 @@ import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
 import { discountPartPercents } from "@/lib/money";
 import {
   describeSessionSales,
+  earlierSalesOfAttendee,
   sellSessionWorkbooksOrThrow,
   SessionWorkbookRefusal,
 } from "@/lib/db/session-workbooks";
@@ -170,8 +173,8 @@ export async function searchAddAttendeeCandidatesAction(
   ]);
 
   const rows = await db.students.search({
+    query: trimmed,
     where: {
-      ...studentSearchWhere(trimmed),
       active: true,
       ...(rosterIds.size > 0 ? { NOT: { id: { in: [...rosterIds] } } } : {}),
     },
@@ -417,6 +420,8 @@ export async function addNewAttendeeAction(
         where: { userId: personId, centerId },
       });
       if (existingProfile) return existingProfile;
+      // UI2 (D-UI2-1): a sign-up may have become this person since the match.
+      if (userId && !(await isStillLinkable(tx, userId, email))) throw new MatchGoneError();
 
       const code = await claimStudentCode(tx, centerId);
       return tx.studentProfile.create({
@@ -434,6 +439,7 @@ export async function addNewAttendeeAction(
     });
     studentProfileId = profile.id;
   } catch (error) {
+    if (error instanceof MatchGoneError) return { error: "matchGone" };
     if (
       error instanceof Error &&
       "code" in error &&
@@ -679,7 +685,7 @@ export async function recordPaymentAction(
   // need `workbook.sell` too, and are sold on the payment's own transaction.
   const workbookChoice = workbookPurchasesFrom(formData);
   if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
-  const purchases = workbookChoice.purchases;
+  const { purchases, mutationId } = workbookChoice;
   if (purchases.length > 0 && !ctxCan(ctx, "workbook.sell")) return FORBIDDEN;
 
   // The method is resolved inside the transaction, scoped to this centre and
@@ -703,6 +709,7 @@ export async function recordPaymentAction(
               buyer: { kind: "student", studentProfileId: recorded.payment.studentProfileId },
               sessionAttendeeId,
               actorUserId: ctx.user.id,
+              mutationId,
             })
           : null;
       return { recorded, sold };
@@ -712,7 +719,24 @@ export async function recordPaymentAction(
     throw error;
   }
   const result = done.recorded;
-  if (!result.ok) return { error: result.error };
+  if (!result.ok) {
+    if (result.error !== "alreadyPaid" || purchases.length === 0) return { error: result.error };
+    // This very form paid and sold, and its answer was lost: this is that answer (docs/10 §5.7).
+    const earlier = await earlierSalesOfAttendee(prisma, {
+      centerId: ctx.center.id,
+      mutationId,
+      sessionAttendeeId,
+      paymentMethodId,
+      purchases,
+    });
+    if (earlier === "formAlreadyUsed") return { error: sessionSaleErrorKey(earlier) };
+    if (!earlier) return { error: result.error };
+    if (earlier.sales[0]?.sessionId) revalidateSessionDetail(locale, earlier.sales[0].sessionId);
+    revalidateSessionList(locale);
+    revalidateReceptionDesk(locale);
+    revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`, "layout");
+    return { status: "saved", ...(await describeSessionSales(prisma, ctx.center.id, earlier)) };
+  }
 
   revalidateSessionDetail(locale, result.payment.sessionId);
   revalidateSessionList(locale);
@@ -1192,10 +1216,10 @@ const HOURS_FIELD_ERRORS: Record<string, string> = {
 
 /**
  * Change hours / Overtime (AA6, T17, T21, D-AA6) — the same session at new
- * hours, and its own branch cut. `session.manage`, the right that reschedules a
- * session and has always edited its cut. Voiding its payments, and a new cut
- * once there are any, also need `payment.void` (the data layer refuses without
- * it). Both are money, so support mode refuses them before anything is read.
+ * hours, and its own branch cut. `session.hours.change` (AA14, D-AA14-21), which
+ * the reception desk holds by default. Voiding its payments, and a new cut once
+ * there are any, also need `payment.void` (the data layer refuses without it).
+ * Both are money, so support mode refuses them before anything is read.
  * Every write and every audit row is `changeSessionHours`'s own transaction.
  */
 export async function changeSessionHoursAction(
@@ -1205,7 +1229,7 @@ export async function changeSessionHoursAction(
   const scope = await sessionScope();
   if (isPickBranch(scope)) return scope;
   const { ctx, db } = scope;
-  if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
+  if (!ctxCan(ctx, "session.hours.change")) return FORBIDDEN;
 
   const parsed = sessionHoursSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { previewClassSessions, previewManualSession, previewNewClassSessions } from "@/lib/db/class-sessions";
+import { hoursConflicts } from "@/lib/db/branch-hours";
 import { prisma } from "@/lib/db/client";
 import { resolveRoomSet } from "@/lib/db/room-sets";
 import { describeConflicts, loadBusySessions, loadSessionOccupancy } from "@/lib/db/slot-conflicts";
@@ -139,7 +140,10 @@ export async function checkSlotConflictsAction(
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return NONE;
   const permission = value.kind === "session" || value.kind === "newSession" ? "session.manage" : "class.manage";
-  if (!ctxCan(ctx, permission)) return NONE;
+  // AA14 (A1): Change hours asks about the same session, same date and rooms —
+  // its own right is enough for exactly that question.
+  const changesHoursOnly = value.kind === "session" && value.date === undefined && value.roomId === undefined && value.extraRoomIds === undefined;
+  if (!ctxCan(ctx, permission) && !(changesHoursOnly && ctxCan(ctx, "session.hours.change"))) return NONE;
 
   const centerId = ctx.center.id;
   const locale = value.locale;
@@ -234,7 +238,10 @@ export async function checkSlotConflictsAction(
     const extraRoomIds =
       value.roomId === undefined ? session.extraRooms.map((extra) => extra.roomId) : (value.extraRoomIds ?? []);
     const existing = await loadSessionOccupancy(prisma, centerId, locale, date, date);
-    conflicts = findSessionConflicts(
+    // AA14 (U2): a new day or time outside the opening hours; not a change of rooms alone.
+    const moved = dateKey(date) !== dateKey(session.date) || startTime !== session.startTime || endTime !== session.endTime;
+    const outside = moved ? await hoursConflicts(prisma, centerId, [{ date, startTime, endTime }]) : [];
+    const clashes = findSessionConflicts(
       {
         classGroupId: session.classGroupId,
         excludeSessionId: value.sessionId,
@@ -247,6 +254,7 @@ export async function checkSlotConflictsAction(
       },
       existing,
     ).map((conflict) => ({ ...conflict, date: dateKey(date) }));
+    conflicts = [...outside, ...clashes];
   }
 
   return {
@@ -291,7 +299,8 @@ const NO_BUSY: BusyTimesResult = { intervals: [], byDay: [] };
 /**
  * `checkBusyTimesAction` (Y5) — the time picker's twin of
  * `checkSlotConflictsAction`: **read-only and advisory**, gated by the same
- * permission as the write it serves (`session.manage` for a date,
+ * permission as the write it serves (`session.manage` for a date — or, AA14,
+ * `session.hours.change` for an existing session's own day — and
  * `class.manage` for a class row), scoped to the active branch's `centerId`
  * (never another branch — backlog entry 2 stays deferred), and returning
  * only time windows — no class, teacher or room name. Picking a marked time
@@ -305,7 +314,11 @@ export async function checkBusyTimesAction(input: BusyTimesInput): Promise<BusyT
 
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return NO_BUSY;
-  if (!ctxCan(ctx, value.kind === "date" ? "session.manage" : "class.manage")) return NO_BUSY;
+  const allowed =
+    value.kind === "date"
+      ? ctxCan(ctx, "session.manage") || (Boolean(value.excludeSessionId) && ctxCan(ctx, "session.hours.change"))
+      : ctxCan(ctx, "class.manage");
+  if (!allowed) return NO_BUSY;
   const centerId = ctx.center.id;
 
   if (value.kind === "date") {

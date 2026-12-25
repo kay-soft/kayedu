@@ -4,7 +4,7 @@ import { getLocale } from "next-intl/server";
 import { getProductText } from "@/components/workbooks/product-text-server";
 import { WorkbookFormButton } from "@/components/workbooks/workbook-dialogs";
 import { EmptyState } from "@/components/shared/empty-state";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { WorkbookFilters } from "@/app/[locale]/(center)/workbooks/workbook-filters";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
@@ -203,8 +203,8 @@ export async function WorkbookListView({
                 description={all.length === 0 ? (canManage ? t("emptyHintManage") : t("emptyHint")) : t("emptyFilteredHint")}
               />
             ) : (
-              <ul className="flex flex-col gap-3 lg:gap-0">
-                <ListHeader className="md:hidden lg:flex">
+              <ListTable>
+                <ListHeader>
                   <span className="min-w-0 flex-[2]">{t("columns.title")}</span>
                   {showTeacher ? <span className="min-w-0 flex-1">{t("columns.teacher")}</span> : null}
                   <span className="w-28 shrink-0 text-end">{t("columns.price")}</span>
@@ -219,12 +219,12 @@ export async function WorkbookListView({
                   return (
                     <li
                       key={book.id}
-                      className="flex flex-col gap-3 rounded-xl border border-border p-3 lg:flex-row lg:items-center lg:gap-4 lg:rounded-none lg:border-0 lg:border-b lg:px-2 lg:py-3"
+                      className="flex flex-col gap-3 rounded-xl border border-border p-3 tbl:flex-row tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                     >
-                      <div className="flex min-w-0 flex-col gap-1 lg:flex-[2]">
+                      <div className="flex min-w-0 flex-col gap-1 tbl:flex-[2]">
                         <SoftLink
                           href={productHref(book.id)}
-                          className="min-h-11 break-words text-sm font-semibold text-text-primary hover:text-brand lg:min-h-0"
+                          className="flex min-h-11 items-center break-words text-sm font-semibold text-text-primary hover:text-brand tbl:min-h-0"
                         >
                           {book.title}
                         </SoftLink>
@@ -244,35 +244,35 @@ export async function WorkbookListView({
                         </span>
                       </div>
                       {showTeacher ? (
-                        <Cell label={t("columns.teacher")} className="lg:flex-1">
+                        <Cell label={t("columns.teacher")} className="tbl:flex-1">
                           <span className="break-words">{teacherName(book.teacherId)}</span>
                         </Cell>
                       ) : null}
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:contents">
-                        <Cell label={t("columns.price")} className="lg:w-28 lg:text-end">
+                      <div className="grid grid-cols-2 gap-3 tbl:contents">
+                        <Cell label={t("columns.price")} className="tbl:w-28 tbl:text-end">
                           <span className="tabular-nums">{formatMoney(book.price, locale)}</span>
                         </Cell>
                         {showCut ? (
-                          <Cell label={t("columns.cut")} className="lg:w-28 lg:text-end">
+                          <Cell label={t("columns.cut")} className="tbl:w-28 tbl:text-end">
                             <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
                           </Cell>
                         ) : null}
-                        <Cell label={t("columns.onHand")} className="lg:w-20 lg:text-end">
+                        <Cell label={t("columns.onHand")} className="tbl:w-20 tbl:text-end">
                           <span className="tabular-nums">{formatNumber(figure.onHand, locale)}</span>
                         </Cell>
-                        <Cell label={t("columns.sold")} className="lg:w-20 lg:text-end">
+                        <Cell label={t("columns.sold")} className="tbl:w-20 tbl:text-end">
                           <span className="tabular-nums">{formatNumber(figure.sold, locale)}</span>
                         </Cell>
                       </div>
                       {workspace ? null : (
-                        <Cell label={t("columns.position")} className="lg:w-44 lg:items-end">
+                        <Cell label={t("columns.position")} className="tbl:w-44 tbl:items-end">
                           <WorkbookPositionBadge position={figure.position} />
                         </Cell>
                       )}
                     </li>
                   );
                 })}
-              </ul>
+              </ListTable>
             )}
           </CardContent>
         </Card>
@@ -281,11 +281,11 @@ export async function WorkbookListView({
   );
 }
 
-/** A labelled cell: the label shows on a card (below `lg`) and hides in the ledger row. */
+/** A labelled cell: the label shows on a card (a narrow list) and hides in the ledger row. */
 function Cell({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className={`flex min-w-0 flex-col text-sm text-text-primary lg:shrink-0 ${className ?? ""}`}>
-      <span className="text-xs text-text-secondary lg:sr-only">{label}</span>
+    <div className={`flex min-w-0 flex-col text-sm text-text-primary tbl:shrink-0 ${className ?? ""}`}>
+      <span className="text-xs text-text-secondary tbl:sr-only">{label}</span>
       {children}
     </div>
   );

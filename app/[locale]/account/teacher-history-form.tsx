@@ -7,6 +7,7 @@ import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Radio } from "@/components/ui/radio";
 import { MAX_TEACHER_HISTORY_DAYS } from "@/lib/db/visibility";
 import { cn } from "@/lib/utils";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -42,8 +43,7 @@ function TeacherHistoryFormFields({ teacherHistoryDays }: { teacherHistoryDays: 
         <div className="grid gap-2 sm:grid-cols-2">
           {(["all", "days"] as const).map((option) => (
             <label key={option} className="block cursor-pointer">
-              <input
-                type="radio"
+              <Radio
                 name="historyMode"
                 value={option}
                 checked={mode === option}

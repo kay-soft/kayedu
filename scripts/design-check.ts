@@ -71,15 +71,18 @@ import { PICK_BRANCH, isPickBranch, requireBranchScope } from "../lib/auth/branc
 import { brandColors, contrast, readableOn } from "../lib/brand-color.ts";
 import { WORKSPACE_COLORS } from "../lib/workspace-colors.ts";
 import {
-  DRAFT_MAX_AGE_MS,
   DRAFT_PREFIX,
+  RESTORE_MARKER,
+  RESTORE_MARKER_MS,
   changedFields,
   draftKey,
   mayStore,
   pathWithoutLocale,
   readDraft,
   removeAllDrafts,
+  takeRestoreMarker,
   writeDraft,
+  writeRestoreMarker,
   type DraftStorage,
 } from "../lib/client/draft-store.ts";
 import { ERROR_BOUNDARIES } from "../lib/error-boundaries.ts";
@@ -623,9 +626,22 @@ function pngSize(path: string): { width: number; height: number } | null {
 function checkBrand() {
   console.log("\nBrand assets (Y23)");
 
-  for (const file of ["public/brand/kayedu-logo.svg", "public/brand/kayedu-logo-on-dark.svg", "public/brand/kayedu-mark.svg"]) {
-    check(`${file} exists and is an SVG`, existsSync(join(ROOT, file)) && /<svg\b/.test(read(file)));
+  // UI1 (D-UI1-11): the files are whatever `npm run brand:import` wrote down — an SVG or a sharp PNG of any shape.
+  const assets = read("lib/brand-assets.ts");
+  const brandFiles = [...assets.matchAll(/\{ src: "(\/brand\/kayedu-[a-z-]+\.(?:svg|png))", width: ([\d.]+), height: ([\d.]+) \}/g)].map(([, src, width, height]) => ({ file: `public${src}`, shape: Number(width) / Number(height) }));
+  check("lib/brand-assets.ts names the full logo and the mark, and the dark one unless it is null", brandFiles.length === (/ON_DARK: BrandAsset \| null = null;/.test(assets) ? 2 : 3));
+  for (const { file, shape } of brandFiles) {
+    const there = existsSync(join(ROOT, file));
+    const box = there && file.endsWith(".svg") ? /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(read(file)) : null;
+    const size = there && file.endsWith(".png") ? pngSize(file) : box ? { width: Number(box[1]), height: Number(box[2]) } : null;
+    check(`${file} exists, with the proportions the page keeps for it`, size !== null && Math.abs(size.width / size.height / shape - 1) < 0.02, size ? `${size.width}×${size.height}` : "missing or unreadable");
   }
+  const progress = stripComments(read("components/shared/navigation-progress.tsx"));
+  check("A tapped link always answers: one progress line, in the root layout, only after the pending delay (UI1)", /<NavigationProgress \/>/.test(read("app/[locale]/layout.tsx")) && /motion-appear-late/.test(progress) && /event\.defaultPrevented/.test(progress));
+  check("The picture uploads, a new workspace and the premium lookup answer in the page's language, not the browser's (UI1)", ["components/shared/image-upload-form.tsx", "app/[locale]/(center)/settings/branding/logo-form.tsx", "app/[locale]/(admin)/admin/teachers/premium-console.tsx", "components/teacher/workspaces/workspace-controls.tsx"].every((file) => /\bnoValidate\b/.test(stripComments(read(file)))));
+  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
+  check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
+  check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));
   for (const [file, width, height] of [
     ["app/icon.png", 512, 512],
     ["app/apple-icon.png", 180, 180],
@@ -641,6 +657,11 @@ function checkBrand() {
     "KayEduLogo takes variant (full | mark), tone (light | dark) and size, and reads its alt text from next-intl",
     /variant\?: "full" \| "mark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
   );
+  check(
+    "The logo's height is fixed, its width follows the artwork up to a widest width, and it is never mirrored",
+    /min\(calc\(var\(--logo-h\) \* \$\{aspect/.test(logo) && (logo.match(/\[--logo-h:[\d.]+rem\] \[--logo-max:[\d.]+rem\]/g) ?? []).length === 3 && !/rtl:|scale-x|dark:invert|filter/.test(logo),
+  );
+  check("With no logo for dark backgrounds, the normal one sits on the white plate", /BRAND_FULL_ON_DARK \?\? BRAND_FULL, shown, BRAND_FULL_ON_DARK === null/.test(logo) && /bg-logo-plate/.test(logo));
   check("The brand files are served only through KayEduLogo (no other <img> or url() of /brand/)", FILES.every((file) => file.endsWith("kayedu-logo.tsx") || !/\/brand\/kayedu/.test(stripComments(read(file)))));
   check("ProductMark is gone", !existsSync(join(ROOT, "components/shared/product-mark.tsx")) && FILES.every((file) => !/\bProductMark\b/.test(stripComments(read(file)))));
 
@@ -906,6 +927,8 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(center)/settings/permissions/permissions-form.tsx", /<FormDraft form="permissions">/],
   ["app/[locale]/(center)/settings/card/card-form.tsx", /<FormDraft form="card-layout">/],
   ["app/[locale]/(center)/settings/rooms/rooms-manager.tsx", /draft="new-room"/],
+  ["app/[locale]/(center)/settings/hours/hours-editor.tsx", /<FormDraft form="branch-hours"/],
+  ["app/[locale]/(center)/settings/hours/special-days.tsx", /draft="special-hours"/],
   ["components/settings/entity-manager.tsx", /draft="new-entry"/],
   ["app/[locale]/(auth)/register/register-form.tsx", /<FormDraft form="register">/],
   ["app/[locale]/(student)/student/onboarding/onboarding-flow.tsx", /<FormDraft form="onboarding">/],
@@ -918,7 +941,7 @@ function checkDrafts() {
   for (const [file, pattern] of DRAFTED_FORMS) check(`${file} keeps a draft`, pattern.test(read(file)));
 
   const toggle = stripComments(read("components/shared/locale-toggle.tsx"));
-  check("The toggle stores every draft before it navigates, and asks first when something would be lost", /flushDrafts\(true\)/.test(toggle) && /onClickCapture=\{[\s\S]*?losesTypedData\(\)[\s\S]*?preventDefault\(\)/.test(toggle));
+  check("The toggle stores every draft before it navigates, and asks first when something would be lost", /keepDraftsAcrossSwitch\(\)/.test(toggle) && /onClickCapture=\{[\s\S]*?losesTypedData\(\)[\s\S]*?preventDefault\(\)/.test(toggle));
   check("The toggle replaces the address and keeps the scroll", (toggle.match(/\breplace\b\s+scroll=\{false\}/g) ?? []).length === 2);
   const shell = stripComments(read("components/shared/dialog-shell.tsx"));
   check("A drafted dialog carries the language toggle and the note, and closing it forgets the draft", /draft \? <LocaleToggle/.test(shell) && /draft\?\.restored \? <DraftNote/.test(shell) && /if \(!next\) session\?\.discard\(\)/.test(shell));
@@ -949,16 +972,33 @@ function checkDrafts() {
   check("pathWithoutLocale drops only a locale segment", pathWithoutLocale("/ar") === "/" && pathWithoutLocale("/en/arabic") === "/arabic" && pathWithoutLocale("/areas") === "/areas");
   check("Only what differs from the form's start is kept", JSON.stringify(changedFields([["a", { value: "1", baseline: "1" }], ["b", { value: ["x"], baseline: [] }]])) === '{"b":["x"]}');
   writeDraft(storage, key, { fields: { price: "150" }, reopen: true }, 1_000);
-  const found = readDraft(storage, key, 2_000);
+  const found = readDraft(storage, key);
   check("A draft is read back with its reopen mark", found?.fields.price === "150" && found.reopen === true);
-  check("A draft older than 12 hours is dropped", readDraft(storage, key, 1_000 + DRAFT_MAX_AGE_MS) === null && kept.size === 0);
+
+  // AA14 (A4, D-AA14-24): a draft is restored only after a language or theme switch (marker, 30 s); otherwise cleared.
+  check("No switch, no marker: nothing says a draft may be restored", takeRestoreMarker(storage, 1_000) === null);
+  writeRestoreMarker(storage, "/en/classes", 1_000);
+  check("The toggle's marker names the page without its language, and counts once", takeRestoreMarker(storage, 2_000) === "/classes" && takeRestoreMarker(storage, 2_001) === null && !kept.has(RESTORE_MARKER));
+  writeRestoreMarker(storage, "/en/classes", 1_000);
+  check("…for 30 seconds", RESTORE_MARKER_MS === 30_000 && takeRestoreMarker(storage, 1_000 + RESTORE_MARKER_MS) === null && !kept.has(RESTORE_MARKER));
+  kept.set(RESTORE_MARKER, "not ours");
+  check("…and a marker that is not ours restores nothing", takeRestoreMarker(storage, 1_000) === null && !kept.has(RESTORE_MARKER));
+  const drafts = stripComments(read("lib/client/form-draft.tsx"));
+  check(
+    "A form reads its draft only on a page reached by the toggle, and removes it on any other arrival",
+    /function currentDraft\([\s\S]*?if \(reachedBySwitch\(page\)\) return readDraft\([\s\S]*?removeDraft\([\s\S]*?return null;/.test(drafts) && (drafts.match(/\breadDraft\(/g) ?? []).length === 1,
+  );
+  check("Leaving a form by navigation removes its draft at once", /if \(!this\.sending && Date\.now\(\) < this\.switchingUntil\) this\.write\(false\);\s*else this\.remove\(\);/.test(drafts));
+  check("No draft lives on for hours", !/MAX_AGE|12 \* 60/.test(stripComments(read("lib/client/draft-store.ts")) + drafts));
+
   writeDraft(storage, key, { fields: { price: "150" } }, 1_000);
   writeDraft(storage, key, { fields: {} }, 1_000);
   check("Back to the form's start = no draft", kept.size === 0);
   kept.set("other", "1");
   writeDraft(storage, key, { fields: { price: "150" } }, 1_000);
+  writeRestoreMarker(storage, "/en/classes", 1_000);
   removeAllDrafts(storage);
-  check("Clearing removes the drafts and nothing else", kept.size === 1 && kept.has("other"));
+  check("Clearing removes the drafts, the marker and nothing else", kept.size === 1 && kept.has("other"));
   for (const locale of ["en", "ar"]) {
     const messages = JSON.parse(read(`messages/${locale}.json`));
     check(`messages/${locale}.json has the note, the question and the theme labels`, Boolean(messages.Shared?.draft?.restored && messages.LocaleToggle?.unsavedTitle && messages.LocaleToggle?.switchAnyway && messages.ThemeToggle?.toDark && messages.ThemeToggle?.toLight));
@@ -1214,7 +1254,8 @@ function checkShellBrandName() {
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
     // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
-    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm" \/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // UI1 old -> new: the logo may carry a className (its widest width on a phone).
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the
@@ -2127,9 +2168,54 @@ function checkUseServerExports() {
   );
 }
 
+/** Every `<input …>` opening tag with `type="radio"`, comments blanked. */
+function nativeRadios(source: string): string[] {
+  return [...stripComments(source).matchAll(/<input\b(?:=>|[^>])*>/g)].map((match) => match[0]).filter((tag) => /type=(?:"radio"|\{\s*["']radio["']\s*\})/.test(tag));
+}
+
+/** The raw named radios left, and why each is in no form that posts it. */
+const RAW_RADIO_ALLOWLIST: Record<string, string> = {
+  "components/ui/radio.tsx": "the shared Radio itself",
+  "app/[locale]/(student)/student/assessments/taker.tsx": "each choice is saved by its own call as it is made; there is no form action, so React never resets it",
+  "components/teacher/assessments/assessment-preview-body.tsx": "a preview: nothing is posted",
+};
+
+/**
+ * AA13 (D-AA13-2, docs/02 §7): React 19 resets a `<form action>` after every
+ * answer, so a named native radio posts its first choice after a refused save
+ * unless its `defaultChecked` is kept equal to what is shown. A field rarely
+ * sits in the file that holds its `<form>`, so the rule is on the field: a
+ * named radio is the shared `Radio`, or is listed above with its reason.
+ */
+function checkNativeRadios() {
+  const raw = FILES.filter((file) => file.endsWith(".tsx") && nativeRadios(read(file)).some((tag) => /\bname=/.test(tag) || /\{\.\.\./.test(tag)));
+  const offenders = raw.filter((file) => !(file in RAW_RADIO_ALLOWLIST));
+  check(
+    'A named type="radio" input in a form with an action is the shared Radio (useSyncNativeChecked), never a raw input',
+    offenders.length === 0,
+    offenders.join(", "),
+  );
+  const gone = Object.keys(RAW_RADIO_ALLOWLIST).filter((file) => !raw.includes(file));
+  const posting = Object.keys(RAW_RADIO_ALLOWLIST).filter((file) => file !== "components/ui/radio.tsx" && /<form\b(?:[^>]|=>)*\baction=|formProps=\{\{\s*action:/.test(stripComments(read(file))));
+  check("Every raw radio on the list still exists and is in no form with an action", gone.length === 0 && posting.length === 0, [...gone, ...posting].join(", "));
+  const hook = stripComments(read("lib/ui/use-sync-native-checked.ts"));
+  check(
+    "Radio and Checkbox keep the native input's defaultChecked and checked equal to what they show, in a layout effect, through the one hook",
+    /useLayoutEffect\(/.test(hook) && /\.defaultChecked = shown;/.test(hook) && /\.checked = shown;/.test(hook) &&
+      /const input = useSyncNativeChecked\(checked\);/.test(read("components/ui/radio.tsx")) &&
+      /const nativeInput = useSyncNativeChecked\(shown\);/.test(read("components/ui/checkbox.tsx")) &&
+      FILES.filter((file) => /\.defaultChecked = /.test(stripComments(read(file)))).length === 0,
+  );
+  check(
+    "The radio detector finds a raw named radio, arrow functions in its props included",
+    nativeRadios('<input onChange={() => set(1)} type="radio" name="x" />').length === 1 && nativeRadios('<input type="text" name="x" />').length === 0,
+  );
+}
+
 checkLocaleToggle();
 checkNav();
 checkNativeSelect();
+checkNativeRadios();
 console.log("\nTokens");
 checkTokens();
 checkNoDecorativeAccents();

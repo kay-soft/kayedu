@@ -21,7 +21,7 @@ import { catalogLabelWithSelection, type CatalogWithSelection } from "@/lib/cata
 import { assistantClassList, type AssistantClassListRow } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
+import { rankStudents } from "@/lib/db/people-search";
 import { enrolledInClassWhere, enrolledWithTeacherWhere, teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
 import { listOwnedWorkspaces } from "@/lib/db/workspaces";
 import { formatTimeRange } from "@/lib/format";
@@ -46,7 +46,9 @@ type ClassChoice = { row: AssistantClassListRow; ctx: TenantContext; workspace: 
  * at two branches is listed once per branch, each naming its branch. Paging
  * runs over the branches in order (branch name): a per-branch count places
  * the page window, then only the rows on the page are read — never every
- * branch's whole roster at once.
+ * branch's whole roster at once. AA14 (U1): a typed search is ordered across
+ * the branches instead (exact code, code prefix, phone, name), each branch's
+ * matches read as light rows.
  *
  * AA2 (T39): filters **Branch**, **Grade** and **Class** in the URL (the shared
  * `ListFilters`). Class offers the teacher's own active classes at the branches
@@ -141,8 +143,11 @@ export default async function TeacherStudentsPage({
       ? [{ ctx: chosen.ctx, workspace: chosen.workspace, base: enrolledInClassWhere(chosen.ctx.center.id, chosen.row.id) }]
       : perBranch.map(({ ctx, studentIds }) => ({ ctx, workspace: false, base: { id: { in: studentIds } } }))
     ).map(async ({ ctx, workspace, base }) => {
-      const where = { AND: [base, gradeWhere, query ? (studentSearchWhere(query, { ownRecordOnly: workspace }) ?? {}) : {}] };
-      return { ctx, workspace, where, count: await scoped(ctx).students.count(where) };
+      const where = { AND: [base, gradeWhere] };
+      const db = scoped(ctx).students;
+      // A workspace's teacher never learns the account behind a linked student (W8b).
+      const matches = query ? await db.matches({ query, where, options: { account: !workspace, email: false } }) : null;
+      return { ctx, workspace, where, matches, count: matches ? matches.length : await db.count(where) };
     }),
   );
   const total = sources.reduce((sum, entry) => sum + entry.count, 0);
@@ -151,6 +156,22 @@ export default async function TeacherStudentsPage({
   const rows: { row: Awaited<ReturnType<ReturnType<typeof scoped>["students"]["search"]>>[number]; branch: BilingualName & { id: string }; workspace: boolean }[] = [];
   let skip = (page - 1) * pageSize;
   let take = pageSize;
+  if (query) {
+    const matched = sources.flatMap((entry) => (entry.matches ?? []).map((match) => ({ ...match, entry })));
+    const onPage = rankStudents(query, matched, locale).slice(skip, skip + take);
+    const read = await Promise.all(
+      sources.map(async (entry) => {
+        const ids = onPage.filter((match) => match.entry === entry).map((match) => match.id);
+        return ids.length > 0 ? scoped(entry.ctx).students.search({ where: { id: { in: ids } }, take: ids.length }) : [];
+      }),
+    );
+    const byId = new Map(read.flat().map((row) => [row.id, row]));
+    for (const { id, entry } of onPage) {
+      const row = byId.get(id);
+      if (row) rows.push({ row, branch: entry.ctx.center, workspace: entry.workspace });
+    }
+    take = 0;
+  }
   for (const entry of sources) {
     if (take <= 0) break;
     if (skip >= entry.count) {
@@ -240,7 +261,7 @@ export default async function TeacherStudentsPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="grid gap-2 md:grid-cols-2 3xl:grid-cols-3 4xl:grid-cols-4">
                 {rows.map(({ row, branch, workspace }) => (
                   <li key={row.id}>
                     <Link
@@ -248,7 +269,7 @@ export default async function TeacherStudentsPage({
                       className="flex flex-col gap-1 rounded-xl border border-border p-3 transition-ui hover:border-border-strong hover:shadow-card-hover sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-text-primary">
+                        <p className="break-words text-sm font-medium text-text-primary">
                           {workspace ? displayName(row, locale) : localDisplayName(row, row.user, locale)}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">

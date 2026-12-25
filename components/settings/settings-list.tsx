@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,22 +24,25 @@ export type SettingsActionsSize = "narrow" | "default" | "wide";
 
 const ACTIONS_WIDTH: Record<SettingsActionsSize, string> = {
   // One button (a staff member's Deactivate).
-  narrow: "md:w-36",
+  narrow: "tbl:w-36",
   // Edit + Deactivate / Activate.
-  default: "md:w-56",
+  default: "tbl:w-56",
   // Edit + Deactivate / Activate + Delete.
-  wide: "md:w-80",
+  wide: "tbl:w-80",
 };
 
-const STATUS_WIDTH = "md:w-24 md:shrink-0";
+const STATUS_WIDTH = "tbl:w-24 tbl:shrink-0";
 
 /** The class every row action button wears: 44px tall, a phone's grid cell. */
-export const SETTINGS_ACTION_BUTTON = "h-11 w-full px-4 md:h-10 md:w-auto";
+export const SETTINGS_ACTION_BUTTON = "h-11 w-full px-4 md:h-10 tbl:w-auto";
+
+/** Delete / Remove on a row (UI1, docs/04 §14.8): red words, no red block. A tinted button on every row outweighed the list. */
+export const SETTINGS_QUIET_DANGER = "text-danger-fg hover:text-danger-fg hover:bg-destructive/10";
 
 export type SettingsColumn = {
   key: string;
   label: string;
-  /** Overrides the default equal `md:flex-1` share (a fixed-width column). */
+  /** Overrides the default equal `tbl:flex-1` share (a fixed-width column). */
   className?: string;
 };
 
@@ -48,7 +51,7 @@ export type SettingsCell = SettingsColumn & {
 };
 
 export function SettingsList({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col gap-3 md:gap-0">{children}</ul>;
+  return <ListTable short>{children}</ListTable>;
 }
 
 export function SettingsListHeader({
@@ -98,11 +101,11 @@ export function SettingsListRow({
   const [primary, ...fields] = cells;
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 rounded-xl border border-border p-3 md:flex md:flex-wrap md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 rounded-xl border border-border p-3 tbl:flex tbl:flex-wrap tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3">
       <div
         className={cn(
           "col-start-1 row-start-1 flex min-w-0 flex-col",
-          primary.className ?? "md:flex-1",
+          primary.className ?? "tbl:flex-1",
         )}
       >
         <span className="sr-only">{primary.label}</span>
@@ -112,17 +115,17 @@ export function SettingsListRow({
       {fields.map((cell) => (
         <div
           key={cell.key}
-          className={cn("col-span-2 flex min-w-0 flex-col", cell.className ?? "md:flex-1")}
+          className={cn("col-span-2 flex min-w-0 flex-col", cell.className ?? "tbl:flex-1")}
         >
           {/* The column label rides along on a card, where headers are gone;
               it stays in the accessibility tree from `md`. */}
-          <span className="text-xs text-text-secondary md:sr-only">{cell.label}</span>
+          <span className="text-xs text-text-secondary tbl:sr-only">{cell.label}</span>
           {cell.content}
         </div>
       ))}
 
       <div
-        className={cn("col-start-2 row-start-1 justify-self-end", STATUS_WIDTH, "md:justify-self-auto")}
+        className={cn("col-start-2 row-start-1 justify-self-end", STATUS_WIDTH, "tbl:justify-self-auto")}
       >
         {status}
       </div>
@@ -130,14 +133,14 @@ export function SettingsListRow({
       <div
         className={cn(
           "col-span-2 grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2",
-          "md:flex md:shrink-0 md:flex-wrap md:justify-end",
+          "tbl:flex tbl:shrink-0 tbl:flex-wrap tbl:justify-end",
           ACTIONS_WIDTH[actionsSize],
         )}
       >
         {actions}
       </div>
 
-      {notice ? <div className="col-span-2 md:w-full md:basis-full">{notice}</div> : null}
+      {notice ? <div className="col-span-2 tbl:w-full tbl:basis-full">{notice}</div> : null}
     </li>
   );
 }

@@ -15,7 +15,7 @@ import {
   sessionWorkbookTotals,
   type SessionWorkbookTotals,
 } from "@/lib/db/session-workbooks";
-import { sessionPayer, signatureUrl } from "@/lib/db/signatures";
+import { payerSignatureUrl, sessionPayer } from "@/lib/db/signatures";
 import type { AttendanceDisplay } from "@/lib/attendance-rules";
 import { displayName, localDisplayName } from "@/lib/person-name";
 import type { SessionCut } from "@/lib/session-hours";
@@ -305,5 +305,5 @@ export type ReceiptPayer = { name: string; signatureUrl: string | null };
 export async function loadReceiptPayer(centerId: string, sessionId: string): Promise<ReceiptPayer | null> {
   const [locale, payer] = await Promise.all([getLocale(), sessionPayer(prisma, centerId, sessionId)]);
   if (!payer) return null;
-  return { name: displayName(payer.name, locale), signatureUrl: await signatureUrl(centerId, payer.signatureKey) };
+  return { name: displayName(payer.name, locale), signatureUrl: await payerSignatureUrl(payer) };
 }

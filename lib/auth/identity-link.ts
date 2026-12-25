@@ -132,11 +132,14 @@ function isUniqueViolation(error: unknown): boolean {
  *    and no other person holds it; `emailVerifiedAt` mirrors Supabase. The
  *    change is audited `account.email.change` (F2) in the same transaction.
  *    A phone or email never moves a login that is already someone.
- * 2. Z13 (D-Z13, reversing D-01): a new login whose phone — then email —
- *    equals a person a branch created who has no login is **linked to that
- *    person at once**, in one transaction (audited `account.link`, the person
- *    and the branch told). Ambiguous matches link nobody. Rate-limited with
- *    the identity-lookup limit (D-08): a limit hit makes a normal account.
+ * 2. Z13 (D-Z13, reversing D-01; re-decided at UI2, D-UI2-1/-2): a new login
+ *    whose phone — then email — equals a person a branch created who has no
+ *    login is **linked to that person at once**, in one transaction (audited
+ *    `account.link`, the person told). A contact on a branch's record counts
+ *    only while the person is nobody else's; the phone counts only with
+ *    SIGNUP_PHONE_AUTOLINK on. Ambiguous matches link nobody. Rate-limited
+ *    with the identity-lookup limit (D-08): a limit hit makes a normal
+ *    account. Nobody linked: a normal account, and nothing says why.
  * 3. Otherwise a new `User` is created for the login — with the sign-up's
  *    phone when no one holds it.
  * 4. AA9 (T8, D-AA9): either way, the account's phone then links it as the
@@ -178,7 +181,7 @@ export async function resolveAppIdentity(
         ? await tx.catalogSubject.findFirst({ where: { id: profile.defaultSubjectId, active: true }, select: { id: true } })
         : null;
       // Rule 2: the automatic link.
-      const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }) : null;
+      const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }, env) : null;
       if (target) {
         const linked = await linkLoginToPerson(tx, {
           authId: identity.id,

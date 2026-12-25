@@ -9,11 +9,11 @@ import {
   StudentRow,
   type StudentRowData,
 } from "@/app/[locale]/(center)/students/student-row";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
-import { PageHeader } from "@/components/shared/page-header";
+import { HeaderActions, PageHeader } from "@/components/shared/page-header";
 import { PeopleImportButton } from "@/components/center/people-import-dialog";
 import { SoftLink } from "@/components/shared/soft-link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -34,7 +34,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
+import { studentSearchWhere } from "@/lib/search";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
@@ -93,13 +93,13 @@ export default async function StudentsPage({
   const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
   const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
-  const where = {
-    AND: [filterWhere, ...(searchWhere ? [searchWhere] : []), ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])],
-  };
+  const listWhere = { AND: [filterWhere, ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])] };
+  const where = searchWhere ? { AND: [listWhere, searchWhere] } : listWhere;
 
   const [students, total, differingCount, latestOpen] = await Promise.all([
     db.students.search({
-      where,
+      query,
+      where: listWhere,
       take: pageSize,
       skip: (page - 1) * pageSize,
     }),
@@ -172,12 +172,12 @@ export default async function StudentsPage({
               : t("subtitle", { count: total })
         }
         action={
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <HeaderActions>
             <SoftLink
               href={gradeDiffersHref}
               aria-pressed={gradeDiffers}
               className={cn(
-                "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-4 text-sm font-medium transition-ui-fast",
+                "inline-flex min-h-11 items-center justify-center gap-2 rounded-full max-sm:col-span-2 border px-4 text-sm font-medium transition-ui-fast",
                 gradeDiffers
                   ? "border-brand bg-brand text-brand-foreground"
                   : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
@@ -200,7 +200,7 @@ export default async function StudentsPage({
             <BottomActionBar>
               <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />
             </BottomActionBar>
-          </div>
+          </HeaderActions>
         }
       />
 
@@ -270,7 +270,7 @@ export default async function StudentsPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="w-24 shrink-0">{t("columns.code")}</span>
                   <span className="min-w-0 flex-1">{t("columns.name")}</span>
@@ -289,7 +289,7 @@ export default async function StudentsPage({
                     canManage={ctxCan(ctx, "student.manage")}
                   />
                 ))}
-              </ul>
+              </ListTable>
             )}
 
             <Pagination

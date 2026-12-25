@@ -6,6 +6,7 @@ import { DiscoverCardGrid } from "@/app/[locale]/(student)/student/discover/disc
 import { loadDiscover, loadDiscoverRevisions } from "@/app/[locale]/(student)/student/discover/discover-data";
 import { DiscoverRevisionGrid } from "@/app/[locale]/(student)/student/discover/discover-revision-grid";
 import { Pagination } from "@/components/center/pagination";
+import { BranchHours } from "@/components/explore/branch-hours";
 import { BranchLocation } from "@/components/explore/branch-location";
 import { BranchTeachers, type BranchTeacher } from "@/components/explore/branch-teachers";
 import { PausedNote } from "@/components/explore/paused-note";
@@ -14,6 +15,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchHoursView } from "@/lib/db/branch-hours";
+import { prisma } from "@/lib/db/client";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 
@@ -44,7 +47,11 @@ export default async function StudentDiscoverBranchPage({
   const { cards, branches } = await loadDiscover({ userId: session.user.id, locale, centerId });
   const branch = branches[0];
   if (!branch) notFound();
-  const revisions = await loadDiscoverRevisions({ userId: session.user.id, locale, centerId: branch.id });
+  const [revisions, hours] = await Promise.all([
+    loadDiscoverRevisions({ userId: session.user.id, locale, centerId: branch.id }),
+    // AA14 (U2): the branch is one Discover may show, resolved just above.
+    branchHoursView(prisma, branch.id),
+  ]);
 
   const page = parsePageParam(raw.page);
   const pageSize = DEFAULT_PAGE_SIZE;
@@ -77,6 +84,7 @@ export default async function StudentDiscoverBranchPage({
       />
 
       <BranchLocation address={branch.address} mapUrl={branch.mapUrl} />
+      <BranchHours hours={hours} />
 
       <section aria-labelledby="branch-classes" className="flex flex-col gap-4">
         <h2 id="branch-classes" className="text-lg font-semibold text-text-primary">

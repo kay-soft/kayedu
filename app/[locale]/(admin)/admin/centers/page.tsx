@@ -5,7 +5,7 @@ import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/li
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
-import { PageHeader } from "@/components/shared/page-header";
+import { HeaderActions, PageHeader } from "@/components/shared/page-header";
 import { SectionHeader } from "@/components/shared/section-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,9 +66,9 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
         action={
           // AA2 (T56): creating is two buttons beside the centers link, each a
           // dialog; the page itself is the list.
-          <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:max-w-80 sm:flex-wrap sm:justify-end lg:max-w-none">
+          <HeaderActions>
             {/* F1: organizations are reached from here, not from the sidebar. */}
-            <LinkButton href={ROUTES.adminOrganizations} variant="outline">
+            <LinkButton href={ROUTES.adminOrganizations} variant="outline" className="max-sm:col-span-2">
               <Network className="size-4" />
               {t("organizationsLink")}
             </LinkButton>
@@ -84,7 +84,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                   .map((center) => ({ id: center.id, name: branchName(center, locale) })),
               }))}
             />
-          </div>
+          </HeaderActions>
         }
       />
 
@@ -104,7 +104,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
       {shown.length === 0 ? (
         <EmptyState icon={<Building2 />} tone="info" title={attentionOnly ? tHealth("noneNeedAttention") : t("empty")} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {shown.map((center) => (
             <Card key={center.id}>
               <CardHeader>
@@ -116,7 +116,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                   />
                   <Link
                     href={ROUTES.adminCenter(center.id)}
-                    className="min-w-0 flex-1 truncate hover:underline"
+                    className="min-w-0 flex-1 break-words hover:underline"
                   >
                     {branchName(center, locale)}
                   </Link>
@@ -209,7 +209,7 @@ function HealthBlock({
         {figures.map((figure) => (
           <div key={figure.key} className="flex min-w-0 flex-col">
             <dt className="text-xs text-text-muted">{tHealth(`figures.${figure.key}`)}</dt>
-            <dd className="truncate text-sm font-medium text-text-primary">{figure.value}</dd>
+            <dd className="break-words text-sm font-medium text-text-primary">{figure.value}</dd>
           </div>
         ))}
       </dl>

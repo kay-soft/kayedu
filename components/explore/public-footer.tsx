@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { LinkButton } from "@/components/shared/link-button";
 import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { ROUTES } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 
 /**
  * The foot of every public page (Z14, D-Z14 — Explore and `/kayedu`): the
@@ -10,12 +11,12 @@ import { ROUTES } from "@/lib/routes";
  * Explore classes, and Create an account (left out for someone signed in).
  * Static: it reads nothing.
  */
-export async function PublicFooter({ signedIn }: { signedIn: boolean | null }) {
+export async function PublicFooter({ signedIn, className }: { signedIn: boolean | null; className?: string }) {
   const t = await getTranslations("Explore.footer");
 
   return (
     <footer className="border-t border-border bg-surface">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 sm:px-6 md:flex-row md:items-center md:justify-between">
+      <div className={cn("mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 sm:px-6 md:flex-row md:items-center md:justify-between", className)}>
         <p className="flex items-center gap-2 text-sm text-text-secondary">
           <KayEduLogo variant="mark" size="sm" decorative />
           <span>{t("tagline")}</span>

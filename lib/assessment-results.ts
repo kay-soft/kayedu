@@ -21,6 +21,7 @@ import {
   type QuestionKind,
 } from "./assessments.ts";
 import { todayInTimezone } from "./scheduling.ts";
+import { matchesPerson } from "./search.ts";
 
 // ── The history window (U6, D-W33) ─────────────────────────────────────────
 
@@ -54,12 +55,13 @@ export const RESULT_STATUS_BADGE = {
 } as const satisfies Record<ResultStatus, "success" | "warning" | "neutral" | "danger">;
 
 /** An ACTIVE enrolment of an active student, now. */
-export type RosterEnrolment = { studentProfileId: string; name: string; enrolledAt: Date };
+export type RosterEnrolment = { studentProfileId: string; name: string; altName?: string; enrolledAt: Date };
 
 export type RosterAttempt = {
   id: string;
   studentProfileId: string;
   name: string;
+  altName?: string;
   startedAt: Date;
   submittedAt: Date | null;
   finalisedBy: AssessmentFinalisedBy | null;
@@ -72,6 +74,8 @@ export type RosterAttempt = {
 export type ResultRow = {
   studentProfileId: string;
   name: string;
+  /** The name in the other language — found by, never shown (AA14). */
+  altName?: string;
   status: ResultStatus;
   /** Counts in "Eligible now": an ACTIVE enrolment that could have taken it. */
   eligible: boolean;
@@ -114,6 +118,7 @@ export function buildResultRows(
     return {
       studentProfileId: attempt.studentProfileId,
       name: attempt.name,
+      altName: attempt.altName,
       status: final ? "SUBMITTED" : "IN_PROGRESS",
       eligible: enrolled.has(attempt.studentProfileId),
       left: !enrolled.has(attempt.studentProfileId),
@@ -135,6 +140,7 @@ export function buildResultRows(
     .map((enrolment): ResultRow => ({
       studentProfileId: enrolment.studentProfileId,
       name: enrolment.name,
+      altName: enrolment.altName,
       status: closed ? "MISSED" : "NOT_STARTED",
       eligible: true,
       left: false,
@@ -214,7 +220,6 @@ export function filterAndSortResults(
   input: { query: string; status: ResultStatus | null; sort: ResultSort },
   locale: string,
 ): ResultRow[] {
-  const query = input.query.trim().toLocaleLowerCase(locale);
   const collator = new Intl.Collator(locale);
   const byName = (a: ResultRow, b: ResultRow) => collator.compare(a.name, b.name) || a.studentProfileId.localeCompare(b.studentProfileId);
   const compare: Record<ResultSort, (a: ResultRow, b: ResultRow) => number> = {
@@ -226,7 +231,8 @@ export function filterAndSortResults(
   };
   return rows
     .filter((row) => !input.status || row.status === input.status)
-    .filter((row) => !query || row.name.toLocaleLowerCase(locale).includes(query))
+    // AA14: by the one person search (`lib/search.ts`).
+    .filter((row) => matchesPerson(input.query, { names: [row.name, row.altName] }))
     .sort(compare[input.sort]);
 }
 

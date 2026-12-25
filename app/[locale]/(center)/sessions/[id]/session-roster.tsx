@@ -54,9 +54,11 @@ import { ROUTES } from "@/lib/routes";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
+import { matchesPerson } from "@/lib/search";
 import type { StudentFacts } from "@/lib/student-facts";
 
 const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" } as const;
@@ -65,6 +67,8 @@ export type RosterRowData = {
   studentProfileId: string;
   attendeeId: string | null;
   name: string;
+  /** The name in the other language — found by, never shown. */
+  altName: string;
   studentCode: string;
   isDropIn: boolean;
   /** F6 — this drop-in's check-in fulfilled an online booking: "Booked" instead of Drop-in. */
@@ -190,11 +194,9 @@ export function SessionRoster({
     return <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />;
   }
 
-  // Z15 — "Find on this roster": a name or a code, on the rows already here (no request).
-  const needle = query.trim().toLowerCase();
-  const shown = needle
-    ? rows.filter((row) => row.name.toLowerCase().includes(needle) || row.studentCode.toLowerCase().includes(needle))
-    : rows;
+  // Z15 — "Find on this roster": a name or a code, on the rows already here
+  // (no request). AA14: by the one person search.
+  const shown = rows.filter((row) => matchesPerson(query, { names: [row.name, row.altName], codes: [row.studentCode] }));
   const searchable = rows.length > FIND_FROM;
 
   return (
@@ -216,7 +218,7 @@ export function SessionRoster({
               className="ps-9"
             />
           </div>
-          {needle ? (
+          {query.trim() ? (
             <p role="status" className="text-xs text-text-muted">
               {t("findCount", { shown: formatNumber(shown.length, locale), total: formatNumber(rows.length, locale) })}
             </p>
@@ -230,7 +232,7 @@ export function SessionRoster({
         </p>
       ) : (
         // 1 column on a phone, 2 from `md`, 3 from `xl` (docs/04 §15 "The roster card").
-        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6">
           {shown.map((row) => (
             <AttendeeRow
               key={row.studentProfileId}
@@ -643,7 +645,7 @@ function AttendeeRow({
                   <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
                 ) : null}
               </DialogBody>
-              <DialogFooter>
+              <DialogFooter className="flex-col-reverse">
                 <Button
                   type="button"
                   variant="outline"
@@ -673,6 +675,7 @@ function AttendeeRow({
         >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
+          <MutationIdField />
           <div className="flex flex-col gap-3">
             <PaymentMethodSelector methods={paymentMethods} />
             {discount ? <PaymentDiscountControl setup={discount} /> : null}

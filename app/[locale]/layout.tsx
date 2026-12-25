@@ -7,6 +7,7 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
+import { NavigationProgress } from "@/components/shared/navigation-progress";
 import { NavigationTrail } from "@/components/shell/navigation-trail";
 import { ThemeScript } from "@/components/shell/theme-script";
 import { UnsavedFormsWatcher } from "@/components/shell/unsaved-forms-watcher";
@@ -96,6 +97,8 @@ export default async function RootLayout({
             <Toaster />
             {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
             <AccessNoticeToasts />
+            {/* UI1: a thin line while the next page is on its way. */}
+            <NavigationProgress />
             {/* AA1 (D-AA1): where the person came from, for the one Back control. */}
             <Suspense fallback={null}>
               <NavigationTrail />

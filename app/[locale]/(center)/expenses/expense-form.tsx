@@ -1,17 +1,18 @@
 "use client";
 
-import { startTransition } from "react";
+import { startTransition, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { createExpenseAction } from "@/app/[locale]/(center)/expenses/actions";
 import { Field } from "@/components/shared/field";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { FormMessage } from "@/components/shared/form-message";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
-import { IDLE_ACTION_STATE } from "@/lib/validation/form";
+import { IDLE_ACTION_STATE, type ActionState } from "@/lib/validation/form";
 import { expenseCreateSchema } from "@/lib/validation/analytics";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
@@ -40,7 +41,14 @@ function ExpenseFormFields({
   const t = useTranslations("Expenses");
   const tErrors = useTranslations("Expenses.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(createExpenseAction, IDLE_ACTION_STATE);
+  // A saved form is over: the next one is empty and has its own number, also
+  // when the list's filter hides the new row and the row count stays the same.
+  const [saved, setSaved] = useState(0);
+  const [state, formAction] = useGuardedActionState(async (previous: ActionState, formData: FormData) => {
+    const next = await createExpenseAction(previous, formData);
+    if (next.status) setSaved((count) => count + 1);
+    return next;
+  }, IDLE_ACTION_STATE);
   // The action's own schema, run before the round trip (docs/04 §14.2).
   const { clientErrors, check } = useClientValidation(expenseCreateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
@@ -53,7 +61,7 @@ function ExpenseFormFields({
     // amount cleared everything typed (DES, docs/04 §14.7). A success still
     // empties it — the key follows the row count.
     <form
-      key={`expense-${rowCount}`}
+      key={`expense-${rowCount}-${saved}`}
       onSubmit={(event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);
@@ -65,6 +73,7 @@ function ExpenseFormFields({
     >
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
+      <MutationIdField />
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 

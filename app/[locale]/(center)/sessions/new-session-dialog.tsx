@@ -19,6 +19,7 @@ import {
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
+import { useOfferToast } from "@/components/center/use-offer-toast";
 import {
   DialogLauncher,
   DialogSections,
@@ -44,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 /** An active class, with what the "For a class" mode defaults from. */
 export type NewSessionClassOption = {
@@ -63,7 +65,8 @@ type Mode = "class" | "oneOff";
  * and its class are the request's; the teacher is the requester (shown, never
  * posted); everything else — date, times, rooms, and a one-time session's
  * title, catalog pick, price and cut — is prefilled and editable. Saving
- * approves the request in the same transaction as the session.
+ * approves the request in the same transaction as the session — or, when staff
+ * changed something (AA14, U4), sends it back to the teacher to confirm.
  */
 export type SessionRequestPrefill = {
   id: string;
@@ -179,8 +182,9 @@ export function NewSessionDialogContent({
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
   const router = useRouter();
+  const offerToast = useOfferToast(() => onOpenChange(false));
   const [state, formAction, pending] = useGuardedActionState(
-    request ? approveSessionRequestAction : createSessionAction,
+    request ? offerToast(approveSessionRequestAction) : createSessionAction,
     IDLE_SESSION_STATE,
   );
 
@@ -392,7 +396,7 @@ export function NewSessionDialogContent({
             <div
               role="group"
               aria-label={t("modeLabel")}
-              className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:max-w-md"
+              className={cn(SEGMENTED_GROUP, "sm:max-w-md")}
             >
               {(["class", "oneOff"] as const).map((value) => (
                 <button
@@ -401,13 +405,7 @@ export function NewSessionDialogContent({
                   aria-pressed={mode === value}
                   disabled={value === "class" && !hasClasses}
                   onClick={() => setMode(value)}
-                  className={cn(
-                    "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium",
-                    "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
-                    mode === value
-                      ? "bg-surface text-text-primary shadow-card"
-                      : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-                  )}
+                  className={segmentClass(mode === value)}
                 >
                   {value === "class" ? t("modeClass") : t("modeOneOff")}
                 </button>

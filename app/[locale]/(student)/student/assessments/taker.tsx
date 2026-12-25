@@ -298,7 +298,7 @@ export function AssessmentTaker({
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-16 z-10 -mx-4 -mt-4 flex sm:-mt-6 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 shadow-card sm:-mx-6 sm:px-6">
+      <header className="sticky top-16 z-10 short:top-0 -mx-4 -mt-4 flex sm:-mt-6 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 shadow-card sm:-mx-6 sm:px-6">
         <div className="flex min-w-0 flex-col">
           <h1 dir="auto" className="truncate text-sm font-medium text-text-primary">{title}</h1>
           <span className="flex flex-wrap items-center gap-2 text-xs text-text-secondary" aria-live="polite">
@@ -409,7 +409,7 @@ export function AssessmentTaker({
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:px-6">
+      <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-surface px-4 py-3 shadow-card short:py-1.5 sm:-mx-6 sm:px-6">
         {reviewing ? (
           <>
             <Button type="button" variant="outline" onClick={() => setReviewing(false)}>

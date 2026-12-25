@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getTranslations } from "next-intl/server";
 
 import { appOrigin } from "@/lib/app-origin";
+import { readBodyWithin } from "@/lib/body-limit";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
@@ -39,6 +40,8 @@ import { revalidatePath } from "next/cache";
  */
 
 type Kind = ImportKind;
+/** The file at its cap, and the form's own few fields around it. */
+const MAX_BODY_BYTES = IMPORT_LIMITS.maxBytes + 64 * 1024;
 const PERMISSION = { students: "student.manage", teachers: "teacher.manage" } as const;
 
 function parseKind(value: string): Kind | null {
@@ -106,7 +109,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!kind) return NextResponse.json({ error: "notFound" }, { status: 404 });
   // A body far over the cap is refused before it is read (the form also says 2 MB).
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > IMPORT_LIMITS.maxBytes + 64 * 1024) return NextResponse.json({ error: "tooLarge" }, { status: 413 });
+  if (declared > MAX_BODY_BYTES) return NextResponse.json({ error: "tooLarge" }, { status: 413 });
 
   const scope = await importContext(kind);
   if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status });
@@ -114,7 +117,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   let form: FormData;
   try {
-    form = await request.formData();
+    // The declared size is only the sender's word: reading stops at the cap (UI2).
+    const body = await readBodyWithin(request, MAX_BODY_BYTES);
+    if (!body) return NextResponse.json({ error: "tooLarge" }, { status: 413 });
+    form = await new Response(body, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
   } catch {
     return NextResponse.json({ error: "unreadable" }, { status: 400 });
   }

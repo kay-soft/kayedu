@@ -36,7 +36,7 @@ export async function PerformanceView({ performance, privateLabel }: { performan
   const resultList = (rows: PerformanceResult[]) => (
     <ul className="flex flex-col gap-2">
       {rows.map((row) => (
-        <li key={row.id} className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+        <li key={row.id} className="flex items-start justify-between gap-3 rounded-xl border border-border p-3 sm:items-center">
           <div className="min-w-0">
             <p dir="auto" className="break-words text-sm font-medium text-text-primary">{row.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
@@ -45,7 +45,7 @@ export async function PerformanceView({ performance, privateLabel }: { performan
               {place(row)}
             </p>
           </div>
-          <ScoreDisplay score={row.score} maxScore={row.maxScore} size="sm" mode={row.mode} align="end" />
+          <ScoreDisplay score={row.score} maxScore={row.maxScore} size="sm" mode={row.mode} align="end" className="shrink-0 whitespace-nowrap" />
         </li>
       ))}
     </ul>
@@ -65,11 +65,11 @@ export async function PerformanceView({ performance, privateLabel }: { performan
           {performance.sessions.last.length === 0 ? (
             <EmptyState compact icon={<CalendarCheck />} title={t("noSessions")} />
           ) : (
-            <ul className="flex flex-col gap-2">
+            <ul className="grid gap-2 xl:grid-cols-2">
               {performance.sessions.last.map((row) => (
-                <li key={row.sessionId} className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+                <li key={row.sessionId} className="flex items-start justify-between gap-3 rounded-xl border border-border p-3 sm:items-center">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-text-primary">{sessionDisplayName(locale, row.session)}</p>
+                    <p className="break-words text-sm font-medium text-text-primary">{sessionDisplayName(locale, row.session)}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{formatDate(row.date, locale)}</span>
                       <span>{formatTime(row.startTime, locale)}</span>

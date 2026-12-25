@@ -20,6 +20,7 @@ import {
   MAX_CENTER_VISIBILITY_DAYS,
   MAX_TEACHER_VISIBILITY_DAYS,
 } from "../db/visibility.ts";
+import { DEFAULT_TEACHER_CONFIRM_DAYS, TEACHER_CONFIRM_DAYS } from "../request-offers.ts";
 import { extraRoomIdsField } from "./room-set.ts";
 import { dateOnlyField, withPeriodRule } from "./class-period.ts";
 
@@ -260,6 +261,13 @@ export const generalSettingsSchema = z
     publicListing: checkbox,
     // Y9 (D-Y09): "Any teacher can send class and session requests".
     openToTeacherRequests: checkbox,
+    // AA14 (U4): how long a teacher has to confirm what the branch changed.
+    teacherConfirmDays: z
+      .string()
+      .trim()
+      .default(String(DEFAULT_TEACHER_CONFIRM_DAYS))
+      .transform(Number)
+      .refine((days) => (TEACHER_CONFIRM_DAYS as readonly number[]).includes(days), "invalidNumber"),
     // Y15 (D-Y15): where the branch is. Blank = not set (stored null).
     address: z.string().trim().max(ADDRESS_MAX, "addressTooLong").optional(),
     mapUrl: z.string().trim().max(MAP_URL_MAX, "tooLong").optional(),
@@ -318,6 +326,7 @@ export const generalSettingsSchema = z
       teacherDataVisibilityDays: value.teacherDataVisibilityDays,
       publicListing: value.publicListing,
       openToTeacherRequests: value.openToTeacherRequests,
+      teacherConfirmDays: value.teacherConfirmDays,
       address: value.address ? value.address.replace(/\s+/g, " ") : null,
       mapUrl,
     };

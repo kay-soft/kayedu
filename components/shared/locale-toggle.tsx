@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { saveOwnLocaleAction } from "@/app/[locale]/account/locale-actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { flushDrafts, losesTypedData } from "@/lib/client/form-draft";
+import { keepDraftsAcrossSwitch, losesTypedData } from "@/lib/client/form-draft";
 import { Link, usePathname } from "@/lib/i18n/navigation";
 import { routing } from "@/lib/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,9 @@ import { cn } from "@/lib/utils";
  * than changing the language back.
  *
  * **Nothing typed is lost (AA3, T45; docs/02 §8).** Every form on the page that
- * keeps a draft stores it before the page is rebuilt, and is rebuilt with it.
+ * keeps a draft stores it before the page is rebuilt, and is rebuilt with it —
+ * and only then: the toggle leaves a one-time marker for the page it switches,
+ * without which no form is given a draft back (AA14, A4).
  * When something typed is in no draft — a form that keeps none, a typed code, a
  * chosen file — the toggle asks first and goes nowhere until it is answered.
  *
@@ -86,7 +88,7 @@ function ToggleLink({
   const href = query && Object.keys(query).length > 0 ? { pathname, query } : pathname;
 
   function leave(event: MouseEvent) {
-    if (!opensElsewhere(event)) flushDrafts(true);
+    if (!opensElsewhere(event)) keepDraftsAcrossSwitch();
     // Y1 (D-Y01): a signed-in person's choice is also saved to their own
     // User.locale (a guest's is a no-op — the NEXT_LOCALE cookie keeps it).
     // Fire-and-forget: the navigation never waits on it and never fails on it.

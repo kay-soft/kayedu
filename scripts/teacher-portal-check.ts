@@ -169,8 +169,9 @@ function checkClassesTabsAndScheduleRequests(): void {
     /ctxCan\(branch, "changeRequest\.create"\)/.test(page) && /granting\.length > 0 && rawParams\.tab === "requests"/.test(page),
   );
   check(
-    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag",
-    /ctxCan\(ctx, "changeRequest\.create"\) && \(ctx\.membership\?\.isTrustedTeacher/.test(classPage) &&
+    // AA2 (T52, D-AA2-1), OLD -> NEW approved at AA13 (item 5): the bare flag -> requestsAllowed.
+    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted rule (requestsAllowed)",
+    /ctxCan\(ctx, "changeRequest\.create"\) && requestsAllowed\(ctx\.membership\?\.isTrustedTeacher, ctx\.settings\)/.test(classPage) &&
       /kind: "endClass"/.test(classPage) && /kind: "reschedule"/.test(classPage) && /kind: "cancel"/.test(classPage),
   );
   check(
@@ -214,12 +215,28 @@ function checkRequestButtonAndPastDates(): void {
   });
   check("Every path that files a new class or session request refuses a past date first", unguarded.length === 0, unguarded.join(", "));
   check("Moving a session through a request asks the same rule", /pastRequestRefusal\(/.test(read("lib/db/schedule-requests.ts")));
+  // AA14 (U2, D-AA14-6): NEW refusal `outsideBranchHours` — its cases are check:approvals'.
+  const outsideHours = newRequests.filter((file) => {
+    const source = read(file);
+    const guard = source.search(/await requestPlaceRefusal\(/);
+    return guard === -1 || guard > source.search(/changeRequests?\.create\(/);
+  });
+  check(
+    "AA14: every such path, and a move, also refuses what falls outside the branch's opening hours before anything is filed",
+    outsideHours.length === 0 && /await requestPlaceRefusal\(tx, centerId, next, now\)/.test(read("lib/db/schedule-requests.ts")),
+    outsideHours.join(", "),
+  );
+  check("AA14: the refusal has its own words in both languages", ["en", "ar"].every((locale) => /"outsideBranchHours": "[^"]+"/.test(read(`messages/${locale}.json`))));
   const pickers = [
     "app/[locale]/(teacher)/teacher/classes/class-request-form.tsx",
     "app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx",
     "components/teacher/schedule-request-dialog.tsx",
   ];
   check("Every request form's date picker stops at the branch's today (minIso)", pickers.every((file) => /minIso=\{/.test(read(file))));
+  check(
+    "AA14 (U3, U4): every one of them shows which rooms are free and how long the teacher has to confirm a change, from the one read",
+    pickers.every((file) => /room-availability"/.test(read(file))) && /roomAvailabilityAction\(/.test(read("components/teacher/room-availability.tsx")),
+  );
   check(
     "Approving a request never backdates: no approval passes `backdate`",
     !/backdate/.test(read("lib/db/approvals.ts")) && !/backdate/.test(read("app/[locale]/(center)/approvals/request-actions.ts")),
@@ -383,8 +400,10 @@ function checkSessionsTabsAndSessionEntries(): void {
     (calendar.match(/workspaceColor: workspace\.color/g) ?? []).length === 2 && /workspaceLegend=/.test(calendar),
   );
   check(
-    "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)",
-    /<BranchFilter/.test(page) && /<Pagination/.test(page) && /branches\.map\(async \(ctx\)/.test(page) && /scoped\(ctx\)/.test(page),
+    // AA10 (T32, D-AA10-2), OLD -> NEW approved at AA13 (item 16): per branch -> per place, workspaces included.
+    "Z9, AA10: the Sessions page pages and reads per place — each branch in view and each owned workspace under its own context (union, never one cross-centre query)",
+    /<SessionPlaceFilters/.test(page) && /<Pagination/.test(page) && /places\.map\(async \(\{ ctx, workspace \}\)/.test(page) &&
+      /scoped\(ctx\)/.test(page) && !/centerId: \{ in:/.test(page),
   );
   check(
     "Z9: Past is bounded by the teacher's own history preference (U6), newest first",
@@ -416,13 +435,19 @@ function checkSessionsTabsAndSessionEntries(): void {
   check(
     "AA2 (T39): the Students filters are the shared ListFilters (Branch, Grade, Class), and a workspace's students are searched on their own record only",
     /<ListFilters/.test(read("app/[locale]/(teacher)/teacher/students/student-filters.tsx")) &&
-      /enrolledInClassWhere\(/.test(studentsPage) && /ownRecordOnly: workspace/.test(studentsPage),
+      // AA14 (U1): the one search's own option — the account behind a workspace profile is never searched.
+      /enrolledInClassWhere\(/.test(studentsPage) && /options: \{ account: !workspace, email: false \}/.test(studentsPage),
   );
   const approvalsPage = read("app/[locale]/(teacher)/teacher/approvals/page.tsx");
   const ownRequests = read("app/[locale]/(teacher)/teacher/approvals/own-requests.tsx");
   check(
     "AA2 (T54): Approvals lists the teacher's own pending requests, withdrawn by the Y10 action with its confirmation",
     /<OwnPendingRequests teacherUserId=\{scope\.user\.id\}/.test(approvalsPage) && /WithdrawRequestButton/.test(ownRequests) && /withdrawRequestAction/.test(ownRequests),
+  );
+  check(
+    "AA14 (U4): …and answers the branch's changes there — \"You asked / The branch offers\", Accept and Decline",
+    /<OfferAnswer/.test(ownRequests) && /<RequestOfferDiff/.test(read("components/teacher/offer-answer.tsx")) &&
+      /acceptOfferAction/.test(read("components/teacher/offer-answer.tsx")) && /declineOfferAction/.test(read("components/teacher/offer-answer.tsx")),
   );
   const open = { openToTeacherRequests: true };
   const closed = { openToTeacherRequests: false };

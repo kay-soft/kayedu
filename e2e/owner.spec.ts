@@ -1,11 +1,13 @@
+import { PrismaClient } from "@prisma/client";
 import type { Page } from "@playwright/test";
 
+import { formatDay, formatFullDate, formatTime } from "../lib/format";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
-import { t, type AppLocale } from "./support/i18n";
+import { t, tPattern, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
 import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
@@ -35,10 +37,71 @@ const SETTINGS = [
   ["/settings/branding", "branding"],
   ["/settings/permissions", "permissions"],
   ["/settings/staff", "staff"],
+  // AA14 (U2).
+  ["/settings/hours", "hours"],
 ] as const;
 
+// AA14 (A3): an Owner has one signature for the whole center; a sibling branch only shows it.
+test("an Owner's signature is one row, used at every branch; Users & Roles lists them at the sibling", async ({ as, appLocale, msg }) => {
+  const page = await as("owner");
+  await page.goto(`/${appLocale}/account`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(tPattern(appLocale, "Signatures.owner.usedAcross")).first()).toBeVisible();
+  await selectBranch(page, appLocale, SEED.nasrCity);
+  await page.goto(`/${appLocale}/settings/staff`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(msg("Staff.otherOwners.title"), { exact: true })).toBeVisible();
+});
+
+// AA14 (U2): a special day is added, listed and deleted; the week editor copies one day to the others
+// (nothing is saved there). No session is cancelled by either.
+test("@write Opening hours: a special day comes and goes; Copy to all days fills the week", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: opening hours");
+  const db = new PrismaClient();
+  const note = `e2e ${uniqueTag().toLowerCase()}`;
+  const rows = () => db.branchHoursException.count({ where: { note } });
+  try {
+    const page = await as("owner");
+    await selectBranch(page, appLocale);
+    await page.goto(`/${appLocale}/settings/hours`);
+    await expectHealthy(page, appLocale);
+
+    await page.locator("#hours-6-opens").click();
+    await page.getByRole("option", { name: formatTime("09:00", appLocale), exact: true }).click();
+    const copy = page.getByRole("button", { name: msg("Settings.hours.copyAll"), exact: false });
+    await copy.first().click();
+    await expect(page.locator("#hours-0-opens")).toContainText(formatTime("09:00", appLocale));
+
+    await page.goto(`/${appLocale}/settings/hours`);
+    await page.getByRole("button", { name: msg("Settings.hours.addSpecial"), exact: true }).first().click();
+    const dialog = openDialog(page);
+    const day = dayFromToday(26);
+    const cell = dialog.getByRole("gridcell", { name: formatFullDate(day, appLocale), exact: true });
+    if (!(await cell.isVisible())) await dialog.getByRole("button", { name: t(appLocale, "Shared.calendar.nextMonth") }).click();
+    await cell.click();
+    await dialog.locator("#special-opens").click();
+    await page.getByRole("option", { name: formatTime("00:00", appLocale), exact: true }).click();
+    await dialog.locator("#special-closes").click();
+    await page.getByRole("option", { name: formatTime("23:45", appLocale), exact: true }).click();
+    await dialog.locator("#special-note").fill(note);
+    await dialog.getByRole("button", { name: msg("Settings.hours.save"), exact: true }).click();
+    await expect.poll(rows, { message: "the special day is saved" }).toBe(1);
+    await expect(page.getByText(note, { exact: false }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: t(appLocale, "Settings.hours.deleteNamed", { date: formatDay(day, appLocale) }) }).click();
+    await openDialog(page).getByRole("button", { name: msg("Settings.hours.delete"), exact: true }).click();
+    await expect.poll(rows, { message: "and deleted" }).toBe(0);
+  } finally {
+    try {
+      await db.branchHoursException.deleteMany({ where: { note } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
 // U5: Settings → Branches is gone — only a platform admin manages branches.
-test("every settings screen renders, and its sub-nav lists all nine (no Branches)", async ({ as, appLocale, msg }) => {
+test("every settings screen renders, and its sub-nav lists all ten (no Branches)", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
   await selectBranch(page, appLocale);
   for (const [route] of SETTINGS) {
@@ -69,7 +132,12 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
   const page = await as("owner");
   await selectBranch(page, appLocale);
   const subject = appLocale === "ar" ? "الجغرافيا" : "Geography";
-  const [gradeOne, gradeTwelve] = appLocale === "ar" ? ["الصف الأول", "الصف الثاني عشر"] : ["Grade 1", "Grade 12"];
+  // AA13 (D-AA13-3): a branch's catalog names come in the page's language, whatever the account
+  // remembers — one e2e account serves both locales, so a name in the other one is a failure.
+  const ar = appLocale === "ar";
+  const subjectName = ar ? /^الجغرافيا$/ : /^Geography$/;
+  const gradeOne = ar ? /^الصف الأول$/ : /^Grade 1$/;
+  const gradeTwelve = ar ? /^الصف الثاني عشر$/ : /^Grade 12$/;
   const setWhere = async (mode: "all" | "chosen") => {
     await page.goto(`/${appLocale}/settings/catalog`);
     await rowWith(page, subject).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
@@ -83,7 +151,7 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
     await expect(page.getByRole("button", { name: msg("Settings.common.save"), exact: true })).toHaveCount(0);
   };
   /** Whether a new class here may be Geography in `grade`. */
-  const offeredIn = async (grade: string) => {
+  const offeredIn = async (grade: RegExp) => {
     await page.goto(`/${appLocale}/classes`);
     await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
     const dialog = openDialog(page);
@@ -91,11 +159,11 @@ test("@write Settings → Catalog: a subject limited to one grade leaves the cla
     await choose(dialog, msg("CatalogPicker.grade"), grade);
     await dialog.getByLabel(field(msg("CatalogPicker.subject"))).first().click();
     await expect(page.getByRole("option").first()).toBeVisible();
-    return (await page.getByRole("option", { name: subject, exact: true }).count()) > 0;
+    return (await page.getByRole("option", { name: subjectName }).count()) > 0;
   };
   try {
     await setWhere("chosen");
-    await expect(rowWith(page, subject)).toContainText(gradeTwelve);
+    await expect(rowWith(page, subject)).toContainText(ar ? "الصف الثاني عشر" : "Grade 12");
     expect(await offeredIn(gradeTwelve), "offered in the chosen grade").toBe(true);
     expect(await offeredIn(gradeOne), "not offered in another grade").toBe(false);
   } finally {

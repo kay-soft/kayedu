@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
 import { ownRequestOverlapStop } from "@/lib/own-schedule-gate";
 import { branchName } from "@/lib/branch-name";
+import { requestPlaceRefusal, withShownCut } from "@/lib/db/request-checks";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { requestsAllowed, sessionRequestPayload } from "@/lib/teacher-requests";
 
@@ -16,12 +17,13 @@ import { newRequestPastRefusal } from "@/lib/db/teacher-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { sessionTimeZone } from "@/lib/db/session-lifecycle";
-import { studentSearchWhere } from "@/lib/db/students";
+import { rankStudents } from "@/lib/db/people-search";
 import { taughtByTeacherWhere, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dayMarker, startOfSessionDay } from "@/lib/scheduling";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
+  placeRefusalState,
   sessionRequestSchema,
   teacherSessionDescriptionSchema,
   type TeacherActionState,
@@ -65,17 +67,18 @@ export async function searchOwnSessionStudentsTypeAheadAction(
     branchesInView(scope, kept.get("branch")).map(async (ctx) => {
       // SEC-52: a relational filter, not this teacher's whole roster loaded per keystroke.
       const rows = await scoped(ctx).students.search({
-        where: { ...taughtByTeacherWhere(ctx.center.id, ctx.user.id, teacherPortalHistoryFloor(ctx)), ...studentSearchWhere(trimmed) },
+        query: trimmed,
+        options: { email: false },
+        where: taughtByTeacherWhere(ctx.center.id, ctx.user.id, teacherPortalHistoryFloor(ctx)),
         take: 8,
       });
-      return rows.map((row) => ({ row, branch: ctx.center }));
+      return rows.map((row) => ({ ...row, branch: ctx.center }));
     }),
   );
 
-  return perBranch
-    .flat()
+  return rankStudents(trimmed, perBranch.flat(), locale)
     .slice(0, 8)
-    .map(({ row, branch }) => {
+    .map(({ branch, ...row }) => {
       const params = new URLSearchParams(kept);
       params.set("q", row.studentCode);
       if (several) params.set("branch", branch.id);
@@ -172,13 +175,12 @@ export async function createSessionRequestAction(
     const refused = await requestCatalogRefusal(prisma, ctx.center.id, details);
     if (refused) return { fieldErrors: refused };
   }
-  if (details.preferredRoomId) {
-    const room = await db.rooms.findById(details.preferredRoomId);
-    if (!room || !room.active) return { fieldErrors: { preferredRoomId: "notFound" } };
-  }
   // AA5 (T53): never a day and time that have already passed at the branch.
   const past = await newRequestPastRefusal(prisma, ctx.center.id, details);
   if (past) return { fieldErrors: { date: past } };
+  // AA14 (U2, U3): inside the branch's opening hours, and a room of its own.
+  const place = await requestPlaceRefusal(prisma, ctx.center.id, details);
+  if (place) return placeRefusalState(place);
   // U5: never a request for a date inside a branch pause (approval re-checks).
   if (await branchPauseRefusal(prisma, ctx.center.id, { date: dayMarker(details.date) })) {
     return { error: "branchPaused" };
@@ -187,7 +189,7 @@ export async function createSessionRequestAction(
   await db.changeRequests.create({
     type: "NEW_SESSION",
     requestedBy: ctx.user.id,
-    payload: sessionRequestPayload({ ...details, contactPhone: null }) as never,
+    payload: sessionRequestPayload(await withShownCut(prisma, ctx.center.id, { ...details, contactPhone: null })) as never,
   });
 
   revalidatePath(`/${locale}${ROUTES.teacherSessions}`);

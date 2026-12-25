@@ -34,8 +34,8 @@ export type ApprovalsActionState = SlotConflictState & {
   error?: string;
   /** F6 — a formatted date for `error` ("sessionFull": the first full session). */
   errorDate?: string;
-  /** `cancelled` — a staff cancel of a confirmed booking (T7). */
-  status?: "approved" | "declined" | "cancelled";
+  /** `cancelled` — a staff cancel of a confirmed booking (T7); `offerWithdrawn` — the branch took its version of a request back (AA14). */
+  status?: "approved" | "declined" | "cancelled" | "offerWithdrawn";
   /** Y10 — what approving an end-class request did to the class's sessions. */
   classReport?: { outcome: "ended" | "deactivated"; deleted: number; kept: number; cancelled: number };
 };

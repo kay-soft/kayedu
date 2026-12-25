@@ -128,8 +128,8 @@ export default async function SelectCenterPage({
       >
         <EntryMark entry={entry} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{title}</span>
-          {hint ? <span className="block truncate text-xs text-text-secondary">{hint}</span> : null}
+          <span className="block break-words text-sm font-semibold">{title}</span>
+          {hint ? <span className="block break-words text-xs text-text-secondary">{hint}</span> : null}
           {entry.kind === "staff" ? <span className="mt-1 flex flex-wrap gap-1">{roleBadges(entry)}</span> : null}
         </span>
         <ChoiceMark selected={selected} />
@@ -179,9 +179,9 @@ export default async function SelectCenterPage({
               <div className="flex items-center gap-3">
                 <EntryMark entry={lastUsed} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{copyOf(lastUsed).title}</span>
+                  <span className="block break-words text-sm font-semibold">{copyOf(lastUsed).title}</span>
                   {copyOf(lastUsed).hint ? (
-                    <span className="block truncate text-xs text-text-secondary">{copyOf(lastUsed).hint}</span>
+                    <span className="block break-words text-xs text-text-secondary">{copyOf(lastUsed).hint}</span>
                   ) : null}
                   {/* Text, never colour alone. */}
                   <span className="mt-1 flex flex-wrap gap-1">

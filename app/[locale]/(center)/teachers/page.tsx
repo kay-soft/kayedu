@@ -8,7 +8,7 @@ import {
   TeacherRow,
   type TeacherRowData,
 } from "@/app/[locale]/(center)/teachers/teacher-row";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
@@ -28,7 +28,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { branchesWithPermission, ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { parseListStatus, teacherListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
-import { teacherSearchWhere } from "@/lib/db/students";
+import { teacherSearchWhere } from "@/lib/search";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
@@ -110,7 +110,8 @@ export default async function TeachersPage({
 
   const [teachers, total, addBranches] = await Promise.all([
     db.teachers.search({
-      where,
+      query,
+      where: filterWhere,
       take: pageSize,
       skip: (page - 1) * pageSize,
     }),
@@ -219,7 +220,7 @@ export default async function TeachersPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="min-w-0 flex-1">{t("columns.name")}</span>
                   <span className="min-w-0 flex-1">{t("columns.contact")}</span>
@@ -237,7 +238,7 @@ export default async function TeachersPage({
                     canManage={canManage}
                   />
                 ))}
-              </ul>
+              </ListTable>
             )}
 
             <Pagination

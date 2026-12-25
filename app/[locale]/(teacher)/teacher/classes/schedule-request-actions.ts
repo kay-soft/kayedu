@@ -10,7 +10,12 @@ import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-re
 import { ROUTES } from "@/lib/routes";
 import { requestsAllowed } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { scheduleRequestSchema, withdrawRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
+import {
+  placeRefusalState,
+  scheduleRequestSchema,
+  withdrawRequestSchema,
+  type TeacherActionState,
+} from "@/lib/validation/teacher";
 
 /**
  * Y10 (D-Y10) — the teacher asks the branch to reschedule or cancel one of
@@ -57,6 +62,7 @@ export async function fileScheduleRequestAction(
     if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
+    if (result.error === "roomNotFound" || "hours" in result) return placeRefusalState(result);
     return { error: result.error };
   }
 

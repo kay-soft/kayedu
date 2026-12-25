@@ -39,7 +39,7 @@ export default async function AdminOrganizationsPage() {
       {organizations.length === 0 ? (
         <EmptyState icon={<Network />} tone="info" title={t("empty")} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {organizations.map((organization) => {
             const atLimit = organization.usedBranches >= organization.maxBranches;
             const name = orgName(organization, locale);
@@ -50,7 +50,7 @@ export default async function AdminOrganizationsPage() {
                     <BrandAvatar name={name} size="sm" />
                     <Link
                       href={ROUTES.adminOrganization(organization.id)}
-                      className="min-w-0 flex-1 truncate hover:underline"
+                      className="min-w-0 flex-1 break-words hover:underline"
                     >
                       {name}
                     </Link>

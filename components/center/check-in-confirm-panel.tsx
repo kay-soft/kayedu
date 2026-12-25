@@ -19,6 +19,7 @@ import {
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -255,6 +256,7 @@ export function CheckInConfirmPanel({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="studentProfileId" value={student.id} />
+      <MutationIdField />
 
       <div className={cn("flex flex-col gap-4", sheet && "flex-1 gap-3 overflow-y-auto p-4")}>
         <StudentConfirmHeader

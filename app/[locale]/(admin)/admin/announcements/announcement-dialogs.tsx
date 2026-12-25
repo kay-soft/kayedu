@@ -167,7 +167,7 @@ export function UnpublishAnnouncementButton({ announcementId, title }: { announc
         <Button
           type="button"
           variant="outline"
-          className="h-11 w-full border-danger/30 text-danger-fg hover:bg-danger-bg md:h-10 md:w-auto"
+          className="h-11 w-full border-danger/30 text-danger-fg hover:bg-danger-bg sm:w-auto md:h-10"
           onClick={openDialog}
         >
           <EyeOff className="size-4" aria-hidden />

@@ -1,11 +1,13 @@
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX } from "../scripts/lib/e2e-users";
+import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e2e-sessions";
-import { formatMoney } from "../lib/format";
+import { formatMoney, formatTimeRange } from "../lib/format";
 import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
-import { t } from "./support/i18n";
+import { t, tPattern } from "./support/i18n";
+import { insertOfferedRequest } from "./support/offer-fixtures";
 import { insertOneOffSession } from "./support/session-fixtures";
 import { SYSTEM_NAME, choose, escapeRegExp, openDialog, pastDateCell } from "./support/ui";
 
@@ -116,6 +118,36 @@ test("@write a one-time session renders for its teacher, without homework and wi
     } finally {
       await db.$disconnect();
     }
+  }
+});
+
+// AA13 (D-AA13-2): React resets the form after a refused save. The days choice on screen must be
+// what the next Save posts — before the shared Radio, it posted "All".
+test("@write Account: a refused save keeps the history choice, and the next Save sends it", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: the teacher's history preference");
+  const db = new PrismaClient();
+  const email = ACCOUNTS.teacherDowntown.email;
+  const before = await db.user.findUniqueOrThrow({ where: { email }, select: { teacherHistoryDays: true } });
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/account`);
+    const days = page.locator('input[name="historyMode"][value="days"]');
+    const form = page.locator("form").filter({ has: days });
+    const save = form.getByRole("button", { name: msg("Account.teacherHistory.save"), exact: true });
+    await form.getByText(msg("Account.teacherHistory.days.label"), { exact: true }).click();
+    await form.locator('input[name="historyDays"]').fill("0");
+    await save.click();
+    await expect(form.locator('input[name="historyDays"]')).toHaveAttribute("aria-invalid", "true");
+    await expect(days).toBeChecked();
+    // A long window, so no other test of this teacher loses a session while it stands.
+    await form.locator('input[name="historyDays"]').fill("3650");
+    await save.click();
+    await expect
+      .poll(async () => (await db.user.findUniqueOrThrow({ where: { email }, select: { teacherHistoryDays: true } })).teacherHistoryDays)
+      .toBe(3650);
+  } finally {
+    await db.user.update({ where: { email }, data: { teacherHistoryDays: before.teacherHistoryDays } });
+    await db.$disconnect();
   }
 });
 
@@ -340,6 +372,99 @@ test("@write Approvals: my pending requests lists a request, and Withdraw takes 
     try {
       if (requestId) await db.changeRequest.deleteMany({ where: { id: requestId } });
       await removeE2eOneOffSessions(db, tag);
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA14 (U4): the branch changed the time of a request — the teacher sees both versions and answers.
+for (const answer of ["accept", "decline"] as const) {
+  test(`@write Approvals: a request the branch changed waits for the teacher, who can ${answer} it`, async ({ as, appLocale, msg }) => {
+    const db = new PrismaClient();
+    const fixture = await insertOfferedRequest(db, uniqueTag(E2E_USER_PREFIX).toLowerCase());
+    try {
+      const page = await as("teacherDowntown");
+      await page.goto(`/${appLocale}/teacher/approvals`);
+      await expectHealthy(page, appLocale);
+      const row = page.getByRole("article").filter({ hasText: fixture.note });
+      await expect(row).toContainText(msg("TeacherApprovals.own.waitingForYou"));
+      await row.getByRole("button", { name: msg("RequestOffers.see"), exact: true }).click();
+      const dialog = openDialog(page);
+      const versions = dialog.getByRole("table", { name: msg("RequestOffers.tableLabel") });
+      const time = versions.getByRole("row").filter({ hasText: msg("RequestOffers.fields.time") });
+      await expect(time).toContainText(msg("RequestOffers.changed"));
+      await expect(time).toContainText(formatTimeRange("13:00", "14:00", appLocale));
+      await expect(time).toContainText(formatTimeRange("15:00", "16:00", appLocale));
+      expect(await fixture.created(), "nothing is created before the answer").toHaveLength(0);
+
+      if (answer === "accept") {
+        await dialog.getByRole("button", { name: msg("RequestOffers.accept"), exact: true }).click();
+        await expect.poll(fixture.status, { message: "accepted" }).toBe("APPROVED");
+        expect(await fixture.created(), "the session exists at the branch's time").toHaveLength(1);
+      } else {
+        await dialog.getByRole("button", { name: msg("RequestOffers.decline"), exact: true }).click();
+        await openDialog(page).getByRole("button", { name: msg("RequestOffers.decline"), exact: true }).click();
+        await expect.poll(fixture.status, { message: "declined" }).toBe("DECLINED");
+        expect(await fixture.created(), "nothing was created").toHaveLength(0);
+      }
+      await page.reload();
+      await expect(page.getByRole("article").filter({ hasText: fixture.note })).toHaveCount(0);
+    } finally {
+      try {
+        await fixture.remove();
+      } finally {
+        await db.$disconnect();
+      }
+    }
+  });
+}
+
+// AA14 (U2, U3): the request form says when the branch is open, which rooms are free, and how long the
+// teacher has to confirm a change; a time outside the hours is refused, and nothing is sent.
+test("Classes: Request a class shows the opening hours and free rooms, and refuses a time outside the hours", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const note = `e2e ${uniqueTag(E2E_USER_PREFIX).toLowerCase()}`;
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/classes`);
+    await page.getByRole("button", { name: msg("TeacherClasses.request.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    await choose(dialog, msg("TeacherScope.branch"), SEED.downtown);
+    await expect(dialog.getByText(msg("TeacherRequests.availability.hoursTitle"), { exact: false }).first()).toBeVisible();
+    await expect(dialog.getByText(tPattern(appLocale, "TeacherRequests.availability.confirmDays")).first()).toBeVisible();
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+    const start = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.start"))}`)).first();
+    const end = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
+    await start.fill("16:00");
+    await start.press("Tab");
+    await end.fill("18:00");
+    await end.press("Tab");
+    // Every room is marked, and only Free or Busy: never whose class it is.
+    const room = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.availability.room"))}`)).first();
+    await expect(dialog.getByText(msg("TeacherRequests.availability.roomHint"), { exact: true })).toBeVisible();
+    await room.click();
+    const marks = page.getByRole("option").filter({
+      hasText: new RegExp(
+        [msg("TeacherRequests.availability.free"), msg("TeacherRequests.availability.busy")].map(escapeRegExp).join("|") +
+          `|${tPattern(appLocale, "TeacherRequests.availability.busyDates").source}`,
+      ),
+    });
+    await expect(marks.first()).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await start.fill("06:00");
+    await start.press("Tab");
+    await end.fill("07:00");
+    await end.press("Tab");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
+    await dialog.getByRole("button", { name: msg("TeacherRequests.class.submit"), exact: true }).click();
+    await expect(dialog.getByText(tPattern(appLocale, "TeacherRequests.availability.refusedOutside")).first()).toBeVisible();
+    expect(await db.changeRequest.count({ where: { payload: { path: ["note"], equals: note } } }), "nothing was sent").toBe(0);
+  } finally {
+    try {
+      await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
     } finally {
       await db.$disconnect();
     }

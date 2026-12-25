@@ -38,6 +38,11 @@ export const PERMISSIONS = [
   "class.manage",
   "class.delete",
   "session.manage",
+  // Change hours and Overtime (AA14, A1, D-AA14-21) — a session's own start and
+  // end, and its own branch cut. Apart from `session.manage` so the reception
+  // desk holds it by default. A new cut once the session has payments, and
+  // "Void all", need `payment.void` as well. Never a teacher's (the ceiling).
+  "session.hours.change",
   "session.cancel",
   // Daily loop
   // Ending a session (R2) — closes it for good: attendance and money lock,
@@ -150,9 +155,11 @@ export const TEACHER_ONLY_ACTIONS: readonly Permission[] = [
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
   // Y13 (D-Y13): a teacher never reads the branch's workbook list (every
   // teacher's position) or sells/stocks one; their own is `workbook.own.view`.
+  // AA14 (A1): nor changes a branch session's hours or cut.
   TEACHER: [
     "center.profit.view",
     "analytics.center.view",
+    "session.hours.change",
     "payment.discount",
     "session.discount",
     "workbook.view",
@@ -301,6 +308,7 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "class.manage",
   "class.delete",
   "session.manage",
+  "session.hours.change",
   "session.cancel",
   "session.close",
   "session.view",
@@ -329,6 +337,7 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
   RECEPTIONIST: [
     "reception.use",
     "session.view",
+    "session.hours.change",
     "session.close",
     "attendance.record",
     "payment.record",

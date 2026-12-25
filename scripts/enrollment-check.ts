@@ -18,7 +18,8 @@
  * `lib/capacity.ts`, `lib/db/sessions.ts` (`rescheduleSession`),
  * `lib/db/attendance.ts` (`createAttendance`/`updateAttendanceStatus`,
  * M15's `SessionClosedError`), `lib/db/payments.ts` (`recordPayment`) and
- * `lib/db/approvals.ts` (`resolveChangeRequest`, `approveClassRequest`) — against a throwaway
+ * `lib/db/approvals.ts` (`resolveChangeRequest`), `lib/db/request-offers.ts`
+ * (`answerClassRequest`, `acceptOffer` — AA14) — against a throwaway
  * center. Needs a reachable database and cleans up after itself.
  */
 import { sameJson } from "./lib/same-json.ts";
@@ -47,7 +48,8 @@ import {
 } from "../lib/db/payment-methods.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { cancelBookingByStaff, requestBooking } from "../lib/db/session-bookings.ts";
-import { approveClassRequest, resolveChangeRequest } from "../lib/db/approvals.ts";
+import { resolveChangeRequest } from "../lib/db/approvals.ts";
+import { acceptOffer, answerClassRequest } from "../lib/db/request-offers.ts";
 import { readClassRequest } from "../lib/teacher-requests.ts";
 import {
   changeStudentGradeHere,
@@ -660,7 +662,10 @@ async function main() {
   );
   const onboardingRoom = await prisma.room.create({ data: scopedData(centerId, { name: "Onboarding room", capacity: 12 }) });
   const onboardingStart = addDays(todayInTimezone(DEFAULT_TIMEZONE), 3);
-  const onboardingApproved = await approveClassRequest(
+  // AA14 (U4), OLD -> NEW: approving creates it at once only when nothing
+  // changed. This pre-Y9 request names no price, so the branch's is a change:
+  // the teacher accepts it first.
+  const onboardingOffer = await answerClassRequest(
     prisma,
     centerId,
     onboardingRequest.id,
@@ -684,13 +689,21 @@ async function main() {
     { actorUserId: managerId, confirmConflicts: true, can: () => true },
   );
   check(
-    "The centre approves it through approveClassRequest — the same path any other NEW_CLASS request uses",
+    "The branch's price goes back to the requester to confirm: no class and no membership yet",
+    onboardingOffer.ok && "offered" in onboardingOffer &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: onboardingRequest.id } })).status === "AWAITING_TEACHER" &&
+      (await prisma.membership.count({ where: { centerId, userId: wanderingTeacher.id } })) === 0,
+    JSON.stringify(onboardingOffer),
+  );
+  const onboardingApproved = await acceptOffer(prisma, { centerId, requestId: onboardingRequest.id, teacherUserId: wanderingTeacher.id, locale: "en" });
+  check(
+    "The teacher accepts it — the same path any other NEW_CLASS request uses",
     onboardingApproved.ok &&
       (await prisma.changeRequest.findUniqueOrThrow({ where: { id: onboardingRequest.id } })).status === "APPROVED",
     JSON.stringify(onboardingApproved),
   );
   check(
-    "Approving it creates the requester's own Membership here (trusted) and the class, with no second User",
+    "Accepting it creates the requester's own Membership here (trusted) and the class, with no second User",
     onboardingApproved.ok && onboardingApproved.membershipAdded &&
       (await prisma.membership.count({ where: { centerId, userId: wanderingTeacher.id, role: "TEACHER", active: true, isTrustedTeacher: true } })) === 1 &&
       (await prisma.classGroup.count({ where: { centerId, teacherId: wanderingTeacher.id } })) === 1,

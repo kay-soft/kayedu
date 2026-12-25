@@ -24,7 +24,7 @@ import {
 import { sessionHoursView } from "./session-hours.ts";
 import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
-import { studentSearchWhere } from "./students.ts";
+import { inIdOrder, studentMatches } from "./people-search.ts";
 import { localDisplayName } from "../person-name.ts";
 import { studentFacts, studentFactsInclude, type StudentFacts } from "../student-facts.ts";
 
@@ -48,7 +48,7 @@ const PRESENT_OR_LATE: AttendanceStatus[] = ["PRESENT", "LATE"];
 export type ReceptionPermissions = {
   checkIn: boolean;
   end: boolean;
-  /** AA6 — `session.manage`: Overtime on a live card; `cut` and `voidPayments` are what its dialog may do. */
+  /** AA6, AA14 — `session.hours.change`: Overtime on a live card; `cut` and `voidPayments` are what its dialog may do. */
   hours?: { cut: boolean; voidPayments: boolean } | null;
 };
 
@@ -135,6 +135,8 @@ export async function loadReceptionSessions(
       // freeze now and how many payments stand on the session.
       centerShareType: true,
       centerShareValue: true,
+      scheduledStartTime: true,
+      originalStartTime: true,
       classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
       _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
     },
@@ -386,12 +388,13 @@ export async function resolveStudentInput(
   };
 
   const search = async (text: string): Promise<ResolveStudentResult> => {
-    const rows = await db.studentProfile.findMany({
-      where: { AND: [{ centerId, active: true }, studentSearchWhere(text) ?? {}] },
-      include: studentFactsInclude(centerId),
-      orderBy: [{ studentCode: "asc" }],
-      take: MAX_CANDIDATES,
-    });
+    // AA14 (U1): real matches only, exact code first (lib/search.ts).
+    const matches = await studentMatches(db, centerId, { query: text, where: { active: true }, locale: params.locale });
+    const ids = matches.slice(0, MAX_CANDIDATES).map((row) => row.id);
+    const rows = inIdOrder(
+      ids,
+      await db.studentProfile.findMany({ where: { centerId, id: { in: ids } }, include: studentFactsInclude(centerId) }),
+    );
     if (rows.length === 0) return { kind: "notFound" };
     if (rows.length === 1) return one(rows[0]);
     return { kind: "candidates", students: rows.map((row) => toReceptionStudent(row, params.locale)) };

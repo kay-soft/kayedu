@@ -166,7 +166,7 @@ Shadows are black at 30–70% in dark. Everything else — card, popover, input,
 
 **One focus ring (DES).** A **2px `--ring` outline, 2px off the element's edge**, keyboard-only — on buttons, links, rows, chips, menu items and the sidebar (where it is `--brand-fg`, `focus-ring-inverse`). Buttons had a 3px half-transparent halo, links an outline and nav items a ring with an offset — three rings for one meaning. **Text fields and selects** are the one exception: their focus is the brand **border** plus a 3px 25% halo, because a field shows focus with its caret and its edge, not a ring around it. A sticky header never covers the focused element (`scroll-padding-top` on `html` equals the 64px app bar).
 
-**Content width.** One rule, applied by the app shell and nothing else: `--content-max: 96rem`, centred, via the `content-shell` utility. The header bar and the page body share it, so they align. A 1280px laptop is unchanged; a wide monitor gets a wider working area instead of a narrow column stranded in grey.
+**Content width.** One rule, applied by the app shell and nothing else: `--content-max`, centred, via the `content-shell` utility. It grows with the screen: 112rem, 140rem and 160rem (UI1, §19.1). The header bar and the page body share it, so they align. A wide monitor gets more columns, not a narrow column stranded in grey.
 
 ---
 
@@ -219,7 +219,7 @@ On screen it sits under two pill tabs, **Receipt · Details** (`ReceiptTabs`, th
 
 **A default the system filled in (AA4).** The price and the cut follow the chosen system until someone types in them; the cut's hint says it is the branch's default. A teacher's request shows the branch's cut under the price in a `surface-subtle` box (`RequestPriceField`): the cut, the usual price, the split in medium weight, and an amber line when the price is below the cut. It is a live region and only ever shows the server's figures.
 
-**Checkbox & switch** (`components/ui/checkbox.tsx`, `components/ui/switch.tsx`) — replace `<input type="checkbox" className="accent-…">`, which tinted the OS control but left its size, radius, focus ring and disabled treatment to the browser. A **checkbox** is a value that will be true when you save (the permission matrix, which saves on Apply); a **switch** is a setting that is on *now* (`ToggleRow` on the configuration screens). The switch's thumb travels on a logical inset, so it slides toward the end edge in both directions.
+**Checkbox & switch** (`components/ui/checkbox.tsx`, `components/ui/switch.tsx`) — replace `<input type="checkbox" className="accent-…">`, which tinted the OS control but left its size, radius, focus ring and disabled treatment to the browser. A **checkbox** is a value that will be true when you save (the permission matrix, which saves on Apply); a **switch** is a setting that is on *now* (`ToggleRow` on the configuration screens). The switch's thumb travels on a logical inset, so it slides toward the end edge in both directions. A checkbox posts exactly what it shows, also after a refused save (React resets the form; the checkbox puts its tick back, docs/02 §7). **Radio** (`components/ui/radio.tsx`, AA13) does the same for a choice of one: it draws nothing itself — the caller hides it behind a card (`peer sr-only`) or shows it as a small accent dot — and `checked` is required. A form never carries a named raw `<input type="radio">` (`check:design`).
 
 **Date control** (`components/ui/calendar.tsx`, `components/ui/date-picker.tsx`) — the app's own month grid, replacing `<input type="date">` everywhere. The browser's calendar ignores the app's locale and direction, renders Latin digits inside an Arabic screen, and looks different in every browser the desk happens to run. This one formats its month heading, weekday initials and day numbers through `lib/format.ts` (so Arabic-Indic in `ar`), opens the week on Saturday in `ar` and Sunday in `en`, does all arithmetic in UTC to match every stored date, and supports single and range selection with the span highlighted between the two ends and previewed under the pointer. Full arrow-key navigation, with left/right reversed in a right-to-left grid. `DatePicker` is the single-date form control: same 44px height as `Input`, same `"YYYY-MM-DD"` value posted, an optional inline clear for a filter with an "any date" state. **AA5:** `minIso` is the earliest day that may be picked — earlier days are faded and struck through, `aria-disabled`, and do nothing when pressed, while the arrow keys still cross them. Used where the server refuses an earlier day (a teacher's request, New session); the server still decides.
 
@@ -265,10 +265,10 @@ Every screen must work on a phone. Breakpoints: `sm 640` / `md 768` / `lg 1024` 
 - Sidebar → hamburger drawer below `lg`.
 - Multi-column grids → single column below `md`.
 - Tables → stacked cards below `md` (label/value pairs), never a horizontal scroll for primary data.
-- KPI rows → 2-up on `sm`, 1-up on very small screens, and the wide arrangement chosen for the card count (`StatGrid`, §5) — never a fixed four-wide grid that leaves an orphan row.
+- KPI rows → two across from the smallest phone (UI1, §19.4), and the wide arrangement chosen for the card count (`StatGrid`, §5) — never a fixed four-wide grid that leaves an orphan row.
 - Touch targets **min 44×44px below `md`**; reception/attendance controls larger still. **From `md`, a control inside a dense surface (a dialog, a card-grid page) may be 40px, and a row action in a dense table 36px with at least a 40px hit area** — §15. Everywhere else the 44px stands.
 - Modals → full-screen sheets on mobile.
-- Test at **375px** width as the floor, and at **2560px** as the ceiling: content is centred and capped at `--content-max` by the `content-shell` utility (§4), applied by the app shell only.
+- Test at **375px** width as the floor, and at **3840px** as the ceiling: content is centred and capped at `--content-max` by the `content-shell` utility (§4), applied by the app shell only.
 
 ---
 
@@ -520,7 +520,7 @@ When a read is refused because it falls outside the data-visibility window, the 
 - **A backdated session (AA5)** — on its page an amber **Added late** badge beside the status, and an amber line under the header while it is open saying when it closes. Its check-in panel shows an **Arrived late** checkbox where the "set automatically" line is on every other session.
 - **Change hours / Overtime (AA6)** — one `default` dialog (`SessionHoursDialog`), from **Change hours** (`ClockPlus`) beside Reschedule and **Overtime** (`Timer`) under End session on a live desk card.
   - *When:* the date and the paired start/end on one row. On a live session the start is plain text and only the end is asked for; Overtime opens with an hour added.
-  - *A reschedule:* another date, or a start more than two hours away, shows an amber line and an **Open Reschedule** button that opens that dialog on what was typed. Save is off meanwhile.
+  - *A reschedule:* another date, or a start more than two hours from the time the session was first scheduled (AA13; the line names that time), shows an amber line and an **Open Reschedule** button that opens that dialog on what was typed. Save is off meanwhile.
   - *Branch cut for this session:* cut type and value, filled with the current cut. Once changed, an info line says how many recorded payments will be split again. Without the right to void payments it is disabled and says why. Absent in a workspace, on a free session and in support mode.
   - *Payments already on the session,* only while the hours differ: a red panel (`--danger-bg`, a `--danger` edge) with two radio cards, **Keep students and their payments** (chosen) and **Void all payments**. The second shows a required reason and turns the footer button red: "Void payments and save".
   - Then the usual conflict notice. A success closes the dialog with a toast.
@@ -959,7 +959,7 @@ The review behind every change here is `docs/09-design-review.md` (screenshots o
 - **The drawer is `inert` while closed** (it had only been `aria-hidden` and moved off-screen, so its links stayed in the tab order on every phone page). Opening it moves focus to its close button; closing it returns focus to the menu button. **While it is open everything behind it is `inert`** (the skip link and the whole content column) and it is a modal `dialog` — Tab had walked out of an open drawer into the page under the overlay (16 of 30 presses, Phase 4). Widening the window past `lg` closes it, so the content can never be left inert. Its nav scrolls on its own (`overscroll-contain`) and the footer is one row.
 - **Collapse toggle** moved from beside **Sign out** (one slip signed a receptionist out) to the **app bar's start edge** — the same spot that opens the drawer below `lg` collapses the rail from `lg` — with an `aria-label` that names what it will do (on the brand row it would have cut the branch name). The collapsed rail's sign-out carries its own `aria-label`.
 - **Active nav item** is the solid brand pill only — the white start-edge tab drawn *on* the pill read as a rendering glitch.
-- **App bar** — its horizontal padding is the page gutter (`px-3 sm:px-6`). **T1:** the start cluster (sidebar toggle, then the branch switcher) sits at the start edge of the main column, directly beside the sidebar — expanded or on the rail, and mirrored in Arabic by logical properties; it had floated away because the whole bar was centred on `content-shell`. The end cluster (language, account) still ends exactly at the content's edge at 1920, through `content-edge-end` (`app/globals.css`: an inline-end margin of half of whatever the bar has beyond `--content-max`, never negative). The **account button** matches the language toggle (36px visual, 44px hit area, a bordered white circle) — it had been a grey disc that read as disabled.
+- **App bar** — its horizontal padding is the page gutter (`px-3 sm:px-6`). **T1:** the start cluster (sidebar toggle, then the branch switcher) sits at the start edge of the main column, directly beside the sidebar — expanded or on the rail, and mirrored in Arabic by logical properties; it had floated away because the whole bar was centred on `content-shell`. The end cluster (language, account) still ends exactly at the content's edge at 1920, through `content-edge-end` (`app/globals.css`: an inline-end margin of half of whatever the bar has beyond `--content-max`, never negative; the numbers of `--content-max` are in §19.1). The **account button** matches the language toggle (36px visual, 44px hit area, a bordered white circle) — it had been a grey disc that read as disabled.
 - **Sign out on a light page** (the branch hub, the invitation) is the light `SignOutButton` variant — a ghost button in the card's footer — never the navy sidebar slab, which had been the heaviest thing on those screens.
 
 ### 14.4 Dashboards and analytics
@@ -1004,6 +1004,7 @@ Where this differs from §11.17, this wins; §11.17's behaviour (scanner contrac
 
 ### 14.8 Settings (DES)
 
+- **UI1 changes this section:** the table arrangement now follows the list's own width, not `md` (§19.3), and **Delete / Remove on a row is red words, not a red block** (`SETTINGS_QUIET_DANGER`): twelve tinted buttons outweighed the list. The solid red stays inside the confirmation.
 - **Settings lists — one layout (T1)** (`components/settings/settings-list.tsx`: `SettingsList`, `SettingsListHeader`, `SettingsListRow`). From `md`: explicit columns — the name, the list's own fields, **Status in its own fixed column** (`md:w-24`; it had been hidden under the Edit button) and **Actions**, whose header and button group share one width (`narrow` one button · `default` two · `wide` three) and are both end-aligned, so the header sits over the buttons. Buttons are always in the order **Edit, Deactivate / Activate, Delete** where the list has one, one `gap-2`, `SETTINGS_ACTION_BUTTON` (44px, `md:w-auto`). Below `md` a row is a card: the name and its status badge on the first line, the fields with their labels, then a full-width action bar — two columns on a phone, an odd last button spanning both. Used by Rooms, Payment methods, Terms and the Expenses category list (all `EntityManager`), Staff members, and the three Catalog sections. Pending invitations (one Revoke button, no status) and the holiday list (on Classes, not Settings; remove-only) are not status/actions lists and keep their own rows.
 
 - **Expenses (Y1, D-Y01).** The page header's action is a **Categories** outline button (44px; full width under the title below `sm`). It opens the shared `DialogShell` (§11.15, wide, a full-screen sheet below `sm`) holding `EntityManager` in its `bare` form: the add form, then the list. Each row has **Rename** (the row's inline edit), **Deactivate** (confirmed) / **Activate**; **Delete** is offered, inside the rename form, **only for a category no expense uses**. The category select of the expense form lists active categories only; a recorded expense keeps its category name whatever happens to the category.
@@ -1368,34 +1369,23 @@ A form dialog is a full-screen sheet below `sm`; only `narrow` is a bottom sheet
 - **Performance** (`components/student/performance-view.tsx`) — three cards: Last 10 sessions (full width) then Last 5 exams and Last 5 homework (two columns from `xl`, stacked below). Each opens with a headline: the figure in `text-2xl` on a `surface-subtle` box and, at the end edge, an arrow and "Up/Down N points from M%" — up in success green, down in danger red, same neutral; "Nothing before to compare with yet." when there is no earlier window. Rows are the schedule's row shape (date, class, place — a workspace tagged "Private class" — and the status badge or the score, `ScoreDisplay size="sm"`). No money anywhere.
 - **Exams & homework header** — **New homework** (outline) beside **New exam** (default) in the `BottomActionBar`, side by side and equal width on a phone. The pickers are lists of 44px link rows: the class name, then "— Branch: <name>" / "— Workspace: <name>" in secondary text, the date and time under it; an exam row adds up to three session chips under a divider.
 
-## 16. Brand assets (Y23)
+## 16. Brand assets (Y23, UI1)
 
-KayEdu's own logo is **static files in the repository** — never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them; the real artwork lands by **replacing the files below, with the same names**, and no code change. The files in the repository today are **placeholders** — a blue rounded tile with a white "K" and a "KayEdu" wordmark in the brand tokens.
+KayEdu's own logo is **static files in the repository**, never Cloudinary (Cloudinary is for uploads: branch logos, teacher photos, class covers). One component, `KayEduLogo` (`components/shared/kayedu-logo.tsx`), draws every one of them. The real artwork is in since LOGO1; it is a **stacked** logo (icon above the name) with a version for **dark** backgrounds only.
 
-### The files to supply
+**[docs/11-logo-placement.md](11-logo-placement.md) is the one source for where the logo goes and how big it is on each screen**, and for the files to supply (UI1, D-UI1-11). What a developer needs here:
 
-| File | Size | Background | What it is |
-|---|---|---|---|
-| `public/brand/kayedu-logo.svg` | artboard **168 × 40** (4.2 : 1) | **transparent** | The full logo (mark + wordmark) for **light** backgrounds: auth header on a phone, public header, hub, 404 and error pages. Wordmark in `#0f172a` (`--text-primary`). |
-| `public/brand/kayedu-logo-on-dark.svg` | artboard **168 × 40** | **transparent** | The full logo for the **navy sidebar and auth panel** (`#0f172a`, `--bg-sidebar`). Wordmark light (`#ffffff`). |
-| `public/brand/kayedu-mark.svg` | artboard **64 × 64**, square | **transparent** (the tile carries its own colour) | The icon alone: the collapsed sidebar rail, the "Powered by KayEdu" credit. Must read at **16px** and on both light and navy. |
-| `app/icon.png` | **512 × 512** PNG | the tile's own colour; rounded corners may be transparent | The browser tab / PWA icon (Next serves it as `/icon.png` and writes the `<link>`). |
-| `app/apple-icon.png` | **180 × 180** PNG | **opaque, full-bleed square** (iOS rounds it itself — no transparent corners) | The iOS home-screen icon. |
-| `app/favicon.ico` | multi-size **16, 32, 48, 64** | the mark on its own colour | The legacy favicon. |
-| `app/opengraph-image.png` | **1200 × 630** PNG | **opaque** (the navy `#0f172a` today) | The link-preview image when a page is shared. |
-
-**Safe area.** Keep the mark's glyph inside the **central 75%** of its artboard (the 64 × 64 mark: inside 48 × 48) so a rounded or masked icon never clips it. On the 1200 × 630 share image keep everything inside the central **1000 × 500** — chat apps crop the edges. In the 168 × 40 logo keep **2px** clear on every side. The wordmark is Latin ("KayEdu") in both languages; **do not mirror** the logo in Arabic. SVGs should contain **outlined paths, not live text** (the page's font is not available inside an `<img>`; the placeholders use text only because they are placeholders). No embedded raster, no external references, no script. `check:design` reads the three PNG sizes and the SVG files' existence.
-
-### `KayEduLogo` and `PoweredByKayEdu`
-
-- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`** — heights 24 / 32 / 40px (the full logo's width follows from the 4.2 : 1 artboard; the mark is square). `tone` picks the full-logo file (`light` → `kayedu-logo.svg`, `dark` → `kayedu-logo-on-dark.svg`); the mark has one file for both. Its **alt text is a message** — `Shell.logoAlt` ("KayEdu logo" / "شعار كايإدو") — through next-intl; `decorative` blanks it where the words "KayEdu" sit beside it. It is a plain `<img>` (a static SVG has nothing for `next/image` to optimise); it carries `width`/`height`, so nothing shifts as it loads.
-- **`<PoweredByKayEdu tone="light | dark" />`** — the mark at 16px and "Powered by KayEdu" (`Shell.poweredBy` — "بدعم من كايإدو") in `text-xs` muted text. One line; never a link (a printout has nowhere to click).
+- **Installing.** The artwork goes in `brand-source/`; `npm run brand:import` shows what it would do and `-- --apply` writes `public/brand/*`, `app/icon.png` (512), `app/apple-icon.png` (180, opaque), `app/favicon.ico` (16, 32, 48, 64), `app/opengraph-image.png` (1200 × 630, opaque) and `lib/brand-assets.ts`. Any shape works, as an SVG or a PNG at least 120px tall. It trims empty edges, keeps the safe areas, and never stretches, recolours, mirrors or traces.
+- **`<KayEduLogo variant="full | mark" tone="light | dark" size="sm | md | lg" />`.** The **height is fixed**: 24 / 32 / 40px. The width follows the artwork's proportions in `lib/brand-assets.ts`, up to 128 / 192 / 288px; a wider logo is drawn smaller, whole. One place narrows or lowers it with the CSS variables (`max-md:[--logo-h:1.5rem]`, `max-sm:[--logo-max:6.5rem]`), never with `h-*` or `w-*`. LOGO1: the stacked logo is drawn taller in each place this way (160 on the auth panel, 56 above a card, 48 in the sidebar, 36 to 40 in a bar).
+- **`tone`.** `light` is the page's own surface, so it swaps to the on-dark file in dark mode; `dark` is the navy sidebar or panel. With no on-dark file (`BRAND_FULL_ON_DARK = null`) the normal logo sits on a white plate (`bg-logo-plate`, `rounded-md`, 4px). With **only** the on-dark file (`BRAND_FULL_NEEDS_PLATE_ON_LIGHT`, the case today) light pages draw it on the same plate in navy (`bg-sidebar`). The mark gets the plate too when the import found it unreadable on navy.
+- **Alt text** is a message, `Shell.logoAlt` ("KayEdu logo" / "شعار كايإدو"); `decorative` blanks it where the words "KayEdu" sit beside it.
+- **`<PoweredByKayEdu tone="light | dark" />`**: the mark at 16px and `Shell.poweredBy` in `text-xs` muted text. One line; never a link (a printout has nowhere to click).
 
 ### Where each appears
 
 | Surface | What is drawn |
 |---|---|
-| **Auth frame** — sign-in, register, invite, family, assistant and workspace joins, account-pending, select-center, and the two restricted pages | The full logo, **dark tone, `lg`**, on the navy panel from `lg`; the **light** full logo, `md`, in the header below `lg` (kept as an invisible spacer from `lg` so the language toggle stays put). The card itself carries no logo. |
+| **Auth frame** — sign-in, register, invite, family, assistant and workspace joins, account-pending, select-center, and the two restricted pages | The full logo, **dark tone, `lg`** (160px), on the navy panel from `lg`; the **light** full logo, `md` (56px), in the header below `lg` (kept as an invisible spacer from `lg` so the language toggle stays put). The card itself carries no logo. |
 | **Public header and Explore's shell** | The light full logo, `md`; in Explore it links to Explore. *(Z14: the same shell frames `/kayedu`, and the public footer carries the mark, `sm`, decorative beside "KayEdu — …".)* |
 | **404, error pages** | The root and locale error pages through `PublicHeader`; the print group's two through `PublicHeader` too. A group's other 404 and error pages render inside their own shell (the shell's own brand row). |
 | **Root landing** (`/`) | Never rendered — it only redirects (to Explore, the hub, or the one experience), so the logo is on whichever of those it lands on. |
@@ -1491,3 +1481,114 @@ Every `page.tsx` was read against 17.1–17.6 and captured with headless screens
 - **A row of verbs wraps.** A list row with a date and several buttons keeps the date in a fixed column (`w-40 shrink-0`) and lets the button group take the rest of the row and wrap (`flex-1 flex-wrap justify-end`) — never `shrink-0` on the group, which crushed the date and pushed the last button past the card (the assistant's class page at 1440).
 - **Motion where it helps, nowhere it slows the desk.** The teacher's Classes and Sessions lists and a class's upcoming sessions stagger in; **the newest "Recent check-in" at the desk pulses once** when a check-in lands (`NewestPulseList` — never on load; the scan field is free throughout). Nothing new animates on the desk's search, the reception session cards or any money control.
 - **No own spinners, no untokened transitions** anywhere in `app/` and `components/`: `Z17_MOTION_BYPASSES` is empty and stays the mechanism.
+
+---
+
+## 18. Opening hours, the request comparison and room availability (AA14)
+
+Decisions: D-AA14-6 … D-AA14-20 (00 §5.1).
+
+### 18.1 The opening-hours editor (Settings → Opening hours)
+
+- **The week** is one card of seven rows, Saturday first. A row is the day's name, a two-way **Open / Closed** choice, and two time selects in 15-minute steps, labelled in the reader's clock format. Below `sm` the name takes its own line and the two times share the next, each 44px. A closed day shows "Closed all day" in place of the times, never disabled fields.
+- **Copy to all days** and **Copy to weekdays (Sun–Thu)** sit on every row as quiet buttons; their accessible names say which day is copied. **Set all days** is above the rows. All of these change the form only; **Save hours** saves the seven days together.
+- **An error is on its row** (red text under the times) and in one line by the button.
+- **Special days** are a list under the week: the date, the hours or **Closed**, the note, then **Edit**, **Repeat next week** and **Delete**. Past ones are folded away. The dialog's calendar has two modes, several dates or a range; days that already have special hours are marked, and the form says they will be replaced.
+- **Sessions left outside** are shown in the confirmation: date, time, class, teacher and that day's new hours, at most 20, then "and N more". The note says that nothing is cancelled or moved. The button is **Save anyway**.
+
+### 18.2 The warning for staff
+
+The hours are lines in the same amber notice as a double booking (`SlotConflictNotice`, D-Z-FIX2), with the same single confirm button. The title names what is there: a double booking, the hours, or both. In a time picker, hours outside the day are **gray** (closed), a taken time is **red**, a time taken on some dates is **amber**; each has a word beside the colour and a line in the legend.
+
+### 18.3 Free and busy rooms, for a teacher
+
+`components/teacher/room-availability.tsx`, on the class, session and reschedule forms.
+
+- The **Preferred room** options read "Room 3 · 24 seats", linked pairs after single rooms. Once the time is known each has **Free**, or in red **Busy at this time** / **Busy on 3 of 12 dates**. The words carry the meaning, not the colour alone.
+- A busy room stays selectable. Choosing it puts a red note under the field: the branch will have to find another room.
+- The day's opening hours are a line under the date, before the times. Outside them the times are gray and the form refuses with that day's hours.
+- **Nothing says who is in a room**: no class, teacher or count, in the text, a tooltip or an accessible name.
+- One muted line at the end of the form: "If the branch changes your request, you'll have 3 days to confirm it."
+
+### 18.4 "You asked / The branch offers"
+
+`RequestOfferDiff` (`components/shared/request-offer-diff.tsx`), for the teacher who answers and the branch that waits.
+
+- Three columns from `sm`: the field, what was asked, what is offered. On a phone each field is a block, its name on top and the two versions side by side, each with its own small label. Never a sideways scroll.
+- **A changed field** has the amber surface, a **Changed** badge and the offered value in semibold. A list card shows only the changed fields; the dialog shows all of them.
+- **The split** is one line under the table for what the branch offers: the price, what the branch takes, what the teacher receives (semibold).
+- **Accept** is the primary button, **Decline** the quiet one, and only Decline asks "are you sure". The deadline is written as a date and time, not a countdown.
+- **Status:** "Waiting for you" (teacher) and "Waiting for the teacher" (branch) are amber; **Expired** is neutral.
+- On the teacher's Approvals these requests come first. On the branch's Approvals they are their own group, under the requests that still need an answer, and are not in its count.
+
+### 18.5 Opening hours for everyone else
+
+`BranchHours` is one 44px row with a clock: "Open today 10:00 AM – 10:00 PM" or "Closed today". Pressing it opens the week, today's row in medium weight, and the special days ahead. The staff header shows today's line only. A branch with no hours shows nothing at all.
+
+### 18.6 What a parent sees of money
+
+On a session: "Paid EGP 100.00" in the ordinary text colour; "EGP 100.00 · Refunded" and "EGP 100.00 · Voided" in words. **Purchases** is a card with one row for each sale: title and quantity, date and place, the amount at the end; a voided one keeps its amount with a **Voided** badge. Eight rows, then "Show more".
+
+## 19. Every screen size (UI1)
+
+Checked at fifteen sizes, from 360 to 3840px wide, in both languages and both themes. Browser zoom only changes the layout width, so these widths cover zoom too. There is no font scaling by screen size: zoom belongs to the user (D-UI1-2).
+
+### 19.1 Wide screens
+
+| Screen width | `--content-max` | What it means |
+|---|---|---|
+| up to 2399px | 112rem (1792px) | the full width beside the sidebar at 1920 |
+| from 150rem (2400px) | 140rem | 2560 monitors, or 1920 zoomed out to 75% |
+| from 190rem (3040px) | 160rem | TVs, or 1920 zoomed out to 50%; centred |
+
+- Two breakpoints exist only for this: `3xl:` (120rem) and `4xl:` (150rem). **Use them only to add columns to a grid of cards**: desk session cards 3 / 4 / 5, class cards 4 / 5 / 6, KPI rows of six in one line.
+- **Inputs are not stretched.** A form uses the room by placing cards side by side, or more fields in a row (a person's four names share one row from 60rem of their own container). Text keeps a line of about 80 characters.
+- **Explore** (`PublicShell`) grows the same way: 72rem, 80rem from `2xl`, 100rem from `3xl`, 128rem from `4xl`. `/kayedu` keeps its 72rem bands, header and footer.
+
+### 19.2 Page and section headers
+
+- `PageHeader`: the actions sit beside the title from `sm`, and wrap under it by themselves when the title would get less than 18rem. Never set a breakpoint for this on a page.
+- Several actions go in `HeaderActions`: two across on a phone, one wrapping row from `sm`.
+- `SectionHeader`: the same idea with 9rem, or 18rem when it has a description.
+- The buttons of a card, a list row or a section go in `RowActions` (`components/shared/action-bar.tsx`): two across on a phone, an odd last one across the whole row, one wrapping row from `sm`. Never one full row per button.
+- In all of them a long label takes two lines on a phone, never past the button's edge.
+- A block that only repeats the single row under it is not shown (the Earnings total with one branch).
+- A button is full width only while its row is stacked: a row that goes side by side at `sm` holds buttons with `sm:w-auto`, never `md:w-auto`. Between the two sizes the button takes the row and crushes the text beside it.
+- Two buttons in a card inside a grid follow the card's own width (`@container`), not the screen's: one above the other when the card is under 16.5rem inside.
+- A `StatCard` value in words ("No ratings yet") is a sentence, not a figure: 16px, 18px from `sm`, and it may wrap.
+
+### 19.3 Table lists
+
+A table list is `ListTable` + `ListHeader` + rows that use the `tbl:` variant. It reads **the list's own width**, not the screen's, so a list beside a sidebar or in half a window is never crushed.
+
+| The list's width | Layout |
+|---|---|
+| under 40rem | cards, one column |
+| 40 to 56rem | cards, two columns |
+| from 56rem | the table |
+
+A list with few columns (Settings) passes `short`: two columns from 34rem, the table from 43rem.
+
+- **Nothing that identifies a row is cut with "…".** Names, class names, rooms, phones and emails wrap.
+- A row's destructive verb is quiet (ghost). The confirmation carries the weight.
+
+### 19.4 Figures on a phone
+
+Every KPI row is two across from 360px, money included. `StatCard` steps the figure down by its length (20, 18 or 16px), so "EGP 11,818.50" fits half a phone. An odd last tile spans the row.
+
+### 19.5 Short windows
+
+`short:` applies when the window is under 31.25rem (500px) high: a phone on its side, or a small browser window (D-UI1-3).
+
+- Sticky bars let go: the app bar, the desk's session banner, the save bars. The exam taker keeps its countdown and its bottom bar, made smaller.
+- A dialog takes the height there is. Its body scrolls and its header and buttons stay in view.
+- On a phone, a dialog's main action is always above Cancel.
+- The navy panel of the signed-out pages stays on screen beside a form taller than the window.
+
+### 19.6 The next page is on its way
+
+Next keeps the old page on screen until the new one is ready. `NavigationProgress` (`components/shared/navigation-progress.tsx`, once, in the root layout) draws a 3px line in the brand colour along the top of the window while that lasts. It listens to every link, shows only after `--motion-pending-delay` (300ms), pulses gently (steady under reduced motion), and gives up after 12s. A link that changes only the query is left to `ResultsRegion`, which dims the list.
+
+### 19.7 An empty field is "required"
+
+A field nobody filled in says **This field is required**. "No longer available" and "no longer exists" are only for a choice that was made and has gone since. A form says it itself, in the page's language: `noValidate` on the form, so the browser's own bubble (in the browser's language) never gets there first.

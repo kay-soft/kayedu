@@ -42,11 +42,11 @@ export async function HubShell({
 
   return (
     <div className="min-h-dvh bg-canvas text-text-primary">
-      <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+      <header className="sticky top-0 z-20 short:static border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
         <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
           {/* Y23: the hub has no branch — KayEdu's logo, where the name had been. */}
           <span className="flex min-w-0 flex-1 items-center">
-            <KayEduLogo size="md" className="max-sm:h-6 max-sm:w-auto" />
+            <KayEduLogo size="md" className="[--logo-h:2.5rem] max-sm:[--logo-h:2.25rem] max-sm:[--logo-max:7rem]" />
           </span>
           <div className="content-edge-end ms-auto flex items-center sm:gap-2">
             <LocaleToggle />

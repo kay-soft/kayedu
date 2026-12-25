@@ -144,7 +144,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13; since UI2 only where `SIGNUP_PHONE_AUTOLINK` is on, D-UI2-2):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -787,6 +787,21 @@
 **Depends on.** A decision on the setting and its rule; an `Assessment` column; a read that returns only the average, never a row (rule 11's spirit); the lock (D-W08) if it may not change once a student has started.
 
 ---
+
+## 81. Opening hours past midnight
+
+**What it is.** A branch open from, say, 18:00 to 02:00, as one row on its opening hours.
+
+**Why deferred.** The user's decision for the first version (AA14, D-AA14-6): closing must be after opening on the same day, and the last closing time is 23:59. A session cannot cross midnight either, so hours that do would describe a time no session can be planned in.
+
+**Depends on.** Sessions that end on the next day (`Session` stores one date with a start and an end), then `lib/branch-hours.ts` and the two CHECKs on the hours tables.
+
+---
+
+## 83. Send only the texts a page needs (UI1)
+- **What:** every page carries all the texts of its language, about 400 KB before compression. Send each page the part it uses.
+- **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
+- **Depends on:** nothing.
 
 ## Also deferred (carried forward, no change in reasoning)
 

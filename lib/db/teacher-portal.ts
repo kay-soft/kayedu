@@ -10,7 +10,7 @@ import { teacherHistoryFloor } from "./visibility.ts";
 import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { ownedWorkspaceWhere } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { likeSearchToken } from "../like.ts";
+import { studentSearchWhere } from "../search.ts";
 
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string` (matches lib/db/sessions.ts). */
 const CANCELLED_STATUS: SessionStatus = "CANCELLED";
@@ -243,26 +243,9 @@ export function teacherSessionListWhere(filters: {
     AND: and,
   };
 
-  // SEC-61: LIKE pattern characters removed — Prisma cannot escape them. A
-  // query that was only such characters matches nobody, never everyone.
-  const typed = filters.studentQuery?.trim() ?? "";
-  const query = likeSearchToken(typed);
-  if (typed) {
-    const contains = { contains: query, mode: "insensitive" as const };
-    const studentMatch: Prisma.StudentProfileWhereInput = query === "" ? { id: { in: [] } } : {
-      OR: [
-        { studentCode: contains },
-        // Z12 (D-Z12): either of the person's names.
-        { firstName: contains },
-        { lastName: contains },
-        { firstNameAr: contains },
-        { lastNameAr: contains },
-        { user: { firstName: contains } },
-        { user: { lastName: contains } },
-        { user: { firstNameAr: contains } },
-        { user: { lastNameAr: contains } },
-      ],
-    };
+  // AA14 (U1): the one person search — a name or a student code, never a phone here.
+  const studentMatch = studentSearchWhere(filters.studentQuery ?? "", { phones: false, email: false });
+  if (studentMatch) {
     where.OR = [
       { classGroup: { enrollments: { some: { studentProfile: studentMatch } } } },
       { attendees: { some: { studentProfile: studentMatch } } },

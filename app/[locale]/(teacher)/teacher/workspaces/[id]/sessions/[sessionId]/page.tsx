@@ -49,6 +49,7 @@ import { WorkspaceJoinLinkCard } from "@/components/teacher/workspaces/workspace
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
+import { scheduledStart } from "@/lib/session-hours";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 /** The teacher's own six actions (W8d: the roster takes its actions from the page). */
@@ -210,6 +211,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                       date: dateKey(session.date),
                       startTime: session.startTime,
                       endTime: session.endTime,
+                      scheduledStartTime: scheduledStart(session),
                       live: displayStatus === "LIVE",
                       cut: null,
                       activePayments: rows.filter((row) => row.payment && !row.payment.refunded).length,

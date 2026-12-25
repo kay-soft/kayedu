@@ -532,7 +532,7 @@ export function DeletedBranches({ rows }: { rows: DeletedBranchRow[] }) {
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "restored" ? <FormMessage tone="success">{t("restore.done")}</FormMessage> : null}
       {rows.length > 0 ? (
-        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {rows.map((branch) => (
             <li key={branch.id}>
               <Card className="h-full">

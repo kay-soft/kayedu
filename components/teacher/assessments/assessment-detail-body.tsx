@@ -173,7 +173,7 @@ export async function AssessmentDetailBody({
                 )}
               </Card>
             ) : null}
-            <LinkButton href={routes.preview(row.id)} className="self-start">
+            <LinkButton href={routes.preview(row.id)} className="w-full">
               <Eye className="size-4" aria-hidden />
               {t("builder.preview")}
             </LinkButton>

@@ -219,6 +219,21 @@ export async function presentNotifications(
         text = t("kinds.WORKSPACE_JOINED", { name: name ? isolate(name) : fallback, workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback });
         break;
       }
+      // AA14 (U4): a request the branch changed — the teacher is told by when
+      // to answer; the branch, whose request it is and what came of it.
+      case "REQUEST_CHANGES_PROPOSED":
+      case "REQUEST_NEEDS_REVIEW":
+      case "REQUEST_TEACHER_DECLINED":
+      case "REQUEST_EXPIRED": {
+        const request = payload.requestId ? subjects.requests.get(payload.requestId) : undefined;
+        text = t(`kinds.${row.kind}`, {
+          type: request?.type ?? "other",
+          branch,
+          teacher: request?.teacher ? isolate(request.teacher) : fallback,
+          deadline: request?.confirmBy && branchRow ? formatDateTime(request.confirmBy, locale, branchRow.timeZone) : "none",
+        });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {

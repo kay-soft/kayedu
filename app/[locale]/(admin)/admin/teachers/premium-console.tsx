@@ -69,7 +69,7 @@ export function PremiumConsole({ todayIso, latestIso }: { todayIso: string; late
           <CardDescription>{t("lookup.description")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={dispatch} className="flex flex-col gap-2">
+          <form action={dispatch} noValidate className="flex flex-col gap-2">
             <input type="hidden" name="intent" value="lookup" />
             <input type="hidden" name="locale" value={locale} />
             <div className={FILTER_ROW_CLASS}>

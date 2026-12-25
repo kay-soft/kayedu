@@ -1,4 +1,5 @@
 import type {
+  ChangeRequestType,
   EnrollmentStatus,
   Notification,
   NotificationKind,
@@ -33,7 +34,7 @@ import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { localDisplayName } from "../person-name.ts";
+import { displayName, localDisplayName } from "../person-name.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -911,6 +912,8 @@ export type NotificationSubjects = {
   linkedPeople: Map<string, string>;
   /** AA10: a WORKSPACE_JOINED notice's person — `<centerId>:<studentProfileId>`, the workspace's own record. */
   workspaceProfiles: Map<string, string>;
+  /** AA14 (U4): a request the branch changed — by its id. */
+  requests: Map<string, { id: string; type: ChangeRequestType; teacher: string; confirmBy: Date | null }>;
 };
 
 /**
@@ -962,7 +965,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -972,8 +975,11 @@ export async function loadNotificationSubjects(
       assessmentIds: new Set<string>(),
       linkedUserIds: new Set<string>(),
       profileIds: new Set<string>(),
+      requestIds: new Set<string>(),
     };
     const payload = row.payload;
+    // AA14 (U4): what was asked, and by whom (this branch's record of them).
+    if (payload.requestId) entry.requestIds.add(payload.requestId);
     // AA10 (T33): the workspace's own record of who joined through a link.
     if (row.kind === "WORKSPACE_JOINED" && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
@@ -1033,7 +1039,7 @@ export async function loadNotificationSubjects(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
         const linkedIds = [...wanted.linkedUserIds];
-        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles] = await Promise.all([
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles, requests] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
@@ -1081,6 +1087,7 @@ export async function loadNotificationSubjects(
                 select: { id: true, ...LOCAL_NAME_SELECT },
               })
             : Promise.resolve([]),
+          wanted.requestIds.size ? requestSubjects(db, centerId, [...wanted.requestIds], locale) : Promise.resolve([]),
         ]);
         const linked = new Map<string, string>();
         for (const record of [...linkedMemberships, ...linkedProfiles]) {
@@ -1088,7 +1095,7 @@ export async function loadNotificationSubjects(
         }
         const profiles = new Map<string, string>();
         for (const record of joinedProfiles) profiles.set(`${centerId}:${record.id}`, localDisplayName(record, record.user, locale));
-        return { classes, sessions, assessments, linked, profiles };
+        return { classes, sessions, assessments, linked, profiles, requests };
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds, locale),
@@ -1127,7 +1134,32 @@ export async function loadNotificationSubjects(
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
     // AA10: "<centerId>:<studentProfileId>" → the workspace's own record's name.
     workspaceProfiles: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
+    requests: new Map(perCenter.flatMap((entry) => entry.requests.map((row) => [row.id, row] as const))),
   };
+}
+
+/** AA14 (U4): a request a notice names — its type, the teacher (this branch's record, else their account) and the deadline, as they are now. */
+async function requestSubjects(db: Db, centerId: string, ids: string[], locale: string) {
+  const rows = await db.changeRequest.findMany({
+    where: scopedWhere(centerId, { id: { in: ids } }),
+    select: { id: true, type: true, requestedBy: true, confirmBy: true },
+  });
+  const userIds = [...new Set(rows.map((row) => row.requestedBy))];
+  const [members, accounts] = await Promise.all([
+    db.membership.findMany({
+      where: scopedWhere(centerId, { userId: { in: userIds }, role: "TEACHER" as const }),
+      select: { userId: true, ...LOCAL_NAME_SELECT },
+    }),
+    db.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
+    }),
+  ]);
+  const names = new Map([
+    ...accounts.map((user) => [user.id, displayName(user, locale)] as const),
+    ...members.map((member) => [member.userId, localDisplayName(member, member.user, locale)] as const),
+  ]);
+  return rows.map((row) => ({ id: row.id, type: row.type, teacher: names.get(row.requestedBy) ?? "", confirmBy: row.confirmBy }));
 }
 
 /** Z13: a local record's name pair, with the account's as the fallback (rule 4). */

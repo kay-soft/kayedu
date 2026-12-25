@@ -1,4 +1,4 @@
-import { getLocale } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
 
 import {
@@ -13,8 +13,10 @@ import { navForExperience, withPendingCount } from "@/components/shell/nav";
 import { PauseBanner } from "@/components/shell/pause-banner";
 import { SupportBanner } from "@/components/shell/support-banner";
 import { branchName, orgGroupName } from "@/lib/branch-name";
-import { centreTimeZone } from "@/lib/scheduling";
+import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { rollupExperienceKey, staffExperienceKey } from "@/lib/auth/experiences";
+import { dayHoursText } from "@/lib/branch-hours-text";
+import { branchHoursFor } from "@/lib/db/branch-hours";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
 import { getPendingApprovalCounts } from "@/lib/auth/approval-counts";
@@ -48,7 +50,8 @@ export async function centerShell(): Promise<ShellFrame> {
   const showApprovalsBadge = !ctx.rollupOrganizationId && ctxCan(ctx, "approvals.manage");
   // U5: a platform admin's pause covering the branch's today — a read-only
   // banner above every page (never under "Whole Management", which is no branch).
-  const [relations, orgGroups, defaultCollapsed, approvalCounts, pause, unreadNotifications, experiences] = await Promise.all([
+  // AA14 (U2): the branch's hours today, under its name.
+  const [relations, orgGroups, defaultCollapsed, approvalCounts, pause, unreadNotifications, experiences, hoursToday, tHours] = await Promise.all([
     getUserCenterRelations(ctx.user.id),
     getOwnerOrgGroups(ctx.user.id),
     cookies().then((store) => store.get(SIDEBAR_COLLAPSED_COOKIE)?.value === "1"),
@@ -61,6 +64,8 @@ export async function centerShell(): Promise<ShellFrame> {
       ctx.user.id,
       ctx.rollupOrganizationId ? rollupExperienceKey(ctx.rollupOrganizationId) : staffExperienceKey(ctx.center.id),
     ),
+    ctx.rollupOrganizationId ? null : branchHoursFor(prisma, ctx.center.id, todayInTimezone(centreTimeZone(ctx.settings))),
+    getTranslations("BranchHours"),
   ]);
 
   // "Whole Management": the shell names the organization, never the
@@ -82,7 +87,7 @@ export async function centerShell(): Promise<ShellFrame> {
       nav,
       brand: rollupGroup
         ? brandFromRollup(ctx, orgGroupName(rollupGroup, locale))
-        : brandFromContext(ctx, locale),
+        : { ...brandFromContext(ctx, locale), note: hoursToday ? dayHoursText(hoursToday, tHours, locale) : undefined },
       // T6: Analytics is the only page with a roll-up meaning; every other
       // item is branch-scoped and stays visible but disabled, with a reason.
       disabledHrefs: rollupGroup

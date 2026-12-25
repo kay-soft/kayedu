@@ -85,7 +85,7 @@ export function PaymentHistory({ payments, premium }: { payments: PlatformPaymen
                       date: formatDateTime(payment.voidedAt!, locale, DEFAULT_TIMEZONE),
                     })}
                   </span>
-                  <span className="text-xs break-words text-text-secondary">“{payment.voidReason}”</span>
+                  <span className="text-xs break-words text-text-secondary"><bdi>“{payment.voidReason}”</bdi></span>
                 </span>
               ) : null}
             </div>

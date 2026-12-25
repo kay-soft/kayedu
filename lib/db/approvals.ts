@@ -27,11 +27,19 @@ import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } fro
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { weeklySlotsError } from "../scheduling.ts";
 import {
+  classRequestChanges,
+  rescheduleRequestChanges,
+  sessionRequestChanges,
+  type RequestChangeField,
+} from "../request-offers.ts";
+import { defaultCut } from "./request-terms.ts";
+import {
   readCancelRequest,
   readClassRequest,
   readEndClassRequest,
   readRescheduleRequest,
   readSessionRequest,
+  type RequestCut,
 } from "../teacher-requests.ts";
 import { cancelSession, rescheduleSession, type RescheduleSessionResult } from "./sessions.ts";
 import {
@@ -83,7 +91,11 @@ export const APPROVALS_PAGE_SIZE = 50;
 type Db = PrismaClient | Prisma.TransactionClient;
 
 const PENDING: ChangeRequestStatus = "PENDING";
+const AWAITING_TEACHER: ChangeRequestStatus = "AWAITING_TEACHER";
 const NEW_SESSION: ChangeRequestType = "NEW_SESSION";
+
+/** What staff answer a pending request with directly (AA14's offer and expiry have their own writers). */
+type RequestDecision = Exclude<ChangeRequestStatus, "PENDING" | "AWAITING_TEACHER" | "EXPIRED">;
 
 export type ResolveChangeRequestResult =
   | { ok: true; changeRequest: ChangeRequest }
@@ -93,7 +105,7 @@ export async function resolveChangeRequest(
   db: Db,
   centerId: string,
   changeRequestId: string,
-  decision: Exclude<ChangeRequestStatus, "PENDING">,
+  decision: RequestDecision,
   resolvedBy: string,
 ): Promise<ResolveChangeRequestResult> {
   const existing = await db.changeRequest.findFirst({
@@ -166,7 +178,7 @@ export async function resolveSessionRequest(
   db: PrismaClient,
   centerId: string,
   changeRequestId: string,
-  decision: Exclude<ChangeRequestStatus, "PENDING">,
+  decision: RequestDecision,
   resolvedBy: string,
   conflictPolicy: ConflictPolicy,
   // Only labels a conflict for display (`ScheduleConflict.className`, M13).
@@ -311,8 +323,95 @@ export type ApproveRequestError =
   | "notPending"
   | "forbidden"
   | "slotsRequired"
+  /** AA14 (U4): the teacher who accepts an offer taught here when it was made and no longer does. */
+  | "membershipEnded"
   | TeacherRefusal
   | "matchFound";
+
+/**
+ * AA14 (U4, D-AA14-16) — what an approve writer is doing:
+ * - `approve` (the default): staff approve a PENDING request. When what they
+ *   save differs from what the teacher asked in a field that matters
+ *   (`lib/request-offers.ts`) it is refused `needsTeacher`, and the caller
+ *   sends the teacher an offer instead (`lib/db/request-offers.ts`);
+ * - `check`: the same write, rolled back at the last step (`dryRun`) — an
+ *   offer is only sent if it could be created now;
+ * - `accept`: the teacher accepts the branch's offer (AWAITING_TEACHER, the
+ *   same offer, not past its time) and it is created.
+ */
+export type ApprovalStage =
+  | { kind: "approve" }
+  | { kind: "check" }
+  | { kind: "accept"; counterAt: Date; offeredBy: string | null; member: boolean };
+
+const APPROVE: ApprovalStage = { kind: "approve" };
+
+/** Staff changed what the teacher asked for: nothing was written, the teacher decides. */
+export type NeedsTeacher = { ok: false; error: "needsTeacher"; changed: RequestChangeField[] };
+
+class DryRunDone extends Error {
+  constructor() {
+    super("Checked, nothing written.");
+    this.name = "DryRunDone";
+  }
+}
+
+/** Runs an approve writer at stage `check`: its refusal, or "valid" once everything passed and was rolled back. */
+export async function dryRun<Result>(run: () => Promise<Result>): Promise<Result | "valid"> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof DryRunDone) return "valid";
+    throw error;
+  }
+}
+
+/** Locks the request row and re-checks it still stands where this stage needs it (a withdraw or another answer may have won). */
+async function lockRequest(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  requestId: string,
+  stage: ApprovalStage,
+  now: Date,
+): Promise<void> {
+  const [row] = await tx.$queryRaw<{ status: ChangeRequestStatus; counterAt: Date | null; confirmBy: Date | null }[]>`
+    SELECT "status", "counterAt", "confirmBy" FROM "ChangeRequest"
+    WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
+  if (!row) throw new RequestStepRefusal("notFound");
+  const stands =
+    stage.kind === "accept"
+      ? row.status === AWAITING_TEACHER &&
+        row.counterAt?.getTime() === stage.counterAt.getTime() &&
+        row.confirmBy !== null &&
+        row.confirmBy.getTime() > now.getTime()
+      : row.status === PENDING;
+  if (!stands) throw new RequestStepRefusal("notPending");
+}
+
+/** The request's last write of an approval, on the create's own transaction. */
+async function markApproved(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  requestId: string,
+  stage: ApprovalStage,
+  options: { actorUserId: string; now?: Date },
+  after: Prisma.InputJsonObject,
+): Promise<void> {
+  if (stage.kind === "check") throw new DryRunDone();
+  await tx.changeRequest.update({
+    where: { id: requestId },
+    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+  });
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId: options.actorUserId,
+    action: stage.kind === "accept" ? "changeRequest.teacherAccept" : "changeRequest.approve",
+    entityType: "ChangeRequest",
+    entityId: requestId,
+    before: { status: stage.kind === "accept" ? AWAITING_TEACHER : PENDING },
+    after: { status: "APPROVED", ...after, ...(stage.kind === "accept" ? { offeredBy: stage.offeredBy } : {}) },
+  });
+}
 
 /** The permissions an approval needs: the queue's, the writer's own, and adding a teacher. */
 export type ApproveRequestPermission = "approvals.manage" | "class.manage" | "session.manage" | "teacher.manage";
@@ -324,6 +423,10 @@ export type ApproveRequestOptions = {
   can: (permission: ApproveRequestPermission) => boolean;
   now?: Date;
   locale?: string;
+  /** AA14 (U4) — omitted: staff approve. */
+  stage?: ApprovalStage;
+  /** AA14 (U4) — the conflicts already agreed to, by `conflictKey` (instead of every one). */
+  knownConflicts?: ReadonlySet<string>;
 };
 
 type PendingRequest = { id: string; requestedBy: string; payload: Prisma.JsonValue; type: ChangeRequestType };
@@ -333,13 +436,14 @@ async function loadPendingRequest(
   centerId: string,
   requestId: string,
   type: ChangeRequestType,
+  stage: ApprovalStage,
 ): Promise<{ ok: true; request: PendingRequest; member: boolean } | { ok: false; error: "notFound" | "notPending" }> {
   const request = await db.changeRequest.findFirst({
     where: scopedWhere(centerId, { id: requestId, type }),
     select: { id: true, requestedBy: true, payload: true, type: true, status: true },
   });
   if (!request) return { ok: false, error: "notFound" };
-  if (request.status !== PENDING) return { ok: false, error: "notPending" };
+  if (request.status !== (stage.kind === "accept" ? AWAITING_TEACHER : PENDING)) return { ok: false, error: "notPending" };
   const membership = await db.membership.findFirst({
     where: scopedWhere(centerId, { userId: request.requestedBy, role: "TEACHER" as const, active: true }),
     select: { id: true },
@@ -349,10 +453,11 @@ async function loadPendingRequest(
 
 /**
  * The two writes every approval wraps around its create, on the create's own
- * transaction: `before` locks the request row, re-checks it is still PENDING
+ * transaction: `before` locks the request row, re-checks it is still waiting
  * (a second approver waits, then sees `notPending`) and — for a non-member —
  * adds the requester's own account as this branch's teacher; `after` marks it
- * APPROVED and writes `changeRequest.approve` with the created id.
+ * APPROVED and writes `changeRequest.approve` with the created id
+ * (`changeRequest.teacherAccept` when it is the teacher accepting an offer).
  */
 function approvalHooks(
   centerId: string,
@@ -362,17 +467,17 @@ function approvalHooks(
   created: "classGroupId" | "sessionId",
   outcome: { membershipAdded: boolean },
 ): WriteHooks {
+  const stage = options.stage ?? APPROVE;
   return {
     before: async (tx) => {
-      const locked = await tx.$queryRaw<{ status: ChangeRequestStatus }[]>`
-        SELECT "status" FROM "ChangeRequest" WHERE "id" = ${request.id} AND "centerId" = ${centerId} FOR UPDATE`;
-      if (locked.length === 0) throw new RequestStepRefusal("notFound");
-      if (locked[0].status !== PENDING) throw new RequestStepRefusal("notPending");
+      await lockRequest(tx, centerId, request.id, stage, options.now ?? new Date());
       const membership = await tx.membership.findFirst({
         where: scopedWhere(centerId, { userId: request.requestedBy, role: "TEACHER" as const, active: true }),
         select: { id: true },
       });
       if (membership) return;
+      // A teacher the branch removed since it made the offer is never added back by accepting it.
+      if (stage.kind === "accept" && stage.member) throw new RequestStepRefusal("membershipEnded");
       if (!options.can("teacher.manage")) throw new RequestStepRefusal("forbidden");
       const user = await tx.user.findUnique({
         where: { id: request.requestedBy },
@@ -396,29 +501,25 @@ function approvalHooks(
           actorUserId: options.actorUserId,
           linkUserId: null,
           accountUserId: request.requestedBy,
-          via: "changeRequest.approve",
+          via: stage.kind === "accept" ? "changeRequest.teacherAccept" : "changeRequest.approve",
           refusePrivileged: false,
         },
       );
       if (!added.ok) throw new RequestStepRefusal(added.error);
       outcome.membershipAdded = true;
     },
-    after: async (tx, createdId) => {
-      await tx.changeRequest.update({
-        where: { id: request.id },
-        data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
-      });
-      await writeAuditRow(tx, {
-        centerId,
-        actorUserId: options.actorUserId,
-        action: "changeRequest.approve",
-        entityType: "ChangeRequest",
-        entityId: request.id,
-        before: { status: "PENDING" },
-        after: { status: "APPROVED", [created]: createdId, membershipAdded: outcome.membershipAdded },
-      });
-    },
+    after: (tx, createdId) =>
+      markApproved(tx, centerId, request.id, stage, options, { [created]: createdId, membershipAdded: outcome.membershipAdded }),
   };
+}
+
+/** The cut the teacher was shown when they asked; an older request froze none, so the branch's default now stands in. */
+async function shownCutOf(
+  db: Db,
+  centerId: string,
+  details: { shownCut?: RequestCut | null; educationSystemId: string | null },
+): Promise<RequestCut | null> {
+  return details.shownCut === undefined ? defaultCut(db, centerId, details.educationSystemId) : details.shownCut;
 }
 
 export type ApproveClassRequestInput = Omit<ClassInput, "teacherId"> & { slots: ClassSlot[] };
@@ -426,13 +527,14 @@ export type ApproveClassRequestInput = Omit<ClassInput, "teacherId"> & { slots: 
 export type ApproveClassRequestResult =
   | { ok: true; classGroupId: string; teacherUserId: string; membershipAdded: boolean; report: SessionSyncReport }
   | { ok: false; error: ApproveRequestError }
+  | NeedsTeacher
   | Exclude<CreateClassResult, { ok: true }>;
 
 /**
  * Approve a `NEW_CLASS` request with the class staff typed (Y9). The teacher
  * is always the requester — never a posted id. Needs `approvals.manage` and
  * `class.manage`, plus `teacher.manage` when it adds the requester as a
- * teacher here.
+ * teacher here. AA14 (U4): with a changed field, `needsTeacher`.
  */
 export async function approveClassRequest(
   db: PrismaClient,
@@ -442,7 +544,8 @@ export async function approveClassRequest(
   options: ApproveRequestOptions,
 ): Promise<ApproveClassRequestResult> {
   if (!options.can("approvals.manage") || !options.can("class.manage")) return { ok: false, error: "forbidden" };
-  const loaded = await loadPendingRequest(db, centerId, requestId, "NEW_CLASS");
+  const stage = options.stage ?? APPROVE;
+  const loaded = await loadPendingRequest(db, centerId, requestId, "NEW_CLASS", stage);
   if (!loaded.ok) return loaded;
   if (!loaded.member && !options.can("teacher.manage")) return { ok: false, error: "forbidden" };
   // A request becomes a class with at least one weekly row (the New class dialog's rule).
@@ -450,12 +553,31 @@ export async function approveClassRequest(
 
   const outcome = { membershipAdded: false };
   const details = readClassRequest(loaded.request.payload);
+  if (stage.kind === "approve") {
+    const changed = classRequestChanges(details, await shownCutOf(db, centerId, details), {
+      ...input,
+      startDate: dateKey(input.startDate),
+      endDate: dateKey(input.endDate),
+      cut: { type: input.centerShareType, value: input.centerShareValue },
+      sessionBookingMode: input.sessionBookingMode ?? null,
+      maxBookingSeats: input.maxBookingSeats ?? null,
+      overCapacityEnabled: input.overCapacityEnabled ?? false,
+      maxStudents: input.maxStudents ?? null,
+    });
+    if (changed.length > 0) return { ok: false, error: "needsTeacher", changed };
+  }
   try {
     const result = await createClassWithSessions(
       db,
       centerId,
       { ...input, teacherId: loaded.request.requestedBy },
-      { confirmConflicts: options.confirmConflicts, actorUserId: options.actorUserId, now: options.now, locale: options.locale },
+      {
+        confirmConflicts: options.confirmConflicts,
+        knownConflicts: options.knownConflicts,
+        actorUserId: options.actorUserId,
+        now: options.now,
+        locale: options.locale,
+      },
       approvalHooks(centerId, loaded.request, details.contactPhone, options, "classGroupId", outcome),
     );
     if (!result.ok) return result;
@@ -502,6 +624,7 @@ export type ApproveSessionRequestInputRevision = {
 export type ApproveSessionRequestResult =
   | { ok: true; sessionId: string; teacherUserId: string; membershipAdded: boolean; conflicts: DatedConflict[] }
   | { ok: false; error: ApproveRequestError | "oneOffRequired" }
+  | NeedsTeacher
   | Exclude<CreateManualSessionResult, { ok: true }>;
 
 /**
@@ -510,7 +633,8 @@ export type ApproveSessionRequestResult =
  * (the class comes from the request, never the form); a one-time request a
  * one-time session with the price and cut staff set. The teacher is the
  * requester. Needs `approvals.manage` and `session.manage`, plus
- * `teacher.manage` when it adds the requester as a teacher here.
+ * `teacher.manage` when it adds the requester as a teacher here. AA14 (U4):
+ * with a changed field, `needsTeacher`.
  */
 export async function approveSessionRequest(
   db: PrismaClient,
@@ -520,7 +644,8 @@ export async function approveSessionRequest(
   options: ApproveRequestOptions,
 ): Promise<ApproveSessionRequestResult> {
   if (!options.can("approvals.manage") || !options.can("session.manage")) return { ok: false, error: "forbidden" };
-  const loaded = await loadPendingRequest(db, centerId, requestId, "NEW_SESSION");
+  const stage = options.stage ?? APPROVE;
+  const loaded = await loadPendingRequest(db, centerId, requestId, "NEW_SESSION", stage);
   if (!loaded.ok) return loaded;
   if (!loaded.member && !options.can("teacher.manage")) return { ok: false, error: "forbidden" };
 
@@ -528,6 +653,7 @@ export async function approveSessionRequest(
   const outcome = { membershipAdded: false };
   const writeOptions = {
     confirmConflicts: options.confirmConflicts,
+    knownConflicts: options.knownConflicts,
     actorUserId: options.actorUserId,
     now: options.now,
     locale: options.locale,
@@ -541,6 +667,46 @@ export async function approveSessionRequest(
     startTime: input.startTime,
     endTime: input.endTime,
   };
+  if (stage.kind === "approve") {
+    // An extra session: what the teacher asked for without saying so — the class's own rooms and price.
+    const ofClass = details.classGroupId
+      ? await db.classGroup.findFirst({
+          where: scopedWhere(centerId, { id: details.classGroupId }),
+          select: { roomId: true, extraRooms: { select: { roomId: true } }, price: true },
+        })
+      : null;
+    const oneOff = details.classGroupId ? null : (input.oneOff ?? null);
+    const changed = sessionRequestChanges(
+      details,
+      oneOff ? await shownCutOf(db, centerId, details) : null,
+      {
+        date: dateKey(input.date),
+        startTime: input.startTime,
+        endTime: input.endTime,
+        roomId: input.roomId,
+        extraRoomIds: input.extraRoomIds,
+        revision: input.revision ?? null,
+        classRevisionPrice: input.revision ? (input.classRevisionPrice ?? null) : null,
+        oneOff: oneOff
+          ? {
+              educationSystemId: oneOff.educationSystemId ?? null,
+              gradeId: oneOff.gradeId,
+              subjectId: oneOff.subjectId,
+              price: oneOff.price,
+              cut: { type: oneOff.centerShareType, value: oneOff.centerShareValue },
+            }
+          : null,
+      },
+      ofClass
+        ? {
+            roomId: ofClass.roomId,
+            extraRoomIds: ofClass.roomId ? ofClass.extraRooms.map((extra) => extra.roomId) : [],
+            price: ofClass.price,
+          }
+        : null,
+    );
+    if (changed.length > 0) return { ok: false, error: "needsTeacher", changed };
+  }
   try {
     let result: CreateManualSessionResult;
     if (details.classGroupId) {
@@ -633,6 +799,9 @@ export type ScheduleApprovalOptions = {
   can: (permission: ScheduleApprovalPermission) => boolean;
   now?: Date;
   locale?: string;
+  /** AA14 (U4) — a reschedule only: a cancel or an end-class request is approved as asked. */
+  stage?: ApprovalStage;
+  knownConflicts?: ReadonlySet<string>;
 };
 
 type ScheduleRequestRow = { id: string; payload: Prisma.JsonValue };
@@ -642,44 +811,15 @@ async function loadPendingSchedule(
   centerId: string,
   requestId: string,
   type: "RESCHEDULE_SESSION" | "CANCEL_SESSION" | "END_CLASS",
+  stage: ApprovalStage = APPROVE,
 ): Promise<{ ok: true; request: ScheduleRequestRow } | { ok: false; error: "notFound" | "notPending" }> {
   const request = await db.changeRequest.findFirst({
     where: scopedWhere(centerId, { id: requestId, type }),
     select: { id: true, payload: true, status: true },
   });
   if (!request) return { ok: false, error: "notFound" };
-  if (request.status !== PENDING) return { ok: false, error: "notPending" };
+  if (request.status !== (stage.kind === "accept" ? AWAITING_TEACHER : PENDING)) return { ok: false, error: "notPending" };
   return { ok: true, request };
-}
-
-/** Lock the request row and re-check it is still PENDING (a withdraw or a second approver may have won). */
-async function lockPendingRequest(tx: Prisma.TransactionClient, centerId: string, requestId: string): Promise<void> {
-  const locked = await tx.$queryRaw<{ status: ChangeRequestStatus }[]>`
-    SELECT "status" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
-  if (locked.length === 0) throw new RequestStepRefusal("notFound");
-  if (locked[0].status !== PENDING) throw new RequestStepRefusal("notPending");
-}
-
-async function markScheduleApproved(
-  tx: Prisma.TransactionClient,
-  centerId: string,
-  requestId: string,
-  options: ScheduleApprovalOptions,
-  after: Prisma.InputJsonObject,
-): Promise<void> {
-  await tx.changeRequest.update({
-    where: { id: requestId },
-    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
-  });
-  await writeAuditRow(tx, {
-    centerId,
-    actorUserId: options.actorUserId,
-    action: "changeRequest.approve",
-    entityType: "ChangeRequest",
-    entityId: requestId,
-    before: { status: "PENDING" },
-    after: { status: "APPROVED", ...after },
-  });
 }
 
 export type ApproveRescheduleInput = {
@@ -694,6 +834,7 @@ export type ApproveRescheduleInput = {
 export type ApproveRescheduleResult =
   | { ok: true; sessionId: string; newSessionId: string; conflicts: DatedConflict[] }
   | { ok: false; error: "forbidden" | "notFound" | "notPending" }
+  | NeedsTeacher
   | Exclude<RescheduleSessionResult, { ok: true }>;
 
 /**
@@ -702,7 +843,8 @@ export type ApproveRescheduleResult =
  * may change any of them. Needs `approvals.manage` and `session.manage` (the
  * staff Reschedule's own gate). The session comes from the request, never the
  * form. The move, the request's APPROVED status and the audit rows
- * (`session.reschedule`, `changeRequest.approve`) commit together.
+ * (`session.reschedule`, `changeRequest.approve`) commit together. AA14 (U4):
+ * with a changed date, time or room set, `needsTeacher`.
  */
 export async function approveRescheduleRequest(
   db: PrismaClient,
@@ -712,14 +854,30 @@ export async function approveRescheduleRequest(
   options: ScheduleApprovalOptions & { confirmConflicts: boolean; conflictPolicy: ConflictPolicy },
 ): Promise<ApproveRescheduleResult> {
   if (!options.can("approvals.manage") || !options.can("session.manage")) return { ok: false, error: "forbidden" };
-  const loaded = await loadPendingSchedule(db, centerId, requestId, "RESCHEDULE_SESSION");
+  const stage = options.stage ?? APPROVE;
+  const loaded = await loadPendingSchedule(db, centerId, requestId, "RESCHEDULE_SESSION", stage);
   if (!loaded.ok) return loaded;
-  const { sessionId } = readRescheduleRequest(loaded.request.payload);
+  const asked = readRescheduleRequest(loaded.request.payload);
+  const { sessionId } = asked;
   const before = await db.session.findFirst({
     where: scopedWhere(centerId, { id: sessionId }),
-    select: { date: true, startTime: true, endTime: true, roomId: true },
+    select: { date: true, startTime: true, endTime: true, roomId: true, extraRooms: { select: { roomId: true } } },
   });
   if (!before) return { ok: false, error: "notFound" };
+  if (stage.kind === "approve") {
+    const own = { roomId: before.roomId, extraRoomIds: before.roomId ? before.extraRooms.map((extra) => extra.roomId) : [] };
+    const changed = rescheduleRequestChanges(
+      asked,
+      {
+        date: dateKey(input.date),
+        startTime: input.startTime,
+        endTime: input.endTime,
+        ...(input.roomId !== undefined ? { roomId: input.roomId, extraRoomIds: input.extraRoomIds ?? [] } : own),
+      },
+      own,
+    );
+    if (changed.length > 0) return { ok: false, error: "needsTeacher", changed };
+  }
 
   try {
     const result = await rescheduleSession(
@@ -736,10 +894,11 @@ export async function approveRescheduleRequest(
       options.locale ?? "en",
       {
         confirmConflicts: options.confirmConflicts,
+        knownConflicts: options.knownConflicts,
         actorUserId: options.actorUserId,
         now: options.now,
         hooks: {
-          before: (tx) => lockPendingRequest(tx, centerId, requestId),
+          before: (tx) => lockRequest(tx, centerId, requestId, stage, options.now ?? new Date()),
           after: async (tx, newSessionId) => {
             const created = await tx.session.findFirstOrThrow({
               where: scopedWhere(centerId, { id: newSessionId }),
@@ -762,7 +921,7 @@ export async function approveRescheduleRequest(
                 changeRequestId: requestId,
               },
             });
-            await markScheduleApproved(tx, centerId, requestId, options, { sessionId, newSessionId });
+            await markApproved(tx, centerId, requestId, stage, options, { sessionId, newSessionId });
           },
         },
       },
@@ -815,7 +974,7 @@ export async function approveCancelRequest(
       before: { status: "SCHEDULED" },
       after: { status: "CANCELLED", changeRequestId: requestId },
     });
-    await markScheduleApproved(tx, centerId, requestId, options, { sessionId });
+    await markApproved(tx, centerId, requestId, APPROVE, options, { sessionId });
     return { ok: true, sessionId };
   }, WRITE_TRANSACTION_OPTIONS);
 }
@@ -885,8 +1044,8 @@ export async function approveEndClassRequest(
   }
 
   const hooks = (outcome: "ended" | "deactivated"): WriteHooks => ({
-    before: (tx) => lockPendingRequest(tx, centerId, requestId),
-    after: (tx) => markScheduleApproved(tx, centerId, requestId, options, { classGroupId, lastDate, outcome }),
+    before: (tx) => lockRequest(tx, centerId, requestId, APPROVE, options.now ?? new Date()),
+    after: (tx) => markApproved(tx, centerId, requestId, APPROVE, options, { classGroupId, lastDate, outcome }),
   });
 
   try {

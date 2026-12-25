@@ -1,5 +1,6 @@
 // Relative imports on purpose: the gates read these payloads outside the
 // Next.js runtime (`check:approvals`, `check:teacher-portal`, the seed).
+import type { RequestOffer } from "./request-offers.ts";
 import { parseTimeToMinutes, zonedClock, type WeeklySlotRow } from "./scheduling.ts";
 
 /**
@@ -8,10 +9,12 @@ import { parseTimeToMinutes, zonedClock, type WeeklySlotRow } from "./scheduling
  *
  * A request is a **proposal**: everything a teacher can say from the New class
  * dialog — the catalog pick, the weekly rows, the period, a proposed price per
- * session, the joining options — but never a room set or a centre cut (those
- * are the branch's alone). The branch edits all of it in the New class / New
- * session dialog before anything is created, so no value here is ever written
- * to a class or a session without a person saving it there.
+ * session, the joining options, a **wished** room (AA14) — but never a room set
+ * or a centre cut that binds the branch (those are the branch's alone). The
+ * branch edits all of it in the New class / New session dialog before anything
+ * is created, so no value here is ever written to a class or a session without
+ * a person saving it there. AA14 (U4): what the branch changed goes back to the
+ * teacher to confirm (`lib/request-offers.ts`), in this same shape.
  *
  * Old payloads still read: a pre-Y9 class request is one weekly row
  * (`dayOfWeek`/`startTime`/`endTime`) with no period, price or joining; a
@@ -65,6 +68,19 @@ export function pastRequestRefusal(
 
 export type RequestBookingMode = "OFF" | "INSTANT" | "APPROVAL";
 
+/** A branch's cut: whole piastres, or a percentage. */
+export type RequestCut = { type: "FIXED" | "PERCENTAGE"; value: number };
+
+/**
+ * AA14 — what a request carries beside the proposal (all absent on an older
+ * one): the room the teacher would like, with the rooms linked to it (a wish —
+ * the branch gives the rooms), and the branch's cut they were **shown** when
+ * they asked (AA4), frozen so the branch's answer is compared with what they
+ * saw. `shownCut` null = the branch had none; undefined = an older request.
+ */
+type RequestWish = { preferredRoomId?: string | null; preferredExtraRoomIds?: string[] };
+type ShownCut = { shownCut?: RequestCut | null };
+
 export type ClassRequestDetails = {
   educationSystemId: string | null;
   subjectId: string | null;
@@ -83,7 +99,8 @@ export type ClassRequestDetails = {
   note: string | null;
   /** A non-member's phone, normalised (`lib/phone.ts`) — shown to staff, never an identity key. */
   contactPhone: string | null;
-};
+} & RequestWish &
+  ShownCut;
 
 export type SessionRequestDetails = {
   /** Set for an extra session on one of the teacher's classes; null = a one-time session. */
@@ -108,7 +125,8 @@ export type SessionRequestDetails = {
    * session dialog; a pre-Y16 payload reads false.
    */
   revision: boolean;
-};
+} & Pick<RequestWish, "preferredExtraRoomIds"> &
+  ShownCut;
 
 type Json = Record<string, unknown>;
 
@@ -122,6 +140,20 @@ const int = (value: unknown): number | null =>
   typeof value === "number" && Number.isInteger(value) ? value : null;
 
 const bool = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+
+const readRooms = (row: Json) => ({
+  preferredRoomId: text(row.preferredRoomId),
+  preferredExtraRoomIds: Array.isArray(row.preferredExtraRoomIds)
+    ? row.preferredExtraRoomIds.flatMap((id) => text(id) ?? [])
+    : [],
+});
+
+function readShownCut(row: Json): RequestCut | null | undefined {
+  if (row.shownCut === undefined) return undefined;
+  const cut = asObject(row.shownCut);
+  const value = int(cut.value);
+  return (cut.type === "FIXED" || cut.type === "PERCENTAGE") && value !== null ? { type: cut.type, value } : null;
+}
 
 const MODES: readonly RequestBookingMode[] = ["OFF", "INSTANT", "APPROVAL"];
 
@@ -160,6 +192,8 @@ export function readClassRequest(payload: unknown): ClassRequestDetails {
     maxBookingSeats: int(row.maxBookingSeats),
     note: text(row.note),
     contactPhone: text(row.contactPhone),
+    ...readRooms(row),
+    shownCut: readShownCut(row),
   };
 }
 
@@ -176,10 +210,11 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
     date: text(row.date) ?? "",
     startTime: text(row.startTime) ?? "",
     endTime: text(row.endTime) ?? "",
-    preferredRoomId: text(row.preferredRoomId),
+    ...readRooms(row),
     note: text(row.note),
     contactPhone: text(row.contactPhone),
     revision: bool(row.revision) ?? false,
+    shownCut: readShownCut(row),
   };
 }
 
@@ -201,14 +236,20 @@ export function requestPriceMissing(proposedPrice: number | null): boolean {
   return proposedPrice === null || !Number.isInteger(proposedPrice) || proposedPrice <= 0;
 }
 
-/** The stored shape of a new class request (what `readClassRequest` reads back). */
-export function classRequestPayload(details: ClassRequestDetails): Record<string, unknown> {
+/**
+ * The stored shape of a new class request (what `readClassRequest` reads back).
+ * With `offer` (AA14, U4) it is the branch's version of one — the same shape
+ * plus what only the branch sets; its price may be 0, as in the New class dialog.
+ */
+export function classRequestPayload(details: ClassRequestDetails, offer?: RequestOffer): Record<string, unknown> {
+  if (offer) return { v: REQUEST_PAYLOAD_VERSION, ...details, offer };
   if (requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
 
-/** The stored shape of a new session request. */
-export function sessionRequestPayload(details: SessionRequestDetails): Record<string, unknown> {
+/** The stored shape of a new session request; with `offer`, the branch's version of one. */
+export function sessionRequestPayload(details: SessionRequestDetails, offer?: RequestOffer): Record<string, unknown> {
+  if (offer) return { v: REQUEST_PAYLOAD_VERSION, ...details, offer };
   if (details.classGroupId === null && requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
@@ -236,7 +277,7 @@ export type RescheduleRequestDetails = {
   endTime: string;
   /** Optional for a reschedule. */
   reason: string | null;
-};
+} & RequestWish;
 
 export type CancelRequestDetails = {
   sessionId: string;
@@ -260,6 +301,7 @@ export function readRescheduleRequest(payload: unknown): RescheduleRequestDetail
     startTime: text(row.startTime) ?? "",
     endTime: text(row.endTime) ?? "",
     reason: text(row.reason),
+    ...readRooms(row),
   };
 }
 
@@ -290,7 +332,7 @@ export type ScheduleRequest =
   | { type: "CANCEL_SESSION"; details: CancelRequestDetails }
   | { type: "END_CLASS"; details: EndClassRequestDetails };
 
-/** The stored shape of a schedule request (what the readers above read back). */
-export function scheduleRequestPayload(request: ScheduleRequest): Record<string, unknown> {
-  return { v: REQUEST_PAYLOAD_VERSION, ...request.details };
+/** The stored shape of a schedule request (what the readers above read back); with `offer`, the branch's version of a reschedule. */
+export function scheduleRequestPayload(request: ScheduleRequest, offer?: RequestOffer): Record<string, unknown> {
+  return { v: REQUEST_PAYLOAD_VERSION, ...request.details, ...(offer ? { offer } : {}) };
 }

@@ -64,8 +64,20 @@
  *     workspace product always settled at a 0 cut; the period (30 days,
  *     custom); the Sales tab's buyers (the teacher's students named, others
  *     not, a branch walk-in's typed name never); no settlement read.
+ * One form, one sale (docs/10 §5.7) adds section 15:
+ * 15. the same form sent again, and several times at the same moment — the
+ *     desk's check-in, enrol and check in, the Sell dialog, a workspace's Sell
+ *     and Record payment — is one sale, and every answer is that sale, also
+ *     after the last copy, a new price, End session or a void; a new form is a
+ *     real second sale; the number with other content or at another branch is
+ *     refused; a refusal leaves the number free; ids only in its row; every
+ *     selling form and action carries it (static).
+ * UI1 (docs/05 entry 82) adds section 16 (scripts/lib/ui1-form-cases.ts):
+ * 16. the same rule for Pay teacher on a workbook and for its stock (received,
+ *     returned, lost; also in a workspace).
  * Needs a reachable (staging or local) database; cleans up after itself.
  */
+import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -75,9 +87,11 @@ import { teacherWorkbookLine, workbookSalesTotals } from "../lib/db/analytics.ts
 import { createAttendance } from "../lib/db/attendance.ts";
 import { recordPayment, sessionReceiptTotals, voidPayment, writePaymentRecordAudit } from "../lib/db/payments.ts";
 import { closeSession } from "../lib/db/session-lifecycle.ts";
+import { earlierSales } from "../lib/db/offline-mutations.ts";
 import {
   attachSessionWorkbook,
   detachSessionWorkbook,
+  earlierSalesOfAttendee,
   offeredWorkbooks,
   sellSessionWorkbooksOrThrow,
   sessionWorkbookTotals,
@@ -88,7 +102,10 @@ import {
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { scopedWith } from "../lib/db/scoped.ts";
+import { enrolAndCheckIn } from "../lib/db/staff-add.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
+import { workspaceRecordPayment } from "../lib/db/workspace-attendance.ts";
+import { workspaceCreateWorkbook, workspaceSellWorkbook } from "../lib/db/workspace-workbooks.ts";
 import { createWorkspace } from "../lib/db/workspaces.ts";
 import { mergeTeacherSales, sumPlaces, teacherProductsAt, teacherSalesAt } from "../lib/db/teacher-workbooks.ts";
 import {
@@ -104,7 +121,9 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import { workbookSaleSplit } from "../lib/money.ts";
+import { workbookFormCases, workspaceStockFormCase } from "./lib/ui1-form-cases.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { workbookPurchasesFrom, workbookSaleSchema } from "../lib/validation/workbooks.ts";
 
 const prisma = await gatePrisma();
 const ROOT = join(import.meta.dirname, "..");
@@ -169,7 +188,7 @@ async function student(centerId: string, code: string) {
 }
 
 function ctxFor(centerId: string, role: string) {
-  return { center: { id: centerId }, user: { locale: "en" }, role, isPlatformAdmin: false, settings: null };
+  return { center: { id: centerId }, locale: "en", role, isPlatformAdmin: false, settings: null };
 }
 
 async function main() {
@@ -417,9 +436,9 @@ async function main() {
   );
   const teacherPage = readFileSync(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "workbooks", "page.tsx"), "utf8");
   check(
-    "The teacher page asserts workbook.own.view and reads only teacherId = the signed-in teacher (static)",
+    // AA8 (T48), OLD -> NEW approved at AA13 (item 10): the page lists nothing itself; the next check covers its reads.
+    "The teacher page asserts workbook.own.view (static)",
     /requirePermission\(ctx, "workbook\.own\.view"\)/.test(teacherPage) &&
-      /workbooks\.list\(\{ teacherId: branch\.user\.id \}\)/.test(teacherPage) &&
       !/Action\(/.test(teacherPage),
   );
   const teacherLoader = readFileSync(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "workbooks", "load-products.ts"), "utf8");
@@ -544,6 +563,7 @@ async function main() {
   await z7Section({ centerA, centerB, manager, desk, teacher, ownClass, methodA, buyer });
   await z8Section({ centerA });
   await teacherViewSection({ centerA, manager, desk, teacher, ownClass, methodA, buyer });
+  await formNumberSection({ centerA, centerB, manager, desk, teacher, methodA, methodB });
 }
 
 // ── 10. Y14 — workbooks bought at a session ──────────────────────────────────
@@ -1660,6 +1680,421 @@ async function teacherViewSection(f: { centerA: Row; manager: Row; desk: Row; te
   check(
     "AA8 (rule 15): the workspace sale reaches no settlement — no claim, and a 0 centre share",
     wsSale.ok && wsSale.sale.centerShareSnapshot === 0 && (await prisma.settlementClaim.count({ where: { centerId: W } })) === 0,
+  );
+}
+
+// ── 15. One form, one sale (docs/10 §5.7) ─────────────────────────────────────
+
+async function formNumberSection(f: {
+  centerA: Row;
+  centerB: Row;
+  manager: Row;
+  desk: Row;
+  teacher: Row;
+  methodA: Row;
+  methodB: Row;
+}) {
+  console.log("\n15. One form, one sale — the same form sent again");
+  const A = f.centerA.id;
+  const tx = <T,>(fn: (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) => prisma.$transaction(fn);
+  const today = todayInTimezone(DEFAULT_TIMEZONE);
+  // Its own class: the other sections use up the shared class's slots today.
+  const group = await prisma.classGroup.create({
+    data: scopedData(A, { teacherId: f.teacher.id, price: 10_000, startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31") }),
+  });
+  const live = await prisma.session.create({
+    data: {
+      centerId: A, classGroupId: group.id, teacherId: f.teacher.id, date: today, startTime: "00:00", endTime: "23:59",
+      priceSnapshot: 10_000, timezone: DEFAULT_TIMEZONE, centerShareType: "PERCENTAGE", centerShareValue: 20,
+    },
+  });
+  const makeBook = async (title: string, price: number, copies: number) => {
+    const made = await tx((t) =>
+      createWorkbook(t, {
+        centerId: A, actorUserId: f.manager.id, teacherId: f.teacher.id, title, price, centerShareType: "PERCENTAGE", centerShareValue: 20,
+        classGroupId: group.id, initialCopies: copies,
+      }),
+    );
+    if (!made.ok) throw new Error(`form-number fixture: ${made.error}`);
+    return made.workbookId;
+  };
+  const arrive = async (code: string) => {
+    const profile = await student(A, code);
+    const attendee = await createAttendance(prisma, {
+      centerId: A, sessionId: live.id, studentProfileId: profile.id, enrollmentId: null, isDropIn: true, recordedBy: f.desk.id,
+    });
+    return { profile, attendee };
+  };
+  const salesFor = (workbookId: string) => prisma.workbookSale.findMany({ where: { centerId: A, workbookId } });
+  const saleAudits = (ids: string[]) => prisma.auditLog.count({ where: { centerId: A, action: "workbook.sale", entityId: { in: ids } } });
+
+  /** The money part of `checkInAction`, as the desk's Retry sends it: the same transaction, the same form number. */
+  type Purchases = Parameters<typeof sellSessionWorkbooksOrThrow>[1]["purchases"];
+  const deskForm = (who: { profile: Row; attendee: Row }, mutationId: string, purchases: Purchases) =>
+    prisma
+      .$transaction(async (t) => {
+        const recorded = await recordPayment(t, A, who.attendee.id, f.methodA.id, f.desk.id);
+        if (recorded.ok) await writePaymentRecordAudit(t, A, f.desk.id, recorded.payment);
+        if (!recorded.ok && recorded.error !== "alreadyPaid") return { error: recorded.error as string, sold: null };
+        const sold = await sellSessionWorkbooksOrThrow(t, {
+          centerId: A, sessionId: live.id, purchases, paymentMethodId: f.methodA.id,
+          buyer: { kind: "student", studentProfileId: who.profile.id }, sessionAttendeeId: who.attendee.id, actorUserId: f.desk.id, mutationId,
+        });
+        return { error: null, sold };
+      })
+      .catch((error: unknown) => {
+        if (error instanceof SessionWorkbookRefusal) return { error: error.error as string, sold: null };
+        throw error;
+      });
+
+  const deskBook = await makeBook(`${TITLE} retry desk`, 5_000, 20);
+  const one = await arrive("WBC-R1");
+  const form1 = randomUUID();
+  const tick = [{ workbookId: deskBook, quantity: 1, expectedUnitPrice: 5_000 }];
+  const answered = await deskForm(one, form1, tick);
+  const retried = await deskForm(one, form1, tick);
+  const deskSales = await salesFor(deskBook);
+  check(
+    "The desk's form sent again (the first answer was lost): one payment, ONE workbook sale, one audit row, and the earlier sale is the answer",
+    (await prisma.payment.count({ where: { centerId: A, sessionAttendeeId: one.attendee.id } })) === 1 &&
+      deskSales.length === 1 && (await saleAudits(deskSales.map((sale) => sale.id))) === 1 &&
+      (await workbookFiguresFor(prisma, A, deskBook)).onHand === 19 &&
+      retried.error === null && retried.sold?.sales[0]?.id === answered.sold?.sales[0]?.id,
+    `${deskSales.length} sale(s), on hand ${(await workbookFiguresFor(prisma, A, deskBook)).onHand}`,
+  );
+
+  const two = await arrive("WBC-R2");
+  const form2 = randomUUID();
+  const together = await Promise.all(Array.from({ length: 4 }, () => deskForm(two, form2, tick)));
+  const twoSales = (await salesFor(deskBook)).filter((sale) => sale.studentProfileId === two.profile.id);
+  check(
+    "The desk's form sent four times at the same moment: one payment, ONE sale, and every answer is that sale",
+    (await prisma.payment.count({ where: { centerId: A, sessionAttendeeId: two.attendee.id } })) === 1 &&
+      twoSales.length === 1 && together.every((answer) => answer.error === null && answer.sold?.sales.length === 1 && answer.sold.sales[0].id === twoSales[0].id),
+    `${twoSales.length} sale(s)`,
+  );
+
+  const dialogBook = await makeBook(`${TITLE} retry dialog`, 3_000, 20);
+  const dialog = (mutationId: string, input: Partial<Parameters<typeof sellWorkbook>[1]> = {}) =>
+    tx((t) =>
+      sellWorkbook(t, {
+        centerId: A, workbookId: dialogBook, quantity: 1, expectedUnitPrice: 3_000, paymentMethodId: f.methodA.id,
+        buyer: { kind: "walkIn", name: WALK_IN }, actorUserId: f.desk.id, mutationId, ...input,
+      }),
+    );
+  const form3 = randomUUID();
+  const sold3 = await dialog(form3);
+  const again3 = await dialog(form3);
+  check(
+    "The Sell dialog's form sent again: ONE sale, and the earlier sale is the answer",
+    sold3.ok && again3.ok && again3.sale.id === sold3.sale.id && (await salesFor(dialogBook)).length === 1,
+    `${(await salesFor(dialogBook)).length} sale(s)`,
+  );
+  const form4 = randomUUID();
+  const race4 = await Promise.all(Array.from({ length: 6 }, () => dialog(form4)));
+  const ids4 = new Set(race4.map((result) => (result.ok ? result.sale.id : result.error)));
+  check(
+    "The Sell dialog's form sent six times at the same moment: ONE sale, and every answer is that sale",
+    ids4.size === 1 && race4.every((result) => result.ok) && (await salesFor(dialogBook)).length === 2,
+    `${(await salesFor(dialogBook)).length - 1} sale(s)`,
+  );
+
+  // A real second sale, and the same number with something else in it.
+  const secondForm = await dialog(randomUUID());
+  check(
+    "A real second sale — a new form, the same buyer and workbook — is a second sale",
+    secondForm.ok && sold3.ok && secondForm.sale.id !== sold3.sale.id && (await salesFor(dialogBook)).length === 3,
+  );
+  const otherContent = await Promise.all([
+    dialog(form3, { quantity: 2 }),
+    dialog(form3, { buyer: { kind: "walkIn", name: "Someone else" } }),
+    dialog(form3, { expectedUnitPrice: 2_999 }),
+  ]);
+  const otherBranch = await tx((t) =>
+    sellWorkbook(t, {
+      centerId: f.centerB.id, workbookId: dialogBook, quantity: 1, expectedUnitPrice: 3_000, paymentMethodId: f.methodB.id,
+      buyer: { kind: "walkIn", name: WALK_IN }, actorUserId: f.desk.id, mutationId: form3,
+    }),
+  );
+  check(
+    "The same number with other content, or from another branch, is refused (formAlreadyUsed) with no detail, and nothing is written",
+    [...otherContent, otherBranch].every((result) => JSON.stringify(result) === JSON.stringify({ ok: false, error: "formAlreadyUsed" })) &&
+      (await salesFor(dialogBook)).length === 3,
+    JSON.stringify([...otherContent, otherBranch]),
+  );
+  const three = await arrive("WBC-R3");
+  const reused = await deskForm(three, form1, tick);
+  check(
+    "At the desk a number already used rolls the payment back with the sale: nothing is recorded",
+    reused.error === "formAlreadyUsed" && (await prisma.payment.count({ where: { sessionAttendeeId: three.attendee.id } })) === 0,
+    JSON.stringify(reused),
+  );
+
+  // A refusal leaves the number free: the form is corrected and sent again.
+  const form5 = randomUUID();
+  const refused5 = await dialog(form5, { quantity: 500 });
+  const stored5 = await prisma.offlineMutation.count({ where: { id: form5 } });
+  const corrected5 = await dialog(form5, { quantity: 2 });
+  check(
+    "A refused form records no number: corrected and sent again, it sells once",
+    !refused5.ok && refused5.error === "notEnoughStock" && stored5 === 0 && corrected5.ok && corrected5.sale.quantity === 2,
+  );
+
+  // The world moved between the two copies of one form.
+  const lastBook = await makeBook(`${TITLE} retry last copy`, 4_000, 1);
+  const shortBook = await makeBook(`${TITLE} retry short`, 2_000, 1);
+  const form6 = randomUUID();
+  const both = [
+    { workbookId: lastBook, quantity: 1, expectedUnitPrice: 4_000 },
+    { workbookId: shortBook, quantity: 2, expectedUnitPrice: 2_000 },
+  ];
+  const first6 = await deskForm(three, form6, both);
+  const later6 = await deskForm(three, form6, both);
+  // By field: jsonb gives an object's keys back in its own order.
+  const ranOut = (result: typeof first6) => (result.sold?.outOfStock ?? []).map((row) => `${row.workbookId} ${row.onHand}`).join();
+  check(
+    "The retry of a form that sold the last copy is that sale, not \"out of stock\"; what had run out then is reported again as it was",
+    first6.sold?.sales.length === 1 && later6.sold?.sales.length === 1 && later6.sold.sales[0].id === first6.sold.sales[0].id &&
+      ranOut(first6) === `${shortBook} 1` && ranOut(later6) === ranOut(first6) && (await salesFor(shortBook)).length === 0,
+    JSON.stringify([first6.error, later6.error, later6.sold?.outOfStock]),
+  );
+  const four = await arrive("WBC-R4");
+  const form7 = randomUUID();
+  const nothing7 = await deskForm(four, form7, [{ workbookId: shortBook, quantity: 2, expectedUnitPrice: 2_000 }]);
+  check(
+    "A form whose workbooks had all run out sold nothing, so its number stays unused",
+    nothing7.sold?.sales.length === 0 && (await prisma.offlineMutation.count({ where: { id: form7 } })) === 0,
+  );
+
+  // Enrol and check in: the first copy enrols and sells, the retry takes the ordinary path.
+  const enrolForm = (who: Row, mutationId: string) =>
+    enrolAndCheckIn(prisma, {
+      centerId: A, session: { id: live.id, classGroupId: group.id }, studentProfileId: who.id, actorUserId: f.desk.id,
+      paymentMethodId: f.methodA.id, purchases: tick, mutationId,
+    });
+  const joiner = await student(A, "WBC-R5");
+  const form8 = randomUUID();
+  const enrolled = await enrolForm(joiner, form8);
+  const retry8 = enrolled.ok ? await deskForm({ profile: joiner, attendee: enrolled.attendee }, form8, tick) : null;
+  const pair = await student(A, "WBC-R6");
+  const form9 = randomUUID();
+  const twice9 = await Promise.all([enrolForm(pair, form9), enrolForm(pair, form9)]);
+  const answer9 = await earlierSales(prisma, {
+    centerId: A, mutationId: form9, sessionId: live.id, paymentMethodId: f.methodA.id, buyer: { kind: "student", studentProfileId: pair.id }, purchases: tick,
+  });
+  const salesTo = (who: Row) => prisma.workbookSale.count({ where: { centerId: A, studentProfileId: who.id } });
+  check(
+    "Enrol and check in, sent again: ONE sale, and it is the answer",
+    enrolled.ok && enrolled.workbooks?.sales.length === 1 && retry8?.sold?.sales[0]?.id === enrolled.workbooks.sales[0].id && (await salesTo(joiner)) === 1,
+    JSON.stringify(enrolled.ok ? retry8?.error : enrolled),
+  );
+  check(
+    "Enrol and check in, twice at the same moment: one goes through, ONE sale, and the refused copy finds that sale to answer with",
+    twice9.filter((result) => result.ok).length === 1 && (await salesTo(pair)) === 1 &&
+      answer9 !== null && answer9 !== "formAlreadyUsed" && answer9.sales.length === 1,
+    JSON.stringify(twice9.map((result) => (result.ok ? "ok" : result.error))),
+  );
+
+  // The roster's Record payment: refused as already paid, its earlier sales are found by the row.
+  const rosterForm = { centerId: A, sessionAttendeeId: one.attendee.id, paymentMethodId: f.methodA.id, purchases: tick };
+  const roster1 = await earlierSalesOfAttendee(prisma, { ...rosterForm, mutationId: form1 });
+  const rosterNew = await earlierSalesOfAttendee(prisma, { ...rosterForm, mutationId: randomUUID() });
+  check(
+    "The roster's Record payment sent again finds what it sold; a new form on a paid row finds nothing (already paid)",
+    roster1 !== null && roster1 !== "formAlreadyUsed" && roster1.sales[0]?.id === deskSales[0].id && rosterNew === null,
+  );
+
+  // Voided, repriced, closed: the earlier result stands and nothing is sold again.
+  if (sold3.ok) await tx((t) => voidWorkbookSale(t, { centerId: A, saleId: sold3.sale.id, reason: VOID_REASON, actorUserId: f.desk.id }));
+  const afterVoid = await dialog(form3);
+  await tx((t) =>
+    updateWorkbook(t, {
+      centerId: A, workbookId: deskBook, actorUserId: f.manager.id, title: `${TITLE} retry desk`, classGroupId: group.id, price: 5_500,
+      centerShareType: "PERCENTAGE", centerShareValue: 20, active: true,
+    }),
+  );
+  await closeSession(prisma, A, live.id, { closedBy: f.manager.id });
+  const beforeClosedRetry = await prisma.workbookSale.count({ where: { centerId: A } });
+  const afterClose = await tx((t) =>
+    sellSessionWorkbooksOrThrow(t, {
+      centerId: A, sessionId: live.id, purchases: tick, paymentMethodId: f.methodA.id, buyer: { kind: "student", studentProfileId: one.profile.id },
+      sessionAttendeeId: one.attendee.id, actorUserId: f.desk.id, mutationId: form1,
+    }),
+  );
+  const frozen = await prisma.workbookSale.findUniqueOrThrow({ where: { id: deskSales[0].id } });
+  check(
+    "A sale voided since is not sold again, and after a new price and End session the retry still answers with the earlier sale, its money unchanged",
+    afterVoid.ok && sold3.ok && afterVoid.sale.id === sold3.sale.id && afterVoid.sale.voided &&
+      afterClose.sales[0]?.id === deskSales[0].id && frozen.amount === 5_000 && frozen.unitPriceSnapshot === 5_000 &&
+      frozen.centerShareSnapshot === deskSales[0].centerShareSnapshot && (await prisma.workbookSale.count({ where: { centerId: A } })) === beforeClosedRetry,
+  );
+
+  // What is kept.
+  const rows = await prisma.offlineMutation.findMany({ where: { centerId: A } });
+  const row3 = rows.find((row) => row.id === form3);
+  check(
+    "The number's row holds ids and counts only: the sale's id, no buyer's name, no price and no share",
+    row3 !== undefined && sold3.ok && JSON.stringify(row3.result) === JSON.stringify({ saleIds: [sold3.sale.id], outOfStock: [] }) &&
+      row3.actorUserId === f.desk.id && !JSON.stringify(rows).includes(WALK_IN) && !/price|share|amount/i.test(JSON.stringify(rows)),
+    JSON.stringify(row3),
+  );
+  const rawRow = (data: { id?: string; fingerprint?: string }) =>
+    prisma.offlineMutation
+      .create({ data: { id: randomUUID(), centerId: A, kind: "SALE", actorUserId: f.desk.id, fingerprint: "0".repeat(64), result: {}, ...data } })
+      .then(() => "ok", () => "refused");
+  check(
+    "The database refuses a number that is not a UUID, one used twice, and a fingerprint that is not a hash",
+    (await rawRow({ id: "1" })) === "refused" && (await rawRow({ id: form3 })) === "refused" && (await rawRow({ fingerprint: WALK_IN })) === "refused",
+  );
+
+  await workspaceFormNumbers();
+  formNumberStatic();
+
+  console.log("\n16. One form, one record — Pay teacher and stock (UI1)");
+  await workbookFormCases(prisma, check, {
+    centerId: A,
+    otherCenterId: f.centerB.id,
+    manager: f.manager,
+    makeBook: (title, price, copies) => makeBook(`${TITLE} ${title}`, price, copies),
+    sell: (workbookId, quantity) =>
+      tx((t) =>
+        sellWorkbook(t, {
+          centerId: A, workbookId, quantity, expectedUnitPrice: 10_000, paymentMethodId: f.methodA.id, buyer: { kind: "walkIn", name: null }, actorUserId: f.desk.id,
+        }),
+      ),
+  });
+}
+
+/** The same rule in a PERSONAL workspace: its Sell dialog and its roster's Record payment. */
+async function workspaceFormNumbers() {
+  const owner = await prisma.user.create({
+    data: { firstName: "R", lastName: "WBC", email: `${EMAIL}ws-retry@kayedu.test`, locale: "en", premiumUntil: new Date(Date.now() + 30 * 86_400_000) },
+  });
+  const ws = await createWorkspace(prisma, owner.id, { name: "WBC retry workspace" });
+  if (!ws.ok) return check("Setup: the retry workspace", false, JSON.stringify(ws));
+  const W = ws.workspaceId;
+  const actor = { actorUserId: owner.id, teacherUserId: owner.id };
+  const group = await prisma.classGroup.create({
+    data: scopedData(W, {
+      teacherId: owner.id, price: 8_000, centerShareType: "PERCENTAGE", centerShareValue: 0, startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
+    }),
+  });
+  const session = await prisma.session.create({
+    data: {
+      centerId: W, classGroupId: group.id, teacherId: owner.id, date: todayInTimezone(DEFAULT_TIMEZONE), startTime: "00:00", endTime: "23:59",
+      priceSnapshot: 8_000, timezone: DEFAULT_TIMEZONE, centerShareType: "PERCENTAGE", centerShareValue: 0,
+    },
+  });
+  const book = await workspaceCreateWorkbook(prisma, actor, W, { title: "WBC retry notes", price: 3_000, classGroupId: group.id, initialCopies: 10 });
+  if (!book.ok) return check("Setup: the retry workspace's workbook", false, JSON.stringify(book));
+  const profile = await student(W, "WBC-RW1");
+  const attendee = await createAttendance(prisma, {
+    centerId: W, sessionId: session.id, studentProfileId: profile.id, enrollmentId: null, isDropIn: true, recordedBy: owner.id,
+  });
+  const sell = (mutationId: string, sessionId: string | null) =>
+    workspaceSellWorkbook(prisma, actor, W, {
+      workbookId: book.workbookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 3_000, sessionId, mutationId,
+    });
+  const [page, atSession] = [randomUUID(), randomUUID()];
+  const answers = [
+    await sell(page, null), await sell(page, null), ...(await Promise.all([sell(page, null), sell(page, null)])),
+  ];
+  const sessionAnswers = await Promise.all([sell(atSession, session.id), sell(atSession, session.id), sell(atSession, session.id)]);
+  const idsOf = (results: typeof answers) => new Set(results.map((result) => (result.ok ? result.sale.id : result.error)));
+  check(
+    "A workspace's Sell, from the product's page and at a session: the same form sent again and at the same moment is ONE sale each",
+    idsOf(answers).size === 1 && idsOf(sessionAnswers).size === 1 && [...answers, ...sessionAnswers].every((result) => result.ok) &&
+      (await prisma.workbookSale.count({ where: { centerId: W } })) === 2,
+    `${await prisma.workbookSale.count({ where: { centerId: W } })} sale(s)`,
+  );
+  const payForm = randomUUID();
+  const pay = (mutationId: string) =>
+    workspaceRecordPayment(prisma, actor, W, {
+      attendeeId: attendee.id, purchases: [{ workbookId: book.workbookId, quantity: 1, expectedUnitPrice: 3_000 }], mutationId,
+    });
+  const paid = [await pay(payForm), await pay(payForm), ...(await Promise.all([pay(payForm), pay(payForm)]))];
+  const paidAnswers = new Set(paid.map((result) => (result.ok ? `${result.payment.id} ${result.workbooks?.sales[0]?.id}` : result.error)));
+  const newForm = await pay(randomUUID());
+  check(
+    "A workspace's Record payment sent again answers with the payment and the sale it recorded; a new form on a paid row is still alreadyPaid",
+    paid.every((result) => result.ok) && paidAnswers.size === 1 &&
+      !newForm.ok && newForm.error === "alreadyPaid" && (await prisma.payment.count({ where: { centerId: W } })) === 1 &&
+      (await prisma.workbookSale.count({ where: { centerId: W } })) === 3,
+    paid.map((result) => (result.ok ? "ok" : result.error)).join(),
+  );
+  await workspaceStockFormCase(prisma, check, { workspaceId: W, actor, workbookId: book.workbookId });
+}
+
+/** Every form that sells carries the number, and every action hands it to the writer. */
+function formNumberStatic() {
+  const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+  const files = (dir: string): string[] =>
+    readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+      .map((entry) => join(entry.parentPath, entry.name).slice(ROOT.length + 1));
+  const forms = [...files("app"), ...files("components")].filter((path) => path.endsWith(".tsx") && /<WorkbookPurchaseRows\b|function SellDialog\(/.test(read(path)));
+  const bare = forms.filter((path) => !/<MutationIdField \/>/.test(read(path)));
+  check(
+    "Every form that can sell a workbook carries its number (MutationIdField), and the desk's form is a new one per student (static)",
+    forms.length === 5 && bare.length === 0 && /<CheckInForm\s+\/\/[^\n]*\n\s*key=\{selectedStudent\.id\}/.test(read("app/[locale]/(center)/reception/page.tsx")),
+    `${forms.length} form(s); without: ${bare.join(", ") || "none"}`,
+  );
+  /** The text of each call of `name` in `source`, to its closing bracket. */
+  const calls = (source: string, name: string) =>
+    [...source.matchAll(new RegExp(`(?<!function )\\b${name}\\((?:tx|prisma),`, "g"))].map((match) => {
+      let depth = 0;
+      for (let at = source.indexOf("(", match.index); at < source.length; at += 1) {
+        if (source[at] === "(") depth += 1;
+        if (source[at] === ")" && (depth -= 1) === 0) return source.slice(match.index, at + 1);
+      }
+      return "";
+    });
+  const sellers = [...files("app").filter((path) => /actions?\.ts$/.test(path)), "lib/db/staff-add.ts", "lib/db/workspace-attendance.ts", "lib/db/workspace-workbooks.ts"];
+  const made = sellers.flatMap((path) =>
+    ["sellWorkbook", "sellSessionWorkbooksOrThrow", "workspaceSellWorkbook", "workspaceRecordPayment", "enrolAndCheckIn"].flatMap((name) =>
+      calls(read(path), name)
+        // Adding a brand-new student enrols without selling anything.
+        .filter((call) => name !== "enrolAndCheckIn" || /purchases/.test(call))
+        .map((call) => ({ path, name, numbered: /\bmutationId\b/.test(call) })),
+    ),
+  );
+  check(
+    "Every Server Action and wrapper that sells hands the form's number to the writer (static)",
+    made.length === 13 && made.every((call) => call.numbered),
+    `${made.length} call(s); without: ${made.filter((call) => !call.numbered).map((call) => `${call.path} ${call.name}`).join(", ") || "none"}`,
+  );
+  const reception = read("app/[locale]/(center)/reception/actions.ts");
+  const checkIn = reception.slice(reception.indexOf("export async function checkInAction("));
+  const looked = checkIn.indexOf("const answered = await earlierAnswer();");
+  check(
+    "The desk looks its form's number up before it reads the session or writes anything (static)",
+    looked > 0 && ["validateReceptionSession(prisma", "enrolAndCheckIn(prisma", "createAttendance(prisma", "recheckInAttendee(", "$transaction("].every((step) => looked < checkIn.indexOf(step)),
+  );
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(fields)) data.set(name, value);
+    return data;
+  };
+  const ticked = { buyWorkbook: "w1", "buyWorkbookQty.w1": "1", "buyWorkbookPrice.w1": "500" };
+  const numbered = workbookPurchasesFrom(form({ ...ticked, mutationId: "0B5E2C1A-1111-4111-8111-111111111111" }));
+  const sale = { locale: "en", workbookId: "w1", quantity: "1", paymentMethodId: "m", buyerKind: "walkIn", expectedUnitPrice: "500" };
+  const saleNumber = (extra: object) => {
+    const parsed = workbookSaleSchema.safeParse({ ...sale, ...extra });
+    return parsed.success ? parsed.data.mutationId : "refused";
+  };
+  check(
+    "A sale without a number, or with one that is not a UUID, is refused (formOutdated); a check-in that sells nothing needs none",
+    [ticked, { ...ticked, mutationId: "" }, { ...ticked, mutationId: "7" }].every((fields) => {
+      const read = workbookPurchasesFrom(form(fields));
+      return !read.ok && read.error === "formOutdated";
+    }) &&
+      numbered.ok && numbered.mutationId === "0b5e2c1a-1111-4111-8111-111111111111" && workbookPurchasesFrom(form({})).ok &&
+      saleNumber({}) === null && saleNumber({ mutationId: "7" }) === null && saleNumber({ mutationId: "0b5e2c1a-1111-4111-8111-111111111111" }) !== null,
+  );
+  const migration = read("prisma/migrations/20261224210000_offline_mutation_sales/migration.sql");
+  check(
+    "The migration only adds the table, with RLS on (static)",
+    migration.includes(`ALTER TABLE "OfflineMutation" ENABLE ROW LEVEL SECURITY;`) && !/^\s*(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b|\bDROP\b/im.test(migration.replace(/--.*$/gm, "")),
   );
 }
 

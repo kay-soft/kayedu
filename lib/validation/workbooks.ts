@@ -4,6 +4,7 @@ import { z } from "zod";
 // module stays resolvable outside Next so `check:workbooks` can run the real
 // schemas.
 import { localeSchema } from "./auth.ts";
+import { mutationIdField, mutationIdFrom } from "./mutation-id.ts";
 import { toAsciiDigits } from "../digits.ts";
 import {
   MAX_PIASTRES,
@@ -215,6 +216,7 @@ export const workbookStockSchema = z
     shownPrice: z.string().trim().optional(),
     shownShareType: z.string().trim().optional(),
     shownShareValue: z.string().trim().optional(),
+    mutationId: mutationIdField,
   })
   .superRefine((value, ctx) => {
     if (value.kind === "ADJUSTMENT" && !value.note) {
@@ -222,7 +224,14 @@ export const workbookStockSchema = z
     }
   })
   .transform((value, ctx) => {
-    const out = { locale: value.locale, workbookId: value.workbookId, kind: value.kind, quantity: value.quantity, note: value.note };
+    const out = {
+      locale: value.locale,
+      workbookId: value.workbookId,
+      kind: value.kind,
+      quantity: value.quantity,
+      note: value.note,
+      mutationId: value.mutationId,
+    };
     if (value.kind !== "RECEIVED" || value.price === undefined || value.centerShareType === undefined) {
       return { ...out, restock: null };
     }
@@ -254,6 +263,8 @@ export const workbookSaleSchema = z
     buyerName: optionalText(WORKBOOK_BUYER_NAME_MAX),
     /** Y14 — the session the sale is made at ("Sell workbook" on a session page), if any. */
     sessionId: optionalRef,
+    /** The form's own number (one form, one sale); null = the action refuses it. */
+    mutationId: mutationIdField,
     /** The unit price the form showed, in piastres (a stale form is refused). */
     expectedUnitPrice: z
       .string()
@@ -287,6 +298,7 @@ export const workbookTeacherPaySchema = z.object({
     .transform((value) => parseEgpToPiastres(value, MAX_PIASTRES))
     .refine((value): value is number => value !== null && value >= 1, "invalidAmount"),
   note: optionalText(WORKBOOK_NOTE_MAX),
+  mutationId: mutationIdField,
 });
 
 /** The list's filters: teacher, class and active (`all` shows inactive ones too). */
@@ -331,19 +343,22 @@ const purchaseSchema = z.object({
     .transform((value) => Number(value)),
 });
 
-export type WorkbookPurchaseRefusal = "invalidQuantity" | "priceChanged" | "tooManyWorkbooks" | "notFound";
+export type WorkbookPurchaseRefusal = "invalidQuantity" | "priceChanged" | "tooManyWorkbooks" | "notFound" | "formOutdated";
 
 /**
  * The ticked workbooks of a check-in or payment form. Nothing ticked is an
  * empty list (a check-in without a workbook, exactly as before Y14). The
  * server re-checks every one under the workbook's lock
- * (lib/db/session-workbooks.ts).
+ * (lib/db/session-workbooks.ts). With them comes the form's own number
+ * (docs/10 §5.7): ticked workbooks without one are refused (`formOutdated`).
  */
 export function workbookPurchasesFrom(
   formData: FormData,
-): { ok: true; purchases: WorkbookPurchase[] } | { ok: false; error: WorkbookPurchaseRefusal; workbookId?: string } {
+): { ok: true; purchases: WorkbookPurchase[]; mutationId: string | null } | { ok: false; error: WorkbookPurchaseRefusal; workbookId?: string } {
   const ids = [...new Set(formData.getAll(BUY_WORKBOOK_FIELD).map((value) => String(value).trim()))].filter(Boolean);
   if (ids.length > MAX_SESSION_WORKBOOKS) return { ok: false, error: "tooManyWorkbooks" };
+  const mutationId = mutationIdFrom(formData);
+  if (ids.length > 0 && !mutationId) return { ok: false, error: "formOutdated" };
   const purchases: WorkbookPurchase[] = [];
   for (const id of ids) {
     const parsed = purchaseSchema.safeParse({
@@ -359,7 +374,7 @@ export function workbookPurchasesFrom(
     }
     purchases.push(parsed.data);
   }
-  return { ok: true, purchases };
+  return { ok: true, purchases, mutationId };
 }
 
 /**
@@ -390,6 +405,10 @@ export function sessionSaleErrorKey(error: string): string {
       return "workbook.outOfStock";
     case "notForThisBuyer":
       return "workbook.notForThisBuyer";
+    case "formAlreadyUsed":
+      return "workbook.formAlreadyUsed";
+    case "formOutdated":
+      return "workbook.formOutdated";
     default:
       // notFound, inactive, notOffered: the panel's list is stale.
       return "workbook.unavailable";
@@ -520,6 +539,7 @@ export const workspaceWorkbookStockSchema = z
     note: optionalText(WORKBOOK_NOTE_MAX),
     price: z.string().trim().optional(),
     shownPrice: z.string().trim().optional(),
+    mutationId: mutationIdField,
   })
   .superRefine((value, ctx) => {
     if (value.kind === "ADJUSTMENT" && !value.note) {
@@ -537,6 +557,7 @@ export const workspaceWorkbookStockSchema = z
       quantity: value.quantity,
       note: value.note,
       restock,
+      mutationId: value.mutationId,
     };
   });
 
@@ -551,6 +572,7 @@ export const workspaceWorkbookSaleSchema = z
     studentProfileId: optionalRef,
     buyerName: optionalText(WORKBOOK_BUYER_NAME_MAX),
     sessionId: optionalRef,
+    mutationId: mutationIdField,
     expectedUnitPrice: z
       .string()
       .trim()

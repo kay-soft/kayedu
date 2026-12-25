@@ -92,7 +92,9 @@ import {
 } from "../lib/db/provision.ts";
 import { CENTER_NAV, TEACHER_NAV, navForExperience, withoutEmptyWorkbooks } from "../components/shell/nav.ts";
 import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
-import { pageGateFor } from "./lib/nav-gates.ts";
+import { pageFileFor, pageGateFor } from "./lib/nav-gates.ts";
+import { ownPendingRequests } from "../lib/db/own-requests.ts";
+import { ROUTES } from "../lib/routes.ts";
 import {
   grantMembershipBranch,
   loadPermissionGrants,
@@ -354,6 +356,7 @@ async function main() {
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
   checkDiscountPermissions();
+  checkHoursPermission();
   checkWorkbookPermissions();
   await checkTeacherOnlyActions(centerA.id);
   await checkSupportMode(centerA.id, centerB.id);
@@ -691,6 +694,48 @@ function checkDiscountPermissions() {
   );
 }
 
+// ── AA14 (A1, D-AA14-21): Change hours and Overtime are their own action ─────
+
+/** OLD -> NEW (listed): "Change hours and Overtime check session.manage" -> "check session.hours.change; RECEPTIONIST holds it by baseline". */
+function checkHoursPermission() {
+  console.log("");
+  console.log("AA14 — session.hours.change");
+  const action = "session.hours.change" as const;
+  const holders = (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check("OWNER, MANAGER and RECEPTIONIST hold it by baseline; ACCOUNTANT and TEACHER do not", PERMISSIONS.includes(action) && holders.join() === "MANAGER,OWNER,RECEPTIONIST", holders.join());
+  check(
+    "TEACHER never holds it, even with a stray stored row; ACCOUNTANT can be granted it",
+    !can("TEACHER", action, { [action]: true }) && !editableActionsFor("TEACHER").includes(action) && can("ACCOUNTANT", action, { [action]: true }) && !can("ACCOUNTANT", action, {}),
+  );
+  check(
+    "A receptionist holds neither Manage sessions nor Void payment by baseline: once a session has payments the cut stays off for them",
+    !DEFAULT_ROLE_GRANTS.RECEPTIONIST.includes("session.manage") && !DEFAULT_ROLE_GRANTS.RECEPTIONIST.includes("payment.void"),
+  );
+  const read = (...path: string[]) => readSource(join(ROOT, ...path));
+  const actions = read("app", "[locale]", "(center)", "sessions", "actions.ts");
+  const body = actions.slice(actions.indexOf("export async function changeSessionHoursAction"));
+  const own = body.slice(0, body.indexOf("\nexport ", 1) === -1 ? undefined : body.indexOf("\nexport ", 1));
+  check(
+    "The action checks it server-side, before anything is read or written, and a new cut on recorded payments still needs payment.void",
+    /if \(!ctxCan\(ctx, "session\.hours\.change"\)\) return FORBIDDEN;/.test(own) && !/ctxCan\(ctx, "session\.manage"\)/.test(own) && /mayVoidPayments: ctxCan\(ctx, "payment\.void"\)/.test(own),
+  );
+  check(
+    "The session page's Change hours and the desk's Overtime show by the same action",
+    /const canChangeHours = ctxCan\(ctx, "session\.hours\.change"\)/.test(read("app", "[locale]", "(center)", "sessions", "[id]", "page.tsx")) &&
+      /hours: ctxCan\(ctx, "session\.hours\.change"\)/.test(read("app", "[locale]", "(center)", "reception", "page.tsx")),
+  );
+  const migration = read("prisma", "migrations", "20261224180000_aa14_hours_requests_search", "migration.sql");
+  check(
+    "The AA14 migration adds the three baseline rows at every BRANCH center and keeps a center's own row (static)",
+    /'session\.hours\.change', true/.test(migration) && /\('OWNER'\), \('MANAGER'\), \('RECEPTIONIST'\)/.test(migration) && /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration) && !/UPDATE "PermissionGrant"|DELETE FROM "PermissionGrant"/.test(migration),
+  );
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
+    check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.session_hours_change));
+  }
+}
+
 // ── Y13 (D-Y13 item 2): the four workbook actions ───────────────────────────
 
 function checkWorkbookPermissions() {
@@ -763,15 +808,8 @@ function checkWorkbookPermissions() {
       gateOf("checkWorkbookBuyerAction") === "workbook.sell" &&
       !(PERMISSIONS as readonly string[]).some((action) => action === "workbook.delete" || action === "workbook.buyer"),
   );
-  // Z7 (D-Z07 item 6): codes reuse the workbook actions — no new matrix action.
-  check(
-    "Z7: Add codes and return / write off codes check workbook.manage, a code sale and its void workbook.sell, and the catalogue gains no action (static)",
-    gateOf("addWorkbookCodesAction") === "workbook.manage" &&
-      gateOf("removeWorkbookCodesAction") === "workbook.manage" &&
-      gateOf("sellWorkbookAction") === "workbook.sell" &&
-      gateOf("voidWorkbookSaleAction") === "workbook.sell" &&
-      !(PERMISSIONS as readonly string[]).some((action) => action.startsWith("code") || action.startsWith("workbook.code")),
-  );
+  // Z7 (D-Z07 item 6): codes reuse the workbook actions — no new matrix action. Its
+  // code-text actions check was deleted with approval at AA13 (item 11): AA8 removed them.
   // AA8 (D-AA8-3, D-AA8-5): "Sell at" is a workbook.manage write; codes have no actions of their own any more.
   check(
     "AA8: Sell at checks workbook.manage, a code card's sale and void workbook.sell, the code-text actions are gone, and the catalogue gains no action (static)",
@@ -791,11 +829,23 @@ function checkWorkbookPermissions() {
     !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "codes") &&
       withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "codes"),
   );
+  // AA8 (T48, D-AA8-10), renamed with approval at AA13 (item 12): the teacher's
+  // page asks the permission of an account with no workspace only.
+  const teacherCodes = readSource(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "codes", "page.tsx"));
+  const teacherProducts = readSource(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "workbooks", "load-products.ts"));
   check(
-    "Z7: the /codes pages check workbook.view and the teacher's Codes page workbook.own.view (static)",
+    "Z7, AA8: the teacher's Codes page asks workbook.own.view of a teacher with no workspace; a workspace owner opens it without, and sees only their own workspaces' products there (and the /codes pages check workbook.view) (static)",
     /requirePermission\(ctx, "workbook\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(center)", "codes", "page.tsx"))) &&
       /requirePermission\(ctx, "workbook\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(center)", "codes", "[id]", "page.tsx"))) &&
-      /requirePermission\(ctx, "workbook\.own\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "codes", "page.tsx"))),
+      /if \(!ctxCan\(ctx, "workbook\.own\.view"\) && !\(await ownsAnyWorkspace\(prisma, scope\.user\.id\)\)\) \{\s*await requirePermission\(ctx, "workbook\.own\.view"\);/.test(teacherCodes),
+  );
+  check(
+    "AA13: the branch half of that read still needs the grant — the loader skips a branch where workbook.own.view is denied, and reads no other branch (static)",
+    /loadTeacherProducts\(await searchParams, \{ kind: "CODE" \}\)/.test(teacherCodes) &&
+      /const granting = scope\.inView\.filter\(\(ctx\) => ctxCan\(ctx, "workbook\.own\.view"\)\);/.test(teacherProducts) &&
+      /const branchPlaces: EarningsSource\[\] = granting\.map\(/.test(teacherProducts) &&
+      /const allPlaces = \[\.\.\.branchPlaces, \.\.\.workspacePlaces\];/.test(teacherProducts) &&
+      (teacherProducts.match(/scope\.inView/g) ?? []).length === 1,
   );
 }
 
@@ -1078,6 +1128,10 @@ async function checkProvisioningBaseline() {
   // the one its page asserts.
   for (const [experience, defs] of [["center", CENTER_NAV], ["teacher", TEACHER_NAV]] as const) {
     const differing = defs.filter((def) => {
+      // UI2 (D-UI2-4), OLD -> NEW: the teacher's Approvals page opens for any
+      // teacher, and without the permission shows only their own requests —
+      // asserted by itself just below, so it is not compared here.
+      if (experience === "teacher" && def.href === ROUTES.teacherApprovals) return false;
       const page = pageGateFor(experience, def.href);
       return page.found && page.permission !== (def.permission ?? null);
     });
@@ -1089,6 +1143,55 @@ async function checkProvisioningBaseline() {
     const unresolved = defs.filter((def) => !pageGateFor(experience, def.href).found);
     check(`Every ${experience} nav item has a page file to compare against`, unresolved.length === 0, unresolved.map((d) => d.href).join(", "));
   }
+
+  // UI2 (D-UI2-4), OLD -> NEW: "the page needs the same permission as its menu
+  // item" -> "any teacher may open it, and without that permission sees only
+  // their own requests" (AA14, U4). Every read of a student's request comes
+  // after the permission.
+  const approvalsFile = pageFileFor("teacher", ROUTES.teacherApprovals);
+  const approvals = approvalsFile ? readSource(approvalsFile).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "") : "";
+  const withoutGrant = approvals.slice(approvals.indexOf("if (granting.length === 0) {"), approvals.indexOf("await requirePermission(granting[0]"));
+  const firstRead = approvals.search(/scoped\(branch\)|getPendingTeacherApprovalCounts\(branch\)|\.listPending/);
+  const gateAt = approvals.indexOf('await requirePermission(granting[0], "reservation.manage.own")');
+  check(
+    "/teacher/approvals: only branches that grant reservation.manage.own are read, and only after it is required",
+    /const granting = scope\.inView\.filter\(\(branch\) => ctxCan\(branch, "reservation\.manage\.own"\)\)/.test(approvals) &&
+      /branchesInView\(\{ \.\.\.scope, inView: granting \}/.test(approvals) &&
+      gateAt > 0 && firstRead > gateAt &&
+      TEACHER_NAV.find((def) => def.href === ROUTES.teacherApprovals)?.permission === "reservation.manage.own",
+  );
+  check(
+    "/teacher/approvals: without the permission it returns the teacher's own requests and nothing else",
+    /<OwnPendingRequests teacherUserId=\{scope\.user\.id\} \/>/.test(withoutGrant) &&
+      /return \(/.test(withoutGrant) &&
+      !/scoped\(|prisma|listPending|ApprovalCounts/.test(withoutGrant),
+  );
+  const mine = await staffMember(seeded.id, "own-requests", "TEACHER");
+  const theirs = await staffMember(seeded.id, "other-requests", "TEACHER");
+  for (const [centerId, requestedBy] of [[seeded.id, mine.id], [seeded.id, theirs.id], [bare.id, theirs.id]]) {
+    const payload = { dayOfWeek: 1, startTime: "16:00", endTime: "18:00", capacity: 10 };
+    const at = new Date();
+    // One waiting for the branch, one the branch changed and the teacher has still to answer.
+    await prisma.changeRequest.create({ data: scopedData(centerId, { type: "NEW_CLASS" as const, requestedBy, payload }) });
+    await prisma.changeRequest.create({
+      data: scopedData(centerId, {
+        type: "NEW_CLASS" as const,
+        requestedBy,
+        payload,
+        status: "AWAITING_TEACHER" as const,
+        counterPayload: payload,
+        counterBy: seedOwner.id,
+        counterAt: at,
+        confirmBy: new Date(at.getTime() + 24 * 60 * 60 * 1000),
+      }),
+    });
+  }
+  const listed = await ownPendingRequests(prisma, mine.id);
+  check(
+    "/teacher/approvals: another teacher's request is never returned",
+    listed.length === 2 && listed.every((row) => row.requestedBy === mine.id),
+    JSON.stringify(listed.map((row) => [row.status, row.requestedBy === mine.id])),
+  );
 }
 
 main()

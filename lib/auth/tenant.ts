@@ -63,6 +63,8 @@ export type TenantSupport = RelationSupport;
  */
 export type TenantContext = {
   user: User;
+  /** The page's language (`getLocale`) — what names are shown in, never `user.locale` (AA13, D-AA13-3). */
+  locale: string;
   center: Center;
   settings: CenterSettings | null;
   membership: Membership | null;
@@ -231,15 +233,17 @@ async function buildContext(
   //
   // The settings row and the grants are independent reads, so they go out
   // together — one round trip, not two (docs/08 §4.6.2).
-  const [settings, grants] = await Promise.all([
+  const [settings, grants, locale] = await Promise.all([
     prisma.centerSettings.findUnique({ where: { centerId: relation.center.id } }),
     role === "STUDENT" || experienceDenied
       ? Promise.resolve<PermissionGrants>({})
       : loadPermissionGrants(prisma, relation.center.id, role),
+    getLocale(),
   ]);
 
   return {
     user,
+    locale,
     center: relation.center,
     settings,
     membership,

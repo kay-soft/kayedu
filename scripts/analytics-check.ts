@@ -53,6 +53,7 @@ import { can } from "../lib/auth/permissions.ts";
 import { expenseCategoryLabel } from "../lib/expense-category.ts";
 import { expenseCategorySchema } from "../lib/validation/analytics.ts";
 import { refundedDiscountCases } from "./lib/aa7-cases.ts";
+import { expenseFormCases } from "./lib/ui1-form-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -397,6 +398,8 @@ async function main() {
     centerBTotals.paymentCount === 0 && centerBTotals.collected === 0,
     JSON.stringify(centerBTotals),
   );
+  // ── UI1 (docs/05 entry 82): one Add expense form, one expense ────────────
+  await expenseFormCases(prisma, check, { centerId: centerA.id, otherCenterId: centerB.id, categoryId: category.id, actorUserId: actorId, date: IN_RANGE_1 });
   // ── AA1 (D-AA1): a category's two names, and the one that shows ───────────
   check(
     "A category shows its Arabic name in ar and its English one in en, each falling back, then to the old single name",
@@ -501,11 +504,10 @@ async function checkDiscountLine() {
     discounts.count === 2 && discounts.total === 4_200 && discounts.centerPart === 2_200 && discounts.teacherPart === 2_000,
     JSON.stringify(discounts),
   );
-  // Left as it was: the gross is not in AA7's OLD → NEW list
-  // (docs/batch-AA-log.md "Needs your approval", from AA7).
+  // AA7 (D-AA7-1), OLD → NEW approved at AA13 (item 9): was gross 480, less refunds too.
   check(
-    "gross − discounts − refunds = collected, read off the frozen columns",
-    discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected,
+    "gross − discounts = collected, read off the frozen columns",
+    discounts.gross === 36_000 && discounts.gross - discounts.total === revenue.collected,
     JSON.stringify({ discounts, revenue, refunds }),
   );
   check(

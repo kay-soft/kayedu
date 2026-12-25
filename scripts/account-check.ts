@@ -330,7 +330,7 @@ check(
   intentReaders.join(", "),
 );
 check(
-  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study gate and the student-account refusal",
+  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study and subject gates and the student-account refusal",
   intentReaders.every((file) =>
     [
       "app/[locale]/(auth)/actions.ts",
@@ -341,6 +341,7 @@ check(
       "lib/auth/onboarding.ts",
       "lib/auth/tenant.ts",
       "lib/db/account-study.ts",
+      "lib/db/account.ts", // AA4 (T35, D-AA4-14): whether Account shows "My subject"; approved at AA13 (item 18)
       "lib/db/parents.ts",
       "lib/validation/auth.ts",
     ].includes(file),

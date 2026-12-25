@@ -21,11 +21,13 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA10 | T32 T33(links) T37 | Teacher Sessions across branches and workspaces (Place, Grade, System), workspace colours on lists and the calendar, the teacher's own-schedule warning, registration links for workspace classes and sessions, KayEdu's read-only workspace view | `20261219090000_aa10_workspace_color_join_links` (staging + dev) | check:admin's support-session scope widened (listed OLD -> NEW); one UI assertion in check:teacher-portal; one per-branch-union assertion waits for approval | done |
 | AA11 | T46 | Essay questions marked by the teacher or an assistant (Review, Save marks, Finish grading, audited corrections), Score shown as Percent or Points, one essay word limit, "Waiting for your teacher's mark", To grade counts, the marked notice | `20261219120000_aa11_essay_questions` (staging + dev) | The three listed OLD -> NEW written as new assertions (`check:assessments` §34–39); no existing assertion edited | done |
 | AA12 | T36 T43 T50 T51 | A note for students on a session (dot on the schedule, until the start; co-teacher assistants may write it), New homework / New exam pickers across every branch and workspace, parents read the child's homework and exams read-only, Now and Past for started sessions, the Performance tab | `20261219150000_aa12_student_note` (staging + dev) | D-W11 for parents in `check:assessments` and `check:parents` (listed OLD -> NEW); check:assistants additions only | done |
-| AA-FINAL | — (gates and e2e) | — | — | — | pending |
+| AA-FINAL | T1–T57 (verified) | The whole verification on staging: `check:all` in three rounds, staging and dev reseeded, e2e rounds and one clean run (463 passed, 0 failed); nine defects fixed (AA3 drafts, AA9 workspace parent save, AA8 hydration, AA10 gate load and 64-bit sum, AA2 seed premium start, a tick lost after a refused save, the catalog row editor, a double rating) | none | AA1's and AA7's listed OLD -> NEW applied in two e2e specs; unprotected lists, fixtures and e2e locators; nine new protected ones wait for approval (17–25) | done — the 25 approvals were applied by AA13 |
+| AA13 | the 25 approvals; five reviewer items | The approved assertions applied; every choice of one posts what it shows after a refused save; catalog names in the page's language; support sessions timed by the database; grade corrections kept 5 years; the two-hour rule from the scheduled start | `20261224120000_aa13_session_original_start` (staging + dev) | The 25 approved; the audit-retention and session-lifecycle lines the prompt listed | done — gates not run (the final verification) |
+| AA14 | U1–U4, A1–A4 | Search finds real matches only; branch opening hours (teachers refused, staff warned); a teacher's request forms show free rooms; a request the branch changes waits for the teacher; receptionists have Overtime; parents see the child's payments and purchases; one signature across a center's branches; drafts only across a language switch | `20261224180000_aa14_hours_requests_search` (staging + dev) | The listed OLD -> NEW; one more gate file for the same change (`check:enrollment`); none waiting for approval | done — gates, e2e and seed not run (the final verification) |
 
 ## Items
 
-The user's wording, copied word for word (nothing fixed).
+The user's wording, copied word for word (nothing fixed). U1–U4 and A1–A4 are the user's later updates and answers, as the AA14 prompt gave them.
 
 | # | Item | Prompt | Status |
 |---|---|---|---|
@@ -86,6 +88,14 @@ The user's wording, copied word for word (nothing fixed).
 | T55 | make me required to set price for the session as teacher that the price for example 200 and when the center approves it it adds the share or cut of center which is for example 50 so the teacher will take 150, make it required when making new class or session to add the price as teacher | AA4 | done |
 | T56 | in admin portal branches page i want the create branch or create center as buttons to open a pop up external but the main page shows the branches at the bottom but these keep them as buttons next to centers and branch limits | AA2 | done |
 | T57 | add in teachers area to add start date for the premium and end date. | AA2 | done |
+| U1 | Search finds real matches only. The user typed "696" at the reception desk; no student code or phone contains "696", yet it matched Laila Moussa (+201051354946). First find the cause and write it in the log, then fix the rule once for every student/teacher/person search (desk, Students, Teachers, pickers, teacher portal, admin users, enrol and sell pickers): - A query of digits only (after lib/phone.ts digit normalisation: Arabic-Indic digits, spaces, dashes, a leading +, 0 or 20) matches: (a) a student code that starts with it (an exact code ranks first), and (b) a phone (phone, altPhone, parentPhone when the search already covers it) whose stored national digits contain it as a contiguous run, only when the query has 4 or more digits. With 1–3 digits, it matches codes only. It never matches by trigram, similarity, single digits or scattered digits, and never matches a name. - A query with letters matches names only: each word of the query is the start of a word in the English or the Arabic name (first or last), in any order; Arabic letters are normalised (alef forms, taa marbuta/haa, yaa/alef maqsura, diacritics removed), and Latin is case-insensitive. An email matches only when the query contains "@". - Ranking: exact code, code prefix, exact phone, phone contains, name, then alphabetical by displayName. - One helper in lib/picker-search.ts (or lib/search.ts) builds the where and the order for every caller. Remove every other implementation. A check:design or check:people static rule fails on a second implementation. - Tests (written, not run): the Laila case ("696" finds nobody), "4946" finds her, "1001" finds code 1001 first, "10" finds codes 10xx only, Arabic name forms, an English partial word, a query mixing a name and a code. | AA14 | done |
+| U2 | Branch opening hours. 1. Model (tenant tables, RLS, centerId-scoped, written only by lib/db/branch-hours.ts, audited `branch.hours.update` / `branch.hours.exception.*`, ids/times only): - `BranchWeeklyHours` (centerId, dayOfWeek 0–6, opensAt "HH:MM", closesAt "HH:MM", closed Boolean): one row per day; no rows for a branch = no hours set = no restriction (every existing branch starts this way). - `BranchHoursException` (centerId, date, opensAt?, closesAt?, closed Boolean, note? ≤ 120): different hours or closed on one date. Unique (centerId, date). - CHECK: closesAt > opensAt (no overnight hours in v1), closed rows carry no times. 2. Settings → Opening hours (`center.settings.edit`): - A week editor: one row per day with Open / Closed and the two times. On each row "Copy to all days" and "Copy to weekdays (Sun–Thu)". At the top, "Set all days" for first-time setup. - Special days: "Add special hours" opens a dialog: pick one date, several dates, or a date range (a calendar with multi-select), then Closed or the hours, and an optional note. "Repeat for next week" creates the same exceptions 7 days later. A list of upcoming exceptions with Edit and Delete, and past ones folded away. - Easy-to-use rules: times entered in the branch's timezone, 15-minute steps, the 12/24-hour format of the locale, both languages, 375px friendly. 3. One rule, `branchHoursFor(centerId, date)` (an exception wins over the weekly row), and `outsideHours(centerId, date, start, end)` returning null or { opensAt, closesAt, closed }. 4. Where it applies: - **Teachers are refused** (`outsideBranchHours`, the message names the hours for that day): every teacher request to a branch (NEW_SESSION, NEW_CLASS weekly slots checked for every date of the period, RESCHEDULE_SESSION). The request forms show the day's hours next to the date and grey out times outside them. - **Branch staff are warned, never refused**: New class, class slot edits, New session / one-time session, Reschedule, Change hours, Overtime, approving a request, Copy to next term. The warning is the existing amber "I understand" pattern ("This branch is closed at this time on \<day> (hours 10:00–22:00). Save anyway?"), stored in the audit row as `outsideHours: true`. - **Editing hours** (weekly or an exception) that would leave existing, not-cancelled, not-closed sessions outside the new hours: warn and list them (date, time, class, teacher; at most 20, then a count), with "Save anyway". Never cancels or moves anything. - The class engine creates sessions as before (hours never delete or skip a session); the warning at class save is the control. - Holidays (Y6) stay as they are and still cancel sessions. A "Closed" exception only blocks or warns; it cancels nothing. 5. Show the hours on the branch's Discover page and, when listed, on Explore (today's hours and the week), and in the branch header's info for staff. | AA14 | done |
+| U3 | Teachers see what is free while they request. In the teacher's NEW_SESSION, NEW_CLASS and RESCHEDULE_SESSION forms at a branch where they may request (`requestRefusal` is null): - Once a date (or a weekly slot + period) and times are chosen, the Room field lists the branch's active rooms with their capacity ("Room 3 · 24 seats") and linked combinations, each marked Free or Busy in red ("Busy at this time", or "Busy on 3 of 12 dates" for a class). The branch's closed hours show too (U2). A busy room can still be chosen as a wish (Y9's preferredRoomId), with a red note that the branch will have to find another room. - Once a room is chosen first, the time picker marks busy times for that day in red. - The teacher's own clash with themselves at this branch shows as now (AA10 own-schedule warning). - Privacy: the teacher sees only Free/Busy and capacity. Never which class, teacher, student or count occupies a room. One server read, `roomAvailability(centerId, …)` through lib/db/slot-conflicts.ts's `loadSessionOccupancy` (one source of truth with the approver's conflict check), rate-limited per teacher (reuse a limit bucket or add `roomAvailabilityPerUser`, 120/hour), refused when the teacher may not request there. - The approver's own conflict check is unchanged. | AA14 | done |
+| U4 | When the branch changes a request, the teacher confirms. 1. Applies to NEW_CLASS, NEW_SESSION and RESCHEDULE_SESSION. When staff approve with the dialog's values **different** from the teacher's proposal in any field that matters (date, times, weekly slots, period, room set, price, branch cut, max students / over capacity, booking mode and seats, subject, grade, system, revision settings), approval does not create anything. Instead: - the request moves to a new status `AWAITING_TEACHER`, storing the branch's version in `ChangeRequest.counterPayload Json` (built by the same lib/teacher-requests.ts builders, v: 2), `counterBy`, `counterAt`, and `confirmBy` (= counterAt + the branch's setting below); - the teacher gets a notice `REQUEST_CHANGES_PROPOSED` (payload `{ requestId }`, centerId set) and an entry at the top of their Approvals tab; - audited `changeRequest.counter` (ids and the list of changed field names only). If nothing changed, approval works exactly as today (immediate create). 2. The teacher opens it and sees a side-by-side "You asked / The branch offers" with the changed fields highlighted, including the money preview (price → branch takes → you receive, from lib/money.ts on the server). Two buttons: - **Accept**: creates the class or session at once from `counterPayload` through the same approve writers (approveClassRequest / approveSessionRequest / approveRescheduleRequest, with WriteHooks), in one transaction, request locked and re-checked AWAITING_TEACHER and not expired. Conflicts and hours are re-checked at that moment: if the room or time is no longer free, nothing is created, the request goes back to PENDING for the branch, the teacher sees "The time is no longer free — the branch will look at it again", and the branch's Owners and Managers get `REQUEST_NEEDS_REVIEW`. A non-member requester becomes the branch's teacher only on Accept (Y9's addTeacherMembership, as now). Audited `changeRequest.teacherAccept`. - **Decline**: the request ends DECLINED with `declinedByTeacher: true` (a new Boolean column), audited `changeRequest.teacherDecline`. The branch is told (`REQUEST_TEACHER_DECLINED`). 3. Expiry with no cron (rule 12): an AWAITING_TEACHER request past `confirmBy` reads as Expired everywhere, and the next read or write of it moves it to a new status `EXPIRED` (lazy, like a session's auto-close), notifying the branch once (`REQUEST_EXPIRED`). The teacher can no longer accept it. 4. The branch setting: `CenterSettings.teacherConfirmDays Int @default(3)` with choices 1, 2, 3, 5, 7 on Settings → General → Teacher requests ("How long a teacher has to confirm your changes"). Every request form shows the line "If the branch changes your request, you'll have N days to confirm it." for the chosen branch. 5. The branch's Approvals shows AWAITING_TEACHER requests under "Waiting for the teacher", with the deadline, and "Withdraw offer" (back to PENDING, audited `changeRequest.counterWithdraw`). The teacher may still withdraw their own request (Y10) while it waits. 6. Every queue and count that reads PENDING is unchanged (AWAITING_TEACHER is not pending for the branch); the teacher's "My pending requests" (AA2) shows both, labelled. 7. Notifications: add the four kinds, payload `{ requestId }` only, the payload CHECK re-stated, dedupe keys `\<kind>:\<requestId>:\<counterAt ms>`. | AA14 | done |
+| A1 | Overtime and Change hours for receptionists by default. New permission action `session.hours.change` (Change hours + Overtime), replacing `session.manage` as the gate for those two (D-AA6-6). Baseline: OWNER, MANAGER, RECEPTIONIST allowed; ACCOUNTANT and TEACHER not (teacher: never, ceiling). The migration inserts the baseline rows for every existing branch (allowed for OWNER, MANAGER, RECEPTIONIST), without touching any other row. The cut part keeps its existing extra rule: a new cut on a session with payments also needs `payment.void` (receptionists hold it by baseline? check; if not, the cut field is off for them with the existing reason). Void all still needs `payment.void`. Add the action to the matrix screen (Sessions group), to lib/audit-retention.ts nothing new (no new audit action), and to the support-mode list only if it writes money (it doesn't; the cut path already is). | AA14 | done |
+| A2 | Parents see money and purchases on both branch and workspace rows. The parent's schedule, past sessions and the child's session detail show the child's own paid amount (the payment's `amount`, and "Refunded" / "Voided" when so) on branch AND workspace rows, and the child's workbook and code-card purchases (title, quantity, amount, date, place) on a "Purchases" section of the child's page. Never a share, a cut, a discount reason or another student's money. Reads through the child's own profile (rule 1 unchanged). | AA14 | done |
+| A3 | One signature across a center's branches. Resolve "Paid by"'s signature as: the signer's membership at this branch; else, in the same organization, their OWNER membership's signature (an Owner reaches every branch); else their home membership's signature when a MembershipBranchGrant gives them this branch. Never across organizations. Account → Signature: an Owner sees one row "Your signature (used at every branch of \<center>)", plus any per-branch membership rows they have. Users & Roles at a sibling branch shows the Owner's signature as "From \<home branch>" (read-only there). D-AA7-7 changes accordingly. | AA14 | done |
+| A4 | Drafts survive only a language or theme switch. A form's draft is restored only when the page was reached by the language toggle (or the theme toggle, if it reloads anything). The toggles set a one-time marker (sessionStorage `kayedu_draft_restore` with the path and a 30-second expiry) before switching. On any other arrival (navigation, a link, reload, back button), the draft for that form is cleared and the form starts empty. Leaving a form by navigation clears its draft at once. Remove the 12-hour life (D-AA3-3): with the marker gone, nothing restores later. | AA14 | done |
 
 ## Decisions register
 
@@ -121,7 +131,7 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA2-12 — `FilterBar` has an action slot; hints and errors go under the row.
 - D-AA3-1 — The in-place language switch is possible on no page (Next rebuilds everything under the `[locale]` segment), so every page uses the draft; the toggle replaces the address and keeps the scroll.
 - D-AA3-2 — The shared fields keep themselves inside `FormDraft`; a component's own state uses `useDraftState` (instead of one `useFormDraft(key, state, restore)` call per form).
-- D-AA3-3 — A draft holds only what changed, for 12 hours, in this tab, for this person at this branch; cleared on save, on closing the dialog, by Start again and on sign-out.
+- D-AA3-3 — A draft holds only what changed, for 12 hours, in this tab, for this person at this branch; cleared on save, on closing the dialog, by Start again and on sign-out. *(Re-decided at AA14, D-AA14-24: only across a language switch.)*
 - D-AA3-4 — Never stored: passwords, codes, tokens, files, hidden and payment fields. Payment dialogs keep no draft.
 - D-AA3-5 — A drafted dialog has the language toggle in its header and opens again by itself after the switch.
 - D-AA3-6 — Any other form with unsaved typing asks "You have unsaved changes — switch anyway?" first; filters and searches do not.
@@ -158,7 +168,7 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA6-3 — A new cut voids and records the standing payments again, only while the session is open; refused, never clamped, when a discount no longer fits. The new payment stays its collector's. (Given; the last part is mine)
 - D-AA6-4 — One `SessionCutChange` row is the receipt's one line, shown only to whoever sees the shares. (Given; the last part is mine)
 - D-AA6-5 — The session keeps the slot its class made it for, so a class edit never undoes a change of hours. **Two columns the prompt did not ask for.**
-- D-AA6-6 — `session.manage` for hours and cut; `payment.void` too for Void all, and for a new cut once someone has paid. The old unused session-cut action is gone.
+- D-AA6-6 — `session.manage` for hours and cut; `payment.void` too for Void all, and for a new cut once someone has paid. The old unused session-cut action is gone. *(Re-decided at AA14, D-AA14-21: `session.hours.change`, which a receptionist holds by default.)*
 - D-AA6-7 — Students are told of new hours as they are of a reschedule; never once the session is live. **Not in the prompt.**
 - D-AA6-8 — A payment freezes the cut it finds once it holds the session's lock; it used to read it just before.
 - D-AA6-9 — A reschedule refused over payments lists who paid with Void and Refund links, also when approving a teacher's request and in a workspace.
@@ -168,7 +178,7 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA7-4 — "Paid by" is whoever paid the teacher, with the signature they have when the page is printed; blank until then. Anyone who may print the receipt sees it.
 - D-AA7-5 — Changes on the short receipt: Present or Late → Absent, voids, refunds, the cut. A void or refund and its reset are one line.
 - D-AA7-6 — The short receipt and its Details tab are on the session page, the desk, the teacher's session and a workspace session. The teacher's print hides the shares when their screen does.
-- D-AA7-7 — A signature is never taken from another branch; a removed person's no longer prints.
+- D-AA7-7 — A signature is never taken from another branch; a removed person's no longer prints. *(Re-decided at AA14, D-AA14-23: an Owner's or a granted person's signature prints at the center's other branches.)*
 - D-AA7-8 — The teacher's slip is the branch's slip, read-only, for their own paid sessions.
 - D-AA8-1 — Who can buy: Anyone, or Students of this teacher (enrolled in any of their classes here, on any roster of theirs here ever, or on this session's roster); no walk-in, no class needed. (Mapping given; the rest mine)
 - D-AA8-2 — CLASS_WARN and CLASS_ONLY stay in the enum, DEPRECATED, refused by the writer and a CHECK; two migrations because Postgres can't use a new enum value in the transaction that added it.
@@ -189,7 +199,7 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA9-7 — Runs on staff add, edit, import, a workspace's add and parent edit, sign-up, phone change, and staff Link to an account; never on a read or a student's own profile. (Given; Link by hand and the exclusions mine)
 - D-AA9-8 — PARENT_PHONE_AUTOLINK: "true"/"false"; unset = on except a production deployment. (Given)
 - D-AA9-9 — Workspace: the parent block on Add student, Parent and Parent code on each card; the parent follows a profile moved to the student's account. (Given; the card and the move mine)
-- D-AA9-10 — A parent reads a child's workspace profiles too; private classes; no paid amount on a workspace row. (Given; the paid amount mine)
+- D-AA9-10 — A parent reads a child's workspace profiles too; private classes; no paid amount on a workspace row. (Given; the paid amount mine) *(Re-decided at AA14, D-AA14-22: the paid amount shows, with the purchases.)*
 - D-AA9-11 — Import from Excel: the template, a route handler for the 2 MB file, preview then import of the same file, batches of 50 retried row by row, the audit rows, trusted empty = Yes, the subject on a new person only. (Shape given; the details mine)
 - D-AA9-12 — The import's own limits (10 / hour per staff member, 20 per branch), its row lookups on that budget. (Mine)
 - D-AA9-13 — One student writer for the form and the import; the form's audit row now commits with it. (Mine)
@@ -233,74 +243,109 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA12-11 — Homework & exams and Performance are per child (every place together, tagged); schedule, calendar and classes stay per (child, branch). (mine)
 - D-AA12-12 — Performance: rate = (Present + Late) / marked sessions; results by close time; whole-point difference; no comparison without a before; no class average (no setting — backlog 80); nav placement. (Given; the details mine)
 
+- D-AA13-1 — The 25 approved assertions applied as proposed; 13 and 15 stand as edited; 12 renamed, with a new static check that the branch half of the teacher's Codes page still needs the grant. (Given)
+- D-AA13-2 — One hook (useSyncNativeChecked) behind Checkbox and a new Radio; check:design refuses any named raw radio outside a list of three; the workspace colour picker holds its choice in React. (Given: one helper and a rule; "any named radio", the list and the picker mine)
+- D-AA13-3 — Catalog names follow the page's language (TenantContext.locale); User.locale only decides where sign-in lands. Re-decides M13. (Given)
+- D-AA13-4 — A support session's or workspace view's start and end are the database's now(), read in the writing transaction; the app's live check asks only that the end has not come. (Given; the second half mine)
+- D-AA13-5 — attempt.grade kept 5 years; the 30-day list names attempt.start and attempt.submit exactly, because the prune deletes by prefix. (Given; the exact names mine)
+- D-AA13-6 — Two hours from the original scheduled start, in the new column Session.scheduledStartTime (originalStartTime was taken by AA6 for the class's weekly slot); asked only when the start changes, so Overtime still works on a session moved further before this rule. Re-decides D-AA6-1's measure. (Given; the name, the order of fallbacks and the last part mine)
+- D-AA14-1 — Search: digits match the start of a code and, from four digits, a phone; letters match the start of a word in a name; an email needs its "@"; the ranking. One helper, `lib/search.ts`. (Given)
+- D-AA14-2 — Names are searched on a folded copy, `nameSearch`, kept by one database trigger.
+- D-AA14-3 — Letters and digits together: every word must match by its own rule. A parent's name is no longer searched; the account's name only when the branch's record has none.
+- D-AA14-4 — "+20", "0020" and "20" before a full number are dropped first; a number typed with "+" or "00" is never a code. Staff may search by email with an "@"; a teacher and a workspace may not. The admin's Users search also finds a student code.
+- D-AA14-5 — Matches are ordered in memory, up to 2,000 a branch.
+- D-AA14-6 — Opening hours: a weekly row per day, exceptions per date, no rows = no restriction, no overnight hours, 15-minute steps. (Given; the last closing time offered is 23:59: mine)
+- D-AA14-7 — A teacher's request outside the hours is refused; staff are warned and the audit row says so. (Given; holidays are left out of a class's check: mine)
+- D-AA14-8 — Saving hours never touches a session; the ones left outside are listed first. (Given; only sessions on a day whose hours change: mine)
+- D-AA14-9 — The week is saved or removed whole; a special day replaces the one on that date after saying so; 60 dates at a time; "Repeat for next week" never replaces a day with its own hours.
+- D-AA14-10 — Hours show on Discover, Explore and the staff header. (Given; today's only in the header, a note never public: mine)
+- D-AA14-11 — A teacher sees Free / Busy and seats, nothing else about a booking. (Given)
+- D-AA14-12 — Linked rooms are listed as pairs.
+- D-AA14-13 — A busy room can still be asked for, with a red note. (Given)
+- D-AA14-14 — `roomAvailabilityPerUser`, 120 an hour, counts only reads that look at bookings; past it the rooms show unmarked and the request can still be sent.
+- D-AA14-15 — A request the branch changes waits for the teacher (AWAITING_TEACHER, `counterPayload`). Re-decides D-Y09 item 6 and D-Y10 item 7. (Given)
+- D-AA14-16 — What counts as a change. (The list is given; a field the teacher left to the branch, a cut they were never shown, the title, the late limit, the term and the enrollment switches are not changes: mine)
+- D-AA14-17 — Expiry on read; the branch is told once. (Given; no audit row, because nobody did anything: mine)
+- D-AA14-18 — `teacherConfirmDays`: 1, 2, 3, 5 or 7, default 3. (Given)
+- D-AA14-19 — Accept runs the ordinary approve writer from the stored version and checks everything again. (Given; an offer that could not be created now is refused to staff before it is sent, and an assistant can see but not answer: mine)
+- D-AA14-20 — Four notices, `{ requestId }` only. (Given)
+- D-AA14-21 — `session.hours.change`; Owner, Manager, Receptionist by default. Re-decides D-AA6-6. (Given; no offer to open Reschedule without `session.manage`: mine)
+- D-AA14-22 — Parents see the child's own paid amounts and purchases, branch and workspace. Re-decides D-AA9-10. (Given; which payment shows when there are several, and the last 100 purchases per place: mine)
+- D-AA14-23 — One signature across a center's branches. Re-decides D-AA7-7. (Given; the signed OWNER row first, then the oldest: mine)
+- D-AA14-24 — A draft survives only a language switch. Re-decides D-AA3-3. (Given; the theme toggle rebuilds nothing, so it leaves no marker: mine)
+
 ## Needs your approval
 
-Protected assertions (money, permissions, tenant isolation, reveal rules, audit content) a prompt's change made stale but which it was not given as OLD -> NEW: file, test, old text, proposed new text, and why.
+Nothing is open. The 25 items were approved and applied by AA13 on 24 Dec 2026: see "Resolved", just below (1–16 in full) and in the AA-FINAL section (the table of all 25, and 17–25 in full).
+
+## Resolved
+
+Protected assertions (money, permissions, tenant isolation, reveal rules, audit content) a prompt's change made stale but which it was not given as OLD -> NEW: file, test, old text, new text, and why. The text of each is as it was written when it was listed; "fails" and "untouched" describe that day.
 
 **From AA2 (T52, D-AA2-1).** All five say a teacher whose "Trusted teacher" switch is off is refused. That is now true only while the branch's "Any teacher can send class and session requests" is off, and these fixtures leave it on (the default). Until they are changed, `check:approvals`, `check:assistants` and `check:teacher-portal` fail; in `check:approvals` the second one also files a request, so the checks after it fail too. New assertions for the rule itself are already in `check:approvals` and `check:teacher-portal`.
 
-1. `scripts/approvals-check.ts`, checkOpenRequests.
+1. **[approved and applied (AA13)]** `scripts/approvals-check.ts`, checkOpenRequests.
    - Old: "An untrusted member is refused (notTrusted)", with the setting on.
    - New: "An untrusted member may ask while the branch is open to any teacher" — `requestRefusal(…) === null`. The refusal with the setting off is already asserted just below ("AA2: Off: …").
-2. `scripts/approvals-check.ts`, checkScheduleRequests.
+2. **[approved and applied (AA13)]** `scripts/approvals-check.ts`, checkScheduleRequests.
    - Old: "An untrusted teacher can't file a schedule request (notTrusted)", with the setting on.
    - New: "An untrusted teacher can't file a schedule request while the branch is closed to other teachers (notTrusted)" — the same call, with `openToTeacherRequests: false` set on centerE before it and `true` after.
-3. `scripts/assistants-check.ts`, the `requests.manage` refusals.
+3. **[approved and applied (AA13)]** `scripts/assistants-check.ts`, the `requests.manage` refusals.
    - Old: "the teacher not trusted there", with the setting on.
    - New: "the teacher not trusted there, the branch closed to other teachers" — the same check, with `openToTeacherRequests: false` on b1 around it.
-4. `scripts/assistants-check.ts`, requests on behalf.
+4. **[approved and applied (AA13)]** `scripts/assistants-check.ts`, requests on behalf.
    - Old: "Refused: a Grader, another teacher's class, another centre, a swapped teacher, the teacher not trusted", with the setting on.
    - New: the same text and result, with `openToTeacherRequests: false` on b1 around the last call.
-5. `scripts/teacher-portal-check.ts`, "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag".
+5. **[approved and applied (AA13)]** `scripts/teacher-portal-check.ts`, "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag".
    - Old: the source matches `ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher`.
    - New: it matches `ctxCan(ctx, "changeRequest.create") && requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)`, and the name ends "… only with the cell and the trusted rule (requestsAllowed)".
 
 **From AA4 (T11, D-AA4-1, D-AA4-5).** Both are about what an audit row holds, and the prompt's OLD -> NEW list does not name them. Until they are changed, `check:catalog` fails on these two checks and no others follow from them.
 
-6. `scripts/catalog-check.ts`, section 8.
+6. **[approved and applied (AA13)]** `scripts/catalog-check.ts`, section 8.
    - Old: "…audited with the grade links before and after" — `before.gradeIds` has 1 entry and `after.gradeIds` 3.
    - New: delete it. A subject has no grade links to audit any more; the check right after it already says so ("AA4: what is audited for a subject is its names and state — no grade links").
-7. `scripts/catalog-check.ts`, section 19.
+7. **[approved and applied (AA13)]** `scripts/catalog-check.ts`, section 19.
    - Old: "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else" — `{ educationSystemId, gradeIds }`.
    - New: delete it. Grades have one order and no system, so the row holds every grade's id and no system; the check right after it already says so ("AA4: one platform.catalog.reorder row per change: no centre, every grade's id before and after, nothing else").
 
 **From AA7 (T22, D-AA7-1).** The prompt's OLD -> NEW covers the discount totals, not the gross beside them. With a refunded payment's discount left out, "gross − discounts − refunds = collected" cannot hold, whatever gross is: it is off by that discount. So gross leaves the refunded payment out too, and gross − discounts = collected. Until these two are changed, `check:payments` and `check:analytics` each fail on one check, and nothing else follows from them. The new sum is already asserted in `scripts/lib/aa7-cases.ts`.
 
-8. `scripts/payments-check.ts`, section Y11, "The receipt reconciles from the snapshots". Its discount half was in the same check and is now its own, updated.
+8. **[approved and applied (AA13)]** `scripts/payments-check.ts`, section Y11, "The receipt reconciles from the snapshots". Its discount half was in the same check and is now its own, updated.
    - Old: "Receipt: gross 360, and gross − discounts − refunds = collected" — `receipt.gross === 36_000`, less the two discount parts and `refundedAmount`, equals `collected`.
    - New: "Receipt: gross 240 (the refunded payment's price is out with it), and gross − discounts = collected" — `receipt.gross === 24_000` and `receipt.gross - receipt.discountCenter - receipt.discountTeacher === receipt.collected`.
-9. `scripts/analytics-check.ts`, section Y11, "Discounts line".
+9. **[approved and applied (AA13)]** `scripts/analytics-check.ts`, section Y11, "Discounts line".
    - Old: "gross − discounts − refunds = collected, read off the frozen columns" — `discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected`.
    - New: "gross − discounts = collected, read off the frozen columns" — `discounts.gross === 36_000 && discounts.gross - discounts.total === revenue.collected`.
 
 **From AA8 (T25, T48, D-AA8-5, D-AA8-10).** Three static assertions about permissions read code that AA8 removed or moved, and one workspaces assertion about a codes sale at a session can no longer hold. The first three are untouched: 10 and 11 fail until approved, 12 passes but its meaning changed. The fourth had to change for the script to load at all (it imported `workspaceAddCodes` / `workspaceRemoveCodes`, which no longer exist), so it was rewritten with its money check kept word for word, and is listed here for your approval. New assertions for the new code are already in place (`check:workbooks` section 7 "AA8 (T48): the teacher's Workbooks reads only branches that grant workbook.own.view…", `check:permissions` "AA8: Sell at checks workbook.manage…"). On the throwaway database these are the only failures in `check:workbooks` and `check:permissions`.
 
-10. `scripts/workbooks-check.ts`, section 7.
+10. **[approved and applied (AA13)]** `scripts/workbooks-check.ts`, section 7.
    - Old: "The teacher page asserts workbook.own.view and reads only teacherId = the signed-in teacher (static)" — the page source has `requirePermission(ctx, "workbook.own.view")` **and** `workbooks.list({ teacherId: branch.user.id })`.
    - New: delete the second half (`/workbooks\.list\(\{ teacherId: branch\.user\.id \}\)/.test(teacherPage)`). The page no longer lists anything itself; the reads are `load-products.ts` → `lib/db/teacher-workbooks.ts`, pinned to `teacherId`, which the new AA8 assertion beside it checks. Why: T48 made the page global (branches and workspaces), so its reads moved.
-11. `scripts/permissions-check.ts`, "Z7: Add codes and return / write off codes check workbook.manage, a code sale and its void workbook.sell, and the catalogue gains no action (static)".
+11. **[approved and applied (AA13)]** `scripts/permissions-check.ts`, "Z7: Add codes and return / write off codes check workbook.manage, a code sale and its void workbook.sell, and the catalogue gains no action (static)".
    - Old: `gateOf("addWorkbookCodesAction") === "workbook.manage" && gateOf("removeWorkbookCodesAction") === "workbook.manage" && …`.
    - New: delete it. Those two actions are gone (codes have no text, D-AA8-5); the new "AA8: Sell at checks workbook.manage, a code card's sale and void workbook.sell, the code-text actions are gone, and the catalogue gains no action" checks the rest.
-12. `scripts/permissions-check.ts`, "Z7: the /codes pages check workbook.view and the teacher's Codes page workbook.own.view (static)".
+12. **[approved and applied (AA13)]** `scripts/permissions-check.ts`, "Z7: the /codes pages check workbook.view and the teacher's Codes page workbook.own.view (static)".
    - Old: the teacher's Codes page matches `requirePermission\(ctx, "workbook\.own\.view"\)`.
    - Status: **it passes on the throwaway database** — the page still calls `requirePermission(ctx, "workbook.own.view")`, now only when the teacher owns no workspace (D-AA8-10). Listed so you know the gate's meaning changed: an account that owns a workspace opens the page without the permission at any branch, and sees only its workspaces' products there. If that is wrong, tell me and the page goes back to asking the permission of everyone.
-13. `scripts/workspaces-check.ts`, 19f and 19g (edited, see above).
+13. **[approved]** `scripts/workspaces-check.ts`, 19f and 19g (edited, see above).
    - Old 19f: "A codes product: 3 codes added, attached to the session, one sold there (the oldest), 0 cut, linked to the buyer's roster row". Old 19g's last check: "With its codes taken back, a sold codes product is deleted (soft) though it earned money" (`workspaceRemoveCodes` of the codes left).
    - New 19f: "AA8: a code-card product — 3 received at creation, never attached to a session (codesNotAtSessions), one sold from its page, 0 cut, no code text" — the 0-cut check `codeSale.sale.centerShareSnapshot === 0` is unchanged. New 19g: "With its cards taken back (AA8: a RETURNED quantity), a sold codes product is deleted (soft) though it earned money" — `workspaceRecordStock` RETURNED 2, then the delete; the result asserted is the same.
 
 **From AA9 (T7, D-AA9-4).** Two assertions about the student photo's audit rows, which the prompt's OLD -> NEW names only for `check:people` / `check:storage`. The photo actions are gone, so neither can hold.
 
-14. `scripts/security-check.ts`, SEC-65 "photo changes are audited (D-28)".
+14. **[approved and applied (AA13)]** `scripts/security-check.ts`, SEC-65 "photo changes are audited (D-28)".
    - Old: `uploadStudentPhotoAction` writes `student.photo.update` and `removeStudentPhotoAction` writes `student.photo.remove` (static, `exportedBody` on `app/[locale]/(center)/students/actions.ts`).
    - Status: **untouched — it fails** ("threw: uploadStudentPhotoAction not found"); the rest of `check:security` runs.
    - New (proposed): "AA9: students have no photo — no student photo action is left, and the teacher photo's changes are audited (U9 already asserts them)" — `!/uploadStudentPhotoAction|removeStudentPhotoAction/.test(read("app/[locale]/(center)/students/actions.ts"))`.
-15. `scripts/seed-verify.ts`, section 11 (Z2), "Downtown: student.downtown and Yara Kamel have photos, private, short-lived links only (student.photo.update)".
+15. **[approved]** `scripts/seed-verify.ts`, section 11 (Z2), "Downtown: student.downtown and Yara Kamel have photos, private, short-lived links only (student.photo.update)".
    - Old: two seeded student photos, stored and audited `student.photo.update`.
    - **Edited** (the seed no longer writes them, so after a reseed the old check could only fail): "AA9: no seeded student has a photo" — the count of Downtown profiles with a `photoUrl` is 0. Listed here because it read an audit row; tell me if it should go back. Until a reseed, dev and staging still hold the two old photos, so this line fails there.
 
 **From AA10 (T32, D-AA10-2).** One static assertion about the teacher's Sessions page reads the per-branch union, which is a tenant-isolation guard, and the prompt's OLD -> NEW does not name it. The page now reads branches **and** workspaces, each through its own context, so the source no longer has `<BranchFilter` or `branches.map(async (ctx)`.
 
-16. `scripts/teacher-portal-check.ts`, `checkSessionsTabsAndSessionEntries`, "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)".
+16. **[approved and applied (AA13)]** `scripts/teacher-portal-check.ts`, `checkSessionsTabsAndSessionEntries`, "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)".
    - Old: `/<BranchFilter/.test(page) && /<Pagination/.test(page) && /branches\.map\(async \(ctx\)/.test(page) && /scoped\(ctx\)/.test(page)`.
    - Status: **untouched — it fails** (the rest of `check:teacher-portal` runs).
    - New (proposed): "Z9, AA10: the Sessions page pages and reads per place — each branch in view and each owned workspace under its own context (union, never one cross-centre query)" — `/<SessionPlaceFilters/.test(page) && /<Pagination/.test(page) && /places\.map\(async \(\{ ctx, workspace \}\)/.test(page) && /scoped\(ctx\)/.test(page) && !/centerId: \{ in:/.test(page)`. The new AA10 assertion beside it already checks the same union (and that workspaces are read through `getWorkspaceContext`).
@@ -690,8 +735,8 @@ No grade maps to nothing, so none stays outside the twelve.
   11. A teacher's workspace: Change hours on a coming session, Overtime on a live one, no cut. A student enrolled there, or at a branch, gets a notice with the new time.
   12. Audit trail → Pricing: "Session branch cut changed", EGP 40 → EGP 60. All: "Session hours changed", with the old and new times.
 - For review:
-  1. **Receptionists do not see Overtime by default.** The prompt set its permission to Manage sessions, which only Owners and Managers have. If the receptionist should press it, grant that in Permissions, or tell me to give Overtime a right of its own.
-  2. **Two changes of two hours add up to four.** Each one is measured from the session's time now, as the prompt says. A session with payments could be walked further than two hours in steps. I can measure from the first time instead.
+  1. *(Answered by the user, AA14 A1: a receptionist has Overtime and Change hours by default.)* **Receptionists do not see Overtime by default.** The prompt set its permission to Manage sessions, which only Owners and Managers have. If the receptionist should press it, grant that in Permissions, or tell me to give Overtime a right of its own.
+  2. *(Fixed by AA13, D-AA13-6: measured from the first scheduled start.)* **Two changes of two hours add up to four.** Each one is measured from the session's time now, as the prompt says. A session with payments could be walked further than two hours in steps. I can measure from the first time instead.
   3. **Students are told when hours change** (D-AA6-7). Not asked for; without it, a move that Reschedule used to announce would have become silent.
   4. **Exams and homework do not move with the session.** One already set on it keeps the times it was given.
 
@@ -891,7 +936,7 @@ No grade maps to nothing, so none stays outside the twelve.
   10. As a premium teacher → a workspace → Students → **Add student** with the Parent block filled; the card shows "Parent: …"; **Parent** edits it; **Parent code** prints a slip naming the workspace. As that parent: /parent lists the child "· <workspace name>", the classes are "Private class", past rows show no amount.
   11. Settings → ID card: the palette has no Student photo.
 - For review:
-  1. **Money for parents.** The parent's past rows at a **branch** still show the child's own paid amount (since M16); the prompt said "money is never shown to parents (as today)". I hid it for workspace rows only. Say if the branch amount should go too.
+  1. *(Answered by the user, AA14 A2: shown at branches and in workspaces, with the purchases.)* **Money for parents.** The parent's past rows at a **branch** still show the child's own paid amount (since M16); the prompt said "money is never shown to parents (as today)". I hid it for workspace rows only. Say if the branch amount should go too.
   2. **The import's limit** lets one staff member look up up to 10,000 contacts an hour (10 imports × 1,000 rows), against 1,200 by hand (D-AA9-12). The preview shows no matched person's name.
   3. **An account that is also a student anywhere is never linked as a parent by phone** (D-AA9-5) — F3 already refuses such an account a parent code, so the two paths agree. Say if an adult learner who is also a parent should be allowed.
   4. **`PARENT_PHONE_AUTOLINK` is off on production unless set**, per "default ON in dev/staging".
@@ -1016,7 +1061,7 @@ No grade maps to nothing, so none stays outside the twelve.
   10. An exam with no essay: unchanged everywhere — score on submit (Show score on), no Review button, no "to grade".
 - For review:
   1. **With an essay, the score itself waits for the close** (D-AA11-7), as the prompt's "(showScore, after the window/deadline closes)" reads; with no essay it still shows on submit (D-W06). Say if a marked score should show as soon as it is marked instead.
-  2. **`attempt.grade` is kept 30 days**, under the existing `attempt.` prefix (like `attempt.submit`). A grade correction is close to an attendance correction (5 years); moving it would mean splitting the prefix in `lib/audit-retention.ts`. Say if it should.
+  2. *(Changed by AA13, D-AA13-5: kept 5 years.)* **`attempt.grade` is kept 30 days**, under the existing `attempt.` prefix (like `attempt.submit`). A grade correction is close to an attendance correction (5 years); moving it would mean splitting the prefix in `lib/audit-retention.ts`. Say if it should.
   3. **Save marks** (an interim save while waiting) was not asked for; it keeps a long marking from being lost and is audited like every write (rule 14). The score is set only by Finish grading.
   4. **To grade counts final attempts only**: a student who ran out of time with nothing reading their attempt appears after the next read of that exam (its list row, Results or Review). The nav badge counts the teacher's workspaces even with one branch picked (as the Exams & homework page lists them); the dashboard, with one branch picked, counts that branch only (its other figures' rule).
   5. **The marked notice on read looks back 30 days from the close** (`ASSESSMENT_GRADED_LOOKBACK_DAYS`); a student who signs in later than that is not told (the result is still on the page).
@@ -1080,3 +1125,581 @@ No grade maps to nothing, so none stays outside the twelve.
   5. **No class average** (D-AA12-12): there is no setting for "the teacher shows it" — backlog entry 80 asks for the rule first.
   6. **The pickers ignore the branch switcher** (D-AA12-7) — the prompt asked for every branch; the Exams & homework list itself still follows the switcher.
   7. **The workspace parent mirror** (AA10 review item 4) now uses `childBookedUpcoming` through the same split for every place the parent's options hold, workspaces included.
+
+## AA-FINAL — The whole verification on staging: gates, reseed, e2e, fixes, the report
+
+**Reseed needed: no.** Both databases were reseeded on 23 Dec 2026 at the user's request. Each time the user ran the fenced wipe (`db:wipe-dev` needs a person at a terminal typing the project ref) and AA-FINAL ran the seed:
+- **staging** in the morning: `seed:verify` 399 pass, 4 fail, all explained below;
+- **dev** in the evening: `seed:verify` **403 pass, 0 fail**.
+
+- Status: **done.** The 25 "Needs your approval" decisions it left open were approved and applied by AA13.
+- Runs:
+  - **19 Dec (Cairo):** preconditions, build, static gates, `check:all` in three rounds, e2e read-only half (stopped at about 315 of 332 at the user's request).
+  - **22 Dec:** the AA batch's own `@write` specs in both write projects (1 h 20 min window).
+  - **23 Dec:** the staging wipe (the user) and reseed, `seed:verify`, the e2e rounds on the fresh seed, four real defects found and fixed, then the dev wipe (the user) and reseed.
+  - **23–24 Dec, overnight:** the last round and the clean run.
+- Nothing was dropped, reset or migrated by AA-FINAL. The two wipes (staging, then dev) were run by the user, as `docs/staging.md` §7 has it. Every write outside the gates and e2e went through the app's writers or a guarded clean-up of a fixture or e2e leftover, listed below.
+
+### Preconditions (step 1)
+
+- **Migrations:** staging and dev were both at 98 migrations, up to date (`prisma migrate status`, read-only).
+- **Seed on 19 Dec:** staging's seed was from 12 Dec, before AA4 (per-system cuts, Al Nokhba's limit), AA8 (code cards: 34 old `WorkbookCode` rows), AA9 (2 student photos) and AA11 (the "Circuits essay exam").
+  - Per the prompt, tests that need the new seed were marked "blocked: reseed" until the user asked for the reseed on 23 Dec.
+- **Clock and latency:**
+  - **Clock:** this machine ran 3.1 s ahead of the database until Windows re-synchronised its clock at 20:48 on 19 Dec. That explained every support-mode failure in gate round 1.
+  - **Latency** (median `select 1`): about 300 ms on 19 Dec, 720 ms on 22 Dec, and 400 ms to 1.9 s on 23 Dec.
+  - **Staging's transaction pooler (6543)** hung most new connections on the morning of 23 Dec and was unreachable again at about 13:10.
+
+### Build (step 2)
+
+`next build` with staging's environment (the build the e2e server runs) passed every time:
+- 19 Dec: three builds, 133 s for the first.
+- 22 Dec: once.
+- 23 Dec: four (the form-draft fix; the catalog row fix; the checkbox and radio fix).
+- 24 Dec: once (the ratings fix) — the build the clean run used.
+
+**`npm run build` with the dev environment, at the end (24 Dec, after the clean run): pass.** `npx tsc --noEmit`: pass. `npx eslint .`: pass, no warnings.
+
+### Gates (step 3)
+
+**Static gates (no database), 19 Dec 19:00.** First run: `check:design` 5 failed, `check:account` 1, `check:public` 2, `check:gate-fixtures` 1; `check:audit-retention` passed. After the fixes below: design, gate-fixtures and audit-retention pass. account fails only on approval item 18, and public only on item 19. `check:cloudinary` (AA7's signature round trip, staging folder) passed: 19 s, every check.
+
+**`check:all` on staging** (37 gates + `seed:verify --strict-clean`, one at a time):
+
+| Round | When (Cairo) | Ran | Passed | Failed | Time |
+|---|---|---|---|---|---|
+| 1 | 19 Dec 19:04–21:10 | all 38 | 18 | 20 (seed:verify included) | 2 h 06 min |
+| 2 | 19 Dec 21:11–22:57 | 15 (only what failed and could change; `check:approvals` as a scratch copy with the proposed NEW of items 1–2) | 6 | 9 — each on approval items only, except `check:workspaces` (2 fixture leaks, fixed) and `check:security` (one comment, fixed), plus seed:verify (blocked: reseed) | 1 h 45 min |
+| 3 | 19 Dec 22:58–23:43 | `check:security`, `check:workspaces` | 0 | 2 — each on approval items only | 45 min |
+
+User rows: 224 before round 1, 224 after (no leak).
+
+**Final state of every gate:**
+- **Pass (24):** rls, isolation, config, classes, payment-methods, admin, performance, rtl, branches, settlements, enrollment, parent, ratings, visibility, filters, session-lifecycle, rooms, class-periods, one-off-sessions, reception, timezone, card-layout, notifications, assessments.
+- **Fail only on "Needs your approval" items (13):**
+  - people 17 · payments 8 · analytics 9 · teacher-portal 5, 16 · student-portal 20, 21 · permissions 11 · catalog 6, 7 · class-creation 22 · assistants 3, 4, 23 · workspaces 25 · workbooks 10 · security 14, 24.
+  - approvals 1, 2: with the proposed NEW of both applied in a scratch copy (never committed), the gate passes in full, 117 / 0, including everything the round-1 cascade had hidden.
+- **seed:verify --strict-clean:** on 19 Dec blocked: reseed (31 → 29 failures, all seed age, pre-AA seed or e2e residue; section 8 "gate fixtures left behind" clean). After the reseeds: staging 399 / 4 (explained below), dev 403 / 0.
+
+Approved runs' figures, for items 8 and 9 (so the proposed NEW is checked against real numbers):
+- **Item 8:** receipt gross 24,000 − discounts 1,000 − 4,000 = collected 19,000.
+- **Item 9:** analytics gross 36,000 − discounts 4,200 = collected 31,800.
+
+**After the 23–24 Dec fixes.** `check:design` (the checkbox, the Change hours dialog, the catalog row) and `check:ratings` (the ratings writer) ran again on staging and pass. The other changes after 19 Dec were client-side or seed-only (`seed:verify` on both reseeds). The 13 approval-only gates were not run again after the reseed: they build their own fixtures, and nothing changed after 19 Dec touches what they read.
+
+### The reseed (23 Dec, at the user's request)
+
+**Staging wipe.** `db:wipe-dev` is fenced for a person (a terminal, the typed project ref), so the user ran it on staging at about 08:10. Afterwards: 0 users, centres and payments; the prune marker was put back; 98 migrations.
+
+**Seed.**
+- The first three attempts went through the transaction pooler and stalled at the same point (P1001, P2028).
+- It then ran through the **session pooler** of the same staging project. `tmp/aa-final/seed-via-session.ts` points the seed's `DATABASE_URL` at `DIRECT_URL` after the env loader has run. `.env.staging` is unchanged, and the seed's own fence (project ref = `DEV_PROJECT_REF`, never production) still applied.
+- It finished at about 12:30.
+- Every interrupted attempt resumed where it had stopped (the seed is idempotent).
+
+**Seed bug found and fixed (from AA2, never caught because nobody had reseeded since):**
+- **Cause:** `ensureSeedPremium` (`prisma/seed-data/w-world.ts`) recorded teacher.premium's premium payment *today*. Since AA2 (D-AA2-9) a grant starts on its own day, so the 45 days the seed writes in that teacher's name were not covered, and the workspace's back-dated "Forces test" was refused (`premiumRequired`).
+- **Fix:** the payment is recorded on the first day of the seeded history. `docs/dev-accounts.md` is updated.
+- **Staging correction:** the faulty run's grant was corrected **through the writers**, as the seeded platform admin (`tmp/aa-final/fix-premium-start.ts`): `voidPlatformPayment` with a reason, then `revokePremium`, both audited. The fixed seed then granted again, from 2026-11-08 through 2027-11-07.
+
+**`seed:verify` on the fresh seed: 399 pass, 4 fail, all explained.**
+- **3 — the Exam-week booklet's check-in sales.**
+  - What happened: an attempt was cut off inside that seed step, after it had created the revision day and checked one student in. A later attempt found the day already closed (closed on read, as a past session is) and skipped its sales.
+  - Whose: a resumability gap in that seed step (Y14), not AA. A seed on a steady connection doesn't hit it.
+  - Not fixed: the step would need an "open again" path the app deliberately doesn't have.
+- **1 — teacher.premium has two `platform.premium.grant` rows.** This is the correction above.
+
+**Dev (23 Dec, about 22:00).** The user ran `db:wipe-dev` on dev (0 users, centres and payments after it; the prune marker kept; 98 migrations). `seed:preflight` passed, the seed ran through the ordinary pooler without one interruption, and `seed:verify` passed **403 of 403** — the premium start and the Exam-week booklet both as designed.
+
+- **20 leftover Supabase Auth logins on staging.** `e2e…@example.com` logins from older runs remain: the wipe keeps `auth.*`, and `e2e:clean-users` only removes a login tied to an app account. They are harmless (every e2e run uses a fresh tag).
+
+### e2e on staging (step 4)
+
+Against the production build (`next build` + `next start`, staging's env), Z-E2E's way: read-only tests at 4 workers, `@write` tests at 1 worker, fresh sign-ins (`E2E_SESSION_MAX_AGE_MIN`), the sign-up journeys in en-1280 only. The clean-up sweeps (`e2e:clean-users`, `e2e:clean-assessments`, and the e2e one-time-session sweep) ran before the first round, after every write file with a failure, and before and after the clean run — never a wipe. From round F on, the suite ran one spec file at a time, each after a pooler health check (5 fresh connections) and on a freshly started server: on 23 Dec staging's transaction pooler failed every 30–60 minutes, and a server that lived through an outage kept dead connections (writes hung).
+
+**Rounds:**
+
+| Round | When (Cairo) | What | Result | Notes |
+|---|---|---|---|---|
+| 1 | 19 Dec 23:44 – 20 Dec 00:37 | read-only half, old seed | about 315 of 332 run, then stopped (the user's pause) | blocked: reseed — admin billing statuses, owner catalog defaults (AA4), manager New class (AA4); the React #418 on the teacher's Workbooks/Codes (fixed); two language-and-theme spec fixes |
+| 22 Dec | 22 Dec (1 h 20 min window) | the AA batch's own `@write` specs: essays, receipt, people-import, join link, student note, notifications; dark mode; teacherShared navigation | all pass in both write projects | navigation with `--timeout=480000`, no hydration error |
+| A | 23 Dec 12:40–13:16 | whole suite, fresh seed | reads 49 ok / 45 failed — stopped | staging's transaction pooler went down at ~13:10 (P1001); the rest were 240-s budgets at a 0.6–1.9 s round trip |
+| B | 23 Dec 13:25–13:47 | writes | 3 ok, then another outage — stopped | an abandoned transaction held a row lock for 12+ min (ended with `pg_terminate_backend`) |
+| C–D | 23 Dec 14:00–14:44 | writes, one file at a time | disturbed | the e2e helper matched a toast as the dialog (since AA1 a toast stays under a resting pointer) — fixed in `e2e/support/ui.ts` |
+| E | 23 Dec 14:45–17:05 | writes, one file at a time | language-and-theme 4/0; manager 2/10; owner 2/12; teacher 7/5; reception 2/12; workspaces 0/14 | most failures were the toast helper (fixed after those files ran) and the leftovers it caused; stopped at the user's request |
+| F | 23 Dec 19:22–21:57 | every write file again, one at a time, a fresh server before each | **104 passed, 11 failed, 9 skipped** (by design) | see below |
+| G | 23 Dec 22:05–22:25 | round F's 11 failures, after the spec fixes and a rebuild (the catalog fix) | 8 passed, 4 failed | AA6 overtime ×2: the trace showed the tick never posted — the form-reset defect, fixed in code; Copy (ar-375): an ICU message filled by the plain helper; Catalog (ar-375): names in the account's language |
+| H | 23 Dec 22:30–22:50 | round G's 4 failures plus five checkbox journeys, on a new build (the checkbox and radio fix) | **12 passed, 0 failed**, 2 skipped (the workspace workbook sale after 22:30, by design) | |
+| J | 23 Dec 22:47–23:55 | **the whole read-only half on the fresh seed**, 4 workers, one file at a time | **323 passed, 7 failed**, 2 skipped (by design) | manager New class ×2 (en): names in the account's language; student rating ×3, Discover ×1 and navigation studentDowntown ×1: the four projects, signed in as one student, rated at once — the duplicate threw (product fix) |
+| J2 | 24 Dec 00:00–00:06 | round J's 7 failures, on a new build (the ratings fix), 4 workers | **16 passed, 0 failed** (each in all four projects) | `check:ratings` passes after the fix |
+| I | 24 Dec 00:45–01:06 | the seven write specs not yet run on the fresh seed (from 00:45, the write window) | 12 passed, 2 failed, 2 skipped (sign-up journeys) | student note ×2: the student's mandatory rating pop-up covered the page (after midnight, yesterday's sessions became ratable); the spec now answers it like every other student journey |
+| I2 | 24 Dec 01:10 | the student note journey | **2 passed, 0 failed** | |
+| K | 24 Dec 01:09–05:04 | **the clean run**: sweeps, the whole read-only half (4 workers), the whole write half (1 worker), sweeps | **463 passed, 0 failed**, 13 skipped (by design) | the select-1 median was 277 ms at 22:35 and 285 ms as it started (the prompt's condition: under 0.5 s); the sweeps found nothing before it and removed 4 e2e one-time sessions after it |
+
+**Round F, per file** (passed / failed / skipped; minutes):
+manager 8/4/0 (17) · owner 12/2/2 (12) · teacher 12/0/0 (4) · reception 11/3/0 (28) · workspaces 14/0/0 (26) · assistants 6/0/0 (13) · admin 20/0/0 (23) · student 2/0/2 (5) · parent 1/0/1 (1) · assessments 12/0/0 (14) · assessment-results 4/0/0 (5) · claim 0/2/2 (3) · experience-switcher 2/0/2 (2). language-and-theme had passed 4/0 in round E. Every skip is a sign-up journey (en-1280 only) or the 375-only switcher test.
+
+**How many rounds.** Rounds A–E were cut short by staging outages and by the e2e's own toast helper, so they are not counted. Counted from the first complete pass: the write half took three (F, G, H), the read-only half two (J, J2), the seven late write specs two (I, I2) — within the prompt's four.
+
+Round E's open items were not failures of the app: workspaces :101 / :599 / :777 / :940 and teacher :259 all pass in round F.
+
+**The clean run, per file** (passed / failed / skipped):
+- **read-only, 01:09–02:15, 4 workers — 330 / 0 / 2:** account 0/0/0 · accountant 4/0/0 · admin 8/0/0 · experience-switcher 34/0/2 · kayedu 4/0/0 · language-and-theme 12/0/0 · manager 40/0/0 · navigation 128/0/0 · owner 12/0/0 · parent 8/0/0 · reception 4/0/0 · register 12/0/0 · student-notes-parents 8/0/0 · student 32/0/0 · teacher 24/0/0.
+- **write, 02:15–05:04, 1 worker — 133 / 0 / 11:** account 2/0/2 · language-and-theme 4/0/0 · manager 12/0/0 · owner 14/0/2 · teacher 12/0/0 · reception 14/0/0 · workspaces 14/0/0 · assistants 6/0/0 · admin 20/0/0 · student 2/0/2 · parent 1/0/1 · assessments 12/0/0 · assessment-results 4/0/0 · assessment-essays 2/0/0 · claim 2/0/2 · experience-switcher 2/0/2 · people-import 2/0/0 · receipt 2/0/0 · notifications 2/0/0 · workspace-join-link 2/0/0 · student-notes-parents 2/0/0.
+- Every skip is by design: the sign-up journeys run in en-1280 only, and the switcher's phone-only test does not run at 1280.
+
+**Every e2e failure, and what became of it.** Classes as the prompt sets them: (a) a real bug — fixed in code; (b) a stale assertion an AA prompt listed as OLD -> NEW — applied; (c) a stale protected assertion not listed — none in e2e; (d) environment — re-run, then recorded. "Spec" = the test's own locator or helper, no claim changed.
+
+| Spec · test | Projects | Class | Fix | Re-run |
+|---|---|---|---|---|
+| navigation · teacherShared opens every item | all four (19 Dec) | (a) AA8: React #418 on the teacher's Workbooks and Codes — the Place filter nested a `<form>` | the Place filter is a field of the FilterBar's form | 22 Dec: pass |
+| language-and-theme · dark mode | all four (19 Dec) | spec: `#fff` and `#ffffff` are the same colour | compare the value | 22 Dec, J: pass |
+| language-and-theme · sign-up keeps the name through a switch | ar-375 (19 Dec), all four (22 Dec) | (a) AA3: the draft was deleted 400 ms after the form went | `lib/client/form-draft.tsx` | E, J: pass |
+| language-and-theme · New class keeps its draft | both write projects (E) | spec: AA4 leaves the price empty until a system fills it | "not the typed value, no restored note" | E: pass |
+| assessment-essays · switches | both (22 Dec) | spec: pressed by role, not the hidden input | — | 22 Dec, I: pass |
+| people-import · counts | both (22 Dec) | spec: ICU plural counts | `tFormat` | 22 Dec, I: pass |
+| student-notes-parents · Save note | both (22 Dec) | spec: two "Save note" buttons on the page | scoped to its form | 22 Dec: pass |
+| admin billing statuses · owner catalog defaults · manager New class | all four (19 Dec) | blocked: reseed | the reseed (23 Dec) | J: pass |
+| manager, owner, reception, teacher · "the dialog never closed" / "never went through" | both (C–E) | spec: `openDialog` matched a toast (since AA1 a toast stays under a resting pointer) | `openDialog` excludes toasts | F: pass |
+| workspaces :101, :599, :777, :940 · teacher :259 | both (E) | (d) the morning's outages and the leftovers they caused | none | F: pass |
+| manager · class create with a brand-new teacher | both (F) | (b) AA4: a class names its education system | the spec picks the system | G: pass |
+| manager · Copy to next term | both (F); ar-375 (G) | spec: ICU plural (the button), then Arabic digits (the "Copied 1 of 1" line) | `tFormat`, with the app's formats | H: pass |
+| owner · Catalog "Where we teach it" | both (F); ar-375 (G) | (a) the row stayed in edit mode after Save (older than AA); then spec: catalog names in the account's language (M13) | `catalog-section.tsx`; names in either language | H: pass |
+| reception · AA6 overtime | both (F, G) | (a) the conflict tick was never posted after a refused save (React's form reset) | `components/ui/checkbox.tsx`; the dialog's radios | H: pass |
+| reception · the daily loop | ar-375 (F) | (b) AA7: the void is one line under the short receipt's Changes | the Changes line | G: pass |
+| claim · account link by phone / by email | en-1280 (F) | (b) AA1 (T9): the branch is not told | no notice names them | G: pass |
+| manager · New class (AA4) | en-1280, en-375 (J) | spec: catalog names in the account's language (M13) | grade in either language | J2: pass |
+| student · the rating pop-up; navigation · studentDowntown | en-1280, ar-1280, en-375; ar-1280 (J) | (a) two rating submits at once threw (older than AA); the four projects, one student, rated together | `lib/db/ratings.ts`: the duplicate is `alreadyRated` | J2: pass (all four); `check:ratings` pass |
+| student · Discover | ar-375 (J) | (d) the same student's rating race | none | J2: pass |
+| student-notes-parents · the teacher writes a note | both (I) | spec: the student's rating pop-up covered the page | answer the pop-up first | I2: pass |
+
+### Product fixes made by AA-FINAL (real defects, each with its gate or test)
+
+1. **AA9 — a workspace student's Parent could never be saved.**
+   - Cause: the audit row used the keys `parentPhone` / `parentAltPhone` (booleans, but forbidden key names), and `writeAuditRow` refuses the whole row on the key, so every save rolled back.
+   - Fix: the keys are now `parentNameSet` / `parentPhoneSet` / `parentAltPhoneSet`.
+   - Test: `check:security` SEC-29; `check:workspaces` 12b.
+2. **AA3 — switching language lost what was typed whenever the next page took longer than 400 ms to read the draft.**
+   - Cause: when the form unmounted, its fields' own clean-ups scheduled one more write that dropped every field and removed the draft. Found with a headless trace (`tmp/aa-final/debug-signup-draft.mjs`): the draft was there for 400 ms after the switch, then gone.
+   - Fix: once the form is gone, the session stops scheduling (`lib/client/form-draft.tsx`, `mount()` clean-up).
+   - Checked: the name comes back in both directions. `docs/02` §8 is updated.
+   - Test: e2e `language-and-theme` "sign-up keeps the name".
+3. **AA8 — the teacher's Workbooks and Codes pages threw a React hydration error (#418) for a teacher with more than one place.**
+   - Cause: the Place filter put its own `<form>` inside the FilterBar's form, and the browser undoes a nested form while parsing.
+   - Fix: it is now a field of that form.
+   - Test: e2e `navigation` teacherShared.
+4. **AA10 — `check:workspaces` could not even load.**
+   - Cause: `lib/db/workspace-join-links.ts` used a TypeScript parameter property, which Node's strip-only TypeScript refuses.
+   - Fix: a field and an assignment.
+5. **AA10 — the admin's workspace view summed workbook sales with a Prisma `_sum`.** D-17 requires 64-bit money sums, so it is now a `SUM(…)::bigint` read scoped to the workspace (SEC-24).
+6. **AA2 (seed)** — the premium start above.
+7. **A tick or a choice could look given and not be sent (found by AA6's Overtime test; the cause is older).**
+   - Cause: React 19 resets a `<form action>` after every answer, and a reset puts each native checkbox and radio back to its `defaultChecked`, which React sets only when the input is first drawn. Base UI's checkbox posts through such a native box, so after a refused save the box still looked ticked while the next submit posted it unticked.
+   - Seen: at the desk, Save in Overtime went out before the clash preview arrived; the conflict tick given while it was out was never sent, and Save came back refused five times in a row with nothing on screen (the trace shows each request without `confirmConflicts`). On the same dialog, Void all could have been posted as Keep after a refused save retried with nothing touched.
+   - Fix: `Checkbox` (`components/ui/checkbox.tsx`) keeps its native input's `defaultChecked` and `checked` equal to what it shows (a layout effect, which runs after React's reset), so every named checkbox in the product is covered; the Change hours / Overtime dialog does the same for its Keep / Void all radios. `docs/02` §7 and `docs/04` §5 say so.
+   - Test: e2e `reception` AA6 overtime passes in both projects (it failed in both before); `admin` provisioning and branch tools, `manager` Copy, `owner` Catalog, `reception` Sell at (checkbox journeys) pass on the new build.
+8. **Settings → Catalog: a row stayed in edit mode after Save** (older than AA; AA4's "Where we teach it" test found it). Nothing on the row said it had saved, under the "Saved" toast. The row now closes on a saved answer (`components/settings/catalog-section.tsx`). Test: e2e `owner` Catalog.
+9. **Two rating submits at once showed the error screen** (older than AA; Y1's mandatory pop-up). `submitSessionRating` (`lib/db/ratings.ts`) reads "already rated?" and then inserts; two submits at once (a double tap, two tabs — or four e2e projects signed in as the same student) both passed the read, and the second insert hit the unique index and threw (React #441 on the student's schedule; the server log shows P2002). The duplicate now gets the same answer as the read, `alreadyRated`. Test: `check:ratings` passes; e2e `student` rating pop-up and `navigation` studentDowntown pass in all four projects at four workers.
+
+Smaller code fixes:
+- **AA4:** `publicFilterOptions` writes its selects in each call. A doc comment no longer names `lib/money.ts`.
+- **AA1:** notice delete has no silent catch.
+- **AA10:**
+  - the share sheet tells a real failure apart from closing it (new message `shareFailed`, EN + AR);
+  - two `session.classGroup` reads are guarded on one line;
+  - `exitWorkspaceViewAction` is on the redirect allowlist.
+- **AA12:** the assistant's note action refuses with `FORBIDDEN`.
+- **AA9:** a comment moved out of the `resolveContact(` call.
+- **AA3:** the hook `useReopenAfterSwitch` is renamed `useOpenAgainAfterSwitch` (the session-reopen guard matched its name).
+- **Docs:** docs/06 survey entries for the eight new pages; docs/04 §11.15 and §15 (wide dialogs), §11.63 (the share failure).
+
+### Assertions changed in this prompt
+
+None of these is a money, permission, tenant-isolation, reveal or audit assertion. Two were listed under OLD -> NEW by their AA prompt and only forgotten in an e2e spec (class b); the rest are unprotected, which the rules file allows editing. Each keeps its claim and is listed here.
+
+**Listed by an AA prompt, applied where it had been forgotten (class b):**
+- `e2e/claim.spec.ts` (both account-link journeys): OLD "the branch's manager is told on their bell" -> NEW "no notice names them at the branch" (the person is still told). AA1 listed this OLD -> NEW for SEC-01 and the Z13 block (T9).
+- `e2e/reception.spec.ts`, the daily loop: OLD "\"Payment voided\" is visible after the void" -> NEW "the short receipt's Changes line shows the voided amount and the reason". AA7 listed "the receipt opens on the short one; the void is one line under Changes" for this spec's receipt locators. The old line passed in English only as part of a longer text, and in Arabic matched only the hidden Details tab.
+
+**Lists that new AA code needed an entry in:**
+- `check:design`:
+  - PAGEHEADER_EXEMPT: + `(auth)/join/[token]`, an AuthCard screen like `workspace-join`.
+  - allowedWide: + Copy to next term and Import from Excel, with the label; docs/04 already called the first wide.
+  - VOID_ACTION_ALLOWLIST: + `exitWorkspaceViewAction`, which redirects like `exitSupportAction`.
+- `gate-fixtures`: NOT_A_FIXTURE_LITERALS + `recent-check`. This failure has been there since Z17: the path `reception/recent-check-ins.tsx` matches the stem shape.
+
+**Test inputs and fixtures (no claim changed):**
+- `check:filters`: `range: "today"` is dropped; it is not a Sessions range.
+- `check:assistants` §16: the on-behalf class request gets a price. This is AA4's listed "price optional → required", which that gate's fixture had missed.
+- `check:teacher-portal`: AA2's fixture block removes its own enrolments and two classes after its checks. The older search and My classes checks, which are tenant-isolation checks, were not edited; they assumed neither.
+- `check:workspaces` 12b: AA9's block removes its two students after its checks (section 13 counts every invitation and lists every student of that workspace).
+- `aa9-cases`: the workspace fixture gets the personal organization a PERSONAL centre must have (a database rule). Before that, `check:parent` §11–13 never ran.
+
+**Defects in new AA assertions:**
+- `check:student-portal` (AA12, unprotected): "only session-notes writes the note". `:\s*(?!true\b)` backtracked past the space and matched `studentNote: true` selects; it is now `:(?!\s*true\b)`.
+
+**e2e specs (not assertions about the app):**
+- `language-and-theme`:
+  - dark mode compares the colour's value, not its spelling (`#fff` = `#ffffff` after CSS minification);
+  - sign-up waits until the draft holds the name before switching.
+- `assessment-essays`: the switches are pressed by role, not by their hidden inputs.
+- `people-import`: plural counts are formatted with the app's ICU formatter, through the new `tFormat` in `e2e/support/i18n.ts`.
+- `student-notes-parents`: Save note is scoped to the note-for-students form; the teacher's page has two "Save note" buttons.
+- `e2e/support/ui.ts` `openDialog`: never a toast. A toast is `role="dialog"` too, and since AA1 it stays while the pointer rests on it, so "the dialog closed" waited on the toast in manager, owner, reception and teacher journeys.
+- `e2e/support/i18n.ts` `tFormat`: formats with the app's named number format (Arabic writes counts `{n, number, arab}`); `manager` Copy to next term reads its button and its "Copied 1 of 1" line through it.
+- `manager`, class create with a brand-new teacher: picks the education system first (AA4: a class names its system).
+- `language-and-theme`, New class draft: the fresh dialog's price is empty until a system fills it (AA4), so it checks "not the typed value, no restored note" instead of "0.00".
+- `student-notes-parents`: the student's mandatory rating pop-up (Y1) is answered after opening a student page, as `navigation`, `assessments` and `assessment-essays` already do. It covers the page whenever the student has an attended session to rate, and the run's rating teardown deletes what each run wrote.
+- `manager`, New class (AA4): the grade is matched in either language, as its subject already was (same reason as the next line).
+- `owner`, Catalog "Where we teach it": grade and subject names match in either language. A branch's catalog names follow the account's remembered language (M13), and one e2e account serves both locales — the same reason `SYSTEM_NAME` already matches both.
+
+### Resolved (the 25 approvals, consolidated: AA2–AA10 and AA-FINAL)
+
+**All 25 were approved by the reviewer and applied by AA13 (24 Dec 2026); 13 and 15 stand as they were edited.** Not yet run: the final verification after the offline batch runs the 13 gates. The rest of this section is as AA-FINAL wrote it.
+
+Each is a protected assertion (money, permissions, tenant isolation, audit content) that an AA change made stale and that no prompt listed under OLD -> NEW. None was edited, except 13 and 15, which their prompts edited and listed here. Items 1–16 have their full OLD and NEW in "Needs your approval" above; 17–25 are written out below. "Today" is the gate run on staging (19 Dec, and for 15 the two reseeds of 23 Dec).
+
+| # | Gate · assertion | NEW (short) | At AA-FINAL | Status |
+|---|---|---|---|---|
+| 1 | `check:approvals` checkOpenRequests | an untrusted member may ask while the branch is open to any teacher | fails; with 1 and 2's NEW in a scratch copy the gate passes in full, 117 / 0 | approved and applied (AA13) |
+| 2 | `check:approvals` checkScheduleRequests | refused (notTrusted) only while the branch is closed to other teachers | fails (see 1) | approved and applied (AA13) |
+| 3 | `check:assistants` the `requests.manage` refusals | the same refusal, with the branch closed to other teachers around it | fails | approved and applied (AA13) |
+| 4 | `check:assistants` requests on behalf | the same, the branch closed around the last call | fails | approved and applied (AA13) |
+| 5 | `check:teacher-portal` Y10, the class page's request actions | `requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)` | fails | approved and applied (AA13) |
+| 6 | `check:catalog` §8, a subject's grade links in its audit row | delete (a subject has no grade links; the next check says so) | fails | approved and applied (AA13) |
+| 7 | `check:catalog` §19, `platform.catalog.reorder` row | delete (one order of every grade; the next check says so) | fails | approved and applied (AA13) |
+| 8 | `check:payments` Y11, the receipt's gross | gross 240, and gross − discounts = collected | fails; NEW holds on the live numbers: 24,000 − 5,000 = 19,000 | approved and applied (AA13) |
+| 9 | `check:analytics` Y11, the Discounts line's gross | gross 36,000, and gross − discounts = collected | fails; NEW holds: 36,000 − 4,200 = 31,800 | approved and applied (AA13) |
+| 10 | `check:workbooks` §7, the teacher page's read | delete the `teacherId` half (the AA8 check beside it covers the new reads) | fails | approved and applied (AA13) |
+| 11 | `check:permissions` Z7, the code-text actions | delete (those actions are gone; the AA8 check covers the rest) | fails | approved and applied (AA13) |
+| 12 | `check:permissions` Z7, the teacher's Codes page | as written above | passes, but its meaning changed | approved and applied (AA13) |
+| 13 | `check:workspaces` 19f, 19g | edited by AA8 for code cards (0 cut unchanged) | passes as edited — confirm | approved |
+| 14 | `check:security` SEC-65, student photo audit | no student photo action is left (teacher photos: U9 asserts them) | fails | approved and applied (AA13) |
+| 15 | `seed:verify` §11, seeded student photos | edited by AA9: no seeded student has a photo | passes as edited, on both reseeded databases — confirm | approved |
+| 16 | `check:teacher-portal` Z9, the Sessions page's per-branch union | per place: each branch and each owned workspace under its own context | fails | approved and applied (AA13) |
+| 17 | `check:people` (aa9-cases) T3, the import row's counts | `sameJson(…)` instead of comparing `JSON.stringify` (jsonb reorders keys) | fails on key order only | approved and applied (AA13) |
+| 18 | `check:account`, the readers of `signupIntent` | + `lib/db/account.ts` (the subject gate) | fails | approved and applied (AA13) |
+| 19 | `check:public`, the models Explore reads | + `catalogEducationSystem` | fails | approved and applied (AA13) |
+| 20 | `check:student-portal`, a public class's fields | + `educationSystem` | fails | approved and applied (AA13) |
+| 21 | `check:student-portal` Y16, a public revision's fields | + `educationSystem` | fails | approved and applied (AA13) |
+| 22 | `check:class-creation`, the callers of `addTeacherMembership` | + `lib/db/people-import.ts` | fails | approved and applied (AA13) |
+| 23 | `check:assistants` (b), the assistant action files | 5 files, not 4 | fails | approved and applied (AA13) |
+| 24 | `check:security` SEC-74, the client money previews | `general-form.tsx` out, `session-hours-dialog.tsx` in | fails | approved and applied (AA13) |
+| 25 | `check:workspaces` 13q, the W8b actions | 10 actions, not 8 | fails | approved and applied (AA13) |
+
+**The 13 gates that fail, and only on these:** people (17) · payments (8) · analytics (9) · teacher-portal (5, 16) · student-portal (20, 21) · approvals (1, 2) · permissions (11) · catalog (6, 7) · class-creation (22) · assistants (3, 4, 23) · workspaces (25) · workbooks (10) · security (14, 24). Static: `check:account` (18) and `check:public` (19).
+
+**Items 17–25 in full.** Each is an assertion no AA prompt listed under OLD -> NEW, about permissions, tenant isolation or audit content. None was edited; each gate's other checks ran.
+
+17. **[approved and applied (AA13)]** `scripts/lib/aa9-cases.ts` (run by `check:people`), "T3: each row has its normal student.create audit row, and one student.import row holds the counts only".
+   - Old: `JSON.stringify(importAudit?.after) === JSON.stringify({ rows: 6, created: 1, linked: 1, failed: 0, invalid: 2, duplicates: 2 })`.
+   - Found: the row holds `{"rows":6,"failed":0,"linked":1,"created":1,"invalid":2,"duplicates":2}`. These are the same six counts with the same values; only the order differs. Postgres `jsonb` keeps an object's keys in its own order (shorter keys first), so this comparison can never pass, however the code writes the row.
+   - New (proposed): `sameJson(importAudit?.after, { rows: 6, created: 1, linked: 1, failed: 0, invalid: 2, duplicates: 2 })`, using `scripts/lib/same-json.ts`, the helper `check:catalog`, `check:class-periods` and `check:enrollment` already use. It needs the same keys and values, nothing extra and nothing missing, so it is no weaker. The two `student.create` halves stay as written.
+18. **[approved and applied (AA13)]** `scripts/account-check.ts`, "the only readers of signupIntent are sign-up, routing, onboarding display, the account study gate and the student-account refusal".
+   - Old: the allowed readers are the ten files listed in the check.
+   - Found: AA4 added `hasDefaultSubject` to `lib/db/account.ts` (T35, D-AA4-14). It reads `signupIntent === "TEACHER"` only to decide whether Account settings shows "My subject", the same kind of display gate as `showsStudyDetails` (the account study gate). It grants nothing. The check just above it, "no permission, relation-resolution or scoping module reads signupIntent", still passes.
+   - New (proposed): add `"lib/db/account.ts"` to the list, and end the label with "… the account study and subject gates and the student-account refusal".
+19. **[approved and applied (AA13)]** `scripts/public-check.ts`, "reads only center, classGroup, membership and the catalog".
+   - Old: `allowedModels` = center, classGroup, membership, catalogSubject, catalogGrade.
+   - Found: AA4's `publicFilterOptions` (`lib/db/public-catalog.ts`) also reads `catalogEducationSystem` (id and names only, active rows) for Explore's System filter (D-AA4-16). It is a global catalog table holding no branch data.
+   - New (proposed): add `"catalogEducationSystem"` to `allowedModels`. The label already says "and the catalog", so it stays. The other half of the AA4 change was a code fix: the three catalog reads now write their `select` in the call, so "every read has an explicit select" passes.
+20. **[approved and applied (AA13)]** `scripts/student-portal-check.ts`, "a public class carries exactly the allowlisted fields (no count, room, student, or money but price)".
+   - Old: `ALLOWED_CLASS_KEYS` = endDate, grade, id, imageUrl, price, requiresConfirmation, schedules, seats, sessionBookingMode, startDate, subject, teacherName, teacherRating, teacherUserId.
+   - Found: the same keys plus `educationSystem`. AA4 (D-AA4-4) made the system part of a class's name (Physics · Grade 10 · IGCSE), and Explore shows it. It is a catalog name, not a count, a room, a student or money.
+   - New (proposed): add `"educationSystem"` to `ALLOWED_CLASS_KEYS`, with the comment "AA4: the education system is part of the class's name (D-AA4-4)".
+21. **[approved and applied (AA13)]** `scripts/student-portal-check.ts`, "Y16: a public revision carries exactly the allowlisted fields (seats a status, no count, no cut, no student)".
+   - Old: `ALLOWED_REVISION_KEYS` = bookingMode, date, endTime, grade, id, price, seats, startTime, subject, teacherName, teacherUserId, title (`branch` set aside).
+   - Found: the same keys plus `educationSystem`, the same AA4 change as 20 for a one-time revision session (D-AA4-4).
+   - New (proposed): add `"educationSystem"` to `ALLOWED_REVISION_KEYS`.
+22. **[approved and applied (AA13)]** `scripts/class-creation-check.ts`, "It is called from the class-creation transaction and the class-request approval (Y9, D-Y09) only (the Add teacher path reaches it through createTeacherMembership, in the same module)".
+   - Old: the callers of `addTeacherMembership` are exactly `lib/db/approvals.ts` and `lib/db/class-sessions.ts`.
+   - Found: a third caller, `lib/db/people-import.ts` (AA9, D-AA9-11, D-AA9-13). The teacher import writes each batch of 50 in one transaction, so it calls `addTeacherMembership(tx, …)` inside it. It can't go through `createTeacherMembership`, which opens its own transaction. It passes the same options as the Add teacher dialog (`refusePrivileged: false`, the typed trusted flag), plus `via: "teacher.import"`.
+   - New (proposed): the callers are `lib/db/approvals.ts`, `lib/db/class-sessions.ts` and `lib/db/people-import.ts`, and the label adds "… and the teacher import (AA9), inside its batch transaction".
+23. **[approved and applied (AA13)]** `scripts/assistants-check.ts`, "(b) Every Server Action under (assistant) (N files) resolves the acting before its first data-layer call, refuses without it, and trusts no posted user, link or centre id".
+   - Old: `serverActionFiles.length === 4`.
+   - Found: 5 files. AA12 added `app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions.ts` (D-AA12-2). It resolves the acting before its first data call (gate at 312, data at 673). It accepts the posted place only when it is one of the teacher's own, in the assistant's scope where `assessments.manage` holds. It refused with an inline `{ error: "forbidden" }`, which AA-FINAL changed in code to the gate's `return FORBIDDEN;` shape (same value), so only the count is left.
+   - New (proposed): `serverActionFiles.length === 5`, with the comment "AA12: 4 → 5 files — the Note for students (student-note-actions.ts)". The rest of the rule is unchanged.
+24. **[approved and applied (AA13)]** `scripts/security-check.ts`, SEC-74, "the client previews use the same parser".
+   - Old: `components/center/class-fields.tsx`, `app/[locale]/(center)/sessions/new-session-dialog.tsx` and `app/[locale]/(center)/settings/general-form.tsx` each call `parseEgpToPiastres(` and none rounds `* 100` itself.
+   - Found: `general-form.tsx` no longer has a money field. AA4 removed "Default branch cut" from General (T20, D-AA4-10). Its replacement, the default price and cut per education system in `components/settings/catalog-section.tsx`, posts the typed text and the server parses it, so there is no client preview there. AA6 added a new client money preview, `components/shared/session-hours-dialog.tsx` (the cut in Change hours / Overtime), and it already uses `parseEgpToPiastres` and never rounds `* 100`.
+   - New (proposed): the list becomes `class-fields.tsx`, `new-session-dialog.tsx` and `components/shared/session-hours-dialog.tsx`, with the same two conditions.
+25. **[approved and applied (AA13)]** `scripts/workspaces-check.ts`, 13q, "Every W8b action takes the actor from the session, never a posted user, and consults no centre matrix (static)".
+   - Old: `exported.length === 8`.
+   - Found: 10 actions. AA9 added `updateWorkspaceStudentParentAction` and `generateWorkspaceParentCodeAction` to `student-actions.ts` (T49, D-AA9-9). Both take the actor from `getCurrentUser()`. Neither file reads a posted user id or consults the centre matrix (checked on the source by AA-FINAL).
+   - New (proposed): `exported.length === 10`, with the comment "AA9: + the parent edit and the parent code"; the three other conditions unchanged.
+
+### For the reviewer (consolidated, AA1–AA12 and AA-FINAL)
+
+**Look at these first.**
+
+1. **Money: AA6's new cut re-splits recorded payments (D-AA6-3, D-AA6-4, D-AA6-8).** `changeSessionHours` (`lib/db/session-hours.ts`) voids each standing payment with the fixed key `cutChanged` and records it again under the new cut, while the session is open. It is refused, never clamped, when a discount no longer fits. The receipt shows one line ("Branch cut changed EGP 40 → EGP 60 (12 payments)"), not the voids behind it. A payment now freezes the cut it finds after it holds the session's lock. Two changes of two hours add up to four (AA6 review 2; fixed by AA13, D-AA13-6). Receptionists don't see Overtime by default (AA6 review 1).
+2. **Money: AA7's discount rule (D-AA7-1).** A refunded payment's discount counts in no total. The gross beside it also leaves the refunded payment out, so gross − discounts = collected. The gross half was approved (items 8 and 9, applied by AA13). The receipt's "Paid by" stays blank until the teacher is paid (AA7 review 1). An Owner can sign only at a branch where they are on the staff list (AA7 review 2) *(answered by the user, AA14 A3: their signature is used at every branch of the center)*.
+3. **Identity: AA9's parent auto-link (D-AA9-5 … D-AA9-8, D-AA9-14).** A parent phone on a child's record links an account whose `User.phone` matches. It applies only to accounts with a login, never the student, an admin or a student account, and never a REVOKED pair, within the three slots. It runs on staff save, import, sign-up, phone change and staff "Link to an account" (AA9 review 8). `PARENT_PHONE_AUTOLINK` is off on production unless set (review 4). The staging backfill was a dry run only, and would write 1 link (review 5). An adult learner who is also a parent is never linked by phone (review 3). The parent still sees the child's paid amount on branch rows; it is hidden on workspace rows only (review 1).
+4. **Privacy: AA10's admin view of a workspace (D-AA10-10 … D-AA10-13).** Opening a workspace starts a 60-minute SupportSession at the workspace and writes one `platform.workspace.view` row (PLATFORM_SUPPORT). The row is not written per page read (AA10 review 1). The teacher is not told. The terms must disclose it (§2.1 B). The registration-link token rides in the path and in `next=`, so it can appear in logs and history (AA10 review 3).
+5. **Data: AA4's grade mapping.** Old grades were mapped by **name**, not position (D-AA4-2, which differs from the prompt). Staging and dev: 19 grades → the shared 12, none left over; payments unchanged to the piastre (AA4 log tables). Two Downtown classes on staging have no system and no grade (they had none before). One dev branch with a 40 EGP fixed default cut lost it (AA4 review 2).
+
+**Every other doubt a prompt logged.**
+
+- AA1: the moved session's badge still reads "Rescheduled"; a toast resumes its remaining time after a pause; "Who" in the Audit trail leaves out an Owner or manager reaching this branch from a sibling branch.
+- AA2: T44's padding went to the scroll padding, not page padding; T52 lets more teachers send requests (needs approval items 1–5); the trusted switch is in Add teacher, not on the Teachers list; extending an old premium with no start fills today as its start.
+- AA3: the language switch rebuilds the page and puts the typing back (Next offers no in-place switch); dark mode has been measured, not seen by anyone; light is the default (no "follow the device"); amber, green and teal branches now get dark text; the 12-hour draft life is a choice. *(Answered by the user, AA14 A4: a draft survives only the switch.)*
+- AA4: the teacher's request also shows the branch's usual price.
+- AA5: deactivating a class keeps and lists a paid session (Deactivate's existing behaviour); a kept session leaves the desk and the dashboard; a session added for earlier today is an ordinary one (Late by the clock); the desk does not list a session added late.
+- AA6: students are told of new hours; exams and homework do not move with the session.
+- AA7: the teacher's printed receipt now follows their screen's share switch.
+- AA8: sessions added to a class later are not chosen automatically under "Chosen sessions"; the desk's Sell lists workbooks too; a workspace owner opens the teacher's Workbooks without `workbook.own.view` (approval item 12); a workspace-only teacher has no Workbooks menu item.
+- AA9: the import can look up 10,000 contacts an hour per staff member; the default ID card keeps a blank where the photo was; old photo objects are not deleted; SEC-03's stranger check passes with a narrower meaning.
+- AA10: a teacher-typed profile and a link-made profile can be the same person (nothing merges them); bookings in a workspace only through a link; the warning is not shown to an assistant; "My workspaces" shows whenever the teacher owns one, premium or not; existing workspaces have no colour until picked or reseeded.
+- AA11: with an essay, the score waits for the close; `attempt.grade` was kept 30 days (5 years since AA13); Save marks is an extra; To grade counts final attempts only; the marked notice looks back 30 days; the e2e closes the window and flips the mode by direct, staging-guarded writes.
+- AA12: the co-teacher key is `assessments.manage`; the note is not on the calendar; a booked, never-checked-in started session shows "Not marked yet" until the close, then drops; the parent's Homework & exams and Performance are per child; no class average; the pickers ignore the branch switcher.
+
+**Added by AA-FINAL.**
+
+1. *(Answered by the user, AA14 A4: a draft is given back only after a language switch.)* **Drafts now survive leaving a form, as D-AA3-3 says.** With the AA3 fix, a form left half-filled (navigating away, not only a language switch) keeps its draft for 12 hours in that tab and comes back with "Restored what you typed". Before the fix the draft was deleted 400 ms after the form went away, so that was never seen. If coming back to a half-typed form should start empty, the draft would need clearing on an ordinary navigation, which is a product choice.
+2. **The seed fix moves teacher.premium's premium start 45 days back** (paid on the history's first day). On staging the faulty grant was voided and revoked through the writers. So staging holds one voided premium payment and two grant audit rows for that teacher, and `seed:verify` reports that one line until the next clean reseed.
+3. **One seed step is not resumable when interrupted inside it** (Y14, the Exam-week booklet's revision day). A later run finds the day closed and skips its sales. Staging is missing those 3 copies and EGP 150 (3 `seed:verify` lines). A reseed on a steady connection doesn't hit it; making the step resumable would need a way to sell on a closed session, which the app deliberately doesn't have.
+4. *(Fixed by AA13, D-AA13-4: the start comes from the database.)* **The machine's clock.** On 19 Dec it ran 3.1 s ahead of the database until Windows re-synchronised at 20:48. The support-mode audit trigger compares the database's `now()` with a start time written from the app server's clock, so a skew of a few seconds makes the first writes of a support session unmarked. Vercel and Supabase keep their clocks synced, so this is a test-machine issue. It shows how sensitive that trigger is to skew; a fix would take `startedAt` from the database (`DEFAULT now()`), not from `new Date()`.
+5. **Staging's transaction pooler (6543) failed most of 23 Dec morning and again at about 13:10**, and the seed ran through the session pooler. If that recurs, look at the staging project's pooler health or plan. Long e2e journeys (navigation, settings, the switcher) also need more than their 240 s at a 0.6–1.9 s round trip.
+6. **20 orphan Supabase Auth logins** (`e2e…@example.com`) from older runs are in staging's `auth.users`, because the wipe keeps `auth.*`. They're harmless; removing them would mean deleting through the Auth admin API.
+7. *(Fixed by AA13, D-AA13-3: they follow the page's language.)* **Catalog names in a branch's lists follow the account's remembered language, not the page's** (M13: the scoped helpers name an entry by `User.locale`). The language toggle saves `User.locale`, so a person who switches sees one language. A page opened by URL in the other language (a bookmark, a shared link, or the e2e) shows those names in the account's language: on `/ar/settings/catalog`, "Grade 12 (الصف الثاني عشر)". Older than AA. Resolving them by the page's locale would be one change in `lib/db/scoped.ts`, if you want it.
+8. *(Fixed by AA13, D-AA13-2.)* **Other native radios held by React in an action form** have the same reset gap the Overtime dialog had: sign-up intent cards, the exam builder's score mode, the assistant preset, the public profile photo, the account history mode, the join-link choice. Each is harmless unless a submit is refused and then sent again with nothing touched, which posts the first choice. The checkbox fix covers every checkbox; these radios would each need the dialog's few lines. Not changed in AA-FINAL.
+9. **Staging has no `idle_in_transaction_session_timeout`.** After a pooler drop on 23 Dec, an abandoned transaction held a row lock for over 12 minutes, until AA-FINAL ended it with `pg_terminate_backend`. A timeout of a minute or two on the staging project would end such a transaction by itself.
+10. **Some e2e journeys run only at certain Cairo times**: Overtime before 22:50 and the workspace workbook sale between 00:40 and 22:30, because each needs a live session that started today. A run late in the evening skips them, by design, so the write half is started between 00:45 and 20:00 (Z-E2E's window).
+
+### Items T1–T57 (verification status at the end of AA-FINAL)
+
+"done" = built by its prompt, and its gates and e2e pass on staging, or fail only on a listed "Needs your approval" item whose proposed NEW was checked against the live result. No item is "partly" or "not done".
+
+| # | Item (short) | Prompt | Status | Verified by · notes |
+|---|---|---|---|---|
+| T1 | Desk and student page: grade, system, phone, KayEdu account Linked / Not linked | AA9 | done | check:people (approval 17: key order only) · e2e people-import |
+| T2 | Names English first, then Arabic, each labelled; script validation | AA1 | done | check:people · e2e register |
+| T3 | Import students and teachers from Excel | AA9 | done | check:people (approval 17), check:class-creation (approval 22) · e2e people-import |
+| T4 | Add class from a teacher's page | AA5 | done | check:class-creation · e2e manager |
+| T5 | Own analytics, requests, own reservations: Teacher column only | AA9 | done | check:permissions "AA9 (T5)" |
+| T6 | Sign-up role cards equal, no descriptions | AA1 | done | e2e register |
+| T7 | No student photo anywhere | AA9 | done | check:people · seed:verify photo line (approval 15, edited; passes after the reseed) · SEC-65 waits (approval 14) |
+| T8 | Parent linked by the parent phone | AA9 | done | check:parent §11 (needed the fixture fix to run at all), check:security Z13 · off on production until M20 (D-AA9-8) |
+| T9 | The branch is not told of a sign-up link | AA1 | done | check:notifications, check:security SEC-01 · e2e claim (its stale branch-notice line fixed, AA1's listed OLD -> NEW) |
+| T10 | Delete a notice; toasts close by themselves | AA1 | done | check:notifications · e2e notifications |
+| T11 | One list of grades, the system on the class, subjects everywhere unless limited | AA4 | done | check:catalog (approvals 6, 7), check:enrollment, check:public (approval 19), check:student-portal (20, 21) · e2e owner Catalog, manager New class |
+| T12 | New class: the term starts today | AA1 | done | check:class-periods |
+| T13 | Copy classes to the next term; end a term's classes | AA5 | done | check:classes · e2e manager Copy to next term |
+| T14 | "Allow more than the room" makes the maximum 0 | AA1 | done | e2e manager |
+| T15 | Date filters re-apply | AA1 | done | check:filters · e2e manager |
+| T16 | Moved sessions shown by default | AA1 | done | check:filters · e2e manager |
+| T17 | Change hours within two hours, same session | AA6 | done | check:session-lifecycle · e2e manager Change hours |
+| T18 | A one-page receipt | AA7 | done | check:payments · e2e receipt, reception daily loop |
+| T19 | Dark mode | AA3 | done | check:design (WCAG AA in both sets) · e2e language-and-theme dark mode |
+| T20 | Default price and cut per education system | AA4 | done | check:config, check:catalog · e2e owner, manager |
+| T21 | Overtime at the desk with a new cut that re-splits payments | AA6 | done | check:payments, check:session-lifecycle (SEC-74: approval 24) · e2e reception AA6 overtime (needed AA-FINAL's form-reset fix) |
+| T22 | Teacher and branch shares under Collected; refunded discounts in no total | AA7 | done | check:payments, check:analytics (gross halves: approvals 8, 9) |
+| T23 | Arabic names for expense categories | AA1 | done | check:analytics |
+| T24 | Who can buy: Anyone / Students of this teacher | AA8 | done | check:workbooks (approval 10) |
+| T25 | Codes are physical cards like workbooks | AA8 | done | check:workbooks §12, permissions (approvals 11, 12) · e2e reception AA8 code cards |
+| T26 | A workbook sold at chosen sessions only | AA8 | done | check:workbooks · e2e reception AA8 Sell at |
+| T27 | Audit trail "Who" lists branch staff, not teachers | AA1 | done | check:admin |
+| T28 | Code quantity at creation | AA8 | done | check:workbooks · e2e reception code cards |
+| T29 | Digital signatures beside "Paid by" | AA7 | done | check:permissions, check:settlements, check:cloudinary · e2e receipt |
+| T30 | Teacher sessions: Next 30 days | AA2 | done | check:teacher-portal · e2e teacher |
+| T31 | Teacher dashboard: students enrolled now | AA2 | done | check:teacher-portal |
+| T32 | Teacher Sessions across branches and workspaces | AA10 | done | check:workspaces, check:teacher-portal (approval 16) |
+| T33 | Registration links for workspace classes and sessions; "enroll" spelling | AA3, AA10 | done | check:design, check:workspaces · e2e workspace-join-link |
+| T34 | Admin Teachers: Find and Grant level with the filter | AA2 | done | check:design |
+| T35 | A teacher's default subject | AA4 | done | check:account (approval 18) · e2e register |
+| T36 | Note for students on a session | AA12 | done | check:student-portal, check:assistants (approval 23) · e2e student-notes-parents |
+| T37 | KayEdu's read-only workspace view | AA10 | done | check:admin §11b |
+| T38 | Back on every details page | AA1 | done | check:design · e2e manager |
+| T39 | Teacher Students: filter by grade and class | AA2 | done | check:teacher-portal · e2e teacher |
+| T40 | Setup checklist without "first session held" | AA1 | done | check:admin, check:public |
+| T41 | Names follow the page's language everywhere | AA1 | done | check:design (branchName), check:admin · the one older exception (M13: catalog names in branch lists) fixed by AA13 |
+| T42 | Request a class on My classes | AA5 | done | check:teacher-portal · e2e teacher |
+| T43 | New homework / New exam pickers in Exams & homework | AA12 | done | check:assessments · manual test 27 (no e2e journey) |
+| T44 | Exam builder side column fully visible | AA2 | done | check:design |
+| T45 | A language switch keeps what was typed | AA3 | done | check:design · e2e language-and-theme (needed AA-FINAL's form-draft fix) |
+| T46 | Essay questions marked by hand | AA11 | done | check:assessments §34–40 · e2e assessment-essays |
+| T47 | The teacher's settlement slip | AA7 | done | check:settlements · e2e receipt |
+| T48 | Workbooks across branches and workspaces | AA8 | done | check:workbooks §14 · e2e workspaces |
+| T49 | Parents for workspace students | AA9 | done | check:workspaces 12b (approval 25; the Parent save was refused in every case until AA-FINAL's fix) |
+| T50 | Parents read homework, exams and results | AA12 | done | check:parent, check:assessments · e2e student-notes-parents |
+| T51 | Now card, live in Past, Performance | AA12 | done | check:student-portal, check:parent · e2e student |
+| T52 | "Any teacher can request" makes every teacher trusted | AA2 | done | check:approvals passes in full with approvals 1–5's proposed NEW (scratch copy) · check:assistants (3, 4), check:teacher-portal (5) |
+| T53 | No teacher requests in the past; branch may add 7 days back | AA5 | done | check:approvals, check:session-lifecycle |
+| T54 | My pending requests with Withdraw | AA2 | done | check:approvals · e2e teacher |
+| T55 | Teacher price required, with the split line | AA4 | done | check:approvals, check:teacher-portal · e2e teacher |
+| T56 | Admin: Create center / branch as dialogs | AA2 | done | e2e admin |
+| T57 | Premium start and end dates | AA2 | done | check:admin §9 · e2e admin |
+
+### Verdict
+
+**Reseed needed: yes, since AA14.** The seed gained Downtown's opening hours and one offered request, and `seed:verify` checks both, so it fails on the databases as they are. The migration itself needs no reseed. *Before AA14:* staging and dev were both reseeded on 23 Dec 2026 (the user ran each wipe). `seed:verify`: dev 403 / 0; staging 399 / 4, the four explained above (an interrupted seed step and AA-FINAL's own premium correction). A clean staging reseed would clear those four; nothing depends on it.
+
+**Ready to merge: yes, pending the final verification after the offline batch.**
+- The 25 approvals are applied and five reviewer items are fixed (AA13). `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate` and `npm run build` pass on that code.
+- What the clean e2e run of 23–24 Dec proved (463 passed, 0 failed, 13 skipped by design) and the 24 gates that passed outright were on the code **before** AA13. AA13 changed code as well as tests (radios, catalog names, support sessions, retention, Change hours), so nothing it touched has been run yet. **AA14 changed much more**: search, the approval writers, the conflict check, permissions, the parent portal, signatures and drafts. Only its `tsc`, `eslint`, `prisma validate` and `npm run build` have run.
+- The final verification, on staging: the 13 gates (people, payments, analytics, teacher-portal, student-portal, approvals, permissions, catalog, class-creation, assistants, workspaces, workbooks, security), the gates AA13 changed besides them (admin, audit-retention, session-lifecycle, isolation, visibility, design), the two static ones (account, public), and the e2e specs `manager`, `owner` and `teacher`. **AA14 adds** the gates `reception`, `parent`, `settlements`, `enrollment`, `notifications` and `rls`, and the e2e specs `reception`, `parent` and `language-and-theme` (people, approvals, teacher-portal, permissions, workspaces, class-creation, security and design are already on the list). Then merge.
+- At deploy: production gets the 15 AA migrations through `prisma migrate deploy` (`docs/deploy-vercel.md`). `PARENT_PHONE_AUTOLINK` stays off there unless set (D-AA9-8).
+
+### Manual tests on Vercel after the merge
+
+Do each in **English and Arabic**, at **375 px and 1280 px**, in **light and dark**. Before you start: reseed the environment you test on (`seed:verify` passes), and set `PARENT_PHONE_AUTOLINK` the way you want it there (D-AA9-8). The seed accounts are in `docs/dev-accounts.md`.
+
+**A. Names, sign-up, language, theme (AA1, AA3, AA4)**
+1. Sign-up: three equal role cards, no descriptions. Teacher shows an optional "Subject you teach"; Student and Parent don't. The four name fields read English first, each labelled with its language. Arabic in an English field, and the reverse, is refused on that field.
+2. On sign-up, type a name and a password, then press AR (and EN back). The name is still there, the password is empty, and the note says to type it again. *(This was broken whenever the page took over 400 ms; fixed by AA-FINAL.)*
+3. Teacher → New exam: type a title and two questions, then switch language twice. Everything comes back at the same place. Press Start again: it empties.
+4. Classes → New class: type, then press AR in the dialog header. The dialog opens again in Arabic, filled in. Reload the page, or leave by a link and come back: the form is empty (AA14).
+5. The moon / sun toggle on Explore, sign-in, each portal and admin. Reload: no white flash. The pick survives a language switch and sign-out. Print a receipt in dark: the paper is light.
+
+**B. Branch setup and catalog (AA1, AA4, AA5)**
+6. Admin → Branches: Create center / Create branch open as dialogs. Setup counts 4 items. A branch with different English and Arabic names shows the right one in each language (list, switcher, receipt, notice).
+7. Downtown → Settings → Academic catalog: IGCSE shows 240 and 20 %. New class → IGCSE fills 240 / 20 %; Egyptian National fills 120 / 30 EGP; a typed price stays when the system changes.
+8. Catalog → Geography → Where we teach it → Grade 12 only: a Grade 1 class has no Geography. Limiting Mathematics to Grade 1 is refused with a class count. Set it back to Everywhere. Each Save closes the row and shows what was saved. *(It used to stay in edit mode; fixed by AA-FINAL.)*
+9. Classes → Copy to next term: choose a term, tick classes, Check, Copy. The new classes have the same schedule, rooms, price and cut, and the students are enrolled. Settings → Terms → End its classes asks first and lists paid sessions kept.
+10. Sessions → New session for yesterday: the red warning shows, and 8 days back can't be picked. Saved, it reads "Added late". Check in one student with "Arrived late".
+
+**C. The desk, sessions and money (AA6, AA7, AA8, AA9)**
+11. Reception: find Youssef by code. The line shows grade · system · phone · **KayEdu account: Linked**; a student the branch made reads **Not linked**. No photo anywhere.
+12. A tomorrow session → Change hours 6–8 → 8–10: same session, Scheduled. Then 8–10 → 9–11 on that same session says it is a reschedule, because it was first scheduled at 6 (AA13).
+13. A live session at the desk: three paid check-ins (one discounted) → Overtime → cut 60. The receipt shows one "Branch cut changed" line, the same total collected and a bigger branch share. Do this as a manager: a receptionist has Overtime since AA14, but not the cut once someone has paid. Try a cut smaller than a discount the branch bears: refused, naming the student. With the teacher double-booked, press Save before the clash list appears, then tick "I understand" while it saves: the next Save goes through. *(The tick used to be lost after a refused save; fixed by AA-FINAL.)* Do the same with Void all chosen and a reason: the payments are voided, not split again.
+14. Give five students a 10 EGP discount; void one and refund one. "Discounts given" goes 50 → 40 → 30 on the receipt, in Analytics → Discounts, in Settlements and in the teacher's Earnings. *(The receipt and analytics gross assertions were approved: items 8–9.)*
+15. Print a closed session's receipt with about 10 students: one page, both shares under Total collected (none for a receptionist). Add a signature (draw at 375 and with a mouse; upload a PNG; a JPEG is refused). Pay the teacher: the slip and the receipt print the signature beside "Paid by". As that teacher: Settlements → View slip / Print.
+16. Workbooks → New workbook with "Students of this teacher": no walk-in, and a stranger can't buy. Sell at → Chosen sessions: only the ticked session offers it.
+17. Codes → New code product with quantity 5: no code text anywhere. Reception → Sell: code cards first; sell 2; the receipt shows 2 cards.
+18. Teacher (`teacher.shared`) → Workbooks: a card per branch; Place filter, period, the Sales tab. *(The Place filter used to throw a hydration error; fixed by AA-FINAL.)*
+
+**D. People (AA9)**
+19. Students → Import from Excel → Download template, fill 3 good rows and 3 bad ones → Check file → Import 3. The errors name row and column; the Audit trail has one import row. A 2.5 MB file is refused. The same for Teachers (Trusted No, a default subject).
+20. Add a student whose parent phone is an account's phone (with `PARENT_PHONE_AUTOLINK` on): that parent's bell says linked, and /parent shows the child. Remove the link: saving the record again doesn't bring it back.
+21. Settings → Permissions: View own analytics, Submit requests and Manage own class reservations have a switch in the Teacher column only.
+
+**E. Teacher portal (AA2, AA5, AA10, AA11, AA12)**
+22. Sessions: Today / Next 30 days / Past; Place (All, each branch, My workspaces, each workspace), Grade, System. A workspace row has its colour, its stripe and "Private".
+23. Dashboard: Students enrolled now; with one branch picked, only that branch.
+24. Approvals: My pending requests on top, newest first, with Withdraw; a request the branch changed comes first, as **Waiting for you** (AA14). With "Any teacher can send requests" on, the trusted switch is greyed on.
+25. Request a class / a session: system and price required; the split line "You set EGP 200 → the branch takes … → you receive …". Yesterday can't be picked. At Downtown the day's hours show, and every room with its seats, Free or Busy (AA14).
+26. Workspaces: New workspace with a Colour. A class → Registration link: shown once; Copy / Share / WhatsApp. Opened signed out, it goes to Sign in and comes back, then Enroll. The teacher's bell says who joined.
+27. Exams & homework → New homework / New exam: every branch and workspace listed ("— Branch: …" / "— Workspace: …").
+28. Essay exam: Add essay question (no correct answer); Score shown as Points; word limit. As a student: the word count, and "Waiting for your teacher's mark". As the teacher: Review → Mark → Finish grading. The student sees "7 / 9" only after the close.
+29. A session tomorrow → Note for students → Save. The student's schedule shows the dot "Has a note"; after the start the note is read-only.
+
+**F. Student and parent (AA12)**
+30. Student → My schedule while a session runs: the Now card (Present / Late / Not checked in yet), and the same session under Past with Live. Student → Performance: three cards and the up / down lines. With a session to rate, open the rating pop-up in two tabs and submit both: neither shows an error screen. *(It did; fixed by AA-FINAL.)*
+31. Parent → Homework & exams: per child, read-only, no Start anywhere. A result shows only when the child could see it. Parent → Performance.
+
+**G. Admin (AA2, AA10)**
+32. Admin → Teachers: Find and Grant stand level with the field. Premium with a later start reads "Premium from <date>".
+33. Admin → Teachers → a premium teacher → Workspaces → Open (a reason is required): the read-only view for 60 minutes; Exit view. `/admin/audit` has one `platform.workspace.view` row; the teacher sees nothing.
+
+**H. Search, opening hours, requests, parents' money (AA14)**
+34. Reception: 696 finds nobody; 4946 finds Laila Moussa; 1001 lists that code first; a name is found from the start of any of its words, in English or Arabic.
+35. Settings → Opening hours: the week, **Copy to all days**, special hours on two dates with **Repeat for next week**. Close a day that has sessions: they are listed, **Save anyway** keeps them. The hours show on the branch's Explore and Discover pages and in the staff header.
+36. A class at 23:00 at Downtown: staff get the amber notice and can go on; a teacher's request is refused, with the day's hours.
+37. A teacher's request form: rooms with seats, Free or Busy; a busy room can be asked for with a red note; nothing says who is in it.
+38. Approve a teacher's request with another time: **Waiting for the teacher**. The teacher accepts (it is created) or declines (the branch is told). **Withdraw offer** brings it back. Approved unchanged, it is created at once.
+39. Parent: "Paid EGP …" and **Purchases**, at a branch and in a private class. No cut or share anywhere.
+40. An Owner pays a teacher at the center's second branch: the slip prints the Owner's signature.
+
+---
+
+## AA13 — The 25 approved assertions, and five small fixes from the reviewer list
+- Status: done. Nothing was run against a database except the migration; the gates and e2e below wait for the final verification after the offline batch.
+- Testing items: none new. The 25 "Needs your approval" items, and reviewer items AA6 2, AA11 2 and AA-FINAL 4, 7 and 8.
+- Items: approvals 1–25 (done) · B1 radios · B2 catalog names · B3 support-session time · B4 grade corrections · B5 the two-hour rule (all done).
+- What changed:
+  - **A choice of one keeps what you chose after a refused save.** Before, the next Save could send the first choice while the screen still showed yours. It covers sign-up (Student / Parent / Teacher), the exam builder (score shown as, the correct option), an assistant's preset, the public profile photo, the teacher's history window, the registration link's choice, the workspace colour, and Change hours' Keep / Void all.
+  - **Grades, subjects and education systems are named in the page's language**, whatever language the account used last.
+  - **A support session or a workspace view starts at the database's time**, so its first actions are always marked as KayEdu's.
+  - **A correction of a marked essay stays in the audit log for 5 years**, not 30 days.
+  - **Change hours counts its two hours from the time the session was first scheduled.** A 6:00 session moved to 8:00 can go back to 4:00, and 8:30 is a reschedule; the dialog names the first time.
+- Decisions taken (D-AA13): 1–6, in the register above; full text in `docs/00` §5.1 "AA-batch". Re-decided: D-AA6-1 (what the two hours are measured from), D-AA11-5 (retention), M13 (the language of catalog names).
+- Migration: `20261224120000_aa13_session_original_start` — applied to staging and dev. One nullable column, `Session.scheduledStartTime`; no backfill. The read-only diff before it showed only that column, and no `DROP INDEX`.
+- Seed: none. No reseed needed.
+- Checks run: `npx tsc --noEmit` -> clean. `npx eslint .` -> clean. `npx prisma validate` -> valid. `npm run build` -> passes. A read-only `migrate diff` of staging and of dev against `schema.prisma`, after the migration -> empty on both.
+- Not run, by the prompt: every `check:*` gate, `check:all`, `gates:users`, e2e, `db:seed`, `db:wipe-dev`, `seed:verify`. No browser was opened.
+- Tests written or updated, not run:
+  - B1: `check:design` "Native radios" (four checks); e2e `teacher.spec` "Account: a refused save keeps the history choice, and the next Save sends it" (`@write`).
+  - B2: `check:catalog`, two checks (list, findById, systems and grades in `ar` and `en`; a static one on who may read `User.locale`); e2e `owner.spec` "Where we teach it" and `manager.spec` New class now ask for the page's language only.
+  - B3: `check:admin` §11, three checks (the start lies between two reads of the database's clock; both writers use `databaseNow`; a server clock a minute behind still finds the session).
+  - B4: `check:audit-retention`, two checks (the two lists; no 30-day pattern can match `attempt.grade`).
+  - B5: `scripts/lib/aa6-cases.ts` (`check:session-lifecycle`; the steps, the order of fallbacks, a session made by hand) and a static single-writer check in `check:session-lifecycle`; e2e `manager.spec` "Change hours".
+- Assertions changed:
+  - The 25 approved, each as proposed (see "Resolved"). 6, 7 and 11 are deletions. 13 and 15 needed no change. 12 is renamed, with a new check beside it.
+  - `check:audit-retention` (listed): "attempt.grade is kept 30 days" -> "kept 5 years".
+  - `check:session-lifecycle` (listed): "measured from the start as it is now" -> "measured from the session's original scheduled start".
+  - e2e, unprotected: `manager.spec` Change hours tries 8:30 instead of 10:30 as "too far" and reads the first scheduled time in the message; `owner.spec` and `manager.spec` catalog names are matched in one language, not either.
+  - Inputs only, no claim changed: the tenant-context fixtures of `check:approvals`, `check:isolation`, `check:session-lifecycle`, `check:visibility` and `check:workbooks` carry `locale` where they carried `user.locale`.
+- Docs changed: `docs/00` (§4 the in-place exception, D-Z10, D-AA6-1, D-AA11-5, D-AA13), `docs/01` (Session.scheduledStartTime, SupportSession), `docs/02` (§7 the radio helper and retention, support sessions, the hours rule, catalog names), `docs/03` (AA13), `docs/04` (Checkbox & switch, Change hours), `docs/09` (F1 fixed), `CLAUDE.md` rule 7 (grade corrections kept 5 years), this log.
+- Manual checks (EN + AR, 375px + 1280px):
+  1. Account → Teacher portal: choose **A number of days**, type 0, Save: refused, and the choice stays. Type 30, Save, reload: 30 days is kept.
+  2. Sign-up: choose Teacher, leave the names empty, submit, then fill them in and submit again: you land in the teacher setup.
+  3. A teacher's exam builder: set Score shown as Points, save with an empty title (refused), add the title, save: it still says Points.
+  4. Sign in with an account last used in English, then open `/ar/settings/catalog` by typing the address: grades, subjects and systems are in Arabic. The same address with `/en` shows English.
+  5. A tomorrow session at 6:00 PM → Change hours to 8:00: saved. Open it again: 8:30 says it is a reschedule and names 6:00; 4:00 is accepted.
+  6. A live session → Overtime: only the end is asked for, and it saves.
+  7. As KayEdu: Admin → a branch → open in support mode and change one setting at once. `/admin/audit` shows it as KayEdu's, and the branch's own Audit trail does not list it. The same for a teacher's workspace → Open: 60 minutes on the banner.
+- For review:
+  1. **The column is `scheduledStartTime`, not `originalStartTime`** (D-AA13-6). The name in the prompt has been taken since AA6 by a class's weekly slot, which the class engine reads and clears; sharing it would have broken both.
+  2. **A session whose hours were changed before AA13 has no scheduled start.** With no backfill, one made for a class is measured from its weekly slot, and a one-time session from its start today, once.
+  3. **The app no longer checks that a support session's start has passed**, only its end (D-AA13-4). The audit trigger still checks both.
+
+---
+
+## AA14 — Real search matches, opening hours, free rooms, the teacher confirms, and four answers
+
+- Status: done. Nothing was run against a database except the migration; the gates, the e2e and the seed wait for the final verification.
+- Testing items: none from T1–T57. The user's updates U1–U4 and their answers A1–A4 to the reviewer's questions (AA6 review 1, AA7 review 2, AA9 review 1, AA-FINAL "Added" 1).
+- Items: U1, U2, U3, U4, A1, A2, A3, A4 (all done).
+- **The cause of U1.** "696" matched Laila Moussa because of her **parent's phone**. The search looked for the typed digits anywhere inside `phone`, `altPhone` **and** `parentPhone`, with no minimum length, and the parent phone on her record contains 696. The result line shows only the student's own phone, so the match looked wrong. The same row does it on staging and on dev. There was no trigram or similarity search anywhere.
+- What changed:
+  - **Search (U1).** Digits find a student code from its start, and a phone from four digits on. Letters find the start of a word in a name, in either language and any order, whatever form the Arabic letters are typed in. An email needs its "@". An exact code comes first. The desk, Students, Teachers, the pickers, the teacher portal and the admin's Users all follow the one rule.
+  - **Opening hours (U2).** Settings → Opening hours holds the week and special days. A teacher can't ask for a time outside them; staff see the amber "I understand" notice. Saving hours lists the sessions they would leave outside and changes none of them. The hours show on Discover, Explore and in the staff header.
+  - **Free rooms (U3).** A teacher's class, session and reschedule forms list the branch's rooms with their seats, each Free or Busy. The time picker marks the chosen room's taken times and the closed hours.
+  - **The teacher confirms (U4).** When staff change a request, nothing is created. The teacher sees "You asked / The branch offers" and accepts or declines within the branch's chosen days. Saved unchanged, a request is still approved at once.
+  - **Receptionists have Overtime and Change hours (A1)**, without the cut or Void all once a session has payments.
+  - **Parents see the child's paid amounts and purchases (A2)**, at branches and in private classes.
+  - **An Owner signs once for the whole center (A3)**; a person given a second branch signs there with their home signature.
+  - **A half-typed form comes back only after a language switch (A4).** A link, a reload or Back starts it empty.
+- Decisions taken (D-AA14): 1–24, in the register above; full text in `docs/00` §5.1 "AA-batch". Re-decided: D-Y09 item 6, D-Y10 item 7, D-AA3-3, D-AA6-6, D-AA7-7, D-AA9-10.
+- Migration: `20261224180000_aa14_hours_requests_search` — applied to staging and dev; a read-only `migrate diff` afterwards was empty on both. One migration, because it compares the new enum values only as text. The generated part held no `DROP INDEX`. Beyond the prompt's list it adds `nameSearch` on `User`, `Membership` and `StudentProfile`, with its trigger function (EXECUTE revoked from PUBLIC, `anon` and `authenticated`) and backfill (D-AA14-2). It was rehearsed first on a throwaway local Postgres. The `session.hours.change` rows went to BRANCH centers only.
+- Seed (changed, not run): Downtown opens Saturday to Thursday 10:00–22:00 and Friday 14:00–22:00, with one special day a week ahead (12:00–20:00); Hesham's Mathematics session request, asked for 16:00–17:30 and offered at 18:00–19:30, waits for the teacher.
+- Checks run (24 Dec, on the final code): `npx tsc --noEmit` -> clean. `npx eslint .` -> clean. `npx prisma validate` -> valid. `npm run build` -> passes. A read-only `migrate diff` of staging and of dev against `schema.prisma`, after the migration -> empty on both. The two message files have the same 7,233 keys.
+- Not run, by the prompt: every `check:*` gate, `check:all`, `gates:users`, e2e, `db:seed`, `db:wipe-dev`, `seed:verify`. No browser was opened, so no screen of this prompt has been seen by anyone.
+- Tests written or updated, not run:
+  - **U1:** `scripts/lib/aa14-search-cases.ts` (`check:people`): the reported case ("696" finds nobody, "4946" finds Laila Moussa), "1001" first, "10" finds codes 10… only, Arabic forms, a partial English word, a name with a code, the ranking, the SQL fold against the TypeScript one, and the static "no second implementation" rule. `check:class-creation` (a class picker still looks anywhere in the label). e2e `reception.spec` "search finds real matches only…".
+  - **U2, U3, U4:** `scripts/lib/aa14-request-cases.ts` (`check:approvals`): the hours rule, the database's CHECKs, the teacher's refusal, the staff warning and its audit row, sessions left outside; free and busy against the approver's own conflict check, nothing about who is in a room, the limit; every changed field, accept once, decline, withdraw, expiry, a room taken meanwhile, a new teacher added only on Accept. `check:teacher-portal` (four static checks). e2e `owner.spec` "@write Opening hours…", `teacher.spec` "Request a class shows the opening hours and free rooms…" and "a request the branch changed waits for the teacher…" (accept, decline), `manager.spec` "@write approvals: an edited class request waits for the teacher…"; a new fixture, `e2e/support/offer-fixtures.ts`.
+  - **A1:** `check:permissions` (`checkHoursPermission`); the e2e Overtime journey in `reception.spec` as a receptionist.
+  - **A2:** `scripts/lib/aa14-money-cases.ts` (`check:parent`), two checks in `check:workspaces`; e2e `parent.spec` "a parent sees what was paid…".
+  - **A3:** `scripts/lib/aa7-cases.ts` `oneSignatureCases` (`check:settlements`); e2e `owner.spec` "an Owner's signature is one row…".
+  - **A4:** `check:design` (the marker, the arrival rule, leaving a form); e2e `language-and-theme.spec` "sign-up starts empty after a reload…".
+  - `seed:verify`: the opening hours, the special day, the waiting request and its audit row. `scripts/lib/expected-notification-kinds.ts`: the four kinds.
+- Assertions changed:
+  - Listed OLD -> NEW: `check:approvals` and `check:enrollment` (an edited approval waits for the teacher and is created on Accept; the audit row is then `changeRequest.teacherAccept`); `check:permissions` (Change hours and Overtime check `session.hours.change`); `check:workspaces` and `check:parent` (the child's own paid amount on a workspace row); `scripts/lib/aa7-cases.ts` (never another **center's** signature); `check:design` (no 12-hour life; the marker instead); `check:people` (the U1 rule).
+  - **Not listed by file, but the same change:** `check:enrollment` (listed as `check:approvals`), whose onboarding request was approved with a price of the branch's own, so it now waits for the teacher.
+  - Static, same privacy rule in new code: `check:teacher-portal` looked for `ownRecordOnly: workspace` on the teacher's Students page; that option is now `{ account: !workspace, email: false }`.
+  - Unprotected: `check:class-creation` ("+20 119" is no longer a phone match, being under four digits); e2e `owner.spec` (ten settings screens), `language-and-theme.spec` (nothing is stored while typing), `reception.spec` (a receptionist now has Overtime).
+- Needs your approval: nothing new.
+- Docs changed: `docs/00` (§4.1, §4.2, §4.5, §4.7, §5, Y9, Y10, D-AA14 and the six re-decided notes), `docs/01` (the two hours tables, ChangeRequest, CenterSettings, Notification, PermissionGrant, Membership, the search column), `docs/02` (§2, §6, §8, §10, §11, §11.2, §14), `docs/03` (AA14), `docs/04` (§18), `docs/05` (entry 81, hours past midnight), `docs/dev-accounts.md`, `CLAUDE.md` rules 5 and 10, this log.
+- Manual checks (EN + AR, 375px + 1280px, light + dark; after a reseed):
+  1. Reception: type 696: nobody. 4946: Laila Moussa. 1001: that code first. Type a first name from its middle: nobody; from its start: found. The same name in Arabic with ه for ة: found.
+  2. Settings → Opening hours on a branch with none: **Set all days**, close Friday, **Copy to weekdays**, Save. Then close a day that has sessions: they are listed; **Save anyway**; the sessions are still there.
+  3. **Add special hours** on two dates with **Repeat for next week**: four days in the list. Edit one, delete one.
+  4. Classes → New class at 23:00 at Downtown: the amber notice names the day and its hours; tick, save. The Audit trail row carries it.
+  5. As a teacher → Request a session at Downtown: the hours under the date, every room with seats and Free or Busy. Choose a busy room: the red note. Choose a room first: its taken times are red in the time picker. A time outside the hours is refused.
+  6. As Downtown's manager, approve a request with a later time: "it went to the teacher to confirm". It sits under **Waiting for the teacher**. As the teacher: the bell, then Approvals → **See the changes** → Accept: the session exists. Repeat and Decline: the manager's bell says so. Repeat and **Withdraw offer**.
+  7. Settings → General → Teacher requests: set 5 days; a request form says "5 days".
+  8. As a receptionist: a live session → **Overtime** saves; with a payment on it, the cut and Void all are off with the reason. Settings → Permissions → Sessions lists "Change session hours and Overtime".
+  9. As a parent: a paid session reads "Paid EGP …", a refunded one "Refunded"; **Purchases** lists the child's workbook and cards. The same for a private class.
+  10. As an Owner: Account → Signature has one row for the center. Pay a teacher at the second branch: the slip carries the signature. Users & Roles there shows "Owners from other branches".
+  11. New class: type a price, press AR: it is still there. Reload the page: the form is empty. Type, follow a link, press Back: empty.
+- For review:
+  1. **A parent's name no longer finds the child.** The rule names the student's own names, so the desk can't search "the father's name" any more. The parent's phone still works, from four digits.
+  2. **A match on a parent's phone can still look odd**: four or more digits that sit in the parent's phone find the child, and the list shows the student's phone. That is the rule as given.
+  3. **Managers got the new right too.** A branch that had switched Manage sessions off for managers now has Change hours on for them until its Owner switches it off. The migration can't tell intent from a stored row.
+  4. **A receptionist now sees the branch's cut in the Change hours dialog**, where before they never opened it.
+  5. **A cut the teacher was never shown doesn't send the request back.** Only a cut different from the one on their form does.
+  6. **An offer over a clash.** If staff tick "I understand" for a double booking and also change a field, the teacher's Accept passes that same clash and no other.
+  7. **The teacher's Approvals page opens for every teacher now**, showing their own requests; students' requests still need "Manage own class reservations", and the menu item still follows that right.
+  8. **The approve button reads "Approve request"** in place of "Create class" / "Create session", because it may create nothing.
+  9. **The seeded offer expires three days after the seed.** Test it early, or reseed.
+  10. **The student sees less than the parent**: a private class's row on the student's own schedule still shows no paid amount. The prompt changed the parent's view only.

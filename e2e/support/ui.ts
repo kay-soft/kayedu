@@ -128,9 +128,14 @@ export async function rosterMenuItem(page: Page, row: Locator, locale: AppLocale
   return page.getByRole("button", { name: label, exact: true });
 }
 
-/** A dialog that is open now. */
+/**
+ * A dialog that is open now. Never a toast: a toast is `role="dialog"` too
+ * (`aria-modal="false"`), and since AA1 (D-AA1-7) it stays while the pointer
+ * rests on it — which Playwright's pointer, left where it clicked, often does —
+ * so "the dialog closed" used to wait on the toast instead (AA-FINAL).
+ */
 export function openDialog(page: Page): Locator {
-  return page.getByRole("dialog").filter({ visible: true }).last();
+  return page.locator('[role="dialog"]:not([aria-modal="false"])').filter({ visible: true }).last();
 }
 
 export async function expectGone(page: Page, text: string) {
@@ -146,8 +151,11 @@ export async function expectGone(page: Page, text: string) {
 export async function submitConfirmingConflicts(dialog: Locator, locale: AppLocale, submitName: string) {
   const submit = dialog.getByRole("button", { name: submitName, exact: true });
   // The visible checkbox (base-ui renders a hidden native input beside it).
+  // AA14 (U2): with nothing but the branch's opening hours to confirm, the box says "save anyway".
   const confirm = dialog.getByRole("checkbox", {
-    name: new RegExp(`^${escapeRegExp(t(locale, "RoomSets.conflicts.confirm"))}`),
+    name: new RegExp(
+      `^(${["confirm", "confirmHours"].map((key) => escapeRegExp(t(locale, `RoomSets.conflicts.${key}`))).join("|")})`,
+    ),
   });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (!(await dialog.isVisible().catch(() => false))) return;

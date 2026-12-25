@@ -334,7 +334,7 @@ export default async function StudentSchedulePage({
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">
+                    <p className="break-words text-sm font-semibold text-text-primary">
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
@@ -389,10 +389,10 @@ export default async function StudentSchedulePage({
               pastFiltered.map((row) => (
                 <div
                   key={row.sessionId}
-                  className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">
+                    <p className="break-words text-sm font-semibold text-text-primary">
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
@@ -405,7 +405,7 @@ export default async function StudentSchedulePage({
                     </p>
                     <SessionNoteDetail note={row.note} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                  <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                     {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
                     {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>

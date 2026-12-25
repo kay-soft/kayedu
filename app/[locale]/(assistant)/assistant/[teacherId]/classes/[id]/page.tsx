@@ -10,6 +10,7 @@ import {
   assistantFileScheduleRequestAction,
   assistantWithdrawRequestAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
+import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
@@ -92,7 +93,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
         meta={classGroup.active ? null : <Badge variant="neutral">{t("inactive")}</Badge>}
         action={
           (canManage && classGroup.active) || canEnd ? (
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <RowActions>
               {canEnd ? (
                 <ScheduleRequestDialog
                   target={{ kind: "endClass", classGroupId: classGroup.id, endDateLabel: formatDay(classGroup.endDate, locale) }}
@@ -109,7 +110,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                   {tAssess("newExam")}
                 </LinkButton>
               ) : null}
-            </div>
+            </RowActions>
           ) : undefined
         }
       />
@@ -175,20 +176,26 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                         ) : null}
                       </div>
                       {/* Z17 (D-Z17): the actions take the rest of the row and wrap — as `shrink-0` they crushed the date into a column and pushed the last button past the card's edge (the assistant's four verbs at 1440). */}
-                      <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                      <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                         {waiting ? (
                           <>
-                            <Badge variant="warning">{tRequests("waiting")}</Badge>
-                            <WithdrawRequestButton
-                              id={waiting.id}
-                              centerId={branch.centerId}
-                              teacherId={teacherId}
-                              action={assistantWithdrawRequestAction}
-                            />
+                            <Badge variant="warning">
+                              {tRequests(waiting.status === "AWAITING_TEACHER" ? "waitingForTeacher" : "waiting")}
+                            </Badge>
                           </>
                         ) : (
                           <Badge variant={STATUS_BADGE[display]}>{tStatus(display)}</Badge>
                         )}
+                        {/* UI1: two across on a phone; from sm the buttons flow on after the badge. */}
+                        <RowActions className="empty:hidden sm:contents">
+                        {waiting ? (
+                          <WithdrawRequestButton
+                            id={waiting.id}
+                            centerId={branch.centerId}
+                            teacherId={teacherId}
+                            action={assistantWithdrawRequestAction}
+                          />
+                        ) : null}
                         {requestable ? (
                           <>
                             <ScheduleRequestDialog
@@ -232,6 +239,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                             </LinkButton>
                           </>
                         ) : null}
+                        </RowActions>
                       </div>
                       </div>
                       {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, under assessments.manage, until the session starts. */}

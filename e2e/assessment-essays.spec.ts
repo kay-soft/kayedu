@@ -100,8 +100,9 @@ test("@write AA11: an essay is marked 3 / 5 and the student sees 7 / 9 (or 78 %)
     await expect(essayCard.getByRole("radio")).toHaveCount(0);
 
     // Shuffle off (questions in order), Show score on.
-    await teacherPage.locator("#toggle-shuffle").click();
-    await teacherPage.locator("#toggle-showScore").click();
+    // The switch itself (role switch, named by its label) — #toggle-* is its hidden input (AA-FINAL).
+    await teacherPage.getByRole("switch", { name: msg("TeacherAssessments.builder.shuffle"), exact: true }).click();
+    await teacherPage.getByRole("switch", { name: msg("TeacherAssessments.builder.showScore"), exact: true }).click();
     await teacherPage.getByRole("button", { name: msg("TeacherAssessments.builder.publish"), exact: true }).click();
     await teacherPage.waitForURL(/\/teacher\/assessments\/[0-9a-f-]{36}/);
     const assessmentId = /assessments\/([0-9a-f-]{36})/.exec(teacherPage.url())![1];

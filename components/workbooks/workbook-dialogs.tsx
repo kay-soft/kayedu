@@ -28,6 +28,7 @@ import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -572,6 +573,7 @@ function StockDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="kind" value={kind} />
       <div className="flex flex-col gap-4">
@@ -866,6 +868,7 @@ function SellDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
@@ -1062,7 +1065,7 @@ export function VoidSaleButton({ saleId, kind = "WORKBOOK" }: { saleId: string; 
   return (
     <DialogLauncher
       button={(open) => (
-        <Button type="button" variant="ghost" className="h-11 w-full px-3 md:h-10 md:w-auto" onClick={open}>
+        <Button type="button" variant="ghost" className="h-11 w-full px-3 sm:w-auto md:h-10" onClick={open}>
           <Ban className="size-4" aria-hidden />
           {t("button")}
         </Button>
@@ -1220,6 +1223,7 @@ function PayTeacherDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}

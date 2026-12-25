@@ -7,10 +7,11 @@ import ExcelJS from "exceljs";
 import { catalogLabel, normalizeCatalogName } from "../catalog.ts";
 import { displayName } from "../person-name.ts";
 import { checkRateLimits } from "../rate-limit.ts";
+import { unpacksWithin } from "../xlsx-guard.ts";
 import { studentCreateSchema, teacherCreateSchema } from "../validation/people.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystems, centerGrades, listCatalogSubjects } from "./catalog.ts";
-import { describeMatch, resolveContact } from "./identity.ts";
+import { MatchGoneError, describeMatch, resolveContact } from "./identity.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { writeNewStudent } from "./student-writes.ts";
 import { addTeacherMembership, isUniqueViolation } from "./teacher-membership.ts";
@@ -55,6 +56,8 @@ export type ImportKind = "students" | "teachers";
 export const IMPORT_LIMITS = {
   maxRows: 1000,
   maxBytes: 2 * 1024 * 1024,
+  /** What the file may unpack to — far above any real template (UI1, D-UI1-10). */
+  maxUnpackedBytes: 40 * 1024 * 1024,
   batchSize: 50,
 } as const;
 
@@ -223,6 +226,8 @@ export async function parseImportFile(
   headers: ImportTexts["headers"],
 ): Promise<{ ok: true; rows: ParsedRow[] } | { ok: false; error: ImportFileError; column?: string }> {
   if (bytes.byteLength > IMPORT_LIMITS.maxBytes) return { ok: false, error: "tooLarge" };
+  // Before the parser, which would unpack whatever it is given.
+  if (!unpacksWithin(bytes, IMPORT_LIMITS.maxUnpackedBytes)) return { ok: false, error: "unreadable" };
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(Buffer.from(bytes) as unknown as ArrayBuffer);
@@ -545,6 +550,7 @@ async function writePlan(tx: Tx, plan: Plan, centerId: string, actorUserId: stri
 
 function failureOf(error: unknown): string {
   if (error instanceof RowRefused) return error.reason;
+  if (error instanceof MatchGoneError) return "matchGone";
   if (isUniqueViolation(error)) return "contactInUse";
   return "writeFailed";
 }

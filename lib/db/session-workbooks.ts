@@ -1,10 +1,11 @@
-import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind, WorkbookSale } from "@prisma/client";
+import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:workbooks` exercises this
 // module directly, outside the Next.js runtime (the lib/db/payments.ts rule).
 import { dateKey, sessionOpenDay, zonedClock } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
+import { beginSale, earlierSales, recordSale, type RecordedSales, type SaleForm } from "./offline-mutations.ts";
 import { ensureSessionOpenOrAutoClose, type SessionClosedReason } from "./session-lifecycle.ts";
 import { lockWorkbook, sellWorkbook, workbookFigures, type SellWorkbookError, type WorkbookBuyer } from "./workbooks.ts";
 import { MAX_SELL_AT_SESSIONS, MAX_SESSION_WORKBOOKS, type WorkbookPurchase } from "../validation/workbooks.ts";
@@ -347,11 +348,8 @@ export type SessionSaleError =
   | "sessionNotToday"
   | "tooManyWorkbooks";
 
-export type SessionSalesOutcome = {
-  sales: WorkbookSale[];
-  /** Ticked workbooks with too few copies: nothing was written for them. */
-  outOfStock: { workbookId: string; onHand: number }[];
-};
+/** The sales made, and the ticked workbooks with too few copies: nothing was written for those. */
+export type SessionSalesOutcome = RecordedSales;
 
 /**
  * A refusal of the workbook part, thrown so the whole transaction — the
@@ -377,6 +375,12 @@ export class SessionWorkbookRefusal extends Error {
  * offers. Workbooks are sold in id order, so two desks selling the same ones
  * lock them in the same order. A workbook short of copies is skipped and
  * reported (`outOfStock`); every other refusal throws `SessionWorkbookRefusal`.
+ *
+ * **One form, one sale (docs/10 §5.7).** With a `mutationId` — every Server
+ * Action passes the form's — the same form sent again gets the outcome it
+ * already had, before any check here (the session may have closed since), and
+ * nothing is written. A form that sold nothing (every ticked workbook had run
+ * out) leaves its number unused.
  */
 export async function sellSessionWorkbooksOrThrow(
   tx: Tx,
@@ -391,6 +395,8 @@ export async function sellSessionWorkbooksOrThrow(
     actorUserId: string;
     /** Z8 — an assistant selling in a workspace: the teacher it is for (D-W18), on every sale row. */
     onBehalfOfUserId?: string | null;
+    /** The number of the form these sales come from. Absent for the seed and the gates only. */
+    mutationId?: string | null;
     now?: Date;
     historicalBackfill?: true;
   },
@@ -403,6 +409,13 @@ export async function sellSessionWorkbooksOrThrow(
     byId.set(purchase.workbookId, purchase);
   }
   if (byId.size > MAX_SESSION_WORKBOOKS) throw new SessionWorkbookRefusal("tooManyWorkbooks");
+
+  const form: SaleForm | null = input.mutationId ? { ...input, mutationId: input.mutationId } : null;
+  if (form) {
+    const earlier = await beginSale(tx, form);
+    if (earlier === "formAlreadyUsed") throw new SessionWorkbookRefusal("formAlreadyUsed");
+    if (earlier) return earlier;
+  }
 
   const now = input.now ?? new Date();
   const gate = await ensureSessionOpenOrAutoClose(tx, input.sessionId, input.centerId, now, {
@@ -441,7 +454,34 @@ export async function sellSessionWorkbooksOrThrow(
     }
     throw new SessionWorkbookRefusal(result.error, purchase.workbookId);
   }
+  if (form && outcome.sales.length > 0) await recordSale(tx, form, input.actorUserId, outcome);
   return outcome;
+}
+
+/**
+ * What a roster row's Record payment form already sold (`earlierSales`): the
+ * form names the row, and its session and student are read from it. For the
+ * answer to that form sent again, when the payment says `alreadyPaid`.
+ */
+export async function earlierSalesOfAttendee(
+  db: Db,
+  input: { centerId: string; mutationId: string | null; sessionAttendeeId: string; paymentMethodId: string; purchases: readonly WorkbookPurchase[] },
+): Promise<SessionSalesOutcome | "formAlreadyUsed" | null> {
+  const { centerId, mutationId, paymentMethodId, purchases } = input;
+  if (!mutationId) return null;
+  const attendee = await db.sessionAttendee.findFirst({
+    where: { id: input.sessionAttendeeId, centerId },
+    select: { sessionId: true, studentProfileId: true },
+  });
+  if (!attendee?.studentProfileId) return null;
+  return earlierSales(db, {
+    centerId,
+    mutationId,
+    sessionId: attendee.sessionId,
+    paymentMethodId,
+    buyer: { kind: "student", studentProfileId: attendee.studentProfileId },
+    purchases,
+  });
 }
 
 /**

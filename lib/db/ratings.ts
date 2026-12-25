@@ -202,14 +202,23 @@ export async function submitSessionRating(
   });
   if (existing) return { ok: false, error: "alreadyRated" };
 
-  await db.sessionRating.create({
-    data: {
-      studentUserId: params.studentUserId,
-      sessionId: params.sessionId,
-      teacherId: attendee.session.teacherId,
-      score: params.score,
-    },
-  });
+  try {
+    await db.sessionRating.create({
+      data: {
+        studentUserId: params.studentUserId,
+        sessionId: params.sessionId,
+        teacherId: attendee.session.teacherId,
+        score: params.score,
+      },
+    });
+  } catch (error) {
+    // Two submits at once (a double tap, two tabs) both pass the read above; the unique
+    // (studentUserId, sessionId) index lets one in, and the other is the same answer as
+    // that read — never an error screen (AA-FINAL). Called on the plain client, never in a
+    // transaction, so the failed insert aborts nothing else.
+    if ((error as { code?: string } | null)?.code === "P2002") return { ok: false, error: "alreadyRated" };
+    throw error;
+  }
   return { ok: true };
 }
 

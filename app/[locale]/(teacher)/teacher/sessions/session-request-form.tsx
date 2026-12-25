@@ -2,7 +2,7 @@
 
 import { startTransition, useState, type ComponentProps, type FormEvent } from "react";
 
-import { RequestDialog } from "@/components/teacher/request-dialog";
+import { REQUEST_DIALOG_ACTIONS, RequestDialog } from "@/components/teacher/request-dialog";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateSessionRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
@@ -11,6 +11,14 @@ import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
 import { RequestPriceField } from "@/components/teacher/request-price-field";
+import {
+  ConfirmDaysLine,
+  DayHoursLine,
+  RoomWishField,
+  useBranchHoursError,
+  useRoomAvailability,
+  wishedRooms,
+} from "@/components/teacher/room-availability";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -27,6 +35,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { useDraftState } from "@/lib/client/form-draft";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 /** `price`: the class's own, formatted — an extra session is at that price (AA4, T55). */
 export type TeacherClassOption = { value: string; label: string; price: string };
@@ -40,20 +49,21 @@ export type RequestBranchOption = {
   classes: TeacherClassOption[];
   /** For a one-time session: a member's branch picks, else the active global catalog. */
   catalog: CatalogPickerData;
-  /** The branch's active rooms — a preferred room is optional and only a wish. */
-  rooms: { value: string; label: string }[];
   /** AA5 — the branch's today: no earlier day can be picked (and the server refuses a time already past). */
   todayIso: string;
 };
 
 type Mode = "class" | "oneOff";
 
+const BLANK_WHEN = { date: "", startTime: "", endTime: "" };
+
 /**
  * "Request a new session" (spec §4.2 item 2; Y9, D-Y09): an extra session on
  * one of the teacher's classes at a branch where they teach (its price is the
  * class's, shown read-only), or a one-time session (title, education system,
  * grade and subject, a required price — AA4), with the date, the
- * time and an optional preferred room. The room set and the centre cut are
+ * time and an optional preferred room, each room marked free or busy at that
+ * time (AA14, U3). The room set and the centre cut are
  * never the teacher's to set — the branch decides both when it approves. A
  * branch where the teacher is not a member offers only the one-time session
  * and asks for their contact.
@@ -95,6 +105,22 @@ export function SessionRequestForm({
   const [classId, setClassId] = useDraftState("classId", "");
   const chosenClass = branch?.classes.find((option) => option.value === classId) ?? null;
   const [round, setRound] = useState(0);
+  // UI1: the branch the last try was sent with — an empty one is "required", not "no longer available".
+  const [sentBranchId, setSentBranchId] = useState<string | null>(null);
+  const [when, setWhen] = useDraftState("when", BLANK_WHEN);
+  const [room, setRoom] = useDraftState("room", "");
+  const availability = useRoomAvailability({
+    centerId: branchId,
+    teacherId,
+    rooms: wishedRooms(room),
+    request: branchId === "" ? null : { kind: "session", ...when },
+  });
+  function startAgain() {
+    setSystemId("");
+    setClassId("");
+    setWhen(BLANK_WHEN);
+    setRoom("");
+  }
 
   const send = teacherId ? assistantCreateSessionRequestAction : createSessionRequestAction;
   const [state, formAction] = useGuardedActionState(async (previous: TeacherActionState, formData: FormData) => {
@@ -102,14 +128,16 @@ export function SessionRequestForm({
     // A sent request clears the form (a fresh mount); a refusal keeps it.
     if (next.status === "created") {
       setRound((value) => value + 1);
-      setSystemId("");
-      setClassId("");
+      startAgain();
       onSent?.(branch && !branch.member ? t("submittedTeachHere") : t("submitted"));
     }
     return next;
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  const branchError =
+    sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
+  const hoursError = useBranchHoursError(state);
   // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
   const own = useOwnOverlapConfirmation(state);
 
@@ -117,6 +145,7 @@ export function SessionRequestForm({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     own.apply(formData);
+    setSentBranchId(branchId);
     startTransition(() => formAction(formData));
   }
 
@@ -128,14 +157,18 @@ export function SessionRequestForm({
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
-      {state.error && state.error !== OWN_OVERLAP_ERROR ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {hoursError ? (
+        <FormMessage>{hoursError}</FormMessage>
+      ) : state.error && state.error !== OWN_OVERLAP_ERROR ? (
+        <FormMessage>{tErrors(state.error)}</FormMessage>
+      ) : null}
       {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
 
       {branches.length > 1 ? (
         <FieldGrid>
-          <Field id="session-request-branch" label={tScope("branch")}>
+          <Field id="session-request-branch" label={tScope("branch")} error={branchError}>
             <Select
               id="session-request-branch"
               name="centerId"
@@ -143,11 +176,11 @@ export function SessionRequestForm({
               onValueChange={(next) => {
                 setBranchId(next);
                 // Each branch has its own classes and picks: the fields below start again.
-                setSystemId("");
-                setClassId("");
+                startAgain();
               }}
               placeholder={tScope("branchPlaceholder")}
               required
+              aria-invalid={branchError ? true : undefined}
               options={branches.map((entry) => ({
                 value: entry.id,
                 label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
@@ -165,7 +198,7 @@ export function SessionRequestForm({
         <div
           role="group"
           aria-label={t("modeLabel")}
-          className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:max-w-md"
+          className={cn(SEGMENTED_GROUP, "sm:max-w-md")}
         >
           {(["class", "oneOff"] as const).map((value) => (
             <button
@@ -174,13 +207,7 @@ export function SessionRequestForm({
               aria-pressed={mode === value}
               disabled={value === "class" && !hasClasses}
               onClick={() => setMode(value)}
-              className={cn(
-                "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium",
-                "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
-                mode === value
-                  ? "bg-surface text-text-primary shadow-card"
-                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-              )}
+              className={segmentClass(mode === value)}
             >
               {value === "class" ? t("modeClass") : t("modeOneOff")}
             </button>
@@ -223,6 +250,7 @@ export function SessionRequestForm({
               idPrefix="session-request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
               preferredSubjectId={defaultSubjectId}
+              branchMissing={branch === null}
               onSystemChange={setSystemId}
               noneLabel={t("none")}
               errors={{
@@ -253,36 +281,31 @@ export function SessionRequestForm({
               todayIso={branch?.todayIso}
               minIso={branch?.todayIso}
               required
+              onValueChange={(date) => setWhen((value) => ({ ...value, date }))}
             />
+            <DayHoursLine day={when.date} hours={availability.hours} />
           </Field>
           <TimeRangeFields
             idPrefix="session-request-time"
             startLabel={t("start")}
             endLabel={t("end")}
+            start={when.startTime}
+            end={when.endTime}
+            onChange={({ start, end }) => setWhen((value) => ({ ...value, startTime: start, endTime: end }))}
+            busy={availability.busy}
             error={error("startTime") ?? error("endTime")}
             required
             className="@lg:col-span-2"
           />
         </FieldGrid>
 
-        <FieldGrid>
-          <Field
-            id="session-request-room"
-            label={t("preferredRoom")}
-            hint={t("preferredRoomHint")}
-            optional
-            error={error("preferredRoomId")}
-          >
-            <Select id="session-request-room" name="preferredRoomId" defaultValue="">
-              <option value="">{t("preferredRoomNone")}</option>
-              {(branch?.rooms ?? []).map((room) => (
-                <option key={room.value} value={room.value}>
-                  {room.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </FieldGrid>
+        <RoomWishField
+          idPrefix="session-request"
+          availability={availability}
+          value={room}
+          onChange={setRoom}
+          error={error("preferredRoomId")}
+        />
 
         {/* Y16 (D-Y16): a mark only — the branch sets a revision's seats, booking and price. */}
         <label
@@ -299,11 +322,12 @@ export function SessionRequestForm({
         <Field id="session-request-note" label={t("note")} optional error={error("note")}>
           <Textarea id="session-request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />
         </Field>
+        <ConfirmDaysLine days={availability.confirmDays} />
       </div>
 
       <OwnScheduleNotice idPrefix="session-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={onCancel ? REQUEST_DIALOG_ACTIONS : "flex flex-col gap-2 sm:flex-row"}>
         <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (
           <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>

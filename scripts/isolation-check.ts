@@ -230,7 +230,7 @@ async function checkSupportModeIsolation(centerAId: string, centerBId: string, r
     relations.find((item) => item.center.id === centerBId) === undefined);
   check("…and the support relation is a centre-staff OWNER at A", roleForExperience(relations[0], "center") === "OWNER");
   check("No Whole Management roll-up comes from a support relation", (await resolveOwnerOrgGroups(prisma, relations)).length === 0);
-  const db = scopedWith(prisma, { center: { id: live.center.id }, user: { locale: "en" }, role: "OWNER", isPlatformAdmin: false, settings: null });
+  const db = scopedWith(prisma, { center: { id: live.center.id }, locale: "en", role: "OWNER", isPlatformAdmin: false, settings: null });
   check("The support context reads Center A's room", (await db.rooms.findById(roomAId))?.id === roomAId);
   check("The support context cannot read Center B's room by id", (await db.rooms.findById(roomBId)) === null);
   const rowB = await writeAuditRow(prisma, { centerId: centerBId, actorUserId: admin.id, action: "isolation-check.y20", entityType: "Room", entityId: roomBId });
@@ -298,7 +298,7 @@ async function checkSessionBookingIsolation(centerAId: string, centerBId: string
   check("A booking request naming Branch B for Branch A's session is notFound", !bookFromB.ok && bookFromB.error === "notFound");
   const queueB = await scopedWith(prisma, {
     center: { id: centerBId },
-    user: { locale: "en" },
+    locale: "en",
     role: "OWNER",
     isPlatformAdmin: false,
     settings: null,

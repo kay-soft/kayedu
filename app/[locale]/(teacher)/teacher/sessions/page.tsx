@@ -194,22 +194,21 @@ export default async function TeacherSessionsPage({
   const requestOptions: RequestBranchOption[] = [
     ...(await Promise.all(
       requestBranches.map(async (ctx) => {
-        const { rooms, todayIso } = await branchRequestExtras(ctx.center.id);
+        const { todayIso } = await branchRequestExtras(ctx.center.id);
         return {
           id: ctx.center.id,
           name: branchName(ctx.center, locale),
           member: true,
           classes: await ownClassOptions(ctx, locale, tCommon("none")),
           catalog: await branchRequestCatalog(ctx, tCommon("inactive")),
-          rooms,
           todayIso,
         };
       }),
     )),
     ...(await Promise.all(
       others.map(async (branch) => {
-        const { rooms, todayIso } = await branchRequestExtras(branch.id);
-        return { id: branch.id, name: branchName(branch, locale), member: false, classes: [], catalog: globalCatalog!, rooms, todayIso };
+        const { todayIso } = await branchRequestExtras(branch.id);
+        return { id: branch.id, name: branchName(branch, locale), member: false, classes: [], catalog: globalCatalog!, todayIso };
       }),
     )),
   ];

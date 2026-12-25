@@ -18,6 +18,7 @@ import {
   CONFLICT_POLICY,
   DEFAULT_TIMEZONE,
   classPeriodError,
+  conflictsAgreed,
   dateKey,
   decideConflicts,
   earliestBackdate,
@@ -28,6 +29,7 @@ import {
   weeklySlotsError,
   zonedClock,
   type ClassPeriodError,
+  type ConflictAgreement,
   type ExistingSession,
   type WeeklySlotsError,
 } from "../scheduling.ts";
@@ -41,6 +43,7 @@ import {
   type OneOffShapeError,
 } from "./sessions.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { hoursConflicts } from "./branch-hours.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
 
 export type { ConflictRefusal, DatedConflict };
@@ -133,8 +136,7 @@ export type WriteHooks = {
 };
 
 /** The R3 confirmation contract, required on every write here (R4). */
-export type ClassSessionsOptions = {
-  confirmConflicts: boolean;
+export type ClassSessionsOptions = ConflictAgreement & {
   actorUserId?: string | null;
   /** Injectable clock — the gate pins it; the app passes nothing. */
   now?: Date;
@@ -540,7 +542,9 @@ async function computeSync(
     ...toCreate.map(({ date, startTime, endTime }) => ({ date, startTime, endTime })),
     ...toUpdate.map(({ date, startTime, endTime }) => ({ date, startTime, endTime })),
   ];
-  const conflicts: DatedConflict[] = [];
+  // AA14 (U2): first, the new sessions outside the branch's opening hours. The
+  // hours never skip or delete a session — saving is a person's decision.
+  const conflicts: DatedConflict[] = await hoursConflicts(db, centerId, toCreate);
   if (candidates.length > 0) {
     const times = candidates.map((candidate) => candidate.date.getTime());
     const occupancy = await loadSessionOccupancy(
@@ -603,7 +607,8 @@ export async function resyncClassSessions(
 ): Promise<SessionSyncReport> {
   const sync = await computeSync(tx, centerId, plan, baseline, options);
   const { conflicts } = sync;
-  const decision = decideConflicts(conflicts.length, sync.policy, options.confirmConflicts);
+  const agreed = conflictsAgreed(conflicts, options);
+  const decision = decideConflicts(conflicts.length, sync.policy, agreed);
   if (decision === "needsConfirmation") {
     throw new ClassSessionsRefusedError({ ok: false, error: "conflictsNeedConfirmation", conflicts });
   }
@@ -666,7 +671,7 @@ export async function resyncClassSessions(
     }
   }
 
-  if (options.confirmConflicts && conflicts.length > 0) {
+  if (agreed && conflicts.length > 0) {
     await writeConfirmedConflictAudit(tx, {
       centerId,
       actorUserId: options.actorUserId ?? null,
@@ -677,7 +682,7 @@ export async function resyncClassSessions(
     });
   }
 
-  return { created, deleted, updated, kept: sync.kept, conflicts: options.confirmConflicts ? conflicts : [] };
+  return { created, deleted, updated, kept: sync.kept, conflicts: agreed ? conflicts : [] };
 }
 
 /**
@@ -1901,8 +1906,7 @@ export type CreateManualSessionResult =
   | ConflictRefusal
   | { ok: false; error: ManualSessionError };
 
-export type ManualSessionOptions = {
-  confirmConflicts: boolean;
+export type ManualSessionOptions = ConflictAgreement & {
   /**
    * AA5 (D-AA5-2) — the person was shown "This session is in the past" and
    * goes on. Without it a past date is refused (`pastDate`), so a form left
@@ -1970,11 +1974,13 @@ async function checkManualSlot(
   const taken = await slotTakenError(db, centerId, classGroupId, slot.date, slot.startTime);
   if (taken) return { ok: false, error: taken };
 
-  const [occupancy, holiday] = await Promise.all([
+  const [occupancy, holiday, outside] = await Promise.all([
     loadSessionOccupancy(db, centerId, options.locale ?? "en", slot.date, slot.date),
     db.holiday.count({ where: scopedWhere(centerId, { date: slot.date }) }),
+    // AA14 (U2): outside the branch's opening hours.
+    hoursConflicts(db, centerId, [slot]),
   ]);
-  const conflicts: DatedConflict[] = findSessionConflicts(
+  const clashes: DatedConflict[] = findSessionConflicts(
     {
       classGroupId: null,
       teacherId: slot.teacherId,
@@ -1989,7 +1995,7 @@ async function checkManualSlot(
 
   return {
     ok: true,
-    checked: { extraRoomIds: [...slot.extraRoomIds], conflicts, policy, holiday: holiday > 0, backdated },
+    checked: { extraRoomIds: [...slot.extraRoomIds], conflicts: [...outside, ...clashes], policy, holiday: holiday > 0, backdated },
   };
 }
 
@@ -2076,7 +2082,8 @@ async function writeManualSession(
       const check = await checkManualSlot(tx, centerId, slot, classGroupId, options);
       if (!check.ok) throw new ManualSessionRefusal(check);
       const { conflicts, policy, holiday, extraRoomIds, backdated } = check.checked;
-      const decision = decideConflicts(conflicts.length, policy, options.confirmConflicts);
+      const agreed = conflictsAgreed(conflicts, options);
+      const decision = decideConflicts(conflicts.length, policy, agreed);
       if (decision === "needsConfirmation") {
         throw new ManualSessionRefusal({ ok: false, error: "conflictsNeedConfirmation", conflicts });
       }
@@ -2090,7 +2097,7 @@ async function writeManualSession(
         },
       });
       await writeSessionExtraRooms(tx, centerId, session.id, extraRoomIds);
-      if (options.confirmConflicts && conflicts.length > 0) {
+      if (agreed && conflicts.length > 0) {
         await writeConfirmedConflictAudit(tx, {
           centerId,
           actorUserId: options.actorUserId ?? null,
@@ -2121,7 +2128,7 @@ async function writeManualSession(
         },
       });
       await options.hooks?.after?.(tx, session.id);
-      return { ok: true, sessionId: session.id, conflicts: options.confirmConflicts ? conflicts : [], holiday };
+      return { ok: true, sessionId: session.id, conflicts: agreed ? conflicts : [], holiday };
     }, WRITE_TRANSACTION_OPTIONS);
   } catch (error) {
     if (error instanceof ManualSessionRefusal) return error.result;

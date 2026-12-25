@@ -8,6 +8,10 @@ import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { ROUTES } from "@/lib/routes";
+import { cn } from "@/lib/utils";
+
+/** Explore's card grids use a wide screen by adding columns (UI1, D-UI1-1, docs/04 §19.1). `/kayedu` keeps its bands' own width. */
+const PUBLIC_WIDE = "2xl:max-w-7xl 3xl:max-w-[100rem] 4xl:max-w-[128rem]";
 
 /**
  * The public shell (F5, docs/04 §11.24): the chrome of the Explore pages a
@@ -39,10 +43,11 @@ export async function PublicShell({
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4">
+        <div className={cn("mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4", !bleed && PUBLIC_WIDE)}>
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
-            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3). */}
-            <KayEduLogo size="md" className="max-md:h-6 max-md:w-auto" />
+            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3).
+                Narrower up to lg, so a wide logo leaves the whole row on one line. */}
+            <KayEduLogo size="md" className="[--logo-h:2.5rem] max-md:[--logo-h:2.25rem] max-md:[--logo-max:7rem] md:max-lg:[--logo-max:8.5rem]" />
           </Link>
 
           <LinkButton
@@ -88,10 +93,12 @@ export async function PublicShell({
       {bleed ? (
         <main className="flex flex-1 flex-col">{children}</main>
       ) : (
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+        <main className={cn("mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8", PUBLIC_WIDE)}>
+          {children}
+        </main>
       )}
 
-      <PublicFooter signedIn={signedIn} />
+      <PublicFooter signedIn={signedIn} className={bleed ? undefined : PUBLIC_WIDE} />
     </div>
   );
 }

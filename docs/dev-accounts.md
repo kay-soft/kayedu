@@ -75,6 +75,7 @@ The lists are the hand-written oracles in `scripts/lib/expected-nav.ts` (`EXPECT
 ## The world behind them
 
 - **Organization "Center 60"** — two branches, **Downtown** (centre data window **30 days**, teacher window 30) and **Nasr City** (centre window **60 days**, teacher window 30, a styled ID card). One org-level Owner; per branch a Manager, Receptionist and Accountant; six teachers at Nasr City and **eight at Downtown** (Hesham Mansour teaches at both; Mahmoud Gaber also teaches at Al Nokhba; X1 adds teacher.premium and multi.experience at Downtown); five rooms each with two joinable pairs (Downtown also has the **Studio**, Y6); **77 student records and 13 classes at Downtown** (X1 adds teacher.premium's class and its new students, Y6 Arabic · Grade 10 and 20 Grade 10 students, Y17 English · Grade 11), **45 students and 10 classes at Nasr City** (counts from the Y24 dry run's `seed:verify` section 7). Downtown has a custom payment method ("Bank transfer").
+- **Opening hours (AA14)** — Downtown: Saturday to Thursday 10:00–22:00, Friday 14:00–22:00, and one special day about a week after the seed day (12:00–20:00). No other branch has any, so nothing is restricted there. A few seeded Downtown sessions fall outside these hours; that is expected, because hours never touch a session.
 - **Branch limits (F1, U5)** — Center 60 may have **3** branches (it has two, so the platform admin can add one more at **Branches → Add to an existing center**; a fourth is refused until the limit is raised at **Branches → Centers & branch limits**). Al Nokhba Academy and both test centres have a limit of **1** and are at it. Re-running the seed puts these limits back. Since U5 **no centre account can add, edit, pause or delete a branch** — there is no Settings → Branches; the platform admin does all of it from `/admin/centers/[id]` and `/admin/organizations/[id]`.
 - **Organization "Al Nokhba Academy"** — one smaller branch (20 students, 4 classes): the isolation test bed. Farida Salah studies here *and* at Downtown.
 - **Two sign-in test centres** — Al Amal Learning Hub (ONBOARDING) and Future Skills Academy (SUSPENDED), one staff account each.
@@ -116,7 +117,7 @@ The seed's X1 phase (`prisma/seed-data/w-world.ts`) builds this through the W wr
 
 | Account | What it shows | Try |
 |---|---|---|
-| `teacher.premium@…` (Amira Soliman) | Premium for 12 months from the seed run — one recorded **premium payment** (Y21: `recordPremiumPayment`, which grants premium through the W6 writer). A TEACHER at **Downtown**, teaching **Physics · Grade 11** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Workbooks and Codes (Z8), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
+| `teacher.premium@…` (Amira Soliman) | Premium for 12 months from the **first day of the seeded history** (45 days before the seed run, so it covers the workspace's back-dated history and exams; AA-FINAL) — one recorded **premium payment** (Y21: `recordPremiumPayment`, which grants premium through the W6 writer). A TEACHER at **Downtown**, teaching **Physics · Grade 11** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Workbooks and Codes (Z8), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
 | `teacher.downtown@…` (Mona El-Sayed) | The **free** teacher: never premium, no workspace, no assistant. Assistants and Workspaces show the premium card ("Contact KayEdu") and no action. | Compare with teacher.premium. |
 | `teacher.expired@…` (Khaled Fawzy) | Premium that **has lapsed** (granted on a clock 50 days back, ending 40 days later). No branch: the workspace-only shell. Its workspace **"Chemistry Circle"** has one class, one student and one closed past session, all **read-only** with the "renew premium" banner; Earnings reads it; Assistants shows its one assistant with **Remove** only (revoking and removing need no premium, D-W37). | Try to add a student or a session: refused. |
 | `assistant.premium@…` (Laila Hamdy) | teacher.premium's assistant on the **Full** preset — every key but `students.phones`. Works at Downtown (Exams & homework, Classes, Requests, Overview) and in the workspace (check-in, payments, Earnings). It is also teacher.expired's assistant, but that link is **not effective** while the premium has lapsed, so that teacher's name is never shown. | Account → Assistant roles lists one teacher. Check a student in on today's workspace session. |
@@ -222,6 +223,17 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Both are filed through the teacher's own writer (`fileScheduleRequest`), once per teacher and type — a re-run is a no-op. Their targets are 14 or more days ahead, beyond the seeded holiday, so nothing in the seed cancels them. `seed:verify` checks both.
 
+## Opening hours, free rooms, and a request the branch changed (AA14)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Settings → Opening hours** (`manager.downtown@…`) | The seeded week and one special day | **Copy to all days**, **Add special hours** on two dates with **Repeat for next week**; close a weekday that has sessions → the list of sessions left outside, **Save anyway** |
+| `/teacher/approvals` as `teacher.shared@…` (Hesham) | **Waiting for you**, at the top: his Mathematics session, asked for 16:00–17:30 and offered by Downtown at 18:00–19:30 | **See the changes** → both versions, the time in amber, the price split → **Accept** (the session is created) or **Decline** (Downtown's Owner and Manager are told). It expires three days after the seed |
+| Downtown → **Approvals** (`manager.downtown@…`) | The same request under **Waiting for the teacher**, with the deadline | **Withdraw offer** → it is back among the requests to answer. Approve another request with a changed time → it moves here and nothing is created |
+| `/teacher/classes` → **Request a class**, or `/teacher/sessions` → **Request a session**, at Downtown (`teacher.downtown@…`) | The day's opening hours, and every room with its seats, **Free** or **Busy** | A time outside the hours is refused by name; a busy room can still be asked for, with a red note |
+| Today's session at Downtown (`receptionist.downtown@…`) | **Overtime** and **Change hours** | The cut and **Void all** are off for a receptionist once there is a payment |
+| `/parent` as a parent with a linked child | **Paid EGP …** on each session, and **Purchases** | Refunded and voided amounts say so; no cut or share anywhere |
+
 ## Discounts (Y11)
 
 | Where | What | Use it to test |
@@ -316,7 +328,7 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 ## Sign up and be linked by phone (Z13)
 
-Two people a branch registered who have **never signed in** — no email, no login. Signing up with either phone makes the new account **that person**, at once (D-Z13): no claim, no staff step.
+Two people a branch registered who have **never signed in** — no email, no login. Signing up with either phone makes the new account **that person**, at once (D-Z13): no claim, no staff step. (Where `SIGNUP_PHONE_AUTOLINK` is on: dev and staging, unless you set it to "false" — D-UI2-2.)
 
 | Phone | Who | What to try |
 |---|---|---|

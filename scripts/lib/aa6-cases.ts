@@ -1,7 +1,7 @@
 /**
  * AA6's database cases (D-AA6-1 … D-AA6-7), shared by the gates that own them:
  * `check:session-lifecycle` runs `sessionHoursCases` ("same session, new
- * hours": the two-hour rule, live → the end only, overtime, what a class edit
+ * hours": the two-hour rule, measured from the scheduled start since AA13, live → the end only, overtime, what a class edit
  * leaves alone, the payments kept or voided) and `check:payments` runs
  * `cutResplitCases` (a new branch cut voids and records what was already paid).
  * Each makes its own throwaway branches on an injected clock and removes them,
@@ -27,7 +27,7 @@ import { cancelSession, rescheduleSession } from "../../lib/db/sessions.ts";
 import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } from "../../lib/db/support-sessions.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
 import { dateKey, dayMarker, zonedDateTimeToUtc } from "../../lib/scheduling.ts";
-import { CUT_CHANGED_REASON, overtimeEnd, sessionHoursError } from "../../lib/session-hours.ts";
+import { CUT_CHANGED_REASON, overtimeEnd, scheduledStart, sessionHoursError } from "../../lib/session-hours.ts";
 import { deleteAuditRows } from "./audit-maintenance.ts";
 
 type Check = (name: string, passed: boolean, detail?: string) => void;
@@ -114,7 +114,7 @@ const errorOf = (result: ChangeSessionHoursResult) => (result.ok ? "ok" : result
 /** The two-hour rule itself — no database. */
 export function sessionHoursPureCases(check: Check): void {
   const six = { startTime: "18:00", endTime: "20:00" };
-  const rule = (startTime: string, endTime: string, live = false) => sessionHoursError(six, { startTime, endTime }, live);
+  const rule = (startTime: string, endTime: string, live = false) => sessionHoursError(six, { startTime, endTime }, live, six.startTime);
   check(
     "AA6: 6–8 may become 8–10 or 4–6 (the starts are two hours apart), or run longer; only the starts are compared",
     rule("20:00", "22:00") === null && rule("16:00", "18:00") === null && rule("18:00", "21:00") === null && rule("20:00", "23:00") === null,
@@ -123,10 +123,29 @@ export function sessionHoursPureCases(check: Check): void {
     "AA6: 6–8 → 8:30–10:30 or 3:59–6 is a reschedule",
     rule("20:30", "22:30") === "isReschedule" && rule("15:59", "18:00") === "isReschedule",
   );
+  // AA13 (B5, D-AA13-6), OLD -> NEW (given): measured from the start as it is now
+  // -> measured from the session's original scheduled start.
+  const eight = { startTime: "20:00", endTime: "22:00" };
+  const fromSix = (startTime: string, endTime: string, live = false) => sessionHoursError(eight, { startTime, endTime }, live, "18:00");
+  check(
+    "AA13: the two hours are measured from the session's original scheduled start — a 6 PM session now at 8 may go back to 4, never on to 8:30",
+    fromSix("16:00", "18:00") === null && fromSix("18:00", "20:00") === null && fromSix("20:30", "22:30") === "isReschedule" &&
+      fromSix("22:00", "23:00") === "isReschedule",
+  );
+  check(
+    "AA13: a start that stays is never too far, so Overtime works on a session moved before this rule",
+    sessionHoursError({ startTime: "22:00", endTime: "23:00" }, { startTime: "22:00", endTime: "23:30" }, true, "18:00") === null,
+  );
+  check(
+    "AA13: the scheduled start is the one kept by the first change, else the class slot AA6 kept, else the start as it is",
+    scheduledStart({ startTime: "20:00", scheduledStartTime: "18:00", originalStartTime: "19:00" }) === "18:00" &&
+      scheduledStart({ startTime: "20:00", scheduledStartTime: null, originalStartTime: "19:00" }) === "19:00" &&
+      scheduledStart({ startTime: "20:00", scheduledStartTime: null, originalStartTime: null }) === "20:00",
+  );
   check(
     "AA6: the end comes after the start, and a session is at most eight hours long",
     rule("18:00", "18:00") === "invalidTimeRange" && rule("19:00", "18:30") === "invalidTimeRange" &&
-      rule("16:00", "23:59") === null && sessionHoursError({ startTime: "08:00", endTime: "10:00" }, { startTime: "08:00", endTime: "16:01" }, false) === "sessionTooLong" &&
+      rule("16:00", "23:59") === null && sessionHoursError({ startTime: "08:00", endTime: "10:00" }, { startTime: "08:00", endTime: "16:01" }, false, "08:00") === "sessionTooLong" &&
       rule("nonsense", "20:00") === "invalidTime",
   );
   check(
@@ -220,11 +239,23 @@ async function runSessionHoursCases(prisma: PrismaClient, check: Check): Promise
     JSON.stringify(afterEdit.map((session) => [session.id, session.startTime])),
   );
   await edit({});
+
+  // ── AA13 (B5): the two hours are from the original scheduled start ──
+  const keptFirst = (await load(next.id)).scheduledStartTime;
+  const tooFar = await change(next.id, "20:30", "22:30");
+  const early = await change(next.id, "16:00", "18:00", { confirm: true });
+  const afterEarly = await load(next.id);
+  check(
+    "AA13: the two-hour rule is measured from the session's original scheduled start, so steps cannot walk it: 6 → 8 → 8:30 is a reschedule, 6 → 8 → 4 is not",
+    keptFirst === "18:00" && errorOf(tooFar) === "isReschedule" && early.ok && afterEarly.startTime === "16:00",
+    `${keptFirst} ${errorOf(tooFar)} ${errorOf(early)}`,
+  );
+  check("AA13: the scheduled start is kept once, by the first change, and no later change writes it", afterEarly.scheduledStartTime === "18:00");
   const back = await change(next.id, "18:00", "20:00");
   const restored = await load(next.id);
   check(
     "Back at its own hours it follows its class again",
-    back.ok && restored.originalStartTime === null && restored.originalEndTime === null,
+    back.ok && restored.originalStartTime === null && restored.originalEndTime === null && restored.scheduledStartTime === "18:00",
   );
 
   // ── Refusals ──
@@ -284,6 +315,11 @@ async function runSessionHoursCases(prisma: PrismaClient, check: Check): Promise
     errorOf(await change(next.id, "17:00", "19:00", { confirm: true })) === "duplicateSlot" &&
       (await change(extra.sessionId, "17:15", "17:45", { confirm: true })).ok &&
       (await load(extra.sessionId)).originalStartTime === null,
+  );
+  check(
+    "AA13: a session made by hand keeps its scheduled start too (17:00, now 17:15): 19:05 is a reschedule though it is under two hours from now's start",
+    (await load(extra.sessionId)).scheduledStartTime === "17:00" &&
+      errorOf(await change(extra.sessionId, "19:05", "19:35", { confirm: true })) === "isReschedule",
   );
 
   // ── The new start is the session's start from now on ──

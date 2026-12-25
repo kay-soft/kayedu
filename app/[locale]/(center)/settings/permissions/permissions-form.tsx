@@ -233,7 +233,7 @@ function PermissionMatrixFormFields({
       {/* Explicit save with the number of changes (docs/04 §11.2) — a grid
           that wrote on every tick would turn a mis-click into a privilege
           change. It stays in view at the foot of a long matrix. */}
-      <div className="sticky bottom-0 z-10 flex flex-col gap-2 bg-canvas/95 py-2 backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+      <div className="sticky bottom-0 z-10 short:static flex flex-col gap-2 bg-canvas/95 py-2 backdrop-blur sm:flex-row sm:items-center sm:justify-end">
         <SubmitButton className="w-full sm:w-auto" disabled={changes === 0}>
           {changes > 0 ? t("saveMatrixCount", { count: changes }) : t("saveMatrix")}
         </SubmitButton>

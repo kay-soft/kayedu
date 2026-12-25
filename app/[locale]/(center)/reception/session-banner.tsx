@@ -32,7 +32,7 @@ export async function SessionBanner({
   const t = await getTranslations("Reception");
 
   return (
-    <div className="sticky top-16 z-10 flex flex-col gap-3 rounded-xl border border-brand/40 border-s-4 border-s-brand bg-brand/5 p-3 shadow-card backdrop-blur-sm md:flex-row md:items-center md:justify-between md:p-4">
+    <div className="sticky top-16 z-10 short:static flex flex-col gap-3 rounded-xl border border-brand/40 border-s-4 border-s-brand bg-surface bg-linear-to-b from-brand/5 to-brand/5 p-3 shadow-card md:flex-row md:items-center md:justify-between md:p-4">
       <div role="status" className="flex min-w-0 items-start gap-3">
         <Radio className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
         <div className="min-w-0">

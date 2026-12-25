@@ -3,6 +3,7 @@
 import { GraduationCap, Presentation, Users, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { Radio } from "@/components/ui/radio";
 import { cn } from "@/lib/utils";
 
 export const SIGNUP_INTENTS = ["STUDENT", "PARENT", "TEACHER"] as const;
@@ -41,8 +42,7 @@ export function IntentCards({
           const Icon = ICONS[intent];
           return (
             <label key={intent} className="block h-full cursor-pointer" data-intent-card={intent}>
-              <input
-                type="radio"
+              <Radio
                 name="signupIntent"
                 value={intent}
                 checked={value === intent}

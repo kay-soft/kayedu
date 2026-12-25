@@ -11,8 +11,14 @@
 /** Everything this module writes starts with it — and nothing else does. */
 export const DRAFT_PREFIX = "kayedu:draft:";
 
-/** A reception tab stays open for days; yesterday's half-typed form is not worth offering. */
-export const DRAFT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+/**
+ * AA14 (A4, D-AA14-24) — the one-time marker the language toggle leaves before
+ * it switches: which page, and until when. **A draft is given back only to a
+ * page reached with it**; on any other arrival — a link, a reload, Back — the
+ * draft is removed and the form starts empty.
+ */
+export const RESTORE_MARKER = "kayedu_draft_restore";
+export const RESTORE_MARKER_MS = 30 * 1000;
 
 export type DraftRecord = {
   v: 1;
@@ -55,7 +61,30 @@ export function mayStore(name: string, type?: string): boolean {
   return !NEVER_STORED.some((pattern) => pattern.test(name));
 }
 
-export function readDraft(storage: DraftStorage, key: string, now: number): DraftRecord | null {
+/** Left by the toggle just before the page is rebuilt in the other language. */
+export function writeRestoreMarker(storage: DraftStorage, pathname: string, now: number): void {
+  try {
+    storage.setItem(RESTORE_MARKER, JSON.stringify({ path: pathWithoutLocale(pathname), until: now + RESTORE_MARKER_MS }));
+  } catch {
+    // Blocked storage: the form starts empty after the switch.
+  }
+}
+
+/** Takes the marker away — it counts once — and says which page it was for; null when there is none, or it is too old. */
+export function takeRestoreMarker(storage: DraftStorage, now: number): string | null {
+  try {
+    const raw = storage.getItem(RESTORE_MARKER);
+    if (raw === null) return null;
+    storage.removeItem(RESTORE_MARKER);
+    const marker = JSON.parse(raw) as { path?: unknown; until?: unknown };
+    const holds = typeof marker?.path === "string" && typeof marker.until === "number" && now < marker.until && marker.until <= now + RESTORE_MARKER_MS;
+    return holds ? (marker.path as string) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readDraft(storage: DraftStorage, key: string): DraftRecord | null {
   try {
     const raw = storage.getItem(key);
     if (!raw) return null;
@@ -63,7 +92,6 @@ export function readDraft(storage: DraftStorage, key: string, now: number): Draf
     const usable =
       record?.v === 1 &&
       typeof record.at === "number" &&
-      now - record.at < DRAFT_MAX_AGE_MS &&
       typeof record.fields === "object" &&
       record.fields !== null;
     if (!usable) {
@@ -110,7 +138,7 @@ export function removeDraft(storage: DraftStorage, key: string): void {
   }
 }
 
-/** Every draft of this tab — on sign-out, so nothing typed outlives the person. */
+/** Every draft of this tab, and the marker — on sign-out, so nothing typed outlives the person. */
 export function removeAllDrafts(storage: DraftStorage): void {
   try {
     const keys: string[] = [];
@@ -119,6 +147,7 @@ export function removeAllDrafts(storage: DraftStorage): void {
       if (key?.startsWith(DRAFT_PREFIX)) keys.push(key);
     }
     for (const key of keys) storage.removeItem(key);
+    storage.removeItem(RESTORE_MARKER);
   } catch {
     // As above.
   }

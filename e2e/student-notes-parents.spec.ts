@@ -6,6 +6,7 @@ import { dateKey } from "@/lib/scheduling";
 
 import { findFixtureClass } from "./support/assessment-fixtures";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { rateThroughPopup } from "./support/ratings";
 
 /**
  * AA12 (T36, T50, T51).
@@ -51,7 +52,9 @@ test("@write the teacher writes a note for students; the student sees the dot an
       await expectHealthy(teacher, appLocale);
       await expect(teacher.getByText(msg("StudentNote.title"), { exact: true })).toBeVisible();
       await teacher.locator(`#student-note-${original.id}`).fill(text);
-      await teacher.getByRole("button", { name: msg("StudentNote.save") }).click();
+      // The page has two "Save note" buttons (students, and the branch's note): this card's own (AA-FINAL).
+      const noteForm = teacher.locator("form").filter({ has: teacher.locator(`#student-note-${original.id}`) });
+      await noteForm.getByRole("button", { name: msg("StudentNote.save") }).click();
       await expect(teacher.getByText(msg("StudentNote.saved"))).toBeVisible();
 
       const stored = await db.session.findUniqueOrThrow({ where: { id: original.id }, select: { studentNote: true, description: true } });
@@ -61,6 +64,9 @@ test("@write the teacher writes a note for students; the student sees the dot an
       const student = await as("studentDowntown");
       await student.goto(`/${appLocale}/student/schedule?date=${dateKey(original.date)}`);
       await expectHealthy(student, appLocale);
+      // The mandatory rating pop-up (Y1) covers the page while the student has an attended session
+      // to rate — after midnight, yesterday's; it is answered the way every other student journey does.
+      await rateThroughPopup(student, msg("RatingPopup.title"), msg("RatingPopup.submit"));
       const dot = student.locator("[data-session-note]").filter({ hasText: msg("StudentNote.hasNote") }).first();
       await expect(dot, "the session carries the dot").toBeVisible();
       await dot.locator("summary").click();
@@ -99,6 +105,7 @@ test("the Performance tab renders for the student and, per child, for the parent
   const student = await as("studentDowntown");
   await student.goto(`/${appLocale}/student/performance`);
   await expectHealthy(student, appLocale);
+  await rateThroughPopup(student, msg("RatingPopup.title"), msg("RatingPopup.submit"));
   await expect(student.locator("[data-performance]")).toBeVisible();
   await expect(student.getByText(msg("Performance.sessionsTitle"))).toBeVisible();
   await expect(student.getByText(msg("Performance.examsTitle"))).toBeVisible();

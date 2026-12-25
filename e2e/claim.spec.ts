@@ -12,8 +12,8 @@ import { choose, field, fillNamePair, openDialog } from "./support/ui";
  * journeys): a receptionist registers a student; that person later signs up
  * with the same phone — or, with no phone match, the same email — and lands
  * straight in the student portal as that student, with no claim and no staff
- * step. The branch's manager is told on their bell, and the student's page
- * shows the linked account.
+ * step. The person is told on their bell; since AA1 (T9) the branch is not.
+ * The student's page shows the linked account.
  */
 
 async function registerStudent(page: Page, locale: AppLocale, lastName: string, contact: { phone?: string; email?: string }) {
@@ -59,10 +59,12 @@ for (const matchedOn of ["phone", "email"] as const) {
     await page.goto(`/${appLocale}/notifications`);
     await expect(page.getByText(msg("Notifications.kinds.ACCOUNT_LINKED", { branch: SEED.downtown })).first()).toBeVisible();
 
-    // The branch's manager is told, and the student's page shows the login.
+    // AA1 (T9) old → new: "the branch's manager is told" → the branch is not told (no
+    // notice names them); the student's page still shows the login.
     const manager = await as("manager");
     await manager.goto(`/${appLocale}/notifications`);
-    await expect(manager.getByText(new RegExp(nameTag(tag), "i")).first()).toBeVisible();
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByText(new RegExp(nameTag(tag), "i"))).toHaveCount(0);
     await manager.goto(`/${appLocale}/students?q=${encodeURIComponent(nameTag(tag))}`);
     await manager.getByRole("link", { name: new RegExp(lastName, "i") }).first().click();
     await expect(manager.getByText(msg("AccountLink.label"), { exact: true })).toBeVisible();

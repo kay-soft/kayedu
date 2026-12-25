@@ -9,12 +9,14 @@ import { fromTimeParts, minutesBetween } from "./time-input.ts";
  * `@/` imports, no Prisma runtime, so the gates and client components read it.
  *
  * - The date never changes here, and only the **start** times are compared: a
- *   start moved by up to two hours is a change of hours (6–8 → 8–10, 4–6),
- *   anything further is a Reschedule (D-AA6-1).
+ *   start up to two hours from the one the session was **scheduled at** is a
+ *   change of hours (6–8 → 8–10, 4–6), anything further is a Reschedule
+ *   (D-AA6-1; AA13, D-AA13-6: from the scheduled start, not from the start as
+ *   it is now, so two steps cannot make four hours).
  * - Once the session has started, only its end may change — the overtime case.
  */
 
-/** A start moved by more than this is a Reschedule, not a change of hours. */
+/** A start further than this from the scheduled one is a Reschedule, not a change of hours. */
 export const HOURS_CHANGE_MAX_MINUTES = 120;
 /** The longest session these hours may make: eight hours. */
 export const SESSION_MAX_MINUTES = 8 * 60;
@@ -38,21 +40,36 @@ export type SessionHoursError =
   | "invalidTime"
   /** The session is live: its start already happened, only the end may move. */
   | "startHasPassed"
-  /** The start moves by more than two hours: use Reschedule. */
+  /** The start would be more than two hours from the scheduled one: use Reschedule. */
   | "isReschedule"
   | "invalidTimeRange"
   | "sessionTooLong";
 
-/** Why these hours are not a change of hours, or null when they are. */
+/**
+ * The start the two-hour rule measures from (AA13, D-AA13-6): the one kept by
+ * the session's first change of hours; for one changed before AA13, the class
+ * slot AA6 kept; else its start as it is.
+ */
+export function scheduledStart(session: {
+  startTime: string;
+  scheduledStartTime: string | null;
+  originalStartTime: string | null;
+}): string {
+  return session.scheduledStartTime ?? session.originalStartTime ?? session.startTime;
+}
+
+/** Why these hours are not a change of hours, or null when they are. `scheduled` is `scheduledStart`. */
 export function sessionHoursError(
   current: SessionHours,
   next: SessionHours,
   live: boolean,
+  scheduled: string,
 ): SessionHoursError | null {
   if (!isValidTime(next.startTime) || !isValidTime(next.endTime)) return "invalidTime";
-  const moved = Math.abs(minutesBetween(current.startTime, next.startTime));
-  if (live && moved !== 0) return "startHasPassed";
-  if (moved > HOURS_CHANGE_MAX_MINUTES) return "isReschedule";
+  const startMoves = minutesBetween(current.startTime, next.startTime) !== 0;
+  if (live && startMoves) return "startHasPassed";
+  // A start that stays is never too far: only the end changes.
+  if (startMoves && Math.abs(minutesBetween(scheduled, next.startTime)) > HOURS_CHANGE_MAX_MINUTES) return "isReschedule";
   const length = minutesBetween(next.startTime, next.endTime);
   if (length <= 0) return "invalidTimeRange";
   if (length > SESSION_MAX_MINUTES) return "sessionTooLong";
@@ -77,6 +94,8 @@ export type SessionHoursView = {
   date: string;
   startTime: string;
   endTime: string;
+  /** What the two-hour rule measures from (`scheduledStart`). */
+  scheduledStartTime: string;
   /** The session has started: only its end may change. */
   live: boolean;
   /** The cut a payment would freeze now; null = this person or place cannot change it here. */

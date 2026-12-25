@@ -6,6 +6,7 @@ import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/a
 import { ownRequestOverlapStop } from "@/lib/own-schedule-gate";
 import { ctxCan } from "@/lib/auth/tenant";
 import { teacherBranchContext } from "@/lib/auth/teacher-scope";
+import { requestPlaceRefusal, withShownCut } from "@/lib/db/request-checks";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { newRequestPastRefusal } from "@/lib/db/teacher-requests";
 import { prisma } from "@/lib/db/client";
@@ -13,7 +14,7 @@ import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
 import { classRequestPayload, requestsAllowed } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { classRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
+import { classRequestSchema, placeRefusalState, type TeacherActionState } from "@/lib/validation/teacher";
 
 /**
  * "Request a new class" (spec §4.2 item 4): writes a `ChangeRequest` at the
@@ -25,7 +26,8 @@ import { classRequestSchema, type TeacherActionState } from "@/lib/validation/te
  * member (those open to requests); such a post is the teach-here path,
  * `requestToTeachAction`, with its own rule and D-18's limits. The request
  * carries everything the New class dialog proposes (`lib/teacher-requests.ts`)
- * — never a room set or a centre cut. A manager reviews it at `/approvals`.
+ * and, since AA14, a wished room — never a room set or a centre cut. A manager
+ * reviews it at `/approvals`.
  */
 
 const FORBIDDEN: TeacherActionState = { error: "forbidden" };
@@ -63,12 +65,15 @@ export async function createClassRequestAction(
   // AA5 (T53): a class asked for starts today or later.
   const past = await newRequestPastRefusal(prisma, ctx.center.id, details);
   if (past) return { fieldErrors: { startDate: past } };
+  // AA14 (U2, U3): inside the branch's opening hours on every date, and a room of its own.
+  const place = await requestPlaceRefusal(prisma, ctx.center.id, details);
+  if (place) return placeRefusalState(place);
 
   // A member's contact is on their membership here — the request carries no phone.
   await db.changeRequests.create({
     type: "NEW_CLASS",
     requestedBy: ctx.user.id,
-    payload: classRequestPayload({ ...details, contactPhone: null }) as never,
+    payload: classRequestPayload(await withShownCut(prisma, ctx.center.id, { ...details, contactPhone: null })) as never,
   });
 
   revalidatePath(`/${locale}${ROUTES.teacherClasses}`);

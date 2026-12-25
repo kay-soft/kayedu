@@ -62,9 +62,11 @@ export async function assistantWorkspaceSellWorkbookAction(
   const parsed = workspaceWorkbookSaleSchema.safeParse(entries);
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { teacherId } = who.data;
-  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
+  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, mutationId } =
     parsed.data;
   if (!sessionId) return FORBIDDEN;
+  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  if (!mutationId) return { error: "formOutdated" };
 
   const scope = await assistantActionScope(teacherId);
   if (!scope) return FORBIDDEN;
@@ -76,6 +78,7 @@ export async function assistantWorkspaceSellWorkbookAction(
     buyer: buyerKind === "student" && studentProfileId ? { kind: "student", studentProfileId } : { kind: "walkIn", name: buyerName },
     expectedUnitPrice,
     sessionId,
+    mutationId,
   });
   if (!result.ok) return saleRefusal(result);
   revalidateSession(locale, teacherId, workspace.centerId, sessionId);
@@ -134,7 +137,7 @@ export async function assistantWorkspaceSearchBuyersAction(
   if (!scope) return [];
   const workspace = scopeWorkspace(scope, args[0]);
   if (!workspace || !scopeCan(scope, "payments.workspace", workspace.centerId)) return [];
-  const rows = await searchWorkspaceBuyers(prisma, workspace.centerId, args[1]);
+  const rows = await searchWorkspaceBuyers(prisma, workspace.centerId, args[1], locale);
   return rows.map((row) => ({
     id: row.id,
     primary: displayName(row, locale),

@@ -113,6 +113,8 @@ export async function workspaceRecordStockAction(
   const parsed = workspaceWorkbookStockSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, ...input } = parsed.data;
+  // One form, one movement (UI1, docs/05 entry 82).
+  if (!input.mutationId) return { error: "formOutdated" };
   const result = await workspaceRecordStock(prisma, actor, workspaceId, input);
   if (!result.ok) return stockRefusal(result);
   revalidateProducts(locale, workspaceId, input.workbookId);
@@ -128,14 +130,17 @@ export async function workspaceSellWorkbookAction(
   const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
+  const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, mutationId } =
     parsed.data;
+  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  if (!mutationId) return { error: "formOutdated" };
   const result = await workspaceSellWorkbook(prisma, actor, workspaceId, {
     workbookId,
     quantity,
     buyer: buyerKind === "student" && studentProfileId ? { kind: "student", studentProfileId } : { kind: "walkIn", name: buyerName },
     expectedUnitPrice,
     sessionId,
+    mutationId,
   });
   if (!result.ok) return saleRefusal(result);
   revalidateProducts(locale, workspaceId, workbookId);
@@ -249,7 +254,7 @@ export async function workspaceSearchWorkbookBuyersAction(workspaceId: string, q
   if (!user) return [];
   const access = await resolveWorkspaceAccess(prisma, user.id, args[0]);
   if (!access) return [];
-  const rows = await searchWorkspaceBuyers(prisma, access.centerId, args[1]);
+  const rows = await searchWorkspaceBuyers(prisma, access.centerId, args[1], locale);
   return rows.map((row) => ({
     id: row.id,
     primary: displayName(row, locale),

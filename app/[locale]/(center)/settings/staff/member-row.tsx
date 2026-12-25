@@ -15,6 +15,7 @@ import {
 } from "@/app/[locale]/(center)/settings/staff/signature-actions";
 import {
   SETTINGS_ACTION_BUTTON,
+  SETTINGS_QUIET_DANGER,
   SettingsListRow,
   type SettingsActionsSize,
 } from "@/components/settings/settings-list";
@@ -26,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { notify } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -57,7 +59,8 @@ export type MemberRowData = {
    * AA7 (T29): their signature at this branch. `canEdit`: one's own, or an
    * Owner's hand on anyone's; everyone else reads only whether there is one.
    */
-  signature: { has: boolean; url: string | null; canEdit: boolean };
+  /** `from` (AA14, A3): the branch keeping the one that prints here, when it is not this one. */
+  signature: { has: boolean; url: string | null; canEdit: boolean; from: string | null };
 };
 
 export function MemberRow({
@@ -144,16 +147,25 @@ export function MemberRow({
           label: t("columns.name"),
           content: (
             <>
-              <span className="truncate text-sm font-medium text-text-primary" dir="auto">
+              <span className="break-words text-sm font-medium text-text-primary" dir="auto">
                 {member.name}
               </span>
               {/* The email under the name — two narrow columns had truncated both. */}
               <span className="sr-only">{t("columns.email")}</span>
               <span
-                className="truncate text-xs text-text-secondary"
-                title={member.email ?? undefined}
+                className="wrap-anywhere text-xs text-text-secondary"
               >
-                <Ltr>{member.email ?? "—"}</Ltr>
+                {/* A long address breaks before its @, not mid-word (UI1). */}
+                <Ltr>
+                  {member.email ? (
+                    <>
+                      {member.email.split("@")[0]}
+                      <wbr />@{member.email.split("@")[1]}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </Ltr>
               </span>
             </>
           ),
@@ -163,7 +175,7 @@ export function MemberRow({
           // to "M…" (docs/04 §14.8).
           key: "role",
           label: t("columns.role"),
-          className: "md:w-64 md:shrink-0",
+          className: "tbl:w-56 tbl:shrink-0",
           content: roleCell,
         },
       ]}
@@ -201,8 +213,8 @@ export function MemberRow({
             {member.canRemove ? (
               <ConfirmAction
                 label={t("remove")}
-                variant="destructive"
-                triggerClassName={SETTINGS_ACTION_BUTTON}
+                variant="ghost"
+                triggerClassName={cn(SETTINGS_ACTION_BUTTON, SETTINGS_QUIET_DANGER)}
                 title={t("removeConfirm.title", { name: member.name, branch: branchName })}
                 description={t("removeConfirm.body", { name: member.name, branch: branchName })}
                 action={removeFormAction}
@@ -220,7 +232,11 @@ export function MemberRow({
           {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-xs text-text-secondary">
-              {t(member.signature.has ? "signature.onFile" : "signature.none")}
+              {member.signature.has
+                ? t("signature.onFile")
+                : member.signature.from
+                  ? t("signature.from", { branch: member.signature.from })
+                  : t("signature.none")}
             </span>
             {member.signature.canEdit ? (
               <SignatureControls

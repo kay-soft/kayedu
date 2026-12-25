@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PROMOTION_UNDO_DAYS } from "@/lib/promotion";
+import { matchesPerson } from "@/lib/search";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -20,6 +21,8 @@ export type PreviewStudent = {
   id: string;
   code: string;
   name: string;
+  /** The name in the other language — found by, never shown. */
+  altName: string;
   /** The student's own account grade, only when it differs from the branch's. */
   accountGrade: string | null;
   activeEnrollments: number;
@@ -71,13 +74,11 @@ export function PromotionPreview({
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return students;
-    return students.filter(
-      (student) => student.name.toLowerCase().includes(needle) || student.code.toLowerCase().includes(needle),
-    );
-  }, [students, query]);
+  // AA14: by the one person search (`lib/search.ts`).
+  const visible = useMemo(
+    () => students.filter((student) => matchesPerson(query, { names: [student.name, student.altName], codes: [student.code] })),
+    [students, query],
+  );
 
   const ticked = students.filter((student) => !unticked.has(student.id));
 
@@ -170,7 +171,7 @@ export function PromotionPreview({
                           <Badge variant="brand">
                             <Ltr>{student.code}</Ltr>
                           </Badge>
-                          <span className="min-w-0 truncate text-sm font-medium text-text-primary">{student.name}</span>
+                          <span className="min-w-0 break-words text-sm font-medium text-text-primary">{student.name}</span>
                         </span>
                         {student.accountGrade ? (
                           <Badge variant="warning" className="w-fit">

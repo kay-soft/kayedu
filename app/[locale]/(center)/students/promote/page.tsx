@@ -26,7 +26,7 @@ import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow } from "@/lib/promotion";
 import { ROUTES } from "@/lib/routes";
-import { localDisplayName } from "@/lib/person-name";
+import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 
 /**
  * Promote students (F4, docs/00 §4.1 item 4, docs/04 §11.23) — a bulk grade
@@ -95,6 +95,7 @@ export default async function PromoteStudentsPage({
     id: row.id,
     code: row.studentCode,
     name: localDisplayName(row, row.user, locale),
+    altName: otherLanguageName(localPersonName(row, row.user), locale),
     accountGrade: row.accountGradeId ? (accountGrades.get(row.accountGradeId) ?? null) : null,
     activeEnrollments: row.activeEnrollments,
   }));

@@ -49,7 +49,7 @@ export async function GradingQueueBody({
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-3">
         {entry.score !== null && entry.maxScore !== null ? (
-          <ScoreDisplay score={entry.score} maxScore={entry.maxScore} size="sm" align="end" mode={queue.scoreMode} />
+          <ScoreDisplay score={entry.score} maxScore={entry.maxScore} size="sm" align="end" mode={queue.scoreMode} className="max-sm:items-start max-sm:text-start" />
         ) : (
           <Badge variant="warning">{g("notMarked")}</Badge>
         )}

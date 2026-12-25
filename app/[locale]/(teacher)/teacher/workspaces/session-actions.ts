@@ -93,6 +93,7 @@ export async function workspaceRecordPaymentAction(
   const result = await workspaceRecordPayment(prisma, { actorUserId: user.id, teacherUserId: user.id }, workspaceId, {
     attendeeId,
     purchases: bought.purchases,
+    mutationId: bought.mutationId,
   });
   revalidateSession(locale, workspaceId, sessionId);
   if (!result.ok) {

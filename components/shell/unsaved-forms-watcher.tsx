@@ -1,24 +1,20 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
-import { flushDrafts } from "@/lib/client/form-draft";
+import { arrivedAt } from "@/lib/client/form-draft";
 import { watchForms } from "@/lib/client/unsaved-forms";
 
 /**
  * Mounted once, in the root layout (AA3, docs/02 §8): notices which forms hold
- * something unsent, for the language toggle's question, and stores every draft
- * when the tab is hidden or closed. Renders nothing.
+ * something unsent, for the language toggle's question, and — AA14 (A4) — ends
+ * a language switch's hold on its page's drafts once the tab moves on. Renders
+ * nothing.
  */
 export function UnsavedFormsWatcher() {
-  useEffect(() => {
-    const stop = watchForms();
-    const store = () => flushDrafts(false);
-    window.addEventListener("pagehide", store);
-    return () => {
-      stop();
-      window.removeEventListener("pagehide", store);
-    };
-  }, []);
+  const pathname = usePathname();
+  useEffect(() => watchForms(), []);
+  useEffect(() => arrivedAt(pathname), [pathname]);
   return null;
 }

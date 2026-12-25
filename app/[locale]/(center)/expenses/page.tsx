@@ -10,7 +10,7 @@ import {
 import { ExpenseCategoriesDialog } from "@/app/[locale]/(center)/expenses/categories-dialog";
 import { ExpenseForm } from "@/app/[locale]/(center)/expenses/expense-form";
 import { ExpenseRow, type ExpenseRowData } from "@/app/[locale]/(center)/expenses/expense-row";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { DateFilter } from "@/components/shared/date-filter";
 import { FilterBar } from "@/components/shared/filter-bar";
@@ -222,7 +222,7 @@ export default async function ExpensesPage({
                 description={t("emptyHint")}
               />
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="w-32 shrink-0">{t("columns.date")}</span>
                   <span className="min-w-0 flex-1">{t("columns.category")}</span>
@@ -234,7 +234,7 @@ export default async function ExpensesPage({
                 {tableRows.map((expense) => (
                   <ExpenseRow key={expense.id} expense={expense} timeZone={timeZone} />
                 ))}
-              </ul>
+              </ListTable>
             )}
 
             <Pagination page={page} pageSize={pageSize} total={total} buildHref={buildHref} />

@@ -26,6 +26,7 @@ import {
 } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -95,6 +96,9 @@ export function CheckInForm({
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
   const locale = useLocale();
+  // The student's own classes come first, then the rest of the day in order,
+  // so the usual choice is not at the end of a long day's list.
+  const ordered = [...sessions].sort((a, b) => Number(b.enrolled) - Number(a.enrolled));
 
   const [sessionId, setSessionId] = useState(preselectSessionId ?? "");
   const [joinAs, setJoinAs] = useState<JoinAs>("session");
@@ -160,6 +164,7 @@ export function CheckInForm({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <MutationIdField />
 
       {/* The same identity block as session mode (docs/04 §14.5). */}
       <StudentConfirmHeader
@@ -190,8 +195,8 @@ export function CheckInForm({
       ) : (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-text-secondary">{t("sessionLabel")}</span>
-          <div className="flex flex-col gap-2">
-            {sessions.map((session) => {
+          <div className="grid gap-2 lg:grid-cols-2 3xl:grid-cols-3">
+            {ordered.map((session) => {
               const text = [session.label, session.teacherName].filter(Boolean).join(" · ");
               return (
                 <button
@@ -207,7 +212,7 @@ export function CheckInForm({
                       : "border-border bg-surface text-text-secondary hover:border-border-strong hover:bg-surface-hover active:bg-surface-active",
                   )}
                 >
-                  <span className="min-w-0 truncate font-medium">{text}</span>
+                  <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{text}</span>
                   <span className="shrink-0 tabular-nums">
                     {formatTime(session.startTime, locale)}
                   </span>

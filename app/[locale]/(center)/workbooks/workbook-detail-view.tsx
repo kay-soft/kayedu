@@ -12,6 +12,7 @@ import {
   VoidSaleButton,
   WorkbookFormButton,
 } from "@/components/workbooks/workbook-dialogs";
+import { RowActions } from "@/components/shared/action-bar";
 import { DetailRow } from "@/components/shared/field";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
@@ -187,7 +188,7 @@ export async function WorkbookDetailView({
         meta={!book.active ? <Badge variant={outOfStock ? "danger" : "neutral"}>{statusLabel}</Badge> : undefined}
         action={
           canManage || canSell ? (
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
+            <RowActions>
               {canManage ? (
                 <WorkbookFormButton
                   kind={book.kind}
@@ -223,7 +224,7 @@ export async function WorkbookDetailView({
                   kind={book.kind}
                 />
               ) : null}
-            </div>
+            </RowActions>
           ) : undefined
         }
       />
@@ -251,9 +252,9 @@ export async function WorkbookDetailView({
         />
       </StatGrid>
 
-      {/* Y23 (D-Y23): the five fact rows are a narrow card beside the stock
-          movements from xl, instead of a full-width card of short rows. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      {/* Y23 (D-Y23): the facts are a card beside the stock movements from xl;
+          UI1: two across, so the card is not twice as tall as the movements. */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <PageSection
           title={t("details.title")}
           action={
@@ -271,7 +272,7 @@ export async function WorkbookDetailView({
           }
         >
           <Card>
-            <CardContent>
+            <CardContent className="grid grid-cols-2 gap-x-4">
               {workspace ? null : <DetailRow label={t("details.teacher")} value={teacherName} />}
               {isCodes ? null : <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />}
               {hasSellAt ? (
@@ -289,12 +290,9 @@ export async function WorkbookDetailView({
               ) : null}
               <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
               {showProfit ? (
-                <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:justify-between sm:gap-4">
-                  <span className="text-sm text-text-secondary">{t("details.cut")}</span>
-                  <span className="text-sm font-medium text-text-primary">
-                    <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
-                  </span>
-                </div>
+                <DetailRow label={t("details.cut")}>
+                  <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
+                </DetailRow>
               ) : null}
               <DetailRow label={t("details.buyerRule")} value={t(`buyerRule.${buyerRuleValue(book.buyerRule)}`)} />
               <DetailRow label={t("details.status")} value={statusLabel} />
@@ -309,7 +307,7 @@ export async function WorkbookDetailView({
           action={
             canManage ? (
               // AA8 (D-AA8-5): a codes product's cards move like copies.
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              <RowActions>
                 <StockButton
                   workbookId={book.id}
                   kind="RECEIVED"
@@ -324,7 +322,7 @@ export async function WorkbookDetailView({
                 />
                 <StockButton workbookId={book.id} kind="RETURNED" product={book.kind} onHand={figures.onHand} disabled={figures.onHand < 1} />
                 <StockButton workbookId={book.id} kind="ADJUSTMENT" product={book.kind} onHand={figures.onHand} disabled={figures.onHand < 1} />
-              </div>
+              </RowActions>
             ) : undefined
           }
         >
@@ -408,17 +406,17 @@ export async function WorkbookDetailView({
                         <Badge variant="neutral">{sale.methodLabelSnapshot}</Badge>
                         {sale.voided ? <Badge variant="danger">{t("sales.voided")}</Badge> : null}
                       </div>
-                      <div className="flex flex-col gap-2 sm:flex-row md:w-auto">
+                      <RowActions>
                         <LinkButton
                           href={receiptHref(sale.id)}
                           variant="ghost"
-                          className="w-full md:h-10 md:w-auto"
+                          className="w-full sm:w-auto md:h-10"
                         >
                           <Printer className="size-4" aria-hidden />
                           {t("sales.receipt")}
                         </LinkButton>
                         {canSell && !sale.voided ? <VoidSaleButton saleId={sale.id} kind={book.kind} /> : null}
-                      </div>
+                      </RowActions>
                       {sale.voided ? (
                         <p className="text-xs text-text-secondary md:basis-full">
                           {t("sales.voidedMeta", {

@@ -17,6 +17,7 @@ import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Radio } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
 import {
   ASSISTANT_PERMISSIONS,
@@ -84,8 +85,7 @@ function PresetTiles({ value, onChange }: { value: AssistantPresetName; onChange
       <div className="flex flex-col gap-2">
         {ASSISTANT_PRESETS.map((preset) => (
           <label key={preset} className="block cursor-pointer">
-            <input
-              type="radio"
+            <Radio
               name="preset"
               value={preset}
               checked={value === preset}

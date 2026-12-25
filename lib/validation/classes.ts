@@ -464,7 +464,10 @@ export type ClassActionState = SlotConflictState & {
   /** F6 — a formatted date for `error` ("sessionFull": the first full session). */
   errorDate?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted" | "matchFound";
+  /** `offered` — AA14 (U4): approving changed the teacher's request, so it went back to them; nothing is created yet. */
+  status?: "created" | "saved" | "deleted" | "matchFound" | "offered";
+  /** With `offered`: until when the teacher can answer, formatted. */
+  offerDeadline?: string;
   /** Y8 — the grade warning step before an enrolment (error "gradeMismatch" / "gradeHasClasses"). */
   gradeWarning?: GradeWarning;
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */

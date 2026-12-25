@@ -5,7 +5,7 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { Check, ChevronDown, X } from "lucide-react";
 
 import { draftName, useDraftState } from "@/lib/client/form-draft";
-import { matchesPicker } from "@/lib/picker-search";
+import { matchesPersonOption, matchesPicker } from "@/lib/picker-search";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
@@ -26,9 +26,10 @@ export type ComboboxOption = {
  * centre's teachers (every class and session dialog) and its classes (the
  * New session dialog).
  *
- * Type to filter — by name **and** phone, the phone through `lib/phone.ts`
- * (`lib/picker-search.ts`), any format, no minimum length; arrow keys move,
- * Enter picks, Escape closes; a "no results" row; a clear button; a chevron
+ * Type to filter (`lib/picker-search.ts`): any word of the label — or, with
+ * `people`, the product's one person search (`lib/search.ts`, AA14): the start
+ * of a word of the name, or 4+ digits of the phone. Arrow keys move, Enter
+ * picks, Escape closes; a "no results" row; a clear button; a chevron
  * that opens the whole list. Built on Base UI's Combobox (already a
  * dependency), so the input is `role="combobox"`, the list a `listbox` with
  * `option` rows and `aria-activedescendant` — the accessibility is the
@@ -50,6 +51,7 @@ export function Combobox({
   emptyLabel,
   clearLabel,
   openLabel,
+  people = false,
   required,
   disabled,
   className,
@@ -68,6 +70,8 @@ export function Combobox({
   emptyLabel: string;
   clearLabel: string;
   openLabel: string;
+  /** The options are people: match them by the one person search. */
+  people?: boolean;
   required?: boolean;
   disabled?: boolean;
   className?: string;
@@ -94,7 +98,7 @@ export function Combobox({
       itemToStringLabel={(option: ComboboxOption) => option.label}
       itemToStringValue={(option: ComboboxOption) => option.value}
       isItemEqualToValue={(a: ComboboxOption, b: ComboboxOption) => a.value === b.value}
-      filter={(option: ComboboxOption, query: string) => matchesPicker(query, option)}
+      filter={(option: ComboboxOption, query: string) => (people ? matchesPersonOption : matchesPicker)(query, option)}
       name={name}
       required={required}
       disabled={disabled}

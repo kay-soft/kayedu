@@ -1,10 +1,11 @@
-import type { ChangeRequestStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { ChangeRequestStatus, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:approvals` calls this module
 // directly, outside the Next.js runtime.
 import type { SessionLabelSource } from "../session-label.ts";
 import { isScheduleRequestType, readClassRequest, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { expireOwnOffers } from "./request-offers.ts";
 import { withoutAssistantId } from "./request-view.ts";
 import { scheduleRequestTargets } from "./schedule-requests.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -13,36 +14,41 @@ import { scopedWhere } from "./tenant-scope.ts";
  * AA2 (T54) — a teacher's **own pending requests at every branch**: new class,
  * new session, reschedule, cancel and end class, newest first, at the branches
  * they teach at and the ones they only asked (a teach-here request). The
- * teacher's Approvals page lists them, each with the Y10 Withdraw.
+ * teacher's Approvals page lists them, each with the Y10 Withdraw. AA14 (U4):
+ * the ones the branch changed — waiting for the teacher — come first; one past
+ * its time is moved to EXPIRED on the way and is not listed.
  *
- * Which branches: the ones holding a PENDING request **by this account** — its
+ * Which branches: the ones holding a waiting request **by this account** — its
  * own rows, the shape `listRequestBranches` already reads. Everything about a
  * request is then read one branch at a time (`centerId` on every read) and
  * joined in memory (rule 1). The assistant who filed one is never returned,
  * only that an assistant did (D-W37).
  */
 
-type Db = PrismaClient | Prisma.TransactionClient;
-
-const PENDING: ChangeRequestStatus = "PENDING";
+const AWAITING_TEACHER: ChangeRequestStatus = "AWAITING_TEACHER";
+const WAITING: ChangeRequestStatus[] = ["PENDING", AWAITING_TEACHER];
 /** More than any teacher keeps waiting at one branch; a flood never grows the page. */
 const PER_BRANCH = 100;
 
-export async function ownPendingRequests(db: Db, teacherUserId: string) {
+export async function ownPendingRequests(db: PrismaClient, teacherUserId: string) {
+  await expireOwnOffers(db, teacherUserId);
   const branches = await db.center.findMany({
-    where: { ...ACCESSIBLE_CENTER, changeRequests: { some: { requestedBy: teacherUserId, status: PENDING } } },
+    where: { ...ACCESSIBLE_CENTER, changeRequests: { some: { requestedBy: teacherUserId, status: { in: WAITING } } } },
     select: { id: true, name: true, nameEn: true },
   });
   const perBranch = await Promise.all(branches.map((branch) => pendingAt(db, branch, teacherUserId)));
-  return perBranch.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
+  const first = (row: { status: ChangeRequestStatus }) => (row.status === AWAITING_TEACHER ? 0 : 1);
+  return perBranch
+    .flat()
+    .sort((a, b) => first(a) - first(b) || b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
 }
 
 export type OwnPendingRequest = Awaited<ReturnType<typeof ownPendingRequests>>[number];
 
-async function pendingAt(db: Db, branch: { id: string; name: string; nameEn: string | null }, teacherUserId: string) {
+async function pendingAt(db: PrismaClient, branch: { id: string; name: string; nameEn: string | null }, teacherUserId: string) {
   const rows = (
     await db.changeRequest.findMany({
-      where: scopedWhere(branch.id, { requestedBy: teacherUserId, status: PENDING }),
+      where: scopedWhere(branch.id, { requestedBy: teacherUserId, status: { in: WAITING } }),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: PER_BRANCH,
     })

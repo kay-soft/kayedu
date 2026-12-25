@@ -105,6 +105,8 @@ import { confirmBooking, requestBooking } from "../lib/db/session-bookings.ts";
 import { saveTeacherPublicProfile } from "../lib/db/teacher-profiles.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
+import { saveSpecialDays, saveWeeklyHours } from "../lib/db/branch-hours.ts";
+import { answerSessionRequest } from "../lib/db/request-offers.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import { banUser } from "../lib/db/admin-users.ts";
 import { publishAnnouncement } from "../lib/db/announcements.ts";
@@ -1257,6 +1259,48 @@ async function seedHoliday(ctx: Centre, today: Date) {
     return;
   }
   line("  holiday: no plain class day in the window — skipped");
+}
+
+// ── AA14 (U2): opening hours ─────────────────────────────────────────────────
+
+/**
+ * AA14 (U2): Downtown's opening hours through the real writers — Saturday to
+ * Thursday 10:00–22:00, Friday 14:00–22:00, and one short day next week. The
+ * other branches keep none, so "no hours set" shows too. Runs after every
+ * session exists (`confirmed`: hours never move or cancel one), so nothing
+ * else in the seed meets them. RESUMABLE: hours already there are left alone.
+ */
+async function seedOpeningHours(centres: Centre[], today: Date) {
+  const downtown = centres.find((ctx) => ctx.branch.key === "downtown");
+  if (!downtown) return;
+  const centerId = downtown.center.id;
+  if ((await prisma.branchWeeklyHours.count({ where: { centerId } })) > 0) {
+    line("\n■ Opening hours: already set at Downtown");
+    return;
+  }
+  const actor = { actorUserId: downtown.actorId, confirmed: true, locale: "en" };
+  const FRIDAY = 5;
+  const week = await saveWeeklyHours(
+    prisma,
+    centerId,
+    [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+      dayOfWeek,
+      closed: false,
+      opensAt: dayOfWeek === FRIDAY ? "14:00" : "10:00",
+      closesAt: "22:00",
+    })),
+    actor,
+  );
+  if (!week.ok) throw new Error(`Seed opening hours: ${week.error}`);
+  const special = dateKey(skipFriday(addDays(today, 7)));
+  const day = await saveSpecialDays(
+    prisma,
+    centerId,
+    { dates: [special], closed: false, opensAt: "12:00", closesAt: "20:00", note: "Stock-taking in the morning." },
+    actor,
+  );
+  if (!day.ok) throw new Error(`Seed special day: ${day.error}`);
+  line(`\n■ Opening hours: Downtown Sat–Thu 10:00–22:00, Fri 14:00–22:00; ${special} 12:00–20:00`);
 }
 
 // ── Y8: a student who shows the grade warning ──────────────────────────────
@@ -2436,6 +2480,49 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       }
     }
     line("  change requests: Mona's pending reschedule and Hesham's pending end-class request (Y10)");
+
+    // AA14 (U4): one request the branch changed, waiting for the teacher —
+    // Hesham asked for an extra Mathematics session, the manager approved it two
+    // hours later in Room 1, through the real writer (`answerSessionRequest`).
+    // It waits the branch's 3 days, then reads as Expired. RESUMABLE: one.
+    const heshamSession = await prisma.changeRequest.findFirst({
+      where: { centerId, type: "NEW_SESSION", requestedBy: heshamId },
+      select: { id: true, status: true },
+    });
+    if (heshamMath && heshamId && !heshamSession) {
+      const date = skipFriday(addDays(today, 18));
+      const asked = await prisma.changeRequest.create({
+        data: {
+          centerId,
+          type: "NEW_SESSION",
+          requestedBy: heshamId,
+          payload: sessionRequestPayload({
+            classGroupId: heshamMath.group.id,
+            title: null,
+            subjectId: null,
+            gradeId: null,
+            educationSystemId: null,
+            proposedPrice: null,
+            date: dateKey(date),
+            startTime: "16:00",
+            endTime: "17:30",
+            preferredRoomId: null,
+            note: "An extra hour on integration before the monthly exam.",
+            contactPhone: null,
+            revision: false,
+          }) as Prisma.InputJsonObject,
+        },
+      });
+      const answered = await answerSessionRequest(
+        prisma,
+        centerId,
+        asked.id,
+        { roomId: ctx.rooms[0].id, extraRoomIds: [], date, startTime: "18:00", endTime: "19:30" },
+        { actorUserId: ctx.actorId, confirmConflicts: true, can: () => true },
+      );
+      if (!answered.ok) throw new Error(`Seed branch offer: ${answered.error}`);
+      line("  change requests: the branch changed Hesham's session request — waiting for the teacher (AA14)");
+    }
   }
   // Y9 (D-Y09): a member's pending session request at Nasr City — Salma asks
   // for an extra session on her Grade 11 English class, with a preferred room.
@@ -3191,6 +3278,9 @@ async function main() {
 
   // Z13: a student and a teacher a branch registered, with no login — sign up with their phone.
   await seedLinkTargets(centres);
+
+  // AA14 (U2) — Downtown's opening hours, once every session is on the schedule.
+  await seedOpeningHours(centres, today);
 
   // Y21 — KayEdu billing: the premium price and three organizations' plans and
   // payments, before the W world grants teacher.premium by a premium payment.

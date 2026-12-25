@@ -47,7 +47,6 @@ import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
-import { studentSearchWhere } from "@/lib/db/students";
 import {
   formatDate,
   formatDateTime,
@@ -62,7 +61,7 @@ import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
 import { ResultsRegion } from "@/components/shared/results-region";
-import { displayName, localDisplayName } from "@/lib/person-name";
+import { displayName, localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 import { studentFacts, type StudentFacts } from "@/lib/student-facts";
 
 const MAX_CANDIDATES = 8;
@@ -123,6 +122,8 @@ export default async function SessionDetailPage({
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
   const timeZone = sessionTimeZone(session, centreTimeZone(ctx.settings));
   const canReschedule = ctxCan(ctx, "session.manage");
+  // AA14 (A1) — Change hours is its own right; the reception desk holds it by default.
+  const canChangeHours = ctxCan(ctx, "session.hours.change");
   // Y14 (D-Y14) — the workbooks this session offers: the Workbooks card, the
   // "Bought" rows of every payment form here, and Sell workbook.
   const canViewWorkbooks = ctxCan(ctx, "workbook.view");
@@ -235,6 +236,7 @@ export default async function SessionDetailPage({
       studentProfileId,
       attendeeId: attendee?.id ?? null,
       name: localDisplayName(profile, profile.user, locale),
+      altName: otherLanguageName(localPersonName(profile, profile.user), locale),
       studentCode: profile.studentCode,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
@@ -301,8 +303,8 @@ export default async function SessionDetailPage({
       : null,
     query.length > 0
       ? db.students.search({
+          query,
           where: {
-            ...studentSearchWhere(query),
             active: true,
             ...(rosterStudentIds.size > 0
               ? { NOT: { id: { in: [...rosterStudentIds] } } }
@@ -390,7 +392,10 @@ export default async function SessionDetailPage({
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
   const hasActions =
-    canEnd || canDelete || canSetSessionDiscount || (!rosterReadOnly && (canCancelSession || canReschedule));
+    canEnd ||
+    canDelete ||
+    canSetSessionDiscount ||
+    (!rosterReadOnly && (canCancelSession || canReschedule || canChangeHours));
 
   // AA6 (T17, T21) — "Change hours": its new hours, its own cut (money, so never
   // in support mode, and nothing to cut on a free session), its payments.
@@ -402,7 +407,7 @@ export default async function SessionDetailPage({
       0,
     ),
     canVoid,
-    canChangeCut: canReschedule && priced && !moneyReadOnly(ctx),
+    canChangeCut: canChangeHours && priced && !moneyReadOnly(ctx),
   });
 
   const receiptCard = (
@@ -484,6 +489,19 @@ export default async function SessionDetailPage({
     </DetailCard>
   );
 
+  // AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts.
+  const noteCard = (
+    <StudentNoteCard
+      note={session.studentNote}
+      lock={studentNoteLock(session, timeZone, new Date())}
+      startsAt={sessionStartsAt(session, timeZone)}
+      timeZone={timeZone}
+      action={saveStaffStudentNoteAction}
+      hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+      canWrite={canReschedule}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -546,6 +564,7 @@ export default async function SessionDetailPage({
                 locked={rosterReadOnly}
                 canCancel={canCancelSession}
                 canReschedule={canReschedule}
+                canChangeHours={canChangeHours}
                 hours={hours}
                 canVoid={canVoid}
                 canRefund={ctxCan(ctx, "payment.refund") && !moneyReadOnly(ctx)}
@@ -629,7 +648,7 @@ export default async function SessionDetailPage({
             backdated={session.backdatedAt !== null}
           >
           <BranchWorkbookScope>
-          <DetailCard title={t("roster.title")} description={t("roster.description")}>
+          <DetailCard title={t("roster.title")} description={closed ? t("roster.closedDescription") : t("roster.description")}>
             <SessionRoster
               sessionId={session.id}
               rows={roster}
@@ -693,7 +712,18 @@ export default async function SessionDetailPage({
           </BranchWorkbookScope>
           </SessionCheckInProvider>
         }
-        main={receiptCard}
+        // UI1: while a session is open its receipt is short, so the note joins the wide
+        // column and the two end closer; a closed one has the long list of payments.
+        main={
+          rosterReadOnly ? (
+            receiptCard
+          ) : (
+            <>
+              {receiptCard}
+              {noteCard}
+            </>
+          )
+        }
         side={
           <BranchWorkbookScope>
             {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
@@ -720,16 +750,7 @@ export default async function SessionDetailPage({
                 />
               </DetailCard>
             ) : null}
-            {/* AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts. */}
-            <StudentNoteCard
-              note={session.studentNote}
-              lock={studentNoteLock(session, timeZone, new Date())}
-              startsAt={sessionStartsAt(session, timeZone)}
-              timeZone={timeZone}
-              action={saveStaffStudentNoteAction}
-              hidden={{ centerId: ctx.center.id, sessionId: session.id }}
-              canWrite={canReschedule}
-            />
+            {rosterReadOnly ? noteCard : null}
             <DetailCard title={t("context.title")} contentClassName="gap-0">
               {/* `stacked`: in the one-third column a side label left the value
                   too narrow, so a combined room set or a long time range wrapped

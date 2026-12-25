@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 
 import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
+import { requestPlaceRefusal, withShownCut } from "@/lib/db/request-checks";
+import { expireOffersAt } from "@/lib/db/request-offers";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
-import { scopedWhere } from "@/lib/db/tenant-scope";
 import { newRequestPastRefusal, requestRefusal, teacherRequestStanding } from "@/lib/db/teacher-requests";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
@@ -14,6 +15,7 @@ import { classRequestPayload, sessionRequestPayload } from "@/lib/teacher-reques
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   classRequestSchema,
+  placeRefusalState,
   requestKindSchema,
   sessionRequestSchema,
   type TeacherActionState,
@@ -78,6 +80,9 @@ export async function requestToTeachAction(
   // AA5 (T53): nothing is asked for in the branch's past, from any form.
   const past = await newRequestPastRefusal(prisma, centerId, parsed.data.details);
   if (past) return { fieldErrors: { ["mode" in parsed.data ? "date" : "startDate"]: past } };
+  // AA14 (U2, U3): inside the branch's opening hours, and a room of its own.
+  const place = await requestPlaceRefusal(prisma, centerId, parsed.data.details);
+  if (place) return placeRefusalState(place);
 
   let type: "NEW_CLASS" | "NEW_SESSION";
   let payload: Record<string, unknown>;
@@ -85,21 +90,17 @@ export async function requestToTeachAction(
     const { mode, details } = parsed.data;
     // A non-member has no class here — only a one-time session can be asked for.
     if (mode !== "oneOff") return { fieldErrors: { classGroupId: "notFound" } };
-    if (details.preferredRoomId) {
-      const room = await prisma.room.findFirst({
-        where: scopedWhere(centerId, { id: details.preferredRoomId, active: true }),
-        select: { id: true },
-      });
-      if (!room) return { fieldErrors: { preferredRoomId: "notFound" } };
-    }
     type = "NEW_SESSION";
-    payload = sessionRequestPayload(details);
+    payload = sessionRequestPayload(await withShownCut(prisma, centerId, details));
   } else {
     type = "NEW_CLASS";
-    payload = classRequestPayload(parsed.data.details);
+    payload = classRequestPayload(await withShownCut(prisma, centerId, parsed.data.details));
   }
+  // AA14 (U4): an offer they never answered no longer holds their one request.
+  await expireOffersAt(prisma, centerId, { requestedBy: user.id });
 
-  // SEC-25: one PENDING request per (requester, centre); serialized per pair,
+  // SEC-25: one request waiting per (requester, centre) — for the branch, or
+  // (AA14, U4) for the teacher to answer what it changed; serialized per pair,
   // so two parallel posts cannot both pass the check. Y9: the rule is
   // re-read inside, so a block or a switch-off that lands meanwhile wins.
   const created = await prisma.$transaction(async (tx) => {
@@ -108,7 +109,7 @@ export async function requestToTeachAction(
     const nowRefused = now?.member ? "forbidden" : requestRefusal(now);
     if (nowRefused) return nowRefused;
     const pending = await tx.changeRequest.findFirst({
-      where: { centerId, requestedBy: user.id, status: "PENDING" },
+      where: { centerId, requestedBy: user.id, status: { in: ["PENDING", "AWAITING_TEACHER"] } },
       select: { id: true },
     });
     if (pending) return "alreadyRequested";

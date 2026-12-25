@@ -430,7 +430,7 @@ function DiscountForm({
         </section>
       </DialogBody>
       {footer ?? (
-        <DialogFooter className="shrink-0">
+        <DialogFooter className="shrink-0 flex-col-reverse">
           <Button type="button" variant="outline" className="h-11 px-4" onClick={onCancel}>
             {t("dialog.cancel")}
           </Button>

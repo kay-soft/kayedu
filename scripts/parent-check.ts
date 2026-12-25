@@ -42,6 +42,7 @@
  *  9. Rate limit — 10 attempts an hour per account and per IP.
  * 10. No write path — the PARENT ceiling and no "use server" under (parent).
  * 11. AA9 (T8, T49) — parents linked by the parent phone (`scripts/lib/aa9-cases.ts`).
+ * 14. AA14 (A2) — the child's own paid amounts and purchases (`scripts/lib/aa14-money-cases.ts`).
  *
  * Old → new (the AA9 prompt's allowed changes):
  *  - "a FamilyLink is created only by accepting a code; a phone never links a
@@ -51,6 +52,10 @@
  *  - "a parent reads the child's profiles at accessible BRANCHES only" →
  *    "…and the child's PERSONAL-workspace profiles", still never money (Y17's
  *    privateClass line, section 11).
+ * Old → new (the AA14 prompt's allowed changes, D-AA9-10 re-decided):
+ *  - "no paid amount on a workspace row" → "the child's own paid amount on
+ *    branch and workspace rows, and the child's purchases; never a share or
+ *    cut" (section 14).
  *
  * Needs a reachable database (writes throwaway rows and cleans up). Not for
  * the shared dev project as routine verification (CLAUDE.md rule 8).
@@ -96,6 +101,7 @@ import { resultSummary, sessionSummary } from "../lib/performance.ts";
 import { PERMISSIONS, permissionsFor, type PermissionGrants } from "../lib/auth/permissions.ts";
 import { readSource } from "./lib/source.ts";
 import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
+import { childMoneyCases, childPaymentPureCases } from "./lib/aa14-money-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -700,6 +706,10 @@ async function main() {
 
   await checkChildAssessments();
   checkPerformanceMath();
+
+  console.log("\n14. The child's own money (AA14, A2)");
+  childPaymentPureCases(check);
+  await childMoneyCases(prisma, check);
 }
 
 /**

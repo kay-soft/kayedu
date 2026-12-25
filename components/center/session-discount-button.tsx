@@ -54,10 +54,13 @@ export function SessionDiscountButton({
   sessionId,
   discount,
   className,
+  short,
 }: {
   sessionId: string;
   discount: SessionDiscountProp | null;
   className?: string;
+  /** On a card of small buttons: "Discount" / "Edit discount". */
+  short?: boolean;
 }) {
   const t = useTranslations("Discounts");
   const tErrors = useTranslations("Sessions.errors");
@@ -86,9 +89,13 @@ export function SessionDiscountButton({
 
   return (
     <>
-      <Button type="button" variant="outline" className={cn("h-11 px-4", className)} onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" className={cn("h-11 px-4 max-sm:px-2 max-sm:leading-tight max-sm:whitespace-normal", className)}
+        // UI1: the short word on a desk card, where the full one ran past the button; its name stays the full one.
+        aria-label={short ? (discount ? t("sessionButtonEdit") : t("sessionButton")) : undefined}
+        onClick={() => setOpen(true)}
+      >
         <BadgePercent className="size-4" aria-hidden />
-        {discount ? t("sessionButtonEdit") : t("sessionButton")}
+        {short ? t(discount ? "sessionButtonEditShort" : "button") : discount ? t("sessionButtonEdit") : t("sessionButton")}
       </Button>
       <DiscountDialog
         open={open}
@@ -107,7 +114,7 @@ export function SessionDiscountButton({
           </>
         }
         footer={
-          <DialogFooter className="shrink-0">
+          <DialogFooter className="shrink-0 flex-col-reverse">
             {state.error ? <FormMessage className="sm:me-auto">{tErrors(state.error)}</FormMessage> : null}
             {discount ? (
               <Button

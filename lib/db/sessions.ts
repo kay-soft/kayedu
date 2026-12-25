@@ -14,6 +14,7 @@ import type {
 // imported from lib/db/client.ts for the same reason — the gate script
 // constructs its own `PrismaClient()`, the app passes the shared singleton.
 import {
+  conflictsAgreed,
   dateKey,
   decideConflicts,
   findSessionConflicts,
@@ -21,6 +22,7 @@ import {
   sessionOpenDay,
   startOfUtcDay,
   zonedClock,
+  type ConflictAgreement,
   type ScheduleConflict,
 } from "../scheduling.ts";
 import { centerCutError } from "../money.ts";
@@ -32,6 +34,7 @@ import {
   runInTransaction,
   sessionTimeZone,
 } from "./session-lifecycle.ts";
+import { hoursConflicts } from "./branch-hours.ts";
 import { resolveRoomSet, writeSessionExtraRooms, type RoomSetError } from "./room-sets.ts";
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import { cancelSessionBookings } from "./session-bookings.ts";
@@ -55,8 +58,7 @@ import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
  * means save" script path any more: a caller that does not pass it does
  * not compile. `actorUserId` attributes the confirmation's audit row.
  */
-export type ConflictConfirmation = {
-  confirmConflicts: boolean;
+export type ConflictConfirmation = ConflictAgreement & {
   actorUserId?: string | null;
 };
 
@@ -398,12 +400,14 @@ export async function rescheduleSession(
     },
     existing,
   );
-  const conflicts: DatedConflict[] = found.map((conflict) => ({
-    ...conflict,
-    date: dateKey(next.date),
-  }));
+  const conflicts: DatedConflict[] = [
+    // AA14 (U2): outside the branch's opening hours — a warning, like a clash.
+    ...(await hoursConflicts(db, centerId, [next])),
+    ...found.map((conflict) => ({ ...conflict, date: dateKey(next.date) })),
+  ];
 
-  const decision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
+  const agreed = conflictsAgreed(conflicts, options);
+  const decision = decideConflicts(conflicts.length, conflictPolicy, agreed);
   if (decision === "needsConfirmation") {
     return { ok: false, error: "conflictsNeedConfirmation", conflicts };
   }
@@ -471,7 +475,7 @@ export async function rescheduleSession(
       // F6: a booking is for one dated session — the student books the
       // replacement again ("This session moved to <date> — book again").
       await cancelSessionBookings(tx, centerId, sessionId, "SESSION_RESCHEDULED", options.now);
-      if (options.confirmConflicts) {
+      if (agreed) {
         await writeConfirmedConflictAudit(tx, {
           centerId,
           actorUserId: options.actorUserId ?? null,

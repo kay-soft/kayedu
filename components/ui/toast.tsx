@@ -72,12 +72,12 @@ function ToastList() {
           <Toast.Title className="font-medium text-pretty" />
           <Toast.Description className="text-text-secondary text-pretty" />
           {toast.actionProps ? (
-            <Toast.Action className="mt-1.5 inline-flex h-9 w-fit items-center rounded-lg border border-border-control bg-surface px-3 text-sm font-medium transition-ui focus-ring hover:bg-surface-hover active:bg-surface-active" />
+            <Toast.Action className="mt-1.5 inline-flex h-11 w-fit md:h-9 items-center rounded-lg border border-border-control bg-surface px-3 text-sm font-medium transition-ui focus-ring hover:bg-surface-hover active:bg-surface-active" />
           ) : null}
         </div>
         <Toast.Close
           aria-label={t("close")}
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary"
+          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary md:size-9 transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary"
         >
           <X className="size-4" aria-hidden />
         </Toast.Close>

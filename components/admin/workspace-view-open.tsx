@@ -68,7 +68,7 @@ export function WorkspaceViewOpenButton({ workspaceId, workspaceName }: { worksp
   return (
     <DialogLauncher
       button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto md:h-10" onClick={openDialog}>
+        <Button type="button" variant="outline" className="h-11 w-full sm:w-fit md:h-10" onClick={openDialog}>
           <Eye className="size-4" aria-hidden />
           {t("button")}
         </Button>

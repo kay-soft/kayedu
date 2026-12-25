@@ -11,7 +11,6 @@ import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { studentSearchWhere } from "@/lib/db/students";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
@@ -165,7 +164,9 @@ export async function recordWorkbookStockAction(
   if (!isContext(scope)) return scope;
   const parsed = workbookStockSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, quantity, note, restock } = parsed.data;
+  const { locale, workbookId, kind, quantity, note, restock, mutationId } = parsed.data;
+  // One form, one movement (UI1, docs/05 entry 82).
+  if (!mutationId) return { error: "formOutdated" };
 
   const result = await runInTransaction(prisma, (tx) =>
     recordStockMovement(tx, {
@@ -176,6 +177,7 @@ export async function recordWorkbookStockAction(
       note,
       restock,
       actorUserId: scope.user.id,
+      mutationId,
     }),
   );
   if (!result.ok) {
@@ -213,9 +215,12 @@ export async function sellWorkbookAction(
     buyerName,
     expectedUnitPrice,
     sessionId,
+    mutationId,
   } = parsed.data;
+  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  if (!mutationId) return { error: "formOutdated" };
 
-  if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId });
+  if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId, mutationId });
 
   const result = await runInTransaction(prisma, (tx) =>
     sellWorkbook(tx, {
@@ -229,6 +234,7 @@ export async function sellWorkbookAction(
           : { kind: "walkIn", name: buyerName },
       expectedUnitPrice,
       actorUserId: scope.user.id,
+      mutationId,
     }),
   );
   if (!result.ok) {
@@ -263,6 +269,7 @@ async function sellAtSession(
     buyerName: string | null;
     expectedUnitPrice: number;
     sessionId: string;
+    mutationId: string;
   },
 ): Promise<WorkbookActionState> {
   const centerId = scope.center.id;
@@ -291,6 +298,7 @@ async function sellAtSession(
         buyer: student ? { kind: "student", studentProfileId: student } : { kind: "walkIn", name: input.buyerName },
         sessionAttendeeId: attendee?.id ?? null,
         actorUserId: scope.user.id,
+        mutationId: input.mutationId,
       });
     });
     const short = outcome.outOfStock[0];
@@ -372,10 +380,12 @@ export async function payWorkbookTeacherAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookTeacherPaySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, amount, note } = parsed.data;
+  const { locale, workbookId, kind, amount, note, mutationId } = parsed.data;
+  // One form, one payment (UI1, docs/05 entry 82): it has no void.
+  if (!mutationId) return { error: "formOutdated" };
 
   const result = await runInTransaction(prisma, (tx) =>
-    payWorkbookTeacher(tx, { centerId: scope.center.id, workbookId, kind, amount, note, actorUserId: scope.user.id }),
+    payWorkbookTeacher(tx, { centerId: scope.center.id, workbookId, kind, amount, note, actorUserId: scope.user.id, mutationId }),
   );
   if (!result.ok) {
     if (result.error === "payoutExceedsOwed") {
@@ -490,7 +500,7 @@ export async function searchWorkbookBuyersAction(query: string): Promise<TypeAhe
   if (!args) return [];
   const [trimmed] = args;
   if (trimmed.length < 2) return [];
-  const rows = await scoped(scope).students.search({ where: studentSearchWhere(trimmed), take: 8 });
+  const rows = await scoped(scope).students.search({ query: trimmed, take: 8 });
   return rows.map((row) => ({
     id: row.id,
     primary: localDisplayName(row, row.user, locale),

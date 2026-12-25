@@ -10,6 +10,7 @@ import {
 import { BillingStatusBadge, DueDistance, PaymentHistory, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { LinkButton } from "@/components/shared/link-button";
+import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
@@ -70,7 +71,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
         description={t("organizationPage.description")}
         back={{ href: ROUTES.adminBilling, label: t("back") }}
         action={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+          <RowActions>
             {row.next ? <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} /> : null}
             <BillingPlanButton organizationId={row.organizationId} organizationName={name} plan={row.plan} notes={notes} todayIso={todayIso} />
             {row.standing?.status === "OVERDUE" ? (
@@ -80,7 +81,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
                 branches={row.branches.map((branch) => ({ id: branch.id, name: branchName(branch, locale), suspendable: suspendable(branch) }))}
               />
             ) : null}
-          </div>
+          </RowActions>
         }
       />
 
@@ -136,7 +137,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
             {notes ? (
               <div className="flex flex-col gap-1 rounded-lg bg-surface-hover p-3">
                 <p className="text-xs font-medium text-text-secondary">{t("plan.notes")}</p>
-                <p className="text-sm break-words whitespace-pre-line text-text-primary">{notes}</p>
+                <p className="text-sm break-words whitespace-pre-line text-text-primary"><bdi>{notes}</bdi></p>
               </div>
             ) : null}
             <p className="text-xs text-text-muted">{t("organizationPage.planOnly")}</p>

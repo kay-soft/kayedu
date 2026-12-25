@@ -27,6 +27,7 @@ import {
 import type { AssistantPermission } from "../assistant-catalog.ts";
 import { assistantCan, assistantWorkspaceFloor, onBehalfOf, resolveAssistantActing } from "./assistant-acting.ts";
 import {
+  earlierSalesOfAttendee,
   sellSessionWorkbooksOrThrow,
   SessionWorkbookRefusal,
   type SessionSaleError,
@@ -400,12 +401,14 @@ export type WorkspaceRecordPaymentResult =
  * `onBehalfOfUserId` for an assistant. Out of stock skips that workbook
  * only (`workbooks.outOfStock`); any other refusal rolls the payment back
  * with it (`workbookRefused`). The sale stays a separate record (D-Y14 item 5).
+ * The same form sent again (`mutationId`) answers with the payment and the
+ * sales it already recorded (docs/10 §5.7).
  */
 export async function workspaceRecordPayment(
   db: PrismaClient,
   actor: WorkspaceActor,
   workspaceId: string,
-  input: { attendeeId: string; purchases?: readonly WorkbookPurchase[] },
+  input: { attendeeId: string; purchases?: readonly WorkbookPurchase[]; mutationId?: string | null },
   now: Date = new Date(),
 ): Promise<WorkspaceRecordPaymentResult> {
   try {
@@ -422,8 +425,22 @@ export async function workspaceRecordPayment(
         discount: { mode: "none" },
       });
       if (recorded.ok) await writePaymentRecordAudit(tx, centerId, actor.actorUserId, recorded.payment, auth.onBehalfOfUserId);
-      if (!recorded.ok) return recorded;
       const purchases = input.purchases ?? [];
+      if (!recorded.ok) {
+        if (recorded.error !== "alreadyPaid" || purchases.length === 0) return recorded;
+        const earlier = await earlierSalesOfAttendee(tx, {
+          centerId,
+          mutationId: input.mutationId ?? null,
+          sessionAttendeeId: input.attendeeId,
+          paymentMethodId: method.id,
+          purchases,
+        });
+        if (earlier === "formAlreadyUsed") return { ok: false, error: "workbookRefused", workbookError: earlier };
+        const payment = earlier
+          ? await tx.payment.findFirst({ where: scopedWhere(centerId, { sessionAttendeeId: input.attendeeId, voided: false, refunded: false }) })
+          : null;
+        return earlier && payment ? { ok: true, payment, workbooks: earlier } : recorded;
+      }
       if (purchases.length === 0) return { ok: true, payment: recorded.payment, workbooks: null };
       const attendee = await tx.sessionAttendee.findFirst({
         where: scopedWhere(centerId, { id: input.attendeeId }),
@@ -439,6 +456,7 @@ export async function workspaceRecordPayment(
         sessionAttendeeId: attendee.id,
         actorUserId: actor.actorUserId,
         onBehalfOfUserId: auth.onBehalfOfUserId,
+        mutationId: input.mutationId,
         now,
       });
       return { ok: true, payment: recorded.payment, workbooks };
@@ -598,6 +616,9 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       date: true,
       startTime: true,
       endTime: true,
+      // AA13 — what Change hours measures its two hours from (`scheduledStart`).
+      scheduledStartTime: true,
+      originalStartTime: true,
       status: true,
       rescheduledToId: true,
       closedAt: true,

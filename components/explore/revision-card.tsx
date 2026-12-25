@@ -86,14 +86,14 @@ export async function RevisionCard({
               href={href}
               data-card-link
               className={cn(
-                "block truncate text-sm font-semibold text-text-primary outline-none group-hover:text-brand",
+                "block break-words text-sm font-semibold text-text-primary outline-none group-hover:text-brand",
                 "after:absolute after:inset-0 after:z-0 after:rounded-xl after:content-['']",
                 "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
               )}
             >
               {name}
             </Link>
-            <p className="truncate text-xs text-text-muted">{branchName}</p>
+            <p className="break-words text-xs text-text-muted">{branchName}</p>
             {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
           </div>
           <Badge variant={badge.variant} className="shrink-0">
