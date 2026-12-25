@@ -271,7 +271,8 @@ export type WorkspaceParentResult = { ok: true } | { ok: false; error: Workspace
  * write gate as an add (owner, `workspace.students.manage`, premium, not
  * archived). Audited `workspace.student.parent` (which fields are set, never
  * a value); a parent phone saved here links the account that holds it (T8),
- * on the same transaction. Clearing a phone ends no link.
+ * and opens this workspace alone; one taken off closes what it opened here
+ * (GO3B, D-GO3B-6) — on the same transaction.
  */
 export async function updateWorkspaceStudentParent(
   db: PrismaClient,

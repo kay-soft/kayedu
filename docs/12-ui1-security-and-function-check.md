@@ -45,7 +45,7 @@
 
 ### 5. Information
 
-- **A premium teacher and a parent's phone.** A premium teacher may add a workspace student with any parent phone. Where `PARENT_PHONE_AUTOLINK` is on, the parent with that number then sees that child. It is off in production.
+- **A premium teacher and a parent's phone.** A premium teacher may add a workspace student with any parent phone. Where `PARENT_PHONE_AUTOLINK` is on, the parent with that number then sees that child. It is off in production. **Closed at GO3B (D-GO3B-1):** they see the child in that workspace only, never at a branch or in another workspace. A teacher who types their own number learns nothing they did not type themself. Tests: `check:parent`, GO3B.
 - **Teachers' phones on the Sessions page.** The page sends each teacher's branch phone to a receptionist, because the teacher picker searches by it (`app/[locale]/(center)/sessions/page.tsx:233`). A receptionist cannot open the Teachers page. **Closed at UI2:** the phone goes only to who may open it.
 - **The Content-Security-Policy only reports** (`next.config.ts:51`). It does not block yet. In the backlog.
 - **Every page carries all the texts of its language**, about 400 KB before compression. No secrets are in them. It makes pages heavier on a phone.

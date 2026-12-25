@@ -12,16 +12,27 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 | GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done |
 | GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | `check:security` UI2-LINK and SYS-STORAGE, `check:admin` (all approved) | done |
 | GO3 | One account, many centers | "Is this you?" for each center that wrote her phone on a record; only That's me opens it; a changed or new number; a parent never becomes her child | `20261227120000_go3_phone_answers` | `check:security`, `check:people`, `check:account`, `check:phone-verification` (only the five changes the prompt allows) | done; **not to `main` without GO3B** |
+| GO3B | A branch's parent link opens only that branch | A parent sees what the link was made for: one branch, or everything when the student invited them; a branch closes only itself; "Is this your child?"; "Missing a center?" | `20261228120000_go3b_parent_branches` | `check:parent`, `check:security` (only changes the prompt allows) | done; one request in "Needs your approval" |
 
 ## Decisions register
 
 - **D-GO1-1…12**: `docs/00-master-product-spec.md` §5.1 "GO1", and the GO1 section below.
 - **D-GO2-1…12**: `docs/00-master-product-spec.md` §5.1 "GO2", and the GO2 section below.
 - **D-GO3-1…20**: `docs/00-master-product-spec.md` §5.1 "GO3", and the GO3 section below. 1 to 9 are the founder's, 10 to 20 the agent's.
+- **D-GO3B-1…19**: `docs/00-master-product-spec.md` §5.1 "GO3B", and the GO3B section below. 1 to 10 are the founder's, 11 to 19 the agent's.
 
 ## Needs your approval
 
-**Nothing is waiting, GO3 included: it needed no change outside the five its prompt allows. All three below, from GO1 and GO2, were approved by the founder on 25 Dec 2026, applied as written, and pass.** No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
+**One request is waiting, found at GO3B:**
+
+- **`check:catalog`, AA13, "no name is resolved by the account's remembered User.locale"**. It fails until you approve: 1 failed, 185 passed.
+  - **Why:** the test lists the files that may read the language a person chose. GO3 added one: when staff choose **Wrong person**, the record gets a new person, and the person's language is copied to it. GO3 did not run this gate, so nobody saw it.
+  - **OLD:** `MAY_READ_REMEMBERED_LOCALE`, a list of 3 files.
+  - **NEW (proposed):** the same list plus `"lib/db/student-phone.ts"`.
+  - **Why it is safe:** the file only copies the language to the new person. `lib/db/approvals.ts`, already on the list, does the same. It shows no name with it.
+  - It was not edited, because it is not in GO3B's list of allowed changes.
+
+**The three below, from GO1 and GO2, were approved by the founder on 25 Dec 2026, applied as written, and pass.** GO3 needed nothing outside the five changes its prompt allows. No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
 - **The Terms (1):** `lib/db/terms-acceptance.ts` makes one write, of `termsVersion` and `termsAcceptedAt` alone. Its only caller is the accept-terms action, with the signed-in person's own id. On a real row, nothing else changes except `updatedAt`, the row's own "last changed" time.
 - **The password reset (2):** a new line, GO2-RESET. Only the reset action names `lib/supabase/reset-auth.ts`, and the flow calls it once. The real flow is run: a wrong code, 61 days without use, and a KayEdu admin's account each set no password. A right code on an account used today sets one, once.
 - **Result on a throwaway local database:** `check:security` 93 passed, 0 failed. `check:admin` 409 passed, 0 failed. `tsc` and `eslint` pass. No app code had to change.
@@ -263,3 +274,80 @@ The three requests, as they were written:
   4. **A student who asks to join a center that already has her record** gets a second record when the center approves. It was like this before; a merge tool would fix it (`docs/05` entry 24).
   5. **A wrong number shows a name.** If a center types a wrong number on a record, its owner sees the center's name and the student's name, and could press That's me. The center takes it back with **Wrong person**. It is in `docs/13` for the lawyer.
   6. People who were already linked by phone on dev and staging stay linked. Nobody is asked again.
+
+## GO3B — A parent link made by a branch opens only that branch
+- Status: done. GO3 and GO3B can go to `main` together, after GO-FINAL.
+- Testing items: none.
+- Items: D-GO3B-1 to D-GO3B-10: done.
+- **Prove it first,** on a local database. Sara has records at centers A and B, and B's manager attacks. **On the old code all 12 attacks worked. On the new code all 12 are refused.**
+
+| # | What B does | Before | After |
+|---|---|---|---|
+| 1 | Uses the code he printed for Sara | He read A too: schedule, attendance, payments, exams | B only |
+| 2 | Types his own number as her parent phone | The same | B only |
+| 3 | Does 1 or 2, then she presses That's me at B | The same | B only |
+| 4 | Removes a parent whom A linked, or whom Sara invited | The parent lost A too | Only B closes |
+| 5 | Looks at his Parent access card | It showed A's parent, and "Another branch's code". Three parents at B made A's code refused | Nothing about A |
+
+- What changed:
+  - **A parent sees only what the link was made for.** A code printed by a branch opens that branch. The parent phone opens the branches that wrote it. The student's own invitation still opens everything, now and later. A private workspace counts as a branch.
+  - It is the same on every parent page, in the notices, in the counts and for the guardian's consent. A changed address for a closed branch answers "not found".
+  - **A branch that removes a parent closes only itself.** Only its own new code lets the parent back in. Taking the parent phone off the record closes it too, and writing it back opens it again.
+  - **"Is this your child?"** A parent whose number a center wrote as the student's phone is asked, with **My child** and **Not mine**. My child opens that center's record in the parent portal and moves nothing.
+  - **One person can be both.** A student's account can use a code printed by a branch. It cannot use anything else, and nothing at all when it is marked under 15.
+  - **"Missing a center? Ask it for a parent code, or ask your child to invite you."** Every parent sees this line, always.
+  - A child with nothing to show now reads "No branch to show yet". "Not at a branch yet" could be untrue.
+- Decisions taken (11 to 19 are mine; the full text is in `docs/00` §5.1):
+  - 11: the access is kept on each branch's record, so it moves with the record.
+  - 12: a code the branch printed **before** it removed the parent does not let the parent back in.
+  - 13: the student's own invitation needs a free place at every center, because it opens every center. Only the student is told when there is none.
+  - 14: when staff **Unlink** a login, the parents that person had invited keep the records that exist, and get no later ones.
+  - 15: when a record moves, its parents move with it, inside the 3 places and the 10 children.
+  - 16: **Wrong person** closes only what "My child" opened. A parent who also has the branch's own code keeps it, and the branch can remove them.
+  - 17: a parent who presses Unlink is not asked about that child again at once. They can undo it for 7 days.
+  - 18: the notice about a phone now says "Tell us whose it is", because it serves both questions.
+  - 19: a link that a branch had ended before today stays ended.
+- Migration: `20261228120000_go3b_parent_branches`, applied to staging and then dev. It adds one small table with row security, one empty column on the link, two kinds of notice and one kind of answer. A read-only comparison afterwards showed no difference from the schema on either database.
+- **Links that already existed** (the counts were the same on staging and on dev, which hold the same demo families):
+
+| Kind of link | Active links | Still open something | Lost a branch | Closed completely |
+|---|---|---|---|---|
+| Code printed by a branch | 2 | 2 | 1 | 0 |
+| The student's own invitation | 2 | 1 (the other child has no record yet) | 0 | 0 |
+| Parent phone | 0 | | | |
+| From before codes | 0 | | | |
+
+- **Links that the code on `main` still makes.** The database answers for them itself: when a link is written without the new data, a trigger fills it in from the link's source, by the same rules. The gate writes such links the way the old code does, after the migration, and checks what each one opens. Until this is merged, the version on Vercel reads as before: a parent there still sees every branch.
+- Seed: Ashraf is now linked to Farida by her own invitation, not by Al Nokhba's code. Before, his link opened both branches, and the seed's own check wants both. **The seed was not run.** Until staging is seeded again, Ashraf sees Al Nokhba only.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`, `check:gate-fixtures`: all pass. On a throwaway local database, none failed: `check:parent` 212 (68 are new), `check:isolation` 64 (16 are new), `check:security` 93, `check:people` 255, `check:account` 149, `check:workspaces` 550, `check:notifications` 310, `check:phone-match` 139; and, because this touches them, `check:phone-verification` 135, `check:admin` 409, `check:branches` 68, `check:student-portal` 249, `check:rls`.
+  - `check:rls` also ran on staging. It only reads, and it passes.
+  - **`check:catalog`: 185 pass, 1 fails.** GO3 caused it, not GO3B, and GO3 did not run this gate. See "Needs your approval".
+  - The new tests were tested too. Seven rules were broken on purpose, one at a time, in a copy of the code. Six were caught. The seventh (a code waiting at A must take no place at B) was not, so I added three tests for the places, and now it is caught.
+- Not run: `check:all` and e2e (GO-FINAL runs them). No gate that writes ran on staging or dev. Nothing was opened in a browser.
+- Tests written:
+  - Run: `scripts/lib/go3b-cases.ts` and `go3b-world.ts`, called by `check:parent` and `check:isolation`.
+  - **Written, not run:** `e2e/claim.spec.ts` (a parent answers Not mine, undoes it, then My child) and `e2e/parent.spec.ts` (the "Missing a center?" line on every parent page; the branch removes the parent). The suite signs up one more account than before.
+- Assertions changed, old → new, all allowed by the prompt:
+  - `check:parent`: "staff revoke with a reason: the link is REVOKED" → "this branch is closed, with the reason on its own row, and the link stays" (2). "Reads stop after revocation" → "reads of that branch stop" (2). "Relinking needs a new code" → "a new code from that same branch, never the student's invitation" (2).
+  - `check:security` SEC-03: "a classmate cannot accept the child's code" → three lines: a classmate is refused the child's own invitation; an account marked under 15 is refused every code; a branch's code opens that branch alone for a student's account (5).
+  - `check:security` SEC-04: "staff revoke the link: REVOKED" → "this branch is closed, with the reason on its own row" (2).
+  - The other changes on your list (1, 3, 4, 6, 7) needed no edit of an old line. New lines test them.
+  - Test data, not assertions: the made-up links in eight files now say "the student's own invitation", because a made-up "branch code" with no code behind it opens nothing now.
+- Docs changed: `docs/00` (§2.1, §3, §4.5, §5.1), `01`, `02` (§2, §3, §16, §17), `03`, `04` (§11.22, §11.62, §22), `05` (entries 25, 26, 36), `06`, `07`, `12` item 5 (closed), `13`, `14`, `deploy-vercel.md`, `staging.md`, `dev-accounts.md`, `CLAUDE.md` rules 1, 4 and 6, both env example files. The Privacy page now says what each kind of parent sees, and has your sentence about a parent's number.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide). **Use new students and new accounts:** your computer writes to the dev database that the team is using.
+  1. Add one new student with the same new phone at Downtown and at Al Nokhba. Sign up as a **Student** with that phone, confirm it, and press **That's me** for both. As the manager of Al Nokhba, open her page and press **Generate parent code**. Sign up as a **Parent** and use the code. Expected: "Child linked. You can now see" Al Nokhba, and only Al Nokhba in the child selector.
+  2. On every parent page and in Account → Family, look for the "Missing a center?" line. Expected: always there.
+  3. As the manager of Downtown, open her page. Expected: Parent access shows no parent, and nothing about Al Nokhba.
+  4. As that student, Account → Family → **Invite a parent**, and use the code with the same Parent account. Expected: both centers.
+  5. As the manager of Al Nokhba, press **Remove access** and type a reason. Expected: the parent still sees Downtown. Print a new code at Al Nokhba and use it. Expected: Al Nokhba is back.
+  6. Add another new student with a new phone as the **student's** phone. Sign up as a **Parent** with that phone and confirm it. Expected: "Is this your child?" with **My child** and **Not mine**.
+  7. Press **Not mine** and confirm, then Account → **Centers with your number** → **Undo**, then **My child**. Expected: the parent portal shows that center only.
+  8. As the manager, change that student's phone and choose **Wrong person**. Expected: the parent no longer sees the child.
+  9. Type a Parent account's number as the **parent phone** of a student, save, then take it off and save. Expected: the child appears for that parent, then is gone.
+  10. As a **Student** account, use a code printed by a branch for another student. Expected: it works, for that branch only. Use another student's own invitation. Expected: "Ask your child's center for a parent code."
+  11. In Arabic, check the questions page, the "Missing a center?" line, and the Parent access card.
+- For review:
+  1. **Do not test this branch on an account the team uses,** as for GO3. The version on Vercel does not know the two new notices, and that account's notifications page can stop loading there until `main` is deployed.
+  2. **On Vercel, until the merge,** a branch that removes a parent still ends the whole link, for every branch. It stays ended after the merge. The parent then needs a new code.
+  3. **For the go-live list (GO4):** `PARENT_PHONE_AUTOLINK` is now also the switch for "Is this your child?". Set it to `true` together with the WhatsApp keys.
+  4. **A wrong number shows a child's name.** If a center types a wrong number as the student's phone, a parent with that number sees the center's name and the student's name, and could press My child. The center takes it back with **Wrong person**. It is in `docs/13` for the lawyer.

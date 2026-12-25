@@ -7,6 +7,7 @@ import { dedupeKeys } from "../notifications/kinds.ts";
 import { normalizePhone } from "../phone.ts";
 import { closeShareAsk } from "./account.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { answeredParentsOf, closeAnswers } from "./family-access.ts";
 import { createPlaceholderPerson } from "./identity.ts";
 import { notify } from "./notifications.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -22,7 +23,10 @@ import { scopedWhere } from "./tenant-scope.ts";
  * - **the branch types another number** (D-GO3-5, `changeStudentPhone`). While
  *   nobody has pressed "That's me", the question simply follows the number. Once
  *   somebody has, staff say what they mean: *Same student, new number* keeps the
- *   link, *Wrong person* takes the record off that account;
+ *   link, *Wrong person* takes the record off that account. The same two are
+ *   asked when a parent said "My child" because of that number (GO3B,
+ *   D-GO3B-10): *Same student* keeps them, *Wrong person* closes this branch to
+ *   them;
  * - **the student sent their new number** (D-GO3-9, `answerShareAsk`) and the
  *   branch presses *Use it* (`answerNewNumber`).
  *
@@ -37,13 +41,13 @@ type Env = Record<string, string | undefined>;
 const HOUR = 3_600_000;
 export const PHONE_CHANGE_ACTION = "student.phone.change";
 
-/** What staff mean by a new number on a record that belongs to an account. */
+/** What staff mean by a new number on a record somebody answered for. */
 export type PhoneChangeChoice = "sameStudent" | "wrongPerson";
 
 export type PhoneChangeResult =
   /** `changed`: false when the number is the one already there, however it was typed. */
   | { ok: true; changed: boolean }
-  /** The record belongs to an account: ask staff which of the two it is. */
+  /** The record belongs to an account, or a parent said "My child": ask staff which of the two it is. */
   | { ok: false; error: "askWhose" }
   /** The hourly limit; `minutes` until the next change is allowed. */
   | { ok: false; error: "tooManyPhoneChanges"; minutes: number }
@@ -127,11 +131,15 @@ export async function changeStudentPhone(
   if (minutes > 0) return { ok: false, error: "tooManyPhoneChanges", minutes };
 
   // Only one number replacing another says anything about whose record it is.
-  const belongs = record.user.authId !== null && current !== null && phone !== null;
+  const answeredFor = record.user.authId !== null || (await answeredParentsOf(tx, { id: studentProfileId, centerId })).length > 0;
+  const belongs = answeredFor && current !== null && phone !== null;
   if (belongs && !input.choice) return { ok: false, error: "askWhose" };
   const wrongPerson = belongs && input.choice === "wrongPerson";
 
-  if (wrongPerson) await separateFromAccount(tx, { centerId, record, actorUserId }, now);
+  if (wrongPerson) {
+    await closeAnswers(tx, { id: studentProfileId, centerId }, actorUserId);
+    if (record.user.authId) await separateFromAccount(tx, { centerId, record, actorUserId }, now);
+  }
   await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data: { phone } });
   // The number the student sent is on the record now, or the sender is not this student any more.
   await tx.studentNewNumber.deleteMany({
@@ -144,7 +152,7 @@ export async function changeStudentPhone(
     entityType: "StudentProfile",
     entityId: studentProfileId,
     before: { userId: record.userId, set: current !== null },
-    after: { how: !record.user.authId ? "unclaimed" : wrongPerson ? "wrongPerson" : "sameStudent", set: phone !== null },
+    after: { how: !answeredFor ? "unclaimed" : wrongPerson ? "wrongPerson" : "sameStudent", set: phone !== null },
   });
   return { ok: true, changed: true };
 }
@@ -152,7 +160,7 @@ export async function changeStudentPhone(
 /**
  * *Wrong person*: the record leaves the account for a new person with no login,
  * who has the name this branch has on file. Everything on the record stays at the
- * branch — classes, attendance, payments, its own parents' links. The account
+ * branch — classes, attendance, payments, the parents it is open to. The account
  * keeps everything else it has and gets a short notice.
  */
 async function separateFromAccount(

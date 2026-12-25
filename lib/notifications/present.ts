@@ -224,12 +224,16 @@ export async function presentNotifications(
         break;
       }
       // AA9 (D-AA9, T8): a parent phone linked a parent and a child — each is
-      // told the other's account name, read now (ids only in the row).
+      // told the other's name, read now (ids only in the row). GO3B: the child's
+      // comes from a record the parent can see (D-GO3B-4), and one more branch
+      // names that branch alone (D-GO3B-3).
       case "FAMILY_AUTO_LINKED":
-      case "FAMILY_AUTO_LINKED_STUDENT": {
-        const otherId = row.kind === "FAMILY_AUTO_LINKED" ? payload.studentUserId : payload.parentUserId;
-        const other = otherId ? subjects.accounts.get(otherId) : undefined;
-        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback });
+      case "FAMILY_BRANCH_OPENED":
+      case "FAMILY_AUTO_LINKED_STUDENT":
+      case "FAMILY_BRANCH_OPENED_STUDENT": {
+        const childId = payload.studentUserId;
+        const other = childId ? (subjects.children.get(childId) ?? subjects.accounts.get(childId)) : subjects.accounts.get(payload.parentUserId ?? "");
+        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback, branch });
         break;
       }
       // AA10 (T33): "<name> joined <workspace> through your registration link".

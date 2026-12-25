@@ -27,13 +27,14 @@ import { LegalLinks } from "@/components/legal/legal-links";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { emailChangeMode, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
+import { emailChangeMode, parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
 import { accountPhone, phoneToConfirm, phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
+import { asksAboutChildren } from "@/lib/db/parents";
 import { alsoStudiesState } from "@/lib/db/phone-questions";
 import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
@@ -66,7 +67,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass, alsoStudies] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass, alsoStudies, asksIfChild] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
@@ -77,6 +78,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
     offersPrivateClassJoinTo(user),
     // GO3 (D-GO3-8): "off" is a parent who is not asked about student records.
     alsoStudiesState(prisma, user),
+    parentPhoneAutoLinkEnabled() ? asksAboutChildren(prisma, user.id) : false,
   ]);
   const defaultRow = experiences?.defaultKey
     ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
@@ -104,6 +106,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               // GO2 (D-GO2): said only where phones are verified, and only for an account that has one.
               phoneState={phoneVerificationOn() && accountPhone(user) ? (phoneToConfirm(user) ? "unconfirmed" : "confirmed") : null}
               asksAboutRecords={signupPhoneAutoLinkEnabled() && alsoStudies !== "off"}
+              asksAboutChildren={asksIfChild}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 

@@ -4,9 +4,20 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // runtime (the lib/db/workspace-students.ts reasoning).
 import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { linkParentsOfProfile, parentPhonesOf } from "./family-auto-link.ts";
+import {
+  ACCESS_COLUMNS,
+  FAMILY_LIMITS,
+  bindInvitesToRecords,
+  familyRecord,
+  opensRecord,
+  parentsBeside,
+  recordSlotsInUse,
+  rowOf,
+  rowOpens,
+} from "./family-access.ts";
+import { linkParentsOfProfile } from "./family-auto-link.ts";
 import { deletePersonIfOrphaned } from "./identity.ts";
-import { FAMILY_LIMITS, familySlotsInUse, lockParent, lockStudent } from "./parents.ts";
+import { lockParent, lockStudent } from "./parents.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -20,7 +31,7 @@ import { scopedWhere } from "./tenant-scope.ts";
  * attempts and purchases hang on the **profile's** id, so they go with it and
  * not one of their rows is written. What hangs on the `User` id instead, at
  * that one centre, is moved here: class requests, single-session bookings,
- * blocks and ratings — and the parents whose link stands on that record.
+ * blocks and ratings — and the parents that record is open to.
  *
  * Nothing here decides **whether** a record may move. The callers do, on rows
  * they have locked.
@@ -87,75 +98,129 @@ export async function removeEmptiedPerson(tx: Tx, userId: string): Promise<boole
 }
 
 /**
- * The parents (ACTIVE links) and waiting parent codes that follow a record
- * (AA9, T49, D-AA9-9). `all`: every one of them — the person has no other
- * record. Otherwise (GO3, a person two centres share) only what stands on this
- * record: a code this centre printed, or a parent phone this record alone
- * holds. Never onto a pair the new person already has, never a link of a
- * person to themself, and never past F3's slots (3 per student): whatever
- * cannot move stays where it is, and nothing is deleted or revoked. Each moved
- * link is audited `family.link.move`, ids only, at the record's centre.
+ * The parents this record is open to go with it, and still open only this
+ * branch (GO3B, D-GO3B-1) — so do its waiting parent codes (AA9, T49). What
+ * opens a record is on the record (`FamilyAccess`); a parent also needs an
+ * ACTIVE link to whoever holds it now, and that is what is settled here, for
+ * each parent of the person it leaves:
+ *
+ * - linked to the new person already: that link opens it;
+ * - a link that opened nothing else moves along (`family.link.move`);
+ * - one still needed where it is — the student's own invitation belongs to
+ *   their login, or another branch's record stays with them — stays, and the
+ *   new person gets a link of its own (`family.link.create`);
+ * - the parent **is** the new person ("That's me" on her child's record), had
+ *   ended the link to them with KayEdu or a branch, or the record is past its 3
+ *   places: it closes (`family.link.revoke`).
+ *
+ * `all`: the person it leaves keeps no record and has no login, so no link stays
+ * behind on them — a parent would see a child who is nobody. Call it once the
+ * record has moved. Audited ids only, at the record's centre.
  */
 export async function moveFamily(tx: Tx, move: RecordMove, options: { all: boolean; actorUserId: string }): Promise<void> {
-  const { centerId, fromUserId, toUserId } = move;
-  const [activeLinks, pendingCodes] = await Promise.all([
-    tx.familyLink.findMany({
-      where: { studentUserId: fromUserId, status: "ACTIVE" },
-      select: { id: true, parentUserId: true, source: true, invitation: { select: { issuingCenterId: true } }, parentUser: { select: { phone: true } } },
-    }),
-    tx.familyInvitation.findMany({ where: { studentUserId: fromUserId, status: "PENDING" }, select: { id: true, issuingCenterId: true } }),
-  ]);
-  if (activeLinks.length === 0 && pendingCodes.length === 0) return;
+  const { centerId, studentProfileId, fromUserId, toUserId } = move;
+  const now = new Date();
+  const from = await tx.user.findUniqueOrThrow({ where: { id: fromUserId }, select: { authId: true } });
+  const read = async () => {
+    const record = await familyRecord(tx, centerId, studentProfileId);
+    if (!record) throw new Error("the moved record is not at its centre");
+    return record;
+  };
+  if (!from.authId) await bindInvitesToRecords(tx, fromUserId, now, await read());
 
-  const here = options.all ? null : await parentPhonesOnlyHere(tx, move);
-  const links = activeLinks.filter((link) => {
-    if (!here) return true;
-    if (link.source === "CENTER_CODE") return link.invitation?.issuingCenterId === centerId;
-    return link.source === "PARENT_PHONE" && link.parentUser.phone !== null && here.has(link.parentUser.phone);
-  });
-  const codes = pendingCodes.filter((code) => !here || code.issuingCenterId === centerId);
-  if (links.length === 0 && codes.length === 0) return;
-
-  for (const id of [fromUserId, toUserId].sort()) await lockStudent(tx, id);
-  for (const id of [...new Set(links.map((link) => link.parentUserId))].sort()) await lockParent(tx, id);
-
-  let slots = await familySlotsInUse(tx, toUserId);
-  for (const link of links) {
-    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
-    if (link.parentUserId === toUserId) continue;
-    const pairExists = await tx.familyLink.findUnique({
-      where: { parentUserId_studentUserId: { parentUserId: link.parentUserId, studentUserId: toUserId } },
+  const [seen, codes] = await Promise.all([
+    tx.familyLink.findMany({ where: { studentUserId: fromUserId, status: "ACTIVE" }, select: { id: true, parentUserId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+    tx.familyInvitation.findMany({
+      where: { studentUserId: fromUserId, status: "PENDING", ...(options.all ? {} : { issuingCenterId: centerId }) },
       select: { id: true },
-    });
-    if (pairExists) continue;
-    await tx.familyLink.update({ where: { id: link.id }, data: { studentUserId: toUserId } });
-    await writeAuditRow(tx, {
-      centerId,
-      actorUserId: options.actorUserId,
-      action: "family.link.move",
-      entityType: "FamilyLink",
-      entityId: link.id,
-      before: { studentUserId: fromUserId },
-      after: { studentUserId: toUserId },
-    });
-    slots += 1;
+    }),
+  ]);
+  if (seen.length === 0 && codes.length === 0) return;
+  for (const id of [fromUserId, toUserId].sort()) await lockStudent(tx, id);
+  for (const id of [...new Set(seen.map((link) => link.parentUserId))].sort()) await lockParent(tx, id);
+
+  for (const { id, parentUserId } of seen) {
+    const link = await tx.familyLink.findFirst({ where: { id, studentUserId: fromUserId, status: "ACTIVE" }, select: { id: true, status: true, source: true } });
+    if (!link) continue;
+    await settleParent(tx, { move, options, now, parentUserId, link, record: await read() });
   }
+
   for (const code of codes) {
-    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
+    if ((await recordSlotsInUse(tx, await read())) >= FAMILY_LIMITS.slotsPerStudent) break;
     await tx.familyInvitation.update({ where: { id: code.id }, data: { studentUserId: toUserId } });
-    slots += 1;
   }
 }
 
-/** The parent phones this record holds and no other record of the person it leaves does. */
-async function parentPhonesOnlyHere(tx: Tx, move: RecordMove): Promise<Set<string>> {
-  const phones = { parentPhone: true, parentAltPhone: true } as const;
-  const [record, others] = await Promise.all([
-    tx.studentProfile.findFirst({ where: scopedWhere(move.centerId, { id: move.studentProfileId }), select: phones }),
-    tx.studentProfile.findMany({ where: { userId: move.fromUserId, id: { not: move.studentProfileId } }, select: phones }),
-  ]);
-  const elsewhere = new Set(others.flatMap(parentPhonesOf));
-  return new Set((record ? parentPhonesOf(record) : []).filter((phone) => !elsewhere.has(phone)));
+/** One parent of the person a record leaves (`moveFamily`). */
+async function settleParent(
+  tx: Tx,
+  { move, options, now, parentUserId, link, record }: {
+    move: RecordMove;
+    options: { all: boolean; actorUserId: string };
+    now: Date;
+    parentUserId: string;
+    link: { id: string; status: "ACTIVE" | "REVOKED"; source: Prisma.FamilyLinkGetPayload<object>["source"] };
+    record: NonNullable<Awaited<ReturnType<typeof familyRecord>>>;
+  },
+): Promise<void> {
+  const { centerId, fromUserId, toUserId } = move;
+  const row = rowOf(record, parentUserId);
+  const open = rowOpens(row, record);
+  if (!open && !options.all) return;
+
+  const audit = (action: "create" | "move" | "revoke", linkId: string, before: object | undefined, after: object) =>
+    writeAuditRow(tx, {
+      centerId, actorUserId: options.actorUserId, action: `family.link.${action}`, entityType: "FamilyLink", entityId: linkId,
+      ...(before ? { before } : {}), after: { ...after, via: "recordMove" },
+    });
+  const others = await tx.studentProfile.findMany({
+    where: { userId: fromUserId },
+    select: { parentPhone: true, parentAltPhone: true, familyAccess: { where: { parentUserId }, select: ACCESS_COLUMNS } },
+  });
+  // Still needed by the person it leaves.
+  const stays = !options.all && (link.source === "STUDENT_INVITE" || others.some((other) => opensRecord(link, other, rowOf(other, parentUserId))));
+
+  const pair = await tx.familyLink.findUnique({
+    where: { parentUserId_studentUserId: { parentUserId, studentUserId: toUserId } },
+    select: { id: true, status: true, revokedBy: true },
+  });
+  const isThem = parentUserId === toUserId;
+  // Unlinked by the parent themself: this record was opened to them since, so the pair may stand again. Ended by anyone else: only a new code.
+  const ended = pair?.status === "REVOKED" && pair.revokedBy !== parentUserId;
+  const full = open && parentsBeside(record, parentUserId) >= FAMILY_LIMITS.parentsPerStudent;
+  const crowded =
+    open && !pair && stays && (await tx.familyLink.count({ where: { parentUserId, status: "ACTIVE" } })) >= FAMILY_LIMITS.childrenPerParent;
+
+  if (isThem || ended || full || crowded) {
+    if (row && !row.removedAt) await tx.familyAccess.deleteMany({ where: scopedWhere(centerId, { studentProfileId: record.id, parentUserId }) });
+    if (!stays) await tx.familyLink.delete({ where: { id: link.id } });
+    if (open || !stays) await audit("revoke", link.id, { status: "ACTIVE" }, { status: "REVOKED", by: "recordMove", studentProfileId: record.id });
+    return;
+  }
+  if (!pair && !stays) {
+    await tx.familyLink.update({ where: { id: link.id }, data: { studentUserId: toUserId } });
+    await audit("move", link.id, { studentUserId: fromUserId }, { studentUserId: toUserId });
+    return;
+  }
+  if (open && pair?.status !== "ACTIVE") {
+    const source = row?.codeAt ? ("CENTER_CODE" as const) : ("PARENT_PHONE" as const);
+    const { id } = pair
+      ? await tx.familyLink.update({
+          where: { id: pair.id },
+          data: { status: "ACTIVE", source, invitationId: null, createdAt: now, revokedAt: null, revokedBy: null, revokedReason: null, accessSetAt: now },
+          select: { id: true },
+        })
+      : await tx.familyLink.create({
+          data: { parentUserId, studentUserId: toUserId, status: "ACTIVE", source, createdAt: now, accessSetAt: now },
+          select: { id: true },
+        });
+    await audit("create", id, undefined, { status: "ACTIVE", source, studentProfileId: record.id });
+  }
+  if (!stays) {
+    // The two were one child all along.
+    await tx.familyLink.delete({ where: { id: link.id } });
+    await audit("move", link.id, { studentUserId: fromUserId }, { studentUserId: toUserId, merged: true });
+  }
 }
 
 /**
@@ -208,7 +273,7 @@ export async function moveStudentRecord(tx: Tx, move: RecordMove, options: { act
     where: { id: move.fromUserId },
     select: { authId: true, _count: { select: { studentProfiles: true } } },
   });
-  // A login keeps what is its own: the student's invitation follows them, not the record.
+  // Its parents go with the record, and open only it; a login keeps the invitations that are its own.
   await moveFamily(tx, move, { all: left.authId === null && left._count.studentProfiles === 0, actorUserId: options.actorUserId });
   await linkParentsOfProfile(tx, {
     centerId: move.centerId,

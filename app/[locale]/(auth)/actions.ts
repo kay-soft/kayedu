@@ -2,7 +2,7 @@
 
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
-import { openPhoneQuestions } from "@/lib/db/phone-questions";
+import { openRecordQuestions } from "@/lib/db/phone-questions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
@@ -319,11 +319,12 @@ export async function signUpAction(
  * What a new account is asked on the way to `href`, or null; it can be skipped
  * there. GO2 (D-GO2): "Confirm your phone", while it has a number to prove — the
  * questions follow the code (`confirmPhoneAction`). GO3 (D-GO3-2): with nothing
- * to prove (verification off), "Is this you?" at once.
+ * to prove (verification off), "Is this you?" at once — or a parent's "Is this
+ * your child?" (GO3B).
  */
 async function firstStep(user: User, href: string): Promise<string | null> {
   if (phoneToConfirm(user)) return confirmPhonePath(href);
-  return (await openPhoneQuestions(prisma, user.id)).length > 0 ? phoneRecordsPath(href) : null;
+  return (await openRecordQuestions(prisma, user.id)).length > 0 ? phoneRecordsPath(href) : null;
 }
 
 /**

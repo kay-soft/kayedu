@@ -23,7 +23,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Everyone with an account | Password, stored so that nobody can read it; sign-in times | The person | Supabase's sign-in service |
 | Everyone with an account | Whether the mobile number was confirmed with a code, a number waiting to be confirmed, and the last **day** the account was used | The app | |
 | Everyone with an account | A code sent by WhatsApp: stored so that nobody can read it, deleted once used, or about a day after it stops working | The app | WhatsApp (Meta), when it is switched on |
-| Everyone with an account | "Not me" to a center's record: which record, the number, when, and whether it was undone. Whether a parent said "I also study at a center" | The account's owner | |
+| Everyone with an account | "Not me" to a center's record: which record, the number, when, and whether it was undone. Whether a parent said "I also study at a center". A parent's "Not mine" to a student's record, kept the same way | The account's owner | |
 | Student, at one branch | A new mobile number the student sent, until the branch uses or ignores it | The student | |
 | A number KayEdu took off an account | The number, the reason and when | KayEdu staff | |
 | Everyone with an account | The version of the Terms and Privacy Policy they agreed to, and when | The app | |
@@ -35,7 +35,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Student | Payments, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
 | Student | Exam and homework answers, marks, the teacher's comments, how long an exam took | The student, the teacher, an assistant | |
 | Student | Ratings from 1 to 5. Only a teacher's average is ever shown | The student | |
-| Parent | The children they are linked to, how each link was made, when it ended and why | The app, the branch | |
+| Parent | The children they are linked to, how each link was made, when it ended and why. For each branch: whether they can see its record of the child, since when, through a code, the parent phone (which number) or "My child", and whether the branch removed them and why | The app, the branch, the parent | |
 | Teacher | Subjects, classes, requests, share of each payment, what was paid, public profile | The teacher, the branch | Photo, at Cloudinary |
 | Teacher's assistant | Which teacher, and what they are allowed to do | The teacher | |
 | Branch staff | Role, permissions, and a log of important actions | The branch | Signature picture, at Cloudinary |
@@ -54,9 +54,10 @@ Everything below is in the database (Supabase) unless the last column says other
 | Branch staff | Their own branch only, as far as their permissions allow. The owner sets the permissions |
 | Teacher | Students in their own classes: name, code, grade, attendance, answers, marks. **Not** a student's phone number inside a branch. In a private workspace, the contacts they typed |
 | Teacher's assistant | Only what the teacher allows |
-| Linked parent | Their child's schedule, attendance, payments, purchases, homework and visible results. Never another child's |
+| Parent the student invited | Their child's schedule, attendance, payments, purchases, homework and visible results, at every place the child studies. Never another child's |
+| Parent linked by a branch (its printed code, the parent phone on its record, or their own "My child") | The same, **at that branch only**. The app never tells them that the child has a record somewhere else, and never tells one branch about another |
 | Student | Their own record |
-| The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me" |
+| The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me", or, for a parent, "My child" |
 | Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. Nothing about a student |
 | **KayEdu staff** | See section 4 |
 
@@ -97,7 +98,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 6 | From 15 to 17 | Is the student's own agreement enough, or is a guardian needed too? For which uses? | Nobody is asked, unless the branch says a consent is needed | The sign-up question; the consent form |
 | 7 | Students registered by a branch | A branch can register a student who never opened the app. What must the family be told, and when? | The branch can print the consent form | A notice at registration |
 | 8 | Consent taken back | What must happen to the data? Can a parent do it in the app? | The branch can remove a recorded consent. The parent has to ask the branch | A button for the parent |
-| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them, and the student cannot remove the parent | The parent portal |
+| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent | The parent portal |
 | 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
 | 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | No export button | The export tool |
@@ -109,12 +110,12 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 
 ## 7. Risks we already know about
 
-- **The parent's identity is not proven.** A parent links with a code from the child or the branch, or by the phone number on the child's record. A child could give a code to someone who is not their parent, and that person could confirm the consent. Signed paper, handed over in person, is the stronger way. Staff see who confirmed, and can remove it.
+- **The parent's identity is not proven.** A parent links with a code from the child or the branch, by the phone number on the child's record as the parent's, or by saying "My child" about a record that holds their number as the student's. A child could give a code to someone who is not their parent, and that person could confirm the consent. Signed paper, handed over in person, is the stronger way. Staff see who confirmed, and can remove it.
 - **The under 15 answer is the student's own word.** Staff can correct it for their branch.
 - **Accounts older than this feature were never asked.** They show as "Not known yet" until the branch says.
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
-- **A wrong or shared number shows a name.** If a center writes a wrong number on a student's record, the owner of that number sees the center's name and the student's name, and could press "That's me". The center can take the record back: it changes the number and chooses "Wrong person". Brothers and sisters who share a phone see each other's names the same way.
+- **A wrong or shared number shows a name.** If a center writes a wrong number on a student's record, the owner of that number sees the center's name and the student's name, and could press "That's me" or "My child". The center can take it back: it changes the number and chooses "Wrong person", which closes that record for them. Brothers and sisters who share a phone see each other's names the same way.
 - **The 5 years for logs is our own guess,** not a legal answer.
 
 ## 8. When the text is approved

@@ -37,6 +37,7 @@ function RegisterFormFields({
   subjects = [],
   invite,
   phoneLinks,
+  childLinks,
   confirmsPhone,
   turnstileKey,
 }: {
@@ -53,6 +54,8 @@ function RegisterFormFields({
   invite?: { token: string; email: string; branch: string; role: Role };
   /** SIGNUP_PHONE_AUTOLINK (D-UI2-2, GO3): off, nobody is asked "is this you?" and the form does not say so. */
   phoneLinks: boolean;
+  /** GO3B (D-GO3B-10): a parent is asked "is this your child?" about the number (PARENT_PHONE_AUTOLINK). */
+  childLinks: boolean;
   /** GO2 (D-GO2): the number is confirmed with a WhatsApp code after this form. */
   confirmsPhone: boolean;
   turnstileKey: string | null;
@@ -158,8 +161,9 @@ function RegisterFormFields({
         />
       </Field>
       {/* GO3: what the number is used for — while the questions are on (SIGNUP_PHONE_AUTOLINK),
-          and never for a parent, who is not asked about a student's record (D-GO3-8). */}
+          and never for a parent, who is asked about her children instead (D-GO3-8, D-GO3B-10). */}
       {phoneLinks && intent !== "PARENT" ? <p className="text-xs text-text-secondary">{t("register.phoneRecords")}</p> : null}
+      {childLinks && intent === "PARENT" ? <p className="text-xs text-text-secondary">{t("register.phoneChildren")}</p> : null}
       </div>
 
       <Field

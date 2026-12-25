@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { clientIp } from "@/lib/auth/request-ip";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import {
   acceptFamilyCode,
@@ -12,6 +13,8 @@ import {
   revokeFamilyLink,
   revokeStudentInvitation,
 } from "@/lib/db/parents";
+import { answerMyChild } from "@/lib/db/phone-questions";
+import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -21,6 +24,7 @@ import {
   unlinkChildSchema,
   type FamilyActionState,
 } from "@/lib/validation/parents";
+import { phoneRecordSchema, type PhoneRecordsState } from "@/lib/validation/phone-records";
 
 /**
  * Family links from the person's own side (F3): Account → Family and
@@ -100,7 +104,8 @@ export async function cancelInvitationAction(
 
 /**
  * Accept a code — from `/family/join` (the code came in the URL fragment)
- * or Account → Family "Link another child".
+ * or Account → Family "Link another child". The answer names the branch a
+ * branch's code opened, and no other (GO3B, D-GO3B-3).
  */
 export async function acceptFamilyCodeAction(
   _state: FamilyActionState,
@@ -118,7 +123,24 @@ export async function acceptFamilyCodeAction(
   });
   if (!result.ok) return { error: result.error };
   revalidateFamily(parsed.data.locale);
-  return { status: "linked" };
+  return { status: "linked", ...(result.branch ? { branch: branchName(result.branch, parsed.data.locale) } : {}) };
+}
+
+/**
+ * GO3B (D-GO3B-10): "Is this your child?" — **My child**. The record is looked
+ * up among the questions open for this account only (`answerMyChild`), and opens
+ * for her as a parent, at that branch alone. The other answers of the same
+ * question are `phone-record-actions.ts`'s.
+ */
+export async function myChildAction(_state: PhoneRecordsState, formData: FormData): Promise<PhoneRecordsState> {
+  const user = await getCurrentUser();
+  const parsed = phoneRecordSchema.safeParse(Object.fromEntries(formData));
+  if (!user || !parsed.success) return { error: "gone" };
+  if (!(await checkRateLimits([{ name: "phoneAnswerPerUser", key: user.id }]))) return { error: "rateLimited" };
+  const result = await answerMyChild(prisma, { userId: user.id, recordId: parsed.data.recordId });
+  // A first child changes everywhere she goes: her portals, the switcher, the bell.
+  revalidatePath(`/${parsed.data.locale}`, "layout");
+  return result.ok ? { status: "child" } : { error: result.error };
 }
 
 /** The parent unlinks a child — final; relinking needs a new code. */

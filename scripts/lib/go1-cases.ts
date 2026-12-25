@@ -210,7 +210,7 @@ export function parentConsentCases(prisma: PrismaClient, check: Check): Promise<
     const parent = await w.person();
     const link = (studentUserId: string, revoked = false) =>
       prisma.familyLink.create({
-        data: { parentUserId: parent.id, studentUserId, source: "LEGACY_VERIFIED", ...(revoked ? { status: "REVOKED" as const, revokedAt: new Date() } : {}) },
+        data: { parentUserId: parent.id, studentUserId, source: "STUDENT_INVITE", ...(revoked ? { status: "REVOKED" as const, revokedAt: new Date() } : {}) },
       });
     const confirm = (studentProfileId: string) => confirmConsentAsParent(prisma, { parentUserId: parent.id, studentProfileId });
     const untouched = async (id: string) => (await w.record(id)).guardianConsentMethod === null && (await w.audits(id)).length === 0;

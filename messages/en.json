@@ -310,7 +310,8 @@
         "ask": "Ask a parent or guardian to agree. Your branch will give them a form to sign, or they can confirm from their own KayEdu account."
       },
       "phoneHintConfirm": "An Egyptian mobile. You can confirm it with a code after this step.",
-      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records."
+      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.",
+      "phoneChildren": "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -1015,7 +1016,7 @@
     },
     "phoneChange": {
       "hint": "New number? Change it here. Don't add the student again.",
-      "question": "This record belongs to a KayEdu account. Whose is the new number?",
+      "question": "This record is linked to a KayEdu account. Whose is the new number?",
       "sameStudent": "Same student, new number",
       "sameStudentHint": "Only the number changes here. The account stays linked.",
       "wrongPerson": "Wrong person",
@@ -4363,8 +4364,8 @@
     "codeLabel": "Parent code",
     "continue": "Continue",
     "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you.",
-    "noBranchTitle": "Not at a branch yet",
-    "noBranch": "{names} — classes appear here once they join a branch.",
+    "noBranchTitle": "No branch to show yet",
+    "noBranch": "{names} — classes appear here once a branch is open to you.",
     "linkAnother": "Link another child",
     "homeworkLink": "Homework",
     "childOnlyLabel": "Child",
@@ -5206,6 +5207,7 @@
     "expenseAdded": "Expense added.",
     "expenseVoided": "Expense voided. It stays in the list, struck through.",
     "familyLinked": "Child linked",
+    "familyBranchOpened": "Child linked. You can now see {branch}.",
     "familyUnlinked": "Child unlinked",
     "familyInvitationCancelled": "Invitation cancelled",
     "familyCodeCancelled": "Code cancelled",
@@ -5247,7 +5249,8 @@
         "unconfirmed": "Not confirmed"
       },
       "confirmPhone": "Confirm it",
-      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records."
+      "phoneRecords": "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.",
+      "phoneChildren": "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children."
     },
     "onFile": {
       "title": "How {branch} has you on file",
@@ -5439,7 +5442,7 @@
   "Family": {
     "section": {
       "title": "Family",
-      "description": "Who can follow a student's classes — read-only, and only with a one-time code."
+      "description": "Who can follow a student's classes. A parent can only read, never change."
     },
     "code": {
       "label": "Parent code",
@@ -5453,14 +5456,14 @@
     },
     "student": {
       "title": "Your parents",
-      "description": "A linked parent sees your schedule and attendance. They can't change anything.",
+      "description": "A parent you invite can see your schedule, attendance and payments at every center. A parent linked by a center sees that center only. They can't change anything.",
       "slots": "{used} of {max} parent slots used",
       "invite": "Invite a parent",
       "slotsFull": "All {max} parent slots are in use. Cancel an invitation you no longer need first.",
       "noParents": "No parent is linked yet.",
       "noParentsHint": "Invite a parent, then send them the code.",
       "since": "Linked {date}",
-      "cannotRemove": "Only your branch or the parent can remove a linked parent.",
+      "cannotRemove": "You can't remove a parent here. A center can close its own records to them, and a parent can unlink you.",
       "pendingTitle": "Waiting to be used",
       "pendingFor": "For {name}",
       "pendingBranch": "Printed by {branch}",
@@ -5491,14 +5494,15 @@
       "noChildren": "No child is linked yet.",
       "noChildrenHint": "Enter the code your child or their branch gave you.",
       "since": "Linked {date}",
-      "noBranch": "Not at a branch yet",
+      "noBranch": "No branch to show yet",
       "unlink": "Unlink",
       "unlinkTitle": "Unlink {name}?",
       "unlinkDescription": "You stop seeing {name}'s classes at once. Linking again needs a new code.",
       "openPortal": "Open the parent view",
       "linkAnother": "Link another child",
       "linkFirst": "Link your child",
-      "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you."
+      "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you.",
+      "missingCenter": "Missing a center? Ask it for a parent code, or ask your child to invite you."
     },
     "join": {
       "title": "Link your child",
@@ -5511,12 +5515,13 @@
       "signIn": "Sign in",
       "register": "Create a parent account",
       "signedInAs": "Signed in as {name}",
-      "studentAccount": "You're signed in with a student account. A parent needs their own parent account, not a student account.",
+      "studentAccount": "You're signed in with a student's account, so it can't be linked to a child. A parent signs in with their own account.",
+      "branchCodeOnly": "This is also a student's account, so only a code printed by your child's center works here.",
       "backToAccount": "Account settings"
     },
     "branch": {
       "title": "Parent access",
-      "description": "Parent accounts that can see this student's schedule and attendance, read-only.",
+      "description": "Parent accounts that can see this student's records at this branch, read-only.",
       "empty": "No parent account is linked.",
       "emptyHint": "Generate a code and hand it to the parent in person.",
       "generate": "Generate parent code",
@@ -5532,14 +5537,14 @@
       "origin": {
         "childInvite": "Student's invitation",
         "thisBranch": "This branch's code",
-        "otherBranch": "Another branch's code",
         "legacy": "Linked before codes",
-        "parentPhone": "Parent phone on file"
+        "parentPhone": "Parent phone on file",
+        "myChild": "Said “My child”"
       },
       "noPermission": "Ask a manager to generate a parent code or remove access.",
       "revoke": "Remove access",
       "revokeTitle": "Remove {name}'s access?",
-      "revokeDescription": "They stop seeing this student at once, at every branch. Linking again needs a new code.",
+      "revokeDescription": "They stop seeing this student at this branch at once. Only a new code from this branch lets them back in.",
       "reason": "Reason",
       "reasonHint": "Kept on the record for staff. Required.",
       "keep": "Keep access",
@@ -5562,9 +5567,9 @@
     "errors": {
       "invalidCode": "This code is invalid or has already been used.",
       "ownCode": "This is your own code. Give it to your parent — they need their own parent account.",
-      "studentAccount": "A parent needs their own parent account, not a student account.",
+      "studentAccount": "Ask your child's center for a parent code.",
       "platformAdmin": "A platform administrator account can't be linked as a parent.",
-      "alreadyLinked": "You're already linked to this child.",
+      "alreadyLinked": "You're already linked to this child, and this code opens nothing new.",
       "parentLimit": "This child already has 3 parents linked.",
       "childLimit": "You already have 10 children linked — the most one account can hold.",
       "rateLimited": "Too many attempts. Try again in an hour.",
@@ -5958,6 +5963,8 @@
       "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}.",
       "FAMILY_AUTO_LINKED": "You are now linked to {name} as their parent — their parent phone on file is yours.",
       "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent.",
+      "FAMILY_BRANCH_OPENED": "You can now see {name} at {branch}. Your number is the parent phone there.",
+      "FAMILY_BRANCH_OPENED_STUDENT": "{name} can now see your classes at {branch}.",
       "WORKSPACE_JOINED": "{name} joined {workspace} through your registration link.",
       "ASSESSMENT_GRADED": "{type, select, EXAM {Your exam “{title}” for {className} at {branch} (closed {end}) is marked — see your result.} other {Your homework “{title}” for {className} at {branch} (due {end}) is marked — see your result.}}",
       "REQUEST_CHANGES_PROPOSED": "{type, select, NEW_CLASS {{branch} changed your request for a new class.} NEW_SESSION {{branch} changed your request for a session.} RESCHEDULE_SESSION {{branch} changed your request to move a session.} other {{branch} changed your request.}} {deadline, select, none {Open it to see what changed.} other {Accept or decline by {deadline}.}}",
@@ -5966,7 +5973,7 @@
       "REQUEST_EXPIRED": "{type, select, NEW_CLASS {{teacher} didn’t confirm your changes to their class request at {branch} in time. The request has expired.} NEW_SESSION {{teacher} didn’t confirm your changes to their session request at {branch} in time. The request has expired.} other {{teacher} didn’t confirm your changes to their reschedule request at {branch} in time. The request has expired.}}",
       "PASSWORD_RESET": "Your password was changed with \"Forgot password?\". If it wasn't you, change it now and contact KayEdu.",
       "PHONE_REMOVED": "The phone number was removed from your account, because it now belongs to someone else. Add your number in Account.",
-      "PHONE_RECORD_FOUND": "{branch} has a record with your phone number. Is it you?",
+      "PHONE_RECORD_FOUND": "{branch} has a record with your phone number. Tell us whose it is.",
       "RECORD_UNLINKED": "{branch} took a student record off your account, because it belongs to someone else.",
       "STUDENT_NEW_NUMBER": "{name} has a new phone number. Open their page at {branch} to use it or ignore it."
     },
@@ -6520,7 +6527,7 @@
       "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
       "phoneCodeTryPerIp": "Code tries per network",
       "studentPhoneChangePerStudent": "Phone changes on one student's record",
-      "phoneAnswerPerUser": "“That's me” and “Not me” answers per account"
+      "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account"
     },
     "edit": {
       "open": "Edit",
@@ -9461,7 +9468,7 @@
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
               "Teachers see the students in their classes: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. In their own private workspace they see the contact details they typed.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Linked parents see their child's schedule, attendance, payments, purchases, homework and visible results. They do not see other students.",
+              "Parents see a child's schedule, attendance, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. They do not see other students.",
               "Students see their own record.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. Nothing about a student is public."
             ]
@@ -9483,6 +9490,7 @@
           "blocks": [
             "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it.",
             "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.",
+            "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children.",
             "If you change your number, no center is told unless you choose to send it."
           ]
         },
@@ -9736,15 +9744,27 @@
     "testModeFor": "This is the message <phone></phone> will get."
   },
   "PhoneRecords": {
-    "title": "Is this you?",
-    "description": "These centers have a record with your phone number. Press “That's me” only for your own record.",
+    "title": {
+      "me": "Is this you?",
+      "child": "Is this your child?",
+      "both": "Is this you, or your child?"
+    },
+    "description": {
+      "me": "These centers have a record with your phone number. Press “That's me” only for your own record.",
+      "child": "These centers have a student with your phone number. Press “My child” only for your own child. You will then see that center's record.",
+      "both": "These centers have a record with your phone number. Press “That's me” for your own record, and “My child” for your child's."
+    },
     "siblings": "Do you share this phone with a brother or sister? Press “Not me” on their record.",
     "teacher": "Teacher",
     "yes": "That's me",
+    "child": "My child",
     "no": "Not me",
+    "notMine": "Not mine",
     "yesDone": "Done. This center is in your account now.",
+    "childDone": "Done. You can now see this child at this center.",
     "noTitle": "Are you sure?",
     "noBody": "The record at {branch} will not be added to your account. The center is not told. You can undo this in Account for 7 days.",
+    "notMineBody": "You will not be linked to the student at {branch}. The center is not told. You can undo this in Account for 7 days.",
     "noDone": "Done. You can undo this in Account for 7 days.",
     "childTitle": "Is this record yours, not your child's?",
     "childBody": "This record belongs to a child who is linked to you. If you go on, it becomes yours and leaves your child.",
@@ -9755,13 +9775,17 @@
     "emptyBody": "When a center writes your number on a record, you will see it here.",
     "notice": {
       "title": "{count, plural, one {A center has a record with your phone number} other {# centers have a record with your phone number}}",
-      "body": "Is it you? Nothing opens until you answer.",
+      "body": {
+        "me": "Is it you? Nothing opens until you answer.",
+        "child": "Is it your child? Nothing opens until you answer.",
+        "both": "Is it you, or your child? Nothing opens until you answer."
+      },
       "open": "Answer"
     },
     "account": {
       "title": "Centers with your number",
-      "description": "Which centers' records are yours.",
-      "undoTitle": "You said “Not me”",
+      "description": "Answer for the records that have your number.",
+      "undoTitle": "You said no to these",
       "until": "You can undo this until {date}.",
       "undo": "Undo",
       "undone": "Done. You can answer it again.",
@@ -9785,7 +9809,9 @@
       "gone": "This is not open any more. Reload the page.",
       "tooLate": "The 7 days are over, so this can't be undone.",
       "rateLimited": "Too many answers. Wait a while, then try again.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "parentLimit": "This child already has 3 parents at this center. Ask the center to remove one first.",
+      "childLimit": "You already have 10 children linked, the most one account can hold."
     }
   }
 }

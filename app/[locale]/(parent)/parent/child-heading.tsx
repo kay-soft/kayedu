@@ -2,18 +2,25 @@ import { getTranslations } from "next-intl/server";
 
 import { onePerChild } from "@/app/[locale]/(parent)/parent/child-places";
 import { ChildSelector } from "@/app/[locale]/(parent)/parent/child-selector";
+import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import type { ParentChildOption } from "@/lib/auth/tenant";
 
 /**
  * The selected child above a parent page (Y17, from the calendar's pattern):
  * the selector when there are two or more (child, branch) options, else the
- * one child's name and branch as plain text.
+ * one child's name and branch as plain text — and, under either, "Missing a
+ * center?" (GO3B).
  */
-export async function ChildHeading({
-  options: all,
-  selected: chosen,
-  perChild = false,
-}: {
+export function ChildHeading(props: ChildHeadingProps) {
+  return (
+    <div className="flex flex-col gap-2">
+      <SelectedChild {...props} />
+      <MissingCenterHint />
+    </div>
+  );
+}
+
+type ChildHeadingProps = {
   options: ParentChildOption[];
   selected: ParentChildOption;
   /**
@@ -22,7 +29,13 @@ export async function ChildHeading({
    * child together (Homework & exams, Performance).
    */
   perChild?: boolean;
-}) {
+};
+
+async function SelectedChild({
+  options: all,
+  selected: chosen,
+  perChild = false,
+}: ChildHeadingProps) {
   const t = await getTranslations("ParentPortal");
   const options = perChild ? onePerChild(all) : all;
   const selected = perChild ? (options.find((option) => option.linkId === chosen.linkId) ?? chosen) : chosen;

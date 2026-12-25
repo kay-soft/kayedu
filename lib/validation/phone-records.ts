@@ -8,7 +8,7 @@ import { localeSchema } from "./auth.ts";
 const base = { locale: localeSchema };
 const recordId = z.string().trim().min(1).max(64);
 
-/** That's me / Not me: the branch's record the question names. */
+/** That's me / My child / Not me or Not mine: the branch's record the question names. */
 export const phoneRecordSchema = z.object({ ...base, recordId });
 /** Undo a "Not me". */
 export const phoneUndoSchema = z.object({ ...base, answerId: recordId });
@@ -17,7 +17,8 @@ export const alsoStudiesSchema = z.object(base);
 export const phoneShareSchema = z.object({ ...base, send: z.enum(["true", "false"]).transform((value) => value === "true") });
 
 export type PhoneRecordsState = {
-  error?: "gone" | "tooLate" | "rateLimited" | "failed";
-  status?: "yes" | "no" | "undone" | "also" | "sent" | "notSent";
+  /** `parentLimit`, `childLimit`: "My child" past the 3 parents of a record, or her 10 children (GO3B). */
+  error?: "gone" | "tooLate" | "rateLimited" | "failed" | "parentLimit" | "childLimit";
+  status?: "yes" | "child" | "no" | "undone" | "also" | "sent" | "notSent";
 };
 export const IDLE_PHONE_RECORDS_STATE: PhoneRecordsState = {};

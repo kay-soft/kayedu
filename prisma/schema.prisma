@@ -356,6 +356,11 @@ enum NotificationKind {
   // {parentUserId}. Audience self; the branch is never told (T9).
   FAMILY_AUTO_LINKED
   FAMILY_AUTO_LINKED_STUDENT
+  // GO3B (D-GO3B-3): one more branch opened for a parent who is already linked,
+  // by the parent phone on its record. The same payloads and readers as the two
+  // above, with that branch — and no other — as the row's centerId.
+  FAMILY_BRANCH_OPENED
+  FAMILY_BRANCH_OPENED_STUDENT
   // AA10 (T33, D-AA10): someone joined a workspace class or session through
   // its registration link. To the workspace's owner: payload
   // {studentProfileId} (the workspace's own record; the name read at render).
@@ -398,10 +403,13 @@ enum PhoneCodePurpose {
 // GO3 (D-GO3-4): why one account is not asked about one record any more.
 // NOT_ME — the person's own answer (they may undo it for 7 days). UNLINKED —
 // that branch unlinked this account by hand, so its question does not come
-// straight back; the person is never shown this one.
+// straight back; the person is never shown this one. NOT_MINE (GO3B,
+// D-GO3B-10) — a parent's "Not mine" to "Is this your child?"; it says nothing
+// about whether the record is their own.
 enum PhoneAnswerKind {
   NOT_ME
   UNLINKED
+  NOT_MINE
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -606,6 +614,8 @@ model User {
   // Named distinctly because neither is a Membership or a StudentProfile.
   familyLinksAsParent  FamilyLink[]        @relation("FamilyLinkParent")
   familyLinksAsStudent FamilyLink[]        @relation("FamilyLinkStudent")
+  // GO3B — as a parent: the single branch records this User may read.
+  familyAccess         FamilyAccess[]
   // F3 — parent codes issued for this User as the student (by them or a branch).
   familyInvitations    FamilyInvitation[]  @relation("FamilyInvitationStudent")
   // M17 — this User's own ratings and skips, as a STUDENT rating sessions
@@ -951,6 +961,8 @@ model Center {
   parentLinks       ParentLink[]
   // F3 — parent codes this branch printed (`FamilyInvitation.issuingCenterId`).
   familyInvitations FamilyInvitation[]
+  // GO3B — which of this branch's records each parent may read.
+  familyAccess      FamilyAccess[]
   // F4 — this branch's bulk grade promotions (and their undo ledger).
   gradePromotions   GradePromotionBatch[]
   // U5 — the platform admin's pauses of this branch.
@@ -1772,6 +1784,8 @@ model StudentProfile {
   // the branch), and the new number the student sent.
   phoneAnswers         PhoneAnswer[]
   newNumber            StudentNewNumber?
+  // GO3B (D-GO3B-1) — the parents this very record was opened for, or closed to.
+  familyAccess         FamilyAccess[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -3015,15 +3029,19 @@ model TeacherPublicProfile {
  * before the child joins any branch. It grants no tenant read by itself —
  * the parent portal reads each child's data through that child's own active
  * `StudentProfile`s at accessible centres, with the student portal's own
- * centre-scoped reads (`lib/db/parents.ts`'s `activeChildProfiles`).
+ * centre-scoped reads (`lib/db/parents.ts`'s `activeChildLinks`).
+ * **Which of the child's records it opens (GO3B, D-GO3B-1):** the student's own
+ * invitation (STUDENT_INVITE) opens every one, now and later. Any other link
+ * opens only the records a `FamilyAccess` row of this parent opens.
  * A link is created by accepting a code (`FamilyInvitation`), or — AA9
  * (D-AA9), source PARENT_PHONE, behind PARENT_PHONE_AUTOLINK — by
  * lib/db/family-auto-link.ts when a student's parent phone equals an
  * account's `User.phone` (never relinking a REVOKED pair, within the slots).
- * Revocation is explicit and audited, by the branch, the parent or a platform
- * admin (never by the student) and final for that code: relinking needs a new
- * one, which re-activates this same row (the
- * unique pair) and leaves the earlier revocation in the audit trail.
+ * Ending the link is explicit and audited, by the parent or a platform admin
+ * (never by the student) and final for that code: relinking needs a new one,
+ * which re-activates this same row (the unique pair) and leaves the earlier
+ * revocation in the audit trail. A branch ends only its own part
+ * (`FamilyAccess.removedAt`, D-GO3B-6); the link stays ACTIVE.
  */
 model FamilyLink {
   id            String            @id @default(uuid())
@@ -3042,10 +3060,53 @@ model FamilyLink {
   // Typed by staff when a branch revokes (required there) — on the record,
   // never in the audit row (D-20).
   revokedReason String?
+  // GO3B (D-GO3B-2): when the code that made this link, or opened it again,
+  // also wrote what it opens. The code from before GO3B does not know this
+  // column: then the trigger `FamilyLink_access` answers from the link's source.
+  accessSetAt   DateTime?
 
   @@unique([parentUserId, studentUserId])
   @@index([parentUserId, status])
   @@index([studentUserId, status])
+}
+
+/**
+ * What one parent may read of one branch's record of a child (GO3B, D-GO3B-1).
+ * One row per (parent, student record), written at that branch: how the record
+ * was opened — by a code this branch printed (`codeAt`), by the parent phone on
+ * this very record (`phone`, the number that opened it, kept when the parent
+ * changes their own), by the parent's "My child" (`answeredAt`, D-GO3B-10); the
+ * ways add up — or that the branch removed the parent (`removedAt`), which only
+ * a new code of the same branch undoes (D-GO3B-6). It counts only while the
+ * `FamilyLink` of the same parent and child is ACTIVE; ending that link deletes
+ * the rows that open and keeps the removals (the trigger `FamilyLink_access`).
+ * The row belongs to the record: when a record moves to another person, it goes
+ * along. The rule that reads it is `opensRecord` (lib/db/family-access.ts), used
+ * by `activeChildLinks` and by every count and card.
+ */
+model FamilyAccess {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  parentUserId     String
+  parentUser       User           @relation(fields: [parentUserId], references: [id], onDelete: Cascade)
+  codeAt           DateTime?
+  answeredAt       DateTime?
+  phone            String?
+  phoneAt          DateTime?
+  // The branch took `phone` off its record. Written again there, it opens again.
+  phoneOffAt       DateTime?
+  removedAt        DateTime?
+  removedBy        String?
+  // Typed by staff (required) — on the record, never in the audit row (D-20).
+  removedReason    String?
+  createdAt        DateTime       @default(now())
+
+  @@unique([parentUserId, studentProfileId])
+  @@index([centerId])
+  @@index([studentProfileId])
 }
 
 /**

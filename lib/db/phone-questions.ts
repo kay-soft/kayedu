@@ -1,14 +1,16 @@
-import type { Prisma, PrismaClient, SignupIntent } from "@prisma/client";
+import type { PhoneAnswerKind, Prisma, PrismaClient, SignupIntent } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:phone-match` runs this module
 // outside the Next.js runtime (the lib/money.ts reasoning).
-import { signupPhoneAutoLinkEnabled } from "../auth/auth-config.ts";
+import { parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "../auth/auth-config.ts";
 import { phoneVerificationOn } from "../auth/phone-verification.ts";
 import { PHONE_QUESTION } from "../limits.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { accountIsBlank, moveLogin, personReachesBeyond } from "./account-link.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { ACCESS_COLUMNS, FAMILY_LIMITS, familyRecord, openForParent, opensRecord, recordSlotsInUse, rowOf } from "./family-access.ts";
 import { notify } from "./notifications.ts";
+import { asksAboutChildren, lockParent, lockStudent } from "./parents.ts";
 import { lastReleaseOf, writtenSince } from "./phone-release.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { lockUsers, moveStudentRecord, moveTeacherRecord, removeEmptiedPerson, teacherHasNoHistory } from "./record-move.ts";
@@ -20,8 +22,16 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
  * account's phone is confirmed (GO2; with verification off, as typed), each
  * branch that wrote that number on a record is one question for that account:
  * **That's me** or **Not me**. Until "That's me" nothing opens, and nothing but
- * the branch's name and the name on its record is shown. The rules, here and
- * nowhere else:
+ * the branch's name and the name on its record is shown.
+ *
+ * **"Is this your child?" (GO3B, D-GO3B-10)** — centers often write the mother's
+ * number as the student's own. A **parent** account is asked about the same
+ * records: **My child** makes her a parent who sees that branch's record alone
+ * (`FamilyAccess.answeredAt`) — the record does not move and she does not become
+ * the student — and **Not mine** closes it. An account that is a parent and also
+ * studies gets three answers: That's me, My child, Not me.
+ *
+ * The rules, here and nowhere else:
  *
  * 1. **What counts is the number on that branch's own record** (D-GO3-3) —
  *    `StudentProfile.phone`, or `Membership.phone` of a TEACHER — never the
@@ -33,13 +43,18 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
  *    never offered to anyone else.
  * 3. At one branch an account takes one record of a kind.
  * 4. A number KayEdu released (GO2) counts only as written after the release.
- * 5. **A parent is not asked about a student's record** (D-GO3-8,
- *    `asksAboutStudents`). Teacher records are not affected.
+ * 5. **A parent is not asked "is this you?" about a student's record** (D-GO3-8,
+ *    `asksAboutStudents`), but whether it is her child (`asksAboutChildren`,
+ *    D-GO3B-10) — every such record, several at one branch too. Not one she can
+ *    see already, nor one whose branch removed her, nor a child KayEdu or a
+ *    branch unlinked her from. Teacher records are not affected.
  * 6. "Not me" closes it for that account until the branch writes the number
- *    again, and after two more times in 30 days for good (`isClosed`).
+ *    again, and after two more times in 30 days for good (`isClosed`). "Not
+ *    mine" does the same to "is this your child?" alone.
  *
  * The questions are **computed on read** and never stored; only the answers are
- * (`PhoneAnswer`). `SIGNUP_PHONE_AUTOLINK` off = no questions at all.
+ * (`PhoneAnswer`). `SIGNUP_PHONE_AUTOLINK` turns "is this you?" on, and
+ * `PARENT_PHONE_AUTOLINK` "is this your child?".
  */
 
 type Tx = Prisma.TransactionClient;
@@ -53,7 +68,11 @@ export type PhoneQuestion = {
   branch: { name: string; nameEn: string | null };
   /** The name on that branch's record. */
   person: { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null };
-  /** The record belongs to a child this account is a parent of: asked about once more. */
+  /** "Is this you?" — **That's me** is an answer. */
+  forMe: boolean;
+  /** "Is this your child?" (D-GO3B-10) — **My child** is an answer. */
+  forChild: boolean;
+  /** The record is one this account sees as a parent: "That's me" is asked about once more. */
   childOfMine: boolean;
   /** A teacher whose history can only come along by moving the login itself, which works once (D-GO3-6). */
   movesLogin: boolean;
@@ -74,14 +93,20 @@ const RECORD_SELECT = {
   user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
   center: { select: { name: true, nameEn: true } },
 } as const;
+/** …and, of a student's, what says whether a parent sees it already. */
+const STUDENT_SELECT = { ...RECORD_SELECT, parentPhone: true, parentAltPhone: true } as const;
 type RecordRow = Prisma.StudentProfileGetPayload<{ select: typeof RECORD_SELECT }>;
+type StudentRow = Prisma.StudentProfileGetPayload<{ select: typeof STUDENT_SELECT }>;
 type AnswerRow = Prisma.PhoneAnswerGetPayload<object>;
 
-type Asker = { id: string; phone: string; signupIntent: SignupIntent | null; alsoStudiesAt: Date | null };
+type Account = { id: string; signupIntent: SignupIntent | null; alsoStudiesAt: Date | null };
+/** `me`, `child`: which of the two questions is switched on. */
+type Asker = Account & { phone: string; me: boolean; child: boolean };
 
 /** The account, when it is one that is asked anything: a login with a phone that counts. */
 async function askerOf(db: Db, userId: string, env: Env): Promise<Asker | null> {
-  if (!signupPhoneAutoLinkEnabled(env)) return null;
+  const [me, child] = [signupPhoneAutoLinkEnabled(env), parentPhoneAutoLinkEnabled(env)];
+  if (!me && !child) return null;
   const user = await db.user.findUnique({
     where: { id: userId },
     select: {
@@ -91,18 +116,18 @@ async function askerOf(db: Db, userId: string, env: Env): Promise<Asker | null> 
   });
   if (!user?.authId || !user.phone || user.isPlatformAdmin || user.bannedAt) return null;
   if (phoneVerificationOn(env) && !user.phoneConfirmedAt) return null;
-  return { id: user.id, phone: user.phone, signupIntent: user.signupIntent, alsoStudiesAt: user.alsoStudiesAt };
+  return { id: user.id, phone: user.phone, signupIntent: user.signupIntent, alsoStudiesAt: user.alsoStudiesAt, me, child };
 }
 
 /**
- * D-GO3-8: whether this account is asked about **student** records. A parent's
+ * D-GO3-8: whether this account is asked "is this you?" about **student** records. A parent's
  * phone is often written as the child's, and "That's me" would make the mother
  * her child. So not an account that joined as PARENT, nor one linked to a child
  * that did not join as a student — unless it has a student record of its own, or
  * said "I also study at a center" (`alsoStudiesAt`). The sign-up answer grants
  * nothing here: it only hides a question.
  */
-async function asksAboutStudents(db: Db, account: Omit<Asker, "phone">): Promise<boolean> {
+async function asksAboutStudents(db: Db, account: Account): Promise<boolean> {
   if (account.alsoStudiesAt) return true;
   const [own, children] = await Promise.all([
     db.studentProfile.count({ where: { userId: account.id } }),
@@ -113,15 +138,16 @@ async function asksAboutStudents(db: Db, account: Omit<Asker, "phone">): Promise
   return children === 0 || account.signupIntent === "STUDENT";
 }
 
-/** Rules 1–4: the records this number is written on, whoever is or is not asked about them. */
-async function recordsWith(db: Db, account: Asker): Promise<{ students: RecordRow[]; teachers: RecordRow[] }> {
+/** Rules 1, 2 and 4: the records this number is written on, whoever is or is not asked about them. */
+async function recordsWith(db: Db, account: Asker): Promise<{ students: StudentRow[]; teachers: RecordRow[] }> {
   const holds = { phone: account.phone, active: true, user: { authId: null, isPlatformAdmin: false } };
   const [students, teachers] = await Promise.all([
     db.studentProfile.findMany({
-      where: { ...holds, center: { ...ACCESSIBLE_CENTER, studentProfiles: { none: { userId: account.id } } } },
-      select: RECORD_SELECT,
+      where: { ...holds, center: ACCESSIBLE_CENTER },
+      select: STUDENT_SELECT,
       orderBy: { createdAt: "asc" },
     }),
+    // Rule 3, for a teacher's record; a student's in `readQuestions`.
     db.membership.findMany({
       where: {
         ...holds,
@@ -144,6 +170,16 @@ const answered = (answer: AnswerRow): string | null => answer.studentProfileId ?
 const sameTime = (a: Date | null, b: Date | null): boolean => (a?.getTime() ?? null) === (b?.getTime() ?? null);
 const daysAgo = (now: Date, days: number): Date => new Date(now.getTime() - days * 86_400_000);
 
+/** The answers that close each question. "Not me" says no to both; a branch's Unlink speaks of the account's own record only. */
+const CLOSES = {
+  me: ["NOT_ME", "UNLINKED"],
+  child: ["NOT_ME", "NOT_MINE"],
+} as const satisfies Record<string, readonly PhoneAnswerKind[]>;
+type Half = keyof typeof CLOSES;
+/** The person's own "no": counted, and taken back by them. */
+const OWN_NO = ["NOT_ME", "NOT_MINE"] as const satisfies readonly PhoneAnswerKind[];
+const isOwnNo = (answer: AnswerRow): boolean => (OWN_NO as readonly PhoneAnswerKind[]).includes(answer.kind);
+
 /**
  * Rule 6: whether this account's own answers close the question. An answer
  * closes it as the number stands: once the branch writes the number again
@@ -151,10 +187,10 @@ const daysAgo = (now: Date, days: number): Date => new Date(now.getTime() - days
  * times in 30 days. An UNLINKED row (staff took the record off this login)
  * closes it the same way and is not the person's own "Not me".
  */
-function isClosed(record: { id: string; phoneWrittenAt: Date | null }, answers: readonly AnswerRow[], now: Date): boolean {
-  const mine = answers.filter((answer) => answered(answer) === record.id);
+function isClosed(half: Half, record: { id: string; phoneWrittenAt: Date | null }, answers: readonly AnswerRow[], now: Date): boolean {
+  const mine = answers.filter((answer) => answered(answer) === record.id && (CLOSES[half] as readonly PhoneAnswerKind[]).includes(answer.kind));
   if (mine.some((answer) => sameTime(answer.phoneWrittenAt, record.phoneWrittenAt))) return true;
-  const recent = mine.filter((answer) => answer.kind === "NOT_ME" && answer.answeredAt > daysAgo(now, PHONE_QUESTION.repeatDays));
+  const recent = mine.filter((answer) => isOwnNo(answer) && answer.answeredAt > daysAgo(now, PHONE_QUESTION.repeatDays));
   return recent.length > PHONE_QUESTION.repeats;
 }
 
@@ -175,7 +211,11 @@ async function teacherWay(db: Db, account: Asker, record: RecordRow): Promise<"m
   return (await db.studentProfile.count({ where: { userId: record.userId } })) === 0 ? "login" : null;
 }
 
-function question(kind: PhoneQuestion["kind"], record: RecordRow, more: Pick<PhoneQuestion, "childOfMine" | "movesLogin">): PhoneQuestion {
+function question(
+  kind: PhoneQuestion["kind"],
+  record: RecordRow,
+  more: Pick<PhoneQuestion, "forMe" | "forChild" | "childOfMine" | "movesLogin">,
+): PhoneQuestion {
   // The record's own name; an old record without one shows its person's (rule 4 of CLAUDE.md).
   const named = record.firstName || record.lastName ? record : record.user;
   return {
@@ -197,53 +237,70 @@ function question(kind: PhoneQuestion["kind"], record: RecordRow, more: Pick<Pho
 
 type Asked = { questions: PhoneQuestion[]; undoable: { question: PhoneQuestion; answer: AnswerRow }[] };
 
-async function readQuestions(db: Db, userId: string, env: Env, now: Date): Promise<Asked> {
-  const nothing: Asked = { questions: [], undoable: [] };
-  const account = await askerOf(db, userId, env);
-  if (!account) return nothing;
-  const records = await recordsWith(db, account);
-  if (records.students.length + records.teachers.length === 0) return nothing;
+/** Which of the two questions each student's record asks this account (rules 3 and 5), answers aside. */
+async function studentQuestions(db: Db, account: Asker, records: readonly StudentRow[]): Promise<{ record: StudentRow; question: PhoneQuestion }[]> {
+  if (records.length === 0) return [];
+  const [asMe, asParent, own, links, rows] = await Promise.all([
+    account.me ? asksAboutStudents(db, account) : false,
+    account.child ? asksAboutChildren(db, account.id) : false,
+    db.studentProfile.findMany({ where: { userId: account.id }, select: { centerId: true } }),
+    db.familyLink.findMany({
+      where: { parentUserId: account.id, studentUserId: { in: records.map((record) => record.userId) } },
+      select: { studentUserId: true, status: true, source: true, revokedBy: true },
+    }),
+    db.familyAccess.findMany({
+      where: { parentUserId: account.id, studentProfileId: { in: records.map((record) => record.id) } },
+      select: { studentProfileId: true, ...ACCESS_COLUMNS },
+    }),
+  ]);
+  const taken = new Set(own.map((record) => record.centerId));
+  return records.flatMap((record) => {
+    const row = rows.find((access) => access.studentProfileId === record.id);
+    const link = links.find((family) => family.studentUserId === record.userId);
+    const sees = Boolean(link && opensRecord(link, record, row));
+    const unlinkedByOthers = link?.status === "REVOKED" && link.revokedBy !== account.id;
+    // Once she said "My child", it is not her own.
+    const forMe = asMe && !taken.has(record.centerId) && !(sees && row?.answeredAt);
+    const forChild = asParent && !sees && !row?.removedAt && !unlinkedByOthers;
+    return forMe || forChild ? [{ record, question: question("student", record, { forMe, forChild, childOfMine: sees, movesLogin: false }) }] : [];
+  });
+}
 
-  const [students, answers] = await Promise.all([
-    records.students.length > 0 ? asksAboutStudents(db, account) : false,
+async function readQuestions(db: Db, userId: string, env: Env, now: Date): Promise<Asked> {
+  const asked: Asked = { questions: [], undoable: [] };
+  const account = await askerOf(db, userId, env);
+  if (!account) return asked;
+  const records = await recordsWith(db, account);
+  if (records.students.length + records.teachers.length === 0) return asked;
+
+  const [all, answers]: [{ record: RecordRow; question: PhoneQuestion }[], AnswerRow[]] = await Promise.all([
+    studentQuestions(db, account, records.students),
     db.phoneAnswer.findMany({ where: { userId, phone: account.phone, undoneAt: null } }),
   ]);
-  const mine = students
-    ? await db.familyLink.findMany({
-        where: { parentUserId: userId, status: "ACTIVE", studentUserId: { in: records.students.map((record) => record.userId) } },
-        select: { studentUserId: true },
-      })
-    : [];
-  const children = new Set(mine.map((link) => link.studentUserId));
-
-  const all: { record: RecordRow; question: PhoneQuestion }[] = [];
-  for (const record of students ? records.students : []) {
-    all.push({ record, question: question("student", record, { childOfMine: children.has(record.userId), movesLogin: false }) });
-  }
-  for (const record of records.teachers) {
+  for (const record of account.me ? records.teachers : []) {
     const way = await teacherWay(db, account, record);
-    if (way) all.push({ record, question: question("teacher", record, { childOfMine: false, movesLogin: way === "login" }) });
+    if (way) all.push({ record, question: question("teacher", record, { forMe: true, forChild: false, childOfMine: false, movesLogin: way === "login" }) });
   }
 
-  const asked: Asked = { questions: [], undoable: [] };
   for (const { record, question: item } of all) {
-    if (!isClosed(record, answers, now)) {
-      asked.questions.push(item);
-      continue;
-    }
-    // Undo: only a "Not me" given in the last week that, taken back, asks again.
+    const halves = (["me", "child"] as const).filter((half) => (half === "me" ? item.forMe : item.forChild));
+    const open = (rows: readonly AnswerRow[]) => halves.filter((half) => !isClosed(half, record, rows, now));
+    const asks = open(answers);
+    if (asks.length > 0) asked.questions.push({ ...item, forMe: asks.includes("me"), forChild: asks.includes("child") });
+    if (asks.length === halves.length) continue;
+    // Undo: only the person's own "no" of the last week that, taken back, asks again.
     const answer = answers.find(
       (row) =>
-        row.kind === "NOT_ME" && answered(row) === record.id && row.answeredAt > daysAgo(now, PHONE_QUESTION.undoDays) &&
-        !isClosed(record, answers.filter((other) => other !== row), now),
+        isOwnNo(row) && answered(row) === record.id && row.answeredAt > daysAgo(now, PHONE_QUESTION.undoDays) &&
+        open(answers.filter((other) => other !== row)).length > asks.length,
     );
     if (answer) asked.undoable.push({ question: item, answer });
   }
   return asked;
 }
 
-/** What this account is asked right now. */
-export async function openPhoneQuestions(
+/** Everything this account is asked right now — "is this you?" and "is this your child?". */
+export async function openRecordQuestions(
   db: Db,
   userId: string,
   env: Env = process.env,
@@ -252,10 +309,20 @@ export async function openPhoneQuestions(
   return (await readQuestions(db, userId, env, now)).questions;
 }
 
-/** A "Not me" that can still be taken back (D-GO3-4). */
+/** "Is this you?" alone (GO3): the records this account may take as its own. */
+export async function openPhoneQuestions(
+  db: Db,
+  userId: string,
+  env: Env = process.env,
+  now: Date = new Date(),
+): Promise<PhoneQuestion[]> {
+  return (await openRecordQuestions(db, userId, env, now)).filter((item) => item.forMe);
+}
+
+/** A "Not me" or "Not mine" that can still be taken back (D-GO3-4). */
 export type UndoableAnswer = { answerId: string; until: Date } & Pick<PhoneQuestion, "kind" | "branch" | "person">;
 
-/** Account's list: what is asked, and the "Not me" answers of the last 7 days. */
+/** Account's list: what is asked, and the person's own "no" answers of the last 7 days. */
 export async function phoneQuestionsForAccount(
   db: Db,
   userId: string,
@@ -301,15 +368,17 @@ function writeAnswerRow(tx: Tx, userId: string, action: "yes" | "no" | "undo", i
  * same moment waits here, and then finds the question gone. The order is the
  * one `lib/db/student-phone.ts` takes too: the people, then the record.
  */
-async function withQuestion(
+async function withQuestion<Refused = never>(
   db: PrismaClient,
   params: { userId: string; recordId: string },
   env: Env,
   now: Date,
-  write: (tx: Tx, item: PhoneQuestion) => Promise<PhoneAnswerResult>,
-): Promise<PhoneAnswerResult> {
+  /** Which of the questions the answer is to: "is this you?", "is this your child?", or whichever is asked. */
+  half: "forMe" | "forChild" | null,
+  write: (tx: Tx, item: PhoneQuestion) => Promise<PhoneAnswerResult | Refused>,
+): Promise<PhoneAnswerResult | Refused> {
   const find = async (from: Db) =>
-    (await openPhoneQuestions(from, params.userId, env, now)).find((item) => item.recordId === params.recordId);
+    (await openRecordQuestions(from, params.userId, env, now)).find((item) => item.recordId === params.recordId && (half === null || item[half]));
   return db.$transaction(async (tx) => {
     const seen = await find(tx);
     if (!seen) return GONE;
@@ -333,7 +402,7 @@ export async function answerThatsMe(
   env: Env = process.env,
   now: Date = new Date(),
 ): Promise<PhoneAnswerResult> {
-  return withQuestion(db, params, env, now, async (tx, item) => {
+  return withQuestion<never>(db, params, env, now, "forMe", async (tx, item) => {
     const { userId } = params;
     const move = { centerId: item.centerId, fromUserId: item.personId, toUserId: userId };
     if (item.kind === "student") {
@@ -353,21 +422,75 @@ export async function answerThatsMe(
   });
 }
 
-/** **Not me** (D-GO3-4): the branch keeps everything and is not told. */
+export type MyChildResult = PhoneAnswerResult | { ok: false; error: "parentLimit" | "childLimit" };
+
+/**
+ * **My child** (GO3B, D-GO3B-10): this account becomes a parent who sees this
+ * branch's record, and no other. The record stays where it is, on a person with
+ * no login: the child can still answer "That's me" one day, and the parent goes
+ * along (`moveFamily`). The limits are F3's — 3 places of this record, 10
+ * children. A child the parent had unlinked themself may be answered for again;
+ * one KayEdu or a branch unlinked them from is not asked about. Audited
+ * `family.link.create` at the branch, ids only.
+ */
+export async function answerMyChild(
+  db: PrismaClient,
+  params: { userId: string; recordId: string },
+  env: Env = process.env,
+  now: Date = new Date(),
+): Promise<MyChildResult> {
+  return withQuestion<{ ok: false; error: "parentLimit" | "childLimit" }>(db, params, env, now, "forChild", async (tx, item) => {
+    const pair = { parentUserId: params.userId, studentUserId: item.personId };
+    await lockStudent(tx, pair.studentUserId);
+    await lockParent(tx, pair.parentUserId);
+    const [record, link] = await Promise.all([
+      familyRecord(tx, item.centerId, item.recordId),
+      tx.familyLink.findUnique({ where: { parentUserId_studentUserId: pair }, select: { id: true, status: true, source: true, revokedBy: true } }),
+    ]);
+    // A code accepted, or the branch's own removal, while we waited for the locks.
+    const row = record ? rowOf(record, pair.parentUserId) : undefined;
+    const closed = row?.removedAt || (link?.status === "REVOKED" && link.revokedBy !== pair.parentUserId);
+    if (!record || closed || (link && opensRecord(link, record, row))) return GONE;
+    if ((await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, error: "parentLimit" };
+    const linked = link?.status === "ACTIVE";
+    if (!linked && (await tx.familyLink.count({ where: { parentUserId: pair.parentUserId, status: "ACTIVE" } })) >= FAMILY_LIMITS.childrenPerParent) {
+      return { ok: false, error: "childLimit" };
+    }
+    const made = { status: "ACTIVE", source: "PARENT_PHONE", createdAt: now, accessSetAt: now } as const;
+    const linkId = linked
+      ? link.id
+      : link
+        ? (await tx.familyLink.update({ where: { id: link.id }, data: { ...made, invitationId: null, revokedAt: null, revokedBy: null, revokedReason: null }, select: { id: true } })).id
+        : (await tx.familyLink.create({ data: { ...pair, ...made }, select: { id: true } })).id;
+    await openForParent(tx, record, pair.parentUserId, { answeredAt: now });
+    await writeAuditRow(tx, {
+      centerId: item.centerId,
+      actorUserId: pair.parentUserId,
+      action: "family.link.create",
+      entityType: "FamilyLink",
+      entityId: linkId,
+      after: { status: "ACTIVE", source: "PARENT_PHONE", studentProfileId: record.id, via: "myChild" },
+    });
+    return { ok: true, userId: pair.parentUserId, kind: "student" };
+  });
+}
+
+/** **Not me** (D-GO3-4), and a parent's **Not mine** (D-GO3B-10): the branch keeps everything and is not told. */
 export async function answerNotMe(
   db: PrismaClient,
   params: { userId: string; recordId: string },
   env: Env = process.env,
   now: Date = new Date(),
 ): Promise<PhoneAnswerResult> {
-  return withQuestion(db, params, env, now, async (tx, item) => {
+  return withQuestion<never>(db, params, env, now, null, async (tx, item) => {
     const { phone } = await tx.user.findUniqueOrThrow({ where: { id: params.userId }, select: { phone: true } });
     await tx.phoneAnswer.create({
       data: {
         userId: params.userId,
         centerId: item.centerId,
         ...(item.kind === "student" ? { studentProfileId: item.recordId } : { membershipId: item.recordId }),
-        kind: "NOT_ME",
+        // What was asked is what is answered: "Not mine" leaves "is this you?" open, should they ever study.
+        kind: item.forMe ? "NOT_ME" : "NOT_MINE",
         phone: phone!,
         phoneWrittenAt: item.phoneWrittenAt,
         answeredAt: now,
@@ -378,14 +501,14 @@ export async function answerNotMe(
   });
 }
 
-/** Takes a "Not me" back within 7 days (D-GO3-4): the question is asked again. */
+/** Takes a "Not me" or "Not mine" back within 7 days (D-GO3-4): the question is asked again. */
 export async function undoNotMe(
   db: PrismaClient,
   params: { userId: string; answerId: string },
   now: Date = new Date(),
 ): Promise<{ ok: true } | { ok: false; error: "tooLate" }> {
   return db.$transaction(async (tx) => {
-    const own = { id: params.answerId, userId: params.userId, kind: "NOT_ME" as const, undoneAt: null };
+    const own = { id: params.answerId, userId: params.userId, kind: { in: [...OWN_NO] }, undoneAt: null };
     const answer = await tx.phoneAnswer.findFirst({ where: own });
     const { count } = await tx.phoneAnswer.updateMany({
       where: { ...own, answeredAt: { gt: daysAgo(now, PHONE_QUESTION.undoDays) } },

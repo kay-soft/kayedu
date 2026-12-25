@@ -12,8 +12,10 @@ import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
+import { bindInvitesToRecords } from "./family-access.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
+import { lockStudent } from "./parents.ts";
 import { checkPhoneCode, forgetPhoneCode, spendPhoneCode, type LivePhoneCode } from "./phone-codes.ts";
 import { lockPhone } from "./phone-release.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
@@ -632,6 +634,8 @@ export async function unlinkAccount(
   params: { centerId: string; actorUserId: string; userId: string; relation: LinkRelation },
 ): Promise<AccountLinkResult> {
   return db.$transaction(async (tx) => {
+    // The family lock first, as a code being accepted takes it (lib/db/parents.ts).
+    await lockStudent(tx, params.userId);
     await lockPerson(tx, params.userId);
     const person = await tx.user.findFirst({
       where: { id: params.userId, ...recordHere(params.centerId, params.relation) },
@@ -640,6 +644,8 @@ export async function unlinkAccount(
     if (!person.authId) return { ok: false, error: "notLinked" } as const;
     if (person.id === params.actorUserId) return { ok: false, error: "usedElsewhere" } as const;
     if (await personReachesBeyond(tx, person.id, params.centerId)) return { ok: false, error: "usedElsewhere" } as const;
+    // GO3B: whoever could invite leaves with the login — their parents keep this record, and no later one.
+    await bindInvitesToRecords(tx, person.id, new Date());
 
     const detached = await tx.user.updateMany({
       where: { id: person.id, authId: person.authId },

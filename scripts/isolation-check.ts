@@ -17,6 +17,7 @@ import { join } from "node:path";
 
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { parentIsolationCases } from "./lib/go3b-cases.ts";
 import {
   acceptFamilyCode,
   activeChildLinks,
@@ -202,6 +203,7 @@ async function main() {
 
   await checkBranchTargetedAdds(centerA.id, centerB.id, userA.id);
   await checkFamilyLinks(centerA.id, centerB.id, userA.id, userB.id);
+  await parentIsolationCases(prisma, check);
   await checkGradePromotionIsolation(centerA.id, centerB.id, userA.id);
   await checkSessionBookingIsolation(centerA.id, centerB.id, userA.id, userB.id);
   await checkSupportModeIsolation(centerA.id, centerB.id, roomA.id, roomB.id);

@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { LinkButton } from "@/components/shared/link-button";
 import { Card } from "@/components/ui/card";
 import { myPhoneQuestions } from "@/lib/auth/my-phone-questions";
+import { askedAbout } from "@/lib/phone-question-view";
 import { phoneRecordsPath } from "@/lib/routes";
 
 /**
@@ -23,7 +24,7 @@ export async function PhoneQuestionsNotice({ userId, next }: { userId: string; n
       </span>
       <div className="min-w-0 flex-1">
         <h2 className="text-sm font-semibold text-text-primary">{t("title", { count: questions.length })}</h2>
-        <p className="mt-0.5 text-sm text-text-secondary">{t("body")}</p>
+        <p className="mt-0.5 text-sm text-text-secondary">{t(`body.${askedAbout(questions)}`)}</p>
       </div>
       <LinkButton href={phoneRecordsPath(next)} variant="default" className="w-full sm:w-auto">
         {t("open")}

@@ -242,6 +242,20 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => accountPath("student"),
   },
+  // GO3B (D-GO3B-3): one more branch opened for a parent who is already linked,
+  // by the parent phone on its own record. `centerId` is that branch, and the
+  // text names it and no other. Hidden from the parent once it is closed to
+  // them again (`hiddenFamilyNoticeIds`).
+  FAMILY_BRANCH_OPENED: {
+    ids: ["studentUserId"],
+    audience: "self",
+    href: () => ROUTES.parentHome,
+  },
+  FAMILY_BRANCH_OPENED_STUDENT: {
+    ids: ["parentUserId"],
+    audience: "self",
+    href: () => accountPath("student"),
+  },
   // AA10 (T33, D-AA10): someone joined the teacher's workspace through a
   // registration link — to the workspace's owner, "<name> joined <workspace>
   // through your registration link". The name is the workspace's own record,
@@ -499,6 +513,9 @@ export const dedupeKeys = {
   // AA9: one notice per link — the other person and the moment it was made.
   familyAutoLinked: (studentUserId: string, at: Date) => `family-auto-linked:${studentUserId}:${at.getTime()}`,
   familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
+  // GO3B: one notice per branch opened for a parent already linked.
+  familyBranchOpened: (studentUserId: string, centerId: string, at: Date) => `family-branch-opened:${studentUserId}:${centerId}:${at.getTime()}`,
+  familyBranchOpenedStudent: (parentUserId: string, centerId: string, at: Date) => `family-branch-opened-student:${parentUserId}:${centerId}:${at.getTime()}`,
   // GO2: one notice per reset, and one per number taken (unique per reader).
   passwordReset: (at: Date) => `password-reset:${at.getTime()}`,
   phoneRemoved: (at: Date) => `phone-removed:${at.getTime()}`,

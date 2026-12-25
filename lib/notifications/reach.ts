@@ -16,6 +16,7 @@ import { pendingYearPrompt } from "@/lib/db/school-year";
 import { hiddenBillingNoticeIds, syncBillingNotices, type BillingReader } from "@/lib/db/billing-notices";
 import { hiddenAnnouncementNoticeIds, syncAnnouncementNotices } from "@/lib/db/announcements";
 import { myPhoneQuestions } from "@/lib/auth/my-phone-questions";
+import { hiddenFamilyNoticeIds } from "@/lib/db/family-auto-link";
 import { hiddenPhoneRecordNoticeIds, syncPhoneRecordNotices } from "@/lib/db/phone-questions";
 import { expireOffersAt } from "@/lib/db/request-offers";
 import type { CenterRelation } from "@/lib/auth/relations";
@@ -91,17 +92,19 @@ export async function notificationReach(
   // Y21 (D-Y21): a billing reminder shows only while it still holds.
   // Y22 (D-Y22): an unread announcement hides once unpublished or no longer for the reader; a read one stays.
   // GO3 (D-GO3-2): "is this you?" shows only while it is still asked.
-  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements, hiddenPhoneRecords] = await Promise.all([
+  // GO3B (D-GO3B-4): "one more branch opened" shows only while it is open.
+  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements, hiddenPhoneRecords, hiddenFamily] = await Promise.all([
     hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, now, options),
     pendingYearPrompt(prisma, userId, now).then((prompt) => hiddenYearEndNoticeIds(prisma, userId, prompt, options)),
     billingReader(userId).then((reader) => hiddenBillingNoticeIds(prisma, reader, now, options)),
     hiddenAnnouncementNoticeIds(prisma, userId),
     myPhoneQuestions(userId).then((questions) => hiddenPhoneRecordNoticeIds(prisma, userId, questions, options)),
+    hiddenFamilyNoticeIds(prisma, userId),
   ]);
   return {
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
-    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords],
+    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords, ...hiddenFamily],
     workspaceCenterIds,
     invitationCenterIds,
   };

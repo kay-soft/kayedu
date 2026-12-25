@@ -446,7 +446,7 @@ export async function familyAutoLinkCases(prisma: PrismaClient, check: Check): P
     const capParent = await person({ phone: capPhone, login: true });
     const capKid = await studentAt(branch.id, (await person()).id, capPhone);
     for (let index = 0; index < 3; index += 1) {
-      await prisma.familyLink.create({ data: { parentUserId: (await person()).id, studentUserId: capKid.userId, source: "LEGACY_VERIFIED" } });
+      await prisma.familyLink.create({ data: { parentUserId: (await person()).id, studentUserId: capKid.userId, source: "STUDENT_INVITE" } });
     }
     const capped = await saved(branch.id, capKid.id);
     check(

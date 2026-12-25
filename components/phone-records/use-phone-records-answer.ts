@@ -7,6 +7,7 @@ import { IDLE_PHONE_RECORDS_STATE, type PhoneRecordsState } from "@/lib/validati
 
 const DONE = {
   yes: "yesDone",
+  child: "childDone",
   no: "noDone",
   undone: "account.undone",
   also: "account.alsoDone",

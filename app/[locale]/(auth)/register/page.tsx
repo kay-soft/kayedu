@@ -6,7 +6,7 @@ import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { branchName } from "@/lib/branch-name";
-import { signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
+import { parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
 import { phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { turnstileSiteKey } from "@/lib/auth/turnstile";
 import { catalogLabel } from "@/lib/catalog";
@@ -67,6 +67,7 @@ export default async function RegisterPage({
           subjects={subjects}
           invite={joining ?? undefined}
           phoneLinks={signupPhoneAutoLinkEnabled()}
+          childLinks={parentPhoneAutoLinkEnabled()}
           confirmsPhone={phoneVerificationOn()}
           turnstileKey={turnstileSiteKey()}
         />

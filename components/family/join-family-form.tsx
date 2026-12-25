@@ -69,7 +69,10 @@ export function JoinFamilyForm({
   const router = useRouter();
   const [code, setCode] = useState("");
   const [state, formAction, pending] = useGuardedActionState(acceptFamilyCodeAction, IDLE_FAMILY_STATE);
-  useActionFeedback(state, { success: (status) => (status === "linked" ? tToasts("familyLinked") : null) });
+  useActionFeedback(state, {
+    success: (status, { branch }) =>
+      status !== "linked" ? null : branch ? tToasts("familyBranchOpened", { branch }) : tToasts("familyLinked"),
+  });
   // Y1 (D-Y01): the code is checked on the client with the server's schema; the
   // field is controlled and the submit goes through startTransition, so a
   // refusal keeps what was typed.

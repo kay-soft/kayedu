@@ -8,7 +8,7 @@ import { usePhoneRecordsAnswer } from "@/components/phone-records/use-phone-reco
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { SubmitButton } from "@/components/shared/submit-button";
 
-/** Takes a "Not me" back within its 7 days (GO3, D-GO3-4). */
+/** Takes a "Not me" or "Not mine" back within its 7 days (GO3, D-GO3-4; GO3B). */
 export function UndoNotMeButton({ answerId, label }: { answerId: string; label: string }) {
   const t = useTranslations("PhoneRecords.account");
   const locale = useLocale();

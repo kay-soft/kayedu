@@ -95,7 +95,7 @@ In Vercel → the project → Settings → Environment Variables → Production:
 
 Then deploy again. Two more switches are now safe, because only a proved phone counts. Set both to `true`:
 - `SIGNUP_PHONE_AUTOLINK`: a student or teacher who confirms their phone is asked "Is this you?" for each center that wrote it on a record.
-- `PARENT_PHONE_AUTOLINK`: a parent who confirms their phone is linked to their child.
+- `PARENT_PHONE_AUTOLINK`: a parent who confirms their phone is linked to their child, at the centers that wrote it as the parent phone. Where a center wrote it as the **student's** phone, the parent is asked "Is this your child?".
 
 Only if you chose another template name: `WHATSAPP_TEMPLATE_NAME`. Only if a developer asks: `WHATSAPP_GRAPH_VERSION` (now `v27.0`).
 

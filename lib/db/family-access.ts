@@ -1,0 +1,295 @@
+import type { FamilyLinkSource, FamilyLinkStatus, Prisma, PrismaClient } from "@prisma/client";
+
+// Relative imports on purpose — the gates run this module outside the Next.js
+// runtime (the lib/db/parents.ts reasoning).
+import { normalizePhone } from "../phone.ts";
+import { writeAuditRow } from "./audit-row.ts";
+import { scopedData, scopedWhere } from "./tenant-scope.ts";
+
+/**
+ * **What a parent's link opens (GO3B, D-GO3B-1).** A `FamilyLink` joins two
+ * people and names no centre. This module says which of the child's records it
+ * opens, one branch at a time — `opensRecord`, the only place the rule is
+ * written. `activeChildLinks` (lib/db/parents.ts) reads with it, and every
+ * count, card and refusal does too. A teacher's workspace is a branch here.
+ *
+ * | How the parent was linked        | What it opens                             |
+ * |----------------------------------|-------------------------------------------|
+ * | the student's own invitation     | every record of the child, now and later  |
+ * | a code printed by a branch       | that branch's record                      |
+ * | the parent phone                 | the records that hold the very number     |
+ * | "My child" (D-GO3B-10)           | the record the parent answered for        |
+ * | unknown                          | nothing                                   |
+ *
+ * The last four are `FamilyAccess` rows, one per parent and record, and the
+ * ways add up. A branch that removes a parent closes its own record whatever
+ * the way, the student's invitation included (D-GO3B-6). A record that moves to
+ * another person takes its rows along (lib/db/record-move.ts).
+ *
+ * No limit, refusal or answer to a branch reads another branch's record
+ * (D-GO3B-7): everything a branch is told comes from `openLinksOf` of its own.
+ */
+
+type Db = PrismaClient | Prisma.TransactionClient;
+type Tx = Prisma.TransactionClient;
+
+export const FAMILY_LIMITS = {
+  /** Parents who open a record + the codes waiting for it. */
+  slotsPerStudent: 3,
+  /** Parents who open one record. */
+  parentsPerStudent: 3,
+  childrenPerParent: 10,
+} as const;
+
+type ParentPhones = { parentPhone: string | null; parentAltPhone: string | null };
+
+/** The two parent phones of a record, normalized, distinct, nulls dropped. */
+export function parentPhonesOf(record: ParentPhones): string[] {
+  return [...new Set([normalizePhone(record.parentPhone), normalizePhone(record.parentAltPhone)].filter((value): value is string => value !== null))];
+}
+
+/** The columns of a `FamilyAccess` row the rule reads. */
+export const ACCESS_COLUMNS = {
+  parentUserId: true,
+  codeAt: true,
+  answeredAt: true,
+  phone: true,
+  phoneAt: true,
+  phoneOffAt: true,
+  removedAt: true,
+} as const satisfies Prisma.FamilyAccessSelect;
+export type AccessRow = Prisma.FamilyAccessGetPayload<{ select: typeof ACCESS_COLUMNS }>;
+
+/** Whether the parent phone still opens this record: the number that opened it is on it, and was not taken off since. */
+function phoneOpens(row: AccessRow, record: ParentPhones): boolean {
+  return row.phone !== null && row.phoneOffAt === null && parentPhonesOf(record).includes(row.phone);
+}
+
+/** Whether a row opens its record by itself, whatever the link's source. */
+export function rowOpens(row: AccessRow | undefined, record: ParentPhones): boolean {
+  return Boolean(row && !row.removedAt && (row.codeAt || row.answeredAt || phoneOpens(row, record)));
+}
+
+/** **The rule** (D-GO3B-1, D-GO3B-6): whether this link lets its parent read this record. */
+export function opensRecord(
+  link: { status: FamilyLinkStatus; source: FamilyLinkSource },
+  record: ParentPhones,
+  row: AccessRow | undefined,
+): boolean {
+  if (link.status !== "ACTIVE" || row?.removedAt) return false;
+  return link.source === "STUDENT_INVITE" || rowOpens(row, record);
+}
+
+// ── One record, and who may read it ─────────────────────────────────────────
+
+const RECORD_COLUMNS = {
+  id: true,
+  centerId: true,
+  userId: true,
+  parentPhone: true,
+  parentAltPhone: true,
+  familyAccess: { select: ACCESS_COLUMNS },
+  user: {
+    select: {
+      authId: true,
+      familyLinksAsStudent: {
+        where: { status: "ACTIVE" as const },
+        select: { id: true, parentUserId: true, status: true, source: true },
+        orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
+      },
+    },
+  },
+} satisfies Prisma.StudentProfileSelect;
+export type FamilyRecord = Prisma.StudentProfileGetPayload<{ select: typeof RECORD_COLUMNS }>;
+
+/** One branch's own record, with its parents. Null for another branch's id. */
+export async function familyRecord(db: Db, centerId: string, studentProfileId: string): Promise<FamilyRecord | null> {
+  return db.studentProfile.findFirst({ where: scopedWhere(centerId, { id: studentProfileId }), select: RECORD_COLUMNS });
+}
+
+/** The child's record at a branch, by the child (a code names the child and the branch that printed it). */
+export async function familyRecordOf(db: Db, centerId: string, studentUserId: string): Promise<FamilyRecord | null> {
+  return db.studentProfile.findFirst({ where: scopedWhere(centerId, { userId: studentUserId }), select: RECORD_COLUMNS });
+}
+
+/** Every record of a child — for the child's own limit and their own page, never for a branch's. */
+async function familyRecordsOf(db: Db, studentUserId: string): Promise<FamilyRecord[]> {
+  return db.studentProfile.findMany({ where: { userId: studentUserId }, select: RECORD_COLUMNS });
+}
+
+export const rowOf = (record: Pick<FamilyRecord, "familyAccess">, parentUserId: string): AccessRow | undefined =>
+  record.familyAccess.find((row) => row.parentUserId === parentUserId);
+
+/** The links that open this record. */
+export function openLinksOf(record: FamilyRecord): FamilyRecord["user"]["familyLinksAsStudent"] {
+  return record.user.familyLinksAsStudent.filter((link) => opensRecord(link, record, rowOf(record, link.parentUserId)));
+}
+
+/** How many parents, besides this one, open the record. */
+export function parentsBeside(record: FamilyRecord, parentUserId: string | null): number {
+  return openLinksOf(record).filter((link) => link.parentUserId !== parentUserId).length;
+}
+
+/**
+ * The record's places in use (D-GO3B-7): the parents who open it, the branch's
+ * own waiting code, and the student's waiting invitations — which open every
+ * record. Never another branch's code, and never a parent who cannot see this
+ * record.
+ */
+export async function recordSlotsInUse(db: Db, record: FamilyRecord): Promise<number> {
+  const waiting = await db.familyInvitation.count({
+    where: {
+      studentUserId: record.userId,
+      status: "PENDING",
+      OR: [{ source: "STUDENT_INVITE" }, { source: "CENTER_CODE", issuingCenterId: record.centerId }],
+    },
+  });
+  return openLinksOf(record).length + waiting;
+}
+
+/**
+ * The student's own places, for their own invitation: it opens every record, so
+ * the fullest one decides — and with no record yet, the parents they invited.
+ * Told to the student alone.
+ */
+export async function studentSlotsInUse(db: Db, studentUserId: string): Promise<number> {
+  const [invited, waiting, records] = await Promise.all([
+    db.familyLink.count({ where: { studentUserId, status: "ACTIVE", source: "STUDENT_INVITE" } }),
+    db.familyInvitation.count({ where: { studentUserId, status: "PENDING", source: "STUDENT_INVITE" } }),
+    familyRecordsOf(db, studentUserId),
+  ]);
+  const used = await Promise.all(records.map((record) => recordSlotsInUse(db, record)));
+  return Math.max(invited + waiting, ...used);
+}
+
+/** The most parents, besides this one, that open any one record of the child. */
+export async function mostParentsBeside(db: Db, studentUserId: string, parentUserId: string): Promise<number> {
+  const [invited, records] = await Promise.all([
+    db.familyLink.count({ where: { studentUserId, status: "ACTIVE", source: "STUDENT_INVITE", parentUserId: { not: parentUserId } } }),
+    familyRecordsOf(db, studentUserId),
+  ]);
+  return Math.max(invited, ...records.map((record) => parentsBeside(record, parentUserId)));
+}
+
+// ── Opening and closing one record ──────────────────────────────────────────
+
+type RecordKey = { id: string; centerId: string };
+
+/** Writes one way into a record for a parent. Only a branch's code undoes that branch's removal (D-GO3B-6). */
+export async function openForParent(
+  tx: Tx,
+  record: RecordKey,
+  parentUserId: string,
+  way: { codeAt: Date } | { answeredAt: Date } | { phone: string; phoneAt: Date },
+): Promise<void> {
+  const data = "phone" in way ? { ...way, phoneOffAt: null } : way;
+  const reopened = "codeAt" in way ? { removedAt: null, removedBy: null, removedReason: null } : {};
+  await tx.familyAccess.upsert({
+    where: { parentUserId_studentProfileId: { parentUserId, studentProfileId: record.id } },
+    create: scopedData(record.centerId, { studentProfileId: record.id, parentUserId, ...data }),
+    update: { ...data, ...reopened },
+  });
+}
+
+/** The branch removes this parent: every way into its record goes, and the mark stays. */
+export async function removeParentHere(
+  tx: Tx,
+  record: RecordKey,
+  parentUserId: string,
+  by: { actorUserId: string; reason: string | null; now: Date },
+): Promise<void> {
+  const closed = {
+    codeAt: null, answeredAt: null, phone: null, phoneAt: null, phoneOffAt: null,
+    removedAt: by.now, removedBy: by.actorUserId, removedReason: by.reason,
+  };
+  await tx.familyAccess.upsert({
+    where: { parentUserId_studentProfileId: { parentUserId, studentProfileId: record.id } },
+    create: scopedData(record.centerId, { studentProfileId: record.id, parentUserId, ...closed }),
+    update: closed,
+  });
+}
+
+/** The parents who said "My child" about this very record (D-GO3B-10). */
+export async function answeredParentsOf(tx: Tx, record: RecordKey): Promise<string[]> {
+  const rows = await tx.familyAccess.findMany({
+    where: scopedWhere(record.centerId, { studentProfileId: record.id, answeredAt: { not: null } }),
+    select: { parentUserId: true },
+  });
+  return rows.map((row) => row.parentUserId);
+}
+
+/**
+ * *Wrong person* (D-GO3B-10): the number on this record was never this
+ * student's, so an answer given because of it falls. A code this branch gave the
+ * parent, or their number as the parent phone, is another matter and stays.
+ */
+export async function closeAnswers(tx: Tx, key: RecordKey, actorUserId: string): Promise<void> {
+  const answered = await answeredParentsOf(tx, key);
+  if (answered.length === 0) return;
+  await tx.familyAccess.updateMany({ where: scopedWhere(key.centerId, { studentProfileId: key.id }), data: { answeredAt: null } });
+  const record = await familyRecord(tx, key.centerId, key.id);
+  for (const link of record?.user.familyLinksAsStudent ?? []) {
+    if (!record || !answered.includes(link.parentUserId) || opensRecord(link, record, rowOf(record, link.parentUserId))) continue;
+    await writeAuditRow(tx, {
+      centerId: key.centerId,
+      actorUserId,
+      action: "family.link.revoke",
+      entityType: "FamilyLink",
+      entityId: link.id,
+      before: { status: "ACTIVE" },
+      after: { status: "REVOKED", by: "wrongPerson", studentProfileId: key.id },
+    });
+  }
+}
+
+/**
+ * The login leaves this person (a branch unlinked it, or its record moves on),
+ * and with it the one who could invite: a parent they invited keeps the records
+ * there are — each branch's own — and gains none added later. The codes they
+ * had sent stop working. `leaving`: a record that has just moved off them.
+ */
+export async function bindInvitesToRecords(tx: Tx, studentUserId: string, now: Date, leaving?: FamilyRecord): Promise<void> {
+  const invited = await tx.familyLink.findMany({
+    where: { studentUserId, status: "ACTIVE", source: "STUDENT_INVITE" },
+    select: { id: true, parentUserId: true, status: true, source: true, createdAt: true },
+  });
+  if (invited.length > 0) {
+    for (const record of [...(await familyRecordsOf(tx, studentUserId)), ...(leaving ? [leaving] : [])]) {
+      for (const link of invited) {
+        if (opensRecord(link, record, rowOf(record, link.parentUserId))) {
+          await openForParent(tx, record, link.parentUserId, { codeAt: link.createdAt });
+        }
+      }
+    }
+    await tx.familyLink.updateMany({ where: { id: { in: invited.map((link) => link.id) } }, data: { source: "CENTER_CODE" } });
+  }
+  await tx.familyInvitation.updateMany({
+    where: { studentUserId, source: "STUDENT_INVITE", status: "PENDING" },
+    data: { status: "REVOKED", revokedAt: now },
+  });
+}
+
+/**
+ * A parent who unlinks a child is not asked "Is this your child?" about them
+ * at once (D-GO3B-10): each record with the parent's own number is answered
+ * "Not mine" as it stands. Account offers Undo for 7 days, like any such answer.
+ */
+export async function declineChildQuestions(tx: Tx, pair: { parentUserId: string; studentUserId: string }, now: Date): Promise<void> {
+  const parent = await tx.user.findUnique({ where: { id: pair.parentUserId }, select: { phone: true } });
+  if (!parent?.phone) return;
+  const records = await tx.studentProfile.findMany({
+    where: { userId: pair.studentUserId, phone: parent.phone, user: { authId: null } },
+    select: { id: true, centerId: true, phoneWrittenAt: true },
+  });
+  await tx.phoneAnswer.createMany({
+    data: records.map((record) => ({
+      userId: pair.parentUserId,
+      centerId: record.centerId,
+      studentProfileId: record.id,
+      kind: "NOT_MINE" as const,
+      phone: parent.phone!,
+      phoneWrittenAt: record.phoneWrittenAt,
+      answeredAt: now,
+    })),
+  });
+}

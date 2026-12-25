@@ -17,6 +17,7 @@ import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form"
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
 import { JoinFamilyForm } from "@/components/family/join-family-form";
+import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { AlsoStudiesButton, UndoNotMeButton } from "@/components/phone-records/account-controls";
 import { PhoneQuestionsList } from "@/components/phone-records/phone-questions-list";
 import { PhoneShareForm } from "@/components/phone-records/phone-share-form";
@@ -40,7 +41,7 @@ import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
 import { alsoStudiesState, phoneQuestionsForAccount } from "@/lib/db/phone-questions";
 import { shareAsk } from "@/lib/db/student-phone";
-import { centerList, phoneQuestionViews } from "@/lib/phone-question-view";
+import { askedAbout, centerList, phoneQuestionViews } from "@/lib/phone-question-view";
 import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
@@ -93,8 +94,8 @@ export async function PhoneRecordsSection({ user }: AccountSectionProps) {
       {questions.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle as="h3">{t("title")}</CardTitle>
-            <CardDescription>{t("description")}</CardDescription>
+            <CardTitle as="h3">{t(`title.${askedAbout(questions)}`)}</CardTitle>
+            <CardDescription>{t(`description.${askedAbout(questions)}`)}</CardDescription>
           </CardHeader>
           <CardContent>
             <PhoneQuestionsList {...phoneQuestionViews(questions, locale)} />
@@ -332,6 +333,8 @@ export async function FamilySection({ user }: AccountSectionProps) {
                   {tParent("openPortal")}
                 </LinkButton>
               ) : null}
+
+              <MissingCenterHint />
 
               <div className="flex flex-col gap-3 border-t border-border pt-4">
                 <h4 className="text-sm font-semibold text-text-primary">

@@ -73,6 +73,7 @@ import {
   activeChildLinks,
   hashFamilyCode,
   issueBranchCode,
+  issueStudentInvitation,
   revokeFamilyLink,
 } from "../lib/db/parents.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
@@ -1218,13 +1219,24 @@ async function main() {
     await makeStudent(siblingCenter.id, classmate);
     const issued = await issueBranchCode(prisma, { centerId: orgCenter.id, studentProfileId: profile.id, actorUserId: manager.id });
     const code = issued.ok ? issued.code : "";
+    // GO3B (D-GO3B-8, approved OLD -> NEW 5): "a student account is always refused" →
+    // "refused, except as D-GO3B-8 says": a code the branch printed, for that branch alone.
+    const elsewhere = await makeStudent(siblingCenter.id, child);
+    const invited = await issueStudentInvitation(prisma, { studentUserId: child.id, declaredParentFirstName: "A", declaredParentLastName: "B", declaredParentPhone: null });
+    const byInvitation = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code: invited.ok ? invited.code : "", ip: familyJoinIp(classmate.id) });
+    const young = await makeUser("under15-3");
+    await prisma.user.update({ where: { id: young.id }, data: { declaredUnder15: true } });
+    const byYoung = await acceptFamilyCode(prisma, { acceptorUserId: young.id, code, ip: familyJoinIp(young.id) });
     const byClassmate = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code, ip: familyJoinIp(classmate.id) });
+    const classmateReads = (await activeChildLinks(prisma, classmate.id)).flatMap((link) => link.studentUser.studentProfiles).map((record) => record.id);
     const row = issued.ok ? await prisma.familyInvitation.findUnique({ where: { id: issued.invitationId } }) : null;
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
     return [
       ["sign-up originates nothing from a phone", !/originateParentLinks|acceptFamilyCode|familyLink|parentLink\./.test(signUp)],
       ["a stranger whose phone is the parent phone has no link and reads no child", (await prisma.familyLink.count({ where: { parentUserId: stranger.id } })) === 0 && (await activeChildLinks(prisma, stranger.id)).length === 0],
-      ["a classmate (a student account) cannot accept the child's code", !byClassmate.ok && byClassmate.error === "studentAccount"],
+      ["a classmate (a student account) cannot accept the child's own invitation", invited.ok && !byInvitation.ok && byInvitation.error === "studentAccount"],
+      ["an account marked under 15 can accept no code at all, a branch's included", !byYoung.ok && byYoung.error === "studentAccount"],
+      ["a code the branch printed links a student account, to that branch alone", byClassmate.ok && classmateReads.join() === profile.id && classmateReads[0] !== elsewhere.id],
       ["the code is stored as its sha256 only", row !== null && row.codeHash === hashFamilyCode(code) && !JSON.stringify(row).includes(code)],
       ["the staff Verify stand-in is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/verify-parent-link-button.tsx"))],
     ];
@@ -1244,13 +1256,15 @@ async function main() {
     const afterPhoneChange = await reads();
     const linkId = accepted.ok ? accepted.linkId : "";
     const revoked = await revokeFamilyLink(prisma, { by: "branch", linkId, actorUserId: manager.id, centerId: orgCenter.id, studentUserId: child.id, reason: "seccheck" });
+    // GO3B (D-GO3B-6, approved OLD -> NEW 2): the removal closes this branch alone; the link stays.
     const row = await prisma.familyLink.findUnique({ where: { id: linkId } });
+    const closedHere = await prisma.familyAccess.findUnique({ where: { parentUserId_studentProfileId: { parentUserId: parent.id, studentProfileId: profile.id } } });
     const audits = await prisma.auditLog.count({ where: { action: "family.link.revoke", entityId: linkId } });
     return [
       ["the linked parent reads before anything changes", accepted.ok && before === 1],
       ["a deactivated child disappears (D-10)", whileInactive === 0],
       ["a parent-phone change ends nothing (the phone is not the key)", afterPhoneChange === 1],
-      ["staff revoke the link: REVOKED, with the reason on the record", revoked.ok && row?.status === "REVOKED" && row.revokedReason === "seccheck"],
+      ["staff remove the parent: this branch is closed, with the reason on its own row", revoked.ok && row?.status === "ACTIVE" && Boolean(closedHere?.removedAt) && closedHere?.removedReason === "seccheck"],
       ["reads stop at once", (await reads()) === 0],
       ["the revocation is audited (family.link.revoke)", audits === 1],
       ["staff editing the parent phone revokes nothing", !/revoke/i.test(exportedBody("app/[locale]/(center)/students/actions.ts", "updateStudentAction"))],
@@ -1353,7 +1367,7 @@ async function main() {
     await makeStudent(suspended.id, child);
     const parent = await makeUser("parent16");
     // F3: a family link to the child's account; the child's only branch is SUSPENDED.
-    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "LEGACY_VERIFIED" } });
+    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
     const profileAction = exportedBody("app/[locale]/(student)/student/profile/actions.ts", "completeStudentProfileAction");
     return [
       ["reserving at a SUSPENDED centre → notFound", !atSuspended.ok && atSuspended.error === "notFound"],

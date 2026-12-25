@@ -401,7 +401,7 @@ async function main() {
   });
   // F3: a parent is a FamilyLink to the student's account (ParentLink is no longer read).
   await prisma.familyLink.create({
-    data: { parentUserId: parentUser.id, studentUserId: studentUser.id, source: "LEGACY_VERIFIED" },
+    data: { parentUserId: parentUser.id, studentUserId: studentUser.id, source: "STUDENT_INVITE" },
   });
   actors.push({ label: "PARENT", id: parentUser.id });
   const plainUser = await prisma.user.create({

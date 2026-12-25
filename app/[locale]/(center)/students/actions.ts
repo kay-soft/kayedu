@@ -369,8 +369,8 @@ export async function updateStudentAction(
   // lock of any kind (docs/01 §6). The student code is never part of this
   // form; it was assigned once, at creation.
   // AA9 (T8, D-AA9): saving a parent phone links the account that holds it
-  // (lib/db/family-auto-link.ts), on the save's own transaction. Changing or
-  // clearing the phone ends nothing — only explicit, audited revocation does.
+  // (lib/db/family-auto-link.ts), on the save's own transaction. GO3B
+  // (D-GO3B-6): a number changed or cleared closes what it opened at this branch.
   // GO3 (D-GO3-5): the phone first, by its own rule (lib/db/student-phone.ts) —
   // refused or still to be asked about, nothing of this form is saved.
   const phoneChanged = await prisma.$transaction(async (tx) => {
@@ -402,9 +402,8 @@ export async function updateStudentAction(
         parentAltPhone,
       },
     });
-    if (parentPhone || parentAltPhone) {
-      await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
-    }
+    // GO3B (D-GO3B-6): also with no parent phone left — a number taken off closes what it opened here.
+    await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
     return changed;
   }, WRITE_TRANSACTION_OPTIONS);
   if (!phoneChanged.ok) {

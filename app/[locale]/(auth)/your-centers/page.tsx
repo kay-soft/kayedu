@@ -12,19 +12,20 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { shareAsk } from "@/lib/db/student-phone";
 import { redirect } from "@/lib/i18n/navigation";
-import { centerList, phoneQuestionViews } from "@/lib/phone-question-view";
+import { askedAbout, centerList, phoneQuestionViews } from "@/lib/phone-question-view";
 import { ROUTES, phoneRecordsPath, safeNextPath } from "@/lib/routes";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("PhoneRecords");
-  return { title: t("title") };
+  const [t, user] = await Promise.all([getTranslations("PhoneRecords"), getCurrentUser()]);
+  return { title: t(`title.${askedAbout(user ? await myPhoneQuestions(user.id) : [])}`) };
 }
 
 /**
  * "Is this you?" (GO3, D-GO3-2): every record a branch wrote this account's
  * phone on, in one list, right after the phone is confirmed — and later from
  * the home page and the bell. It never stands in the way: "Answer later" goes
- * on, and with nothing left to answer it goes on by itself (`?next=`).
+ * on, and with nothing left to answer it goes on by itself (`?next=`). A parent
+ * is asked "Is this your child?" instead (GO3B, D-GO3B-10).
  */
 export default async function YourCentersPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const locale = await getLocale();
@@ -42,7 +43,7 @@ export default async function YourCentersPage({ searchParams }: { searchParams: 
 
   if (nothing) {
     return (
-      <AuthCard title={t("title")}>
+      <AuthCard title={t("account.title")}>
         <EmptyState
           icon={<UserRoundSearch />}
           title={t("emptyTitle")}
@@ -58,11 +59,12 @@ export default async function YourCentersPage({ searchParams }: { searchParams: 
     );
   }
 
+  const about = askedAbout(questions);
   const shareForm = share ? <PhoneShareForm centers={centerList(share.centers, locale)} /> : null;
   return (
     <div className="flex flex-col gap-4">
       {questions.length > 0 ? (
-        <AuthCard title={t("title")} description={t("description")}>
+        <AuthCard title={t(`title.${about}`)} description={t(`description.${about}`)}>
           <PhoneQuestionsList {...phoneQuestionViews(questions, locale)} />
           {shareForm ? (
             <section className="flex flex-col gap-2 border-t border-border pt-6">

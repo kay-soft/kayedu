@@ -16,6 +16,8 @@ import { choose, escapeRegExp, field, fillNamePair, openDialog } from "./support
  * - With the same **phone** she is asked, "Is this you?", for each center, and
  *   only That's me opens anything. Then the branch changes the number. This
  *   journey needs the questions on (`SIGNUP_PHONE_AUTOLINK`), as on staging.
+ * - A **parent** whose number a center wrote as the student's is asked "Is this
+ *   your child?" instead (GO3B, D-GO3B-10; `PARENT_PHONE_AUTOLINK`).
  *
  * Since AA1 (T9) the branch is not told. The student's page shows the account.
  */
@@ -141,4 +143,44 @@ test("@write phone records — Not me, undone, That's me; then the center change
   await page.goto(`/${appLocale}/notifications`);
   await expect(page.getByText(msg("Notifications.kinds.RECORD_UNLINKED", { branch: SEED.downtown })).first()).toBeVisible();
   await expectHealthy(page, appLocale);
+});
+
+test("@write phone records — a parent: Not mine, undone, My child opens that center only", async ({ page, as, appLocale, msg, e2eTag: tag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  test.setTimeout(10 * 60_000);
+  const phone = e2ePhone();
+  const lastName = `Link ${nameTag(tag)} Kid`;
+  await registerStudent(await as("receptionist"), appLocale, lastName, { phone });
+  await signUp(page, appLocale, { firstName: "Mother", lastName: `Of ${nameTag(tag)}`, email: e2eEmail(tag, "link-parent"), phone, confirmPhone: true }, "PARENT");
+
+  // Asked about her child, never "Is this you?".
+  await page.waitForURL(/\/your-centers/, { timeout: 120_000 });
+  await expect(page.getByRole("heading", { name: msg("PhoneRecords.title.child"), exact: true })).toBeVisible();
+  const question = questionOf(page, SEED.downtown);
+  await expect(question.getByRole("button", { name: msg("PhoneRecords.yes"), exact: true })).toHaveCount(0);
+  await expectHealthy(page, appLocale);
+  await question.getByRole("button", { name: msg("PhoneRecords.notMine"), exact: true }).click();
+  const sure = openDialog(page);
+  await expect(sure.getByText(msg("PhoneRecords.noTitle"), { exact: true })).toBeVisible();
+  await sure.getByRole("button", { name: msg("PhoneRecords.notMine"), exact: true }).click();
+  await page.waitForURL((url) => !url.pathname.endsWith("/your-centers"), { timeout: 120_000 });
+  await page.goto(`/${appLocale}/parent`);
+  await expect(page.getByText(msg("ParentPortal.noChildren"))).toBeVisible();
+
+  // Undone in Account; My child opens the parent portal on that center.
+  await page.goto(`/${appLocale}/account`);
+  await page.getByRole("button", { name: new RegExp(`^${escapeRegExp(msg("PhoneRecords.account.undo"))}`) }).click();
+  await questionOf(page, SEED.downtown).getByRole("button", { name: msg("PhoneRecords.child"), exact: true }).click();
+  await expect(questionOf(page, SEED.downtown)).toHaveCount(0);
+  await page.goto(`/${appLocale}/parent`);
+  await expect(page.getByText(new RegExp(`${escapeRegExp(lastName)}.*${escapeRegExp(SEED.downtown)}`)).first()).toBeVisible();
+  await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
+  await expectHealthy(page, appLocale);
+
+  // The branch reads how she came in, and closes itself alone.
+  const manager = await as("manager");
+  await openStudent(manager, appLocale, tag, lastName);
+  await expect(manager.getByText(msg("Family.branch.origin.myChild"), { exact: true })).toBeVisible();
+  await expect(manager.getByRole("button", { name: msg("AccountLink.unlink"), exact: true })).toHaveCount(0);
+  await expectHealthy(manager, appLocale);
 });

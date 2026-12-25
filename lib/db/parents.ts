@@ -14,7 +14,23 @@ import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import type { PersonNameFields } from "../person-name.ts";
+import {
+  ACCESS_COLUMNS,
+  FAMILY_LIMITS,
+  declineChildQuestions,
+  familyRecord,
+  familyRecordOf,
+  mostParentsBeside,
+  openForParent,
+  openLinksOf,
+  opensRecord,
+  parentsBeside,
+  recordSlotsInUse,
+  removeParentHere,
+  rowOf,
+  studentSlotsInUse,
+} from "./family-access.ts";
+import { localPersonName, type PersonNameFields } from "../person-name.ts";
 
 /**
  * Family links (F3 — OD-6 decided; docs/00-master-product-spec.md §5.1
@@ -31,20 +47,26 @@ import type { PersonNameFields } from "../person-name.ts";
  *    shown in full once, single use (a conditional PENDING → ACCEPTED
  *    update), revocable, with no time limit.
  * 3. **A student account can't be a parent** — the "hand a code to a
- *    classmate" case. Platform admins are refused too. Staff and teachers
- *    may be parents (supersedes the M16 privileged-phone refusal).
- * 4. **Slots** — at most 3 per student (active links + pending invitations),
- *    3 active parents per student and 10 children per parent; the student
+ *    classmate" case — with the two cases of GO3B (`parentWays`, D-GO3B-8): one
+ *    that joined as PARENT stays a parent; any other may use a code a branch
+ *    printed, and nothing else. Platform admins are refused too. Staff and
+ *    teachers may be parents (supersedes the M16 privileged-phone refusal).
+ * 4. **A link opens what it was made for (GO3B, D-GO3B-1)** — the student's own
+ *    invitation every record of the child, a branch's code that branch's record
+ *    alone. The rule and its rows are lib/db/family-access.ts.
+ * 5. **Slots** — at most 3 per branch record (the parents who open it + the
+ *    codes waiting for it, D-GO3B-7) and 10 children per parent; the student
  *    is serialized by an advisory lock so parallel requests cannot race past.
- * 5. **Only explicit, audited revocation ends a link** — by the branch (with
- *    a reason, `parent.link.manage`), the parent, or a platform admin. Never
- *    by the student (a minor can't cut off their parent).
- * 6. **The parent portal reads only through `activeChildLinks`** — ACTIVE
- *    links, and per child only the active `StudentProfile`s at accessible
- *    branches (D-10) and, since AA9 (T49), at live PERSONAL workspaces — read
- *    with the student portal's own scoped functions, never money from a
- *    workspace. A per-child read through the child's own profile, not a
- *    centre-wide listing (rule 13 holds).
+ * 6. **Only explicit, audited revocation ends a link** — by the parent or a
+ *    platform admin. A branch (with a reason, `parent.link.manage`) closes only
+ *    its own record (D-GO3B-6). Never by the student (a minor can't cut off
+ *    their parent).
+ * 7. **The parent portal reads only through `activeChildLinks`** — ACTIVE
+ *    links, and per child only the records the link opens (4), active, at
+ *    accessible branches (D-10) and, since AA9 (T49), at live PERSONAL
+ *    workspaces — read with the student portal's own scoped functions, never
+ *    money from a workspace. A per-child read through the child's own profile,
+ *    not a centre-wide listing (rule 13 holds).
  */
 
 /** AA9 (T49, D-AA9): where a child's profile is readable by their parent — an accessible branch or a live workspace. */
@@ -59,12 +81,7 @@ const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 export { FAMILY_CODE_ALPHABET, FAMILY_CODE_LENGTH, normalizeFamilyCode };
 
-export const FAMILY_LIMITS = {
-  /** Active links + pending invitations, per student. */
-  slotsPerStudent: 3,
-  parentsPerStudent: 3,
-  childrenPerParent: 10,
-} as const;
+export { FAMILY_LIMITS };
 
 /** A fresh code, 8 symbols, uniformly drawn with the CSPRNG. */
 export function generateFamilyCode(): string {
@@ -98,20 +115,11 @@ export async function lockParent(tx: Tx, parentUserId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`family-parent:${parentUserId}`}, 0))`;
 }
 
-/** Active links + pending invitations (any source) — the 3-slot count. */
-export async function familySlotsInUse(db: Db, studentUserId: string): Promise<number> {
-  const [links, invitations] = await Promise.all([
-    db.familyLink.count({ where: { studentUserId, status: ACTIVE } }),
-    db.familyInvitation.count({ where: { studentUserId, status: PENDING } }),
-  ]);
-  return links + invitations;
-}
-
 /**
  * Is this account a student anywhere? A StudentProfile at any branch (active
  * or not), a pending code issued for them, or a family link where they are
- * the child (an accepted code always made one). Such an account can never
- * accept a code (a parent needs their own parent account). A cancelled
+ * the child (an accepted code always made one). What such an account can still
+ * do as a parent is `parentWays`. A cancelled
  * invitation does not count, so a parent who pressed "Invite a parent" by
  * mistake can undo it. **F4:** an account that said it was signing up as a
  * STUDENT counts too — before it has any profile, a "student" must not be
@@ -128,7 +136,40 @@ export async function isStudentAccount(db: Db, userId: string): Promise<boolean>
   return Boolean(profile || invitation || asChild || declared);
 }
 
-/** A parent account (one active child or more) cannot invite parents of its own. */
+/**
+ * How an account may be linked to a child (GO3B, D-GO3B-8):
+ * - `every` — any way: not a student account, or one that joined as a PARENT and
+ *   later became a student too (D-GO3-8);
+ * - `branchCode` — a student account otherwise: only a code printed by a branch,
+ *   which opens that branch alone. Never the parent phone, never another
+ *   student's invitation;
+ * - `none` — it said it is under 15 (GO1).
+ */
+export type ParentWays = "every" | "branchCode" | "none";
+
+export async function parentWays(db: Db, userId: string): Promise<ParentWays> {
+  const [account, student] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { signupIntent: true, alsoStudiesAt: true, declaredUnder15: true } }),
+    isStudentAccount(db, userId),
+  ]);
+  if (!account || account.declaredUnder15) return "none";
+  if (!student || account.signupIntent === "PARENT") return "every";
+  return account.alsoStudiesAt && account.signupIntent !== "STUDENT" ? "every" : "branchCode";
+}
+
+/**
+ * D-GO3B-10: whether this account is asked "is this your child?" about a
+ * student's record with its number — a parent as D-GO3-8 means it: it joined as
+ * PARENT, or is linked to a child and did not join as a student. Never one a
+ * parent phone could not link either.
+ */
+export async function asksAboutChildren(db: Db, userId: string): Promise<boolean> {
+  if ((await parentWays(db, userId)) !== "every") return false;
+  const joinedAsParent = await db.user.count({ where: { id: userId, signupIntent: "PARENT" } });
+  return joinedAsParent > 0 || hasActiveChildren(db, userId);
+}
+
+/** A parent account (one active child or more) cannot invite parents of its own — unless it is a student too. */
 async function hasActiveChildren(db: Db, userId: string): Promise<boolean> {
   return (await db.familyLink.count({ where: { parentUserId: userId, status: ACTIVE } })) > 0;
 }
@@ -210,7 +251,8 @@ export type FamilyRefusal = { ok: false; error: FamilyError };
 /**
  * "Invite a parent": a PENDING invitation carrying the parent the student
  * declared, and its code — returned once, never stored. Refused for a parent
- * account and a platform admin, and once the student's 3 slots are in use.
+ * account and a platform admin, and once the student's 3 slots are in use — at
+ * any of their branches, since it opens them all (`studentSlotsInUse`).
  */
 export async function issueStudentInvitation(
   db: PrismaClient,
@@ -226,11 +268,10 @@ export async function issueStudentInvitation(
   return db.$transaction(async (tx) => {
     const student = await tx.user.findUnique({ where: { id: input.studentUserId }, select: { isPlatformAdmin: true } });
     if (!student) return { ok: false, error: "notFound" } as const;
-    if (student.isPlatformAdmin || (await hasActiveChildren(tx, input.studentUserId))) {
-      return { ok: false, error: "notAStudent" } as const;
-    }
+    const parentOnly = (await hasActiveChildren(tx, input.studentUserId)) && !(await isStudentAccount(tx, input.studentUserId));
+    if (student.isPlatformAdmin || parentOnly) return { ok: false, error: "notAStudent" } as const;
     await lockStudent(tx, input.studentUserId);
-    if ((await familySlotsInUse(tx, input.studentUserId)) >= FAMILY_LIMITS.slotsPerStudent) {
+    if ((await studentSlotsInUse(tx, input.studentUserId)) >= FAMILY_LIMITS.slotsPerStudent) {
       return { ok: false, error: "slotsFull" } as const;
     }
     const created = await createInvitation(tx, {
@@ -298,7 +339,9 @@ export async function revokeStudentInvitation(
  * "Generate parent code" for a student at this branch — works for a
  * staff-created student with no login, since the code targets the student's
  * global User. One live code per (student, branch): a previous one is revoked
- * first. Audited `family.code.issue` (ids only), in the same transaction.
+ * first. It opens this branch only, and only this branch's own places decide
+ * whether there is room (GO3B, D-GO3B-7). Audited `family.code.issue` (ids
+ * only), in the same transaction.
  * The caller has checked `parent.link.manage`; the profile is looked up by
  * `centerId`, so another branch's student id is `notFound`.
  */
@@ -317,7 +360,8 @@ export async function issueBranchCode(
       where: { studentUserId: profile.userId, issuingCenterId: input.centerId, source: "CENTER_CODE", status: PENDING },
       data: { status: "REVOKED", revokedAt: new Date() },
     });
-    if ((await familySlotsInUse(tx, profile.userId)) >= FAMILY_LIMITS.slotsPerStudent) {
+    const record = await familyRecord(tx, input.centerId, profile.id);
+    if (!record || (await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent) {
       // Nothing is half-done: the revocation above rolls back with this refusal.
       throw new SlotsFullRollback();
     }
@@ -379,19 +423,30 @@ export async function revokeBranchCode(
 
 // ── Accepting a code (/family/join, Account → Family) ───────────────────────
 
-export type AcceptResult = { ok: true; linkId: string; studentUserId: string } | FamilyRefusal;
+export type AcceptResult =
+  /** `branch`: the one branch this code opened, or null for the student's own invitation (all of them). */
+  | { ok: true; linkId: string; studentUserId: string; branch: BilingualName | null }
+  | FamilyRefusal;
 
 /**
  * Accept a code as the signed-in `acceptorUserId`. Rate-limited per account
  * and per client IP **before** anything is looked up (a wrong guess counts).
  * The account-level refusals (platform admin, student account) are answered
  * whatever the code, so a student cannot use this to learn which codes are
- * live; "your own code" is told apart only for the code's own student.
+ * live — a student account hears the same about a wrong code and about another
+ * student's invitation, and only a branch's code is taken (`parentWays`);
+ * "your own code" is told apart only for the code's own student.
  * Then one transaction: the student and the parent are locked, the limits
  * re-counted, the invitation flips PENDING → ACCEPTED **conditionally** (of
  * two accepts racing on one code exactly one wins; the other is
  * `invalidCode`), the link becomes ACTIVE (a previously REVOKED row for the
  * same pair is re-activated), and `family.link.create` is audited, ids only.
+ *
+ * GO3B (D-GO3B-3): a branch's code opens that branch's record and nothing else;
+ * the student's own invitation opens every record. A parent who is already
+ * linked is refused only when the code opens nothing new, and it stays unused.
+ * A branch that removed this parent opens again by a code it made **after**
+ * that, never by an older one still waiting, nor by the student's invitation.
  */
 export async function acceptFamilyCode(
   db: PrismaClient,
@@ -414,7 +469,8 @@ export async function acceptFamilyCode(
   const live = invitation?.status === PENDING ? invitation : null;
 
   if (live && live.studentUserId === acceptor.id) return { ok: false, error: "ownCode" };
-  if (await isStudentAccount(db, acceptor.id)) return { ok: false, error: "studentAccount" };
+  const ways = await parentWays(db, acceptor.id);
+  if (ways === "none" || (ways === "branchCode" && live?.source !== "CENTER_CODE")) return { ok: false, error: "studentAccount" };
   if (!live) return { ok: false, error: "invalidCode" };
 
   return db.$transaction(async (tx) => {
@@ -424,15 +480,28 @@ export async function acceptFamilyCode(
 
     const existing = await tx.familyLink.findUnique({
       where: { parentUserId_studentUserId: { parentUserId: acceptor.id, studentUserId: live.studentUserId } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, source: true },
     });
-    if (existing?.status === ACTIVE) return { ok: false, error: "alreadyLinked" } as const;
-    const [parents, children] = await Promise.all([
-      tx.familyLink.count({ where: { studentUserId: live.studentUserId, status: ACTIVE } }),
-      tx.familyLink.count({ where: { parentUserId: acceptor.id, status: ACTIVE } }),
-    ]);
+    const linked = existing?.status === ACTIVE;
+
+    // What it would open: one branch's record, or everything.
+    const byBranch = live.source === "CENTER_CODE";
+    const record = byBranch && live.issuingCenterId ? await familyRecordOf(tx, live.issuingCenterId, live.studentUserId) : null;
+    if (byBranch) {
+      if (!record) return { ok: false, error: "invalidCode" } as const;
+      const row = rowOf(record, acceptor.id);
+      if (row?.removedAt && live.createdAt <= row.removedAt) return { ok: false, error: "invalidCode" } as const;
+      if (existing && opensRecord(existing, record, row)) return { ok: false, error: "alreadyLinked" } as const;
+    } else if (linked && existing.source === "STUDENT_INVITE") {
+      return { ok: false, error: "alreadyLinked" } as const;
+    }
+
+    const parents = record ? parentsBeside(record, acceptor.id) : await mostParentsBeside(tx, live.studentUserId, acceptor.id);
     if (parents >= FAMILY_LIMITS.parentsPerStudent) return { ok: false, error: "parentLimit" } as const;
-    if (children >= FAMILY_LIMITS.childrenPerParent) return { ok: false, error: "childLimit" } as const;
+    if (!linked) {
+      const children = await tx.familyLink.count({ where: { parentUserId: acceptor.id, status: ACTIVE } });
+      if (children >= FAMILY_LIMITS.childrenPerParent) return { ok: false, error: "childLimit" } as const;
+    }
 
     const now = new Date();
     const claimed = await tx.familyInvitation.updateMany({
@@ -442,34 +511,35 @@ export async function acceptFamilyCode(
     if (claimed.count !== 1) return { ok: false, error: "invalidCode" } as const;
 
     const source: FamilyLinkSource = live.source;
-    const link = existing
-      ? await tx.familyLink.update({
-          where: { id: existing.id },
-          data: {
-            status: ACTIVE,
-            source,
-            invitationId: live.id,
-            createdAt: now,
-            revokedAt: null,
-            revokedBy: null,
-            revokedReason: null,
-          },
-          select: { id: true },
-        })
-      : await tx.familyLink.create({
-          data: { parentUserId: acceptor.id, studentUserId: live.studentUserId, status: ACTIVE, source, invitationId: live.id },
-          select: { id: true },
-        });
+    const pair = { parentUserId: acceptor.id, studentUserId: live.studentUserId };
+    let linkId = existing?.id;
+    if (!linkId) {
+      linkId = (await tx.familyLink.create({ data: { ...pair, status: ACTIVE, source, invitationId: live.id, accessSetAt: now }, select: { id: true } })).id;
+    } else if (!linked) {
+      await tx.familyLink.update({
+        where: { id: linkId },
+        data: { status: ACTIVE, source, invitationId: live.id, createdAt: now, revokedAt: null, revokedBy: null, revokedReason: null, accessSetAt: now },
+      });
+    } else if (!byBranch) {
+      // From now on the student's own invitation: every record, now and later.
+      await tx.familyLink.update({ where: { id: linkId }, data: { source, invitationId: live.id } });
+    }
+    if (record) await openForParent(tx, record, acceptor.id, { codeAt: now });
 
     await writeAuditRow(tx, {
       centerId: live.issuingCenterId,
       actorUserId: acceptor.id,
       action: "family.link.create",
       entityType: "FamilyLink",
-      entityId: link.id,
-      after: { status: ACTIVE, source, invitationId: live.id, relinked: Boolean(existing) },
+      entityId: linkId,
+      // Said the same whatever other branches this parent has: it is this branch's row (D-GO3B-7).
+      after: {
+        status: ACTIVE, source, invitationId: live.id,
+        ...(record ? { studentProfileId: record.id } : { relinked: Boolean(existing) }),
+      },
     });
-    return { ok: true, linkId: link.id, studentUserId: live.studentUserId } as const;
+    const branch = record ? await tx.center.findUnique({ where: { id: record.centerId }, select: { name: true, nameEn: true } }) : null;
+    return { ok: true, linkId, studentUserId: live.studentUserId, branch } as const;
   }, TRANSACTION_OPTIONS);
 }
 
@@ -484,47 +554,80 @@ export type RevokeLinkInput =
   | { by: "admin"; linkId: string; actorUserId: string; reason?: string | null };
 
 /**
- * Ends an ACTIVE link — final for the code it stood on; relinking needs a new
- * code. There is **no student path**: the parent path is keyed on the link's
- * own parent, the branch path on a student profile at that branch, the admin
- * path on the platform flag. Audited `family.link.revoke` in the same
- * transaction (ids only; the branch's reason lives on the link). Reads stop
- * at once: `activeChildLinks` reads ACTIVE only.
+ * **The parent's own Unlink, and a KayEdu admin's, end the link** — everywhere,
+ * final for the code it stood on; relinking needs a new code. **A branch closes
+ * only its own record** (GO3B, D-GO3B-6), however the parent was linked: the
+ * link and every other branch stay, nothing at this branch opens it again but a
+ * new code of its own, and a parent who cannot see this record is `notFound`.
+ *
+ * There is **no student path**: the parent path is keyed on the link's own
+ * parent, the branch path on a student profile at that branch, the admin path
+ * on the platform flag. Audited `family.link.revoke` in the same transaction
+ * (ids only; the branch's reason lives on its `FamilyAccess` row). Reads stop
+ * at once: `activeChildLinks` reads what is open now.
  */
 export async function revokeFamilyLink(db: PrismaClient, input: RevokeLinkInput): Promise<{ ok: true } | FamilyRefusal> {
-  const reason = input.by === "parent" ? null : input.reason?.trim() || null;
-  if (input.by === "branch" && !reason) return { ok: false, error: "reasonRequired" };
+  if (input.by === "branch") return closeAtBranch(db, input);
   if (input.by === "admin") {
     const actor = await db.user.findUnique({ where: { id: input.actorUserId }, select: { isPlatformAdmin: true } });
     if (!actor?.isPlatformAdmin) return { ok: false, error: "forbidden" };
   }
-
-  const where: Prisma.FamilyLinkWhereInput =
-    input.by === "parent"
-      ? { id: input.linkId, parentUserId: input.actorUserId, status: ACTIVE }
-      : input.by === "branch"
-        ? {
-            id: input.linkId,
-            status: ACTIVE,
-            studentUserId: input.studentUserId,
-            studentUser: { studentProfiles: { some: { centerId: input.centerId } } },
-          }
-        : { id: input.linkId, status: ACTIVE };
+  const reason = input.by === "admin" ? input.reason?.trim() || null : null;
+  const where: Prisma.FamilyLinkWhereInput = {
+    id: input.linkId,
+    status: ACTIVE,
+    ...(input.by === "parent" ? { parentUserId: input.actorUserId } : {}),
+  };
 
   return db.$transaction(async (tx) => {
+    const now = new Date();
+    // What it opened goes with it, and a branch's own removal stays (the trigger "FamilyLink_access").
     const revoked = await tx.familyLink.updateMany({
       where,
-      data: { status: "REVOKED", revokedAt: new Date(), revokedBy: input.actorUserId, revokedReason: reason },
+      data: { status: "REVOKED", revokedAt: now, revokedBy: input.actorUserId, revokedReason: reason },
     });
     if (revoked.count !== 1) return { ok: false, error: "notFound" } as const;
+    if (input.by === "parent") {
+      const pair = await tx.familyLink.findUniqueOrThrow({ where: { id: input.linkId }, select: { parentUserId: true, studentUserId: true } });
+      await declineChildQuestions(tx, pair, now);
+    }
     await writeAuditRow(tx, {
-      centerId: input.by === "branch" ? input.centerId : null,
+      centerId: null,
       actorUserId: input.actorUserId,
       action: "family.link.revoke",
       entityType: "FamilyLink",
       entityId: input.linkId,
       before: { status: ACTIVE },
       after: { status: "REVOKED", by: input.by },
+    });
+    return { ok: true } as const;
+  }, TRANSACTION_OPTIONS);
+}
+
+async function closeAtBranch(db: PrismaClient, input: Extract<RevokeLinkInput, { by: "branch" }>): Promise<{ ok: true } | FamilyRefusal> {
+  const reason = input.reason.trim();
+  if (!reason) return { ok: false, error: "reasonRequired" };
+  return db.$transaction(async (tx) => {
+    const find = async () => {
+      const record = await familyRecordOf(tx, input.centerId, input.studentUserId);
+      const link = record && openLinksOf(record).find((open) => open.id === input.linkId);
+      return record && link ? { record, link } : null;
+    };
+    const seen = await find();
+    if (!seen) return { ok: false, error: "notFound" } as const;
+    await lockStudent(tx, input.studentUserId);
+    await lockParent(tx, seen.link.parentUserId);
+    const open = await find();
+    if (!open) return { ok: false, error: "notFound" } as const;
+    await removeParentHere(tx, open.record, open.link.parentUserId, { actorUserId: input.actorUserId, reason, now: new Date() });
+    await writeAuditRow(tx, {
+      centerId: input.centerId,
+      actorUserId: input.actorUserId,
+      action: "family.link.revoke",
+      entityType: "FamilyLink",
+      entityId: input.linkId,
+      before: { status: ACTIVE },
+      after: { status: "REVOKED", by: "branch", studentProfileId: open.record.id },
     });
     return { ok: true } as const;
   }, TRANSACTION_OPTIONS);
@@ -537,11 +640,14 @@ export async function revokeFamilyLink(db: PrismaClient, input: RevokeLinkInput)
  * links, each with the child's account and only the child's **active**
  * profiles at **accessible** branches (D-10: a suspended/archived centre or a
  * deactivated profile disappears) — and, since AA9 (T49), at the child's live
- * PERSONAL workspaces. A pending invitation is not a link and contributes
+ * PERSONAL workspaces — **that this link opens** (GO3B, D-GO3B-1, `opensRecord`).
+ * A record it does not open is not in the answer at all: no count, no name, so
+ * a child whose branches are closed to this parent reads exactly like one who
+ * has joined none (D-GO3B-5). A pending invitation is not a link and contributes
  * nothing; a revoked link reads as nothing from the next request.
  */
-export function activeChildLinks(db: Db, parentUserId: string) {
-  return db.familyLink.findMany({
+export async function activeChildLinks(db: Db, parentUserId: string) {
+  const links = await db.familyLink.findMany({
     where: { parentUserId, status: ACTIVE },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: {
@@ -550,16 +656,38 @@ export function activeChildLinks(db: Db, parentUserId: string) {
           studentProfiles: {
             where: { active: true, center: CHILD_PROFILE_CENTER },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            include: { center: true },
+            include: { center: true, familyAccess: { where: { parentUserId }, select: ACCESS_COLUMNS } },
           },
         },
       },
     },
   });
+  return links.map((link) => ({
+    ...link,
+    studentUser: {
+      ...link.studentUser,
+      studentProfiles: link.studentUser.studentProfiles.filter((record) => opensRecord(link, record, rowOf(record, parentUserId))),
+    },
+  }));
 }
 
-/** How a link came to exist, as the branch reads it. */
-export type LinkOrigin = "childInvite" | "thisBranch" | "otherBranch" | "legacy" | "parentPhone";
+type ChildLink = Awaited<ReturnType<typeof activeChildLinks>>[number];
+
+/**
+ * The child's name as this parent may read it (D-GO3B-4): the one on the first
+ * record they can see, else the account's — which is what a child with no branch
+ * shows too.
+ */
+export function childNameOf(link: ChildLink): PersonNameFields {
+  const [record] = link.studentUser.studentProfiles;
+  return record ? localPersonName(record, link.studentUser) : link.studentUser;
+}
+
+/**
+ * How a parent came to see **this branch's** record, as the branch reads it.
+ * Never another branch: its code is not on this record (GO3B, D-GO3B-7).
+ */
+export type LinkOrigin = "childInvite" | "thisBranch" | "legacy" | "parentPhone" | "myChild";
 
 export type BranchFamilyAccess = {
   links: {
@@ -567,6 +695,7 @@ export type BranchFamilyAccess = {
     parentFirstName: string;
     parentLastName: string;
     origin: LinkOrigin;
+    /** Since when this branch's record is open to them. */
     since: Date;
     /** The parent the child declared on the invitation, when there is one. */
     declaredParentName: string | null;
@@ -579,57 +708,65 @@ export type BranchFamilyAccess = {
 };
 
 /**
- * The staff "Parent access" card: every ACTIVE parent of the student whose
- * profile is at `centerId` (another branch's profile id → null). The parent
- * is shown by their account name only — no parent email or phone.
+ * The staff "Parent access" card: the parents who can see **this branch's**
+ * record of the student (another branch's profile id → null), and nobody else —
+ * neither they nor the places in use say anything about another branch (GO3B,
+ * D-GO3B-7). The parent is shown by their account name only — no parent email
+ * or phone.
  */
 export async function familyAccessForStudent(
   db: Db,
   centerId: string,
   studentProfileId: string,
 ): Promise<BranchFamilyAccess | null> {
-  const profile = await db.studentProfile.findFirst({ where: { id: studentProfileId, centerId }, select: { userId: true } });
-  if (!profile) return null;
+  const record = await familyRecord(db, centerId, studentProfileId);
+  if (!record) return null;
+  const open = openLinksOf(record);
   const [links, pending, slotsUsed] = await Promise.all([
     db.familyLink.findMany({
-      where: { studentUserId: profile.userId, status: ACTIVE },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      where: { id: { in: open.map((link) => link.id) } },
       include: {
         parentUser: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
         invitation: {
-          select: { source: true, issuingCenterId: true, declaredParentFirstName: true, declaredParentLastName: true, declaredParentFirstNameAr: true, declaredParentLastNameAr: true },
+          select: { source: true, acceptedAt: true, declaredParentFirstName: true, declaredParentLastName: true, declaredParentFirstNameAr: true, declaredParentLastNameAr: true },
         },
       },
     }),
     db.familyInvitation.findFirst({
-      where: { studentUserId: profile.userId, issuingCenterId: centerId, source: "CENTER_CODE", status: PENDING },
+      where: { studentUserId: record.userId, issuingCenterId: centerId, source: "CENTER_CODE", status: PENDING },
       select: { codeHint: true, createdAt: true },
     }),
-    familySlotsInUse(db, profile.userId),
+    recordSlotsInUse(db, record),
   ]);
-  return {
-    links: links.map((link) => ({
+  const shown = links.map((link) => {
+    const row = rowOf(record, link.parentUserId);
+    // The student's own invitation, even once its login has left the record (`bindInvitesToRecords`).
+    const invited = link.source === "STUDENT_INVITE" || (Boolean(row?.codeAt) && link.invitation?.source === "STUDENT_INVITE");
+    const legacy = link.source === "LEGACY_VERIFIED" && row?.codeAt?.getTime() === link.createdAt.getTime();
+    const [origin, since]: [LinkOrigin, Date] = invited
+      ? ["childInvite", link.invitation?.acceptedAt ?? link.createdAt]
+      : row?.codeAt
+        ? [legacy ? "legacy" : "thisBranch", row.codeAt]
+        : row?.answeredAt
+          ? ["myChild", row.answeredAt]
+          : ["parentPhone", row?.phoneAt ?? link.createdAt];
+    const declaredParent = invited ? declaredParentPair(link.invitation) : null;
+    return {
       id: link.id,
       parentFirstName: link.parentUser.firstName,
       parentLastName: link.parentUser.lastName,
       parentFirstNameAr: link.parentUser.firstNameAr,
       parentLastNameAr: link.parentUser.lastNameAr,
-      origin:
-        link.source === "LEGACY_VERIFIED"
-          ? "legacy"
-          : link.source === "PARENT_PHONE"
-            ? "parentPhone"
-            : link.source === "STUDENT_INVITE"
-              ? "childInvite"
-              : link.invitation?.issuingCenterId === centerId
-                ? "thisBranch"
-                : "otherBranch",
-      since: link.createdAt,
-      declaredParentName:
-        [link.invitation?.declaredParentFirstName, link.invitation?.declaredParentLastName].filter(Boolean).join(" ") ||
-        null,
-      declaredParent: declaredParentPair(link.invitation),
-    })),
+      origin,
+      since,
+      declaredParentName: invited
+        ? [link.invitation?.declaredParentFirstName, link.invitation?.declaredParentLastName].filter(Boolean).join(" ") || null
+        : null,
+      declaredParent,
+    };
+  });
+  return {
+    links: shown.sort((a, b) => a.since.getTime() - b.since.getTime() || (a.id < b.id ? -1 : 1)),
     pendingCode: pending ? { hint: pending.codeHint, createdAt: pending.createdAt } : null,
     slotsUsed,
   };
@@ -639,9 +776,9 @@ export type AccountFamily = {
   /** Which Family views the account page offers this person. */
   showParentView: boolean;
   showStudentView: boolean;
-  /** As a parent: ACTIVE links to children (account name, linked date, branch names). */
+  /** As a parent: ACTIVE links to children (name, linked date, the branches this parent can see). */
   children: { linkId: string; firstName: string; lastName: string; since: Date; branches: BilingualName[] }[];
-  /** As a student: ACTIVE parents (account name) — the student cannot remove them. */
+  /** As a student: the parents who can see a record of theirs (account name) — the student cannot remove them. */
   parents: { linkId: string; firstName: string; lastName: string; since: Date }[];
   /** As a student: pending codes (their own invitations and any branch's). */
   invitations: {
@@ -661,61 +798,56 @@ export type AccountFamily = {
 /**
  * Account → Family for the signed-in person. A platform admin gets neither
  * view. A student account gets the student view; a parent, a staff member or
- * a teacher the parent view; a brand-new account with no relation anywhere
- * gets both, since nothing says yet which one they are.
+ * a teacher the parent view; a person who is both (GO3B, D-GO3B-8) both; a
+ * brand-new account with no relation anywhere gets both, since nothing says yet
+ * which one they are. The children come from `activeChildLinks` (D-GO3B-4).
  */
 export async function familyForAccount(db: Db, userId: string): Promise<AccountFamily> {
-  // AA9 (T49): a child's workspace is named beside their branches.
-  const accessible = CHILD_PROFILE_CENTER;
-  const [user, childLinks, parentRows, invitations, studentAccount, membership] = await Promise.all([
+  const [user, childLinks, parentRows, records, invitations, studentAccount, ways, membership, slotsUsed] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true } }),
-    db.familyLink.findMany({
-      where: { parentUserId: userId, status: ACTIVE },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: {
-        studentUser: {
-          select: {
-            firstName: true,
-            lastName: true,
-            firstNameAr: true,
-            lastNameAr: true,
-            studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true, nameEn: true } } } },
-          },
-        },
-      },
-    }),
+    // AA9 (T49): a child's workspace is named beside their branches.
+    activeChildLinks(db, userId),
     db.familyLink.findMany({
       where: { studentUserId: userId, status: ACTIVE },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: { parentUser: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
     }),
+    db.studentProfile.findMany({ where: { userId }, select: { parentPhone: true, parentAltPhone: true, familyAccess: { select: ACCESS_COLUMNS } } }),
     db.familyInvitation.findMany({
       where: { studentUserId: userId, status: PENDING },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: { issuingCenter: { select: { name: true, nameEn: true } } },
     }),
     isStudentAccount(db, userId),
+    parentWays(db, userId),
     db.membership.findFirst({ where: { userId, active: true }, select: { id: true } }),
+    studentSlotsInUse(db, userId),
   ]);
 
   const admin = user?.isPlatformAdmin ?? false;
   const isParent = childLinks.length > 0;
-  const showStudentView = !admin && !isParent && (studentAccount || !membership);
-  const showParentView = !admin && !studentAccount;
+  const showStudentView = !admin && (studentAccount || (!isParent && !membership));
+  const showParentView = !admin && (isParent || ways === "every");
+  const parents = parentRows.filter(
+    (link) => link.source === "STUDENT_INVITE" || records.some((record) => opensRecord(link, record, rowOf(record, link.parentUserId))),
+  );
 
   return {
     showParentView,
     showStudentView,
-    children: childLinks.map((link) => ({
-      linkId: link.id,
-      firstName: link.studentUser.firstName,
-      lastName: link.studentUser.lastName,
-      firstNameAr: link.studentUser.firstNameAr,
-      lastNameAr: link.studentUser.lastNameAr,
-      since: link.createdAt,
-      branches: [...new Map(link.studentUser.studentProfiles.map(({ center }) => [center.name, center])).values()],
-    })),
-    parents: parentRows.map((link) => ({
+    children: childLinks.map((link) => {
+      const name = childNameOf(link);
+      return {
+        linkId: link.id,
+        firstName: name.firstName ?? "",
+        lastName: name.lastName ?? "",
+        firstNameAr: name.firstNameAr,
+        lastNameAr: name.lastNameAr,
+        since: link.createdAt,
+        branches: [...new Map(link.studentUser.studentProfiles.map(({ center }) => [center.name, { name: center.name, nameEn: center.nameEn }])).values()],
+      };
+    }),
+    parents: parents.map((link) => ({
       linkId: link.id,
       firstName: link.parentUser.firstName,
       lastName: link.parentUser.lastName,
@@ -732,6 +864,6 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       declaredParent: declaredParentPair(row),
       branch: row.issuingCenter,
     })),
-    slotsUsed: parentRows.length + invitations.length,
+    slotsUsed,
   };
 }

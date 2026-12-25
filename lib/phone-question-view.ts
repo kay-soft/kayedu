@@ -10,9 +10,11 @@ import { displayName } from "@/lib/person-name";
  */
 export function phoneQuestionViews(questions: readonly PhoneQuestion[], locale: string): { questions: PhoneQuestionView[]; oneTeacher: boolean } {
   return {
-    questions: questions.map(({ recordId, kind, branch, person, childOfMine }) => ({
+    questions: questions.map(({ recordId, kind, branch, person, forMe, forChild, childOfMine }) => ({
       recordId,
       kind,
+      forMe,
+      forChild,
       branch: branchName(branch, locale),
       person: displayName(person, locale),
       childOfMine,
@@ -20,6 +22,18 @@ export function phoneQuestionViews(questions: readonly PhoneQuestion[], locale: 
     // Only one of these can bring a teacher's past along (D-GO3-6): said before the choice.
     oneTeacher: questions.filter((question) => question.movesLogin).length > 1,
   };
+}
+
+/**
+ * What the questions are about, for the words above them (GO3B, D-GO3B-10):
+ * "me" — "Is this you?"; "child" — "Is this your child?"; "both" for an account
+ * asked either.
+ */
+export type AskedAbout = "me" | "child" | "both";
+
+export function askedAbout(questions: readonly Pick<PhoneQuestion, "forMe" | "forChild">[]): AskedAbout {
+  if (!questions.some((question) => question.forChild)) return "me";
+  return questions.some((question) => question.forMe) ? "both" : "child";
 }
 
 /** "A, B and C" in the page's language. */

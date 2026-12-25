@@ -49,6 +49,7 @@ function AccountProfileFormFields({
   phone,
   phoneState,
   asksAboutRecords,
+  asksAboutChildren,
   preferredLocale,
   className,
 }: {
@@ -63,6 +64,8 @@ function AccountProfileFormFields({
   phoneState: "confirmed" | "unconfirmed" | null;
   /** GO3: say what the number is used for ("is this you?"). */
   asksAboutRecords: boolean;
+  /** GO3B (D-GO3B-10): this account is asked "is this your child?" about its number. */
+  asksAboutChildren: boolean;
   preferredLocale: "ar" | "en";
   className?: string;
 }) {
@@ -118,6 +121,7 @@ function AccountProfileFormFields({
             />
           </Field>
           {asksAboutRecords ? <p className="text-xs text-text-secondary">{t("phoneRecords")}</p> : null}
+          {asksAboutChildren ? <p className="text-xs text-text-secondary">{t("phoneChildren")}</p> : null}
           {/* GO2: about the saved number, not the one being typed. */}
           {phoneState ? (
             <p className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 md:min-h-8">

@@ -22,13 +22,14 @@ import { ChildPurchasesCard } from "@/components/parent/child-purchases-card";
 import { childPaymentText } from "@/components/parent/child-payment-text";
 import { ChildConsentRequest } from "./child-consent";
 import { sameChild } from "./child-places";
-import { ChildSelector } from "./child-selector";
+import { ChildHeading } from "./child-heading";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
 import { sessionLabelParts } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { LinkChildPrompt } from "@/components/family/link-child-prompt";
+import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { accountPath } from "@/lib/routes";
@@ -190,7 +191,8 @@ async function loadChildSchedule(
  * at accessible branches (F3), so a pending code's (or someone else's) child
  * can never be selected, by URL or otherwise: the `?child=` param is
  * re-checked against that list below, never trusted directly. A child linked
- * but at no branch yet is named, with nothing to read.
+ * but at no branch yet is named, with nothing to read — and so, word for word,
+ * is one whose branches this parent may not see (GO3B, D-GO3B-5).
  */
 export default async function ParentPage({
   searchParams,
@@ -238,7 +240,8 @@ export default async function ParentPage({
     );
   }
 
-  // Linked, but no child is at a branch yet: nothing to read until they join one.
+  // Linked, but no branch is open to this parent: the child is at none yet, or
+  // (GO3B) at none that opened itself — the words never say which.
   if (session.children.length === 0) {
     return (
       <div className="flex flex-col gap-6">
@@ -250,6 +253,7 @@ export default async function ParentPage({
           title={t("noBranchTitle")}
           description={t("noBranch", { names: withoutBranch.map((child) => child.childName).join(locale === "ar" ? "، " : ", ") })}
         />
+        <MissingCenterHint />
       </div>
     );
   }
@@ -340,24 +344,8 @@ export default async function ParentPage({
       {/* AA12 (T51, D-AA12-9): the child's session running now, at the top. */}
       <ScheduleNow rows={nowRows} heading="parent" />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        {session.children.length > 1 ? (
-          <ChildSelector
-            options={session.children.map((child) => ({
-              id: child.studentProfileId,
-              label: `${child.childName} · ${child.centerName}`,
-            }))}
-            selectedId={selected.studentProfileId}
-            label={t("childSelectorLabel")}
-          />
-        ) : (
-          <div>
-            <p className="text-xs font-medium text-text-secondary">{t("childSelectorLabel")}</p>
-            <p className="text-sm text-text-primary">
-              {selected.childName} · {selected.centerName}
-            </p>
-          </div>
-        )}
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <ChildHeading options={session.children} selected={selected} />
 
         <ParentDateFilter
           date={dateFilter}

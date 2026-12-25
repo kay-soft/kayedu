@@ -270,7 +270,7 @@
 
 **What it is.** A migration that drops the deprecated `ParentLink` table, its `ParentLinkStatus` enum and the three relations to it (`User.parentLinks`, `StudentProfile.parentLinks`, `Center.parentLinks`), plus `gate-db`'s orphan filter on it.
 
-**Why deferred.** F3 replaced it with `FamilyLink` and copied its VERIFIED rows across (`LEGACY_VERIFIED`), and nothing reads or writes it any more — but every migration in the F3 batch is additive, so the live build and the dev database can be migrated in either order. Dropping a table is the one change that is not; it waits until the pilot has run on family links and nobody needs to look back at the old rows.
+**Why deferred.** F3 replaced it with `FamilyLink` and copied its VERIFIED rows across (`LEGACY_VERIFIED`), and nothing reads or writes it any more — but every migration in the F3 batch is additive, so the live build and the dev database can be migrated in either order. Dropping a table is the one change that is not; it waits until the pilot has run on family links and nobody needs to look back at the old rows. *(GO3B's migration reads its VERIFIED rows once, to know which branch an old link opens. Drop the table only after that migration has run on every database.)*
 
 **Depends on.** The pilot (M20 → first centre live) having run on F3's family links; a backup taken before the drop (M20's tested restore).
 
@@ -284,7 +284,7 @@
 
 **Depends on.** A support process (backlog entry 9's support tickets, or the pilot's own escalation route); OD-2 for what an admin may see of a minor's family.
 
-*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)*
+*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)* *(GO3B: a branch now closes only itself, so ending a wrong link at every branch at once is this screen, or the parent's own Unlink.)*
 
 ---
 
@@ -384,7 +384,7 @@
 
 **Why deferred.** W1 decided parents are not notified in v1 (decision 10 of the W1 prompt). A parent's reach is through `FamilyLink` (a per-child view, M16/F3), not a relation of their own, so the read-time access re-check needs a second rule ("the child is still linked, and the child still reaches the branch"), and the text would name a child — a person's name rendered in a notice, which needs its own decision on what a parent may see after a link ends.
 
-**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices.
+**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices. **Since GO3B (D-GO3B-4)** the rule must also ask `opensRecord`: a parent is told only about the branches their link opens, and a branch that closes for them hides its notices, as `hiddenFamilyNoticeIds` does for the family ones.
 
 ---
 

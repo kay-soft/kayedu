@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { confirmAccountPhone } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
 import { sendPhoneCode } from "@/lib/db/phone-codes";
-import { openPhoneQuestions } from "@/lib/db/phone-questions";
+import { openRecordQuestions } from "@/lib/db/phone-questions";
 import { shareAsk } from "@/lib/db/student-phone";
 import { redirect } from "@/lib/i18n/navigation";
 import { checkRateLimits } from "@/lib/rate-limit";
@@ -38,7 +38,7 @@ export async function sendPhoneCodeAction(_prev: SendPhoneCodeState, formData: F
  * your centers?" are asked about, so they come next — each can wait — and then `href`.
  */
 async function afterConfirming(userId: string, href: string): Promise<string> {
-  const [questions, share] = await Promise.all([openPhoneQuestions(prisma, userId), shareAsk(prisma, userId)]);
+  const [questions, share] = await Promise.all([openRecordQuestions(prisma, userId), shareAsk(prisma, userId)]);
   return questions.length > 0 || share ? phoneRecordsPath(href) : href;
 }
 

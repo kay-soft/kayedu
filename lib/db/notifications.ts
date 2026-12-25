@@ -31,10 +31,11 @@ import { queueNotificationEmails } from "../notify/email.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { displayName, localDisplayName } from "../person-name.ts";
+import { displayName, localDisplayName, type PersonNameFields } from "../person-name.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -902,6 +903,8 @@ export type NotificationSubjects = {
   organizations: Map<string, { name: string; nameEn: string | null }>;
   /** Y21: a premium teacher's platform name, for the admin's billing reminder. AA9: the other person of a family notice. */
   accounts: Map<string, { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null }>;
+  /** GO3B: the reader's own children, by account id — the name on a record they can see (`childNameOf`). */
+  children: Map<string, PersonNameFields>;
   /** Y22: an announcement's text, both languages — the reader's is picked at render. */
   announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
   /**
@@ -962,7 +965,7 @@ export async function workspaceTeacherNames(
  */
 export async function loadNotificationSubjects(
   db: Db,
-  rows: readonly Pick<Notification, "kind" | "centerId" | "payload">[],
+  rows: readonly (Pick<Notification, "kind" | "centerId" | "payload"> & Partial<Pick<Notification, "userId">>)[],
   /** Z12: the reader's language — a person named in a notice is shown in it, at read time. */
   locale: string = "en",
 ): Promise<NotificationSubjects> {
@@ -1030,9 +1033,12 @@ export async function loadNotificationSubjects(
         .filter((value): value is string => typeof value === "string"),
     ),
   ];
+  // GO3B (D-GO3B-4): the parent a family notice speaks to reads the child's name
+  // from a record they can see.
+  const parentId = rows.find((row) => row.userId && payloadStudentId(row))?.userId;
   // Y22: an announcement notice names its announcement (KayEdu's own text).
   const announcementIds = payloadIds("announcementId");
-  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts, announcements] = await Promise.all([
+  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts, announcements, children] = await Promise.all([
     centerIds.length
       ? db.center.findMany({
           where: { id: { in: centerIds } },
@@ -1118,6 +1124,7 @@ export async function loadNotificationSubjects(
           select: { id: true, titleAr: true, titleEn: true, bodyAr: true, bodyEn: true },
         })
       : Promise.resolve([]),
+    parentId ? activeChildLinks(db, parentId) : Promise.resolve([]),
   ]);
 
   return {
@@ -1134,12 +1141,18 @@ export async function loadNotificationSubjects(
     educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
     organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
     accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
+    children: new Map(children.map((link) => [link.studentUserId, childNameOf(link)])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
     // "<centerId>:<studentProfileId>" → that centre's own record's name.
     studentRecords: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
     requests: new Map(perCenter.flatMap((entry) => entry.requests.map((row) => [row.id, row] as const))),
   };
+}
+
+/** The child a parent's own notice is about. */
+function payloadStudentId(row: Pick<Notification, "kind" | "payload">): string | undefined {
+  return isIdsOnlyPayload(row.kind, row.payload) ? (row.payload as Record<string, string>).studentUserId : undefined;
 }
 
 /** AA14 (U4): a request a notice names — its type, the teacher (this branch's record, else their account) and the deadline, as they are now. */
