@@ -1106,6 +1106,9 @@ async function main() {
     "app/[locale]/(auth)/actions.ts",
     "app/[locale]/account/page.tsx",
     "lib/db/approvals.ts",
+    // GO3, approved 25 Dec 2026: "Wrong person" copies the language to the new
+    // person's record. Only for that copy — any other read here needs a new approval.
+    "lib/db/student-phone.ts",
   ];
   const rememberedReaders = ["app", "lib", "components"]
     .flatMap((entry) => sourceFiles(join(process.cwd(), entry)))

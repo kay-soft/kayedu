@@ -12,7 +12,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 | GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done |
 | GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | `check:security` UI2-LINK and SYS-STORAGE, `check:admin` (all approved) | done |
 | GO3 | One account, many centers | "Is this you?" for each center that wrote her phone on a record; only That's me opens it; a changed or new number; a parent never becomes her child | `20261227120000_go3_phone_answers` | `check:security`, `check:people`, `check:account`, `check:phone-verification` (only the five changes the prompt allows) | done; **not to `main` without GO3B** |
-| GO3B | A branch's parent link opens only that branch | A parent sees what the link was made for: one branch, or everything when the student invited them; a branch closes only itself; "Is this your child?"; "Missing a center?" | `20261228120000_go3b_parent_branches` | `check:parent`, `check:security` (only changes the prompt allows) | done; one request in "Needs your approval" |
+| GO3B | A branch's parent link opens only that branch | A parent sees what the link was made for: one branch, or everything when the student invited them; a branch closes only itself; "Is this your child?"; "Missing a center?" | `20261228120000_go3b_parent_branches` | `check:parent`, `check:security` (only changes the prompt allows) | done; `check:catalog` approved afterwards |
 
 ## Decisions register
 
@@ -23,14 +23,15 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 
 ## Needs your approval
 
-**One request is waiting, found at GO3B:**
+**Nothing is waiting.** The request found at GO3B was approved by the founder on 25 Dec 2026, applied, and passes:
 
-- **`check:catalog`, AA13, "no name is resolved by the account's remembered User.locale"**. It fails until you approve: 1 failed, 185 passed.
+- **`check:catalog`, AA13, "no name is resolved by the account's remembered User.locale"**. **Approved.** Before: 1 failed, 185 passed. After, on a throwaway local database: 186 passed, 0 failed.
+  - **The founder's condition:** the exception is only for copying the language to a new person's record. Checked in the code: the file reads it once and passes it to the new person, nothing else. A comment beside the entry says so.
   - **Why:** the test lists the files that may read the language a person chose. GO3 added one: when staff choose **Wrong person**, the record gets a new person, and the person's language is copied to it. GO3 did not run this gate, so nobody saw it.
   - **OLD:** `MAY_READ_REMEMBERED_LOCALE`, a list of 3 files.
-  - **NEW (proposed):** the same list plus `"lib/db/student-phone.ts"`.
+  - **NEW:** the same list plus `"lib/db/student-phone.ts"`.
   - **Why it is safe:** the file only copies the language to the new person. `lib/db/approvals.ts`, already on the list, does the same. It shows no name with it.
-  - It was not edited, because it is not in GO3B's list of allowed changes.
+  - It was not edited during GO3B, because it was not in that prompt's list of allowed changes. No app code changed.
 
 **The three below, from GO1 and GO2, were approved by the founder on 25 Dec 2026, applied as written, and pass.** GO3 needed nothing outside the five changes its prompt allows. No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
 - **The Terms (1):** `lib/db/terms-acceptance.ts` makes one write, of `termsVersion` and `termsAcceptedAt` alone. Its only caller is the accept-terms action, with the signed-in person's own id. On a real row, nothing else changes except `updatedAt`, the row's own "last changed" time.
@@ -321,7 +322,7 @@ The three requests, as they were written:
 - Seed: Ashraf is now linked to Farida by her own invitation, not by Al Nokhba's code. Before, his link opened both branches, and the seed's own check wants both. **The seed was not run.** Until staging is seeded again, Ashraf sees Al Nokhba only.
 - Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`, `check:gate-fixtures`: all pass. On a throwaway local database, none failed: `check:parent` 212 (68 are new), `check:isolation` 64 (16 are new), `check:security` 93, `check:people` 255, `check:account` 149, `check:workspaces` 550, `check:notifications` 310, `check:phone-match` 139; and, because this touches them, `check:phone-verification` 135, `check:admin` 409, `check:branches` 68, `check:student-portal` 249, `check:rls`.
   - `check:rls` also ran on staging. It only reads, and it passes.
-  - **`check:catalog`: 185 pass, 1 fails.** GO3 caused it, not GO3B, and GO3 did not run this gate. See "Needs your approval".
+  - **`check:catalog`: 185 passed, 1 failed.** GO3 caused it, not GO3B, and GO3 did not run this gate. Fixed after your approval: 186 passed, 0 failed ("Needs your approval").
   - The new tests were tested too. Seven rules were broken on purpose, one at a time, in a copy of the code. Six were caught. The seventh (a code waiting at A must take no place at B) was not, so I added three tests for the places, and now it is caught.
 - Not run: `check:all` and e2e (GO-FINAL runs them). No gate that writes ran on staging or dev. Nothing was opened in a browser.
 - Tests written:
