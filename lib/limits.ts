@@ -96,6 +96,9 @@ export const LIMITS = {
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
+  // UI2 (D-UI2-5): the error screen's one log line, callable by anyone — generous,
+  // since a whole centre's Wi-Fi is one address.
+  errorReportPerIp: guard("account", "ip", HOUR, 120),
   // One-time codes: a parent code (F3), an assistant code (W7a), a workspace share code (W10).
   familyJoinPerUser: guard("codes", "account", HOUR, 10),
   familyJoinPerIp: guard("codes", "ip", HOUR, 10),

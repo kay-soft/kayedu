@@ -2,31 +2,40 @@
 
 - **Date:** 25 December 2026, on the branch `ui-overnight`
 - **How:** by reading the code added since the last audit (`docs/07-security-audit.md`), by direct requests to a local server on the **staging** database with the seeded accounts, and by gate cases on a throwaway local Postgres
-- **In one line:** two ways to take over a person's record are **still open** and need the founders' decision before real centers. Three problems were fixed tonight. Branch separation, permissions, money rules and exam answers held in everything that was tried.
+- **Updated at UI2 (25 December 2026):** items 1 to 4 are **closed**; item 5 is partly closed. Log: `UI2-log.md`.
+- **In one line, as found:** two ways to take over a person's record were open and needed the founders' decision before real centers. Three problems were fixed tonight. Branch separation, permissions, money rules and exam answers held in everything that was tried.
 
-## Open, worst first
+## Found, worst first
 
-### 1. High: a branch can take over a person that another center registered
+### 1. High: a branch can take over a person that another center registered — CLOSED at UI2
+
+**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant is left for the founders (D-UI2-7):** a branch that registers the person *first* with its own phone. It needs the phone link, which is off on production.
 
 - **Where:** `lib/db/account-link.ts:64` (`contactWhere`) and `:89` (`findLinkTarget`); adding by email is allowed by `lib/db/identity.ts:56` (`isLinkableMatch`).
 - **How it could be used.** Center A registered a teacher or student who has no login yet. A person working at center B adds the same person by their email. Center B now has its own contact details for them, which it may edit. The worker changes the phone or email there to their own, and signs up with it. The sign-up looks at the contact details of **every** branch, finds this person, and gives the new login **all** their records, center A's too: a teacher's classes, students and earnings, or a student's record.
 - **Shown to work** on a local database. It needs a staff member who acts in bad faith and a person with no login. `account.link` is written in the audit trail.
 - **Proposed fix.** A contact written on a branch's own record links a sign-up only when **all** of the person's records are at that one center. Otherwise only the person's own `User.phone` or `User.email` counts. This changes D-Z13, so it was not done tonight.
 
-### 2. High until M20: a sign-up's phone is not checked
+### 2. High until M20: a sign-up's phone is not checked — CLOSED on production at UI2
+
+**Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. Dev and staging still link by phone.
 
 - **Where:** `lib/auth/identity-link.ts:181`, `lib/db/account-link.ts:89`.
 - **How it could be used.** Anyone who knows the phone number on the record of a student or teacher with no login can sign up with that number and becomes that person. No code is sent to the phone.
 - **Known:** D-Z13 accepts this until M20 sends WhatsApp codes. But the parent link has a switch that is off in production (`PARENT_PHONE_AUTOLINK`, `lib/auth/auth-config.ts:31`), and the student and teacher link has **none**.
 - **Proposed fix.** The same kind of switch for this link, off in production until M20. Before real centers join, this matters more than anything else on this page.
 
-### 3. Low: an open door for filling the log
+### 3. Low: an open door for filling the log — CLOSED at UI2
+
+**Closed (D-UI2-5):** 120 an hour per network (`errorReportPerIp`, on /admin/limits).
 
 - **Where:** `app/[locale]/error-report-actions.ts:28` (`reportBoundaryErrorAction`).
 - Anyone, also signed out, can call it as often as they like. It writes one short line to the server log each time, from a fixed list of values, and nothing else.
 - **Proposed fix.** The same rate limit as the other public actions.
 
-### 4. Low: the size of an uploaded Excel file is checked late
+### 4. Low: the size of an uploaded Excel file is checked late — CLOSED at UI2
+
+**Closed (D-UI2-5):** reading stops at the limit (`lib/body-limit.ts`).
 
 - **Where:** `app/api/people-import/[kind]/route.ts:108`.
 - The size is checked from what the browser says first. A request that hides its size is read in full before it is refused. It needs a signed-in staff member with the right to register people.
@@ -35,7 +44,7 @@
 ### 5. Information
 
 - **A premium teacher and a parent's phone.** A premium teacher may add a workspace student with any parent phone. Where `PARENT_PHONE_AUTOLINK` is on, the parent with that number then sees that child. It is off in production.
-- **Teachers' phones on the Sessions page.** The page sends each teacher's branch phone to a receptionist, because the teacher picker searches by it (`app/[locale]/(center)/sessions/page.tsx:233`). A receptionist cannot open the Teachers page.
+- **Teachers' phones on the Sessions page.** The page sends each teacher's branch phone to a receptionist, because the teacher picker searches by it (`app/[locale]/(center)/sessions/page.tsx:233`). A receptionist cannot open the Teachers page. **Closed at UI2:** the phone goes only to who may open it.
 - **The Content-Security-Policy only reports** (`next.config.ts:51`). It does not block yet. In the backlog.
 - **Every page carries all the texts of its language**, about 400 KB before compression. No secrets are in them. It makes pages heavier on a phone.
 
@@ -48,7 +57,7 @@
 
 - The critical one (`cross-spawn`) is in developer tools only.
 - In production: `prisma`, `@prisma/config` and `effect` (its command line, not the running app); `exceljs` through `unzipper` (a fault in a way of reading files that KayEdu does not use); `uuid`; and `semver`.
-- Each fix needs a new major version of a package. Do it as its own task, with the full test suite.
+- Most fixes in production need a new major version of a package. Do it as its own task, with the full test suite. The list, package by package, is in `UI2-log.md`.
 
 ## Fixed tonight
 

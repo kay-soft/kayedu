@@ -229,8 +229,9 @@ export default async function SessionsPage({
     value: teacher.userId,
     label: localDisplayName(teacher, teacher.user, locale),
     altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
-    // The centre's own phone for them (docs/01 §6) — what the picker searches.
-    phone: teacher.phone,
+    // The centre's own phone for them (docs/01 §6) — what the picker searches,
+    // sent only to who may open the Teachers page (UI2, D-UI2-5).
+    phone: ctxCan(ctx, "teacher.manage") ? teacher.phone : null,
     defaultSubjectId: teacher.user.defaultSubjectId,
   }));
   // `scoped(ctx)`'s catalog lists already resolve `.name` to this centre's own

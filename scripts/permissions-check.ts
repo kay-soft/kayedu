@@ -92,7 +92,9 @@ import {
 } from "../lib/db/provision.ts";
 import { CENTER_NAV, TEACHER_NAV, navForExperience, withoutEmptyWorkbooks } from "../components/shell/nav.ts";
 import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
-import { pageGateFor } from "./lib/nav-gates.ts";
+import { pageFileFor, pageGateFor } from "./lib/nav-gates.ts";
+import { ownPendingRequests } from "../lib/db/own-requests.ts";
+import { ROUTES } from "../lib/routes.ts";
 import {
   grantMembershipBranch,
   loadPermissionGrants,
@@ -1126,6 +1128,10 @@ async function checkProvisioningBaseline() {
   // the one its page asserts.
   for (const [experience, defs] of [["center", CENTER_NAV], ["teacher", TEACHER_NAV]] as const) {
     const differing = defs.filter((def) => {
+      // UI2 (D-UI2-4), OLD -> NEW: the teacher's Approvals page opens for any
+      // teacher, and without the permission shows only their own requests —
+      // asserted by itself just below, so it is not compared here.
+      if (experience === "teacher" && def.href === ROUTES.teacherApprovals) return false;
       const page = pageGateFor(experience, def.href);
       return page.found && page.permission !== (def.permission ?? null);
     });
@@ -1137,6 +1143,55 @@ async function checkProvisioningBaseline() {
     const unresolved = defs.filter((def) => !pageGateFor(experience, def.href).found);
     check(`Every ${experience} nav item has a page file to compare against`, unresolved.length === 0, unresolved.map((d) => d.href).join(", "));
   }
+
+  // UI2 (D-UI2-4), OLD -> NEW: "the page needs the same permission as its menu
+  // item" -> "any teacher may open it, and without that permission sees only
+  // their own requests" (AA14, U4). Every read of a student's request comes
+  // after the permission.
+  const approvalsFile = pageFileFor("teacher", ROUTES.teacherApprovals);
+  const approvals = approvalsFile ? readSource(approvalsFile).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "") : "";
+  const withoutGrant = approvals.slice(approvals.indexOf("if (granting.length === 0) {"), approvals.indexOf("await requirePermission(granting[0]"));
+  const firstRead = approvals.search(/scoped\(branch\)|getPendingTeacherApprovalCounts\(branch\)|\.listPending/);
+  const gateAt = approvals.indexOf('await requirePermission(granting[0], "reservation.manage.own")');
+  check(
+    "/teacher/approvals: only branches that grant reservation.manage.own are read, and only after it is required",
+    /const granting = scope\.inView\.filter\(\(branch\) => ctxCan\(branch, "reservation\.manage\.own"\)\)/.test(approvals) &&
+      /branchesInView\(\{ \.\.\.scope, inView: granting \}/.test(approvals) &&
+      gateAt > 0 && firstRead > gateAt &&
+      TEACHER_NAV.find((def) => def.href === ROUTES.teacherApprovals)?.permission === "reservation.manage.own",
+  );
+  check(
+    "/teacher/approvals: without the permission it returns the teacher's own requests and nothing else",
+    /<OwnPendingRequests teacherUserId=\{scope\.user\.id\} \/>/.test(withoutGrant) &&
+      /return \(/.test(withoutGrant) &&
+      !/scoped\(|prisma|listPending|ApprovalCounts/.test(withoutGrant),
+  );
+  const mine = await staffMember(seeded.id, "own-requests", "TEACHER");
+  const theirs = await staffMember(seeded.id, "other-requests", "TEACHER");
+  for (const [centerId, requestedBy] of [[seeded.id, mine.id], [seeded.id, theirs.id], [bare.id, theirs.id]]) {
+    const payload = { dayOfWeek: 1, startTime: "16:00", endTime: "18:00", capacity: 10 };
+    const at = new Date();
+    // One waiting for the branch, one the branch changed and the teacher has still to answer.
+    await prisma.changeRequest.create({ data: scopedData(centerId, { type: "NEW_CLASS" as const, requestedBy, payload }) });
+    await prisma.changeRequest.create({
+      data: scopedData(centerId, {
+        type: "NEW_CLASS" as const,
+        requestedBy,
+        payload,
+        status: "AWAITING_TEACHER" as const,
+        counterPayload: payload,
+        counterBy: seedOwner.id,
+        counterAt: at,
+        confirmBy: new Date(at.getTime() + 24 * 60 * 60 * 1000),
+      }),
+    });
+  }
+  const listed = await ownPendingRequests(prisma, mine.id);
+  check(
+    "/teacher/approvals: another teacher's request is never returned",
+    listed.length === 2 && listed.every((row) => row.requestedBy === mine.id),
+    JSON.stringify(listed.map((row) => [row.status, row.requestedBy === mine.id])),
+  );
 }
 
 main()

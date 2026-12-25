@@ -23,8 +23,10 @@ import {
 } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import {
+  MatchGoneError,
   createPerson,
   describeMatch,
+  isStillLinkable,
   resolveContact,
   seedLocalName,
 } from "@/lib/db/identity";
@@ -418,6 +420,8 @@ export async function addNewAttendeeAction(
         where: { userId: personId, centerId },
       });
       if (existingProfile) return existingProfile;
+      // UI2 (D-UI2-1): a sign-up may have become this person since the match.
+      if (userId && !(await isStillLinkable(tx, userId, email))) throw new MatchGoneError();
 
       const code = await claimStudentCode(tx, centerId);
       return tx.studentProfile.create({
@@ -435,6 +439,7 @@ export async function addNewAttendeeAction(
     });
     studentProfileId = profile.id;
   } catch (error) {
+    if (error instanceof MatchGoneError) return { error: "matchGone" };
     if (
       error instanceof Error &&
       "code" in error &&

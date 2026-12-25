@@ -11,7 +11,7 @@ import { unpacksWithin } from "../xlsx-guard.ts";
 import { studentCreateSchema, teacherCreateSchema } from "../validation/people.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystems, centerGrades, listCatalogSubjects } from "./catalog.ts";
-import { describeMatch, resolveContact } from "./identity.ts";
+import { MatchGoneError, describeMatch, resolveContact } from "./identity.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { writeNewStudent } from "./student-writes.ts";
 import { addTeacherMembership, isUniqueViolation } from "./teacher-membership.ts";
@@ -550,6 +550,7 @@ async function writePlan(tx: Tx, plan: Plan, centerId: string, actorUserId: stri
 
 function failureOf(error: unknown): string {
   if (error instanceof RowRefused) return error.reason;
+  if (error instanceof MatchGoneError) return "matchGone";
   if (isUniqueViolation(error)) return "contactInUse";
   return "writeFailed";
 }

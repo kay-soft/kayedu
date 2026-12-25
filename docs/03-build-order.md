@@ -1453,9 +1453,17 @@ Instructions: `docs/UI1-overnight.md`; log: `docs/batch-UI-log.md`; decisions D-
 
 **Built:** the failing checks of AA14 looked into (two wait for approval); one form, one record on Pay teacher, workbook stock and Add expense (migration `20261225000000_ui1_mutation_kinds`, on staging and dev); every page looked at from 360 to 3840 pixels wide, in both languages and both themes (`04-design-system.md` §19); a security and function report with three fixes (`12-ui1-security-and-function-check.md`); the logo's folder, command and guide (`11-logo-placement.md`).
 
-**Before real centers:** items 1 and 2 of `12-ui1-security-and-function-check.md`.
+**Before real centers:** items 1 and 2 of `12-ui1-security-and-function-check.md` (closed at UI2).
 
 **Not run:** `check:all`, `gates:users` and the full e2e suite.
+
+#### UI2 — The four approvals, and the sign-up security fix (25 Dec 2026)
+
+Instructions: `docs/UI2-approvals.md`; log: `docs/UI2-log.md`; decisions D-UI2-1…8. No migration.
+
+**Built:** a contact on a branch's record links a sign-up only while the person is nobody else's; `SIGNUP_PHONE_AUTOLINK`, off on production until M20; the two out-of-date checks; three small fixes from docs/12 (`errorReportPerIp`, `lib/body-limit.ts`, teachers' phones on Sessions).
+
+**Done when:** `check:security`, `check:permissions`, `check:people` and `check:parent` pass, with the attack tests that failed before the fix. **Before M20 turns the phone link on:** D-UI2-7.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

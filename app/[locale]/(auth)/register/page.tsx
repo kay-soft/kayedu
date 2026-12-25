@@ -5,6 +5,7 @@ import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { branchName } from "@/lib/branch-name";
+import { signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
 import { catalogLabel } from "@/lib/catalog";
 import { listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -62,6 +63,7 @@ export default async function RegisterPage({
           defaultIntent={defaultIntent}
           subjects={subjects}
           invite={joining ?? undefined}
+          phoneLinks={signupPhoneAutoLinkEnabled()}
         />
       </AuthCard>
       {/* Z14 (D-Z14): an invited Owner already knows; everyone else may not. */}

@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient, Role } from "@prisma/client";
 // Next.js runtime, the same reason lib/db/class-sessions.ts is written this way.
 import {
   createPerson,
+  isStillLinkable,
   describeMatch,
   resolveContact,
   seedLocalName,
@@ -203,6 +204,8 @@ export async function addTeacherMembership(
   if (options.linkUserId !== matched.id) return fail("matchFound", match);
 
   if (match.existingHere === "teacher" || !match.linkable) return fail("alreadyTeacher", match);
+  // UI2 (D-UI2-1): a sign-up may have become this person since the match.
+  if (!(await isStillLinkable(tx, matched.id, email))) return fail("matchGone");
 
   // Re-activating a former teacher is the same membership coming back, not a
   // second one — Membership is unique on (userId, centerId, role). Either way,

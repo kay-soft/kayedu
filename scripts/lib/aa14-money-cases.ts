@@ -13,6 +13,7 @@ import type { PrismaClient } from "@prisma/client";
 
 import { childPurchases, childSessionPayments, shownPayment } from "../../lib/db/child-money.ts";
 import { listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
+import { recheckInAttendee } from "../../lib/db/attendance.ts";
 import { voidPayment } from "../../lib/db/payments.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { createWorkbook, sellWorkbook, voidWorkbookSale } from "../../lib/db/workbooks.ts";
@@ -91,6 +92,9 @@ export function childMoneyCases(prisma: PrismaClient, check: Check): Promise<voi
       sameJson(await of(back.studentProfileId), { amount: 12_000, state: "REFUNDED" }) &&
         sameJson(await of(again.studentProfileId), { amount: 12_000, state: "VOIDED" }),
     );
+    // A void resets the attendance, so the desk checks them in again first (UI2: the set-up lacked it).
+    const back2 = await recheckInAttendee(prisma, { centerId, attendeeId: again.id, recordedBy: desk.user.id }, { now: NOW });
+    if (!back2.ok) throw new Error(back2.error);
     await pay(again.id);
     check("Paid again after a void: the standing payment is the one shown", sameJson(await of(again.studentProfileId), { amount: 12_000, state: "PAID" }));
 

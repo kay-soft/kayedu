@@ -296,6 +296,7 @@
       "inviteSubtitle": "Create your account to accept the invitation.",
       "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
       "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history.",
+      "phoneHintPlain": "An Egyptian mobile. It is your account's number.",
       "subject": "Subject you teach",
       "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
       "subjectNone": "Choose later"
@@ -6292,6 +6293,7 @@
       "teachRequestPerUser": "Teacher requests per account",
       "teachRequestPerIp": "Teacher requests per network",
       "roomAvailabilityPerUser": "Free-room checks per teacher",
+      "errorReportPerIp": "Error reports per network",
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
       "workspaceShareCodePerUser": "Workspace share codes and registration links made per teacher",
@@ -8279,7 +8281,7 @@
       "sameAccount": "This is already this person's account.",
       "alreadyLinked": "This person is already linked to an account.",
       "notLinked": "This person isn't linked to an account.",
-      "recordElsewhere": "This person also has another record on KayEdu, so staff can't link an account to it here. They can create their account with the phone or email on their record.",
+      "recordElsewhere": "This person also has another record on KayEdu, so staff can't link an account to it here. Contact KayEdu.",
       "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
       "notFound": "This record no longer exists.",
       "forbidden": "You are not allowed to do this.",
@@ -8529,7 +8531,7 @@
           "body": "Students check in and pay, teachers are paid per session, and your classes appear on Explore."
         }
       },
-      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, your account joins that record by your mobile number."
+      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, ask it to link your account to your record."
     },
     "faq": {
       "title": "Questions centers ask",

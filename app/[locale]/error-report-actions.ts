@@ -2,7 +2,9 @@
 
 import { z } from "zod";
 
+import { clientIp } from "@/lib/auth/request-ip";
 import { ERROR_BOUNDARIES } from "@/lib/error-boundaries";
+import { checkRateLimits } from "@/lib/rate-limit";
 
 const reportSchema = z.object({
   boundary: z.enum(ERROR_BOUNDARIES),
@@ -22,8 +24,10 @@ const reportSchema = z.object({
  *
  * Ids and closed values only: the boundary from a fixed list, the digest, the
  * error's class name. Never the path, the message or anything about who was
- * signed in. It reads and writes nothing else, needs no session (a signed-out
- * page can fail) and answers whether it logged.
+ * signed in. It needs no session (a signed-out page can fail) and answers
+ * whether it logged. UI2 (D-UI2-5): anyone can call it, so it is counted per
+ * client address like the other public actions (`errorReportPerIp`) and writes
+ * no line past the limit; `onRequestError` logs every server failure anyway.
  */
 export async function reportBoundaryErrorAction(input: {
   boundary: string;
@@ -32,6 +36,7 @@ export async function reportBoundaryErrorAction(input: {
 }): Promise<{ logged: boolean }> {
   const parsed = reportSchema.safeParse(input);
   if (!parsed.success) return { logged: false };
+  if (!(await checkRateLimits([{ name: "errorReportPerIp", key: await clientIp() }]))) return { logged: false };
   const { boundary, digest, name } = parsed.data;
   console.error(
     `[kayedu] error boundary=${boundary} digest=${digest ?? "none (client-side error)"} error=${name ?? "unknown"}`,

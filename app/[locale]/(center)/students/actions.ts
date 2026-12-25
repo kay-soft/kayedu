@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db/client";
 import {
   deletePersonIfOrphaned,
   describeMatch,
+  MatchGoneError,
   resolveContact,
   seedLocalName,
 } from "@/lib/db/identity";
@@ -301,6 +302,7 @@ export async function createStudentAction(
     revalidateStudentList(locale);
     return { status: "created" };
   } catch (error) {
+    if (error instanceof MatchGoneError) return { error: "matchGone" };
     if (
       error instanceof Error &&
       "code" in error &&
