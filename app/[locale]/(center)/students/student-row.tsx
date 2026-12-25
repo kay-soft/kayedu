@@ -44,9 +44,9 @@ export function StudentRow({
   });
 
   return (
-    <li className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:transition-ui md:hover:bg-surface-hover">
-      <div className="flex min-w-0 flex-col md:w-24 md:shrink-0">
-        <span className="text-xs text-text-secondary md:sr-only">
+    <li className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3 tbl:transition-ui tbl:hover:bg-surface-hover">
+      <div className="flex min-w-0 flex-col tbl:w-24 tbl:shrink-0">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.code")}
         </span>
         <span className="truncate text-sm tabular-nums text-text-secondary">
@@ -54,51 +54,52 @@ export function StudentRow({
         </span>
       </div>
 
-      <div className="order-first col-span-2 flex min-w-0 flex-col md:order-none md:col-span-1 md:flex-1">
+      <div className="order-first col-span-2 flex min-w-0 flex-col tbl:order-none tbl:col-span-1 tbl:flex-1">
         <span className="sr-only">
           {t("columns.name")}
         </span>
         <Link
           href={ROUTES.centerStudent(student.studentProfileId)}
-          className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium"
+          className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
         >
           {student.name}
         </Link>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.grade")}
         </span>
-        <span className="truncate text-sm text-text-secondary">
+        <span className="text-sm break-words text-text-secondary">
           {student.gradeName ?? "—"}
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">
+      <div className="col-span-2 flex min-w-0 flex-1 flex-col">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.contact")}
         </span>
-        <span className="truncate text-sm text-text-secondary">
+        <span className="text-sm break-words text-text-secondary">
           <Ltr>{student.contact ?? "—"}</Ltr>
         </span>
       </div>
 
-      <div className="md:w-24 md:shrink-0">
+      <div className="self-center tbl:w-24 tbl:shrink-0">
         <Badge variant={student.active ? "success" : "neutral"}>
           {student.active ? tCommon("active") : tCommon("inactive")}
         </Badge>
       </div>
 
-      <div className="col-span-2 flex shrink-0 flex-col gap-2 sm:flex-row md:col-span-1 md:w-36 md:justify-end">
+      {/* UI1: a rare verb stays quiet and small, on the card's last line beside the status. */}
+      <div className="flex shrink-0 justify-end tbl:w-36">
 
         {canManage ? (
           student.active ? (
             // Deactivating asks first (docs/04 §14.6); activating is one tap.
             <ConfirmAction
               label={tCommon("deactivate")}
-              variant="outline"
-              triggerClassName="h-11 w-full px-4 md:w-auto"
+              variant="ghost"
+              triggerClassName="-me-2 h-11 px-3 text-text-secondary md:h-10"
               title={t("deactivateConfirm.title", { name: student.name })}
               description={t("deactivateConfirm.body")}
               action={formAction}
@@ -109,7 +110,7 @@ export function StudentRow({
               <input type="hidden" name="locale" value={locale} />
               <input type="hidden" name="studentProfileId" value={student.studentProfileId} />
               <input type="hidden" name="active" value="true" />
-              <Button type="submit" variant="ghost" className="h-11 w-full px-4 md:w-auto">
+              <Button type="submit" variant="ghost" className="-me-2 h-11 px-3 md:h-10">
                 {tCommon("activate")}
               </Button>
             </form>
@@ -118,7 +119,7 @@ export function StudentRow({
       </div>
 
       {state.error ? (
-        <div className="col-span-2 md:w-full md:basis-full">
+        <div className="col-span-2 tbl:w-full tbl:basis-full">
           <FormMessage>{tErrors(state.error)}</FormMessage>
         </div>
       ) : null}

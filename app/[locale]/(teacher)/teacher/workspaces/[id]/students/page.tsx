@@ -15,6 +15,7 @@ import { GenerateParentCodeButton } from "@/app/[locale]/(center)/students/[id]/
 import type { SlipTexts } from "@/components/family/parent-code-slip";
 import { Ltr } from "@/components/shared/ltr";
 import { RevokeShareCodeButton, ShareCodeButton } from "@/components/teacher/workspaces/workspace-share-code-controls";
+import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageSection } from "@/components/shared/page-section";
 import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace-context";
@@ -98,10 +99,10 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
       description={t("description")}
       action={
         writable ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <RowActions className="sm:justify-end">
             <AddWorkspaceStudentButton workspaceId={ctx.center.id} grades={gradeOptions} systems={systemOptions} />
             <CopyWorkspaceStudentButton workspaceId={ctx.center.id} groups={copyGroups} />
-          </div>
+          </RowActions>
         ) : undefined
       }
     >
@@ -141,7 +142,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                 </p>
               ) : null}
               {writable ? (
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+                <RowActions>
                   <WorkspaceParentButton
                     workspaceId={ctx.center.id}
                     studentProfileId={student.id}
@@ -159,6 +160,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                     workspaceId={ctx.center.id}
                     studentProfileId={student.id}
                     replacing={false}
+                    quiet
                     disabled={false}
                     disabledReason=""
                     slip={{
@@ -168,10 +170,10 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                       en: slipText(slipEn),
                     }}
                   />
-                </div>
+                </RowActions>
               ) : null}
               {!student.linked ? (
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                <RowActions>
                   {writable ? (
                     <ShareCodeButton
                       workspaceId={ctx.center.id}
@@ -189,7 +191,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                       expiresLabel={formatDateTime(activeCodes.get(student.id)!, dateLocale, DEFAULT_TIMEZONE)}
                     />
                   ) : null}
-                </div>
+                </RowActions>
               ) : null}
             </li>
           ))}

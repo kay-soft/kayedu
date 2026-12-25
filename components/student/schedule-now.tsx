@@ -50,7 +50,7 @@ export async function ScheduleNow({ rows, heading }: { rows: NowRow[]; heading: 
             className="flex flex-col gap-2 rounded-xl border border-success/30 bg-success-bg p-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-text-primary">{row.title}</p>
+              <p className="break-words text-sm font-semibold text-text-primary">{row.title}</p>
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                 {row.details.map((detail, index) => (
                   <span key={index} dir="auto">

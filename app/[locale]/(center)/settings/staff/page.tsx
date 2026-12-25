@@ -120,8 +120,8 @@ export default async function StaffSettingsPage() {
       member.userId !== ctx.user.id &&
       (member.role !== "OWNER" || canManageOwners),
   }));
-  // Activate + Remove is two buttons; the column is sized for the widest row.
-  const actionsSize = rows.some((row) => row.canRemove) ? "default" : "narrow";
+  // UI1: a former member has two buttons, one above the other; a wider column for them broke every email at 1280px.
+  const actionsSize = "narrow";
 
   // Cross-branch grants (M12) — OWNER only, and only meaningful when this
   // organization actually has a second branch to grant.
@@ -184,7 +184,7 @@ export default async function StaffSettingsPage() {
               <SettingsListHeader
                 columns={[
                   { key: "name", label: t("columns.name") },
-                  { key: "role", label: t("columns.role"), className: "w-64 shrink-0" },
+                  { key: "role", label: t("columns.role"), className: "w-56 shrink-0" },
                 ]}
                 statusLabel={tCommon("status")}
                 actionsLabel={tCommon("actions")}

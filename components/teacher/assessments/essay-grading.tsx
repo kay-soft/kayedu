@@ -81,7 +81,7 @@ function EssayGradingFormFields({
 
         {children}
 
-        <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="sticky bottom-0 z-10 short:static -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 flex-col" aria-live="polite">
             <span className="text-sm font-medium text-text-primary">
               {t(status === "GRADED" ? "barGraded" : "barPending")}

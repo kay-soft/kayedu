@@ -74,7 +74,7 @@ export function RevenueBreakdown({
             columns,
           )}
         >
-          <span className="truncate text-sm font-medium text-text-primary" dir="auto">
+          <span className="break-words text-sm font-medium text-text-primary" dir="auto">
             {row.name}
           </span>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 md:contents">

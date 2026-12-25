@@ -36,7 +36,7 @@ export default async function AccountSuspendedPage() {
           <Ban className="mt-0.5 size-5 shrink-0 text-danger-fg" aria-hidden />
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-xs font-medium text-text-secondary">{t("reasonLabel")}</p>
-            <p className="text-sm break-words whitespace-pre-line text-text-primary">{user!.bannedReason}</p>
+            <p className="text-sm break-words whitespace-pre-line text-text-primary"><bdi>{user!.bannedReason}</bdi></p>
           </div>
         </div>
         <p className="text-sm text-text-secondary">{t("contact")}</p>

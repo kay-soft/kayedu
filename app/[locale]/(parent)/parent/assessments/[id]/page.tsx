@@ -95,7 +95,7 @@ export default async function ParentAssessmentPage({
           </div>
         }
       />
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4" data-parent-assessment>
+      <div className="flex w-full max-w-2xl flex-col gap-4" data-parent-assessment>
         <FormMessage tone="info">{t("readOnly")}</FormMessage>
         <Card>
           <CardContent className="flex flex-col gap-3 text-sm">

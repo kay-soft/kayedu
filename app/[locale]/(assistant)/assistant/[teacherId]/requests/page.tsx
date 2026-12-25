@@ -105,7 +105,8 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle", { teacher: scope.link.teacherName })} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* UI1: the short form and the teacher's requests share one column, so the long form leaves no hole beside it. */}
+      <div className="grid gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
         <Card>
           <CardHeader>
             <CardTitle as="h2">{tSessions("request.title")}</CardTitle>
@@ -125,7 +126,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
             />
           </CardContent>
         </Card>
-        <Card>
+        <Card className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <CardHeader>
             <CardTitle as="h2">{tClasses("request.title")}</CardTitle>
             <CardDescription>{tClasses("request.description")}</CardDescription>
@@ -144,7 +145,6 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
             />
           </CardContent>
         </Card>
-      </div>
 
       <Card>
         <CardHeader>
@@ -224,6 +224,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
           )}
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

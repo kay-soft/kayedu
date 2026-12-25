@@ -56,7 +56,7 @@ export function BookedNotArrived({
           >
             <div className="flex min-w-0 items-center gap-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-text-primary">{student.name}</p>
+                <p className="break-words text-sm font-medium text-text-primary">{student.name}</p>
                 <p className="text-xs text-text-muted" dir="ltr">
                   {student.studentCode}
                 </p>

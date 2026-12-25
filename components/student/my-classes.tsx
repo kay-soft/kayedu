@@ -87,7 +87,7 @@ export async function MyClassCards({
   }
 
   return (
-    <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
       {await Promise.all(
         items.map(async (item) => {
           const href = classHref(item);
@@ -121,8 +121,8 @@ export async function MyClassCards({
                       {item.nextSession ? sessionLine(item.nextSession, locale) : t("noNextSession")}
                     </p>
                   </div>
-                  <div className="mt-auto flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap">
-                    <LinkButton href={href} variant="outline" className="w-full sm:w-auto">
+                  <div className="mt-auto grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2 pt-1">
+                    <LinkButton href={href} variant="outline" className="w-full">
                       {t("open")}
                     </LinkButton>
                     {renderAction ? renderAction(item) : null}
@@ -196,7 +196,8 @@ export async function MyClassSessionsCard({
         {sessions.length === 0 ? (
           <EmptyState compact icon={<CalendarDays />} title={t("noSessions")} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          // One column in the class page's third, side by side when the card has the page's width (UI1).
+          <ul className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
             {sessions.map((session) => (
               <li key={session.id}>
                 <MyClassRowLink href={sessionHref(session)}>

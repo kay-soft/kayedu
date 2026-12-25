@@ -55,10 +55,12 @@ import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations
 import { linkAccountByHand, parseAccountLookup, unlinkAccount } from "../lib/db/account-link.ts";
 import {
   countOtherCenterRelations,
+  MatchGoneError,
   createPerson,
   describeMatch,
   resolveContact,
 } from "../lib/db/identity.ts";
+import { writeNewStudent } from "../lib/db/student-writes.ts";
 import { revenueTotalsRollup } from "../lib/db/organizations.ts";
 import {
   acceptFamilyCode,
@@ -118,6 +120,8 @@ import { resolveCardLayout } from "../lib/id-card.ts";
 import { likeSearchToken } from "../lib/like.ts";
 import { studentSearchWhere } from "../lib/search.ts";
 import { writeRefusal } from "./lib/env.ts";
+import { readBodyWithin } from "../lib/body-limit.ts";
+import { unpacksWithin } from "../lib/xlsx-guard.ts";
 import { boundSearchArgs, parseActionArgs, SEARCH_QUERY_MAX, searchArgs } from "../lib/validation/action-args.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -401,6 +405,21 @@ async function main() {
     const relinked = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student", lookup }) : null;
     const victimRelinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
 
+    // UI1 (D-UI1-9): a person another centre also holds is never given a login
+    // from here — it would open that centre's records — nor is a teacher of this
+    // branch through their student record.
+    const shared = await person("Shared", { email: EMAIL("shared") });
+    await prisma.membership.create({ data: scopedData(otherCenter.id, { userId: shared.id, role: "TEACHER" as const }) });
+    await makeStudent(orgCenter.id, shared);
+    const both = await person("Both", {});
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: both.id, role: "TEACHER" as const }) });
+    await makeStudent(orgCenter.id, both);
+    await signUp({ id: randomUUID(), email: EMAIL("blank-b") });
+    const ownBlank = { kind: "email" as const, value: EMAIL("blank-b") };
+    const linkElsewhere = await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: shared.id, relation: "student", lookup: ownBlank });
+    const linkTeacherHere = await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: both.id, relation: "student", lookup: ownBlank });
+    const stillNoLogin = await prisma.user.count({ where: { id: { in: [shared.id, both.id] }, authId: null } });
+
     const unconfirmed = await resolveAppIdentity(
       prisma,
       { id: randomUUID(), email: EMAIL("unconfirmed"), email_confirmed_at: null },
@@ -445,6 +464,10 @@ async function main() {
       ["unlink: the login is a blank account, the record has no login, audited", unlinked.ok && blank !== null && blank.id !== victim.id && victimUnlinked.authId === null && (await prisma.auditLog.count({ where: { action: "account.unlink", entityId: victim.id } })) === 1],
       ["link by hand: refused for an account that already is someone", inUse !== null && !inUse.ok && inUse.error === "accountInUse"],
       ["link by hand: the blank account's login moves onto the person", Boolean(relinked?.ok) && victimRelinked.authId === authByEmail.id],
+      ["UI1: link by hand is refused for a person another centre also holds", !linkElsewhere.ok && linkElsewhere.error === "recordElsewhere"],
+      ["UI1: link by hand is refused for this branch's teacher through their student record", !linkTeacherHere.ok && linkTeacherHere.error === "recordElsewhere"],
+      ["UI1: neither of them got a login", stillNoLogin === 2],
+      ["UI1: the lookup budget covers the link itself, not only the search", (() => { const body = exportedBody("app/[locale]/(center)/account-link-actions.ts", "linkAccountAction"); return body.indexOf("checkRateLimits(") > 0 && body.indexOf("checkRateLimits(") < body.indexOf('intent === "find"') && body.indexOf("checkRateLimits(") < body.indexOf("linkAccountByHand("); })()],
       ["REQUIRE_EMAIL_CONFIRMATION=true + unconfirmed email → no user, no link", unconfirmed.kind === "unconfirmed"],
       ["production without REQUIRE_EMAIL_CONFIRMATION refuses to resolve anyone", productionRefused],
       ["production guard flags an auto-confirming project", productionAuthProblems(prodEnv, { mailer_autoconfirm: true }).length > 0],
@@ -459,6 +482,262 @@ async function main() {
       ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /options\.requireEmailConfirmation && !user\.emailVerifiedAt/.test(invite) &&
         inviteCallers.every((body) => /acceptInvitationFor\([\s\S]*requireEmailConfirmation: requireEmailConfirmation\(\)/.test(body))],
     ];
+  });
+
+  // UI2 (D-UI2-1, approved old -> new): "a phone or email on any branch's
+  // record links the sign-up" -> "only when everything that person has is at
+  // that one branch; otherwise only the person's own phone or email".
+  await assertSec("UI2-LINK", "a contact typed on one branch's record never opens a person another branch also holds", async () => {
+    const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
+    let counter = 0;
+    /** A first sign-in with this contact; the email is a fresh one unless given. */
+    const signUp = async (contact: { phone?: string; email?: string }, env: Record<string, string> = devEnv) => {
+      counter += 1;
+      const id = randomUUID();
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
+      const identity = await resolveAppIdentity(
+        prisma,
+        {
+          id,
+          email: contact.email ?? EMAIL(`ui2-login-${counter}`),
+          email_confirmed_at: new Date().toISOString(),
+          user_metadata: { first_name: "Mallory", last_name: "Login", ...(contact.phone ? { phone: contact.phone } : {}) },
+        },
+        env,
+      );
+      if (identity.kind === "user") createdUserIds.add(identity.user.id);
+      return identity;
+    };
+    /** Someone centre A (`otherCenter`) registered, known by their own email. */
+    const person = async (tag: string, contact: { phone?: string; email?: string | null } = {}) => {
+      const user = await createPerson(
+        { firstName: "Victim", lastName: tag, email: contact.email === undefined ? EMAIL(`ui2-${tag}`) : contact.email, phone: contact.phone ?? null, altPhone: null, locale: "en" },
+        prisma,
+      );
+      createdUserIds.add(user.id);
+      return user;
+    };
+    const teacherAt = (centerId: string, userId: string, data: { phone?: string; email?: string; active?: boolean } = {}) =>
+      prisma.membership.create({ data: scopedData(centerId, { userId, role: "TEACHER" as const, joinedAt: new Date(), ...data }) });
+    const loginOf = async (userId: string) => (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).authId;
+    /** Nobody was linked: a normal new account, and nothing that says a record exists. */
+    const notLinked = async (identity: Awaited<ReturnType<typeof signUp>>, victimId: string) =>
+      identity.kind === "user" &&
+      identity.user.id !== victimId &&
+      (await loginOf(victimId)) === null &&
+      (await prisma.notification.count({ where: { userId: identity.user.id } })) === 0 &&
+      (await prisma.auditLog.count({ where: { action: "account.link", entityId: victimId } })) === 0;
+
+    // 1. The attack, as docs/12 describes it, on a teacher: centre B adds the
+    //    person by email, types its own phone (or email) on its record, signs up.
+    const attack = async (tag: string, own: { phone?: string; email?: string }) => {
+      const victim = await person(tag);
+      await teacherAt(otherCenter.id, victim.id);
+      const added = await prisma.$transaction((tx) =>
+        addTeacherMembership(
+          tx,
+          orgCenter.id,
+          { firstName: "Victim", lastName: tag, email: EMAIL(`ui2-${tag}`), phone: null, altPhone: null, locale: "en" },
+          { actorUserId: manager.id, linkUserId: victim.id, via: "teacher.add", refusePrivileged: false },
+        ),
+      );
+      if (!added.ok || added.userId !== victim.id) throw new Error(`the attack's own set-up failed: ${tag}`);
+      await prisma.membership.updateMany({ where: { id: added.membershipId, centerId: orgCenter.id }, data: own });
+      return { victim, identity: await signUp(own) };
+    };
+    const byPhone = await attack("att-phone", { phone: await freePhone() });
+    const byEmail = await attack("att-email", { email: EMAIL("ui2-mallory") });
+
+    // 2. The same on a student.
+    const student = await person("att-student");
+    await makeStudent(otherCenter.id, student, { email: EMAIL("ui2-att-student") });
+    const studentPhone = await freePhone();
+    await makeStudent(orgCenter.id, student, { phone: studentPhone });
+    const byStudentPhone = await signUp({ phone: studentPhone });
+
+    // 3. Whatever the other place holds counts: an ended membership, another
+    //    branch of the same centre, a workspace's profile, a class left behind.
+    const leftSubject = await prisma.catalogSubject.create({ data: { nameAr: `${PREFIX}ui2`, nameEn: `${PREFIX}ui2` } });
+    const elsewhere: [string, (userId: string) => Promise<unknown>][] = [
+      ["an ended membership", (userId) => teacherAt(otherCenter.id, userId, { active: false })],
+      ["a sister branch", (userId) => teacherAt(siblingCenter.id, userId)],
+      ["a workspace profile", async (userId) => {
+        const owner = await makeUser("ui2-ws-owner", { authId: randomUUID() });
+        const organization = await prisma.organization.create({ data: { name: `${PREFIX}ui2-ws`, ownerUserId: owner.id } });
+        const workspace = await prisma.center.create({ data: { slug: `${PREFIX}ui2-ws`, name: "UI2 workspace", kind: "PERSONAL", organizationId: organization.id } });
+        return makeStudent(workspace.id, { id: userId });
+      }],
+      ["a class they teach", async (userId) => {
+        const today = todayInTimezone("Africa/Cairo");
+        return prisma.classGroup.create({
+          data: { centerId: otherCenter.id, teacherId: userId, subjectId: leftSubject.id, startDate: addDays(today, -30), endDate: addDays(today, 30), price: 10_000 },
+        });
+      }],
+    ];
+    const elsewhereSteps: Step[] = [];
+    for (const [index, [label, hold]] of elsewhere.entries()) {
+      const victim = await person(`else-${index}`, { email: null });
+      const phone = await freePhone();
+      await teacherAt(orgCenter.id, victim.id, { phone });
+      await hold(victim.id);
+      elsewhereSteps.push([`${label} elsewhere counts: the branch's phone links nobody`, await notLinked(await signUp({ phone }), victim.id)]);
+    }
+    await prisma.classGroup.deleteMany({ where: { centerId: otherCenter.id, subjectId: leftSubject.id } });
+    await prisma.catalogSubject.delete({ where: { id: leftSubject.id } });
+
+    // 4. A record added at the same moment: centre A's insert is open while the
+    //    sign-up runs; the sign-up waits for it, then sees it.
+    const raced = await person("raced", { email: null });
+    const racedPhone = await freePhone();
+    await teacherAt(orgCenter.id, raced.id, { phone: racedPhone });
+    const desk = await gatePrisma({ sweepUsers: false });
+    let racedIdentity: Awaited<ReturnType<typeof signUp>>;
+    try {
+      let inserted!: () => void;
+      const whenInserted = new Promise<void>((done) => { inserted = done; });
+      const adding = desk.$transaction(async (tx) => {
+        await tx.membership.create({ data: scopedData(otherCenter.id, { userId: raced.id, role: "TEACHER" as const, joinedAt: new Date() }) });
+        inserted();
+        await new Promise((done) => setTimeout(done, 1_500));
+      }, WRITE_TRANSACTION_OPTIONS);
+      await whenInserted;
+      [racedIdentity] = await Promise.all([signUp({ phone: racedPhone }), adding]);
+    } finally {
+      await desk.$disconnect();
+    }
+
+    // 5. What still links: a person at one branch only, by either contact on its
+    //    record; and a shared person by a phone or email that is their own.
+    const onePhone = await freePhone();
+    const oneByPhone = await person("one-phone", { email: null });
+    await teacherAt(orgCenter.id, oneByPhone.id, { phone: onePhone });
+    await makeStudent(orgCenter.id, oneByPhone);
+    const linkedOnePhone = await signUp({ phone: onePhone });
+    const oneByEmail = await person("one-email", { email: null });
+    await makeStudent(orgCenter.id, oneByEmail, { email: EMAIL("ui2-one-email-local") });
+    const linkedOneEmail = await signUp({ email: EMAIL("ui2-one-email-local") });
+    const ownPhone = await freePhone();
+    const sharedPhone = await person("shared-phone", { phone: ownPhone });
+    await teacherAt(orgCenter.id, sharedPhone.id);
+    await teacherAt(otherCenter.id, sharedPhone.id);
+    const linkedOwnPhone = await signUp({ phone: ownPhone });
+    const sharedEmail = await person("shared-email");
+    const sharedLocalPhone = await freePhone();
+    await teacherAt(orgCenter.id, sharedEmail.id, { phone: sharedLocalPhone });
+    await teacherAt(otherCenter.id, sharedEmail.id);
+    // The branch's phone does not count, the person's own email does.
+    const linkedOwnEmail = await signUp({ phone: sharedLocalPhone, email: EMAIL("ui2-shared-email") });
+
+    // 6. A person who already has a login is never relinked, at one branch or two.
+    const takenPhone = await freePhone();
+    const hasLogin = await makeUser("ui2-has-login", { authId: randomUUID() });
+    await teacherAt(orgCenter.id, hasLogin.id, { phone: takenPhone, email: EMAIL("ui2-has-login-local") });
+    const relinkPhone = await signUp({ phone: takenPhone });
+    const relinkEmail = await signUp({ email: EMAIL("ui2-has-login-local") });
+
+    // 7. Centre A confirmed "Use this person" by email; before its add is
+    //    written, a sign-up becomes that person and the email is the login's.
+    const stale = await person("stale");
+    const stalePhone = await freePhone();
+    await teacherAt(orgCenter.id, stale.id, { phone: stalePhone });
+    await signUp({ phone: stalePhone });
+    const typed = { firstName: "Victim", lastName: "stale", firstNameAr: null, lastNameAr: null, email: EMAIL("ui2-stale"), phone: null, altPhone: null };
+    const staleAdded = await prisma.$transaction((tx) =>
+      addTeacherMembership(tx, otherCenter.id, { ...typed, locale: "en" }, { actorUserId: manager.id, linkUserId: stale.id, via: "teacher.add", refusePrivileged: false }),
+    );
+    const staleAdd = staleAdded.ok ? "added" : staleAdded.error;
+    const staleStudent = await prisma
+      .$transaction((tx) =>
+        writeNewStudent(tx, {
+          centerId: otherCenter.id,
+          actorUserId: manager.id,
+          linkUserId: stale.id,
+          record: {
+            name: typed, typed, gradeId: null, educationSystemId: null, parentFirstName: null, parentLastName: null,
+            parentFirstNameAr: null, parentLastNameAr: null, parentPhone: null, parentAltPhone: null, locale: "en",
+          },
+        }),
+      )
+      .then(() => "added", (error) => (error instanceof MatchGoneError ? "matchGone" : String(error)));
+    const staleRows =
+      (await prisma.membership.count({ where: { userId: stale.id, centerId: otherCenter.id } })) +
+      (await prisma.studentProfile.count({ where: { userId: stale.id, centerId: otherCenter.id } }));
+    const USER_WRITERS = [
+      "app/[locale]/(auth)/actions.ts", // the person's own default view
+      "lib/auth/account.ts", // the person's own forced password change
+      "lib/auth/default-experience.ts", // the person's own default view
+      "lib/auth/identity-link.ts", // the login itself
+      "lib/auth/session-cutoff.ts", // the session cut-off
+      "lib/db/account-link.ts", // the link, and staff's Unlink / Link (nobody else's person only)
+      "lib/db/account-study.ts", // the person's own study details
+      "lib/db/account.ts", // the person's own Account settings
+      "lib/db/admin-users.ts", // KayEdu's admin (never User.phone or email)
+      "lib/db/people-import.ts", // defaultSubjectId of a person it just created
+      "lib/db/premium.ts", // KayEdu's premium dates
+      "lib/db/school-year.ts", // the year's grade move
+    ];
+    const userWriters = [...walk("app"), ...walk("lib"), ...walk("components")]
+      .filter((file) => /\buser\.(update|updateMany|upsert)\(/.test(read(file)))
+      .sort();
+    const isUser = (identity: Awaited<ReturnType<typeof signUp>>, id: string) => identity.kind === "user" && identity.user.id === id;
+
+    return [
+      ["the attack by phone fails: the new login is not that teacher", await notLinked(byPhone.identity, byPhone.victim.id)],
+      ["the attack by email fails: the new login is not that teacher", await notLinked(byEmail.identity, byEmail.victim.id)],
+      ["the attack on a student fails", await notLinked(byStudentPhone, student.id)],
+      ...elsewhereSteps,
+      ["a record added at the same moment is seen: nobody is linked", await notLinked(racedIdentity, raced.id)],
+      ["one branch only: its record's phone still links", isUser(linkedOnePhone, oneByPhone.id)],
+      ["one branch only: its record's email still links", isUser(linkedOneEmail, oneByEmail.id)],
+      ["two centres: the person's own phone still links", isUser(linkedOwnPhone, sharedPhone.id)],
+      ["two centres: the person's own email still links, when only a branch's phone matched", isUser(linkedOwnEmail, sharedEmail.id)],
+      ["the other way round: a staff add confirmed before a sign-up became the person is refused (matchGone)", staleAdd === "matchGone" && staleStudent === "matchGone" && staleRows === 0],
+      ["…and the desk's add of a new student asks the same thing in its transaction", /if \(userId && !\(await isStillLinkable\(tx, userId, email\)\)\) throw new MatchGoneError\(\)/.test(read("app/[locale]/(center)/sessions/actions.ts"))],
+      // No branch screen writes the person's own phone or email: whoever writes
+      // a `User` row is on this list, and a new writer has to be read first.
+      ["only the known modules update a User row", userWriters.join() === USER_WRITERS.join()],
+      ["…and a branch's edit of its student or teacher never does", !/\buser\.(update|updateMany|upsert)\(/.test(read("app/[locale]/(center)/students/actions.ts") + read("app/[locale]/(center)/teachers/actions.ts") + read("lib/db/scoped.ts"))],
+      ["a person with a login is never relinked, by phone or email", !isUser(relinkPhone, hasLogin.id) && !isUser(relinkEmail, hasLogin.id) && (await loginOf(hasLogin.id)) === hasLogin.authId],
+    ];
+  });
+
+  // UI2 (D-UI2-2, approved old -> new): the phone link was "always on".
+  await assertSec("UI2-SWITCH", "the sign-up phone link is off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
+    const signUp = async (tag: string, phone: string, env: Record<string, string>) => {
+      const id = randomUUID();
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
+      const identity = await resolveAppIdentity(
+        prisma,
+        { id, email: EMAIL(tag), email_confirmed_at: new Date().toISOString(), user_metadata: { first_name: "Own", last_name: "Login", phone } },
+        env,
+      );
+      if (identity.kind === "user") createdUserIds.add(identity.user.id);
+      return identity.kind === "user" ? identity.user.id : null;
+    };
+    const production = { VERCEL_ENV: "production", REQUIRE_EMAIL_CONFIRMATION: "true" };
+    const cases: [string, Record<string, string>, boolean][] = [
+      ["unset, not production", { REQUIRE_EMAIL_CONFIRMATION: "false" }, true],
+      ["\"false\", not production", { REQUIRE_EMAIL_CONFIRMATION: "false", SIGNUP_PHONE_AUTOLINK: "false" }, false],
+      ["unset, production", production, false],
+      ["\"true\", production", { ...production, SIGNUP_PHONE_AUTOLINK: "true" }, true],
+    ];
+    const steps: Step[] = [];
+    for (const [index, [label, env, links]] of cases.entries()) {
+      const phone = await freePhone();
+      const user = await createPerson({ firstName: "Switch", lastName: "Case", email: null, phone, altPhone: null, locale: "en" }, prisma);
+      createdUserIds.add(user.id);
+      await makeStudent(orgCenter.id, user, { phone });
+      const got = await signUp(`ui2-switch-${index}`, phone, env);
+      steps.push([`${label}: the phone ${links ? "links" : "links nobody"}`, got !== null && (got === user.id) === links]);
+      if (links) continue;
+      // The confirmed email still links the person with the switch off.
+      const email = EMAIL(`ui2-switch-mail-${index}`);
+      const mailed = await createPerson({ firstName: "Switch", lastName: "Mail", email, phone: null, altPhone: null, locale: "en" }, prisma);
+      createdUserIds.add(mailed.id);
+      await makeStudent(orgCenter.id, mailed, { email });
+      steps.push([`${label}: a confirmed email still links, whatever phone is typed`, (await signUp(`ui2-switch-mail-${index}`, phone, env)) === mailed.id]);
+    }
+    return steps;
   });
 
   // Z13 (D-Z13 — OLD -> NEW): "a phone is never an identity key" now holds for
@@ -982,6 +1261,67 @@ async function main() {
   // and re-resolves it through the actor's own relations — `teacherBranchContext`
   // (`getTenantContextForBranch(centerId, "teacher")`) — or, for a read across
   // branches, `teacherActionScope()`; never the active-centre cookie.
+  await assertSec("UI2-SMALL", "an upload is read only to its cap; an error report is counted; a teacher's phone stays with who may see it", async () => {
+    // A sender that declares no size and never stops.
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({ pull(controller) { sent += 1; controller.enqueue(new Uint8Array(1024)); } });
+    const over = await readBodyWithin(new Request("http://localhost/x", { method: "POST", body: endless, duplex: "half" } as RequestInit), 10 * 1024);
+    const exact = await readBodyWithin(new Request("http://localhost/x", { method: "POST", body: new Uint8Array(10 * 1024).fill(7) }), 10 * 1024);
+    const route = read("app/api/people-import/[kind]/route.ts");
+    const report = exportedBody("app/[locale]/error-report-actions.ts", "reportBoundaryErrorAction");
+    const phones = read("app/[locale]/(center)/sessions/page.tsx").match(/\bphone: .*/g) ?? [];
+    return [
+      ["a body with no declared size stops at the cap", over === null && sent < 20],
+      ["a body of exactly the cap is read whole", exact?.byteLength === 10 * 1024 && exact.every((byte) => byte === 7)],
+      ["the Excel import reads its body only that way", /await readBodyWithin\(request, MAX_BODY_BYTES\)/.test(route) && !/request\.(formData|arrayBuffer|blob|text|json)\(/.test(route)],
+      ["the error report is limited per client address before it logs", report.includes('"errorReportPerIp"') && report.indexOf("checkRateLimits(") < report.indexOf("console.error(")],
+      ["the Sessions page sends a teacher's phone only with teacher.manage", phones.length === 1 && phones[0].includes('ctxCan(ctx, "teacher.manage") ? teacher.phone : null')],
+    ];
+  });
+
+  await assertSec("UI1-XLSX", "an Excel import cannot unpack to more than its cap", async () => {
+    const { deflateRawSync } = await import("node:zlib");
+    const { default: ExcelJS } = await import("exceljs");
+    // One zip entry, with whatever unpacked size it chooses to claim.
+    const zip = (content: Buffer, claimed: number) => {
+      const name = Buffer.from("xl/sheet1.xml");
+      const packed = deflateRawSync(content);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt16LE(8, 8);
+      local.writeUInt32LE(packed.length, 18);
+      local.writeUInt32LE(claimed, 22);
+      local.writeUInt16LE(name.length, 26);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0);
+      central.writeUInt16LE(8, 10);
+      central.writeUInt32LE(packed.length, 20);
+      central.writeUInt32LE(claimed, 24);
+      central.writeUInt16LE(name.length, 28);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(1, 8);
+      end.writeUInt16LE(1, 10);
+      end.writeUInt32LE(46 + name.length, 12);
+      end.writeUInt32LE(30 + name.length + packed.length, 16);
+      return new Uint8Array(Buffer.concat([local, name, packed, central, name, end]));
+    };
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Students");
+    for (let row = 0; row < 1001; row += 1) sheet.addRow(Array.from({ length: 16 }, (_, cell) => `Value ${row}-${cell}`));
+    const real = new Uint8Array(await workbook.xlsx.writeBuffer());
+    const megabyte = 1024 * 1024;
+    const importer = read("lib/db/people-import.ts");
+    return [
+      ["a real workbook with 1,000 full rows passes", unpacksWithin(real, 40 * megabyte)],
+      ["a small file that unpacks past the cap is refused", !unpacksWithin(zip(Buffer.alloc(41 * megabyte), 41 * megabyte), 40 * megabyte)],
+      ["the size it claims is never believed", !unpacksWithin(zip(Buffer.alloc(41 * megabyte), 100), 40 * megabyte)],
+      ["the same file under the cap passes", unpacksWithin(zip(Buffer.alloc(megabyte), megabyte), 40 * megabyte)],
+      ["what is not a zip is refused", !unpacksWithin(new Uint8Array([1, 2, 3]), 40 * megabyte)],
+      ["the import checks it before the parser reads the file", importer.indexOf("unpacksWithin(bytes") > 0 && importer.indexOf("unpacksWithin(bytes") < importer.indexOf("workbook.xlsx.load(")],
+    ];
+  });
+
   await assertSec("SEC-44", "teacher actions require an active TEACHER role at the row's branch", () => {
     const files = walk("app/[locale]/(teacher)").filter((path) => /actions\.ts$/.test(path));
     const bad: string[] = [];
@@ -2436,21 +2776,31 @@ async function sec2cAssertions() {
     const pendingBody = countsSource.slice(countsSource.indexOf("export async function pendingApprovalCounts("), countsSource.indexOf("export type PendingTeacherApprovalCounts"));
     const bookingCountStart = scopedSource.indexOf("countPending: async (options");
     const bookingCountBody = scopedSource.slice(bookingCountStart, scopedSource.indexOf("listConfirmedForSession", bookingCountStart));
-    const changeRequestLists = page.match(/changeRequests\.list\(/g) ?? [];
+    /** Each `changeRequests.list(…)` call's arguments, to its own closing bracket. */
+    const changeRequestLists = [...page.matchAll(/changeRequests\.list\(/g)].map((match) => {
+      const start = match.index + match[0].length;
+      let end = start;
+      for (let depth = 1; depth > 0 && end < page.length; end += 1) depth += page[end] === "(" ? 1 : page[end] === ")" ? -1 : 0;
+      return page.slice(start, end - 1).trim();
+    });
     return [
       // Y9 (D-Y09), OLD -> NEW: "teach-here refused to anyone who already teaches" -> allowed.
       // What still holds: the branch's own rule (open, not blocked, a member uses their own forms).
       ["a teacher who teaches elsewhere may ask (no alreadyTeaching); the branch's rule is applied on the server", !/alreadyTeaching/.test(action) && /requestRefusal\(/.test(action) && /teacherRequestStanding\(/.test(action)],
       // Z11 (D-Z11) OLD -> NEW: the limits are read from the registry (lib/limits.ts), not RATE_LIMITS's literals.
       ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in LIMITS && "teachRequestPerIp" in LIMITS],
-      ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
+      // UI2 (D-UI2-3), OLD -> NEW: `status: "PENDING"` -> AA14's two waiting statuses (stricter:
+      // a request waiting for the teacher also counts as their one open request).
+      ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: \{ in: \["PENDING", "AWAITING_TEACHER"\] \}/.test(action) && /alreadyRequested/.test(action)],
       [
         // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
-        "each Approvals list read is capped at one page (the three change-request lists, the enrolment list; bookings are sliced to a page)",
+        // UI2 (D-UI2-3), OLD -> NEW: three lists -> AA14's four ("Waiting for the teacher"), and a sort; each still capped.
+        "each Approvals list read is capped at one page (the four change-request lists, the enrolment list; bookings are sliced to a page)",
         /const page = \{ take: APPROVALS_PAGE_SIZE \}/.test(page) &&
           /const oldestFirst = \{ \.\.\.page, order: "asc"/.test(page) &&
-          changeRequestLists.length === 3 &&
-          (page.match(/changeRequests\.list\([^)]*oldestFirst\)/g) ?? []).length === 3 &&
+          /const newestFirst = \{ \.\.\.page, order: "desc"/.test(page) &&
+          changeRequestLists.length === 4 &&
+          changeRequestLists.every((args) => /, *\s*(newest \? newestFirst : )?oldestFirst,?$/.test(args)) &&
           /reservations\.listPending\(page\)/.test(page) &&
           /allBookings\.slice\(0, APPROVALS_PAGE_SIZE\)/.test(page) &&
           /options\?\.take \? \{ take: options\.take \}/.test(scopedSource),

@@ -27,9 +27,11 @@ export async function AuthFrame({
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary lg:grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-      {/* Brand panel — the product saying what it is, once. */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex">
-        <KayEduLogo tone="dark" size="lg" />
+      {/* Brand panel — the product saying what it is, once. It stays on screen
+          beside a form taller than the window (UI1, docs/04 §19.5). */}
+      <aside className="hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:sticky lg:top-0 lg:flex lg:h-dvh">
+        {/* LOGO1: the icon sits above the name, so it needs the height to be read. */}
+        <KayEduLogo tone="dark" size="lg" className="[--logo-h:10rem]" />
 
         <div className="flex max-w-xs flex-col gap-3">
           <p className="text-2xl leading-snug font-semibold text-balance text-text-on-dark-strong">
@@ -54,7 +56,7 @@ export async function AuthFrame({
           {/* The logo is on the panel from lg; keep its space so the toggle stays put.
               Y23: this is the auth card's header on a phone — every sign-in, join and
               restricted screen shows the logo here. */}
-          <KayEduLogo size="md" className="lg:invisible" />
+          <KayEduLogo size="md" className="[--logo-h:3.5rem] lg:invisible" />
           <div className="flex items-center gap-2">
             {headerEnd}
           </div>

@@ -152,15 +152,16 @@ function SidebarContent({
         className={cn(
           "flex min-h-17 items-center gap-3 border-b border-sidebar-border px-4 py-4",
           collapsed && "justify-center px-2",
+          brand.platform && "py-2", // LOGO1: room for a taller logo in the same row
         )}
       >
         {brand.platform ? (
           // Y23: no branch here — KayEdu's own logo (the mark alone on the rail).
           collapsed ? (
-            <KayEduLogo variant="mark" size="md" />
+            <KayEduLogo variant="mark" tone="dark" size="md" />
           ) : (
             <span className="flex min-w-0 flex-1 items-center">
-              <KayEduLogo tone="dark" size="md" />
+              <KayEduLogo tone="dark" size="md" className="[--logo-h:3rem]" />
             </span>
           )
         ) : (
@@ -179,7 +180,7 @@ function SidebarContent({
                 <span className="block truncate text-sm font-semibold text-text-on-dark-strong">
                   {brand.name}
                 </span>
-                {brand.note ? <span className="block truncate text-xs text-sidebar-foreground">{brand.note}</span> : null}
+                {brand.note ? <span className="block text-xs text-sidebar-foreground">{brand.note}</span> : null}
               </span>
             )}
           </>
@@ -280,7 +281,7 @@ function SidebarContent({
           <div className={cn("mt-2 flex px-1", collapsed && "justify-center px-0")}>
             {collapsed ? (
               <span title={tShell("poweredBy")}>
-                <KayEduLogo variant="mark" size="sm" className="size-5" />
+                <KayEduLogo variant="mark" tone="dark" size="sm" className="[--logo-h:1.25rem]" />
               </span>
             ) : (
               <PoweredByKayEdu tone="dark" />
@@ -427,7 +428,7 @@ export function AppShell({
       >
         {/* The app bar (docs/04 §5): branch context on the start edge, account
             and language on the end edge, one baseline, real controls. */}
-        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+        <header className="sticky top-0 z-20 short:static border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
           {banner}
           {/* The start cluster (sidebar toggle, branch switcher) sits at the
               start edge of the main column, directly beside the sidebar, on
@@ -498,7 +499,7 @@ export function AppShell({
                 <>
                   {experiences ? <KayEduLogo variant="mark" size="md" className="sm:hidden" /> : null}
                   <span className={cn("flex", experiences && "max-sm:hidden")}>
-                    <KayEduLogo size="sm" />
+                    <KayEduLogo size="sm" className="[--logo-h:2.25rem] max-sm:[--logo-max:6.5rem]" />
                   </span>
                 </>
               ) : (

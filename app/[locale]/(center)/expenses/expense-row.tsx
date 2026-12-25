@@ -42,41 +42,41 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
   const struck = voided ? "line-through text-text-secondary" : "";
 
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-border p-3 md:flex-row md:flex-wrap md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3">
-      <div className="flex md:w-32 md:shrink-0 flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">{t("columns.date")}</span>
+    <li className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:flex-wrap tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3">
+      <div className="flex tbl:w-32 tbl:shrink-0 flex-col">
+        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.date")}</span>
         <span className={`truncate text-sm text-text-secondary ${struck}`}>
           {formatDate(new Date(expense.date), locale)}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">{t("columns.category")}</span>
-        <span className={`truncate text-sm text-text-primary ${struck}`}>
+        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.category")}</span>
+        <span className={`break-words text-sm text-text-primary ${struck}`}>
           {expense.categoryName ?? t("fields.categoryNone")}
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-[2] flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">{t("columns.note")}</span>
-        <span className={`truncate text-sm text-text-secondary ${struck}`}>{expense.note ?? "—"}</span>
+      <div className="col-span-2 flex min-w-0 flex-[2] flex-col">
+        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.note")}</span>
+        <span className={`text-sm break-words text-text-secondary ${struck}`}>{expense.note ?? "—"}</span>
       </div>
 
-      <div className="flex flex-col md:w-32 md:shrink-0 md:text-end">
-        <span className="text-xs text-text-secondary md:sr-only">{t("columns.amount")}</span>
+      <div className="flex flex-col tbl:w-32 tbl:shrink-0 tbl:text-end">
+        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.amount")}</span>
         <span className={`text-sm font-medium whitespace-nowrap tabular-nums text-text-primary ${struck}`}>
           {formatMoney(expense.amount, locale)}
         </span>
       </div>
 
-      <div className="shrink-0 md:w-32 md:text-end">
+      <div className="shrink-0 tbl:w-32 tbl:text-end">
         {voided ? (
           <Badge variant="danger">{t("voidedBadge")}</Badge>
         ) : confirming ? null : (
           <Button
             type="button"
             variant="ghost"
-            className="h-11 w-full px-4 md:w-auto"
+            className="h-11 w-full px-4 tbl:w-auto"
             onClick={() => setConfirming(true)}
           >
             <Ban className="size-4" aria-hidden />
@@ -86,7 +86,7 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
       </div>
 
       {voided ? (
-        <p className="text-xs text-text-secondary md:basis-full">
+        <p className="col-span-2 text-xs text-text-secondary tbl:basis-full">
           {t("voidedMeta", {
             name: voided.byName ?? t("unknownActor"),
             time: voided.at ? formatDateTime(new Date(voided.at), locale, timeZone) : "—",
@@ -94,7 +94,7 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
           {voided.reason ? ` · ${t("voidReasonLine", { reason: voided.reason })}` : null}
         </p>
       ) : confirming ? (
-        <form action={formAction} className="flex flex-col gap-2 md:basis-full md:flex-row md:items-end">
+        <form action={formAction} className="col-span-2 flex flex-col gap-2 tbl:basis-full tbl:flex-row tbl:items-end">
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="id" value={expense.id} />
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
@@ -122,7 +122,7 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
       ) : null}
 
       {state.error || state.fieldErrors?.reason ? (
-        <div className="md:w-full md:basis-full">
+        <div className="col-span-2 tbl:w-full tbl:basis-full">
           <FormMessage>{tErrors(state.error ?? state.fieldErrors?.reason ?? "required")}</FormMessage>
         </div>
       ) : null}

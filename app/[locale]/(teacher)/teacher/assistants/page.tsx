@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/assistants/assistant-controls";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { EmptyState } from "@/components/shared/empty-state";
+import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
@@ -157,7 +158,7 @@ export default async function TeacherAssistantsPage() {
                       </CardHeader>
                       <CardContent className="flex flex-col gap-4">
                         <AssistantPermissionList permissions={assistant.permissions} compact />
-                        <div className="grid gap-2 sm:flex sm:justify-end">
+                        <RowActions className="sm:justify-end">
                           {premium ? (
                             <EditPermissionsButton
                               linkId={assistant.linkId}
@@ -166,7 +167,7 @@ export default async function TeacherAssistantsPage() {
                             />
                           ) : null}
                           <RemoveAssistantButton linkId={assistant.linkId} name={assistant.assistantName} />
-                        </div>
+                        </RowActions>
                       </CardContent>
                     </Card>
                   </li>

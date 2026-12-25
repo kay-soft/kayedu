@@ -171,7 +171,7 @@ export function PromotionPreview({
                           <Badge variant="brand">
                             <Ltr>{student.code}</Ltr>
                           </Badge>
-                          <span className="min-w-0 truncate text-sm font-medium text-text-primary">{student.name}</span>
+                          <span className="min-w-0 break-words text-sm font-medium text-text-primary">{student.name}</span>
                         </span>
                         {student.accountGrade ? (
                           <Badge variant="warning" className="w-fit">

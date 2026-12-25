@@ -2,7 +2,7 @@
 
 import { startTransition, useState, type ComponentProps, type FormEvent } from "react";
 
-import { RequestDialog } from "@/components/teacher/request-dialog";
+import { REQUEST_DIALOG_ACTIONS, RequestDialog } from "@/components/teacher/request-dialog";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateClassRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
@@ -102,6 +102,8 @@ export function ClassRequestForm({
   const [systemId, setSystemId] = useDraftState("systemId", "");
   const system = branch?.catalog.systems.find((option) => option.value === systemId) ?? null;
   const [round, setRound] = useState(0);
+  // UI1: the branch the last try was sent with — an empty one is "required", not "no longer available".
+  const [sentBranchId, setSentBranchId] = useState<string | null>(null);
   const [when, setWhen] = useDraftState("when", BLANK_WHEN);
   const [room, setRoom] = useDraftState("room", "");
   const availability = useRoomAvailability({
@@ -129,6 +131,8 @@ export function ClassRequestForm({
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  const branchError =
+    sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
   const hoursError = useBranchHoursError(state);
   // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
   const own = useOwnOverlapConfirmation(state);
@@ -137,6 +141,7 @@ export function ClassRequestForm({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     own.apply(formData);
+    setSentBranchId(branchId);
     startTransition(() => formAction(formData));
   }
 
@@ -158,7 +163,7 @@ export function ClassRequestForm({
 
       {branches.length > 1 ? (
         <FieldGrid>
-          <Field id="request-centerId" label={tScope("branch")} error={error("centerId")}>
+          <Field id="request-centerId" label={tScope("branch")} error={branchError}>
             <Select
               id="request-centerId"
               name="centerId"
@@ -170,6 +175,7 @@ export function ClassRequestForm({
               }}
               placeholder={tScope("branchPlaceholder")}
               required
+              aria-invalid={branchError ? true : undefined}
               options={branches.map((entry) => ({
                 value: entry.id,
                 label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
@@ -191,6 +197,7 @@ export function ClassRequestForm({
               idPrefix="request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
               preferredSubjectId={defaultSubjectId}
+              branchMissing={branch === null}
               onSystemChange={setSystemId}
               noneLabel={t("none")}
               errors={{
@@ -289,7 +296,7 @@ export function ClassRequestForm({
 
       <OwnScheduleNotice idPrefix="class-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={onCancel ? REQUEST_DIALOG_ACTIONS : "flex flex-col gap-2 sm:flex-row"}>
         <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (
           <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>

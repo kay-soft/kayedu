@@ -28,7 +28,7 @@ export function StudentConfirmHeader({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <p className="truncate text-lg font-semibold text-text-primary" dir="auto">
+      <p className="break-words text-lg font-semibold text-text-primary" dir="auto">
         {name}
       </p>
       <p className="text-sm text-text-secondary">

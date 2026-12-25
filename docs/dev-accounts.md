@@ -328,7 +328,7 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 ## Sign up and be linked by phone (Z13)
 
-Two people a branch registered who have **never signed in** — no email, no login. Signing up with either phone makes the new account **that person**, at once (D-Z13): no claim, no staff step.
+Two people a branch registered who have **never signed in** — no email, no login. Signing up with either phone makes the new account **that person**, at once (D-Z13): no claim, no staff step. (Where `SIGNUP_PHONE_AUTOLINK` is on: dev and staging, unless you set it to "false" — D-UI2-2.)
 
 | Phone | Who | What to try |
 |---|---|---|

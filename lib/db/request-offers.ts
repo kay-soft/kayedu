@@ -489,7 +489,7 @@ export async function acceptOffer(
 
   const standing = await teacherRequestStanding(db, centerId, teacherUserId);
   if (!standing) return { ok: false, error: "notFound" };
-  if (standing.member ? false : standing.blocked || offer.member) return { ok: false, error: "offerClosed" };
+  if (offerClosed(standing, offer)) return { ok: false, error: "offerClosed" };
 
   const counterAt = request.counterAt;
   const options = {
@@ -517,6 +517,14 @@ export async function acceptOffer(
   });
   if (!returned) return { ok: false, error: "notPending" };
   return { ok: false, error: NO_LONGER_FREE.has(outcome.error) ? "noLongerFree" : "needsReview" };
+}
+
+/**
+ * Whether the branch still deals with this teacher (SEC-44): a member's offer
+ * needs their active TEACHER role there; a newcomer's, only no block.
+ */
+function offerClosed(standing: { member: boolean; blocked: boolean }, offer: Pick<RequestOffer, "member"> | null): boolean {
+  return !standing.member && (standing.blocked || (offer?.member ?? false));
 }
 
 async function stillAwaiting(db: Db, centerId: string, requestId: string, counterAt: Date): Promise<boolean> {
@@ -621,9 +629,14 @@ async function createFromOffer(
     : { ok: false, error: result.error };
 }
 
-export type DeclineOfferResult = { ok: true } | { ok: false; error: "notFound" | "notPending" | "offerExpired" };
+export type WithdrawOfferResult = { ok: true } | { ok: false; error: "notFound" | "notPending" | "offerExpired" };
+export type DeclineOfferResult = WithdrawOfferResult | { ok: false; error: "offerClosed" };
 
-/** The teacher says no to the branch's version: the request ends (DECLINED, `declinedByTeacher`), the branch is told. */
+/**
+ * The teacher says no to the branch's version: the request ends (DECLINED,
+ * `declinedByTeacher`), the branch is told. UI1 (SEC-44): refused, like Accept,
+ * to someone the branch blocked or whose membership it ended.
+ */
 export async function declineOffer(
   db: PrismaClient,
   input: { centerId: string; requestId: string; teacherUserId: string; now?: Date },
@@ -640,6 +653,11 @@ export async function declineOffer(
     if (row.status !== AWAITING_TEACHER || !row.counterAt) {
       return { ok: false, error: row.status === EXPIRED ? "offerExpired" : "notPending" };
     }
+    const [standing, stored] = await Promise.all([
+      teacherRequestStanding(tx, centerId, teacherUserId),
+      tx.changeRequest.findFirst({ where: scopedWhere(centerId, { id: requestId }), select: { counterPayload: true } }),
+    ]);
+    if (!standing || offerClosed(standing, readRequestOffer(stored?.counterPayload ?? null))) return { ok: false, error: "offerClosed" };
     await tx.changeRequest.update({
       where: { id: requestId },
       data: { status: "DECLINED", declinedByTeacher: true, resolvedBy: teacherUserId, resolvedAt: now },
@@ -662,10 +680,10 @@ export async function declineOffer(
 export async function withdrawOffer(
   db: PrismaClient,
   input: { centerId: string; requestId: string; actorUserId: string; now?: Date },
-): Promise<DeclineOfferResult> {
+): Promise<WithdrawOfferResult> {
   const { centerId, requestId, actorUserId } = input;
   const now = input.now ?? new Date();
-  return db.$transaction(async (tx): Promise<DeclineOfferResult> => {
+  return db.$transaction(async (tx): Promise<WithdrawOfferResult> => {
     const row = await lockRow(tx, centerId, requestId);
     if (!row) return { ok: false, error: "notFound" };
     if (offerExpired(row, now)) {

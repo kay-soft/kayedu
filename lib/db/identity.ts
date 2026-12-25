@@ -63,6 +63,34 @@ export function isLinkableMatch(
 }
 
 /**
+ * UI2 (D-UI2-1): asked again inside the transaction that adds a record to a
+ * matched person, on their locked row — are they still the person this email
+ * names, and still one staff may attach to? A sign-up may have become them
+ * since the match was shown, and their email is then the new login's: the add
+ * is refused (`matchGone`), so a record is never handed to a login nobody saw.
+ */
+export async function isStillLinkable(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  typedEmail: string | null,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
+  const user = await tx.user.findUnique({ where: { id: userId } });
+  const email = normalizeEmail(typedEmail);
+  if (!user || !email || user.email !== email) return false;
+  return isLinkableMatch({ user, matchedOn: ["email"], globalEmail: true }, env);
+}
+
+/** Thrown by a student add whose confirmed person is no longer the match; the callers answer `matchGone`. */
+export class MatchGoneError extends Error {
+  constructor() {
+    super("matchGone");
+    this.name = "MatchGoneError";
+  }
+}
+
+/**
  * People matching the submitted contact details, searched across the global
  * `User` and every center's local `StudentProfile`/`Membership` record.
  * Returns up to two distinct people, because a form can legitimately hit two

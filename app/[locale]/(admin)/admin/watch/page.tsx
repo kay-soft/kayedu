@@ -5,7 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { BanUserButton } from "@/app/[locale]/(admin)/admin/users/user-support";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
@@ -55,54 +55,54 @@ export default async function AdminWatchPage() {
           {rows.length === 0 ? (
             <EmptyState icon={<Eye />} tone="success" title={t("empty")} />
           ) : (
-            <ul className="flex flex-col gap-3 md:gap-0">
+            <ListTable>
               <ListHeader>
-                <span className="min-w-0 flex-[1.4]">{t("columns.account")}</span>
-                <span className="w-36 shrink-0">{t("columns.reservations")}</span>
-                <span className="w-36 shrink-0">{t("columns.bookings")}</span>
+                <span className="min-w-0 flex-[1.8]">{t("columns.account")}</span>
+                <span className="w-32 shrink-0">{t("columns.reservations")}</span>
+                <span className="w-32 shrink-0">{t("columns.bookings")}</span>
                 <span className="w-24 shrink-0">{t("columns.teachRequests")}</span>
                 <span className="w-24 shrink-0">{t("columns.rateLimited")}</span>
                 <span className="w-20 shrink-0">{t("columns.total")}</span>
-                <span className="w-48 shrink-0 text-end">{t("columns.actions")}</span>
+                <span className="w-44 shrink-0 text-end">{t("columns.actions")}</span>
               </ListHeader>
               {rows.map((row) => (
                 <li
                   key={row.userId}
-                  className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                  className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                 >
-                  <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.4]">
+                  <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.8]">
                     <span className="flex flex-wrap items-center gap-2">
-                      <Link href={ROUTES.adminUser(row.userId)} className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium">
+                      <Link href={ROUTES.adminUser(row.userId)} className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium">
                         {displayName(row, locale)}
                       </Link>
                       {row.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}
                     </span>
                     {row.email ? (
-                      <span className="truncate text-sm text-text-secondary">
+                      <span className="wrap-anywhere text-sm text-text-secondary">
                         <Ltr>{row.email}</Ltr>
                       </span>
                     ) : null}
                   </div>
                   {COLUMNS.map(([column, fields]) => (
-                    <div key={column} className="flex min-w-0 flex-col md:w-36 md:shrink-0">
-                      <span className="text-xs text-text-secondary md:sr-only">{t(`columns.${column}`)}</span>
+                    <div key={column} className="flex min-w-0 flex-col tbl:w-32 tbl:shrink-0">
+                      <span className="text-xs text-text-secondary tbl:sr-only">{t(`columns.${column}`)}</span>
                       <span className="text-sm text-text-primary tabular-nums">{triple(row, fields)}</span>
                     </div>
                   ))}
-                  <div className="flex min-w-0 flex-col md:w-24 md:shrink-0">
-                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.teachRequests")}</span>
+                  <div className="flex min-w-0 flex-col tbl:w-24 tbl:shrink-0">
+                    <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.teachRequests")}</span>
                     <span className="text-sm text-text-primary tabular-nums">{n(row.teachRequests)}</span>
                   </div>
-                  <div className="flex min-w-0 flex-col md:w-24 md:shrink-0">
-                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.rateLimited")}</span>
+                  <div className="flex min-w-0 flex-col tbl:w-24 tbl:shrink-0">
+                    <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.rateLimited")}</span>
                     <span className="text-sm text-text-primary tabular-nums">{n(row.rateLimited)}</span>
                   </div>
-                  <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:w-20 md:shrink-0">
-                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.total")}</span>
+                  <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:w-20 tbl:shrink-0">
+                    <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.total")}</span>
                     <span className="text-sm font-semibold text-text-primary tabular-nums">{n(row.total)}</span>
                   </div>
-                  <div className="col-span-2 flex flex-col gap-2 md:col-span-1 md:w-48 md:shrink-0 md:flex-row md:justify-end">
-                    <LinkButton href={ROUTES.adminUser(row.userId)} variant="outline" className="h-11 w-full md:h-10 md:w-auto">
+                  <div className="col-span-2 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2 tbl:col-span-1 tbl:flex tbl:w-44 tbl:shrink-0 tbl:justify-end">
+                    <LinkButton href={ROUTES.adminUser(row.userId)} variant="outline" className="h-11 w-full md:h-10 tbl:w-auto">
                       {t("open")}
                     </LinkButton>
                     {row.bannedAt || row.isPlatformAdmin || row.userId === admin.id ? null : (
@@ -111,7 +111,7 @@ export default async function AdminWatchPage() {
                   </div>
                 </li>
               ))}
-            </ul>
+            </ListTable>
           )}
           <p className="text-xs text-text-muted">{t("legend")}</p>
         </CardContent>

@@ -13,6 +13,10 @@ import { cn } from "@/lib/utils";
  * this picks the arrangement that divides evenly at each breakpoint, and a
  * page that needs a different split says so by rendering two rows.
  *
+ * UI1 (docs/04 §19.4): **two across on a phone for every row**, money too (it had
+ * been one: seven money tiles took three screens). The figure steps down there so
+ * a long amount fits half of 360px (`StatCard`), and an odd last tile spans.
+ *
  * Every arrangement here fills its rows at 375, 768 and 1280: where the
  * column count does not divide the card count, the last card spans the
  * remainder rather than leaving a hole. Above six cards there is no
@@ -21,16 +25,17 @@ import { cn } from "@/lib/utils";
  */
 const COLUMNS: Record<number, string> = {
   1: "grid-cols-1",
-  2: "grid-cols-1 sm:grid-cols-2",
+  2: "grid-cols-2",
   // 2 columns from `sm` would strand the third card; it spans the full row
-  // there instead, then settles into three across from `lg`.
-  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:[&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1",
-  4: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4",
+  // there instead, then settles into three across from `md` (UI1; it was `lg`).
+  3: "grid-cols-2 md:grid-cols-3 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1",
+  4: "grid-cols-2 xl:grid-cols-4",
   // Five divides evenly nowhere, so each wide step is built from a six-column
   // track: 2+2+1 at `sm` (the last spans the row), 3 over 2 at `lg`, five
   // across at `xl`.
-  5: "grid-cols-1 sm:grid-cols-2 sm:[&>*:last-child]:col-span-2 lg:grid-cols-6 lg:[&>*]:col-span-2 lg:[&>*:nth-child(n+4)]:col-span-3 xl:grid-cols-5 xl:[&>*]:col-span-1 xl:[&>*:nth-child(n+4)]:col-span-1",
-  6: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6",
+  5: "grid-cols-2 [&>*:last-child]:col-span-2 lg:grid-cols-6 lg:[&>*]:col-span-2 lg:[&>*:nth-child(n+4)]:col-span-3 xl:grid-cols-5 xl:[&>*]:col-span-1 xl:[&>*:nth-child(n+4)]:col-span-1",
+  // Six across needs a full-HD screen: at 1280 a tile had 112px for its figure (UI1).
+  6: "grid-cols-2 md:grid-cols-3 3xl:grid-cols-6",
 };
 
 /**
@@ -39,9 +44,7 @@ const COLUMNS: Record<number, string> = {
  * spans its row there; three or four across from `sm` / `xl`.
  */
 const DENSE: Record<number, string> = {
-  2: "grid-cols-2",
   3: "grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1",
-  4: "grid-cols-2 xl:grid-cols-4",
 };
 
 export function StatGrid({
@@ -62,7 +65,7 @@ export function StatGrid({
       className={cn(
         // Z16 (docs/04 §17.2, §17.6): the tiles stagger in; 12px apart on a phone.
         "stagger-in grid gap-3 sm:gap-4",
-        (dense ? DENSE[count] : undefined) ?? COLUMNS[count] ?? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4",
+        (dense ? DENSE[count] : undefined) ?? COLUMNS[count] ?? "grid-cols-2 xl:grid-cols-4",
         className,
       )}
     >

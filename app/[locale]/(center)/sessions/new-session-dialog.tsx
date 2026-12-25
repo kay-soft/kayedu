@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 /** An active class, with what the "For a class" mode defaults from. */
 export type NewSessionClassOption = {
@@ -395,7 +396,7 @@ export function NewSessionDialogContent({
             <div
               role="group"
               aria-label={t("modeLabel")}
-              className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:max-w-md"
+              className={cn(SEGMENTED_GROUP, "sm:max-w-md")}
             >
               {(["class", "oneOff"] as const).map((value) => (
                 <button
@@ -404,13 +405,7 @@ export function NewSessionDialogContent({
                   aria-pressed={mode === value}
                   disabled={value === "class" && !hasClasses}
                   onClick={() => setMode(value)}
-                  className={cn(
-                    "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium",
-                    "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
-                    mode === value
-                      ? "bg-surface text-text-primary shadow-card"
-                      : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-                  )}
+                  className={segmentClass(mode === value)}
                 >
                   {value === "class" ? t("modeClass") : t("modeOneOff")}
                 </button>

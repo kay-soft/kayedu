@@ -30,7 +30,7 @@ export function GradeBlockers({ blockers, fromDialog = false }: { blockers: Grad
             className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-text-primary">{blocker.className}</p>
+              <p className="break-words text-sm font-medium text-text-primary">{blocker.className}</p>
               <p className="truncate text-xs text-text-secondary">{blocker.branch}</p>
             </div>
             {fromDialog ? (

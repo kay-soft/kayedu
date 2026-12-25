@@ -46,7 +46,9 @@ export async function BranchGrants({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      {/* Two members across once the card has the room (UI1). */}
+      <CardContent className="@container">
+        <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
         {members.map((member) => {
           const grantedIds = new Set(member.grantedBranches.map((b) => b.id));
           const available = branches.filter((branch) => !grantedIds.has(branch.id));
@@ -95,6 +97,7 @@ export async function BranchGrants({
             </div>
           );
         })}
+        </div>
       </CardContent>
     </Card>
   );

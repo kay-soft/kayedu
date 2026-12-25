@@ -114,7 +114,7 @@ function ExistingCandidateRow({ candidate }: { candidate: AttendeeCandidate }) {
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-text-primary">{candidate.name}</p>
+        <p className="break-words text-sm font-medium text-text-primary">{candidate.name}</p>
         <p className="text-xs text-text-muted" dir="ltr">
           {candidate.studentCode}
         </p>

@@ -206,7 +206,7 @@
     "settlements": "Settlements",
     "audit": "Audit trail",
     "staff": "Users & roles",
-    "schedule": "My schedule",
+    "schedule": "Schedule",
     "discover": "Discover",
     "reservations": "My requests",
     "centers": "Branches",
@@ -227,7 +227,7 @@
     "earnings": "Earnings",
     "workbooks": "Workbooks",
     "codes": "Codes",
-    "myClasses": "My classes",
+    "myClasses": "Classes",
     "billing": "Billing",
     "announcements": "Announcements",
     "limits": "Limits",
@@ -296,6 +296,7 @@
       "inviteSubtitle": "Create your account to accept the invitation.",
       "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
       "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history.",
+      "phoneHintPlain": "An Egyptian mobile. It is your account's number.",
       "subject": "Subject you teach",
       "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
       "subjectNone": "Choose later"
@@ -374,7 +375,7 @@
       "phoneHasAccount": "This phone number already has an account — sign in instead."
     },
     "shell": {
-      "headline": "Run the whole centre from one screen.",
+      "headline": "Run the whole center from one screen.",
       "subhead": "Attendance, payments, teacher shares and every branch's numbers — in Arabic or English, on any device."
     },
     "checkEmail": {
@@ -830,7 +831,7 @@
       "empty": "Not enrolled in any class yet.",
       "emptyPrint": "Not enrolled in any class yet.",
       "blocked": "blocked from this class",
-      "consecutiveAbsentAlert": "{className}: absent {count} times in a row.",
+      "consecutiveAbsentAlert": "{className}: {count, plural, one {absent from the last session} other {absent {count} times in a row}}.",
       "leftByStudent": "Left {className} on {date}, by the student.",
       "emptyHint": "Enroll them in a class below, or from the class page, and it will show here."
     },
@@ -1164,7 +1165,7 @@
       "slotsRequired": "Add at least one weekly time slot.",
       "slotOverlap": "This row overlaps another row on the same day.",
       "tooManySlots": "That is too many weekly rows.",
-      "fixedAbovePrice": "A fixed centre cut can't be more than the price — lower the cut or raise the price.",
+      "fixedAbovePrice": "The branch's fixed cut can't be more than the price. Lower the cut or raise the price.",
       "invalidBookingMode": "Choose how single sessions can be booked.",
       "invalidBookingSeats": "Enter a whole number from 1 to 1000, or leave it empty.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
@@ -1381,11 +1382,12 @@
     },
     "roster": {
       "title": "Roster",
-      "description": "Every enrolled student, plus any drop-ins. Check a student in and choose the payment method in one step — Present or Late is set from the arrival time. Corrections are possible until the session is ended.",
+      "description": "Check a student in and take the payment in one step. Present or Late comes from the arrival time. You can correct it until the session ends.",
+      "closedDescription": "Attendance and payments as they were when the session closed.",
       "empty": "No students enrolled or added yet.",
       "dropIn": "Drop-in",
       "unmarked": "Not marked",
-      "consecutiveAbsentAlert": "Absent {count} times in a row — consider contacting the guardian.",
+      "consecutiveAbsentAlert": "{count, plural, one {Absent from the last session} other {Absent {count} times in a row}} — consider contacting the guardian.",
       "paid": "Paid {amount} · {method}",
       "recordPayment": "Record payment",
       "void": "Void — recorded by mistake",
@@ -1655,15 +1657,15 @@
       "invalidAmount": "Enter a valid amount in EGP.",
       "invalidPercent": "Enter a whole percentage between 0 and 100.",
       "invalidShareType": "Choose a fixed EGP amount or a percentage.",
-      "invalidCut": "Enter a valid centre cut.",
-      "cutRequired": "A one-time session needs its own centre cut.",
-      "missingCut": "This session has no centre cut set, so the payment can't be recorded. Set the session's cut first.",
+      "invalidCut": "Enter a valid cut for the branch.",
+      "cutRequired": "A one-time session needs its own branch cut.",
+      "missingCut": "This session has no branch cut set, so the payment can't be recorded. Set the session's cut first.",
       "sessionInUse": "This session can no longer be deleted — it has started or has records on it. Cancel it instead.",
       "sessionNotToday": "Only today's sessions can be checked in.",
       "rateLimited": "Too many contact lookups — wait a minute and try again.",
       "reasonRequired": "Give a reason — switching a paid student to Absent voids their payment.",
       "hasPayments": "This session still has payments. Void or refund them first, each with its reason, then cancel or reschedule.",
-      "fixedAbovePrice": "A fixed centre cut can't be more than the price — the teacher would get nothing.",
+      "fixedAbovePrice": "The branch's fixed cut can't be more than the price: the teacher would get nothing.",
       "zeroPriceNeedsConfirmation": "This session is free (0 EGP). Tick the box to confirm that is intended.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — pick another time.",
       "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
@@ -1756,7 +1758,7 @@
       "modeLabel": "Session type",
       "modeClass": "For a class",
       "modeOneOff": "One-time session",
-      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and centre cut are the class's.",
+      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and the branch's cut are the class's.",
       "modeOneOffHint": "A session that belongs to no class. Everyone who attends is a drop-in.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
@@ -1769,7 +1771,7 @@
       "dateHint": "Today or later. A time earlier today is fine.",
       "startTime": "Start time",
       "endTime": "End time",
-      "classMoneyNote": "Price and centre cut come from the class, exactly as for its scheduled sessions.",
+      "classMoneyNote": "The price and the branch's cut come from the class, exactly as for its scheduled sessions.",
       "oneOffMoneyNote": "The price is fixed when the session is created; the cut is frozen onto each payment when it is recorded.",
       "holidayNotice": "This date is on the holiday calendar. The session will still be created.",
       "submit": "Create session",
@@ -2176,10 +2178,12 @@
       "tooLong": "This value is too long.",
       "alreadyVoided": "This expense was already voided.",
       "futureDate": "An expense can't be dated in the future.",
+      "formAlreadyUsed": "This form already recorded an expense with other details, so nothing was recorded this time. Check the list below, then reload the page to add another.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
       "supportReadOnlyMoney": "Money is read-only in support mode."
     },
-    "emptyHint": "Record what the branch spends and it is subtracted from the centre's share in Analytics.",
+    "emptyHint": "Record what the branch spends and it is subtracted from the branch's share in Analytics.",
     "clearFilters": "Clear filters",
     "void": "Void",
     "voidYes": "Void expense",
@@ -2561,7 +2565,7 @@
   },
   "Settings": {
     "title": "Branch configuration",
-    "subtitle": "Set up this branch's academic and operational reference data. Everything here is per branch — the next branch needs no code changes.",
+    "subtitle": "This branch's details, hours, rooms, prices and people. A change here affects only this branch.",
     "nav": {
       "label": "Settings sections",
       "general": "General",
@@ -2895,10 +2899,10 @@
     },
     "permissions": {
       "title": "Permissions",
-      "description": "The action-level matrix for this branch: every role, every action, denied unless you grant it. Owner-only — an owner's own actions and role/branch grants are never part of this grid because they can never be taken away.",
+      "description": "Choose what each role may do at this branch. Anything not ticked is refused. Only an Owner sees this page, and an Owner can always do everything.",
       "actionColumn": "Action",
-      "lockedNote": "A dash marks an action that can never be granted to that role, however the matrix is edited — a platform safeguard, not this branch’s choice.",
-      "saveMatrix": "Save matrix",
+      "lockedNote": "A dash means KayEdu never allows that action for that role.",
+      "saveMatrix": "Save permissions",
       "actions": {
         "center_settings_edit": "Edit branch settings",
         "center_branding_edit": "Edit branch branding",
@@ -2983,7 +2987,7 @@
       "to": "to",
       "copyAll": "Copy to all days",
       "copyAllFrom": "Copy {day}'s hours to all days",
-      "copyWeekdays": "Copy to weekdays (Sun–Thu)",
+      "copyWeekdays": "Copy to Sun–Thu",
       "copyWeekdaysFrom": "Copy {day}'s hours to the weekdays, Sunday to Thursday",
       "rules": "Times go in 15-minute steps, within one day. Changing the hours never cancels or moves a session.",
       "saveWeek": "Save hours",
@@ -3151,7 +3155,9 @@
       "notPaidOut": "Not yet paid out",
       "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled.",
       "discountsYouBore": "Discounts you bore (already out of your share)",
-      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)"
+      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)",
+      "descriptionAssistant": "The teacher's share of what students paid at each branch.",
+      "teacherShareAssistant": "Teacher's share collected"
     },
     "workspaces": {
       "title": "Workspaces",
@@ -3159,7 +3165,8 @@
       "private": "Private",
       "teacherShare": "Collected",
       "net": "Collected after refunds",
-      "collectedOnly": "Collected only — a workspace is never settled, so nothing here is waiting to be paid out."
+      "collectedOnly": "Collected only — a workspace is never settled, so nothing here is waiting to be paid out.",
+      "descriptionAssistant": "The teacher's private workspaces. The teacher keeps everything students pay there."
     },
     "classes": {
       "title": "By class",
@@ -3175,7 +3182,9 @@
       "week": "Week of {date}",
       "collected": "Your share {amount}",
       "refunded": "Refunded {amount}",
-      "empty": "No payments in this period."
+      "empty": "No payments in this period.",
+      "descriptionAssistant": "The teacher's share each week of the period (weeks start on Sunday), with refunds beside it.",
+      "collectedAssistant": "Teacher's share {amount}"
     },
     "workbooks": {
       "title": "Workbooks and codes",
@@ -3217,7 +3226,7 @@
       "description": "{absent, plural, =0 {No absences.} one {# absent.} other {# absent.}}",
       "empty": "No students on the roster yet.",
       "dropIn": "Drop-in",
-      "consecutiveAbsentAlert": "Absent {count} times in a row — consider contacting the guardian.",
+      "consecutiveAbsentAlert": "{count, plural, one {Absent from the last session} other {Absent {count} times in a row}} — consider contacting the guardian.",
       "emptyHint": "Enrolled students appear here so you can mark attendance."
     },
     "description": {
@@ -3890,9 +3899,9 @@
     }
   },
   "TeacherCenters": {
-    "title": "Find a centre to teach at",
-    "subtitle": "You are not connected to any centre yet. Browse active centres and request to teach a class at one — the centre reviews your request.",
-    "empty": "No active centres yet.",
+    "title": "Find a branch to teach at",
+    "subtitle": "You are not connected to any branch yet. Browse active branches and ask to teach at one. The branch reviews your request.",
+    "empty": "No active branches yet.",
     "emptyHint": "No branch on the platform is open to new teachers right now.",
     "workspacesHint": "You have premium: you can also run classes of your own in a private workspace.",
     "workspacesLink": "Open Workspaces",
@@ -4001,12 +4010,12 @@
     "noNextSession": "No session scheduled yet",
     "open": "Open class",
     "untitled": "Class",
-    "back": "My classes",
+    "back": "Classes",
     "period": "Runs",
     "periodValue": "{from} to {to}",
     "placeLine": "{place} · {teacher}",
     "privateWith": "Private class · {name}",
-    "attendanceTitle": "Your attendance in this class",
+    "attendanceTitle": "Attendance in this class",
     "present": "Present",
     "late": "Late",
     "absent": "Absent",
@@ -4347,7 +4356,7 @@
         "sessions": "Sessions"
       },
       "lifecycleTitle": "Lifecycle",
-      "lifecycleDescription": "ONBOARDING/ACTIVE/GRACE all permit sign-in; SUSPENDED/ARCHIVED both refuse it. Invalid transitions are refused server-side, not just hidden here.",
+      "lifecycleDescription": "People can sign in while a branch is Onboarding, Active or in Grace. Suspended and Archived stop sign-in.",
       "visibilityTitle": "Data visibility windows",
       "visibilityDescription": "How many days back this branch's own staff (Owner/Manager/Receptionist/Accountant) may read history. A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly.",
       "visibilityCenter": {
@@ -4361,10 +4370,10 @@
       "saveVisibility": "Save",
       "visibilitySaved": "Saved.",
       "auditTitle": "Recent activity",
-      "auditDescription": "Every visit to this page — and every tenant-management action taken here — writes an audit row (privileged support access, spec §4.4).",
+      "auditDescription": "Every visit to this page, and every action taken here, is recorded.",
       "auditEmpty": "No activity recorded yet.",
       "unknownActor": "Unknown",
-      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here.",
+      "auditEmptyHint": "Status and history-window changes for this branch will be listed here.",
       "settingsTitle": "Settings",
       "settingsDescription": "Branch settings only a platform admin changes.",
       "assistantsLabel": "Allow teacher assistants",
@@ -4493,7 +4502,7 @@
     "fields": {
       "nameEn": "Name (English)",
       "nameAr": "Name (Arabic)",
-      "defaultShare": "Default centre cut (EGP)",
+      "defaultShare": "Default branch cut (EGP)",
       "defaultShareHint": "What the branch takes on a new class in this system, unless the branch set its own default. It is a starting point only: changing it never moves an existing class or a recorded payment.",
       "yearEndMonth": "School year ends — month",
       "yearEndDay": "Day",
@@ -5487,7 +5496,7 @@
     },
     "footer": {
       "nav": "About KayEdu",
-      "tagline": "KayEdu — the platform for education centres, in Arabic and English.",
+      "tagline": "KayEdu — the platform for education centers, in Arabic and English.",
       "about": "What is KayEdu?",
       "explore": "Explore classes",
       "register": "Create an account"
@@ -5497,7 +5506,8 @@
     "educationSystem": "Education system",
     "grade": "Grade",
     "subject": "Subject",
-    "chooseSystem": "Choose an education system",
+    "chooseSystem": "Choose a system",
+    "branchFirst": "Choose a branch first.",
     "noSystems": "This branch has not picked an education system yet. Add one in Settings → Catalog.",
     "noSubjectsHere": "No subject is taught in this grade and education system here.",
     "subjectCleared": "The subject was cleared: it isn't taught in this grade and education system here."
@@ -6227,7 +6237,7 @@
     "groups": {
       "signIn": {
         "title": "Sign-in and sign-up",
-        "description": "Per email and per network, before Supabase is asked. A security floor: they can be raised, never switched off."
+        "description": "Per email and per network. A security floor: they can be raised, never switched off."
       },
       "identity": {
         "title": "Contact lookups",
@@ -6283,6 +6293,7 @@
       "teachRequestPerUser": "Teacher requests per account",
       "teachRequestPerIp": "Teacher requests per network",
       "roomAvailabilityPerUser": "Free-room checks per teacher",
+      "errorReportPerIp": "Error reports per network",
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
       "workspaceShareCodePerUser": "Workspace share codes and registration links made per teacher",
@@ -6331,13 +6342,13 @@
         },
         "manage": {
           "label": "Build exams and homework",
-          "description": "Create, edit and publish them for your classes."
+          "description": "Create, edit and publish them for the classes."
         }
       },
       "classes": {
         "view": {
           "label": "See classes and sessions",
-          "description": "Your classes, schedules and session lists."
+          "description": "Classes, schedules and session lists."
         }
       },
       "requests": {
@@ -6348,26 +6359,26 @@
       },
       "checkin": {
         "workspace": {
-          "label": "Check in students in your workspaces",
-          "description": "Mark Present, Late or Absent in your own workspaces."
+          "label": "Check in students in the workspaces",
+          "description": "Mark Present, Late or Absent in the private workspaces."
         }
       },
       "payments": {
         "workspace": {
-          "label": "Take payments in your workspaces",
-          "description": "Record payments in your own workspaces."
+          "label": "Take payments in the workspaces",
+          "description": "Record payments in the private workspaces."
         }
       },
       "analytics": {
         "view": {
-          "label": "See your earnings and analytics",
-          "description": "Your earnings summary and Earnings page."
+          "label": "See earnings and analytics",
+          "description": "The earnings summary and the Earnings page."
         }
       },
       "students": {
         "phones": {
           "label": "See students' phone numbers",
-          "description": "Hidden unless you turn this on. Never part of a preset."
+          "description": "Hidden unless the teacher turns this on. Never part of a preset."
         }
       }
     },
@@ -6729,6 +6740,7 @@
       "unarchiveFull": "You have {active} of {max} active workspaces. Archive one to unarchive this one.",
       "colorTitle": "Colour",
       "colorDescription": "The dot and stripe that mark this workspace's sessions in Sessions and on your calendar.",
+      "saveColor": "Save colour",
       "colorSaved": "Colour saved."
     },
     "errors": {
@@ -7085,7 +7097,8 @@
     "availability": {
       "room": "Preferred room",
       "roomHint": "A wish — the branch picks the rooms.",
-      "roomHintNoTime": "A wish — the branch picks the rooms. Choose the day and time to see which are free.",
+      "checking": "Checking which rooms are free…",
+      "roomHintNoTime": "A wish — the branch picks the rooms. Choose the times and dates to see which are free.",
       "limited": "You've checked many times this hour, so free and busy rooms aren't shown for now. You can still send the request.",
       "none": "No preference",
       "roomSeats": "{room} · {count, plural, one {{seats} seat} other {{seats} seats}}",
@@ -7184,6 +7197,7 @@
     "sessionBadgeLabel": "Session discount: {value}",
     "sessionButton": "Discount for this session",
     "sessionButtonEdit": "Edit session discount",
+    "sessionButtonEditShort": "Edit discount",
     "bearerShort": {
       "BRANCH": "the branch bears it",
       "TEACHER": "the teacher bears it",
@@ -7299,7 +7313,7 @@
       "cut": "Branch cut",
       "onHand": "On hand",
       "sold": "Sold",
-      "position": "Teacher"
+      "position": "Teacher balance"
     },
     "details": {
       "title": "Details",
@@ -7411,7 +7425,7 @@
     },
     "payments": {
       "title": "Teacher payments",
-      "description": "What the branch paid the teacher for this workbook: advances before copies sell, payouts for copies sold.",
+      "description": "What the branch paid the teacher: advances before the sales, payouts for what is sold.",
       "summary": "Earned {earned} · Advances {advances} · Payouts {payouts}",
       "empty": "No payments to the teacher yet.",
       "kind": {
@@ -7604,7 +7618,7 @@
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "notForThisBuyer": "Only this teacher's students can buy it.",
-      "formAlreadyUsed": "This form already recorded a sale with other details, so nothing was recorded this time. Check the sales, close this, and sell again if you still need to.",
+      "formAlreadyUsed": "This form was already recorded with other details, so nothing was recorded this time. Check what it recorded, close this, and open it again if you still need to.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "invalidBuyerRule": "Choose who can buy.",
       "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
@@ -7664,7 +7678,7 @@
     },
     "settlement": {
       "title": "Settlement",
-      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now.",
+      "description": "Where the branch stands with the teacher: what the sales earned, what the teacher was paid, and what is owed now.",
       "workspaceDescription": "In your workspace you sell your own copies, so there is nobody to settle with.",
       "workspaceSummary": "You earned {earned}, all yours."
     },
@@ -8267,6 +8281,7 @@
       "sameAccount": "This is already this person's account.",
       "alreadyLinked": "This person is already linked to an account.",
       "notLinked": "This person isn't linked to an account.",
+      "recordElsewhere": "This person also has another record on KayEdu, so staff can't link an account to it here. Contact KayEdu.",
       "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
       "notFound": "This record no longer exists.",
       "forbidden": "You are not allowed to do this.",
@@ -8276,19 +8291,19 @@
   },
   "Landing": {
     "meta": {
-      "title": "KayEdu — run your education centre from one screen",
-      "description": "KayEdu runs an education centre's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
+      "title": "KayEdu — run your education center from one screen",
+      "description": "KayEdu runs an education center's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
       "imageAlt": "KayEdu"
     },
     "hero": {
-      "eyebrow": "For education centres in Egypt — and their teachers, students and parents",
-      "title": "Your whole centre, on one screen.",
+      "eyebrow": "For education centers in Egypt — and their teachers, students and parents",
+      "title": "Your whole center, on one screen.",
       "lead": "KayEdu runs the desk, the money, the teachers and the timetable of every branch — and gives each teacher, student and parent a portal of their own. In Arabic or English, on any phone.",
       "register": "Create an account",
       "explore": "Explore classes",
       "audiencesLabel": "Who it is for",
       "audiences": {
-        "centres": "Centres",
+        "centres": "Centers",
         "teachers": "Teachers",
         "students": "Students",
         "parents": "Parents"
@@ -8317,7 +8332,7 @@
       "paidAmount": "Paid {amount}"
     },
     "centres": {
-      "kicker": "For centres",
+      "kicker": "For centers",
       "title": "Run every branch the same careful way",
       "lead": "From the first scan at the desk to the teacher's payout, every step is recorded — and the money is frozen the moment it is taken.",
       "features": {
@@ -8373,11 +8388,11 @@
     "teachers": {
       "kicker": "For teachers",
       "title": "Every branch you teach at, in one portal",
-      "lead": "One account for all your centres — your sessions, your students and what you have earned, wherever you teach.",
+      "lead": "One account for all your centers — your sessions, your students and what you have earned, wherever you teach.",
       "features": {
         "portal": {
           "title": "All your branches",
-          "body": "Your timetable, classes and rosters at every centre you teach at, in one place."
+          "body": "Your timetable, classes and rosters at every center you teach at, in one place."
         },
         "requests": {
           "title": "Requests",
@@ -8397,7 +8412,7 @@
         "title": "Teach on your own, too",
         "privateClasses": {
           "title": "Private classes",
-          "body": "Your own workspace for classes outside any centre — students, sessions and payments, all yours."
+          "body": "Your own workspace for classes outside any center — students, sessions and payments, all yours."
         },
         "assistants": {
           "title": "Assistants",
@@ -8471,7 +8486,7 @@
         },
         "children": {
           "title": "Several children, one account",
-          "body": "Switch between your children, even at different centres."
+          "body": "Switch between your children, even at different centers."
         }
       },
       "mock": {
@@ -8485,7 +8500,7 @@
       }
     },
     "pillars": {
-      "title": "Built for how centres in Egypt work",
+      "title": "Built for how centers in Egypt work",
       "bilingual": {
         "title": "Arabic and English",
         "body": "Every screen in both languages, right to left or left to right. Each person picks their own."
@@ -8500,12 +8515,12 @@
       }
     },
     "how": {
-      "title": "How a centre starts",
+      "title": "How a center starts",
       "step": "Step {number}",
       "steps": {
         "talk": {
           "title": "Talk to KayEdu",
-          "body": "We set up your centre and its branches, and send you an Owner invitation."
+          "body": "We set up your center and its branches, and send you an Owner invitation."
         },
         "setup": {
           "title": "Add your people and classes",
@@ -8516,14 +8531,14 @@
           "body": "Students check in and pay, teachers are paid per session, and your classes appear on Explore."
         }
       },
-      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, your account joins that record by your mobile number."
+      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, ask it to link your account to your record."
     },
     "faq": {
-      "title": "Questions centres ask",
+      "title": "Questions centers ask",
       "items": {
         "cost": {
           "q": "How much does KayEdu cost?",
-          "a": "A centre pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
+          "a": "A center pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
         },
         "online": {
           "q": "Do students pay online?",
@@ -8542,8 +8557,8 @@
           "a": "Fully. Every screen and printout is in Arabic and English, and each person chooses their own language."
         },
         "teachers": {
-          "q": "Our teachers also teach at other centres. Is that a problem?",
-          "a": "No. A teacher has one KayEdu account and sees each centre they teach at in one portal; each centre sees only its own classes, students and money."
+          "q": "Our teachers also teach at other centers. Is that a problem?",
+          "a": "No. A teacher has one KayEdu account and sees each center they teach at in one portal; each center sees only its own classes, students and money."
         },
         "parents": {
           "q": "How does a parent follow their child?",
@@ -8556,9 +8571,9 @@
       }
     },
     "closing": {
-      "title": "Ready when your centre is",
+      "title": "Ready when your center is",
       "lead": "Create an account to look around, or explore the classes already on KayEdu.",
-      "contact": "Questions, or ready to set up your centre? Contact the KayEdu team — contact details coming soon."
+      "contact": "Questions, or ready to set up your center? Contact the KayEdu team — contact details coming soon."
     }
   },
   "Signatures": {
@@ -8974,7 +8989,7 @@
     "notMarked": "Not marked yet"
   },
   "ParentAssessments": {
-    "title": "Homework & exams",
+    "title": "Exams & homework",
     "subtitle": "Your child's homework and exams, their status and, when your child can see it, the result. Read-only: only your child can start or answer them.",
     "noChild": "No child to show yet",
     "allOfThem": "Show all homework and exams",

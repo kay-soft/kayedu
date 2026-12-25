@@ -377,7 +377,7 @@ export function TypeAheadSearch({
       // With a visible label the button sits on the field's baseline; with the
       // label hidden (the desk's scan field) it aligns to the field's top, so a
       // hint under the field does not push it down.
-      className={cn("flex flex-col gap-2 sm:flex-row", hideLabel ? "sm:items-start" : "sm:items-end")}
+      className={cn("flex gap-2", hideLabel ? "items-start" : "items-end")}
       role="search"
       onSubmit={onSubmit}
     >
@@ -505,7 +505,8 @@ export function TypeAheadSearch({
 
       <Button type="submit" variant="outline" className={size === "lg" ? "h-14 px-5" : "h-11 px-4"}>
         <Search className="size-4" aria-hidden />
-        {submitLabel}
+        {/* UI1: on a phone the icon alone sits beside the field, not a second full-width row. */}
+        <span className="max-sm:sr-only">{submitLabel}</span>
       </Button>
     </form>
   );

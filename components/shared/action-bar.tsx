@@ -20,8 +20,8 @@ export function ActionBar({
   children: ReactNode;
   className?: string;
   /**
-   * The bar that sits in a `PageHeader` (R10b): full width below `lg`, and
-   * packed to the end edge from `lg`, beside the title (DES, docs/04 §14.1).
+   * The bar that sits in a `PageHeader` (R10b): full width on a phone,
+   * beside the title from `sm` where it fits, else under it (UI1, docs/04 §19.2).
    */
   inHeader?: boolean;
 }) {
@@ -30,8 +30,31 @@ export function ActionBar({
       role="group"
       className={cn(
         "grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center",
-        // In a detail header it sits beside the title only from lg (DES).
-        inHeader && "w-full lg:w-auto lg:justify-end",
+        // In a detail header it sits beside the title while there is room (UI1:
+        // `PageHeader` wraps it under the title when there is not).
+        inHeader && "w-full sm:w-auto",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The buttons of a card, a list row or a detail header, whatever each one is — a
+ * dialog's button, a link, a confirm (UI1, docs/04 §19.2): two across on a phone,
+ * where each had taken a full row; an odd last one, or a single one, takes the whole
+ * row; a long label takes two lines. From `sm` they are one wrapping row.
+ */
+export function RowActions({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      data-row-actions
+      className={cn(
+        "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-start",
+        "max-sm:[&>*]:min-w-0 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2",
+        "max-sm:[&_:is(a,button)]:h-auto max-sm:[&_:is(a,button)]:min-h-11 max-sm:[&_:is(a,button)]:w-full max-sm:[&_:is(a,button)]:px-2 max-sm:[&_:is(a,button)]:leading-tight max-sm:[&_:is(a,button)]:whitespace-normal",
         className,
       )}
     >
@@ -49,7 +72,8 @@ export function ActionBarButton({
     <Button
       type="button"
       variant={variant}
-      className={cn("h-11 w-full gap-2 px-4 sm:w-auto", className)}
+      // UI1: in the phone's two columns a long label takes two lines, never past the button's edge.
+      className={cn("h-11 w-full min-w-0 gap-2 px-4 max-sm:px-2 max-sm:leading-tight max-sm:whitespace-normal sm:w-auto", className)}
       {...props}
     />
   );

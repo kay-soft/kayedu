@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 // the import that calls it) outside the Next.js runtime.
 import { writeAuditRow } from "./audit-row.ts";
 import { linkParentsOfProfile, type AutoLinkOutcome } from "./family-auto-link.ts";
-import { createPerson } from "./identity.ts";
+import { MatchGoneError, createPerson, isStillLinkable } from "./identity.ts";
 import { claimStudentCode } from "./students.ts";
 import { scopedData } from "./tenant-scope.ts";
 import type { PersonNameInput } from "../person-name.ts";
@@ -60,6 +60,8 @@ export async function writeNewStudent(
   },
 ): Promise<{ id: string; userId: string; studentCode: string; autoLink: AutoLinkOutcome }> {
   const { record } = input;
+  // UI2 (D-UI2-1): a sign-up may have become this person since the match.
+  if (input.linkUserId && !(await isStillLinkable(tx, input.linkUserId, record.typed.email))) throw new MatchGoneError();
   const personId =
     input.linkUserId ??
     (

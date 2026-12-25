@@ -144,7 +144,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13; since UI2 only where `SIGNUP_PHONE_AUTOLINK` is on, D-UI2-2):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -798,15 +798,10 @@
 
 ---
 
-## 82. A form number on the other forms that record cash or stock
-
-**What it is.** The protection workbook sales got at OF-FIX1 (one number per opened form, `02-architecture.md` §7 "One form, one sale") on three more forms: **Add expense**, **Pay teacher on a workbook** (an advance, or a payout of part of what is owed), and **a workbook's stock** (copies received, returned, or lost). Today, if the answer to one of them is lost and staff press Retry, it is recorded a second time.
-
-**Why deferred.** Found by reading while fixing the sale, not reproduced, and outside that fix. **Pay teacher is the one to do first:** a workbook's teacher payment has no void, so a second advance or part payout stays and can only be set against what is owed later. An expense can be voided, and stock can be adjusted.
-
-**Depends on.** A new value in `OfflineMutationKind` for each, its own fingerprint and result in `lib/db/offline-mutations.ts`, `MutationIdField` on the forms, and a `check:*` case per form that fails first. No open decision.
-
----
+## 83. Send only the texts a page needs (UI1)
+- **What:** every page carries all the texts of its language, about 400 KB before compression. Send each page the part it uses.
+- **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
+- **Depends on:** nothing.
 
 ## Also deferred (carried forward, no change in reasoning)
 

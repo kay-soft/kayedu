@@ -150,7 +150,7 @@ export function SessionCards({
       {visible.length === 0 ? (
         <EmptyState compact icon={<Search />} tone="warning" title={t("filters.noMatches")} />
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {visible.map((card) => {
             const attending = card.id === attendingId;
             const live = card.displayStatus === "LIVE";
@@ -258,7 +258,7 @@ export function SessionCards({
                     ) : null}
                     {/* Y11 — "Discount for this session", while it can still take payments. */}
                     {canSetDiscount && card.acceptsCheckIn && card.price > 0 ? (
-                      <SessionDiscountButton sessionId={card.id} discount={card.discount} className="w-full" />
+                      <SessionDiscountButton sessionId={card.id} discount={card.discount} short className="w-full px-2" />
                     ) : null}
                     {/* AA6 (T21) — the teacher went on: the end moves, and the cut if it must. */}
                     {card.overtime ? (

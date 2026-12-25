@@ -229,6 +229,22 @@ function GeneralSettingsFormFields({
         </CardContent>
       </Card>
 
+      {/* UI1: second, so the two columns end near each other. */}
+      <Card className="mb-4 break-inside-avoid">
+        <CardHeader>
+          <CardTitle>{t("publicListingTitle")}</CardTitle>
+          <CardDescription>{t("publicListingDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="@container">
+          <ToggleRow
+            name="publicListing"
+            label={t("publicListingLabel")}
+            description={t("publicListingHint")}
+            defaultChecked={values.publicListing}
+          />
+        </CardContent>
+      </Card>
+
       <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("visibilityTitle")}</CardTitle>
@@ -281,6 +297,7 @@ function GeneralSettingsFormFields({
               <Input
                 id="address"
                 name="address"
+                dir="auto"
                 maxLength={ADDRESS_MAX}
                 autoComplete="street-address"
                 defaultValue={values.address}
@@ -315,22 +332,7 @@ function GeneralSettingsFormFields({
         </CardContent>
       </Card>
 
-      <Card className="mb-4 break-inside-avoid">
-        <CardHeader>
-          <CardTitle>{t("publicListingTitle")}</CardTitle>
-          <CardDescription>{t("publicListingDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="@container">
-          <ToggleRow
-            name="publicListing"
-            label={t("publicListingLabel")}
-            description={t("publicListingHint")}
-            defaultChecked={values.publicListing}
-          />
-        </CardContent>
-      </Card>
-
-      <Card className="mb-4 break-inside-avoid @3xl:[column-span:all]">
+      <Card className="mb-4 break-inside-avoid @3xl:mt-4 @3xl:[column-span:all]">
         <CardHeader>
           <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
           <CardDescription>{t("teacherRequestsDescription")}</CardDescription>
@@ -367,7 +369,7 @@ function GeneralSettingsFormFields({
 
       {/* The save bar stays at the foot of the screen on a long page and says
           what happened where the press was (the success is also a toast). */}
-      <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 rounded-xl border border-border bg-surface/95 p-3 shadow-popover backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+      <div className="sticky bottom-0 z-10 short:static -mx-1 flex flex-col gap-2 rounded-xl border border-border bg-surface/95 p-3 shadow-popover backdrop-blur sm:flex-row sm:items-center sm:justify-end">
         {state.error ? (
           <FormMessage className="sm:me-auto">{tErrors(state.error)}</FormMessage>
         ) : state.status === "saved" ? (

@@ -93,7 +93,7 @@ export default async function TeacherWorkspacesPage() {
           </CardContent>
         </Card>
       ) : (
-        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {rows.map((row) => (
             <li key={row.id}>
               <Link

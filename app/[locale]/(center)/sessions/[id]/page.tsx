@@ -489,6 +489,19 @@ export default async function SessionDetailPage({
     </DetailCard>
   );
 
+  // AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts.
+  const noteCard = (
+    <StudentNoteCard
+      note={session.studentNote}
+      lock={studentNoteLock(session, timeZone, new Date())}
+      startsAt={sessionStartsAt(session, timeZone)}
+      timeZone={timeZone}
+      action={saveStaffStudentNoteAction}
+      hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+      canWrite={canReschedule}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -635,7 +648,7 @@ export default async function SessionDetailPage({
             backdated={session.backdatedAt !== null}
           >
           <BranchWorkbookScope>
-          <DetailCard title={t("roster.title")} description={t("roster.description")}>
+          <DetailCard title={t("roster.title")} description={closed ? t("roster.closedDescription") : t("roster.description")}>
             <SessionRoster
               sessionId={session.id}
               rows={roster}
@@ -699,7 +712,18 @@ export default async function SessionDetailPage({
           </BranchWorkbookScope>
           </SessionCheckInProvider>
         }
-        main={receiptCard}
+        // UI1: while a session is open its receipt is short, so the note joins the wide
+        // column and the two end closer; a closed one has the long list of payments.
+        main={
+          rosterReadOnly ? (
+            receiptCard
+          ) : (
+            <>
+              {receiptCard}
+              {noteCard}
+            </>
+          )
+        }
         side={
           <BranchWorkbookScope>
             {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
@@ -726,16 +750,7 @@ export default async function SessionDetailPage({
                 />
               </DetailCard>
             ) : null}
-            {/* AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts. */}
-            <StudentNoteCard
-              note={session.studentNote}
-              lock={studentNoteLock(session, timeZone, new Date())}
-              startsAt={sessionStartsAt(session, timeZone)}
-              timeZone={timeZone}
-              action={saveStaffStudentNoteAction}
-              hidden={{ centerId: ctx.center.id, sessionId: session.id }}
-              canWrite={canReschedule}
-            />
+            {rosterReadOnly ? noteCard : null}
             <DetailCard title={t("context.title")} contentClassName="gap-0">
               {/* `stacked`: in the one-third column a side label left the value
                   too narrow, so a combined room set or a long time range wrapped

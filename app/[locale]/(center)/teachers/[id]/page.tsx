@@ -320,10 +320,9 @@ export default async function TeacherDetailPage({
                 <DetailRow label={t("workbooks.codes")} value={formatNumber(workbooks.codes, locale)} />
                 <DetailRow label={t("workbooks.earned")} value={formatMoney(workbooks.earned, locale)} />
                 <DetailRow label={t("workbooks.paid")} value={formatMoney(workbooks.paid, locale)} />
-                <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <span className="text-sm text-text-secondary">{t("workbooks.owedNow")}</span>
+                <DetailRow label={t("workbooks.owedNow")}>
                   <WorkbookPositionBadge position={workbooks.owed} />
-                </div>
+                </DetailRow>
                 <Link
                   href={`${ROUTES.centerWorkbooks}?teacher=${encodeURIComponent(teacher.userId)}`}
                   className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-brand focus-ring hover:underline md:min-h-0"

@@ -8,6 +8,7 @@ import { ClassRequestForm } from "@/app/[locale]/(teacher)/teacher/classes/class
 import { SessionRequestForm } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import type { TermOption } from "@/components/center/class-period-fields";
 import type { RequestContact } from "@/components/teacher/request-contact-fields";
+import { RowActions } from "@/components/shared/action-bar";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { LinkButton } from "@/components/shared/link-button";
 import { Badge } from "@/components/ui/badge";
@@ -70,21 +71,21 @@ export function TeachAtCenterCard({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="@container flex flex-col gap-3">
         {branch.member ? (
           branch.trusted ? (
             <>
               <p className="text-sm text-text-secondary">{t("memberHint")}</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <LinkButton href={ROUTES.teacherClasses} variant="outline" className="w-full">
+              <RowActions className="sm:grid sm:grid-cols-1 @min-[16.5rem]:grid-cols-2">
+                <LinkButton href={ROUTES.teacherClasses} variant="outline" className="w-full px-2">
                   <BookOpen className="size-4" aria-hidden />
                   {t("requestClass")}
                 </LinkButton>
-                <LinkButton href={ROUTES.teacherSessions} variant="outline" className="w-full">
+                <LinkButton href={ROUTES.teacherSessions} variant="outline" className="w-full px-2">
                   <CalendarPlus className="size-4" aria-hidden />
                   {t("requestSession")}
                 </LinkButton>
-              </div>
+              </RowActions>
             </>
           ) : (
             <p className="text-sm text-text-secondary">{t("notTrusted")}</p>
@@ -114,16 +115,16 @@ export function TeachAtCenterCard({
         ) : (
           <>
             <p className="text-sm text-text-secondary">{t("requestHint")}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-4" onClick={() => setOpen("class")}>
+            <RowActions className="sm:grid sm:grid-cols-1 @min-[16.5rem]:grid-cols-2">
+              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={() => setOpen("class")}>
                 <BookOpen className="size-4" aria-hidden />
                 {t("requestClass")}
               </Button>
-              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-4" onClick={() => setOpen("session")}>
+              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={() => setOpen("session")}>
                 <CalendarPlus className="size-4" aria-hidden />
                 {t("requestSession")}
               </Button>
-            </div>
+            </RowActions>
           </>
         )}
       </CardContent>

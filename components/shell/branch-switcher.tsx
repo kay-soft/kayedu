@@ -83,7 +83,7 @@ export function BranchSwitcher({
     <Popover>
       <PopoverTrigger
         className={cn(
-          "group flex min-h-11 max-w-[18rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
+          "group flex min-h-11 max-w-[18rem] min-w-0 md:max-w-[24rem] xl:max-w-[28rem] items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
           "text-sm font-medium text-text-primary transition-ui outline-none",
           "hover:border-border hover:bg-surface-hover active:bg-surface-active",
           "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
@@ -222,7 +222,7 @@ export function BranchSwitcher({
 const FULL_NAME = "min-w-0 [overflow-wrap:anywhere] max-[374px]:truncate";
 
 const TRIGGER = cn(
-  "group flex min-h-11 max-w-[18rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
+  "group flex min-h-11 max-w-[18rem] min-w-0 md:max-w-[24rem] xl:max-w-[28rem] items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
   "text-sm font-medium text-text-primary transition-ui outline-none",
   "hover:border-border hover:bg-surface-hover active:bg-surface-active",
   "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",

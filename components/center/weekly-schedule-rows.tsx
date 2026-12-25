@@ -89,7 +89,8 @@ export function WeeklyScheduleRows({
       <ul className="flex flex-col gap-3">
         {rows.map((row, index) => (
           <li key={row.key} className="@container flex flex-col gap-1.5">
-            <div className="flex flex-col gap-3 rounded-lg border border-border p-3 @md:flex-row @md:items-start">
+            <div // Narrow: the day with its remove button beside it, the two times under them (UI1).
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-lg border border-border p-3 @md:flex @md:items-start">
               <Field
                 id={`${idPrefix}-day-${row.key}`}
                 label={t("day")}
@@ -118,7 +119,7 @@ export function WeeklyScheduleRows({
                 end={row.endTime}
                 onChange={({ start, end }) => patch(row.key, { startTime: start, endTime: end })}
                 busy={busyByDay?.[row.dayOfWeek]}
-                className="min-w-0 flex-1"
+                className="col-span-2 row-start-2 min-w-0 flex-1"
               />
               <Button
                 type="button"
@@ -126,7 +127,7 @@ export function WeeklyScheduleRows({
                 disabled={rows.length === 1}
                 aria-label={t("removeRow")}
                 onClick={() => commit(rows.filter((candidate) => candidate.key !== row.key))}
-                className="size-11 self-end p-0 text-text-muted hover:text-danger-fg @md:mt-7 @md:self-start"
+                className="col-start-2 row-start-1 size-11 self-end p-0 text-text-muted hover:text-danger-fg @md:mt-7 @md:self-start"
               >
                 <X className="size-4" aria-hidden />
               </Button>

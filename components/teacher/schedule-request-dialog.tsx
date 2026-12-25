@@ -76,7 +76,7 @@ export function ScheduleRequestDialog({
           type="button"
           variant="outline"
           size={compact ? "sm" : "default"}
-          className={compact ? "h-11 w-full sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
+          className={compact ? "h-11 w-full max-sm:px-2 max-sm:leading-tight max-sm:whitespace-normal sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
           onClick={openDialog}
         >
           {icon}
@@ -164,6 +164,7 @@ function RequestForm({
             todayIso={todayIso}
             minIso={todayIso}
             required
+            aria-invalid={fieldError("date") ? true : undefined}
             onValueChange={setDate}
           />
           <DayHoursLine day={date} hours={availability.hours} />
@@ -193,7 +194,7 @@ function RequestForm({
   } else if (target.kind === "endClass") {
     fields = (
       <Field id="schedule-request-last" label={t("endClass.lastDate")} hint={t("endClass.lastDateHint", { end: target.endDateLabel })} error={fieldError("lastDate")}>
-        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} minIso={todayIso} required />
+        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} minIso={todayIso} required aria-invalid={fieldError("lastDate") ? true : undefined} />
       </Field>
     );
   }

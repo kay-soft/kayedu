@@ -12,6 +12,7 @@ import {
 } from "@/app/[locale]/(center)/settings/actions";
 import {
   SETTINGS_ACTION_BUTTON,
+  SETTINGS_QUIET_DANGER,
   SettingsList,
   SettingsListHeader,
   SettingsListRow,
@@ -162,7 +163,7 @@ export function CatalogSection({
             <SettingsListHeader
               columns={[
                 { key: "name", label: t("fields.name") },
-                ...(showDetails ? [{ key: "details", label: t("fields.details") }] : []),
+                ...(showDetails ? [{ key: "details", label: t("fields.details"), className: "min-w-0 tbl:flex-[1.8]" }] : []),
               ]}
               statusLabel={tCommon("status")}
               actionsLabel={tCommon("actions")}
@@ -470,7 +471,7 @@ function CatalogRow({
           key: "name",
           label: t("fields.name"),
           content: (
-            <span className="truncate text-sm font-medium text-text-primary" title={item.name}>
+            <span className="break-words text-sm font-medium text-text-primary">
               {item.name}
               {item.name !== item.canonicalName ? (
                 <span className="ms-2 text-xs font-normal text-text-secondary">
@@ -485,6 +486,7 @@ function CatalogRow({
               {
                 key: "details",
                 label: t("fields.details"),
+                className: "min-w-0 tbl:flex-[1.8]",
                 // The price is money: formatted with its currency in the
                 // locale's digits — it had been a bare "200.00".
                 content: (
@@ -541,8 +543,8 @@ function CatalogRow({
             ) : (
               <Button
                 type="button"
-                variant="destructive"
-                className={cn(SETTINGS_ACTION_BUTTON, "col-span-2 md:col-auto")}
+                variant="ghost"
+                className={cn(SETTINGS_ACTION_BUTTON, SETTINGS_QUIET_DANGER, "col-span-2 md:col-auto")}
                 onClick={() => setConfirmingDelete(true)}
               >
                 <Trash2 className="size-4" aria-hidden />

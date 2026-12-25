@@ -79,7 +79,7 @@ export default async function AdminAnnouncementsPage() {
                 <Card>
                   <CardContent className="flex flex-col gap-3">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                      <div className="flex min-w-0 flex-col gap-1">
+                      <div className="flex min-w-0 flex-col gap-1 sm:flex-1">
                         <h2 lang={text.lang} dir={text.lang === "ar" ? "rtl" : "ltr"} className="text-start text-base font-semibold break-words text-text-primary">
                           {text.title}
                         </h2>

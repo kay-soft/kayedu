@@ -69,6 +69,8 @@ function DialogContent({
           // DES: a 16px gutter until the max width takes over.
           "sm:inset-x-0 sm:bottom-auto sm:top-1/2 sm:mx-auto sm:max-h-[85vh] sm:w-[calc(100%-2rem)]",
           "sm:max-w-lg sm:-translate-y-1/2 sm:rounded-xl",
+          // UI1 (D-UI1-3): on a very short window it takes the height there is.
+          "short:sm:max-h-[calc(100dvh-1rem)]",
           "shadow-dialog sm:ring-1 sm:ring-foreground/10",
           "sm:data-[starting-style]:scale-95 sm:data-[ending-style]:scale-95",
           className,
@@ -94,7 +96,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       className={cn(
         // Y4 (docs/04 §15): a 16px gutter at every width, a 12px band above and below.
-        "flex flex-col gap-1 border-b border-border px-4 py-3 pe-14",
+        "flex flex-col gap-1 border-b border-border px-4 py-3 pe-14 short:py-2",
         className,
       )}
       {...props}
@@ -119,7 +121,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       className={cn(
         // The device's safe area under the stacked buttons on a phone (DES).
-        "flex flex-col gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end",
+        "flex flex-col gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end short:pt-2 short:pb-2",
         className,
       )}
       {...props}

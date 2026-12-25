@@ -2,7 +2,7 @@
 
 import { startTransition, useState, type ComponentProps, type FormEvent } from "react";
 
-import { RequestDialog } from "@/components/teacher/request-dialog";
+import { REQUEST_DIALOG_ACTIONS, RequestDialog } from "@/components/teacher/request-dialog";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateSessionRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
@@ -35,6 +35,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { useDraftState } from "@/lib/client/form-draft";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 /** `price`: the class's own, formatted — an extra session is at that price (AA4, T55). */
 export type TeacherClassOption = { value: string; label: string; price: string };
@@ -104,6 +105,8 @@ export function SessionRequestForm({
   const [classId, setClassId] = useDraftState("classId", "");
   const chosenClass = branch?.classes.find((option) => option.value === classId) ?? null;
   const [round, setRound] = useState(0);
+  // UI1: the branch the last try was sent with — an empty one is "required", not "no longer available".
+  const [sentBranchId, setSentBranchId] = useState<string | null>(null);
   const [when, setWhen] = useDraftState("when", BLANK_WHEN);
   const [room, setRoom] = useDraftState("room", "");
   const availability = useRoomAvailability({
@@ -132,6 +135,8 @@ export function SessionRequestForm({
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  const branchError =
+    sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
   const hoursError = useBranchHoursError(state);
   // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
   const own = useOwnOverlapConfirmation(state);
@@ -140,6 +145,7 @@ export function SessionRequestForm({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     own.apply(formData);
+    setSentBranchId(branchId);
     startTransition(() => formAction(formData));
   }
 
@@ -162,7 +168,7 @@ export function SessionRequestForm({
 
       {branches.length > 1 ? (
         <FieldGrid>
-          <Field id="session-request-branch" label={tScope("branch")}>
+          <Field id="session-request-branch" label={tScope("branch")} error={branchError}>
             <Select
               id="session-request-branch"
               name="centerId"
@@ -174,6 +180,7 @@ export function SessionRequestForm({
               }}
               placeholder={tScope("branchPlaceholder")}
               required
+              aria-invalid={branchError ? true : undefined}
               options={branches.map((entry) => ({
                 value: entry.id,
                 label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
@@ -191,7 +198,7 @@ export function SessionRequestForm({
         <div
           role="group"
           aria-label={t("modeLabel")}
-          className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:max-w-md"
+          className={cn(SEGMENTED_GROUP, "sm:max-w-md")}
         >
           {(["class", "oneOff"] as const).map((value) => (
             <button
@@ -200,13 +207,7 @@ export function SessionRequestForm({
               aria-pressed={mode === value}
               disabled={value === "class" && !hasClasses}
               onClick={() => setMode(value)}
-              className={cn(
-                "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium",
-                "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
-                mode === value
-                  ? "bg-surface text-text-primary shadow-card"
-                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-              )}
+              className={segmentClass(mode === value)}
             >
               {value === "class" ? t("modeClass") : t("modeOneOff")}
             </button>
@@ -249,6 +250,7 @@ export function SessionRequestForm({
               idPrefix="session-request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
               preferredSubjectId={defaultSubjectId}
+              branchMissing={branch === null}
               onSystemChange={setSystemId}
               noneLabel={t("none")}
               errors={{
@@ -325,7 +327,7 @@ export function SessionRequestForm({
 
       <OwnScheduleNotice idPrefix="session-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className={onCancel ? REQUEST_DIALOG_ACTIONS : "flex flex-col gap-2 sm:flex-row"}>
         <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (
           <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>

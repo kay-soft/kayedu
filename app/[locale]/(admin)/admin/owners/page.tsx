@@ -39,12 +39,12 @@ export default async function AdminOwnersPage() {
       {owners.length === 0 ? (
         <EmptyState icon={<Crown />} title={t("empty")} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {owners.map((owner) => (
             <Card key={owner.userId}>
               <CardHeader>
                 <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Link href={ROUTES.adminUser(owner.userId)} className="min-w-0 truncate rounded-sm focus-ring hover:underline">
+                  <Link href={ROUTES.adminUser(owner.userId)} className="min-w-0 break-words rounded-sm focus-ring hover:underline">
                     {displayName(owner, locale)}
                   </Link>
                   {owner.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}

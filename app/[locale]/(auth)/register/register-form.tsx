@@ -34,6 +34,7 @@ function RegisterFormFields({
   defaultIntent = null,
   subjects = [],
   invite,
+  phoneLinks,
 }: {
   next?: string;
   defaultEmail?: string;
@@ -46,6 +47,8 @@ function RegisterFormFields({
    * "I'm joining as", and its email is fixed (the invitation is bound to it).
    */
   invite?: { token: string; email: string; branch: string; role: Role };
+  /** UI2 (D-UI2-2): SIGNUP_PHONE_AUTOLINK — off, the form does not promise the link. */
+  phoneLinks: boolean;
 }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
@@ -125,8 +128,9 @@ function RegisterFormFields({
       />
 
       {/* Z13 (D-Z13): the account's phone — required. A branch that already
-          registered this number is linked at once (lib/db/account-link.ts). */}
-      <Field id="phone" label={t("fields.phone")} hint={t("register.phoneHint")} error={fieldError("phone")}>
+          registered this number is linked at once (lib/db/account-link.ts), where
+          SIGNUP_PHONE_AUTOLINK is on. */}
+      <Field id="phone" label={t("fields.phone")} hint={t(phoneLinks ? "register.phoneHint" : "register.phoneHintPlain")} error={fieldError("phone")}>
         <Input
           id="phone"
           name="phone"

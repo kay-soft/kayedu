@@ -118,7 +118,8 @@ export function DialogShell({
             <Button
               type="button"
               variant="outline"
-              className={DIALOG_ACTION_CLASS}
+              // On a phone the way out is always the last button, under any extra action (UI1).
+              className={cn(DIALOG_ACTION_CLASS, footerExtra && "max-sm:-order-1")}
               onClick={() => onOpenChange(false)}
             >
               {cancelLabel}

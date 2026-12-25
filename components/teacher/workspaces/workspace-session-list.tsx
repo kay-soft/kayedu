@@ -7,6 +7,7 @@ import {
   RescheduleWorkspaceSessionButton,
   WorkspaceSessionHoursButton,
 } from "@/components/teacher/workspaces/workspace-session-controls";
+import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
@@ -88,9 +89,8 @@ export async function WorkspaceSessionList({
             />
           ) : null;
         return (
-          <li key={row.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
+          <li key={row.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="min-w-0 sm:flex-[1_1_16rem]">
                 <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
                   <span className="min-w-0 break-words">{sessionDisplayName(locale, row)}</span>
                   <SessionKindBadge kind={kind} />
@@ -109,11 +109,12 @@ export async function WorkspaceSessionList({
                   </p>
                 ) : null}
               </div>
+            {/* UI1: the status and the buttons stand at the row's end while they fit, and go under the session when they don't. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
               <Badge variant={STATUS_BADGE[status]} className="w-fit shrink-0">
                 {tStatus(status)}
               </Badge>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <RowActions>
               <LinkButton
                 href={sessionHref ? sessionHref(row.id) : ROUTES.teacherWorkspaceSession(workspaceId, row.id)}
                 className="w-full sm:w-fit"
@@ -135,6 +136,7 @@ export async function WorkspaceSessionList({
               ) : (
                 hours
               )}
+              </RowActions>
             </div>
           </li>
         );

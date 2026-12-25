@@ -99,7 +99,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
           </div>
         }
       />
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="flex w-full max-w-2xl flex-col gap-4">
         <Card>
           <CardContent className="flex flex-col gap-3 text-sm">
             {view.instructions ? (

@@ -107,9 +107,9 @@ export function ClassRoster({
             {roster.map((row) => (
               <li
                 key={row.enrollmentId}
-                className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border p-3"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-[1_1_7rem]">
                   <Link
                     href={ROUTES.centerStudent(row.studentProfileId)}
                     title={row.name}
@@ -123,13 +123,14 @@ export function ClassRoster({
                 </div>
 
                 {/* Remove ends an enrolment and Block is a sanction: both ask
-                    first, and say what follows (docs/04 §14.6). */}
-                <div className="grid grid-cols-2 gap-2">
+                    first, and say what follows (docs/04 §14.6). UI1: rare verbs, so
+                    quiet ones beside the name, not two filled buttons per student. */}
+                <div className="-me-2 flex shrink-0">
                   <ConfirmAction
                     label={t("remove")}
                     icon={<UserMinus className="size-4" aria-hidden />}
-                    variant="outline"
-                    triggerClassName="w-full"
+                    variant="ghost"
+                    triggerClassName="px-2 text-text-secondary"
                     title={t("removeConfirm.title", { name: row.name })}
                     description={t("removeConfirm.body")}
                     action={removeAction}
@@ -138,8 +139,8 @@ export function ClassRoster({
                   <ConfirmAction
                     label={t("block")}
                     icon={<Ban className="size-4" aria-hidden />}
-                    variant="destructive"
-                    triggerClassName="w-full"
+                    variant="ghost"
+                    triggerClassName="px-2 text-danger-fg"
                     title={t("blockConfirm.title", { name: row.name })}
                     description={t("blockConfirm.body")}
                     action={blockAction}

@@ -9,7 +9,7 @@ import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
@@ -132,7 +132,7 @@ export default async function AdminUsersPage({
                 <EmptyState icon={<UsersRound />} title={t("empty")} />
               )
             ) : (
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="min-w-0 flex-[1.4]">{t("columns.name")}</span>
                   <span className="min-w-0 flex-1">{t("columns.contact")}</span>
@@ -146,47 +146,49 @@ export default async function AdminUsersPage({
                   return (
                     <li
                       key={row.id}
-                      className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:transition-ui md:hover:bg-surface-hover"
+                      className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3 tbl:transition-ui tbl:hover:bg-surface-hover"
                     >
-                      <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.4]">
+                      <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[1.4]">
                         <Link
                           href={ROUTES.adminUser(row.id)}
-                          className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium"
+                          className="break-words rounded-sm text-base font-semibold text-brand focus-ring hover:underline tbl:text-sm tbl:font-medium"
                         >
                           {displayName(row, locale)}
                         </Link>
                       </div>
-                      <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-1">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.contact")}</span>
-                        <span className="truncate text-sm text-text-secondary">
-                          <Ltr>{row.email ?? "—"}</Ltr>
-                        </span>
+                      <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-1">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.contact")}</span>
+                        {row.email || !phone ? (
+                          <span className="truncate text-sm text-text-secondary">
+                            <Ltr>{row.email ?? "—"}</Ltr>
+                          </span>
+                        ) : null}
                         {phone ? (
                           <span className="truncate text-sm text-text-secondary">
                             <Ltr>{formatPhone(phone)}</Ltr>
                           </span>
                         ) : null}
                       </div>
-                      <div className="flex min-w-0 flex-col gap-1 md:flex-1">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.kind")}</span>
+                      <div className="flex min-w-0 flex-col gap-1 tbl:flex-1">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.kind")}</span>
                         <UserKindBadges kinds={row.kinds} />
                       </div>
-                      <div className="flex min-w-0 flex-col gap-1 md:flex-1">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.status")}</span>
+                      <div className="flex min-w-0 flex-col gap-1 tbl:flex-1">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.status")}</span>
                         <span className="flex flex-wrap gap-1">
                           {row.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}
                           {status.kind !== "none" ? <PremiumStatusBadge status={status} /> : null}
                           {!row.bannedAt && status.kind === "none" ? <span className="text-sm text-text-muted">—</span> : null}
                         </span>
                       </div>
-                      <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:w-40 md:shrink-0 md:text-end">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.created")}</span>
+                      <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:w-40 tbl:shrink-0 tbl:text-end">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.created")}</span>
                         <span className="text-sm text-text-secondary tabular-nums">{formatDateTime(row.createdAt, locale, DEFAULT_TIMEZONE)}</span>
                       </div>
                     </li>
                   );
                 })}
-              </ul>
+              </ListTable>
             )}
             <Pagination page={page} pageSize={ADMIN_USERS_PAGE_SIZE} total={total} buildHref={(target) => listHref({ filters: true, page: target })} />
           </ResultsRegion>

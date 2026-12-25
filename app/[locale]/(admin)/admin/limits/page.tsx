@@ -3,7 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { EditLimitButton, ResetLimitButton } from "@/app/[locale]/(admin)/admin/limits/limit-dialogs";
-import { ListHeader } from "@/components/shared/list-header";
+import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,7 +67,7 @@ export default async function AdminLimitsPage() {
               <CardDescription>{t(`groups.${group}.description`)}</CardDescription>
             </CardHeader>
             <CardContent>
-              <ul className="flex flex-col gap-3 md:gap-0">
+              <ListTable>
                 <ListHeader>
                   <span className="min-w-0 flex-1">{t("columns.limit")}</span>
                   <span className="w-24 shrink-0 text-end">{t("columns.value")}</span>
@@ -84,11 +84,11 @@ export default async function AdminLimitsPage() {
                   return (
                     <li
                       key={key}
-                      className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                      className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3"
                     >
-                      <div className="col-span-3 flex min-w-0 flex-col gap-0.5 md:flex-1">
+                      <div className="col-span-3 flex min-w-0 flex-col gap-0.5 tbl:flex-1">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-semibold text-text-primary md:text-sm md:font-medium">{label}</span>
+                          <span className="text-base font-semibold text-text-primary tbl:text-sm tbl:font-medium">{label}</span>
                           {isDefault ? null : <Badge variant="info">{t("changed")}</Badge>}
                           {definition.floor ? (
                             <Badge variant="neutral">
@@ -102,19 +102,19 @@ export default async function AdminLimitsPage() {
                           <span className="text-xs text-text-muted">{t("updatedAt", { when: formatDateTime(row.updatedAt, locale, DEFAULT_TIMEZONE) })}</span>
                         ) : null}
                       </div>
-                      <div className="flex min-w-0 flex-col md:w-24 md:shrink-0 md:text-end">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.value")}</span>
-                        <span className="text-base font-semibold text-text-primary tabular-nums md:text-sm">{n(value)}</span>
+                      <div className="flex min-w-0 flex-col tbl:w-24 tbl:shrink-0 tbl:text-end">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.value")}</span>
+                        <span className="text-base font-semibold text-text-primary tabular-nums tbl:text-sm">{n(value)}</span>
                       </div>
-                      <div className="flex min-w-0 flex-col md:w-24 md:shrink-0 md:text-end">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.default")}</span>
+                      <div className="flex min-w-0 flex-col tbl:w-24 tbl:shrink-0 tbl:text-end">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.default")}</span>
                         <span className="text-sm text-text-primary tabular-nums">{n(definition.default)}</span>
                       </div>
-                      <div className="flex min-w-0 flex-col md:w-28 md:shrink-0 md:text-end">
-                        <span className="text-xs text-text-secondary md:sr-only">{t("columns.range")}</span>
+                      <div className="flex min-w-0 flex-col tbl:w-28 tbl:shrink-0 tbl:text-end">
+                        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.range")}</span>
                         <span className="text-sm text-text-primary tabular-nums">{t("range", { min: n(definition.min), max: n(definition.max) })}</span>
                       </div>
-                      <div className="col-span-3 flex flex-col gap-2 sm:flex-row md:w-60 md:shrink-0 md:justify-end">
+                      <div className="col-span-3 flex flex-col gap-2 sm:flex-row tbl:w-60 tbl:shrink-0 tbl:justify-end">
                         <EditLimitButton
                           limitKey={key}
                           label={label}
@@ -129,7 +129,7 @@ export default async function AdminLimitsPage() {
                     </li>
                   );
                 })}
-              </ul>
+              </ListTable>
             </CardContent>
           </Card>
         );

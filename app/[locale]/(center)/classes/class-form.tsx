@@ -34,9 +34,9 @@ import { useDraftState } from "@/lib/client/form-draft";
 import type { SystemDefaults } from "@/lib/catalog";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
-import { cn } from "@/lib/utils";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 export type ClassFormDefaults = {
   lateThresholdMinutes: number;
@@ -264,7 +264,7 @@ export function NewClassDialogContent({
       <div
         role="group"
         aria-label={tNew("modeLabel")}
-        className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5"
+        className={SEGMENTED_GROUP}
       >
         {(["select", "new"] as const).map((value) => (
           <button
@@ -272,13 +272,7 @@ export function NewClassDialogContent({
             type="button"
             aria-pressed={mode === value}
             onClick={() => setMode(value)}
-            className={cn(
-              "flex h-full min-w-11 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium",
-              "transition-ui focus-ring",
-              mode === value
-                ? "bg-surface text-text-primary shadow-card"
-                : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-            )}
+            className={segmentClass(mode === value, "gap-1.5")}
           >
             {value === "new" ? <UserPlus className="size-4" aria-hidden /> : null}
             {value === "select" ? tNew("modeSelect") : tNew("modeNew")}
@@ -287,7 +281,12 @@ export function NewClassDialogContent({
       </div>
 
       <div hidden={mode !== "select"}>
-        <Field id="class-create-teacherId" label={t("fields.teacher")} error={fieldError("teacherId")}>
+        <Field
+          id="class-create-teacherId"
+          label={t("fields.teacher")}
+          // UI1: nobody chosen is "required", not a record that no longer exists.
+          error={state.fieldErrors?.teacherId && teacherId === "" ? tErrors("required") : fieldError("teacherId")}
+        >
           <TeacherPicker
             id="class-create-teacherId"
             teachers={teachers}

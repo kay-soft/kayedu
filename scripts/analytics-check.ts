@@ -53,6 +53,7 @@ import { can } from "../lib/auth/permissions.ts";
 import { expenseCategoryLabel } from "../lib/expense-category.ts";
 import { expenseCategorySchema } from "../lib/validation/analytics.ts";
 import { refundedDiscountCases } from "./lib/aa7-cases.ts";
+import { expenseFormCases } from "./lib/ui1-form-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -397,6 +398,8 @@ async function main() {
     centerBTotals.paymentCount === 0 && centerBTotals.collected === 0,
     JSON.stringify(centerBTotals),
   );
+  // ── UI1 (docs/05 entry 82): one Add expense form, one expense ────────────
+  await expenseFormCases(prisma, check, { centerId: centerA.id, otherCenterId: centerB.id, categoryId: category.id, actorUserId: actorId, date: IN_RANGE_1 });
   // ── AA1 (D-AA1): a category's two names, and the one that shows ───────────
   check(
     "A category shows its Arabic name in ar and its English one in en, each falling back, then to the old single name",

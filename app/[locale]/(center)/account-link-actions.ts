@@ -90,14 +90,16 @@ export async function linkAccountAction(
   const userId = await personFor(scoped(ctx), relation, recordId);
   if (!userId) return { error: "notFound" };
 
+  // A lookup by contact is the identity lookup (SEC-11, D-08): the same
+  // per-person and per-branch budget as the add-person match. UI1: on the link
+  // itself too — its refusals say as much about an account as the lookup does.
+  const allowed = await checkRateLimits([
+    { name: "identityLookupPerUser", key: ctx.user.id },
+    { name: "identityLookupPerCenter", key: ctx.center.id },
+  ]);
+  if (!allowed) return { error: "rateLimited" };
+
   if (intent === "find") {
-    // A lookup by contact is the identity lookup (SEC-11, D-08): the same
-    // per-person and per-branch budget as the add-person match.
-    const allowed = await checkRateLimits([
-      { name: "identityLookupPerUser", key: ctx.user.id },
-      { name: "identityLookupPerCenter", key: ctx.center.id },
-    ]);
-    if (!allowed) return { error: "rateLimited" };
     const preview = await previewAccountForLink(prisma, lookup);
     if (preview !== "available") return { fieldErrors: { account: preview } };
     return { status: "found", found: lookup };

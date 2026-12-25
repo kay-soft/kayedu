@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { notify } from "@/components/ui/toast";
 import { HOURS_WEEK_ORDER, WEEKDAYS, dayHoursError, type WeeklyHoursRow } from "@/lib/branch-hours";
 import { FormDraft, useDraftState } from "@/lib/client/form-draft";
+import { cn } from "@/lib/utils";
 import type { HoursActionState } from "@/lib/validation/branch-hours";
 
 type Week = Record<number, HoursDraft>;
@@ -123,15 +124,15 @@ function WeekEditor({ weekly }: { weekly: WeeklyHoursRow[] }) {
 
           {error ? <FormMessage>{error}</FormMessage> : null}
 
-          <ul className="flex flex-col divide-y divide-border">
+          <ul className="@container flex flex-col divide-y divide-border">
             {HOURS_WEEK_ORDER.map((day) => {
               const row = week[day] ?? BLANK;
               const name = dayNames[day] ?? "";
               const rowError = checked ? errorOf(day) : null;
               return (
-                <li key={day} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-                  <div className="flex flex-col gap-3 md:flex-row md:items-center">
-                    <div className="flex items-center justify-between gap-3 md:w-60">
+                <li key={day} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 @5xl:grid @5xl:grid-cols-[minmax(0,1fr)_auto] @5xl:items-center">
+                  <div className="flex flex-col gap-3 @xl:flex-row @xl:items-center">
+                    <div className="flex items-center justify-between gap-3 @xl:w-60">
                       <span className="text-sm font-medium text-text-primary">{name}</span>
                       <OpenClosedChoice
                         name={`hours-${day}`}
@@ -152,8 +153,9 @@ function WeekEditor({ weekly }: { weekly: WeeklyHoursRow[] }) {
                       />
                     )}
                   </div>
-                  {rowError ? <p className="text-xs font-medium text-danger-fg">{t(`errors.${rowError}`)}</p> : null}
-                  <div className="flex flex-wrap gap-x-2 gap-y-1">
+                  {rowError ? <p className="text-xs font-medium text-danger-fg @5xl:order-last @5xl:col-span-2">{t(`errors.${rowError}`)}</p> : null}
+                  {/* A day can be copied once it says something (UI1): a blank one has nothing to copy. */}
+                  <div className={cn("flex flex-wrap gap-x-2 gap-y-1 @xl:ps-60 @xl:-ms-1 @5xl:ps-0", dayHoursError(hoursOf(row)) !== null && "hidden")}>
                     <CopyButton label={t("copyAll")} name={t("copyAllFrom", { day: name })} onClick={() => copy(day, HOURS_WEEK_ORDER)} />
                     <CopyButton label={t("copyWeekdays")} name={t("copyWeekdaysFrom", { day: name })} onClick={() => copy(day, WEEKDAYS)} />
                   </div>

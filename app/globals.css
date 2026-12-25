@@ -16,6 +16,30 @@
    (`md:dense:h-10`). Below `md` every control stays 44px (the touch floor). */
 @custom-variant dense (&:where(.dense, .dense *));
 
+/* UI1 (docs/04 §19.3): a list draws its rows as a table only where the LIST is
+   wide enough, whatever the screen: 56rem, or 43rem for a short one of three or
+   four columns. Narrower, its rows are cards, one or two across. The containers
+   are `ListTable`'s (components/shared/list-header.tsx). */
+/* A window with very little height: a phone on its side, a short browser window
+   (UI1, D-UI1-3, docs/04 §19.5). Sticky bars let go; a dialog uses the height. */
+@custom-variant short (@media (height < 31.25rem));
+
+@custom-variant tbl {
+  @container list (width >= 56rem) {
+    @slot;
+  }
+  @container shortlist (width >= 43rem) {
+    @slot;
+  }
+}
+
+/* UI1 (docs/04 §19.1): two steps past Tailwind's own `2xl` (96rem) — a full-HD
+   screen and a 2560px monitor. For adding columns, never for scaling type. */
+@theme {
+  --breakpoint-3xl: 120rem;
+  --breakpoint-4xl: 150rem;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -209,7 +233,7 @@
   --elevation-4: 0 24px 48px -12px rgb(15 23 42 / 0.28), 0 4px 12px rgb(15 23 42 / 0.08); /* a dialog or sheet */
 
   /* ── Layout (docs/04 §6) ───────────────────────────────────────────── */
-  --content-max: 96rem;
+  --content-max: 112rem; /* UI1: grows in steps on wider screens, below */
 
   /* ── shadcn/base-nova bindings — mapped onto the tokens above ─────── */
   --background: var(--bg-canvas);
@@ -647,9 +671,21 @@
   }
 }
 
-/* The app's one content-width rule (docs/04 §6): centred, capped at
-   `--content-max`, so a 2560px monitor gets a wider working area instead of a
-   narrow column stranded in grey — and a 1280px laptop is unchanged. */
+/* The app's one content-width rule (docs/04 §6, §19.1 — D-UI1-1): centred,
+   capped at `--content-max`. The cap grows with the screen: everything beside
+   the sidebar up to 2400px, 140rem from there, 160rem at most. Lists, grids and
+   dashboards use the room by adding columns (`3xl:` from 120rem, `4xl:` from
+   150rem); forms and text keep their own width. */
+@media (width >= 150rem) {
+  :root {
+    --content-max: 140rem;
+  }
+}
+@media (width >= 190rem) {
+  :root {
+    --content-max: 160rem;
+  }
+}
 @utility content-shell {
   margin-inline: auto;
   width: 100%;

@@ -261,7 +261,7 @@ export default async function TeacherStudentsPage({
                 />
               )
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="grid gap-2 md:grid-cols-2 3xl:grid-cols-3 4xl:grid-cols-4">
                 {rows.map(({ row, branch, workspace }) => (
                   <li key={row.id}>
                     <Link
@@ -269,7 +269,7 @@ export default async function TeacherStudentsPage({
                       className="flex flex-col gap-1 rounded-xl border border-border p-3 transition-ui hover:border-border-strong hover:shadow-card-hover sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-text-primary">
+                        <p className="break-words text-sm font-medium text-text-primary">
                           {workspace ? displayName(row, locale) : localDisplayName(row, row.user, locale)}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">

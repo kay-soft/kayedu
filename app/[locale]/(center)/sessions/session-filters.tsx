@@ -86,7 +86,7 @@ export function SessionFilters({
       <ListFilters
         activeCount={activeCount}
         resetHref={selectsResetHref}
-        inlineClassName="grid gap-3 md:grid-cols-2 md:items-end lg:grid-cols-3"
+        inlineClassName="grid gap-3 md:grid-cols-3 md:items-end xl:grid-cols-6"
         fields={(prefix) => (
           <>
             {select(

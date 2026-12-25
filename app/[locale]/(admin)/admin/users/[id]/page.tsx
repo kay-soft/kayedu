@@ -15,6 +15,7 @@ import { UserKindBadges } from "@/app/[locale]/(admin)/admin/users/user-kind-bad
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
+import { Card, CardContent } from "@/components/ui/card";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { premiumStatus } from "@/lib/auth/premium";
@@ -158,168 +159,184 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             })}
           </p>
           <p className="text-xs font-medium text-text-secondary">{t("bannedReason")}</p>
-          <p className="text-sm break-words whitespace-pre-line text-text-primary">{account.bannedReason}</p>
+          <p className="text-sm break-words whitespace-pre-line text-text-primary"><bdi>{account.bannedReason}</bdi></p>
         </div>
       ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">
           <PageSection title={t("sections.account")}>
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              {facts.map((fact) => (
-                <div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
-                  <dt className="text-xs font-medium text-text-secondary">{fact.label}</dt>
-                  <dd className="min-w-0 text-sm break-words text-text-primary">{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
+            <Card>
+              <CardContent>
+                <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {facts.map((fact) => (
+                    <div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
+                      <dt className="text-xs font-medium text-text-secondary">{fact.label}</dt>
+                      <dd className="min-w-0 text-sm break-words text-text-primary">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
           </PageSection>
 
           <PageSection title={t("sections.belongs")}>
-            <div className="grid gap-x-8 gap-y-5 xl:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-text-primary">{t("staffBranches")}</h3>
-                {relationList(
-                  staff.map((membership) => ({
-                    key: membership.id,
-                    primary: branchLabel(membership.center),
-                    secondary: (
-                      <>
-                        <Badge variant="neutral">{tRoles(membership.role)}</Badge>
-                        {!membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
-                      </>
-                    ),
-                  })),
-                  t("noneYet"),
-                )}
-              </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-text-primary">{t("teacherBranches")}</h3>
-                {relationList(
-                  teaching.map((membership) => ({
-                    key: membership.id,
-                    primary: branchLabel(membership.center),
-                    secondary: !membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : undefined,
-                  })),
-                  t("noneYet"),
-                )}
-                <p className="text-sm text-text-secondary">{t("workspaces", { count: workspaces.length })}</p>
-              </div>
-              {/* AA10 (T37, D-AA10-10): each workspace, opened read-only as a support session. */}
-              <div className="flex flex-col gap-1 xl:col-span-2">
-                <h3 className="text-sm font-semibold text-text-primary">{t("workspacesTitle")}</h3>
-                <TeacherWorkspacesList
-                  workspaces={(ownWorkspaces.ok ? ownWorkspaces.rows : []).map((row) => ({
-                    id: row.id,
-                    name: row.name,
-                    color: row.color,
-                    archived: row.archivedAt !== null,
-                    activeClasses: row.activeClasses,
-                    students: row.students,
-                  }))}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-text-primary">{t("studentBranches")}</h3>
-                {relationList(
-                  account.studentProfiles.map((profile) => ({
-                    key: profile.id,
-                    primary: branchLabel(profile.center),
-                    secondary: (
-                      <>
-                        <Ltr>{profile.studentCode}</Ltr>
-                        {!profile.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
-                      </>
-                    ),
-                  })),
-                  t("noneYet"),
-                )}
-              </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-text-primary">{t("children")}</h3>
-                {relationList(
-                  account.familyLinksAsParent.map((link) => ({
-                    key: link.id,
-                    primary: displayName(link.studentUser, locale),
-                    secondary: (
-                      <Link href={ROUTES.adminUser(link.studentUser.id)} className="rounded-sm text-brand focus-ring hover:underline">
-                        {t("openAccount")}
-                      </Link>
-                    ),
-                  })),
-                  t("noneYet"),
-                )}
-              </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-text-primary">{t("assistants")}</h3>
-                {relationList(
-                  [
-                    ...account.assistantsAsTeacher.map((link) => ({
-                      key: link.id,
-                      primary: displayName(link.assistant, locale),
-                      secondary: (
-                        <>
-                          <Badge variant="neutral">{t("theirAssistant")}</Badge>
-                          <Link href={ROUTES.adminUser(link.assistant.id)} className="rounded-sm text-brand focus-ring hover:underline">
+            <Card>
+              <CardContent>
+                <div className="grid gap-x-8 gap-y-5 xl:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("staffBranches")}</h3>
+                    {relationList(
+                      staff.map((membership) => ({
+                        key: membership.id,
+                        primary: branchLabel(membership.center),
+                        secondary: (
+                          <>
+                            <Badge variant="neutral">{tRoles(membership.role)}</Badge>
+                            {!membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                          </>
+                        ),
+                      })),
+                      t("noneYet"),
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("teacherBranches")}</h3>
+                    {relationList(
+                      teaching.map((membership) => ({
+                        key: membership.id,
+                        primary: branchLabel(membership.center),
+                        secondary: !membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : undefined,
+                      })),
+                      t("noneYet"),
+                    )}
+                    <p className="text-sm text-text-secondary">{t("workspaces", { count: workspaces.length })}</p>
+                  </div>
+                  {/* AA10 (T37, D-AA10-10): each workspace, opened read-only as a support session. */}
+                  <div className="flex flex-col gap-1 xl:col-span-2">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("workspacesTitle")}</h3>
+                    <TeacherWorkspacesList
+                      workspaces={(ownWorkspaces.ok ? ownWorkspaces.rows : []).map((row) => ({
+                        id: row.id,
+                        name: row.name,
+                        color: row.color,
+                        archived: row.archivedAt !== null,
+                        activeClasses: row.activeClasses,
+                        students: row.students,
+                      }))}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("studentBranches")}</h3>
+                    {relationList(
+                      account.studentProfiles.map((profile) => ({
+                        key: profile.id,
+                        primary: branchLabel(profile.center),
+                        secondary: (
+                          <>
+                            <Ltr>{profile.studentCode}</Ltr>
+                            {!profile.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                          </>
+                        ),
+                      })),
+                      t("noneYet"),
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("children")}</h3>
+                    {relationList(
+                      account.familyLinksAsParent.map((link) => ({
+                        key: link.id,
+                        primary: displayName(link.studentUser, locale),
+                        secondary: (
+                          <Link href={ROUTES.adminUser(link.studentUser.id)} className="rounded-sm text-brand focus-ring hover:underline">
                             {t("openAccount")}
                           </Link>
-                        </>
-                      ),
-                    })),
-                    ...account.assistantLinks.map((link) => ({
-                      key: link.id,
-                      primary: displayName(link.teacher, locale),
-                      secondary: (
-                        <>
-                          <Badge variant="neutral">{t("assistsTeacher")}</Badge>
-                          <Link href={ROUTES.adminUser(link.teacher.id)} className="rounded-sm text-brand focus-ring hover:underline">
-                            {t("openAccount")}
-                          </Link>
-                        </>
-                      ),
-                    })),
-                  ],
-                  t("noneYet"),
-                )}
-              </div>
-            </div>
+                        ),
+                      })),
+                      t("noneYet"),
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-sm font-semibold text-text-primary">{t("assistants")}</h3>
+                    {relationList(
+                      [
+                        ...account.assistantsAsTeacher.map((link) => ({
+                          key: link.id,
+                          primary: displayName(link.assistant, locale),
+                          secondary: (
+                            <>
+                              <Badge variant="neutral">{t("theirAssistant")}</Badge>
+                              <Link href={ROUTES.adminUser(link.assistant.id)} className="rounded-sm text-brand focus-ring hover:underline">
+                                {t("openAccount")}
+                              </Link>
+                            </>
+                          ),
+                        })),
+                        ...account.assistantLinks.map((link) => ({
+                          key: link.id,
+                          primary: displayName(link.teacher, locale),
+                          secondary: (
+                            <>
+                              <Badge variant="neutral">{t("assistsTeacher")}</Badge>
+                              <Link href={ROUTES.adminUser(link.teacher.id)} className="rounded-sm text-brand focus-ring hover:underline">
+                                {t("openAccount")}
+                              </Link>
+                            </>
+                          ),
+                        })),
+                      ],
+                      t("noneYet"),
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </PageSection>
         </div>
 
         <div className="flex flex-col gap-6">
           <PageSection title={t("sections.support")} description={isSelf ? t("selfHint") : undefined}>
-            <div className="flex flex-col gap-3">
-              <EditUserButton
-                userId={account.id}
-                firstName={account.firstName}
-                lastName={account.lastName}
-                firstNameAr={account.firstNameAr ?? ""}
-                lastNameAr={account.lastNameAr ?? ""}
-                contactPhone={account.contactPhone ? formatPhone(account.contactPhone) : ""}
-                preferredLocale={account.locale === "ar" ? "ar" : "en"}
-              />
-              <UserGradeButton
-                userId={account.id}
-                gradeId={account.gradeId ?? ""}
-                educationSystemId={account.educationSystemId ?? ""}
-                options={studyOptions}
-              />
-              {!isSelf ? (
-                <>
-                  <SignOutEverywhereButton userId={account.id} name={name} />
-                  {account.isPlatformAdmin ? null : account.authId ? (
-                    <TemporaryPasswordControl userId={account.id} name={name} />
-                  ) : (
-                    <p className="text-sm text-text-secondary">{t("noLoginHint")}</p>
-                  )}
-                </>
-              ) : null}
-            </div>
+            <Card>
+              <CardContent>
+                <div className="flex flex-col gap-3">
+                  <EditUserButton
+                    userId={account.id}
+                    firstName={account.firstName}
+                    lastName={account.lastName}
+                    firstNameAr={account.firstNameAr ?? ""}
+                    lastNameAr={account.lastNameAr ?? ""}
+                    contactPhone={account.contactPhone ? formatPhone(account.contactPhone) : ""}
+                    preferredLocale={account.locale === "ar" ? "ar" : "en"}
+                  />
+                  <UserGradeButton
+                    userId={account.id}
+                    gradeId={account.gradeId ?? ""}
+                    educationSystemId={account.educationSystemId ?? ""}
+                    options={studyOptions}
+                  />
+                  {!isSelf ? (
+                    <>
+                      <SignOutEverywhereButton userId={account.id} name={name} />
+                      {account.isPlatformAdmin ? null : account.authId ? (
+                        <TemporaryPasswordControl userId={account.id} name={name} />
+                      ) : (
+                        <p className="text-sm text-text-secondary">{t("noLoginHint")}</p>
+                      )}
+                    </>
+                  ) : null}
+                </div>
+              </CardContent>
+            </Card>
           </PageSection>
 
           {!isSelf && !account.isPlatformAdmin ? (
             <PageSection title={t("sections.ban")} description={account.bannedAt ? t("unbanHint") : t("banHint")}>
-              {account.bannedAt ? <UnbanUserButton userId={account.id} name={name} /> : <BanUserButton userId={account.id} name={name} />}
+            <Card>
+              <CardContent>
+                  {account.bannedAt ? <UnbanUserButton userId={account.id} name={name} /> : <BanUserButton userId={account.id} name={name} />}
+              </CardContent>
+            </Card>
             </PageSection>
           ) : null}
         </div>

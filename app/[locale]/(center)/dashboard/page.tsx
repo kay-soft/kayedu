@@ -235,12 +235,12 @@ export default async function CenterDashboardPage() {
                     {canOpenSessions ? (
                       <Link
                         href={ROUTES.centerSession(row.id)}
-                        className="col-span-2 min-w-0 truncate rounded-sm text-sm font-medium text-text-primary focus-ring hover:text-brand hover:underline md:order-2 md:col-span-1"
+                        className="col-span-2 min-w-0 break-words rounded-sm text-sm font-medium text-text-primary focus-ring hover:text-brand hover:underline md:order-2 md:col-span-1"
                       >
                         {name}
                       </Link>
                     ) : (
-                      <span className="col-span-2 min-w-0 truncate text-sm font-medium text-text-primary md:order-2 md:col-span-1">
+                      <span className="col-span-2 min-w-0 break-words text-sm font-medium text-text-primary md:order-2 md:col-span-1">
                         {name}
                       </span>
                     )}

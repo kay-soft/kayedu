@@ -41,6 +41,20 @@ export function parentPhoneAutoLinkEnabled(env: Env = process.env): boolean {
 }
 
 /**
+ * UI2 (D-UI2-2): `SIGNUP_PHONE_AUTOLINK` — whether a phone typed at sign-up
+ * links the new login to a person a branch registered
+ * (lib/db/account-link.ts). "true" / "false" decide; unset means on everywhere
+ * but a production deployment. Phones are not verified until M20's WhatsApp
+ * code, so a real centre turns it on only after that (docs/00 §2.1 A). The
+ * email link does not depend on it.
+ */
+export function signupPhoneAutoLinkEnabled(env: Env = process.env): boolean {
+  if (env.SIGNUP_PHONE_AUTOLINK === "true") return true;
+  if (env.SIGNUP_PHONE_AUTOLINK === "false") return false;
+  return !isProductionDeployment(env);
+}
+
+/**
  * The demo override (DEPLOY-1): `ALLOW_AUTO_CONFIRM_DEMO=yes` lets a production
  * deployment run while Supabase *Confirm email* is OFF — for a demo on seeded
  * data, never for a real centre. Off by default, and it **never applies when

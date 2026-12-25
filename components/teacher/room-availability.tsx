@@ -37,6 +37,8 @@ export type LiveAvailability = {
   hoursByDay: (DayHours | null)[];
   confirmDays: number | null;
   limited: boolean;
+  /** UI1: a question is on its way — the field says it is checking. */
+  checking: boolean;
 };
 
 const daysOf = (request: AvailabilityRequest | null) =>
@@ -84,6 +86,7 @@ export function useRoomAvailability(asked: Asked): LiveAvailability {
     hoursByDay,
     confirmDays: result?.confirmDays ?? null,
     limited: result?.limited ?? false,
+    checking: key !== null && (answer === null || JSON.stringify(answer.asked) !== key),
   };
 }
 
@@ -128,7 +131,7 @@ export function RoomWishField({
       <Field
         id={`${idPrefix}-room`}
         label={t("room")}
-        hint={availability.limited ? t("limited") : checked ? t("roomHint") : t("roomHintNoTime")}
+        hint={availability.checking ? t("checking") : availability.limited ? t("limited") : checked ? t("roomHint") : t("roomHintNoTime")}
         optional
         error={error}
       >

@@ -9,8 +9,8 @@ import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
+import { earlierExpense, recordExpense } from "@/lib/db/expenses";
 import { expenseDateError } from "@/lib/db/visibility";
-import { dateKey } from "@/lib/scheduling";
 import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
 import {
   expenseCategoryDeleteSchema,
@@ -210,38 +210,24 @@ export async function createExpenseAction(
   const parsed = expenseCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { categoryId, amount, date, note, locale } = parsed.data;
+  const { categoryId, amount, date, note, locale, mutationId } = parsed.data;
+  // One form, one expense (UI1, docs/05 entry 82): what this form already
+  // recorded is the answer, before the date or the category is looked at.
+  if (!mutationId) return { error: "formOutdated" };
+  const input = { centerId: scope.ctx.center.id, categoryId, amount, date, note, mutationId };
+  const earlier = await earlierExpense(prisma, input);
+  if (earlier === "formAlreadyUsed") return { error: earlier };
+  if (earlier) {
+    revalidateExpenses(locale);
+    return { status: "created" };
+  }
   const dateError = expenseDateError(scope.ctx, date);
   if (dateError) return { fieldErrors: { date: dateError } };
-  if (categoryId && !(await scope.db.expenseCategories.findById(categoryId))) {
-    return { fieldErrors: { categoryId: "notFound" } };
-  }
 
   // A financial change — audited (CLAUDE.md rule 7) in the same transaction
   // as the row (SEC-60), even though Expense carries no snapshot machinery.
-  await runInTransaction(prisma, async (tx) => {
-    const expense = await tx.expense.create({
-      data: {
-        centerId: scope.ctx.center.id,
-        categoryId,
-        amount,
-        date,
-        note,
-        recordedBy: scope.ctx.user.id,
-      },
-    });
-    await writeAuditLog(
-      {
-        centerId: scope.ctx.center.id,
-        actorUserId: scope.ctx.user.id,
-        action: "expense.create",
-        entityType: "Expense",
-        entityId: expense.id,
-        after: { categoryId, amount, date: dateKey(date) },
-      },
-      tx,
-    );
-  });
+  const result = await runInTransaction(prisma, (tx) => recordExpense(tx, { ...input, actorUserId: scope.ctx.user.id }));
+  if (!result.ok) return result.error === "notFound" ? { fieldErrors: { categoryId: "notFound" } } : { error: result.error };
 
   revalidateExpenses(locale);
   return { status: "created" };

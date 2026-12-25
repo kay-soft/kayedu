@@ -111,7 +111,7 @@ export function RequestCard({
 
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-semibold text-text-primary">
+            <span className="min-w-0 text-sm font-semibold break-words text-text-primary">
               {requesterName}
             </span>
             <Badge variant="neutral">
@@ -124,14 +124,15 @@ export function RequestCard({
           <p className="text-sm text-text-secondary">{headline}</p>
 
           {details && details.length > 0 ? (
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 max-sm:-ms-13 sm:grid-cols-3">
               {details.map((detail) => (
                 <div key={detail.label} className="min-w-0">
-                  <dt className="truncate text-[11px] font-medium text-text-muted">
+                  <dt className="text-[11px] font-medium text-text-muted">
                     {detail.label}
                   </dt>
                   <dd
-                    className="truncate text-sm text-text-primary"
+                    // UI1: what someone decides on is never cut; it wraps.
+                    className="text-sm break-words text-text-primary"
                     dir={detail.ltr ? "ltr" : undefined}
                   >
                     {detail.value}
@@ -144,12 +145,12 @@ export function RequestCard({
           {requester && requester.length > 0 ? (
             <dl
               aria-label={requesterTitle}
-              className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border px-3 py-2 sm:grid-cols-3"
+              className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border px-3 py-2 max-sm:-ms-13 sm:grid-cols-3"
             >
               {requester.map((detail) => (
                 <div key={detail.label} className="min-w-0">
-                  <dt className="truncate text-[11px] font-medium text-text-muted">{detail.label}</dt>
-                  <dd className="truncate text-sm text-text-secondary" dir={detail.ltr ? "ltr" : undefined}>
+                  <dt className="text-[11px] font-medium text-text-muted">{detail.label}</dt>
+                  <dd className="text-sm break-words text-text-secondary" dir={detail.ltr ? "ltr" : undefined}>
                     {detail.value}
                   </dd>
                 </div>
@@ -158,7 +159,7 @@ export function RequestCard({
           ) : null}
 
           {note ? (
-            <p className="rounded-lg bg-surface-subtle px-3 py-2 text-sm text-text-secondary">
+            <p className="rounded-lg bg-surface-subtle px-3 py-2 text-sm text-text-secondary max-sm:-ms-13">
               {note}
             </p>
           ) : null}

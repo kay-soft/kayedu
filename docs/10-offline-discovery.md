@@ -365,7 +365,7 @@ Found while reading `checkInAction`. When a save fails to reach the server, the 
 
 **Confirmed, then fixed, on 24 Dec 2026 (OF-FIX1).** A `check:workbooks` case sent the same check-in twice and got two sales, then four times at once and got four; the Sell dialog did the same. The payment was recorded once each time. Now each opened form carries a number made in the browser, stored with the sale in `OfflineMutation` (section 5.2), and the same number again answers with the first sale. This covers check-in, enrol and check in, the roster's Record payment, Sell at the desk, on a workbook and on a session, and a workspace's Sell and Record payment.
 
-**What it does not cover:** if the answer is lost and staff close the form instead of pressing Retry, the next form is a new one and sells again. Look at the workbook's sales first. Three other forms have the same weakness: `05-phase-2-backlog.md` entry 82.
+**What it does not cover:** if the answer is lost and staff close the form instead of pressing Retry, the next form is a new one and sells again. Look at the workbook's sales first. The three other forms with the same weakness (Pay teacher on a workbook, workbook stock, Add expense) were fixed in UI1.
 
 ---
 

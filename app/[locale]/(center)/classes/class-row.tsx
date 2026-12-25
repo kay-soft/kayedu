@@ -77,46 +77,42 @@ export function ClassRow({
   );
 
   return (
-    <li className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:flex-wrap md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:transition-ui md:hover:bg-surface-hover">
-      <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[2]">
+    <li className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 tbl:flex tbl:flex-wrap tbl:items-center tbl:gap-4 tbl:rounded-none tbl:border-0 tbl:border-b tbl:px-2 tbl:py-3 tbl:transition-ui tbl:hover:bg-surface-hover">
+      <div className="col-span-2 flex min-w-0 flex-col tbl:col-span-1 tbl:flex-[2]">
         <span className="sr-only">
           {t("columns.subject")}
         </span>
         <Link
           href={ROUTES.centerClass(classGroup.classGroupId)}
-          className="truncate rounded-sm text-sm font-medium text-brand focus-ring hover:underline"
+          className="break-words rounded-sm text-sm font-medium text-brand focus-ring hover:underline"
         >
           {subjectGrade || t("columns.untitled")}
         </Link>
-        <span className="truncate text-xs text-text-secondary">
+        <span className="text-xs text-text-secondary">
           {t("period.summary", { period: classGroup.period, count: classGroup.sessionCount })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs text-text-secondary md:sr-only">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.teacher")}
         </span>
-        <span className="truncate text-sm text-text-secondary" dir="auto">
+        <span className="line-clamp-2 text-sm break-words text-text-secondary" dir="auto">
           {classGroup.teacherName}
-        </span>
-        {/* The room joins as its own column from lg (docs/04 §14.6). */}
-        <span className="hidden truncate text-xs text-text-secondary md:block lg:hidden">
-          {classGroup.roomName ?? ""}
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col md:hidden lg:flex">
-        <span className="text-xs text-text-secondary md:sr-only">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.room")}
         </span>
-        <span className="truncate text-sm text-text-secondary">
+        <span className="line-clamp-2 text-sm break-words text-text-secondary">
           {classGroup.roomName ?? "—"}
         </span>
       </div>
 
-      <div className="flex flex-col md:w-24 md:shrink-0 md:text-end">
-        <span className="text-xs text-text-secondary md:sr-only">
+      <div className="flex flex-col tbl:w-24 tbl:shrink-0 tbl:text-end">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.price")}
         </span>
         <span className="text-sm whitespace-nowrap tabular-nums text-text-secondary">
@@ -124,8 +120,8 @@ export function ClassRow({
         </span>
       </div>
 
-      <div className="flex flex-col md:w-20 md:shrink-0 md:text-end">
-        <span className="text-xs text-text-secondary md:sr-only">
+      <div className="flex flex-col tbl:w-20 tbl:shrink-0 tbl:text-end">
+        <span className="text-xs text-text-secondary tbl:sr-only">
           {t("columns.enrolled")}
         </span>
         <span
@@ -147,13 +143,14 @@ export function ClassRow({
         </span>
       </div>
 
-      <div className="md:w-24 md:shrink-0">
+      <div className="self-center tbl:w-24 tbl:shrink-0">
         <Badge variant={classGroup.active ? "success" : "neutral"}>
           {classGroup.active ? tCommon("active") : tCommon("inactive")}
         </Badge>
       </div>
 
-      <div className="col-span-2 flex shrink-0 flex-col gap-2 sm:flex-row md:col-span-1 md:w-32 md:justify-end">
+      {/* UI1: a rare verb stays quiet and small, on the card's last line beside the status. */}
+      <div className="flex shrink-0 justify-end tbl:w-32">
         {canManage ? (
           classGroup.active ? (
             // SYS: deactivating removes or cancels the class's upcoming
@@ -161,8 +158,8 @@ export function ClassRow({
             // in the shared confirmation since DES (docs/04 §14.6).
             <ConfirmAction
               label={tCommon("deactivate")}
-              variant="outline"
-              triggerClassName="h-11 w-full px-4 md:w-auto"
+              variant="ghost"
+              triggerClassName="-me-2 h-11 px-3 text-text-secondary md:h-10"
               title={t("deactivateConfirmTitle", { name: subjectGrade || t("columns.untitled") })}
               description={t("deactivateConfirm")}
               action={formAction}
@@ -171,7 +168,7 @@ export function ClassRow({
           ) : (
             <form action={formAction}>
               {hiddenFields}
-              <Button type="submit" variant="ghost" className="h-11 w-full px-4 md:w-auto">
+              <Button type="submit" variant="ghost" className="-me-2 h-11 px-3 md:h-10">
                 {tCommon("activate")}
               </Button>
             </form>
@@ -180,7 +177,7 @@ export function ClassRow({
       </div>
 
       {conflicts.conflicts.length > 0 ? (
-        <form action={formAction} className="col-span-2 flex flex-col gap-2 md:w-full md:basis-full">
+        <form action={formAction} className="col-span-2 flex flex-col gap-2 tbl:w-full tbl:basis-full">
           {hiddenFields}
           <SlotConflictNotice
             idPrefix={`class-row-${classGroup.classGroupId}`}
@@ -195,12 +192,12 @@ export function ClassRow({
       ) : null}
 
       {state.error && !CONFLICT_ERRORS.has(state.error) ? (
-        <div className="col-span-2 md:w-full md:basis-full">
+        <div className="col-span-2 tbl:w-full tbl:basis-full">
           <FormMessage>{tErrors(state.error)}</FormMessage>
         </div>
       ) : null}
       {state.status === "saved" && state.sessions ? (
-        <div className="col-span-2 md:w-full md:basis-full">
+        <div className="col-span-2 tbl:w-full tbl:basis-full">
           <SessionSyncNotice sessions={state.sessions} />
         </div>
       ) : null}
