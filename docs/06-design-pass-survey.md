@@ -711,3 +711,23 @@ Every `page.tsx` read against docs/04 §17 and checked with headless screenshots
 - **`(auth)/invite/[token]`** — the "Accepting…" line waits with `Spinner`.
 
 **Swept, no change needed** (no bypassing markup, nothing wider than the screen, no blank block, the width used): every other page in this file — the dashboard, expenses, analytics and discounts, approvals, refunds, audit, the student / teacher / class / workbook / code detail pages, Promote, every Settings page, Account, Notifications; Discover, Explore and its branch, teacher and revision pages, My classes, the student's class page, calendar, exams, profile, requests, onboarding; the teacher's dashboard, calendar, students, branches, profile, workbooks, codes, approvals, assistants, settlements, earnings, workspaces; the rest of the assistant portal; the parent's classes and calendar; every admin page; the auth and restricted pages, the landing page and not-found. The print pages are print layouts (docs/04 §14.10) and were read, not captured.
+
+## UI1 — every page, every screen size (D-UI1)
+
+Every `page.tsx` opened from a production build at fifteen sizes, 360 to 3840, in English and Arabic; the rules are in docs/04 §19, and each page's result is in `docs/batch-UI-log.md`, "Every page". What changed, by page (the shared parts behind most of it — `content-shell`, `PageHeader`, `ListTable`, `RowActions`, `StatCard`, the dialogs — are in docs/04 §19):
+
+- **`(center)/reception`** — All sessions is not on a phone (the menu has it), so the search starts higher; the student's own class comes first in the check-in list; the attending banner is solid. Four session cards across from 1920, five from 2400.
+- **`(center)/sessions`**, **`students`**, **`teachers`**, **`classes`**, **`workbooks`**, **`codes`**, **`expenses`**, **`(admin)/admin/users`**, **`billing`**, **`audit`**, **`limits`** and every Settings list — a table list follows its own width: cards, two columns of cards, then the table. Names are never cut; Deactivate is a quiet button.
+- **`(center)/sessions/[id]`** — the students' note sits under the receipt while the session is open; the roster is five or six across on a large monitor.
+- **`(center)/classes/[id]`** — Remove and Block are quiet buttons beside the name.
+- **`(center)/analytics/discounts`** — the short lists stand side by side from `xl`.
+- **`(center)/workbooks/[id]`**, **`codes/[id]`** — the facts two across beside the stock movements; buttons two across on a phone.
+- **`(center)/settings`** — the public listing second and Teacher requests across the full width, so the columns end together; **`settings/hours`** — a day can be copied only when it has times; **`settings/staff`** — branch grants two across.
+- **`(student)/student/assessments/[id]`**, **`(parent)/parent/assessments/[id]`** — a comfortable reading width; the exam's countdown and bottom bar are small on a short screen.
+- **`(parent)/parent`** — class names wrap and the status stays at the row's end.
+- **`(teacher)/teacher/classes`**, **`sessions`** — the request forms ask for a branch first, say when they are checking the rooms, and keep Send in reach.
+- **`(teacher)/teacher/earnings`** — with one branch, its figures are shown once, not twice.
+- **`(teacher)/teacher/students`** — two across from a tablet; **`teacher/centers`**, **`teacher/assistants`**, **`teacher/assessments`** and every workspace page — a card's buttons two across on a phone.
+- **`(assistant)/assistant/[teacherId]`** — two columns; **`requests`** — the teacher's requests under the short form.
+- **`(admin)/admin/centers`**, **`organizations`**, **`owners`** — four cards across from 1920, five from 2400; **`users/[id]`** — each section in a card; **`workspaces/[id]`** — Open is a normal button.
+- **`(public)/explore`** and its pages — an English address reads in the right order on an Arabic page.

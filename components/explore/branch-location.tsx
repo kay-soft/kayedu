@@ -28,7 +28,7 @@ export async function BranchLocation({
         <p className="flex min-w-0 items-start gap-2 text-sm text-text-secondary">
           <MapPin className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden />
           <span className="sr-only">{t("addressLabel")}: </span>
-          <span className="min-w-0 break-words">{address}</span>
+          <bdi className="min-w-0 break-words">{address}</bdi>
         </p>
       ) : null}
       {mapUrl ? (

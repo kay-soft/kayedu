@@ -830,7 +830,7 @@
       "empty": "غير مسجَّل في أي مجموعة بعد.",
       "emptyPrint": "غير مسجَّل في أي مجموعة بعد.",
       "blocked": "محظور من هذه المجموعة",
-      "consecutiveAbsentAlert": "{className}: غائب {count, plural, few {{count, number, arab} مرات} other {{count, number, arab} مرة}} متتالية.",
+      "consecutiveAbsentAlert": "{className}: {count, plural, one {غائب عن آخر حصة} two {غائب مرتين متتاليتين} few {غائب {count, number, arab} مرات متتالية} other {غائب {count, number, arab} مرة متتالية}}.",
       "leftByStudent": "غادر {className} في {date}، بقرار من الطالب.",
       "emptyHint": "سجّله في مجموعة من الأسفل، أو من صفحة المجموعة، وستظهر هنا."
     },
@@ -1386,7 +1386,7 @@
       "empty": "لا يوجد طلاب مسجَّلون أو مُضافون بعد.",
       "dropIn": "زائر",
       "unmarked": "لم يُسجَّل بعد",
-      "consecutiveAbsentAlert": "غائب {count, plural, few {{count, number, arab} مرات} other {{count, number, arab} مرة}} متتالية — يُستحسن التواصل مع ولي الأمر.",
+      "consecutiveAbsentAlert": "{count, plural, one {غائب عن آخر حصة} two {غائب مرتين متتاليتين} few {غائب {count, number, arab} مرات متتالية} other {غائب {count, number, arab} مرة متتالية}} — يُستحسن التواصل مع ولي الأمر.",
       "paid": "دُفع {amount} · {method}",
       "recordPayment": "تسجيل الدفع",
       "void": "إلغاء — سُجّل بالخطأ",
@@ -3225,7 +3225,7 @@
       "description": "{absent, plural, =0 {لا غياب.} other {{absent, number, arab} غائب.}}",
       "empty": "لا يوجد طلاب في الكشف بعد.",
       "dropIn": "زيارة عابرة",
-      "consecutiveAbsentAlert": "غائب {count, plural, few {{count, number, arab} مرات} other {{count, number, arab} مرة}} متتالية — ربما تحتاج للتواصل مع ولي الأمر.",
+      "consecutiveAbsentAlert": "{count, plural, one {غائب عن آخر حصة} two {غائب مرتين متتاليتين} few {غائب {count, number, arab} مرات متتالية} other {غائب {count, number, arab} مرة متتالية}} — ربما تحتاج للتواصل مع ولي الأمر.",
       "emptyHint": "يظهر هنا الطلاب الملتحقون لتتمكّن من تسجيل الحضور."
     },
     "description": {
@@ -6738,6 +6738,7 @@
       "unarchiveFull": "لديك {active} من {max} مساحة عمل نشطة. أرشف واحدة لإلغاء أرشفة هذه.",
       "colorTitle": "اللون",
       "colorDescription": "النقطة والشريط اللذان يميّزان حصص مساحة العمل هذه في الحصص وفي التقويم.",
+      "saveColor": "حفظ اللون",
       "colorSaved": "تم حفظ اللون."
     },
     "errors": {

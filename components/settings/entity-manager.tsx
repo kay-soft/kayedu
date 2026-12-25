@@ -468,7 +468,7 @@ function EntityRow({
         content: (
           <span
             className={cn(
-              "truncate text-sm text-text-primary",
+              "break-words text-sm text-text-primary",
               index === 0 && "font-medium",
             )}
             title={record.cells[index] || undefined}

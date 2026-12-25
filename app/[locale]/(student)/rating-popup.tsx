@@ -119,7 +119,8 @@ function RatingRow({
   const t = useTranslations("RatingPopup");
   const [hovered, setHovered] = useState(0);
   const name = session.subjectName ?? t("session");
-  // The run up to the pointer previews the score before it is committed.
+  // The run up to the pointer previews the score before it is committed. Focus does
+  // not (UI1): the dialog opens with focus on the first star, which looked chosen.
   const shown = hovered || score;
 
   return (
@@ -148,8 +149,6 @@ function RatingRow({
             disabled={disabled}
             onClick={() => onScore(value)}
             onMouseEnter={() => setHovered(value)}
-            onFocus={() => setHovered(value)}
-            onBlur={() => setHovered(0)}
             className={cn(
               "flex size-11 shrink-0 items-center justify-center rounded-lg",
               "transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active",

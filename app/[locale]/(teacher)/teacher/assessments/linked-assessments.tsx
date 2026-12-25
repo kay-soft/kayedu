@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentList } from "@/components/teacher/assessment-list";
 import { EmptyState } from "@/components/shared/empty-state";
+import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { TenantContext } from "@/lib/auth/tenant";
@@ -88,14 +89,14 @@ export async function LinkedAssessments(
           />
         )}
         {creates.length > 0 ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <RowActions>
             {creates.map((entry) => (
               <LinkButton key={entry.href} href={entry.href} className="w-full sm:w-fit">
                 <Plus className="size-4" aria-hidden />
                 {entry.label}
               </LinkButton>
             ))}
-          </div>
+          </RowActions>
         ) : null}
       </CardContent>
     </Card>

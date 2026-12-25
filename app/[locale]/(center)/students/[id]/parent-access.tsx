@@ -43,10 +43,13 @@ export function GenerateParentCodeButton({
   disabledReason,
   slip,
   workspaceId,
+  quiet,
 }: {
   studentProfileId: string;
   /** AA9 (T49): the workspace issuing the code; omitted at a branch. */
   workspaceId?: string;
+  /** UI1: one of many in a list, where a filled button on every row drowns the page's own action. */
+  quiet?: boolean;
   /** A code from this branch is waiting — generating replaces it. */
   replacing: boolean;
   disabled: boolean;
@@ -60,7 +63,7 @@ export function GenerateParentCodeButton({
         button={(open) => (
           <Button
             type="button"
-            variant={replacing ? "outline" : "default"}
+            variant={replacing || quiet ? "outline" : "default"}
             onClick={open}
             disabled={disabled}
             aria-describedby={disabled ? "parent-code-reason" : undefined}

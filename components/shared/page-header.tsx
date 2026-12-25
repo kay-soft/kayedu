@@ -5,11 +5,18 @@ import { cn } from "@/lib/utils";
 
 /**
  * Several header actions (UI1, docs/04 §19.2): two across on a phone, where each
- * had taken a full row, and one wrapping row from `sm`.
+ * had taken a full row, and one wrapping row from `sm`. A long label takes two lines
+ * on a phone, never past the button's edge.
  */
 export function HeaderActions({ children }: { children: ReactNode }) {
   return (
-    <div className="grid w-full grid-cols-2 gap-2 max-sm:[&>*]:min-w-0 max-sm:[&>*]:px-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+    <div
+      className={cn(
+        "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center",
+        "max-sm:[&>*]:min-w-0 max-sm:[&>*]:px-2",
+        "max-sm:[&_:is(a,button)]:h-auto max-sm:[&_:is(a,button)]:min-h-11 max-sm:[&_:is(a,button)]:px-2 max-sm:[&_:is(a,button)]:leading-tight max-sm:[&_:is(a,button)]:whitespace-normal",
+      )}
+    >
       {children}
     </div>
   );

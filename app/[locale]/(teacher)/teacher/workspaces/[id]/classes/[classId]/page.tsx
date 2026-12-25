@@ -16,6 +16,7 @@ import { LinkedBadge } from "@/components/teacher/workspaces/linked-badge";
 import { EnrolStudentForm, RemoveEnrollmentButton } from "@/components/teacher/workspaces/workspace-student-controls";
 import { workspaceCatalogPicker, workspaceClassLabel } from "@/components/teacher/workspaces/labels";
 import { BackLink } from "@/components/shared/back-link";
+import { RowActions } from "@/components/shared/action-bar";
 import { DetailRow } from "@/components/shared/field";
 import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
@@ -108,7 +109,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
               </Badge>
             </div>
             {writable ? (
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              <RowActions className="sm:justify-end">
                 <WorkspaceClassButton
                   workspaceId={ctx.center.id}
                   catalog={catalog}
@@ -126,7 +127,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
                 />
                 <ClassActiveControl workspaceId={ctx.center.id} classId={row.id} active={row.active} />
                 <DeleteClassButton workspaceId={ctx.center.id} classId={row.id} />
-              </div>
+              </RowActions>
             ) : null}
           </div>
           <dl className="grid gap-3 sm:grid-cols-2">

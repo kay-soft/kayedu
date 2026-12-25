@@ -117,7 +117,7 @@ export function WorkspaceColorForm({ workspaceId, color, disabled }: { workspace
       {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
       <WorkspaceColorPicker idPrefix="workspace-color" defaultValue={color ?? ""} disabled={disabled} error={message(state.fieldErrors?.color)} />
       <Button type="submit" disabled={disabled || pending} className="h-11 w-full px-5 sm:w-fit">
-        {t("save")}
+        {t("saveColor")}
       </Button>
     </form>
   );

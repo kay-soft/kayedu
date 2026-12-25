@@ -141,7 +141,7 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
           key: "name",
           label: t("fields.name"),
           content: (
-            <span className="truncate text-sm font-medium text-text-primary" title={room.name}>
+            <span className="break-words text-sm font-medium text-text-primary" title={room.name}>
               {room.name}
             </span>
           ),

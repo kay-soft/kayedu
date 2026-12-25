@@ -159,7 +159,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             })}
           </p>
           <p className="text-xs font-medium text-text-secondary">{t("bannedReason")}</p>
-          <p className="text-sm break-words whitespace-pre-line text-text-primary">{account.bannedReason}</p>
+          <p className="text-sm break-words whitespace-pre-line text-text-primary"><bdi>{account.bannedReason}</bdi></p>
         </div>
       ) : null}
 

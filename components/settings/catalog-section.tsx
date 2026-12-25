@@ -471,7 +471,7 @@ function CatalogRow({
           key: "name",
           label: t("fields.name"),
           content: (
-            <span className="truncate text-sm font-medium text-text-primary" title={item.name}>
+            <span className="break-words text-sm font-medium text-text-primary">
               {item.name}
               {item.name !== item.canonicalName ? (
                 <span className="ms-2 text-xs font-normal text-text-secondary">

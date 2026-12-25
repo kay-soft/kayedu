@@ -24,7 +24,7 @@ Written at the end of the run.
 | B | Wording, pop-ups, odd states | pass 1 done | `84e4336`, `d383b76`, `1d1d9e7` |
 | C | Security and functions | done; report in `docs/12` | `7e0c7d9`, `def6a94`, and this one |
 | D | The real logo | done; the placeholders are back | `feat(ui1): the real logo in one command` |
-| P2 | Pass 2 | | |
+| P2 | Pass 2: every page again, from a fresh production build | done; every H and M fixed | `feat(ui1): pass 2` |
 | P3 | Pass 3 | | |
 | END | Final checks, gallery, docs | | |
 

@@ -6,6 +6,7 @@ import { RecordPremiumPaymentButton } from "@/app/[locale]/(admin)/admin/billing
 import { BillingStatusBadge, DueDistance, PaymentHistory, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
+import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
@@ -58,7 +59,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
           ) : null
         }
         action={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <RowActions>
             <RecordPremiumPaymentButton
               userId={row.userId}
               teacherName={name}
@@ -69,7 +70,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
             <LinkButton href={ROUTES.adminUser(row.userId)} className="w-full sm:w-auto">
               {t("teacherPage.openUser")}
             </LinkButton>
-          </div>
+          </RowActions>
         }
       />
 

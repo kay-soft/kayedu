@@ -830,7 +830,7 @@
       "empty": "Not enrolled in any class yet.",
       "emptyPrint": "Not enrolled in any class yet.",
       "blocked": "blocked from this class",
-      "consecutiveAbsentAlert": "{className}: absent {count} times in a row.",
+      "consecutiveAbsentAlert": "{className}: {count, plural, one {absent from the last session} other {absent {count} times in a row}}.",
       "leftByStudent": "Left {className} on {date}, by the student.",
       "emptyHint": "Enroll them in a class below, or from the class page, and it will show here."
     },
@@ -1386,7 +1386,7 @@
       "empty": "No students enrolled or added yet.",
       "dropIn": "Drop-in",
       "unmarked": "Not marked",
-      "consecutiveAbsentAlert": "Absent {count} times in a row — consider contacting the guardian.",
+      "consecutiveAbsentAlert": "{count, plural, one {Absent from the last session} other {Absent {count} times in a row}} — consider contacting the guardian.",
       "paid": "Paid {amount} · {method}",
       "recordPayment": "Record payment",
       "void": "Void — recorded by mistake",
@@ -3225,7 +3225,7 @@
       "description": "{absent, plural, =0 {No absences.} one {# absent.} other {# absent.}}",
       "empty": "No students on the roster yet.",
       "dropIn": "Drop-in",
-      "consecutiveAbsentAlert": "Absent {count} times in a row — consider contacting the guardian.",
+      "consecutiveAbsentAlert": "{count, plural, one {Absent from the last session} other {Absent {count} times in a row}} — consider contacting the guardian.",
       "emptyHint": "Enrolled students appear here so you can mark attendance."
     },
     "description": {
@@ -6738,6 +6738,7 @@
       "unarchiveFull": "You have {active} of {max} active workspaces. Archive one to unarchive this one.",
       "colorTitle": "Colour",
       "colorDescription": "The dot and stripe that mark this workspace's sessions in Sessions and on your calendar.",
+      "saveColor": "Save colour",
       "colorSaved": "Colour saved."
     },
     "errors": {

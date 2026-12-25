@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { BarChart3, PenLine } from "lucide-react";
 
+import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { Badge } from "@/components/ui/badge";
 import type { ResultProgress } from "@/lib/db/assessment-results";
@@ -94,17 +95,22 @@ export async function AssessmentList({
                   {t("grading.toGradeBadge", { countText: formatNumber(progress.toGrade, locale) })}
                 </Badge>
               ) : null}
-              {progress && progress.toGrade > 0 ? (
-                <LinkButton variant="default" href={routes.review(row.id)}>
-                  <PenLine className="size-4" aria-hidden />
-                  {t("grading.reviewAction")}
-                </LinkButton>
-              ) : null}
-              {row.status === "PUBLISHED" ? (
-                <LinkButton href={routes.results(row.id)}>
-                  <BarChart3 className="size-4" aria-hidden />
-                  {t("results.action")}
-                </LinkButton>
+              {/* UI1: on a phone the buttons are a row of their own, never at the end of the badges. */}
+              {row.status === "PUBLISHED" || (progress && progress.toGrade > 0) ? (
+                <RowActions>
+                  {progress && progress.toGrade > 0 ? (
+                    <LinkButton variant="default" href={routes.review(row.id)}>
+                      <PenLine className="size-4" aria-hidden />
+                      {t("grading.reviewAction")}
+                    </LinkButton>
+                  ) : null}
+                  {row.status === "PUBLISHED" ? (
+                    <LinkButton href={routes.results(row.id)}>
+                      <BarChart3 className="size-4" aria-hidden />
+                      {t("results.action")}
+                    </LinkButton>
+                  ) : null}
+                </RowActions>
               ) : null}
             </div>
           </li>

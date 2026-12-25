@@ -243,7 +243,7 @@ export default async function TeacherClassesPage({
                       )}
                     </p>
                   </div>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3 md:w-[28rem] md:shrink-0">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3 md:w-[28rem] md:shrink-0 xl:w-[38rem]">
                     <div className="min-w-0">
                       <dt className="text-text-muted">{t("fields.period")}</dt>
                       <dd className="font-medium text-text-primary">{formatDayRange(row.startDate, row.endDate, locale)}</dd>

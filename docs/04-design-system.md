@@ -1550,6 +1550,9 @@ Checked at fifteen sizes, from 360 to 3840px wide, in both languages and both th
 - `PageHeader`: the actions sit beside the title from `sm`, and wrap under it by themselves when the title would get less than 18rem. Never set a breakpoint for this on a page.
 - Several actions go in `HeaderActions`: two across on a phone, one wrapping row from `sm`.
 - `SectionHeader`: the same idea with 9rem, or 18rem when it has a description.
+- The buttons of a card, a list row or a section go in `RowActions` (`components/shared/action-bar.tsx`): two across on a phone, an odd last one across the whole row, one wrapping row from `sm`. Never one full row per button.
+- In all of them a long label takes two lines on a phone, never past the button's edge.
+- A block that only repeats the single row under it is not shown (the Earnings total with one branch).
 
 ### 19.3 Table lists
 

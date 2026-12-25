@@ -297,6 +297,7 @@ function GeneralSettingsFormFields({
               <Input
                 id="address"
                 name="address"
+                dir="auto"
                 maxLength={ADDRESS_MAX}
                 autoComplete="street-address"
                 defaultValue={values.address}
@@ -331,7 +332,7 @@ function GeneralSettingsFormFields({
         </CardContent>
       </Card>
 
-      <Card className="mb-4 break-inside-avoid @3xl:[column-span:all]">
+      <Card className="mb-4 break-inside-avoid @3xl:mt-4 @3xl:[column-span:all]">
         <CardHeader>
           <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
           <CardDescription>{t("teacherRequestsDescription")}</CardDescription>

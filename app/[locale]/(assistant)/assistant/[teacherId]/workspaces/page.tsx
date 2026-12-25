@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BriefcaseBusiness } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
+import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +46,7 @@ export default async function AssistantWorkspacesPage({ params }: { params: Prom
                     <Badge variant="neutral">{t("private")}</Badge>
                     {workspace.archivedAt ? <Badge variant="neutral">{t("archived")}</Badge> : null}
                   </div>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <RowActions>
                     {scopeCan(scope, "classes.view", workspace.centerId) ? (
                       <LinkButton href={ROUTES.assistantWorkspace(teacherId, workspace.centerId)} className="w-full sm:w-fit">
                         {t("classes")}
@@ -54,7 +55,7 @@ export default async function AssistantWorkspacesPage({ params }: { params: Prom
                     <LinkButton href={ROUTES.assistantWorkspaceSessions(teacherId, workspace.centerId)} className="w-full sm:w-fit">
                       {t("sessions")}
                     </LinkButton>
-                  </div>
+                  </RowActions>
                 </CardContent>
               </Card>
             </li>

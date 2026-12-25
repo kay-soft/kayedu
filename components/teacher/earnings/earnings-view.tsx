@@ -246,7 +246,8 @@ export async function EarningsView({
 
             {branches.length > 0 ? (
               <PageSection title={t("branches.title")} description={t(forTeacher ? "branches.description" : "branches.descriptionAssistant")}>
-                {summary.branches.paidOut !== null && summary.branches.notPaidOut !== null ? (
+                {/* UI1: with one branch the total was that branch's own card a second time. */}
+                {branches.length > 1 && summary.branches.paidOut !== null && summary.branches.notPaidOut !== null ? (
                   <Card>
                     <CardContent>
                       <dl className="flex flex-col gap-2">
@@ -281,6 +282,9 @@ export async function EarningsView({
                           {entry.settlement ? moneyRow(t("branches.paidOut"), entry.settlement.paidOut) : null}
                           {entry.settlement ? moneyRow(t("branches.notPaidOut"), entry.settlement.notPaidOut) : null}
                         </dl>
+                        {branches.length === 1 && entry.settlement ? (
+                          <p className="text-xs text-text-muted">{t("branches.paidOutHint")}</p>
+                        ) : null}
                         {workbookLine(workbooks?.[entry.source.centerId])}
                         <div className="flex flex-col gap-2">
                           <h4 className="text-xs font-medium text-text-secondary">{t("classes.title")}</h4>

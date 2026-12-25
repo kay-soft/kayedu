@@ -45,7 +45,7 @@ export function BranchCard({
         {address ? (
           <span className="flex min-w-0 items-start gap-1.5 text-sm text-text-secondary">
             <MapPin className="mt-0.5 size-3.5 shrink-0 text-text-muted" aria-hidden />
-            <span className="line-clamp-2 min-w-0">{address}</span>
+            <bdi className="line-clamp-2 min-w-0">{address}</bdi>
           </span>
         ) : null}
         {pausedUntil ? <PausedNote until={pausedUntil} /> : null}

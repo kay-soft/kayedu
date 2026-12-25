@@ -29,7 +29,7 @@ export function SectionHeader({
           <p className="mt-1 text-sm text-text-secondary">{description}</p>
         ) : null}
       </div>
-      {action ? <div className="max-w-full">{action}</div> : null}
+      {action ? <div className="max-w-full max-sm:has-[[data-row-actions]]:w-full">{action}</div> : null}
     </div>
   );
 }

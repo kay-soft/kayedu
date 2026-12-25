@@ -41,6 +41,28 @@ export function ActionBar({
   );
 }
 
+/**
+ * The buttons of a card, a list row or a detail header, whatever each one is — a
+ * dialog's button, a link, a confirm (UI1, docs/04 §19.2): two across on a phone,
+ * where each had taken a full row; an odd last one, or a single one, takes the whole
+ * row; a long label takes two lines. From `sm` they are one wrapping row.
+ */
+export function RowActions({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      data-row-actions
+      className={cn(
+        "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-start",
+        "max-sm:[&>*]:min-w-0 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2",
+        "max-sm:[&_:is(a,button)]:h-auto max-sm:[&_:is(a,button)]:min-h-11 max-sm:[&_:is(a,button)]:w-full max-sm:[&_:is(a,button)]:px-2 max-sm:[&_:is(a,button)]:leading-tight max-sm:[&_:is(a,button)]:whitespace-normal",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function ActionBarButton({
   className,
   variant = "outline",

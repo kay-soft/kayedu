@@ -24,6 +24,7 @@ import {
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
@@ -154,7 +155,7 @@ export default async function AssistantWorkspaceSessionPage({
       {writable ? null : <FormMessage tone="info">{tAssistant("archivedNote")}</FormMessage>}
       {!canCheckIn && !canPay ? <FormMessage tone="info">{tAssistant("readOnlyNote")}</FormMessage> : null}
       {canAddHomework ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <RowActions>
           <LinkButton href={`${newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`} className="w-full sm:w-fit">
             {tAssessments("addHomework")}
           </LinkButton>
@@ -166,7 +167,7 @@ export default async function AssistantWorkspaceSessionPage({
               {tAssessments("addSessionExam")}
             </LinkButton>
           ) : null}
-        </div>
+        </RowActions>
       ) : null}
       <DetailLayout
         main={
