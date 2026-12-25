@@ -43,6 +43,8 @@ import { acceptCurrentTerms } from "../lib/db/terms-acceptance.ts";
 import { LEGAL } from "../lib/legal.ts";
 import { termsQuestionSteps } from "./lib/go1-cases.ts";
 import { completeForcedPasswordChange } from "../lib/auth/account.ts";
+import { resetPasswordByCode, type PasswordResetPort } from "../lib/auth/password-reset.ts";
+import { sendPhoneCode } from "../lib/db/phone-codes.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { PASSWORD_MIN_LENGTH } from "../lib/password-policy.ts";
@@ -674,11 +676,18 @@ async function main() {
       "lib/db/account-link.ts", // the link, and staff's Unlink / Link (nobody else's person only)
       "lib/db/account-study.ts", // the person's own study details
       "lib/db/account.ts", // the person's own Account settings
-      "lib/db/admin-users.ts", // KayEdu's admin (never User.phone or email)
+      "lib/db/admin-users.ts", // KayEdu's admin (never User.email; User.phone only to empty it: GO2, "Release this number")
       "lib/db/people-import.ts", // defaultSubjectId of a person it just created
       "lib/db/premium.ts", // KayEdu's premium dates
       "lib/db/school-year.ts", // the year's grade move
+      "lib/db/terms-acceptance.ts", // the person's own agreement to the Terms (GO1)
     ];
+    const uncommented = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const termsWriter = uncommented("lib/db/terms-acceptance.ts");
+    const termsAction = uncommented("app/[locale]/(restricted)/accept-terms/actions.ts");
+    const termsCallers = [...walk("app"), ...walk("lib"), ...walk("components")].filter(
+      (file) => file !== "lib/db/terms-acceptance.ts" && /acceptCurrentTerms|terms-acceptance/.test(uncommented(file)),
+    );
     const userWriters = [...walk("app"), ...walk("lib"), ...walk("components")]
       .filter((file) => /\buser\.(update|updateMany|upsert)\(/.test(read(file)))
       .sort();
@@ -699,6 +708,17 @@ async function main() {
       // No branch screen writes the person's own phone or email: whoever writes
       // a `User` row is on this list, and a new writer has to be read first.
       ["only the known modules update a User row", userWriters.join() === USER_WRITERS.join()],
+      [
+        "lib/db/terms-acceptance.ts makes one write, of termsVersion and termsAcceptedAt alone",
+        (termsWriter.match(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$(executeRaw|queryRaw|transaction)/g) ?? []).join() === ".updateMany(" &&
+          /data: \{ termsVersion: version, termsAcceptedAt: now \},/.test(termsWriter),
+      ],
+      [
+        `…and only the accept-terms action calls it, with the session's own user (${termsCallers.join(", ") || "none"})`,
+        termsCallers.join() === "app/[locale]/(restricted)/accept-terms/actions.ts" &&
+          (termsAction.match(/acceptCurrentTerms\(/g) ?? []).length === 1 &&
+          /const user = await getCurrentUser\(\);[\s\S]*acceptCurrentTerms\(prisma, user\.id\)/.test(termsAction),
+      ],
       ["…and a branch's edit of its student or teacher never does", !/\buser\.(update|updateMany|upsert)\(/.test(read("app/[locale]/(center)/students/actions.ts") + read("app/[locale]/(center)/teachers/actions.ts") + read("lib/db/scoped.ts"))],
       ["a person with a login is never relinked, by phone or email", !isUser(relinkPhone, hasLogin.id) && !isUser(relinkEmail, hasLogin.id) && (await loginOf(hasLogin.id)) === hasLogin.authId],
     ];
@@ -746,6 +766,10 @@ async function main() {
     const second = await acceptCurrentTerms(prisma, fresh.id, new Date(2031, 0, 1), "v-next");
     const later = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } });
     const others = await prisma.user.count({ where: { termsVersion: "v-next" } });
+    // Which columns the agreement changed on the person's row (`updatedAt` moves with any write).
+    const changed = (Object.keys(fresh) as (keyof typeof fresh)[])
+      .filter((key) => key !== "updatedAt" && JSON.stringify(fresh[key]) !== JSON.stringify(later[key]))
+      .sort();
     return [
       ["a new account keeps the version, the auth server's time and the answer", holds(fresh)],
       ["a time that lies ahead is replaced by the server's own", ahead.termsAcceptedAt !== null && ahead.termsAcceptedAt <= new Date()],
@@ -755,6 +779,7 @@ async function main() {
       ["Link to an account by hand: they come back with it", relinked?.ok === true && holds(back)],
       ["nobody agrees for a person without a login", !forNobody && (await prisma.user.findUniqueOrThrow({ where: { id: noLogin.id } })).termsVersion === null],
       ["agreeing again writes nobody else's account and keeps the first time", first && !second && others === 1 && later.termsAcceptedAt?.getFullYear() === 2030],
+      [`agreeing changes the version and the time, nothing else (${changed.join(", ")})`, changed.join() === "termsAcceptedAt,termsVersion"],
       ...termsQuestionSteps(termsQuestionPath),
     ];
   });
@@ -1894,6 +1919,83 @@ async function main() {
     return [[`client import closures reaching server-only modules: ${leaks.length === 0 ? "none" : leaks.slice(0, 5).join("; ")}`, leaks.length === 0]];
   });
 
+  await assertSec("GO2-RESET", "the service role sets a password only in the reset flow, after the code, the 60-day rule and the KayEdu admin's email rule", async () => {
+    const stripped = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const app = [...walk("app"), ...walk("components"), ...walk("lib")];
+    const using = (pattern: RegExp) => app.filter((file) => pattern.test(stripped(file))).sort().join();
+    const wrapper = stripped("lib/supabase/reset-auth.ts");
+    const actions = stripped("app/[locale]/(auth)/reset-actions.ts");
+    const flow = exportedBody("lib/auth/password-reset.ts", "resetPasswordByCode").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const at = (text: string) => flow.indexOf(text);
+
+    // The real flow, with Supabase faked and the code kept instead of sent.
+    const env = { WHATSAPP_ACCESS_TOKEN: "gate", WHATSAPP_PHONE_NUMBER_ID: "gate", REQUIRE_EMAIL_CONFIRMATION: "true" };
+    const phone = await freePhone();
+    const authId = randomUUID();
+    const user = await makeUser("go2-reset", { authId, phone });
+    createdUserIds.add(user.id);
+    await prisma.user.update({ where: { id: user.id }, data: { phoneConfirmedAt: new Date() } });
+    const ip = `seccheck-${randomUUID()}`;
+    for (const key of [`phoneCodeTryPerIp:${ip}`, `phoneCodePerUser:${user.id}`, `phoneCodePerUserDay:${user.id}`, `phoneCodePerPhone:${phone}`, `phoneCodePerPhoneDay:${phone}`]) rateLimitKeys.add(key);
+    const passwords: string[] = [];
+    const links: string[] = [];
+    const port: PasswordResetPort = {
+      async sendResetLink(address) {
+        links.push(address);
+        return true;
+      },
+      async setPasswordOf(id) {
+        passwords.push(id);
+        return { ok: true };
+      },
+    };
+    const newCode = async () => {
+      let code = "";
+      const sent = await sendPhoneCode(prisma, { phone, userId: user.id, purpose: "RESET", locale: "en", ip: null }, env, {
+        name: "meta",
+        paid: false,
+        async send(message) {
+          code = message.code;
+          return { ok: true };
+        },
+      });
+      if (!sent.ok) throw new Error(`GO2-RESET code: ${sent.error}`);
+      return code;
+    };
+    const reset = (code: string) => resetPasswordByCode(prisma, port, { phone, code, password: "Abcdefg1", ip }, env);
+    const account = (daysAgo: number, isPlatformAdmin: boolean) =>
+      prisma.user.update({ where: { id: user.id }, data: { isPlatformAdmin, lastUsedOn: new Date(Date.now() - daysAgo * 86_400_000) } });
+
+    await account(0, false);
+    const first = await newCode();
+    const wrong = await reset(String((Number(first) + 1) % 1_000_000).padStart(6, "0"));
+    const afterWrong = passwords.length;
+    await account(61, false);
+    const old = await reset(first);
+    const afterOld = passwords.length;
+    await account(0, true);
+    const admin = await reset(await newCode());
+    const afterAdmin = passwords.length;
+    await account(0, false);
+    const third = await newCode();
+    const good = await reset(third);
+    const again = await reset(third);
+
+    return [
+      [`only the reset action names lib/supabase/reset-auth.ts (${using(/supabase\/reset-auth/) || "none"})`, using(/supabase\/reset-auth/) === "app/[locale]/(auth)/reset-actions.ts"],
+      ["…and only hands it to the flow, never calls it", (actions.match(/setPasswordAfterCode/g) ?? []).length === 2 && /setPasswordOf: setPasswordAfterCode,/.test(actions)],
+      ["it does one thing: one login's password, by its id", (wrapper.match(/createSupabaseAdminClient\(\)/g) ?? []).length === 1 && /createSupabaseAdminClient\(\)\.auth\.admin\.updateUserById\(authId, \{ password \}\)/.test(wrapper)],
+      [`the flow calls it once, after the code is spent and the two rules (${using(/\.setPasswordOf\(/) || "none"})`,
+        using(/\.setPasswordOf\(/) === "lib/auth/password-reset.ts" && (flow.match(/\.setPasswordOf\(/g) ?? []).length === 1 &&
+          at("checkPhoneCode(") > 0 && at("checkPhoneCode(") < at("spendPhoneCode(") && at("spendPhoneCode(") < at("phoneAloneIsEnough(") && at("phoneAloneIsEnough(") < at(".setPasswordOf(")],
+      ["a wrong code sets nothing", !wrong.ok && afterWrong === 0],
+      ["a right code on an account unused for 61 days sets nothing: a link goes to its email", old.ok && old.status === "emailToo" && afterOld === 0 && links.length >= 1],
+      ["a right code on a KayEdu admin's account, used today, sets nothing: a link goes to its email", admin.ok && admin.status === "emailToo" && afterAdmin === 0 && links.length === 2],
+      ["a right code on an account used today sets that login's password", good.ok && good.status === "done" && passwords[0] === authId],
+      ["…once: the same code again sets nothing", !again.ok && passwords.length === 1],
+    ];
+  });
+
   await assertSec("SYS-STORAGE", "one storage seam: only the selected adapter talks to its provider, every file stays private (SYS, Z2)", () => {
     const files = [...walk("app"), ...walk("components"), ...walk("lib")];
     // Z2: imports are resolved (the `@/` alias and relative paths alike), so a
@@ -1921,8 +2023,12 @@ async function main() {
     // only while every importer of that wrapper is in the platform-admin
     // console, and it never touches Storage.
     const adminAuthWrapper = "lib/supabase/admin-auth.ts";
+    // GO2 (approved old -> new): a password reset by phone code has no session, so
+    // the new password is saved by the service role — one file, one caller. What
+    // must pass first is asserted right below (GO2-RESET).
+    const resetAuthWrapper = "lib/supabase/reset-auth.ts";
     const unexpectedAdminImporters = importsAdmin.filter(
-      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
+      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper && file !== resetAuthWrapper,
     );
     const wrapperImporters = importers("lib/supabase/admin-auth");
     // Z2 (D-Z02): Cloudinary is the second adapter. Nothing but it may import the
@@ -1937,7 +2043,7 @@ async function main() {
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
-        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) and ${adminAuthWrapper} (the admin console's Auth calls) import the service-role client (${importsAdmin.join(", ") || "none"})`,
+        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) , ${adminAuthWrapper} (the admin console's Auth calls) and ${resetAuthWrapper} (a new password after a right phone code) import the service-role client (${importsAdmin.join(", ") || "none"})`,
         importsAdmin.includes("lib/storage/supabase.ts") && unexpectedAdminImporters.length === 0,
       ],
       [

@@ -1567,7 +1567,7 @@ async function checkAdminUsers(adminId: string, centerId: string) {
   const usersActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/actions.ts")));
   const exportedActions = [...usersActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every Users action starts with requirePlatformAdmin()",
-    exportedActions.length === 7 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    exportedActions.length === 8 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     exportedActions.map(([, name]) => name).join(", "));
   for (const page of ["users/page.tsx", "users/[id]/page.tsx", "owners/page.tsx", "watch/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));

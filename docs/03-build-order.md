@@ -1471,7 +1471,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO1-1
 
 **Built:** migration `20261226000000_go1_terms_consent` (additive), on staging and dev; `/terms` and `/privacy` (**drafts for a lawyer**), `lib/legal.ts`; the agreement box and the under-15 question at sign-up; `/accept-terms` for a new final version; a guardian's consent on the student's page, its printed form, the Consent missing filter and the parent's own confirmation; `docs/13-legal-review.md`; package updates.
 
-**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`, `check:people`, `check:parent`, `check:admin`, `check:permissions`, `check:public`, `check:account` and `check:security` pass on a local database. One line of `check:security` UI2-LINK waits for approval (the log). **Before real people:** `docs/13-legal-review.md` answered and the final text published.
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:audit-retention`, `check:people`, `check:parent`, `check:admin`, `check:permissions`, `check:public`, `check:account` and `check:security` pass on a local database. The one line of `check:security` UI2-LINK that waited was approved after GO2 (the log). **Before real people:** `docs/13-legal-review.md` answered and the final text published.
 
 #### GO2 — Accounts: phone sign-in, password reset, WhatsApp codes, Turnstile (25 Dec 2026)
 
@@ -1479,7 +1479,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO2-1
 
 **Built, off until its keys are set:** migration `20261226120000_go2_phone_verification` (additive), on staging and dev; a 6-digit code by WhatsApp to confirm a phone, after sign-up or from Account; sign-in with a confirmed phone or an email; "Forgot password?" by email link or phone code, with the 60-day rule; a number belongs to whoever proves it, and KayEdu can release one; only a confirmed phone links; Cloudflare Turnstile on sign-in, sign-up and reset; a daily count of paid messages on `/admin/platform`; test mode (`PHONE_CODE_ON_SCREEN`), temporary.
 
-**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:security`, `check:people`, `check:parent`, `check:account`, `check:admin` and the new `check:phone-verification` pass on a local database. Two lines of `check:security` and one of `check:admin` wait for approval (the log). **Before real people:** the WhatsApp and Turnstile keys, an email sender, and test mode removed (`00` §2.1 A).
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:security`, `check:people`, `check:parent`, `check:account`, `check:admin` and the new `check:phone-verification` pass on a local database. The three assertions that waited (two in `check:security`, one in `check:admin`) were approved and pass (the log). **Before real people:** the WhatsApp and Turnstile keys, an email sender, and test mode removed (`00` §2.1 A).
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

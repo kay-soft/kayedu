@@ -9,8 +9,8 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 
 | Prompt | Goal | What changed (one line) | Migration | Assertions changed | Status |
 |---|---|---|---|---|---|
-| GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done; one assertion needs your approval |
-| GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | none edited | done; two more assertions need your approval |
+| GO1 | Leftovers, Terms and Privacy, guardian consent | Two public legal pages (**drafts**), an agreement box and an under-15 question at sign-up, a guardian's consent per branch, package updates | `20261226000000_go1_terms_consent` | `check:admin` (approved), `check:parent` (listed in the prompt) | done |
+| GO2 | Phone sign-in, password reset, WhatsApp codes, Turnstile | A code proves a phone; sign in with it; "Forgot password?"; a number belongs to whoever proves it; a robot check. **All off until its keys are set** | `20261226120000_go2_phone_verification` | `check:security` UI2-LINK and SYS-STORAGE, `check:admin` (all approved) | done |
 
 ## Decisions register
 
@@ -18,6 +18,14 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 - **D-GO2-1…12**: `docs/00-master-product-spec.md` §5.1 "GO2", and the GO2 section below.
 
 ## Needs your approval
+
+**Nothing is waiting. All three below were approved by the founder on 25 Dec 2026, applied as written, and pass.** No other assertion was changed. Your two conditions are now assertions of their own, in `check:security`:
+- **The Terms (1):** `lib/db/terms-acceptance.ts` makes one write, of `termsVersion` and `termsAcceptedAt` alone. Its only caller is the accept-terms action, with the signed-in person's own id. On a real row, nothing else changes except `updatedAt`, the row's own "last changed" time.
+- **The password reset (2):** a new line, GO2-RESET. Only the reset action names `lib/supabase/reset-auth.ts`, and the flow calls it once. The real flow is run: a wrong code, 61 days without use, and a KayEdu admin's account each set no password. A right code on an account used today sets one, once.
+- **Result on a throwaway local database:** `check:security` 93 passed, 0 failed. `check:admin` 409 passed, 0 failed. `tsc` and `eslint` pass. No app code had to change.
+- **The new lines were tested too:** with the 60-day and admin rules removed, and one more column written with the Terms, `check:security` failed on each. The code was put back.
+
+The three requests, as they were written:
 
 1. **`check:security`, UI2-LINK, "only the known modules update a User row"** (GO1). It fails until you approve: 1 failed, 91 passed.
    - **Why:** the test holds a list of the files allowed to change a person's account. GO1 adds one, for a person who agrees to a new version of the Terms. The test did its job.
@@ -58,7 +66,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 ---
 
 ## GO1 — Leftovers, Terms and Privacy, guardian consent
-- Status: done, with one assertion waiting for your approval (above).
+- Status: done. The one assertion that waited was approved after GO2 (above).
 - **The Terms of Use and the Privacy Policy are drafts for a lawyer.** Nobody with legal training has read them, and nothing here says that KayEdu complies with any law. Both pages say "Draft, under legal review".
 - Testing items: none.
 - Items:
@@ -125,7 +133,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 ---
 
 ## GO2 — Phone sign-in, password reset, WhatsApp codes, bot protection
-- Status: done. Three assertions wait for your approval (above): one from GO1, two from GO2.
+- Status: done. The three assertions that waited, one from GO1 and two from GO2, are approved and pass (above).
 - **Nothing changes for people until the keys are set.** With no key and no test mode, sign-in, sign-up and Account work as before, and no screen mentions phone codes. One new line on sign-in says who can help with a forgotten password.
 - Testing items: none.
 - Items: section 1 (sign-in by phone, reset): done. Section 2 (codes, test mode, ownership, release, daily count, `docs/14`): done. Section 3 (Turnstile): done.
@@ -156,13 +164,13 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 - Migration: `20261226120000_go2_phone_verification`, applied to staging and then dev. It adds columns, three small tables with row security, and three triggers. No row was changed. A read-only comparison of both databases with the schema shows no difference afterwards.
 - Seed: `prisma/seed.ts` now marks the phone of a demo account with a login as confirmed. **Not run.** Nothing breaks without a reseed. Until the next one, a demo account's phone shows Not confirmed in test mode, and cannot be invited to a private class.
 - Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 430, `check:rtl` 7, `check:audit-retention`, `check:gate-fixtures`: all pass. On a throwaway local database: `check:phone-verification` 133, `check:people` 254, `check:parent` 144, `check:account` 147, `check:public` 125, `check:notifications` 310, `check:workspaces` 550: none failed. `check:rls` passes locally, on staging and on dev.
-  - `check:security`: 90 passed, **2 failed**. `check:admin`: 408 passed, **1 failed**. These are the three lines above.
+  - `check:security`: 90 passed, **2 failed**. `check:admin`: 408 passed, **1 failed**. These are the three lines above. **After your approval: 93 and 409 passed, none failed.**
   - The new gate was tested too: four rules were broken on purpose, one at a time, and it failed each time.
 - Not run: `check:all` and e2e (GO-FINAL runs them). Nothing was opened in a browser. **No real WhatsApp message was sent and Cloudflare was not called:** both were tested with stand-ins.
 - Tests written:
   - Run: `scripts/phone-verification-check.ts`, new, in CI after `check:people`.
   - **Written, not run:** `e2e/phone.spec.ts` (new, four tests; three need test mode). `e2e/support/signup.ts`, `support/fixtures.ts`, `claim`, `owner`, `admin` and `workspaces` specs: they now work with phone codes on or off.
-- Assertions changed: none about security. `check:design` has the three new pages in its list of pages that carry their own heading, and one more form that keeps a draft. The list of notice kinds has two more. **All gates now ignore the phone-code, WhatsApp and Turnstile settings of the computer they run on** (`scripts/lib/gate-db.ts`), so a gate can never send a real message.
+- Assertions changed: the three approved ones (above), and no other about security. `check:design` has the three new pages in its list of pages that carry their own heading, and one more form that keeps a draft. The list of notice kinds has two more. **All gates now ignore the phone-code, WhatsApp and Turnstile settings of the computer they run on** (`scripts/lib/gate-db.ts`), so a gate can never send a real message.
 - Docs changed: `docs/00` (§2.1, §2.2, §4, §5.1), `01`, `02` (§2, §3, §13, §16, §17), `03`, `04` §21, `05` (entry 85 and two notes), `06`, `07` (SEC-27, SEC-66), `12`, `13`, **`14` (new, for Kamal)**, `deploy-vercel.md`, `staging.md`, `CLAUDE.md`, both env example files. The Privacy Policy draft now names WhatsApp and Cloudflare.
 - Manual checks (English and Arabic, light and dark, 375 and 1366 wide). Your `.env` has test mode on, so they work on your computer today:
   1. Sign up with a new number. Expected: "Confirm your phone". Press **Send code**: an amber box says that no message was sent, and shows the message. Press **Use this code**, then **Confirm**.
