@@ -40,6 +40,7 @@ import { discountInputFrom } from "../lib/validation/discounts.ts";
 import { cutResplitCases } from "./lib/aa6-cases.ts";
 import { receiptShortPureCases } from "./lib/aa7-cases.ts";
 import { purchaseLinePureCases } from "./lib/bug1-cases.ts";
+import { correctPaymentCases } from "./lib/bug1b-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -582,6 +583,7 @@ async function main() {
 
   // AA6 — a new branch cut re-records what was paid (below). Everything above is unchanged.
   await cutResplitCases(prisma, check);
+  await correctPaymentCases(prisma, check);
 
   // AA7 — what the one-page receipt says happened.
   receiptShortPureCases(check);

@@ -1985,6 +1985,9 @@ const BRANCH_GUARD_PAGE_ALLOWLIST: Record<string, string> = {
   // Z5 (D-Z05 item 2): Analytics' Discounts page sums the roll-up the same way.
   "app/[locale]/(center)/analytics/discounts/page.tsx":
     "sums the organization — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
+  // BUG1B (D-BUG1B-8): the list behind one line of Analytics, over the same branches.
+  "app/[locale]/(center)/analytics/method-corrections/page.tsx":
+    "lists the organization's corrections — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
 };
 
 /** Indexes of every line of `source` that calls `getTenantContext(`. */

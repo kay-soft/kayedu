@@ -11,6 +11,7 @@ import { AddAttendeePanel, type AttendeeCandidate } from "@/app/[locale]/(center
 import { AddAttendeeSearch } from "@/app/[locale]/(center)/sessions/[id]/add-attendee-search";
 import { BookedNotArrived, type BookedStudent } from "@/app/[locale]/(center)/sessions/[id]/booked-not-arrived";
 import { DeleteSessionButton } from "@/app/[locale]/(center)/sessions/[id]/delete-session-button";
+import { MethodRecord } from "@/components/center/change-method";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
@@ -42,7 +43,11 @@ import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionHoursView } from "@/lib/db/session-hours";
+import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
+import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
+import { singleMethod } from "@/lib/method-correction";
+import { PaidWithText } from "@/components/shared/paid-with-text";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
@@ -117,6 +122,7 @@ export default async function SessionDetailPage({
   const tStatus = await getTranslations("Sessions.status");
   const tCommon = await getTranslations("Settings.common");
   const tSettlement = await getTranslations("Settlements");
+  const tPaidWith = await getTranslations("PaidWith");
   const locale = await getLocale();
 
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
@@ -130,7 +136,7 @@ export default async function SessionDetailPage({
   const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
   const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
   const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session, timeZone),
@@ -156,6 +162,28 @@ export default async function SessionDetailPage({
     workbookCardShown ? offeredWorkbooks(prisma, ctx.center.id, session) : Promise.resolve([]),
     // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
     canManageWorkbooks ? db.workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
+    // BUG1B — each payment's method: what it was before, and who may change it.
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "payment",
+      session.attendees.flatMap(({ payments }) =>
+        payments.map((payment) => ({ id: payment.id, total: payment.amount, parts: singleMethod(payment), voided: payment.voided })),
+      ),
+      offersMethodChange(ctx, "payment"),
+    ),
+  ]);
+  const settledBy = settlementRow?.state === "settled" ? settlementRow.settlement : null;
+  const [saleMethods, settledMethods] = await Promise.all([
+    sessionSaleMethods(prisma, ctx.center.id, receipt.workbooks.lines, offersMethodChange(ctx, "workbookSale")),
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "settlement",
+      settledBy ? [{ id: settledBy.id, total: settledBy.totalAmount, parts: settledBy.parts }] : [],
+      // A legacy period's payout is more than this session's: it is changed from Older settlements.
+      settledBy?.kind === "session" && offersMethodChange(ctx, "settlement"),
+    ),
   ]);
   // A booking names the global User; its branch profile exists from
   // confirmation on (`ensureStudentProfile`).
@@ -210,6 +238,7 @@ export default async function SessionDetailPage({
       unitPrice: line.unitPrice,
       quantity: line.quantity,
       amount: line.amount,
+      method: saleMethods.get(line.saleId)!,
     });
     workbookSalesByStudent.set(line.studentProfileId, list);
   }
@@ -259,6 +288,7 @@ export default async function SessionDetailPage({
             methodLabel: activePayment.methodLabelSnapshot,
             refunded: activePayment.refunded,
             discount: activePayment.discountSnapshot,
+            method: paymentMethodsOf.get(activePayment.id)!,
           }
         : null,
       consecutiveAbsences: 0,
@@ -466,7 +496,21 @@ export default async function SessionDetailPage({
                   amount: formatMoney(settlementRow.figures.teacherShare, locale),
                   date: settlementRow.settlement?.paidAt ? formatDate(settlementRow.settlement.paidAt, locale) : "—",
                 })}
+                {settledBy ? (
+                  <span className="block">
+                    {tPaidWith("label")}: <PaidWithText parts={settledBy.parts} />
+                  </span>
+                ) : null}
               </p>
+              {settledBy ? (
+                <MethodRecord
+                  method={settledMethods.get(settledBy.id)!}
+                  methods={paymentMethods.map(({ id, name }) => ({ id, name }))}
+                  about={teacherName}
+                  timeZone={timeZone}
+                  buttonClassName="w-full sm:w-fit"
+                />
+              ) : null}
               <LinkButton href={ROUTES.centerSettlementSlip(session.id)} className="w-full sm:w-fit">
                 <Printer className="size-4" aria-hidden />
                 {tSettlement("printSlip")}
@@ -670,6 +714,7 @@ export default async function SessionDetailPage({
               discount={discountSetup}
               workbookOffers={purchaseOffers}
               canVoidWorkbook={canSellWorkbooks}
+              timeZone={timeZone}
             />
 
             <BookedNotArrived

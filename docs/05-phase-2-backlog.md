@@ -860,13 +860,9 @@
 
 ---
 
-## 90. Correct how a teacher was paid (BUG1)
+## 90. *(closed — built at BUG1B)*
 
-**What it is.** Changing the method, or the split, of a settlement that is already paid, when staff chose the wrong one.
-
-**Why deferred.** A PAID settlement is final (D-05, D-Y12), and BUG1 was told to keep that. The amount is right; only the line by method is wrong. A correction needs its own audited step, like a void, and a decision on who may do it.
-
-**Depends on.** That decision.
+Correcting how a teacher was paid is built, for every kind of recorded money (`docs/00` §5.1, D-BUG1B). The number is kept so that older notes still point somewhere.
 
 ---
 

@@ -11,6 +11,7 @@ import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/re
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
+import { workspaceCorrectMethodAction } from "@/app/[locale]/(teacher)/teacher/workspaces/method-correction-actions";
 import {
   workspaceCheckInAction,
   workspaceCloseSessionAction,
@@ -43,7 +44,7 @@ import { workspaceCan } from "@/lib/db/workspaces";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
-import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
+import { workspaceMethodChange, workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { activeJoinLinks } from "@/lib/db/workspace-join-links";
 import { WorkspaceJoinLinkCard } from "@/components/teacher/workspaces/workspace-join-link-card";
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
@@ -52,13 +53,14 @@ import { centreTimeZone, dateKey, sessionOpenDay, todayInTimezone } from "@/lib/
 import { scheduledStart } from "@/lib/session-hours";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
-/** The teacher's own six actions (W8d: the roster takes its actions from the page). */
+/** The teacher's own actions (W8d: the roster takes its actions from the page). */
 const TEACHER_ACTIONS: WorkspaceSessionActions = {
   checkIn: workspaceCheckInAction,
   setAttendance: workspaceSetAttendanceAction,
   record: workspaceRecordPaymentAction,
   voidPayment: workspaceVoidPaymentAction,
   refundPayment: workspaceRefundPaymentAction,
+  correctMethod: workspaceCorrectMethodAction,
   close: workspaceCloseSessionAction,
 };
 
@@ -118,7 +120,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const canManageWorkbooks = writable && !readOnly && workspaceCan(ctx, "workspace.workbooks.manage");
   // AA5: a session added after its date is "today's" on the day it was added.
   const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
-  const canSellWorkbooks = writable && !readOnly && sessionToday && workspaceCan(ctx, "workspace.payments.manage");
+  const mayChangeMethod = writable && workspaceCan(ctx, "workspace.payments.manage");
+  const canSellWorkbooks = mayChangeMethod && !readOnly && sessionToday;
   const [rows, receipt, offered, workbookSales, ownProducts, joinLinks] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
@@ -129,6 +132,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     // AA10 (T33): the session's registration links that still work.
     activeJoinLinks(prisma, centerId, { sessionId }),
   ]);
+  const { methods, sales: saleMethods } = await workspaceMethodChange(prisma, centerId, workbookSales, mayChangeMethod);
   // A link can be made until the session starts (the server re-checks).
   const canShareLink = writable && displayStatus === "SCHEDULED" && workspaceCan(ctx, "workspace.students.manage");
   const offers = canSellWorkbooks ? workbookOffers(offered) : [];
@@ -262,6 +266,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 readOnly={readOnly}
                 actions={TEACHER_ACTIONS}
                 offers={offers}
+                methods={methods}
+                timeZone={timeZone}
               />
             </DetailCard>
             {/* W9 (D-W42 item 7): homework set from this session, as at a branch (D-W03); none while read-only. */}
@@ -300,6 +306,12 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                   canManage={canManageWorkbooks}
                   canSell={canSellWorkbooks}
                   canView
+                  changeMethod={{
+                    sales: saleMethods,
+                    methods,
+                    scope: { action: TEACHER_ACTIONS.correctMethod, fields: { workspaceId: centerId } },
+                    timeZone,
+                  }}
                 />
               </DetailCard>
             ) : null}

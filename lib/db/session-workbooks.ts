@@ -541,6 +541,7 @@ export type SessionWorkbookSaleLine = {
   amount: number;
   centerShare: number;
   teacherShare: number;
+  paymentMethodId: string;
   methodLabel: string;
   soldAt: Date;
   voided: boolean;
@@ -590,6 +591,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
       amount: true,
       centerShareSnapshot: true,
       teacherShareSnapshot: true,
+      paymentMethodId: true,
       methodLabelSnapshot: true,
       soldAt: true,
       voided: true,
@@ -613,6 +615,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
     amount: row.amount,
     centerShare: row.centerShareSnapshot,
     teacherShare: row.teacherShareSnapshot,
+    paymentMethodId: row.paymentMethodId,
     methodLabel: row.methodLabelSnapshot,
     soldAt: row.soldAt,
     voided: row.voided,

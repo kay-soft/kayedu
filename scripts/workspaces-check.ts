@@ -81,6 +81,7 @@ import { join, relative } from "node:path";
 
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { workspaceCorrectionCases } from "./lib/bug1b-cases.ts";
 import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
@@ -166,7 +167,7 @@ import { revenueTotals } from "../lib/db/analytics.ts";
 import { activeChildLinks } from "../lib/db/parents.ts";
 import { childSessionPayments } from "../lib/db/child-money.ts";
 import { attendedSessionsToRate, skipSessionRating, submitSessionRating } from "../lib/db/ratings.ts";
-import { DEFAULT_PAYMENT_METHOD_NAMES } from "../lib/db/payment-methods.ts";
+import { DEFAULT_PAYMENT_METHOD_NAMES, ensureDefaultPaymentMethods } from "../lib/db/payment-methods.ts";
 import { sessionReceiptTotals } from "../lib/db/payments.ts";
 import { WORKSPACE_PAYMENT_METHOD_NAME } from "../lib/db/platform.ts";
 import { createPeriodSettlement, createSessionSettlement, payTeacherForSession } from "../lib/db/settlements.ts";
@@ -2716,6 +2717,13 @@ async function workspaceAssistants(fx: W8dFixture & { earnings: NonNullable<Awai
     /const withPhones = scopeCan\(scope, "students\.phones", centerId\);[\s\S]*workspaceSessionRoster\(prisma, centerId, session, readOnly, \{ withPhones \}\)/.test(sessionPage) &&
       /const withPhones = scopeCan\(scope, "students\.phones", workspace\.centerId\);[\s\S]*assistantWorkspaceClassRoster\(prisma, workspace\.centerId, row\.id, \{ withPhones \}\)/.test(classPage),
   );
+
+  // ── BUG1B (D-BUG1B-4): Change payment method, by the owner and by an assistant ──
+  await ensureDefaultPaymentMethods(prisma, b1.id);
+  const branchMethod = await prisma.centerPaymentMethod.findFirstOrThrow({ where: { centerId: b1.id, active: true } });
+  await workspaceCorrectionCases(prisma, check, {
+    workspaceId: ws, teacher, otherTeacher: fx.ownerB, payer: payOnly.assistant, grader: grader.assistant, paymentId: paidX3, oldSessionId: old.id, branchMethodId: branchMethod.id, at: at(30),
+  });
 
   // ── 16g. Audit: actor = the assistant, onBehalfOf = the teacher, ids only ──
   const assistantRows = await prisma.auditLog.findMany({ where: { centerId: ws, actorUserId: { in: [co.assistant.id, payOnly.assistant.id, checkinOnly.assistant.id] } } });

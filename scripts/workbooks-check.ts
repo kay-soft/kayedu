@@ -121,6 +121,7 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import { workbookSaleSplit } from "../lib/money.ts";
+import { correctSaleCases } from "./lib/bug1b-cases.ts";
 import { workbookFormCases, workspaceStockFormCase } from "./lib/ui1-form-cases.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
 import { workbookPurchasesFrom, workbookSaleSchema } from "../lib/validation/workbooks.ts";
@@ -1951,6 +1952,7 @@ async function formNumberSection(f: {
   formNumberStatic();
 
   console.log("\n16. One form, one record — Pay teacher and stock (UI1)");
+  await correctSaleCases(prisma, check);
   await workbookFormCases(prisma, check, {
     centerId: A,
     otherCenterId: f.centerB.id,

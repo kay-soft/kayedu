@@ -51,6 +51,9 @@ export const discountsFilterSchema = dateFilterSchema.extend({
   branch: optionalRef,
 });
 
+/** BUG1B — the Corrected payment methods page: Analytics' own filters, and a branch under the roll-up. */
+export const methodCorrectionsFilterSchema = analyticsFilterSchema.extend({ branch: optionalRef });
+
 /** Expenses reuse the exact same date filter, with no teacher dimension. */
 export const expenseFilterSchema = dateFilterSchema;
 

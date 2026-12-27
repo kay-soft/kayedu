@@ -909,7 +909,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: {
             session: { select: { date: true, ...sessionLabelSelect(centerId) } },
-            parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
+            parts: { select: { paymentMethodId: true, methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
           },
           take: 200,
         }),

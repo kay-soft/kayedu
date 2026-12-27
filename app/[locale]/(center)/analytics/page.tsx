@@ -28,6 +28,7 @@ import { loadPermissionGrants } from "@/lib/db/permissions";
 import {
   discountTotals,
   expenseTotals,
+  methodCorrectionCount,
   moneyByMethod,
   revenueByTeacher,
   revenueTotals,
@@ -39,6 +40,7 @@ import { prisma } from "@/lib/db/client";
 import {
   discountTotalsRollup,
   expenseTotalsRollup,
+  methodCorrectionCountRollup,
   moneyByMethodRollup,
   revenueByBranch,
   revenueTotalsRollup,
@@ -167,7 +169,7 @@ export default async function AnalyticsPage({
   const rollupBranchIds = rollupBranches?.map((row) => row.branch.id) ?? null;
   const rollupRanges = new Map(rollupBranches?.map((row) => [row.branch.id, row.range]) ?? []);
 
-  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, workbooks, byMethod] =
+  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, workbooks, byMethod, correctedMethods] =
     await Promise.all([
       rollupBranchIds
         ? revenueTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
@@ -215,17 +217,30 @@ export default async function AnalyticsPage({
               filters.teacherId,
             )
           : moneyByMethod(prisma, centerId, range, timeZone, filters.teacherId),
+      // BUG1B (D-BUG1B-8) — how much of that money had its method corrected.
+      !showProfit
+        ? Promise.resolve(0)
+        : rollupBranches
+          ? methodCorrectionCountRollup(
+              prisma,
+              rollupBranches.map((row) => ({ id: row.branch.id, timeZone: row.timeZone })),
+              rollupRanges,
+              filters.teacherId,
+            )
+          : methodCorrectionCount(prisma, centerId, range, timeZone, filters.teacherId),
     ]);
-  // The same period on the Discounts page (its own filters: period and branch).
-  const discountsHref = (() => {
+  // The same period on a page of its own (Discounts; the corrections, with the teacher too).
+  const samePeriod = (href: string, keys: readonly ("range" | "date" | "from" | "to" | "teacherId")[]) => {
     const params = new URLSearchParams();
-    for (const key of ["range", "date", "from", "to"] as const) {
+    for (const key of keys) {
       const value = filters[key];
       if (value) params.set(key, String(value));
     }
     const query = params.toString();
-    return query ? `${ROUTES.centerAnalyticsDiscounts}?${query}` : ROUTES.centerAnalyticsDiscounts;
-  })();
+    return query ? `${href}?${query}` : href;
+  };
+  const discountsHref = samePeriod(ROUTES.centerAnalyticsDiscounts, ["range", "date", "from", "to"]);
+  const correctionsHref = samePeriod(ROUTES.centerAnalyticsMethodCorrections, ["range", "date", "from", "to", "teacherId"]);
 
   // Net: the branch's share of sessions and of workbook sales, less expenses (D-Y13 item 5).
   const net = revenue.centerShare + workbooks.branchShare - expenses.total;
@@ -465,6 +480,15 @@ export default async function AnalyticsPage({
                     <p>{t("byMethod.check", { collected: formatMoney(revenue.collected, locale) })}</p>
                     <p>{t("byMethod.basis")}</p>
                     {filters.teacherId ? <p>{t("byMethod.branchWide")}</p> : null}
+                    <p data-method-corrections-count={correctedMethods}>
+                      {correctedMethods === 0 ? t("byMethod.correctionsNone") : t("byMethod.corrections", { count: correctedMethods })}
+                    </p>
+                    {correctedMethods > 0 ? (
+                      <LinkButton href={correctionsHref} className="mt-1 w-full sm:w-fit">
+                        {t("byMethod.correctionsOpen")}
+                        <ArrowRight className="size-4 rtl:rotate-180" aria-hidden />
+                      </LinkButton>
+                    ) : null}
                   </div>
                 ) : null}
               </CardContent>

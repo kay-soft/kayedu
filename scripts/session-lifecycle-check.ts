@@ -86,6 +86,7 @@ import {
 import { readSource } from "./lib/source.ts";
 import { backdatedSessionCases } from "./lib/aa5-cases.ts";
 import { sessionHoursCases, sessionHoursPureCases } from "./lib/aa6-cases.ts";
+import { methodAfterCloseCases } from "./lib/bug1b-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -1401,6 +1402,7 @@ async function main() {
   await backdatedSessionCases(prisma, check);
   sessionHoursPureCases(check);
   await sessionHoursCases(prisma, check);
+  await methodAfterCloseCases(prisma, check);
 }
 
 /**

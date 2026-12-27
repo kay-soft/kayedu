@@ -22,7 +22,8 @@ import { CASH_METHOD_NAME } from "../validation/paid-with.ts";
  *   active" and together leave none.
  * - **History is never orphaned.** A method that recorded money references — a
  *   payment, a workbook sale or, since BUG1, a teacher's payout, a refund, an
- *   expense or a workbook payment — is deactivated instead of deleted (the M18 hard-delete-only-when-unreferenced
+ *   expense or a workbook payment, and since BUG1B any correction of one — is
+ *   deactivated instead of deleted (the M18 hard-delete-only-when-unreferenced
  *   convention); the FK is `RESTRICT` as a backstop. A recorded payment shows
  *   its own frozen `methodLabelSnapshot`, so neither a rename nor a
  *   deactivation ever changes what history displays.
@@ -142,6 +143,8 @@ async function methodReferences(tx: Prisma.TransactionClient, centerId: string, 
     await tx.refund.count({ where }),
     await tx.expense.count({ where }),
     await tx.workbookTeacherPayment.count({ where }),
+    // BUG1B: a method a row was corrected away from is still in its history.
+    await tx.methodCorrectionPart.count({ where }),
   ];
   return counts.reduce((sum, count) => sum + count, 0);
 }

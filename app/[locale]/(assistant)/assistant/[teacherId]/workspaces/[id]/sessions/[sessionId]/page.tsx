@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { assistantWorkspaceCorrectMethodAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/workspaces/workbook-actions";
 import {
   assistantWorkspaceCheckInAction,
   assistantWorkspaceCloseSessionAction,
@@ -34,7 +35,7 @@ import { prisma } from "@/lib/db/client";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
-import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
+import { workspaceMethodChange, workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
 import { dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
@@ -48,13 +49,14 @@ const STATUS_BADGE = {
   RESCHEDULED: "warning",
 } as const;
 
-/** The assistant's six actions — each re-resolves the link and the workspace on the server. */
+/** The assistant's actions — each re-resolves the link and the workspace on the server. */
 const ASSISTANT_ACTIONS: WorkspaceSessionActions = {
   checkIn: assistantWorkspaceCheckInAction,
   setAttendance: assistantWorkspaceSetAttendanceAction,
   record: assistantWorkspaceRecordPaymentAction,
   voidPayment: assistantWorkspaceVoidPaymentAction,
   refundPayment: assistantWorkspaceRefundPaymentAction,
+  correctMethod: assistantWorkspaceCorrectMethodAction,
   close: assistantWorkspaceCloseSessionAction,
 };
 
@@ -114,12 +116,14 @@ export default async function AssistantWorkspaceSessionPage({
   const withPhones = scopeCan(scope, "students.phones", centerId);
   // AA5: a session added after its date is "today's" on the day it was added.
   const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
-  const canSellWorkbooks = writable && canPay && !readOnly && sessionToday;
+  const mayChangeMethod = writable && canPay;
+  const canSellWorkbooks = mayChangeMethod && !readOnly && sessionToday;
   const [rows, offered, workbookSales] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly, { withPhones }),
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
   ]);
+  const { methods, sales: saleMethods } = await workspaceMethodChange(prisma, centerId, workbookSales, mayChangeMethod);
   const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && canCheckIn && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
@@ -184,6 +188,8 @@ export default async function AssistantWorkspaceSessionPage({
               canCheckIn={canCheckIn}
               canPay={canPay}
               offers={offers}
+              methods={methods}
+              timeZone={timeZone}
             />
           </DetailCard>
         }
@@ -199,6 +205,12 @@ export default async function AssistantWorkspaceSessionPage({
                 canManage={false}
                 canSell={canSellWorkbooks}
                 canView={false}
+                changeMethod={{
+                  sales: saleMethods,
+                  methods,
+                  scope: { action: ASSISTANT_ACTIONS.correctMethod, fields: { workspaceId: centerId, ...extraFields } },
+                  timeZone,
+                }}
               />
             </DetailCard>
           ) : null}

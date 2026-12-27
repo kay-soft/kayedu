@@ -11,6 +11,7 @@ import { type BilingualName } from "../branch-name.ts";
 import {
   discountTotals,
   expenseTotals,
+  methodCorrectionCount,
   moneyByMethod,
   revenueTotals,
   studentCounts,
@@ -172,6 +173,19 @@ export async function moneyByMethodRollup(
   const book = new MethodMoneyBook();
   for (const row of rows) book.addAll(row);
   return book.result();
+}
+
+/** BUG1B — the same branches' corrected payment methods, counted one branch at a time. */
+export async function methodCorrectionCountRollup(
+  db: Db,
+  branches: { id: string; timeZone: string }[],
+  range: BranchRange,
+  teacherId?: string | null,
+): Promise<number> {
+  const counts = await Promise.all(
+    branches.map((branch) => methodCorrectionCount(db, branch.id, rangeFor(range, branch.id), branch.timeZone, teacherId)),
+  );
+  return counts.reduce((sum, count) => sum + count, 0);
 }
 
 export async function studentCountsRollup(

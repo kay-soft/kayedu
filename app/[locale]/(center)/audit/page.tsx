@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { Pagination } from "@/components/center/pagination";
 import { EmptyState } from "@/components/shared/empty-state";
+import { MethodChangeText } from "@/components/shared/method-corrections";
 import { PageHeader } from "@/components/shared/page-header";
 import { SoftLink } from "@/components/shared/soft-link";
 import { Badge } from "@/components/ui/badge";
@@ -114,6 +115,7 @@ export default async function AuditPage({
   const pageRange = { take: PAGE_SIZE, skip: (page - 1) * PAGE_SIZE };
 
   const t = await getTranslations("Audit");
+  const tMethod = await getTranslations("MethodCorrection");
   const locale = await getLocale();
   const timeZone = centreTimeZone(ctx.settings);
 
@@ -271,6 +273,13 @@ export default async function AuditPage({
                   </p>
                   {entry.subjectName ? (
                     <p className="text-sm text-text-primary" dir="auto">{displayName(entry.subjectName, locale)}</p>
+                  ) : null}
+                  {/* BUG1B: whose record it is a correction of, and the two methods, from the correction itself. */}
+                  {entry.methodChange ? (
+                    <p className="text-xs break-words text-text-secondary">
+                      {entry.methodChange.kind ? `${tMethod(`kind.${entry.methodChange.kind}`)} · ` : null}
+                      <MethodChangeText from={entry.methodChange.from} to={entry.methodChange.to} />
+                    </p>
                   ) : null}
                   {entry.reason ? (
                     <p className="text-xs text-text-secondary">

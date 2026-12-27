@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Gift } from "lucide-react";
 
 import type { SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
+import { PrintedMethod } from "@/components/shared/method-corrections";
 import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SessionCut } from "@/lib/session-hours";
 import { groupPurchases, receiptShortChanges, type ReceiptShortChange } from "@/lib/session-receipt";
@@ -188,9 +189,11 @@ export async function SessionReceiptShort({
                   {student.method ? (
                     <>
                       {" · "}
-                      <bdi data-receipt-method className="break-words">
-                        {student.method}
-                      </bdi>
+                      <span data-receipt-method className="break-words">
+                        <PrintedMethod corrected={student.methodCorrected}>
+                          <bdi>{student.method}</bdi>
+                        </PrintedMethod>
+                      </span>
                     </>
                   ) : null}
                 </span>

@@ -3,6 +3,8 @@ import type { AttendanceStatus, Prisma, PrismaClient, Role } from "@prisma/clien
 // Relative imports on purpose — `npm run check:security` reads the feed
 // directly, outside the Next.js runtime.
 import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
+import { MONEY_ROW_ENTITY, MONEY_ROW_KINDS, type MethodPart, type MoneyRowKind } from "../method-correction.ts";
+import { methodCorrectionViews } from "./method-corrections.ts";
 import { actorNames } from "./payments.ts";
 import { englishName, localPersonName, type PersonNameValues } from "../person-name.ts";
 
@@ -76,6 +78,8 @@ export type AuditEntry = {
   amount: number | null;
   /** The reason, from the record itself (D-20). */
   reason: string | null;
+  /** BUG1B: a corrected payment method, from its correction. */
+  methodChange: { kind: MoneyRowKind | null; from: MethodPart[]; to: MethodPart[] } | null;
   sessionId: string | null;
   /** True when an OWNER approved/paid a settlement they created (D-12). */
   selfApproved: boolean;
@@ -125,7 +129,13 @@ export async function loadAuditFeed(
   const workbookSaleIds = new Set<string>();
   const stockMovementIds = new Set<string>();
   const workbookTeacherIds = new Set<string>();
+  // BUG1B: a corrected method's old and new name, and why, live on the correction.
+  const correctionIds = new Set<string>();
   for (const { row, after } of parsed) {
+    if (row.action === "payment.method.correct") {
+      const correctionId = str(after?.correctionId);
+      if (correctionId) correctionIds.add(correctionId);
+    }
     if (row.entityType === "WorkbookSale") workbookSaleIds.add(row.entityId);
     if (row.entityType === "WorkbookStockMovement") stockMovementIds.add(row.entityId);
     if (row.action === "workbook.teacher.pay") {
@@ -191,6 +201,7 @@ export async function loadAuditFeed(
         })
       : [],
   ]);
+  const corrections = await methodCorrectionViews(db, centerId, [...correctionIds]);
   const workbookSaleById = new Map(workbookSales.map((sale) => [sale.id, sale]));
   const stockMovementById = new Map(stockMovements.map((movement) => [movement.id, movement]));
   const paymentById = new Map(payments.map((p) => [p.id, p]));
@@ -219,6 +230,7 @@ export async function loadAuditFeed(
     const workbookSale = row.entityType === "WorkbookSale" ? workbookSaleById.get(row.entityId) : undefined;
     const stockMovement = row.entityType === "WorkbookStockMovement" ? stockMovementById.get(row.entityId) : undefined;
     const workbookTeacherId = row.action === "workbook.teacher.pay" ? str(after?.teacherId) : null;
+    const correction = row.action === "payment.method.correct" ? corrections.get(str(after?.correctionId) ?? "") : undefined;
     let reason: string | null = null;
     if (row.action === "payment.void") reason = payment?.voidReason ?? change?.reason ?? null;
     else if (row.action === "payment.refund") reason = refundByPayment.get(row.entityId)?.reason ?? null;
@@ -229,6 +241,7 @@ export async function loadAuditFeed(
     // Y13 — a sale's void reason, and a stock adjustment's reason, live on their records.
     else if (row.action === "workbook.sale.void") reason = workbookSale?.voidReason ?? null;
     else if (stockMovement?.kind === "ADJUSTMENT") reason = stockMovement.note;
+    else if (correction) reason = correction.reason;
     const amountFrom = (value: unknown) => (typeof value === "number" ? value : null);
     return {
       id: row.id,
@@ -252,9 +265,12 @@ export async function loadAuditFeed(
         amountFrom(after?.totalAmount) ??
         settlement?.totalAmount ??
         workbookSale?.amount ??
-        (row.action === "workbook.teacher.pay" ? amountFrom(after?.amount) : null) ??
+        (row.action === "workbook.teacher.pay" || row.action === "payment.method.correct" ? amountFrom(after?.amount) : null) ??
         amountFrom(before?.amount),
       reason,
+      methodChange: correction
+        ? { kind: MONEY_ROW_KINDS.find((kind) => MONEY_ROW_ENTITY[kind] === row.entityType) ?? null, from: correction.from, to: correction.to }
+        : null,
       sessionId: payment?.sessionId ?? change?.sessionId ?? settlement?.sessionId ?? str(after?.sessionId),
       selfApproved: after?.selfApproved === true,
       before,

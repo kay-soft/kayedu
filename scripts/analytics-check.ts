@@ -54,6 +54,7 @@ import { expenseCategoryLabel } from "../lib/expense-category.ts";
 import { expenseCategorySchema } from "../lib/validation/analytics.ts";
 import { refundedDiscountCases } from "./lib/aa7-cases.ts";
 import { moneyByMethodCases } from "./lib/bug1-cases.ts";
+import { correctedAnalyticsCases } from "./lib/bug1b-cases.ts";
 import { expenseFormCases } from "./lib/ui1-form-cases.ts";
 
 const prisma = await gatePrisma();
@@ -446,6 +447,7 @@ async function main() {
 
   // BUG1 — money by payment method.
   await moneyByMethodCases(prisma, check);
+  await correctedAnalyticsCases(prisma, check);
 }
 
 // ── Y11 (D-Y11 item 8): the Discounts line reconciles from snapshots ─────────

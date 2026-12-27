@@ -2282,7 +2282,19 @@
       "check": "Sessions less refunds is {collected}, the Collected figure above.",
       "notRecordedHint": "Money that went out before the method was asked for.",
       "empty": "No money came in or went out in this period.",
-      "emptyHint": "Payments, workbook sales, teacher pay, refunds and expenses show here by method."
+      "emptyHint": "Payments, workbook sales, teacher pay, refunds and expenses show here by method.",
+      "corrections": "{count, plural, one {# payment method was corrected in this money} other {# payment methods were corrected in this money}}. No total changes.",
+      "correctionsOpen": "See the corrections",
+      "correctionsNone": "No payment method was corrected in this money."
+    },
+    "correctionsPage": {
+      "title": "Corrected payment methods",
+      "subtitle": "Money of this period whose payment method was changed after it was recorded. The amounts never change.",
+      "count": "{count, plural, one {# correction} other {# corrections}}",
+      "emptyTitle": "No corrected payment methods",
+      "emptyDescription": "No payment method was corrected for the money of {period}.",
+      "periodNote": "Money of {period}, whenever it was corrected. Voided money is left out.",
+      "openSession": "Open the session"
     }
   },
   "Expenses": {
@@ -2569,7 +2581,8 @@
     "registerDescription": "Recorded from a session's roster — see a session's Refund button to issue a new one.",
     "empty": "No refunds recorded yet.",
     "refundedOn": "Refunded {date} · {method}",
-    "emptyHint": "A refund appears here next to the payment it reverses. Nothing has been refunded in this branch."
+    "emptyHint": "A refund appears here next to the payment it reverses. Nothing has been refunded in this branch.",
+    "paymentMethod": "The payment was with {method}"
   },
   "Settlements": {
     "title": "Settlements",
@@ -3115,7 +3128,8 @@
         "workbook_manage": "Manage workbooks (stock, teacher payments)",
         "workbook_sell": "Sell workbooks",
         "workbook_own_view": "View own workbooks",
-        "session_hours_change": "Change session hours and Overtime"
+        "session_hours_change": "Change session hours and Overtime",
+        "payment_method_correct": "Correct a payment method"
       },
       "notGrantable": "Never grantable to this role — a platform safeguard, not a branch setting.",
       "cellLabel": "{action} — {role}",
@@ -5007,7 +5021,10 @@
         "void": "Payment voided",
         "refund": "Payment refunded",
         "record": "Payment recorded",
-        "discount": "Payment discounted"
+        "discount": "Payment discounted",
+        "method": {
+          "correct": "Payment method corrected"
+        }
       },
       "attendance": {
         "correct": "Attendance changed"
@@ -9906,7 +9923,8 @@
       "settlements": "Settlements",
       "totals": "Totals",
       "workbookPayments": "Workbook teacher payments",
-      "moneyByMethod": "Money by method"
+      "moneyByMethod": "Money by method",
+      "methodCorrections": "Corrected payment methods"
     },
     "columns": {
       "studentCode": "Student code",
@@ -9999,7 +10017,15 @@
       "teachersOut": "Out: teachers (EGP)",
       "refundsOut": "Out: refunds (EGP)",
       "expensesOut": "Out: expenses (EGP)",
-      "left": "Left (EGP)"
+      "left": "Left (EGP)",
+      "correctedAt": "Corrected at",
+      "correctedBy": "Corrected by",
+      "moneyKind": "Money",
+      "about": "About",
+      "methodBefore": "Method before",
+      "methodAfter": "Method after",
+      "correctionReason": "Reason for the correction",
+      "rowRef": "Record reference"
     },
     "days": {
       "0": "Sunday",
@@ -10073,6 +10099,14 @@
       "workbookPay": {
         "ADVANCE": "Advance",
         "PAYOUT": "Payout"
+      },
+      "moneyKind": {
+        "payment": "Student payment",
+        "workbookSale": "Workbook or code sale",
+        "settlement": "Teacher's session pay",
+        "refund": "Refund",
+        "expense": "Expense",
+        "workbookTeacherPayment": "Teacher's workbook pay"
       }
     }
   },
@@ -10091,6 +10125,52 @@
     "exact": "Adds up to {amount}",
     "part": "{method} {amount}",
     "separator": " + ",
-    "egp": "EGP"
+    "egp": "EGP",
+    "choose": "Choose a method"
+  },
+  "MethodCorrection": {
+    "action": "Change payment method",
+    "actionFor": "Change payment method, {name}",
+    "sameAmount": "{amount}. Only the method changes.",
+    "now": "Recorded now: <method></method>",
+    "newMethod": "Correct method",
+    "reason": "Reason",
+    "reasonHint": "Staff who open this record can read it.",
+    "submit": "Change method",
+    "saved": "Payment method changed.",
+    "line": "Corrected: <from></from> → <to></to>",
+    "by": "{name}, {time}",
+    "reasonLine": "Reason: {reason}",
+    "unknownStaff": "A former staff member",
+    "printed": "<method></method> (Corrected)",
+    "corrected": "Corrected",
+    "kind": {
+      "payment": "Student payment",
+      "workbookSale": "Workbook or code sale",
+      "settlement": "Teacher's session pay",
+      "refund": "Refund",
+      "expense": "Expense",
+      "workbookTeacherPayment": "Teacher's workbook pay"
+    },
+    "errors": {
+      "forbidden": "You are not allowed to change this payment method.",
+      "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
+      "notFound": "That record is no longer here.",
+      "voided": "This was voided, so its method can't be changed.",
+      "notPaid": "This settlement isn't paid yet. Choose the method when you pay it.",
+      "changedMeanwhile": "Someone else has just changed it, so nothing was changed. Check the method recorded now.",
+      "sameMethod": "That is the method already recorded. Choose another one.",
+      "reasonRequired": "Write why it is changed.",
+      "tooLong": "That is too long.",
+      "formAlreadyUsed": "This form already made another change. Close it and open it again.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was changed.",
+      "methodRequired": "Choose the correct method.",
+      "invalidMethod": "That payment method isn't available any more. Choose another one.",
+      "invalidParts": "Give each method an amount above zero, and use each method once.",
+      "partsMismatch": "The parts must add up to the exact amount. Nothing was changed.",
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "premiumRequired": "Your workspace is read-only until Premium is active again.",
+      "workspaceArchived": "This workspace is archived, so it can't be changed."
+    }
   }
 }

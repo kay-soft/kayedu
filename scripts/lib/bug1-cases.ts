@@ -35,15 +35,17 @@ import { readSource } from "./source.ts";
 
 type Check = (name: string, passed: boolean, detail?: string) => void;
 type World = Awaited<ReturnType<typeof makeWorld>>;
+/** BUG1B's cases use this branch, its days and its clock. */
+export type MoneyWorld = Awaited<ReturnType<typeof moneyWorld>>;
 
 const TZ = "Africa/Cairo";
 /** The world's class meets on Wednesdays, 11:00 to 13:00. */
-const DAYS = ["2027-03-10", "2027-03-17", "2027-03-24", "2027-03-31"] as const;
-const LATER = casesAt("2027-04-02", 12);
+export const DAYS = ["2027-03-10", "2027-03-17", "2027-03-24", "2027-03-31"] as const;
+export const LATER = casesAt("2027-04-02", 12);
 const json = (value: unknown) => JSON.stringify(value);
 
 /** The world, with students who pay by any method on any of its days. */
-async function moneyWorld(prisma: PrismaClient, tag: string) {
+export async function moneyWorld(prisma: PrismaClient, tag: string) {
   const world = await makeWorld(prisma, tag);
   const { centerId, desk } = world;
   const [cash, instapay, vodafone] = await listActivePaymentMethods(prisma, centerId);
@@ -420,11 +422,11 @@ export function moneyOutMethodCases(prisma: PrismaClient, check: Check): Promise
 
 // ── check:analytics ─────────────────────────────────────────────────────────
 
-const lines = (money: MethodMoney) =>
+export const lines = (money: MethodMoney) =>
   money.rows.map((row) => `${row.label ?? "-"}: in ${row.sessions}+${row.workbooks} out ${row.teachers}+${row.refunds}+${row.expenses} left ${row.left}`);
 
 /** Two days of a branch's money, in and out, with a method, without one, voided and given back. */
-async function moneyHistory(prisma: PrismaClient, tag: string) {
+export async function moneyHistory(prisma: PrismaClient, tag: string) {
   const w = await moneyWorld(prisma, tag);
   const { centerId, actorId, cash, instapay, sessions } = w;
   const teacherId = w.teacher.user.id;
@@ -471,8 +473,8 @@ async function moneyHistory(prisma: PrismaClient, tag: string) {
   return { ...w, teacherId };
 }
 
-const ALL: DateRange = { from: null, to: null };
-const dayRange = (day: number): DateRange => ({ from: dayMarker(DAYS[day]), to: dayMarker(DAYS[day]) });
+export const ALL: DateRange = { from: null, to: null };
+export const dayRange = (day: number): DateRange => ({ from: dayMarker(DAYS[day]), to: dayMarker(DAYS[day]) });
 
 /** Money by payment method: hand-counted, and equal to the page's other figures. */
 export function moneyByMethodCases(prisma: PrismaClient, check: Check): Promise<void> {
@@ -560,7 +562,7 @@ export function moneyByMethodCases(prisma: PrismaClient, check: Check): Promise<
 // ── check:export ────────────────────────────────────────────────────────────
 
 /** One column of a sheet of the English file, by the message keys of both. */
-type ReadColumn = (sheet: string, column: string) => unknown[];
+export type ReadColumn = (sheet: string, column: string) => unknown[];
 
 /** The owner's file: each payout's method and parts, and Analytics' own table. */
 export function exportMethodCases(

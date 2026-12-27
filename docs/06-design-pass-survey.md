@@ -134,6 +134,9 @@ Filter bar: date control and teacher select had **different label treatment** (d
 ### `app/[locale]/(center)/analytics/discounts/page.tsx` — **Z5 (new)**
 The Discounts page (D-Z05 item 2): `PageHeader` ("Discounts", back to Analytics), one filter card (the shared date filter; the Branch select under the roll-up), then Totals, By who gave them, By teacher, Sessions with the most discount and Session-wide discounts — stacked rows in a `Card` at every width, never a sideways scroll; one `EmptyState` when the period has none. `04-design-system.md` §11.42. *(Added in CP-A: Z5 left it out of this survey.)*
 
+### `app/[locale]/(center)/analytics/method-corrections/page.tsx` — **BUG1B (new)**
+Corrected payment methods (D-BUG1B-8): the Discounts page's shape — `PageHeader` with the way back to Analytics, one filter card (the shared date filter, the teacher, the Branch select under the roll-up), one `Card` of stacked rows at every width with the amount at the end edge, `Pagination`, and one `EmptyState` when the period has none. `04-design-system.md` §11.66.
+
 ### `app/[locale]/(center)/approvals/page.tsx`
 Empty state: icon + title + hint but **no action**; Approve/Decline buttons were different widths (text length) and right-aligned on mobile. **R10a:** empty state links to Teachers; the two actions are equal-width in a two-column grid, full-width below `lg`. **W7b:** a class or session request filed by the teacher's assistant shows a neutral "via assistant" badge beside the kind badge; the requester is still the teacher.
 

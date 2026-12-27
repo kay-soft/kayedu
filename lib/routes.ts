@@ -109,6 +109,8 @@ export const ROUTES = {
   centerAnalytics: "/analytics",
   // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.
   centerAnalyticsDiscounts: "/analytics/discounts",
+  // BUG1B (D-BUG1B-8) — the corrections behind "Money by payment method".
+  centerAnalyticsMethodCorrections: "/analytics/method-corrections",
   centerExpenses: "/expenses",
   centerApprovals: "/approvals",
   centerRefunds: "/refunds",

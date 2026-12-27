@@ -23,14 +23,17 @@ import type { EntityField } from "@/components/settings/entity-fields";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
+import { offersMethodChange } from "@/lib/auth/method-correction";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { expenseTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
+import { rowMethodsOf } from "@/lib/db/method-corrections";
 import { actorNames } from "@/lib/db/payments";
 import { scoped, scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { expenseCategoryLabel } from "@/lib/expense-category";
 import { formatMoney, formatNumber } from "@/lib/format";
+import { singleMethod } from "@/lib/method-correction";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
@@ -103,11 +106,21 @@ export default async function ExpensesPage({
     db.expenses.count(where),
   ]);
 
-  const voiders = await actorNames(
-    prisma,
-    ctx.center.id,
-    [...new Set(rows.map((expense) => expense.voidedBy).filter((id): id is string => Boolean(id)))],
-  );
+  const [voiders, rowMethods] = await Promise.all([
+    actorNames(
+      prisma,
+      ctx.center.id,
+      [...new Set(rows.map((expense) => expense.voidedBy).filter((id): id is string => Boolean(id)))],
+    ),
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "expense",
+      rows.map((expense) => ({ id: expense.id, total: expense.amount, parts: singleMethod(expense), voided: expense.voided })),
+      offersMethodChange(ctx, "expense"),
+    ),
+  ]);
+  const methodOptions = methods.map(({ id, name }) => ({ id, name }));
   const tableRows: ExpenseRowData[] = rows.map((expense) => {
     const voider = expense.voidedBy ? voiders.get(expense.voidedBy) : undefined;
     return {
@@ -115,7 +128,8 @@ export default async function ExpensesPage({
       date: dateKey(expense.date),
       categoryName: expense.category ? expenseCategoryLabel(expense.category, locale) : null,
       amount: expense.amount,
-      method: expense.methodLabelSnapshot,
+      methodLabel: expense.methodLabelSnapshot,
+      method: rowMethods.get(expense.id)!,
       note: expense.note,
       voided: expense.voided
         ? {
@@ -196,7 +210,7 @@ export default async function ExpensesPage({
         <CardContent>
           <ExpenseForm
             categories={categoryOptions}
-            methods={methods.map(({ id, name }) => ({ id, name }))}
+            methods={methodOptions}
             rowCount={total}
             todayIso={todayIso}
           />
@@ -236,11 +250,11 @@ export default async function ExpensesPage({
                   <span className="min-w-0 flex-[2]">{t("columns.note")}</span>
                   <span className="w-32 shrink-0">{t("columns.method")}</span>
                   <span className="w-32 shrink-0 text-end">{t("columns.amount")}</span>
-                  <span className="w-32 shrink-0 text-end">{t("columns.actions")}</span>
+                  <span className="w-40 shrink-0 text-end">{t("columns.actions")}</span>
                 </ListHeader>
 
                 {tableRows.map((expense) => (
-                  <ExpenseRow key={expense.id} expense={expense} timeZone={timeZone} />
+                  <ExpenseRow key={expense.id} expense={expense} methods={methodOptions} timeZone={timeZone} />
                 ))}
               </ListTable>
             )}

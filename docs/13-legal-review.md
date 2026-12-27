@@ -32,7 +32,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Student, at each branch | Student code, name, mobile numbers, email, parent's or guardian's name and numbers, grade | The branch, or the student | The student card, at Cloudinary |
 | Student, at each branch | Whether a guardian's consent is needed; if received: how, when, and who recorded or confirmed it | The branch, the student's answer, or a linked parent | The signed paper stays at the branch |
 | Student | Classes, sessions, attendance, bookings, requests, and blocks with their reason | The branch, the teacher, the student | |
-| Student | Payments, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
+| Student | Payments and how they were paid, any correction of that, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
 | Student | Exam and homework answers, marks, the teacher's comments, how long an exam took | The student, the teacher, an assistant | |
 | Student | Ratings from 1 to 5. Only a teacher's average is ever shown | The student | |
 | Parent | The children they are linked to, how each link was made, when it ended and why. For each branch: whether they can see its record of the child, since when, through a code, the parent phone (which number) or "My child", and whether the branch removed them and why | The app, the branch, the parent | |

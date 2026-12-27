@@ -10,10 +10,14 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | Prompt | Notes | What changed (one line) | Migration | Protected assertions changed | Status |
 |---|---|---|---|---|---|
 | BUG1 | 1, 6, 9 | Money that goes out keeps its payment method; Analytics, the receipt, the slip and the export show it | `20261229120000_bug1_payment_methods` | None | done |
+| BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
 
 ## Needs your approval
 
-None.
+1. **BUG1B, a test's name that is no longer fully true.** It still passes and was not edited.
+   - File and test: `scripts/workspaces-check.ts`, "The hidden method is listed nowhere: no workspace screen or action reads or offers payment methods (static)".
+   - Why: in a teacher's private workspace, a refund from before BUG1 says "Not recorded". It can now be given its method, so the dialog there offers Cash, the workspace's one method. Recording a payment, a sale or a refund still offers none.
+   - Proposed name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
 
 ## Log template (append one section per prompt)
 
@@ -103,3 +107,77 @@ None.
   2. **A wrong method on a paid teacher cannot be corrected**, because a paid settlement is final. Backlog 90 has the correction, if you want it. A wrong expense can be voided and added again.
   3. **Renaming a method makes two lines** on Analytics for a period that has both names.
   4. For whoever runs the gates locally: the throwaway database must be on UTC, like Supabase (`ALTER SYSTEM SET timezone='UTC'`). On Cairo time, two cases of `check:payments` and one of `check:export` fail, with the old code too.
+
+---
+
+## BUG1B — Correct a wrong payment method
+
+- Status: done. BUG1 was already committed (`f230ad8`) when this started, and the tree was clean.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| Backlog 90: a wrong method on recorded money could not be corrected | Done, for all six kinds of money | BUG1 froze the method with the amount, and a closed session and a paid settlement refused every change | **Change payment method** on a session's student list, Refunds, Expenses, Settlements and a workbook's page; the line under "Money by payment method" on Analytics |
+
+- What changed:
+  - **Change payment method** on every recorded amount: a student's payment, a workbook or codes sale, a teacher's pay (one method or a split), a refund, an expense, a workbook payout. Also after the session is closed and the teacher is paid. Not on a voided one.
+  - **Only the method moves.** The amount is shown and cannot be typed. A teacher's new split must make the same total, to the piastre.
+  - **"Not recorded" can be given its method** the same way. Nothing is chosen for you.
+  - **A short reason is required**, and every change stays on the record: "Corrected: Cash → InstaPay", who, when and why.
+  - **Receipts and slips**, the teacher's own too, print the method it has now and "(Corrected)".
+  - **Analytics** says under "Money by payment method" how many methods were corrected in that money, and opens the list. No total changes.
+  - **The Audit trail** shows each correction with both methods. **The owner's export** has a sheet with all of them.
+  - **A new permission, "Correct a payment method"**, on for Owner, Manager, Accountant and Receptionist at every branch, old and new. An Owner can switch it off for the others.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the record itself always says the method it has now, so every screen, print, sum and export reads one answer. What it said before is in its corrections. The database writes the old method into a correction by itself.
+  - 2: the database refuses a method changed without a correction, any recorded amount changed, any change to a paid settlement, and a correction edited or deleted.
+  - 3: the same form sent twice corrects once. If someone else was faster, yours is refused and shows the method it has now.
+  - 4: the new permission is never enough alone. By default a receptionist corrects payments and sales, an accountant only expenses, an Owner and a manager all six. A record outside your data window is not found.
+  - 5: the reason is up to 200 characters, on the correction only. The audit row has ids and amounts, and is kept 5 years.
+  - 6: staff see the history on the record. A branch's teacher, a student or a parent does not.
+  - 7: when a new branch cut records a payment again (AA6), its corrections go with it. Without this it would have gone back to the wrong method.
+  - 8: Analytics counts the corrections of the money it shows, on that money's own day, without voided money.
+  - 9: one new sheet in the export.
+  - 10: a refunded payment is corrected on Refunds, where both methods are side by side. An old settlement for a whole period is corrected under Older settlements.
+- Migration: `20261230120000_bug1b_method_corrections`, applied to **staging, then dev**. Two new tables (row-level security on), no new column on an older table. **No money row changed:** the counts and a fingerprint of every payment, sale, refund, expense, payout, settlement and claim are the same before and after, on both. The only rows it added are the new permission's:
+
+| | Permission rows before | After | Added |
+|---|---|---|---|
+| Staging | 2,200 | 2,300 | 100 (25 branches × 4 roles) |
+| Dev | 528 | 552 | 24 (6 branches × 4 roles) |
+
+  Afterwards both databases equal the schema.
+- **The code now on Vercel keeps working with it.** The code of `main` was run with its own database client against the new structure, 11 gates: payments, settlements, analytics, payment methods, workbooks, permissions, session lifecycle, assistants, export, admin and workspaces. None failed.
+- Seed: none needed. A new branch gets the permission from the code's own list.
+- Student pages: none changed. Analytics asks one more question per branch; a session, Refunds, Expenses, Settlements and a workbook's page ask one to three more each.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass.
+  - On a throwaway local database, the gates of the prompt: `check:payments` 150, `check:settlements` 128, `check:analytics` 100, `check:payment-methods` 52, `check:workbooks` 186, `check:workspaces` 555, `check:permissions` 162, `check:security` 96, `check:isolation` 68, `check:session-lifecycle` 190, `check:assistants` 196, `check:export` 96, `check:audit-retention` 26: none failed.
+  - Also, because this touches them: `check:admin` 410, `check:rls`, `check:branches` 68, `check:visibility` 68, `check:approvals` 205, `check:timezone` 84, `check:teacher-portal` 85, `check:assessments` 563: none failed.
+  - **The new tests catch what they are for:** eight rules were broken on purpose, one at a time (two people at once, the data window, a voided row, the history lost on a new cut, the reason in the audit row, and so on). A gate failed each time.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug1b-cases.ts`, used by ten gates, with every case the prompt asks for: each kind of money before and after closing; a split pay changed to one method and back; parts a piastre off; every amount identical before and after; Analytics and the export agree and their totals do not move; a voided row; another branch's row and another branch's method; a receptionist with the permission off, by page and by direct call; support mode; two at once; the same form twice.
+  - Written, not run: none. No e2e spec became wrong: the button is new, and the receipt keeps its shape.
+- Assertions changed, old → new:
+  - `check:export`: "every sheet is there" 13 → 14 sheets. The prompt asks for the new one. Not a protected one.
+  - `check:admin`: the list of money refused in support mode is read from this migration, where the database function was last replaced, not from AA6's. The assertion is the same.
+- Docs changed: `docs/00` (§3, §4, §5, §5.1, §7), `01`, `02` (§2, §4, §6, §11, §13), `03`, `04` (§5, §11.43, §11.66 new, §14.4), `05` (90 closed; 89 stays), `06`, `13` (one line of the table), `CLAUDE.md` (rules 2 and 7), this log. The Privacy page did not change: it already says that payments are kept, how one was paid is part of it, and nobody new sees it.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As a receptionist, open a **closed** session where someone paid in cash → the student's ⋮ menu → **Change payment method**. Expected: "Recorded now: Cash", no method chosen, the amount not editable. Choose InstaPay, write a reason, confirm. Expected: InstaPay on the row, and under it "Corrected: Cash → InstaPay", with your name, the time and the reason.
+  2. Print that session's receipt. Expected: "InstaPay (Corrected)", the same totals.
+  3. As an owner, **Settlements** → a Settled session → **Change payment method** → split it over two methods, one amount 0.01 off. Expected: refused, and nothing you typed is lost. Correct it. Expected: saved, still Settled. Open the slip, then the same slip as the teacher. Expected: both parts and "(Corrected)".
+  4. Change that split back to one method. Expected: two lines of history, the older first.
+  5. On **Expenses**, an old expense that says "Not recorded": give it its method. Expected: "Corrected: Not recorded → …".
+  6. On **Refunds**, change the method of a refund, then of the payment it returned. Expected: each has its own history.
+  7. On a workbook's page, change a sale's method and a teacher payment's. Expected: the same. A voided sale has no button.
+  8. Open **Analytics** for those days, before and after one correction. Expected: every total is the same, and only two lines of "Money by payment method" moved. Under it, the number of corrections. Open the list. Expected: the same number.
+  9. Open the same payment in two windows, change it in one, then in the other. Expected: the second is refused and shows the new method.
+  10. As the Owner, Settings → **Permissions**: switch "Correct a payment method" off for Receptionist. Expected: the button is gone for them, and the history stays.
+  11. As an accountant, open Expenses. Expected: the button is there. On a workbook's page they have none.
+  12. Settings → **Data export**. Expected: the sheet "Corrected payment methods", and "Money by method" equal to Analytics.
+- For review:
+  1. **Which corrections Analytics counts.** The line counts the corrections of the money in the table, on that money's day. If you change a December payment in January, it is on December's page. By the day it was made, it is on the Audit trail. Tell me if you want the line by that day instead.
+  2. **A branch created on Vercel before the merge** does not get the new permission, because the old code does not know it. Its Owner can switch it on under Settings → Permissions. No branch that existed today is affected.
+  3. **A workbook sale can still be voided after its session is closed**, from the workbook's page. It was like this before, and I did not change it. The session's page does not offer it.
+  4. **A receptionist can read the reason** a manager wrote for a correction, if they can open that record.

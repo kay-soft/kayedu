@@ -41,6 +41,7 @@ import { revenueByTeacher, revenueTotals } from "../lib/db/analytics.ts";
 import { can } from "../lib/auth/permissions.ts";
 import { slipCases } from "./lib/aa7-cases.ts";
 import { paidWithPureCases, payoutMethodCases } from "./lib/bug1-cases.ts";
+import { correctSettlementCases } from "./lib/bug1b-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -597,6 +598,7 @@ async function main() {
   // BUG1 — one method, or parts that make the exact amount.
   paidWithPureCases(check);
   await payoutMethodCases(prisma, check);
+  await correctSettlementCases(prisma, check);
 }
 
 // ── Y11 (D-Y11): a settlement claims the NET teacher share ───────────────────

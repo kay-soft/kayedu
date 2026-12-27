@@ -142,6 +142,9 @@ export type ReceiptWorkbookSale = {
   amount: number;
   centerShare: number;
   teacherShare: number;
+  /** How it is paid now (BUG1B: the roster's "Change payment method"). */
+  paymentMethodId: string;
+  methodLabel: string;
   voided: boolean;
 };
 
@@ -160,6 +163,8 @@ export type ReceiptStudent = {
   paid: number | null;
   /** The method frozen on that payment; null with `paid`. */
   method: string | null;
+  /** BUG1B — the method was corrected since. */
+  methodCorrected: boolean;
 };
 
 export type SessionReceiptView = {
@@ -232,6 +237,7 @@ export async function loadSessionReceiptView(
         status: row.status,
         paid: row.paid,
         method: row.method,
+        methodCorrected: row.methodCorrected,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
     attendance: {
@@ -290,6 +296,8 @@ export async function loadSessionReceiptView(
         amount: line.amount,
         centerShare: line.centerShare,
         teacherShare: line.teacherShare,
+        paymentMethodId: line.paymentMethodId,
+        methodLabel: line.methodLabel,
         voided: line.voided,
       })),
       totals: workbookTotals,

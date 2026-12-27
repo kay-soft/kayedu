@@ -979,6 +979,8 @@ export type ReceiptStudentLine = {
   paid: number | null;
   /** The method's name frozen on that payment (BUG1). */
   method: string | null;
+  /** Its method was corrected since (BUG1B): the receipt says so. */
+  methodCorrected: boolean;
 };
 
 /** Everyone on the session's roster, with what stands of their payment (AA7, T18). */
@@ -1004,7 +1006,11 @@ export async function sessionReceiptStudents(
           user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
         },
       },
-      payments: { where: { centerId, voided: false, refunded: false }, select: { amount: true, methodLabelSnapshot: true }, take: 1 },
+      payments: {
+        where: { centerId, voided: false, refunded: false },
+        select: { amount: true, methodLabelSnapshot: true, _count: { select: { methodCorrections: true } } },
+        take: 1,
+      },
     },
   });
   return rows.map((row) => ({
@@ -1014,6 +1020,7 @@ export async function sessionReceiptStudents(
     status: attendanceDisplay(row, closed),
     paid: row.payments[0]?.amount ?? null,
     method: row.payments[0]?.methodLabelSnapshot ?? null,
+    methodCorrected: (row.payments[0]?._count.methodCorrections ?? 0) > 0,
   }));
 }
 

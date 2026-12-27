@@ -959,6 +959,9 @@ model Center {
   settlements       Settlement[]
   settlementClaims  SettlementClaim[]
   settlementParts   SettlementPart[]
+  // BUG1B (D-BUG1B-1) — corrected payment methods, and what each changed.
+  methodCorrections     MethodCorrection[]
+  methodCorrectionParts MethodCorrectionPart[]
   parentLinks       ParentLink[]
   // F3 — parent codes this branch printed (`FamilyInvitation.issuingCenterId`).
   familyInvitations FamilyInvitation[]
@@ -2304,6 +2307,8 @@ model Payment {
   // At most one claim is live (not released) at a time — a partial unique
   // index in the migration.
   settlementClaims     SettlementClaim[]
+  // BUG1B (D-BUG1B-1) — each time its method was corrected.
+  methodCorrections    MethodCorrection[]
   recordedBy           String
   recordedAt           DateTime                  @default(now())
   createdAt            DateTime                  @default(now())
@@ -2357,6 +2362,8 @@ model Refund {
   refundedBy String
   refundedAt DateTime @default(now())
   createdAt  DateTime @default(now())
+
+  methodCorrections MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2428,6 +2435,7 @@ model Settlement {
   // BUG1 (D-BUG1-1) — how it was paid. None on a settlement not PAID yet, or paid
   // before BUG1 ("Not recorded").
   parts  SettlementPart[]
+  methodCorrections MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2466,12 +2474,13 @@ model SettlementClaim {
 /**
  * BUG1 (D-BUG1-1) — how a PAID settlement was paid: one row per payment method
  * ("10,000 Cash + 20,000 InstaPay"), one row for a payout in one method. Written
- * by lib/db/settlements.ts in the transaction that pays the settlement, never
- * changed after (a trigger refuses UPDATE). `methodLabelSnapshot` is the
- * method's name frozen at that moment. The parts add up to the settlement's
- * `totalAmount`, and belong to the same branch as it and as their method: a
- * deferred trigger (`SettlementPart_match`) checks both at commit. A
- * settlement with no part at all was paid before BUG1: "Not recorded".
+ * by lib/db/settlements.ts in the transaction that pays the settlement; a row is
+ * never edited (a trigger refuses UPDATE). Since BUG1B (D-BUG1B-1) the whole set
+ * can be replaced, and only by a `MethodCorrection` that keeps the old one.
+ * `methodLabelSnapshot` is the method's name frozen at that moment. The parts add
+ * up to the settlement's `totalAmount`, and belong to the same branch as it and
+ * as their method: a deferred trigger (`SettlementPart_match`) checks all of it
+ * at commit. A settlement with no part at all was paid before BUG1: "Not recorded".
  * RESTRICT: a method in use is deactivated, never deleted.
  */
 model SettlementPart {
@@ -2560,8 +2569,87 @@ model CenterPaymentMethod {
   refunds                 Refund[]
   expenses                Expense[]
   workbookTeacherPayments WorkbookTeacherPayment[]
+  // BUG1B (D-BUG1B-1) — the corrections that name it, as the old method or the new.
+  methodCorrectionParts   MethodCorrectionPart[]
 
   @@index([centerId])
+}
+
+/// Which side of a correction a part is on: what the row said, or what it says now.
+enum MethodCorrectionSide {
+  OLD
+  NEW
+}
+
+/**
+ * BUG1B (D-BUG1B-1) — one correction of how a recorded amount was paid: who, when
+ * and why, for exactly one row (a CHECK) of the six kinds of money. The row itself
+ * always carries the method it has **now**, so every list, slip, sum and export
+ * reads one place; this table keeps every method it had before. Written only by
+ * lib/db/method-corrections.ts and never changed or deleted (triggers), except
+ * with the row it is about.
+ *
+ * `number` counts a row's corrections from 1: the unique pair is what makes the
+ * second of two people correcting one row lose. `reason` is typed by a person and
+ * is never in an audit row (D-20). `formId` is the form's own number: the same
+ * form sent twice corrects once. Triggers in `20261230120000_bug1b_method_corrections`
+ * refuse a method changed without its correction, and any change of an amount.
+ */
+model MethodCorrection {
+  id                       String                  @id @default(uuid())
+  centerId                 String
+  center                   Center                  @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  paymentId                String?
+  payment                  Payment?                @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  workbookSaleId           String?
+  workbookSale             WorkbookSale?           @relation(fields: [workbookSaleId], references: [id], onDelete: Cascade)
+  settlementId             String?
+  settlement               Settlement?             @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  refundId                 String?
+  refund                   Refund?                 @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  expenseId                String?
+  expense                  Expense?                @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  workbookTeacherPaymentId String?
+  workbookTeacherPayment   WorkbookTeacherPayment? @relation(fields: [workbookTeacherPaymentId], references: [id], onDelete: Cascade)
+  number                   Int
+  reason                   String
+  correctedBy              String
+  correctedAt              DateTime                @default(now())
+  formId                   String?                 @unique
+
+  parts MethodCorrectionPart[]
+
+  @@unique([paymentId, number])
+  @@unique([workbookSaleId, number])
+  @@unique([settlementId, number])
+  @@unique([refundId, number])
+  @@unique([expenseId, number])
+  @@unique([workbookTeacherPaymentId, number])
+  @@index([centerId])
+}
+
+/**
+ * BUG1B — the methods of one correction. The OLD side is copied from the row by
+ * the database itself when the correction is written (none = the row said "Not
+ * recorded"); the NEW side is what the row says after it. A teacher's pay may have
+ * several per side, everything else has one, and each side makes the row's amount.
+ */
+model MethodCorrectionPart {
+  id                  String               @id @default(uuid())
+  centerId            String
+  center              Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  correctionId        String
+  correction          MethodCorrection     @relation(fields: [correctionId], references: [id], onDelete: Cascade)
+  side                MethodCorrectionSide
+  paymentMethodId     String
+  paymentMethod       CenterPaymentMethod  @relation(fields: [paymentMethodId], references: [id], onDelete: NoAction)
+  methodLabelSnapshot String
+  amount              Int // piastres
+  position            Int
+
+  @@unique([correctionId, side, paymentMethodId])
+  @@index([centerId])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2729,6 +2817,7 @@ model WorkbookSale {
   createdAt            DateTime            @default(now())
   // Z7 (D-Z07 item 3) — a CODE product's sale: the codes it handed out.
   codes                WorkbookCode[]
+  methodCorrections    MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([workbookId])
@@ -2871,6 +2960,8 @@ model WorkbookTeacherPayment {
   paidBy     String
   paidAt     DateTime                   @default(now())
 
+  methodCorrections MethodCorrection[] // BUG1B
+
   @@index([centerId])
   @@index([workbookId])
   @@index([centerId, teacherId])
@@ -2918,6 +3009,7 @@ model Expense {
   methodLabelSnapshot String?
   recordedBy String
   createdAt  DateTime         @default(now())
+  methodCorrections MethodCorrection[] // BUG1B
   // SEC-2b (D-24) — an expense is voided, never deleted: the row stays, with
   // who, when and why, and every total skips it (lib/db/analytics.ts).
   voided     Boolean          @default(false)

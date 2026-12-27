@@ -44,6 +44,7 @@ import { isWholeZip } from "../lib/zip-end.ts";
 import ar from "../messages/ar.json" with { type: "json" };
 import en from "../messages/en.json" with { type: "json" };
 import { exportMethodCases } from "./lib/bug1-cases.ts";
+import { correctedExportCases } from "./lib/bug1b-cases.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -341,7 +342,7 @@ async function main() {
 
   const [all, feb, paged, arabic] = [await exportBook(a.id, "en", ALL), await exportBook(a.id, "en", FEB), await exportBook(a.id, "en", ALL, 1), await exportBook(a.id, "ar", ALL)];
   const sheetKeys = Object.keys(en.DataExportFile.sheets);
-  check("every sheet is there, in both languages", sheetKeys.length === 13 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
+  check("every sheet is there, in both languages", sheetKeys.length === 14 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
   check("no text is missing in either language", missing.size === 0, [...missing].join(", "));
   check("the Arabic file reads from the right", arabic.rightToLeft && !all.rightToLeft);
   check("read one row at a time or five hundred, the file holds the same rows", everything(paged) === everything(all));
@@ -391,10 +392,12 @@ async function main() {
   check("a period leaves out other days' sessions, payments and expenses, and keeps every student", table(feb, "sessions").rows.length === 2 && table(feb, "payments").rows.length === 4 && table(feb, "expenses").rows.length === 2 && table(feb, "settlements").rows.length === 0 && table(feb, "students").rows.length === 2);
   check("the data window is not applied (OD-4): it never reads the branch's window", !/clampRangeToVisibility|visibility/i.test(reader));
 
-  await exportMethodCases(prisma, check, async (centerId, range) => {
+  const exportOf = async (centerId: string, range: DateRange) => {
     const book = await exportBook(centerId, "en", range);
-    return { column: (sheet, key) => column(table(book, sheet), key), totals: book.totals };
-  });
+    return { column: (sheet: string, key: string) => column(table(book, sheet), key), totals: book.totals };
+  };
+  await exportMethodCases(prisma, check, exportOf);
+  await correctedExportCases(prisma, check, exportOf);
 
   // ── Limits and the trace ──────────────────────────────────────────────────
   console.log("\nLimits and the audit row");

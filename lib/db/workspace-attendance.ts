@@ -6,6 +6,9 @@ import { attendanceDisplay } from "../attendance-rules.ts";
 import { expectedAt } from "../expected-at.ts";
 import { changeAttendanceStatus, createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { correctPaymentMethod, moneyRow, rowMethodsOf, sessionSaleMethods, type MethodCorrectionInput, type MethodCorrectionResult } from "./method-corrections.ts";
+import { singleMethod, type RowMethod } from "../method-correction.ts";
+import { listActivePaymentMethods } from "./payment-methods.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit, type RecordPaymentResult } from "./payments.ts";
 import { WORKSPACE_PAYMENT_METHOD_NAME } from "./platform.ts";
 import { refundPayment } from "./refunds.ts";
@@ -557,6 +560,68 @@ export async function workspaceRefundPayment(
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
+/** The money a private workspace records: only a student's. */
+export type WorkspaceMoneyKind = "payment" | "workbookSale" | "refund";
+
+export type WorkspaceMethodCorrectionResult = MethodCorrectionResult | { ok: false; error: WorkspaceAuthError };
+
+/**
+ * **Change payment method** in a workspace (BUG1B, D-BUG1B-4): the owner, or an
+ * assistant with `payments.workspace`, through the branches' own
+ * `correctPaymentMethod`. Unlike a void it works on a closed session. An
+ * assistant opens the workspace's sessions and nothing else, so they correct
+ * only money of a session inside their own window; anything else is not found.
+ */
+export async function workspaceCorrectMethod(
+  db: PrismaClient,
+  actor: WorkspaceActor,
+  workspaceId: string,
+  input: Pick<MethodCorrectionInput, "id" | "seen" | "paidWith" | "reason" | "formId"> & { kind: WorkspaceMoneyKind },
+  now: Date = new Date(),
+): Promise<WorkspaceMethodCorrectionResult> {
+  return db.$transaction(async (tx): Promise<WorkspaceMethodCorrectionResult> => {
+    const auth = await authorize(tx, actor, workspaceId, "workspace.payments.manage", now);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    const centerId = auth.access.centerId;
+    if (auth.onBehalfOfUserId !== null) {
+      const sessionId = (await moneyRow(tx, centerId, input.kind, input.id, null))?.sessionId;
+      if (!sessionId || (await beforeFloor(tx, centerId, auth.floor, { sessionId }))) return { ok: false, error: "notFound" };
+    }
+    const { kind, id, seen, paidWith, reason, formId } = input;
+    return correctPaymentMethod(tx, {
+      centerId,
+      kind,
+      id,
+      seen,
+      paidWith,
+      reason,
+      formId,
+      actorUserId: actor.actorUserId,
+      onBehalfOfUserId: auth.onBehalfOfUserId,
+      visibleFrom: null,
+    });
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+/**
+ * What a session's page needs to offer Change payment method: the methods to
+ * choose from — none for a person who may not, so nothing is offered — and what
+ * its sales' methods were. A workspace has one method, its hidden Cash: in
+ * practice only an old refund that says "Not recorded" can be given it.
+ */
+export async function workspaceMethodChange(
+  db: Db,
+  centerId: string,
+  sales: Parameters<typeof sessionSaleMethods>[2],
+  may: boolean,
+): Promise<{ methods: { id: string; name: string }[]; sales: Map<string, RowMethod> }> {
+  const [active, saleMethods] = await Promise.all([
+    may ? listActivePaymentMethods(db, centerId) : Promise.resolve([]),
+    sessionSaleMethods(db, centerId, sales, may),
+  ]);
+  return { methods: active.map(({ id, name }) => ({ id, name })), sales: saleMethods };
+}
+
 // ── Close ──────────────────────────────────────────────────────────────────
 
 export type WorkspaceCloseResult =
@@ -664,7 +729,16 @@ export type WorkspaceSessionRosterRow = {
   /** T5 — an ABSENT row that reads "Not arrived" (every one on a live session). */
   notArrived: boolean;
   /** The active payment — or, once closed, a refunded one, as history. */
-  payment: { id: string; amount: number; methodLabel: string; refunded: boolean } | null;
+  payment: {
+    id: string;
+    amount: number;
+    methodLabel: string;
+    refunded: boolean;
+    /** BUG1B — what the method was, and what changing it needs (offered only with `workspaceMethodChange`'s methods). */
+    method: RowMethod;
+    /** How a refunded one was given back; null label = "Not recorded". */
+    refund: { methodLabel: string | null; method: RowMethod } | null;
+  } | null;
   /**
    * W8d (D-W41 item 9): the student's phone in this workspace's own record —
    * read only when the caller asks (`withPhones`: an assistant granted
@@ -709,7 +783,14 @@ export async function workspaceSessionRoster(
         payments: {
           where: { voided: false },
           orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
-          select: { id: true, amount: true, methodLabelSnapshot: true, refunded: true },
+          select: {
+            id: true,
+            amount: true,
+            paymentMethodId: true,
+            methodLabelSnapshot: true,
+            refunded: true,
+            refund: { select: { id: true, amount: true, paymentMethodId: true, methodLabelSnapshot: true } },
+          },
         },
       },
     }),
@@ -746,6 +827,15 @@ export async function workspaceSessionRoster(
   const bookedIds = new Set(bookedProfiles.map((profile) => profile.id));
   for (const profile of bookedProfiles) if (!profiles.has(profile.id)) profiles.set(profile.id, profile);
 
+  const paid = attendees.flatMap((row) => row.payments);
+  const given = paid.flatMap((payment) => (payment.refund ? [payment.refund] : []));
+  const moneyRows = (list: { id: string; amount: number; paymentMethodId: string | null; methodLabelSnapshot: string | null }[]) =>
+    list.map((row) => ({ id: row.id, total: row.amount, parts: singleMethod(row) }));
+  const [paymentMethods, refundMethods] = await Promise.all([
+    rowMethodsOf(db, centerId, "payment", moneyRows(paid), true),
+    rowMethodsOf(db, centerId, "refund", moneyRows(given), true),
+  ]);
+
   const rows = [...profiles.values()].map((profile): WorkspaceSessionRosterRow => {
     const attendee = byStudent.get(profile.id);
     const payment =
@@ -763,7 +853,16 @@ export async function workspaceSessionRoster(
       status: attendee?.attendanceStatus ?? null,
       notArrived: attendee ? attendanceDisplay(attendee, closed) === "NOT_ARRIVED" : false,
       payment: payment
-        ? { id: payment.id, amount: payment.amount, methodLabel: payment.methodLabelSnapshot, refunded: payment.refunded }
+        ? {
+            id: payment.id,
+            amount: payment.amount,
+            methodLabel: payment.methodLabelSnapshot,
+            refunded: payment.refunded,
+            method: paymentMethods.get(payment.id)!,
+            refund: payment.refund
+              ? { methodLabel: payment.refund.methodLabelSnapshot, method: refundMethods.get(payment.refund.id)! }
+              : null,
+          }
         : null,
       ...(withPhones ? { phone: profile.phone ?? null } : {}),
     };

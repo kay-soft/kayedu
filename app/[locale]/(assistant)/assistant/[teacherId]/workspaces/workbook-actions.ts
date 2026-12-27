@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { assistantActionScope, scopeCan, scopeWorkspace, type AssistantScope } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
-import type { WorkspaceActor } from "@/lib/db/workspace-attendance";
+import { workspaceCorrectMethod, type WorkspaceActor } from "@/lib/db/workspace-attendance";
 import {
   isWorkspaceTeacherStudent,
   searchWorkspaceBuyers,
@@ -17,6 +17,11 @@ import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import {
+  methodCorrectionState,
+  workspaceMethodCorrectionSchema,
+  type MethodCorrectionActionState,
+} from "@/lib/validation/method-correction";
 import {
   workspaceWorkbookSaleSchema,
   workspaceWorkbookSaleVoidSchema,
@@ -38,10 +43,13 @@ import { displayName } from "@/lib/person-name";
  * and records actor = the assistant, onBehalfOf = the teacher on every audit
  * row (D-W18). Managing products (create, stock, delete, attach, Sell at) has
  * no assistant action at all. Nothing here is the boundary.
+ *
+ * BUG1B (D-BUG1B-4): and **Change payment method** of a sale, a payment or a
+ * refund of a session they can open, resolved and decided the same way.
  */
 
-const FORBIDDEN: WorkbookActionState = { error: "forbidden" };
-const NOT_FOUND: WorkbookActionState = { error: "notFound" };
+const FORBIDDEN = { error: "forbidden" };
+const NOT_FOUND = { error: "notFound" };
 
 function actorOf(scope: AssistantScope): WorkspaceActor {
   return { actorUserId: scope.user.id, teacherUserId: scope.acting.teacherUserId };
@@ -144,4 +152,27 @@ export async function assistantWorkspaceSearchBuyersAction(
     secondary: row.studentCode,
     href: ROUTES.assistantWorkspace(teacherId, workspace.centerId),
   }));
+}
+
+export async function assistantWorkspaceCorrectMethodAction(
+  _state: MethodCorrectionActionState,
+  formData: FormData,
+): Promise<MethodCorrectionActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  if (!who.success) return NOT_FOUND;
+  const parsed = workspaceMethodCorrectionSchema.safeParse(entries);
+  if (!parsed.success) return methodCorrectionState(parsed.error);
+  const { teacherId } = who.data;
+  const { locale, workspaceId, mutationId, ...correction } = parsed.data;
+  if (!mutationId) return { error: "formOutdated" };
+
+  const scope = await assistantActionScope(teacherId);
+  if (!scope) return FORBIDDEN;
+  const workspace = scopeWorkspace(scope, workspaceId);
+  if (!workspace) return NOT_FOUND;
+  const result = await workspaceCorrectMethod(prisma, actorOf(scope), workspace.centerId, { ...correction, formId: mutationId });
+  // The method is on the session, its product and the teacher's Earnings.
+  if (result.ok) revalidatePath(`/${locale}`, "layout");
+  return methodCorrectionState(result);
 }

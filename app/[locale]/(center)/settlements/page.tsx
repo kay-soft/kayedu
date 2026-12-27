@@ -18,8 +18,10 @@ import { StatGrid } from "@/components/shared/stat-grid";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
+import { offersMethodChange } from "@/lib/auth/method-correction";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
+import { rowMethodsOf } from "@/lib/db/method-corrections";
 import { scoped } from "@/lib/db/scoped";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { heldByTeacher, settlementBoardRows, type BoardRow } from "@/lib/db/settlement-board";
@@ -98,6 +100,21 @@ export default async function SettlementsPage({
     rows = await settlementBoardRows(prisma, ctx.center.id, sessions);
   }
   const older = await db.settlements.listOlder();
+  // BUG1B — how each settlement was paid before, and who may correct it.
+  const mayChange = offersMethodChange(ctx, "settlement");
+  const settlementMethods = await rowMethodsOf(
+    prisma,
+    ctx.center.id,
+    "settlement",
+    [
+      ...rows.flatMap(({ settlement }) =>
+        settlement ? [{ id: settlement.id, total: settlement.totalAmount, parts: settlement.parts, voided: settlement.status !== "PAID" }] : [],
+      ),
+      ...older.map((settlement) => ({ id: settlement.id, total: settlement.totalAmount, parts: settlement.parts, voided: settlement.status !== "PAID" })),
+    ],
+    mayChange,
+  );
+  const timeZone = centreTimeZone(ctx.settings);
 
   // Who paid each settled row — their name at this branch (rule 4).
   const payerIds = [...new Set(rows.flatMap((row) => (row.settlement?.paidBy ? [row.settlement.paidBy] : [])))];
@@ -115,6 +132,11 @@ export default async function SettlementsPage({
   const todayIso = dateKey(today);
   const listed = filters.heldOnly ? rows.filter((row) => row.state === "notSettled") : rows;
 
+  // A paid period's one payout is changed from Older settlements, not from each of its sessions.
+  const methodOf = ({ settlement }: BoardRow) => {
+    const method = settlement ? settlementMethods.get(settlement.id) : undefined;
+    return method ? { ...method, change: settlement?.kind === "session" ? method.change : null } : null;
+  };
   const renderRow = (row: BoardRow, withDate = false) => (
     <SettlementSessionRow
       withDate={withDate}
@@ -125,6 +147,8 @@ export default async function SettlementsPage({
       locale={locale}
       showBranchShare={showBranchShare}
       methods={methods}
+      method={methodOf(row)}
+      timeZone={timeZone}
     />
   );
 
@@ -180,7 +204,7 @@ export default async function SettlementsPage({
       </ResultsRegion>
 
       {older.length > 0 ? (
-        <OlderSettlements settlements={older} teacherName={teacherName} viewerId={ctx.user.id} isOwner={ctx.roles.includes("OWNER")} methods={methods} locale={locale} />
+        <OlderSettlements settlements={older} teacherName={teacherName} viewerId={ctx.user.id} isOwner={ctx.roles.includes("OWNER")} methods={methods} settlementMethods={settlementMethods} timeZone={timeZone} locale={locale} />
       ) : null}
     </div>
   );

@@ -12,6 +12,7 @@ import {
   VoidSaleButton,
   WorkbookFormButton,
 } from "@/components/workbooks/workbook-dialogs";
+import { MethodRecord, type ChangeMethodScope } from "@/components/center/change-method";
 import { RowActions } from "@/components/shared/action-bar";
 import { DetailRow } from "@/components/shared/field";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -24,15 +25,19 @@ import { StatGrid } from "@/components/shared/stat-grid";
 import { WorkbookCutLabel, WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { workspaceCorrectMethodAction } from "@/app/[locale]/(teacher)/teacher/workspaces/method-correction-actions";
+import { offersMethodChange } from "@/lib/auth/method-correction";
 import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
 import { redirect } from "@/lib/i18n/navigation";
 import { prisma } from "@/lib/db/client";
+import { rowMethodsOf } from "@/lib/db/method-corrections";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
 import { sellAtSessions } from "@/lib/db/session-workbooks";
 import { deleteBlocker, usedCodeWriteOffs, workbookFiguresFor } from "@/lib/db/workbooks";
 import { buyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
+import { singleMethod } from "@/lib/method-correction";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
@@ -126,7 +131,7 @@ export async function WorkbookDetailView({
     workspace ? ROUTES.teacherWorkspaceWorkbookReceipt(workspace.id, book.id, saleId) : ROUTES.centerWorkbookReceipt(book.id, saleId);
   // AA8 (D-AA8-3): "Sell at" — a workbook with a class only.
   const hasSellAt = !isCodes && book.classGroupId !== null;
-  const [t, tPaidWith, tCodes, tSellAt, locale, figures, movements, sales, payments, methods, sellAtRows] = await Promise.all([
+  const [t, tPaidWith, tCodes, tSellAt, locale, figures, movements, sales, payments, activeMethods, sellAtRows] = await Promise.all([
     getProductText(book.kind),
     getTranslations("PaidWith"),
     getTranslations("Codes"),
@@ -136,7 +141,7 @@ export async function WorkbookDetailView({
     db.workbookStockMovements.listForWorkbook(book.id),
     db.workbookSales.listForWorkbook(book.id),
     db.workbookTeacherPayments.listForWorkbook(book.id),
-    (canSell || canManage) && !workspace ? db.paymentMethods.listActive() : Promise.resolve([]),
+    canSell || canManage ? db.paymentMethods.listActive() : Promise.resolve([]),
     hasSellAt ? sellAtSessions(prisma, ctx.center.id, book.id) : Promise.resolve([]),
   ]);
   // The ADJUSTMENT rows a Z7 used-code void wrote (old history; no code is read).
@@ -149,10 +154,30 @@ export async function WorkbookDetailView({
     ...sales.flatMap((row) => [row.recordedBy, ...(row.voidedBy ? [row.voidedBy] : [])]),
     ...payments.map((row) => row.paidBy),
   ]);
-  const [names, classRows] = await Promise.all([
+  const [names, classRows, saleMethods, payoutMethods] = await Promise.all([
     actorNames(prisma, ctx.center.id, [...actorIds]),
     canManage ? db.classGroups.list({ active: true, teacherId: book.teacherId }) : Promise.resolve([]),
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "workbookSale",
+      sales.map((sale) => ({ id: sale.id, total: sale.amount, parts: singleMethod(sale), voided: sale.voided })),
+      workspace ? canSell : offersMethodChange(ctx, "workbookSale"),
+    ),
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "workbookTeacherPayment",
+      payments.map((row) => ({ id: row.id, total: row.amount, parts: singleMethod(row) })),
+      !workspace && offersMethodChange(ctx, "workbookTeacherPayment"),
+    ),
   ]);
+  const changeMethods = activeMethods.map(({ id, name }) => ({ id, name }));
+  // A workspace never asks: its one method is hidden (D-W40).
+  const methods = workspace ? [] : changeMethods;
+  const changeScope: ChangeMethodScope | undefined = workspace
+    ? { action: workspaceCorrectMethodAction, fields: { workspaceId: workspace.id } }
+    : undefined;
   const nameOf = (userId: string) => {
     const name = names.get(userId);
     return name ? displayName(name, locale) : t("unknownActor");
@@ -418,6 +443,15 @@ export async function WorkbookDetailView({
                         </LinkButton>
                         {canSell && !sale.voided ? <VoidSaleButton saleId={sale.id} kind={book.kind} /> : null}
                       </RowActions>
+                      <MethodRecord
+                        method={saleMethods.get(sale.id)!}
+                        methods={changeMethods}
+                        about={buyer}
+                        timeZone={timeZone}
+                        scope={changeScope}
+                        className="md:basis-full md:flex-row md:flex-wrap md:items-center md:justify-between"
+                        buttonClassName="w-full md:-ms-4 md:w-fit"
+                      />
                       {sale.voided ? (
                         <p className="text-xs text-text-secondary md:basis-full">
                           {t("sales.voidedMeta", {
@@ -445,7 +479,7 @@ export async function WorkbookDetailView({
               workbookId={book.id}
               teacherName={teacherName}
               owed={figures.position}
-              methods={methods.map(({ id, name }) => ({ id, name }))}
+              methods={methods}
               kind={book.kind}
             />
           ) : undefined
@@ -471,7 +505,7 @@ export async function WorkbookDetailView({
             ) : (
               <ul className="flex flex-col divide-y divide-border-subtle">
                 {payments.map((row) => (
-                  <li key={row.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-4">
+                  <li key={row.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
                     <span className="text-xs tabular-nums text-text-secondary sm:w-40 sm:shrink-0">
                       {formatDateTime(row.paidAt, locale, timeZone)}
                     </span>
@@ -484,6 +518,14 @@ export async function WorkbookDetailView({
                       {row.note ? <span className="min-w-0 break-words text-sm text-text-secondary">{row.note}</span> : null}
                     </span>
                     <span className="text-xs text-text-secondary">{t("paidBy", { name: nameOf(row.paidBy) })}</span>
+                    <MethodRecord
+                      method={payoutMethods.get(row.id)!}
+                      methods={changeMethods}
+                      about={[teacherName, formatDate(row.paidAt, locale)].join(" · ")}
+                      timeZone={timeZone}
+                      className="sm:basis-full"
+                      buttonClassName="w-full sm:-ms-4 sm:w-fit"
+                    />
                   </li>
                 ))}
               </ul>

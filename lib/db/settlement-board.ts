@@ -2,7 +2,9 @@ import type { Prisma, PrismaClient, SettlementStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:settlements` exercises this
 // module directly, outside the Next.js runtime.
+import type { CurrentMethodPart } from "../method-correction.ts";
 import { sessionLabelSelect } from "../session-label.ts";
+import { wasMethodCorrected } from "./method-corrections.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { payerAt, type Payer } from "./signatures.ts";
 
@@ -61,8 +63,10 @@ export type BoardSettlementRef = {
   paidAt: Date | null;
   createdBy: string;
   createdAt: Date;
-  /** BUG1 — how it was paid, frozen; empty before BUG1 ("Not recorded"). A legacy period's parts are the whole period's. */
-  parts: { methodLabelSnapshot: string; amount: number }[];
+  /** What it paid, whole: more than this session's share when `kind` is "period". */
+  totalAmount: number;
+  /** BUG1 — how it is paid; empty = "Not recorded". A legacy period's parts are the whole period's. */
+  parts: CurrentMethodPart[];
 };
 
 export type BoardFigures = {
@@ -237,7 +241,8 @@ const SETTLEMENT_REF_SELECT = {
   paidAt: true,
   createdBy: true,
   createdAt: true,
-  parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
+  totalAmount: true,
+  parts: { select: { paymentMethodId: true, methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
 } as const satisfies Prisma.SettlementSelect;
 
 function toRef(row: Prisma.SettlementGetPayload<{ select: typeof SETTLEMENT_REF_SELECT }>): BoardSettlementRef {
@@ -251,6 +256,7 @@ function toRef(row: Prisma.SettlementGetPayload<{ select: typeof SETTLEMENT_REF_
     paidAt: row.paidAt,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
+    totalAmount: row.totalAmount,
     parts: row.parts,
   };
 }
@@ -280,10 +286,13 @@ export async function settlementSlip(
   db: Db,
   centerId: string,
   session: BoardSession,
-): Promise<{ row: BoardRow; settlement: BoardSettlementRef; payer: Payer | null } | null> {
+): Promise<{ row: BoardRow; settlement: BoardSettlementRef; payer: Payer | null; methodCorrected: boolean } | null> {
   const [row] = await settlementBoardRows(db, centerId, [session]);
   if (!row || row.state !== "settled" || !row.settlement) return null;
   // The payer's name at this branch (rule 4), and their signature here (AA7).
-  const payer = row.settlement.paidBy ? await payerAt(db, centerId, row.settlement.paidBy) : null;
-  return { row, settlement: row.settlement, payer };
+  const [payer, methodCorrected] = await Promise.all([
+    row.settlement.paidBy ? payerAt(db, centerId, row.settlement.paidBy) : null,
+    wasMethodCorrected(db, centerId, "settlement", row.settlement.id),
+  ]);
+  return { row, settlement: row.settlement, payer, methodCorrected };
 }

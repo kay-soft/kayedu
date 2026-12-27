@@ -18,6 +18,7 @@ import {
 import { writeAuditRow } from "./audit-row.ts";
 import { hoursConflicts } from "./branch-hours.ts";
 import { SESSION_DISCOUNT_SELECT } from "./discounts.ts";
+import { carryCorrections, firstMethod } from "./method-corrections.ts";
 import { notifySessionHoursChanged } from "./notifications.ts";
 import {
   recordedDiscount,
@@ -425,21 +426,25 @@ async function changeHoursIn(
  * One payment under the new cut: voided with the fixed key, then recorded again
  * through `recordPayment`. It stays the collector's payment (`recordedBy`) —
  * they took the money and gave the discount; the audit rows name who changed
- * the cut.
+ * the cut. BUG1B: the new row is recorded with the method the old one was first
+ * recorded with, then gets the old one's corrections, so it ends on the same
+ * method and its history is not lost (D-BUG1B-7).
  */
 async function resplitPayment(tx: Tx, actor: SessionHoursActor, payment: Payment, now: Date): Promise<void> {
   const voided = await voidPaymentForCutChange(tx, actor.centerId, payment.id, actor.actorUserId);
   if (!voided.ok) throw new Error(`changeSessionHours: payment ${payment.id} could not be voided (${voided.error}).`);
   await auditVoid(tx, actor, voided.payment, voided.adjustedSettlements, "session.cut.change");
+  const first = await firstMethod(tx, payment);
   const recorded = await recordPayment(
     tx,
     actor.centerId,
     payment.sessionAttendeeId,
-    payment.paymentMethodId,
+    first.paymentMethodId,
     payment.recordedBy,
-    { now, replaces: payment },
+    { now, replaces: { ...payment, ...first } },
   );
   if (!recorded.ok) throw new Error(`changeSessionHours: payment ${payment.id} could not be recorded again (${recorded.error}).`);
+  await carryCorrections(tx, actor.centerId, payment.id, recorded.payment.id);
   await writePaymentRecordAudit(tx, actor.centerId, actor.actorUserId, recorded.payment);
 }
 

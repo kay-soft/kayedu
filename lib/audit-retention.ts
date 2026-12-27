@@ -41,7 +41,8 @@ export type AuditRetentionTier = "FIVE_YEARS" | "THIRTY_DAYS";
 
 /** Kept 5 years. */
 export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
-  // Money — payments, refunds, discounts, settlements, expenses (rule 2, rule 7).
+  // Money — payments, refunds, discounts, settlements, expenses (rule 2, rule 7),
+  // and a corrected payment method of any of them (`payment.method.correct`, BUG1B).
   "payment.",
   "refund.",
   "settlement.",
