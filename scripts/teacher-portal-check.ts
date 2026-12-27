@@ -235,7 +235,8 @@ function checkRequestButtonAndPastDates(): void {
   check("Every request form's date picker stops at the branch's today (minIso)", pickers.every((file) => /minIso=\{/.test(read(file))));
   check(
     "AA14 (U3, U4): every one of them shows which rooms are free and how long the teacher has to confirm a change, from the one read",
-    pickers.every((file) => /room-availability"/.test(read(file))) && /roomAvailabilityAction\(/.test(read("components/teacher/room-availability.tsx")),
+    // BUG2: the call goes through `useLiveAnswer`, so an answer to an old question is never shown.
+    pickers.every((file) => /room-availability"/.test(read(file))) && /useLiveAnswer\([\s\S]*roomAvailabilityAction\b/.test(read("components/teacher/room-availability.tsx")),
   );
   check(
     "Approving a request never backdates: no approval passes `backdate`",
@@ -269,7 +270,7 @@ function checkRequestDirectoryAndForms(): void {
   check(
     "The class form proposes rows, a period, a price (RequestPriceField, AA4), joining options and a note — never a room set or a centre cut",
     /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /<RequestPriceField/.test(classForm) && /name="proposedPrice"/.test(priceField) &&
-      /name="requiresConfirmation"/.test(classForm) && /name="sessionBookingMode"/.test(classForm) && /name="maxBookingSeats"/.test(classForm) &&
+      /name="requiresConfirmation"/.test(classForm) && /name="sessionBookingMode"/.test(classForm) && !/maxBookingSeats/.test(classForm) &&
       ![classForm, sessionForm, priceField].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
   );
   // AA4 (T20, T55): the price is required, the split is the server's, a class session shows its class's price.
@@ -304,6 +305,8 @@ function checkRequestDirectoryAndForms(): void {
     roomId: "r",
     centerShareValue: "50",
   });
+  // BUG2 (D-BUG2-8), OLD -> NEW (listed): a page opened before the change still posts a booking cap.
+  check("BUG2: a posted booking cap is dropped, not refused", full.success && !("maxBookingSeats" in full.data.details));
   check(
     "classRequestSchema carries the full proposal (price in piastres, phone normalised) and drops a posted room or cut",
     full.success && full.data.details.slots.length === 2 && full.data.details.proposedPrice === 15_000 &&

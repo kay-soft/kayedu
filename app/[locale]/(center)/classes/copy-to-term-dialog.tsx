@@ -24,6 +24,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useDraftState } from "@/lib/client/form-draft";
 import { useRouter } from "@/lib/i18n/navigation";
+import { slotQuestion } from "@/lib/slot-answer";
 import {
   COPY_CLASSES_LIMIT,
   type ClassCopyPreviewRow,
@@ -96,7 +97,7 @@ function CopyToTermContent({
   const router = useRouter();
 
   const [classes, setClasses] = useState<CopyClassOption[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; question: string | null } | null>(null);
 
   // What the person chose survives a language switch; a preview is worked out again.
   const [period, setPeriod] = useDraftState<ClassPeriodValue>("copyPeriod", { startDate: "", endDate: "", termId: "" });
@@ -108,8 +109,8 @@ function CopyToTermContent({
   const [systemId, setSystemId] = useDraftState("copyFilterSystem", ANY);
   const [state, setState] = useDraftState<StateFilter>("copyFilterState", "active");
 
-  const [step, setStep] = useState<"choose" | "check" | "done">("choose");
-  const [preview, setPreview] = useState<{ period: string; rows: ClassCopyPreviewRow[] } | null>(null);
+  const [chosenStep, setStep] = useState<"choose" | "check" | "done">("choose");
+  const [checkedCopy, setPreview] = useState<{ question: string; period: string; rows: ClassCopyPreviewRow[] } | null>(null);
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [going, setGoing] = useState(0);
   const [results, setResults] = useState<Result[]>([]);
@@ -121,10 +122,10 @@ function CopyToTermContent({
       .then((list) => {
         if (!live) return;
         if (list.classes) setClasses(list.classes);
-        else setError(list.error ?? "failed");
+        else setFailure({ key: list.error ?? "failed", question: null });
       })
       .catch(() => {
-        if (live) setError("failed");
+        if (live) setFailure({ key: "failed", question: null });
       });
     return () => {
       live = false;
@@ -154,6 +155,12 @@ function CopyToTermContent({
   }
 
   const target = { termId: period.termId ?? "", startDate: period.startDate, endDate: period.endDate };
+  // BUG2 (note 4) — a check, and a refusal, are about the period and the classes they were asked for:
+  // once either changes, the refusal goes and a late check does not open the next step.
+  const question = slotQuestion({ target, chosen });
+  const preview = checkedCopy?.question === question ? checkedCopy : null;
+  const step = chosenStep === "check" && !preview ? "choose" : chosenStep;
+  const error = failure && (failure.question === null || failure.question === question) ? failure.key : null;
   const reason = (key: string) => (t.has(`reasons.${key}`) ? t(`reasons.${key}`) : t("reasons.failed"));
 
   const copyable = (preview?.rows ?? []).filter((row) => !row.refusal);
@@ -172,15 +179,15 @@ function CopyToTermContent({
       try {
         const answer = await previewClassCopyAction({ locale, target, classGroupIds: chosen });
         if (!answer.rows) {
-          setError(answer.error ?? "failed");
+          setFailure({ key: answer.error ?? "failed", question });
           return;
         }
-        setError(null);
+        setFailure(null);
         setConfirmed(new Set());
-        setPreview({ period: answer.period ?? "", rows: answer.rows });
+        setPreview({ question, period: answer.period ?? "", rows: answer.rows });
         setStep("check");
       } catch {
-        setError("failed");
+        setFailure({ key: "failed", question });
       }
     });
   }

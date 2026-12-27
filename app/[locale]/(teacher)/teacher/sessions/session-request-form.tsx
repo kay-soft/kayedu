@@ -21,6 +21,8 @@ import {
 } from "@/components/teacher/room-availability";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
+import { movedEnd } from "@/lib/room-times";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -134,12 +136,15 @@ export function SessionRequestForm({
     return next;
   }, IDLE_TEACHER_STATE);
 
-  const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  // BUG2 (note 4): the last answer, while the branch, day, times and room are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { branchId, when, room });
+  const error = (name: string) => (answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined);
   const branchError =
     sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
-  const hoursError = useBranchHoursError(state);
-  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
-  const own = useOwnOverlapConfirmation(state);
+  const hoursError = useBranchHoursError(answer);
+  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time —
+  // BUG2: read as the times are typed, and gone as soon as they change.
+  const own = useOwnOverlapConfirmation(answer, question, availability.own);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,14 +158,15 @@ export function SessionRequestForm({
     <form key={round} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="kind" value="session" />
+      <SlotQuestionField question={question} />
       <input type="hidden" name="mode" value={mode} />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
       {hoursError ? (
         <FormMessage>{hoursError}</FormMessage>
-      ) : state.error && state.error !== OWN_OVERLAP_ERROR ? (
-        <FormMessage>{tErrors(state.error)}</FormMessage>
+      ) : answer.error && answer.error !== OWN_OVERLAP_ERROR ? (
+        <FormMessage>{tErrors(answer.error)}</FormMessage>
       ) : null}
       {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
@@ -305,6 +311,7 @@ export function SessionRequestForm({
           value={room}
           onChange={setRoom}
           error={error("preferredRoomId")}
+          onUseTime={(_row, startTime) => setWhen((value) => ({ ...value, startTime, endTime: movedEnd(value, startTime) }))}
         />
 
         {/* Y16 (D-Y16): a mark only — the branch sets a revision's seats, booking and price. */}

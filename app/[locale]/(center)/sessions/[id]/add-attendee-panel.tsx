@@ -12,6 +12,7 @@ import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
@@ -160,6 +161,8 @@ function NewAttendeeForm({
   const [state, formAction] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
+  // BUG2 (note 4) — "full" is about joining this session, or about the class: it goes when the choice changes.
+  const { answer, question } = useSlotAnswer(state, { joinAs });
 
   useEffect(() => {
     if (state.status === "created") onDone();
@@ -180,13 +183,14 @@ function NewAttendeeForm({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
       {match ? <input type="hidden" name="linkUserId" value={match.userId} /> : null}
 
-      {state.error ? (
+      {answer.error ? (
         <FormMessage>
-          {state.error === "sessionFull" && state.errorDate
-            ? tErrors("sessionFullOn", { date: state.errorDate })
-            : tErrors(state.error)}
+          {answer.error === "sessionFull" && answer.errorDate
+            ? tErrors("sessionFullOn", { date: answer.errorDate })
+            : tErrors(answer.error)}
         </FormMessage>
       ) : null}
 

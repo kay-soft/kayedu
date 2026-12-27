@@ -2,11 +2,14 @@
 
 import { useTranslations } from "next-intl";
 
+import { NOTHING_CHECKED, type RoomsFree } from "@/components/center/use-rooms-free";
 import { Field } from "@/components/shared/field";
+import { ChosenRoomBusy, isBusy, RoomBusyNote, useRoomTimeText } from "@/components/shared/room-times";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { useDraftState } from "@/lib/client/form-draft";
 import { effectiveCapacity, linkedRoomIds, type RoomLinkPair } from "@/lib/rooms";
+import { cn } from "@/lib/utils";
 
 export type RoomOption = {
   id: string;
@@ -26,6 +29,13 @@ export type RoomOption = {
  * (`lib/db/room-sets.ts`'s `resolveRoomSet`) — this only narrows the offer.
  *
  * Inactive rooms are offered only when already part of the stored set.
+ *
+ * BUG2 (note 2): with `free` (`useRoomsFree`), a room taken at any moment of
+ * the session is **red** in the list and among the rooms to combine, before
+ * anything is chosen, and says when it can hold the session. A red room can
+ * still be chosen (every branch warns, D-Z03); under the picker the chosen
+ * rooms say it again, with the free time as a button where the form has a time
+ * field (`onUseTime`).
  */
 export function RoomSetPicker({
   idPrefix,
@@ -38,6 +48,8 @@ export function RoomSetPicker({
   roomError,
   extraError,
   onChange,
+  free = NOTHING_CHECKED,
+  onUseTime,
 }: {
   idPrefix: string;
   rooms: RoomOption[];
@@ -50,6 +62,10 @@ export function RoomSetPicker({
   roomError?: string;
   extraError?: string;
   onChange?: (next: { roomId: string | null; extraRoomIds: string[] }) => void;
+  /** Which rooms are busy at the form's own day and time. */
+  free?: RoomsFree;
+  /** Puts a free time in the form's time field (a class: in that weekly row). */
+  onUseTime?: (row: number, startTime: string) => void;
 }) {
   const t = useTranslations("RoomSets");
   const tCommon = useTranslations("Settings.common");
@@ -92,6 +108,24 @@ export function RoomSetPicker({
     room.active ? room.name : `${room.name} · ${tCommon("inactive")}`;
   const seatsLabel = (room: RoomOption) =>
     room.capacity > 0 ? t("seats", { count: room.capacity }) : t("unlimited");
+  const text = useRoomTimeText(free.clock);
+  const busyRoom = new Map(free.rooms.flatMap((choice) => (choice.roomIds.length === 1 && isBusy(choice) ? [[choice.roomIds[0]!, choice]] : [])));
+  const roomOption = (room: RoomOption) => {
+    const busy = busyRoom.get(room.id);
+    const label = `${roomLabel(room)} — ${seatsLabel(room)}`;
+    return {
+      value: room.id,
+      label: busy ? (
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-danger-fg">
+          <span className="min-w-0 break-words">{label}</span>
+          <RoomBusyNote choice={busy} text={text} rows={free.rows} />
+        </span>
+      ) : (
+        label
+      ),
+      selectedLabel: busy ? <span className="text-danger-fg">{label}</span> : undefined,
+    };
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -103,20 +137,11 @@ export function RoomSetPicker({
           onValueChange={pickPrimary}
           required={required}
           aria-invalid={roomError ? true : undefined}
-        >
-          {required ? (
-            <option value="" disabled>
-              {t("roomPlaceholder")}
-            </option>
-          ) : (
-            <option value="">{noneLabel}</option>
-          )}
-          {rooms.filter(offerable).map((room) => (
-            <option key={room.id} value={room.id}>
-              {`${roomLabel(room)} — ${seatsLabel(room)}`}
-            </option>
-          ))}
-        </Select>
+          options={[
+            required ? { value: "", label: t("roomPlaceholder"), disabled: true } : { value: "", label: noneLabel },
+            ...rooms.filter(offerable).map(roomOption),
+          ]}
+        />
       </Field>
 
       <input type="hidden" name="extraRoomIds" value={roomId ? extraIds.join(",") : ""} />
@@ -140,7 +165,10 @@ export function RoomSetPicker({
                     checked={extraIds.includes(room.id)}
                     onCheckedChange={(checked) => toggleExtra(room.id, checked === true)}
                   />
-                  <span className="min-w-0 flex-1 text-text-primary">{roomLabel(room)}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn("min-w-0 break-words", busyRoom.has(room.id) ? "text-danger-fg" : "text-text-primary")}>{roomLabel(room)}</span>
+                    {busyRoom.has(room.id) ? <RoomBusyNote choice={busyRoom.get(room.id)!} text={text} rows={free.rows} /> : null}
+                  </span>
                   <span className="shrink-0 text-xs tabular-nums text-text-muted">
                     {seatsLabel(room)}
                   </span>
@@ -152,6 +180,8 @@ export function RoomSetPicker({
         <p className="text-xs text-text-muted">{t("combineHint")}</p>
         {extraError ? <p className="text-xs text-danger-fg">{extraError}</p> : null}
       </fieldset>
+
+      <ChosenRoomBusy choice={roomId ? free.chosen : null} text={text} rows={free.rows} onUseTime={onUseTime} />
 
       {chosen.length > 0 ? (
         <p className="text-sm text-text-secondary">

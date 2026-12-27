@@ -10,7 +10,7 @@ import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
 import type { DayHours } from "../branch-hours.ts";
-import { MAX_BOOKING_SEATS, MAX_WEEKLY_SLOT_ROWS, classSlotsSchema } from "./classes.ts";
+import { MAX_WEEKLY_SLOT_ROWS, classSlotsSchema } from "./classes.ts";
 import { optionalPhone } from "./phone-schema.ts";
 
 /**
@@ -226,16 +226,6 @@ const optionalYesNo = z.preprocess(
   z.enum(["true", "false"]).optional(),
 );
 
-const optionalBookingSeats = z
-  .string()
-  .trim()
-  .optional()
-  .transform((value) => (value ? Number(value) : null))
-  .refine(
-    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_BOOKING_SEATS),
-    "invalidBookingSeats",
-  );
-
 /** A pre-Y9 class-request post (one row on the form itself) becomes one weekly row. */
 function legacyWeeklyRow(input: unknown): unknown {
   if (!input || typeof input !== "object") return input;
@@ -265,7 +255,6 @@ export const classRequestSchema = z.preprocess(
       lateThresholdMinutes: wholeNumber(MAX_REQUEST_LATE_THRESHOLD_MINUTES),
       requiresConfirmation: optionalYesNo,
       sessionBookingMode: optionalBookingMode,
-      maxBookingSeats: optionalBookingSeats,
       ...roomWish,
       note: optionalText(300),
       // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
@@ -295,7 +284,6 @@ export const classRequestSchema = z.preprocess(
         lateThresholdMinutes: value.lateThresholdMinutes,
         requiresConfirmation: value.requiresConfirmation === undefined ? null : value.requiresConfirmation === "true",
         sessionBookingMode: value.sessionBookingMode ?? null,
-        maxBookingSeats: value.maxBookingSeats,
         preferredRoomId: value.preferredRoomId,
         preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,

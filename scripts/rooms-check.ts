@@ -65,6 +65,7 @@ import {
   findSessionConflicts,
   type SessionCandidate,
 } from "../lib/scheduling.ts";
+import { busyRoomCases } from "./lib/bug2-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -411,6 +412,7 @@ async function occupancyConflicts(centerId: string, candidate: SessionCandidate)
 async function main() {
   staticChecks();
   pureChecks();
+  await busyRoomCases(prisma, check);
 
   await cleanup();
   console.log("\nDatabase-backed checks");

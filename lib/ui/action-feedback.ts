@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { notify } from "@/components/ui/toast";
 import { useDraftForm } from "@/lib/client/form-draft";
 import { markFormsSaved } from "@/lib/client/unsaved-forms";
+import { rememberQuestion } from "@/lib/slot-answer";
 
 /**
  * Every mutation answers (docs/04-design-system.md §14.2).
@@ -104,6 +105,8 @@ export function useGuardedActionState<S>(
     draft?.sendingChanged(true);
     try {
       const answer = await action(previous, formData);
+      // BUG2: which day, time, room and teacher it answers (`lib/slot-answer.ts`).
+      rememberQuestion(answer, formData);
       draft?.sendingChanged(false);
       return answer;
     } catch (cause) {

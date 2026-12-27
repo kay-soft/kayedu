@@ -24,14 +24,17 @@ import {
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
 import { useBusyTimes } from "@/components/center/use-busy-times";
 import { useOfferToast } from "@/components/center/use-offer-toast";
+import { useRoomsFree } from "@/components/center/use-rooms-free";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useDraftState } from "@/lib/client/form-draft";
 import type { SystemDefaults } from "@/lib/catalog";
+import { movedEnd } from "@/lib/room-times";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
@@ -157,6 +160,9 @@ export function NewClassDialogContent({
   const requestTeacherId = request ? (request.teacher.member ? request.teacher.userId : null) : undefined;
   const [matchPending, setMatchPending] = useState(false);
 
+  // BUG2 (note 4): the last answer, while the times, rooms, period and teacher are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { rows, placement, mode, teacherId: mode === "select" ? teacherId : null });
+
   const checkable =
     weeklySlotsError(rows, { required: true }) === null &&
     Boolean(placement.roomId) &&
@@ -177,7 +183,16 @@ export function NewClassDialogContent({
           slots: rows,
         }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
+  );
+  // BUG2 (note 2): every room that is busy at these times, before one is chosen.
+  const roomsFree = useRoomsFree(
+    weeklySlotsError(rows, { required: true }) === null && placement.startDate !== "" && placement.startDate <= placement.endDate
+      ? {
+          rooms: effectiveRoomIds(placement.roomId, placement.extraRoomIds),
+          request: { kind: "class", slots: rows, startDate: placement.startDate, endDate: placement.endDate },
+        }
+      : null,
   );
 
   // Y5: the rows' pickers mark what the chosen rooms / teacher already hold across the period.
@@ -214,15 +229,15 @@ export function NewClassDialogContent({
   // The banner names the half that refused (R6): which part failed, and why.
   // A match waiting to be confirmed is not a failure — the panel handles it.
   const teacherFailed =
-    state.status !== "matchFound" &&
-    (state.part === "teacher" || Object.keys(state.teacherFieldErrors ?? {}).length > 0);
+    answer.status !== "matchFound" &&
+    (answer.part === "teacher" || Object.keys(answer.teacherFieldErrors ?? {}).length > 0);
   const teacherReason = teacherFailed
-    ? state.part === "teacher" && state.error
-      ? tPeopleErrors(state.error)
+    ? answer.part === "teacher" && answer.error
+      ? tPeopleErrors(answer.error)
       : tNew("checkFields")
     : null;
-  const classFailed = state.part === "class" || Object.keys(state.fieldErrors ?? {}).length > 0;
-  const classReason = classFailed ? (state.error ? tErrors(state.error) : tNew("checkFields")) : null;
+  const classFailed = answer.part === "class" || Object.keys(answer.fieldErrors ?? {}).length > 0;
+  const classReason = classFailed ? (answer.error ? tErrors(answer.error) : tNew("checkFields")) : null;
   const requestTerm = request
     ? terms.find(
         (term) =>
@@ -231,12 +246,12 @@ export function NewClassDialogContent({
       )
     : undefined;
   const plainError =
-    state.error && !state.part && !CONFLICT_ERRORS.has(state.error) ? tErrors(state.error) : null;
+    answer.error && !answer.part && !CONFLICT_ERRORS.has(answer.error) ? tErrors(answer.error) : null;
 
   const alreadyTeacher =
-    state.part === "teacher" && state.error === "alreadyTeacher" && state.match ? state.match : null;
+    answer.part === "teacher" && answer.error === "alreadyTeacher" && answer.match ? answer.match : null;
   const fieldError = (name: string) =>
-    state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+    answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined;
 
   const requestTeacherSection = request ? (
     <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
@@ -285,7 +300,7 @@ export function NewClassDialogContent({
           id="class-create-teacherId"
           label={t("fields.teacher")}
           // UI1: nobody chosen is "required", not a record that no longer exists.
-          error={state.fieldErrors?.teacherId && teacherId === "" ? tErrors("required") : fieldError("teacherId")}
+          error={answer.fieldErrors?.teacherId && teacherId === "" ? tErrors("required") : fieldError("teacherId")}
         >
           <TeacherPicker
             id="class-create-teacherId"
@@ -293,7 +308,7 @@ export function NewClassDialogContent({
             value={teacherId}
             onValueChange={setTeacherId}
             required
-            invalid={Boolean(state.fieldErrors?.teacherId)}
+            invalid={Boolean(answer.fieldErrors?.teacherId)}
           />
         </Field>
       </div>
@@ -319,8 +334,8 @@ export function NewClassDialogContent({
         <NewTeacherFields
           openToRequests={defaults.openToRequests}
           idPrefix="class-teacher"
-          fieldErrors={state.teacherFieldErrors}
-          serverMatch={state.status === "matchFound" ? (state.match ?? null) : null}
+          fieldErrors={answer.teacherFieldErrors}
+          serverMatch={answer.status === "matchFound" ? (answer.match ?? null) : null}
           showHeader={false}
           onPendingChange={setMatchPending}
         />
@@ -342,6 +357,7 @@ export function NewClassDialogContent({
       submitDisabled={slotConflicts.blocked || (mode === "new" && matchPending)}
     >
       <input type="hidden" name="locale" value={locale} />
+      <SlotQuestionField question={question} />
       {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
@@ -369,7 +385,6 @@ export function NewClassDialogContent({
             requiresConfirmation: false,
             // Y6 (D-Y06): a new class takes single-session bookings Instantly.
             sessionBookingMode: "INSTANT",
-            maxBookingSeats: "",
             overCapacityEnabled: false,
             maxStudents: "",
             startDate: "",
@@ -388,14 +403,19 @@ export function NewClassDialogContent({
           roomLinks={roomLinks}
           terms={terms}
           noneLabel={noneLabel}
-          fieldErrors={state.fieldErrors}
+          fieldErrors={answer.fieldErrors}
           teacherSection={teacherSection}
           onPlacementChange={setPlacement}
+          roomsFree={roomsFree}
+          onUseRoomTime={(index, startTime) =>
+            setRows(rows.map((row, at) => (at === index ? { ...row, startTime, endTime: movedEnd(row, startTime) } : row)))
+          }
           scheduleSection={
             <div className="flex flex-col gap-3">
               <WeeklyScheduleRows
                 idPrefix="class-create-slot"
                 defaultRows={request?.rows}
+                value={rows}
                 onChange={setRows}
                 error={fieldError("slots")}
                 busyByDay={busy.byDay}

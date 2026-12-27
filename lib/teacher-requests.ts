@@ -95,7 +95,6 @@ export type ClassRequestDetails = {
   /** Enrolment needs approval (true) or is instant (false); null = not proposed. */
   requiresConfirmation: boolean | null;
   sessionBookingMode: RequestBookingMode | null;
-  maxBookingSeats: number | null;
   note: string | null;
   /** A non-member's phone, normalised (`lib/phone.ts`) — shown to staff, never an identity key. */
   contactPhone: string | null;
@@ -189,7 +188,6 @@ export function readClassRequest(payload: unknown): ClassRequestDetails {
     lateThresholdMinutes: int(row.lateThresholdMinutes),
     requiresConfirmation: bool(row.requiresConfirmation),
     sessionBookingMode: mode && (MODES as readonly string[]).includes(mode) ? (mode as RequestBookingMode) : null,
-    maxBookingSeats: int(row.maxBookingSeats),
     note: text(row.note),
     contactPhone: text(row.contactPhone),
     ...readRooms(row),

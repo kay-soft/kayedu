@@ -97,7 +97,6 @@ function classInput(teacherId: string, roomId: string, systemId: string | null, 
     acceptsNewStudents: true,
     requiresConfirmation: true,
     sessionBookingMode: "APPROVAL",
-    maxBookingSeats: 3,
     startDate: dayMarker(startDate),
     endDate: dayMarker(endDate),
   };
@@ -221,7 +220,7 @@ async function runTermClassesCases(prisma: PrismaClient, check: Check): Promise<
   const shape = (row: typeof made) =>
     JSON.stringify([
       row.teacherId, row.educationSystemId, row.gradeId, row.subjectId, row.roomId, row.price, row.centerShareType, row.centerShareValue,
-      row.lateThresholdMinutes, row.acceptsNewStudents, row.requiresConfirmation, row.sessionBookingMode, row.maxBookingSeats,
+      row.lateThresholdMinutes, row.acceptsNewStudents, row.requiresConfirmation, row.sessionBookingMode,
       row.overCapacityEnabled, row.maxStudents, row.schedules,
     ]);
   check(

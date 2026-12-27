@@ -56,7 +56,10 @@ function WeekEditor({ weekly }: { weekly: WeeklyHoursRow[] }) {
   const [week, setWeek] = useDraftState<Week>("week", () => weekOf(weekly));
   const [all, setAll] = useState<HoursDraft>(BLANK);
   const [checked, setChecked] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; week: Week } | null>(null);
+  // BUG2 (note 4) — "fix the days", or a refused week, is about the week it was said of.
+  const error = failure?.week === week ? failure.text : null;
+  const setError = (text: string | null) => setFailure(text === null ? null : { text, week });
   const [ask, setAsk] = useState<{ week: WeeklyHoursRow[] | null; outside: NonNullable<HoursActionState["outside"]> } | null>(null);
   const [removing, setRemoving] = useState(false);
   const [pending, startTransition] = useTransition();

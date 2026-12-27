@@ -270,7 +270,6 @@ export default async function ClassDetailPage({
                 acceptsNewStudents: classGroup.acceptsNewStudents,
                 requiresConfirmation: classGroup.requiresConfirmation,
                 sessionBookingMode: classGroup.sessionBookingMode,
-                maxBookingSeats: classGroup.maxBookingSeats === null ? "" : String(classGroup.maxBookingSeats),
                 overCapacityEnabled: classGroup.overCapacityEnabled,
                 maxStudents: classGroup.maxStudents === null ? "" : String(classGroup.maxStudents),
                 startDate: dateKey(classGroup.startDate),
@@ -291,6 +290,7 @@ export default async function ClassDetailPage({
               noneLabel={tCommon("none")}
               canDelete={ctxCan(ctx, "class.delete")}
               active={classGroup.active}
+              slots={schedules.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime }))}
             />
           </ActionBar>
         }

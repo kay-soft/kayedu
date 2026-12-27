@@ -141,7 +141,6 @@ export async function offerViews(centerId: string, requests: readonly OfferReque
           t("revisionYes"),
           t(`booking.${revision.bookingMode}`),
           revision.seatLimit !== null ? t("revisionSeats", { count: revision.seatLimit }) : null,
-          revision.maxBookingSeats !== null ? t("revisionBookings", { count: revision.maxBookingSeats }) : null,
         ]
           .filter(Boolean)
           .join(" · ");
@@ -176,9 +175,6 @@ export async function offerViews(centerId: string, requests: readonly OfferReque
         ["cut", cutText(asked.shownCut ?? null), cutText(offer.cut)],
         offer.overCapacityEnabled ? ["maxStudents", t("roomSeats"), seats(offer.maxStudents)] : null,
         ["bookingMode", booking(asked), booking(offered)],
-        asked.maxBookingSeats === null && offered.maxBookingSeats === null
-          ? null
-          : ["bookingSeats", seats(asked.maxBookingSeats), seats(offered.maxBookingSeats)],
       ],
       money: split(offered.proposedPrice, offer.cut),
     };

@@ -1798,8 +1798,8 @@ async function checkAccountSeeding(
  * F6 — single-session booking, through the REAL `lib/db/session-bookings.ts`:
  * OFF refuses; INSTANT confirms at once (and only then makes the profile);
  * APPROVAL waits and confirm makes the profile; the last seat cannot be taken
- * twice by two concurrent requests; `maxBookingSeats` caps confirmed
- * bookings; both blocks refuse at request and at confirm; the per-account
+ * twice by two concurrent requests; an old `maxBookingSeats` limits nothing
+ * (BUG2); both blocks refuse at request and at confirm; the per-account
  * cap of 10 open bookings; a started session takes no booking and a pending
  * one expires (nothing written); a student cancels only until start; seats
  * leave as a status; and another branch cannot resolve this branch's booking.
@@ -1968,14 +1968,16 @@ async function checkSessionBookings(
     JSON.stringify(y15Upcoming.map((row) => row.date)),
   );
 
-  // maxBookingSeats caps CONFIRMED bookings under a roomy seat limit.
-  const capped = await bookingClass("INSTANT", { capacity: 10, maxBookingSeats: 1 });
+  // BUG2 (D-BUG2-8), OLD -> NEW (listed): "a booking is refused when the booking
+  // cap is reached" -> "only the seats limit it". The old cap is still stored.
+  const capped = await bookingClass("INSTANT", { capacity: 2, maxBookingSeats: 1 });
   const cappedSession = await session(capped.id);
   const c1 = await book(cappedSession.id, (await makeStudentUser("f6-cap-1")).id);
   const c2 = await book(cappedSession.id, (await makeStudentUser("f6-cap-2")).id);
+  const c3 = await book(cappedSession.id, (await makeStudentUser("f6-cap-3")).id);
   check(
-    "maxBookingSeats: the first booking fits, the next is bookingSeatsFull",
-    c1.ok && !c2.ok && c2.error === "bookingSeatsFull",
+    "BUG2: a class's old booking cap of 1 is not read — both of its 2 seats book, and only the seats refuse the third (sessionFull)",
+    c1.ok && c2.ok && !c3.ok && c3.error === "sessionFull",
   );
 
   // Both blocks, at request and at confirm.
@@ -2101,7 +2103,7 @@ async function checkSessionBookings(
   );
 
   // ── Y16 (D-Y16) — a revision books with its own settings ─────────────────
-  const revisionSession = (seatLimit: number | null, bookingMode: "OFF" | "INSTANT" | "APPROVAL", maxBookingSeats: number | null = null, classGroupId: string | null = null) =>
+  const revisionSession = (seatLimit: number | null, bookingMode: "OFF" | "INSTANT" | "APPROVAL", classGroupId: string | null = null) =>
     prisma.session.create({
       data: scopedData(centerA.id, {
         classGroupId,
@@ -2117,7 +2119,6 @@ async function checkSessionBookings(
         isManual: true,
         seatLimit,
         bookingMode,
-        maxBookingSeats,
       }),
     });
   const y16LastSeat = await revisionSession(1, "INSTANT");
@@ -2133,7 +2134,7 @@ async function checkSessionBookings(
   );
   // A class revision of a class that does not accept new students, with 60 seats over a 1-seat room.
   const y16Closed = await makeClass(centerA.id, teacherA.id, { capacity: 1, acceptsNewStudents: false });
-  const y16Hall = await revisionSession(60, "INSTANT", null, y16Closed.id);
+  const y16Hall = await revisionSession(60, "INSTANT", y16Closed.id);
   const y16Enrolled = await makeStudentUser("y16-enrolled");
   await prisma.classGroup.update({ where: { id: y16Closed.id }, data: { acceptsNewStudents: true } });
   check(
@@ -2441,13 +2442,14 @@ Y8 — a staff-made booking: seats, no money, any booking mode, staff cancel`);
     y8SecondSeat.ok && !y8NoSeat.ok && y8NoSeat.error === "sessionFull",
     JSON.stringify(y8NoSeat),
   );
-  const y8Capped = await bookingClass("INSTANT", { maxBookingSeats: 1 });
+  const y8Capped = await bookingClass("INSTANT", { capacity: 2, maxBookingSeats: 1 });
   const y8CappedSession = await session(y8Capped.id, 5);
   await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-1")).profile.id);
-  const y8CapRefused = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  const y8CapPassed = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  const y8Third = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-3")).profile.id);
   check(
-    "Y8: …and the class's single-session seat cap (bookingSeatsFull)",
-    !y8CapRefused.ok && y8CapRefused.error === "bookingSeatsFull",
+    "Y8, BUG2: …and an old booking cap of 1 limits staff no more — only the 2 seats do (sessionFull)",
+    y8CapPassed.ok && !y8Third.ok && y8Third.error === "sessionFull",
   );
 
   // Staff cancel (T7) frees the seat.

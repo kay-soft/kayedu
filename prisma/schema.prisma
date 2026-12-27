@@ -1629,8 +1629,9 @@ model ClassGroup {
   // F6 — single-session attendance online (see the enum). Y6 (D-Y06): the
   // column default is INSTANT for new classes; existing rows keep theirs.
   sessionBookingMode   SessionBookingMode      @default(INSTANT)
-  // F6 — at most this many CONFIRMED bookings per session, on top of the
-  // seat limit. Null = no extra cap.
+  // DEPRECATED (BUG2, D-BUG2-8) — the F6 cap on CONFIRMED bookings per session.
+  // Nothing reads or writes it any more: only the seat limit counts. Old values
+  // stay where they are; the column goes with the next contract migration.
   maxBookingSeats      Int?
   // Y6 (D-Y06) — "Allow more students than the room holds". Off: the seat
   // limit is the room set's capacity. On: `maxStudents` (null or 0 = no
@@ -1980,10 +1981,11 @@ model Session {
   // engine does not read it.
   scheduledStartTime String?
   // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
-  // enum). The three booking fields below apply to a revision only — a
-  // hand-written CHECK keeps them null on a REGULAR session, and a revision
-  // always has a booking mode. `seatLimit` null = the session's room set;
-  // it may exceed the room set (a hall). `maxBookingSeats` null = no extra cap.
+  // enum). The booking fields below apply to a revision only — a hand-written
+  // CHECK keeps them null on a REGULAR session, and a revision always has a
+  // booking mode. `seatLimit` null = the session's room set; it may exceed the
+  // room set (a hall). `maxBookingSeats` is DEPRECATED (BUG2, D-BUG2-8): never
+  // read or written, old values stay.
   kind             SessionKind       @default(REGULAR)
   seatLimit        Int?
   bookingMode      SessionBookingMode?

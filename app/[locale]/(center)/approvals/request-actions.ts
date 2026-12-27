@@ -158,7 +158,6 @@ export async function approveClassRequestAction(
       acceptsNewStudents: value.acceptsNewStudents,
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
-      maxBookingSeats: value.maxBookingSeats,
       overCapacityEnabled: value.overCapacityEnabled,
       maxStudents: value.maxStudents,
       startDate: value.startDate,

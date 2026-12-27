@@ -44,12 +44,11 @@ export const REQUEST_CHANGE_FIELDS = [
   "cut",
   "maxStudents",
   "bookingMode",
-  "bookingSeats",
   "revision",
 ] as const;
 export type RequestChangeField = (typeof REQUEST_CHANGE_FIELDS)[number];
 
-export type OfferRevision = { seatLimit: number | null; bookingMode: RequestBookingMode; maxBookingSeats: number | null };
+export type OfferRevision = { seatLimit: number | null; bookingMode: RequestBookingMode };
 
 /** What only the branch sets, stored beside the request's own shape in `counterPayload.offer`. */
 export type RequestOffer = {
@@ -102,7 +101,6 @@ export function readRequestOffer(counterPayload: unknown): RequestOffer | null {
       ? {
           seatLimit: int(revision.seatLimit),
           bookingMode: mode === "OFF" || mode === "APPROVAL" ? mode : "INSTANT",
-          maxBookingSeats: int(revision.maxBookingSeats),
         }
       : null,
     classRevisionPrice: int(row.classRevisionPrice),
@@ -182,7 +180,6 @@ export type OfferedClass = Rooms & {
   price: number;
   cut: RequestCut;
   sessionBookingMode: RequestBookingMode | null;
-  maxBookingSeats: number | null;
   overCapacityEnabled: boolean;
   maxStudents: number | null;
 };
@@ -208,7 +205,6 @@ export function classRequestChanges(
     cut: shownCut !== null && (shownCut.type !== offered.cut.type || shownCut.value !== offered.cut.value),
     maxStudents: offered.overCapacityEnabled,
     bookingMode: asked.sessionBookingMode !== null && asked.sessionBookingMode !== offered.sessionBookingMode,
-    bookingSeats: asked.sessionBookingMode !== null && asked.maxBookingSeats !== offered.maxBookingSeats,
   });
 }
 
@@ -249,10 +245,10 @@ export function sessionRequestChanges(
       ? asked.proposedPrice !== oneOff.price
       : offered.classRevisionPrice !== null && offered.classRevisionPrice !== (asked.proposedPrice ?? ofClass?.price ?? null),
     cut: oneOff !== null && shownCut !== null && (shownCut.type !== oneOff.cut.type || shownCut.value !== oneOff.cut.value),
-    // A revision's settings are the branch's: the teacher sees any it moved off the dialog's own (no limit, instant booking, no cap).
+    // A revision's settings are the branch's: the teacher sees any it moved off the dialog's own (no limit, instant booking).
     revision:
       asked.revision !== (revision !== null) ||
-      (revision !== null && (revision.seatLimit !== null || revision.bookingMode !== "INSTANT" || revision.maxBookingSeats !== null)),
+      (revision !== null && (revision.seatLimit !== null || revision.bookingMode !== "INSTANT")),
   });
 }
 

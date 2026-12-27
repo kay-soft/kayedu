@@ -1094,8 +1094,6 @@
       "sessionBookingMode": "حضور حصة واحدة عبر الإنترنت",
       "sessionBookingModeHint": "يتيح لطالب غير مسجَّل حجز حصة واحدة. يدفع عند الاستقبال حين يصل.",
       "bookingOff": "متوقف",
-      "maxBookingSeats": "أقصى عدد مقاعد للحصة المفردة في كل حصة",
-      "maxBookingSeatsHint": "اتركه فارغًا لعدم وضع حد إضافي — يبقى حد المقاعد ساريًا.",
       "seatLimit": "حد المقاعد",
       "seatLimitValue": "{count} مقعد",
       "seatLimitUnlimited": "بلا حد — إحدى القاعات بلا سعة محددة",
@@ -1306,7 +1304,6 @@
       "tooManySlots": "عدد الصفوف الأسبوعية أكبر من المسموح.",
       "fixedAbovePrice": "لا يمكن أن تزيد حصة الفرع الثابتة عن السعر. اخفض الحصة أو ارفع السعر.",
       "invalidBookingMode": "اختر طريقة حجز الحصص المفردة.",
-      "invalidBookingSeats": "أدخل رقمًا صحيحًا من ١ إلى ١٠٠٠، أو اتركه فارغًا.",
       "sessionFull": "حصة {date} ممتلئة بحجوزات الحصص المفردة، فلا يمكن تسجيل هذا الطالب بعد. اختر قاعة أكبر، أو انتظر حتى تمر تلك الحصة.",
       "subjectNotInGrade": "لا يدرّس هذا الفرع هذه المادة في هذا الصف وهذا النظام. غيّر أحدها، أو غيّر أماكن تدريسها من الإعدادات ← الكتالوج.",
       "maxStudentsBelowRoom": "يجب ألا يقل الحد الأقصى عن سعة القاعات، أو اكتب 0 بلا حد.",
@@ -1812,7 +1809,6 @@
       "classFull": "اكتملت مقاعد هذه المجموعة — كل المقاعد المسموح بها مشغولة. انقلها إلى قاعة أكبر، أو ادمج معها قاعة أخرى، أو اسمح لها بطلاب أكثر مما تتسع له القاعة.",
       "sessionFullOn": "حصة {date} ممتلئة بحجوزات الحصص المفردة، فلا يمكن تسجيل هذا الطالب بعد.",
       "sessionFull": "هذه الحصة ممتلئة — كل المقاعد مشغولة.",
-      "bookingSeatsFull": "كل مقاعد الحصص المفردة في هذه الحصة محجوزة.",
       "alreadyEnrolled": "هذا الطالب مسجّل بالفعل في هذه المجموعة.",
       "alreadyBooked": "لدى هذا الطالب حجز أو طلب لهذه الحصة بالفعل.",
       "alreadyCheckedIn": "سُجّل حضور هذا الطالب في هذه الحصة بالفعل.",
@@ -1851,7 +1847,6 @@
       },
       "revisionNoEnrol": "لا يُسجَّل أحد في مجموعة من خلال مراجعة — أضفه لهذه الحصة فقط.",
       "invalidSeatLimit": "أدخل عدد مقاعد صحيحًا من ١ إلى ١٠٬٠٠٠، أو اتركه فارغًا لاستخدام سعة القاعات.",
-      "invalidBookingCap": "أدخل رقمًا صحيحًا من ١ إلى ١٠٬٠٠٠، أو اتركه فارغًا بلا حد.",
       "invalidBookingMode": "اختر طريقة الحجز عبر الإنترنت.",
       "supportReadOnlyMoney": "المال للقراءة فقط في وضع الدعم.",
       "systemRequired": "اختر النظام التعليمي.",
@@ -1944,8 +1939,6 @@
           "APPROVAL": "يحتاج إلى موافقة",
           "OFF": "مغلق"
         },
-        "cap": "أقصى عدد للحجوزات عبر الإنترنت",
-        "capHint": "اختياري — اتركه فارغًا بلا حد غير المقاعد.",
         "price": "سعر هذه المراجعة (ج.م)",
         "priceHint": "اتركه فارغًا لتحصيل سعر المجموعة.",
         "classNote": "نسبة الفرع هي نسبة المجموعة؛ يمكنك تغييرها لهذه الحصة من صفحتها بعد الحفظ.",
@@ -1992,12 +1985,18 @@
     "revisionInfo": {
       "seats": "{count, plural, one {مقعد واحد} two {مقعدان} few {{count, number, arab} مقاعد} many {{count, number, arab} مقعدًا} other {{count, number, arab} مقعد}}",
       "seatsRooms": "المقاعد: سعة القاعات",
-      "booking": "الحجز عبر الإنترنت: {mode}",
-      "cap": "بحد أقصى {count, number, arab} حجز عبر الإنترنت"
+      "booking": "الحجز عبر الإنترنت: {mode}"
     },
     "backdated": {
       "badge": "أُضيفت متأخرة",
       "notice": "أُضيفت هذه الحصة بعد تاريخها. سجّل حضورها ومدفوعاتها الآن، وتُغلق عندما تنهيها أو في نهاية اليوم الذي أُضيفت فيه."
+    },
+    "revisionBooking": {
+      "button": "الحجز عبر الإنترنت",
+      "title": "الحجز عبر الإنترنت لهذه المراجعة",
+      "description": "كيف يحجز الطلاب هذه المراجعة. الحجوزات التي قبلتها من قبل تبقى كما هي.",
+      "field": "الحجز عبر الإنترنت",
+      "saved": "تم تغيير الحجز عبر الإنترنت."
     }
   },
   "Reception": {
@@ -2496,7 +2495,6 @@
         "alreadyEnrolled": "هذا الطالب مسجَّل في المجموعة الآن — لا يحتاج إلى حجز.",
         "alreadyCheckedIn": "تم تسجيل حضور هذا الطالب في الحصة بالفعل.",
         "sessionFull": "هذه الحصة مكتملة — كل المقاعد مشغولة بطلاب مسجَّلين أو حجوزات أو زوار.",
-        "bookingSeatsFull": "كل المقاعد التي تخصصها هذه المجموعة لحجز الحصص المفردة محجوزة في هذه الحصة.",
         "bookingOff": "الحجز مغلق لهذه المجموعة.",
         "failed": "حدث خطأ ما. حاول مرة أخرى."
       }
@@ -2525,7 +2523,6 @@
         "INSTANT": "فوري",
         "APPROVAL": "يحتاج موافقة"
       },
-      "seatCap": "{count, plural, one {مقعد واحد} two {مقعدان} few {# مقاعد} many {# مقعدًا} other {# مقعد}} في كل حصة",
       "preferredRoom": "القاعة المفضلة",
       "oneOffHeadline": "يطلب حصة لمرة واحدة",
       "emptyFiltered": "لا طلبات من هذا المدرّس هنا",
@@ -4303,7 +4300,6 @@
         "alreadyBooked": "لقد حجزت هذه الحصة بالفعل.",
         "bookingLimit": "لديك ١٠ حجوزات حصص مفتوحة — وهو الحد الأقصى. ألغِ واحدًا أو انتظر حتى تنعقد إحداها.",
         "sessionFull": "هذه الحصة مكتملة.",
-        "bookingSeatsFull": "كل المقاعد التي تخصصها هذه المجموعة لحجز الحصص المفردة محجوزة في هذه الحصة.",
         "failed": "حدث خطأ ما. حاول مرة أخرى."
       }
     },
@@ -5068,6 +5064,9 @@
         "reschedule": "أُعيدت جدولة حصة",
         "rooms": {
           "update": "تغيّرت قاعات حصة"
+        },
+        "booking": {
+          "update": "تم تغيير حجز المراجعة"
         },
         "discount": {
           "set": "تحديد خصم للحصة",
@@ -7290,8 +7289,6 @@
       "bookingInstant": "فوري",
       "bookingApproval": "يحتاج موافقة",
       "bookingOff": "متوقف",
-      "maxBookingSeats": "مقاعد الحصة الواحدة في كل حصة",
-      "maxBookingSeatsHint": "فارغ = بقدر ما تسمح القاعات.",
       "note": "ملاحظة للفرع",
       "notePlaceholder": "أي شيء آخر يجب أن يعرفه الفرع",
       "branchDecides": "الفرع يختار القاعات ونصيبه، ويمكنه تغيير أي شيء قبل إنشاء المجموعة.",
@@ -7347,7 +7344,6 @@
       "endBeforeStart": "يجب أن يكون تاريخ الانتهاء في يوم البدء أو بعده.",
       "periodTooLong": "مدة المجموعة سنة على الأكثر.",
       "invalidBookingMode": "اختر طريقة حجز الحصة الواحدة.",
-      "invalidBookingSeats": "أدخل عددًا صحيحًا من 1، أو اتركه فارغًا.",
       "slotsRequired": "أضف موعدًا أسبوعيًا واحدًا على الأقل.",
       "slotOverlap": "يتداخل موعدان في اليوم نفسه.",
       "tooManySlots": "عدد المواعيد الأسبوعية كبير جدًا.",
@@ -7383,10 +7379,7 @@
       "none": "بلا تفضيل",
       "roomSeats": "{room} · {count, plural, one {مقعد واحد} two {مقعدان} few {{seats} مقاعد} other {{seats} مقعدًا}}",
       "free": "متاحة",
-      "busy": "مشغولة في هذا الوقت",
-      "busyDates": "مشغولة في {dates} من {total} مواعيد",
-      "chosenBusy": "هذه القاعة مشغولة في هذا الوقت. يمكنك طلبها رغم ذلك، لكن سيكون على الفرع إيجاد قاعة أخرى.",
-      "chosenBusyDates": "هذه القاعة مشغولة في {dates} من {total} مواعيد. يمكنك طلبها رغم ذلك، لكن سيكون على الفرع إيجاد قاعة أخرى.",
+      "askAnyway": "يمكنك طلب هذه القاعة رغم ذلك، لكن سيكون على الفرع إيجاد قاعة أخرى.",
       "hoursDay": "مفتوح {hours} يوم {day}",
       "closedDay": "الفرع مغلق يوم {day}",
       "hoursTitle": "ساعات العمل:",
@@ -9087,7 +9080,6 @@
       "alreadyCheckedIn": "تم تسجيل حضورك في هذه الحصة بالفعل.",
       "sessionUnavailable": "بدأت هذه الحصة أو لم تعد متاحة.",
       "sessionFull": "هذه الحصة ممتلئة.",
-      "bookingSeatsFull": "هذه الحصة ممتلئة.",
       "classFull": "هذه المجموعة ممتلئة.",
       "notFound": "لم تعد هذه الحصة متاحة.",
       "busy": "كان هناك حفظ آخر في اللحظة نفسها. حاول مرة أخرى.",
@@ -9347,7 +9339,6 @@
       "cut": "نسبة الفرع",
       "maxStudents": "أقصى عدد للطلاب",
       "bookingMode": "حجز حصة واحدة أونلاين",
-      "bookingSeats": "مقاعد حجز الحصة الواحدة",
       "revision": "مراجعة"
     },
     "type": {
@@ -9370,7 +9361,6 @@
     "revisionYes": "نعم",
     "revisionNo": "لا",
     "revisionSeats": "{count, plural, one {مقعد واحد} two {مقعدان} few {# مقاعد} other {# مقعدًا}}",
-    "revisionBookings": "{count, plural, one {حجز واحد} two {حجزان} few {# حجوزات} other {# حجزًا}} على الأكثر",
     "moneyPrice": "السعر {price}",
     "moneyBranch": "يأخذ الفرع {amount}",
     "moneyYou": "تحصل أنت على {amount}",
@@ -10171,6 +10161,46 @@
       "supportReadOnlyMoney": "المال للقراءة فقط في وضع الدعم.",
       "premiumRequired": "مساحة العمل للقراءة فقط إلى أن يعود الاشتراك المميّز.",
       "workspaceArchived": "مساحة العمل هذه مؤرشفة، فلا يمكن تعديلها."
+    }
+  },
+  "RoomTimes": {
+    "busy": "مشغولة في هذا الوقت",
+    "busyDates": "مشغولة في {dates} من {total} مواعيد",
+    "chosenBusy": "{rooms}: مشغولة في هذا الوقت.",
+    "chosenBusyDates": "{rooms}: مشغولة في {dates} من {total} مواعيد.",
+    "freeFrom": "متاحة من {time}",
+    "freeFromDay": "{day}: متاحة من {time}",
+    "notFree": "غير متاحة لبقية اليوم",
+    "notFreeDay": "{day}: غير متاحة لبقية اليوم",
+    "useTime": "استخدم هذا الوقت",
+    "inHours": "بعد {h, plural, one {ساعة} two {ساعتين} few {{hours} ساعات} many {{hours} ساعة} other {{hours} ساعة}}",
+    "inMinutes": "بعد {m, plural, one {دقيقة} two {دقيقتين} few {{minutes} دقائق} many {{minutes} دقيقة} other {{minutes} دقيقة}}",
+    "inBoth": "بعد {h, plural, one {ساعة} two {ساعتين} few {{hours} ساعات} many {{hours} ساعة} other {{hours} ساعة}} و{m, plural, one {دقيقة} two {دقيقتين} few {{minutes} دقائق} many {{minutes} دقيقة} other {{minutes} دقيقة}}"
+  },
+  "Joining": {
+    "title": "الحفظ والرد على {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} في الانتظار؟",
+    "approveEnrolments": "سيتم قبول {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} للانضمام إلى المجموعة.",
+    "approveBookings": "سيتم قبول {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} لحضور حصة واحدة.",
+    "declineEnrolments": "سيتم رفض {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} للانضمام إلى المجموعة.",
+    "declineBookings": "سيتم رفض {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} لحضور حصة واحدة.",
+    "approveHint": "الأقدم أولًا ما دامت هناك مقاعد. وما لا يمكن قبوله يبقى في الموافقات.",
+    "declineHint": "الطلاب الذين قبلتهم من قبل يحتفظون بأماكنهم.",
+    "cooldownHint": "يمكن للطالب المرفوض أن يطلب الانضمام إلى هذه المجموعة مرة أخرى بعد {count, plural, one {يوم واحد} two {يومين} few {{count, number, arab} أيام} many {{count, number, arab} يومًا} other {{count, number, arab} يوم}}.",
+    "goBack": "رجوع",
+    "confirm": "حفظ",
+    "notAllowed": "هناك {count, plural, one {طلب واحد} two {طلبان} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} في الانتظار، وهذا التغيير سيرد على الطلبات المنتظرة. اطلب ممن يمكنه الموافقة على الطلبات أن يقوم به.",
+    "approved": "تم قبول {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} من قائمة الانتظار.",
+    "declined": "تم رفض {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} من قائمة الانتظار.",
+    "left": "تعذّر قبول {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}}، وما زال الانتظار قائمًا:",
+    "leftRow": "{number}: {reason}",
+    "openApprovals": "فتح الموافقات",
+    "reasons": {
+      "classFull": "المجموعة مكتملة",
+      "sessionFull": "الحصة مكتملة",
+      "studentBlocked": "الطالب محظور أو غير نشط في هذا الفرع",
+      "alreadyEnrolled": "الطالب مسجَّل في المجموعة بالفعل",
+      "alreadyCheckedIn": "تم تسجيل حضور الطالب بالفعل",
+      "other": "لم يعد من الممكن قبوله"
     }
   }
 }

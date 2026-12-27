@@ -45,6 +45,16 @@ import {
 import { writeAuditRow } from "./audit-row.ts";
 import { hoursConflicts } from "./branch-hours.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
+import { joiningSteps, type JoiningReport } from "../joining-options.ts";
+import {
+  JOINING_TRANSACTION_OPTIONS,
+  answerWaiting,
+  askJoining,
+  joiningAudit,
+  type JoiningAgreement,
+  type JoiningRefusal,
+} from "./joining-options.ts";
+import { lockClassRow } from "./reservations.ts";
 
 export type { ConflictRefusal, DatedConflict };
 import type { PersonInput } from "./identity.ts";
@@ -802,8 +812,6 @@ export type ClassInput = {
   requiresConfirmation: boolean;
   /** F6 — omitted keeps the stored value (a new class: INSTANT since Y6, `DEFAULT_SESSION_BOOKING_MODE`). */
   sessionBookingMode?: SessionBookingMode;
-  /** F6 — null = no extra cap; omitted keeps the stored value. */
-  maxBookingSeats?: number | null;
   /** Y6 — "Allow more students than the room holds"; omitted keeps the stored value (a new class: off). */
   overCapacityEnabled?: boolean;
   /** Y6 — the maximum when on (0 = no limit); null when off. Omitted keeps the stored value. */
@@ -924,7 +932,6 @@ async function writeClassWithSessions(
       endDate: dateKey(input.endDate),
       ...(termId ? { termId } : {}),
       sessionBookingMode: input.sessionBookingMode ?? DEFAULT_SESSION_BOOKING_MODE,
-      maxBookingSeats: input.maxBookingSeats ?? null,
       overCapacityEnabled: input.overCapacityEnabled ?? false,
       maxStudents: input.maxStudents ?? null,
       sessions: reportJson(report),
@@ -1225,8 +1232,13 @@ async function repriceClassSessions(
   return { repriced, keptWithPayments, keptCutAbovePrice };
 }
 
+/** An edit: whatever is left out keeps its stored value. */
+export type ClassUpdateInput = Omit<ClassInput, "acceptsNewStudents" | "requiresConfirmation"> &
+  Partial<Pick<ClassInput, "acceptsNewStudents" | "requiresConfirmation">>;
+
 export type UpdateClassResult =
-  | { ok: true; report: SessionSyncReport | null; reprice: RepriceReport | null }
+  | { ok: true; report: SessionSyncReport | null; reprice: RepriceReport | null; joining: JoiningReport | null }
+  | JoiningRefusal
   | ConflictRefusal
   | ClassPeriodRefusal
   | { ok: false; error: "notFound" | RoomSetError | ClassMoneyError | ClassSeatSettingsError };
@@ -1238,13 +1250,16 @@ export type UpdateClassResult =
  * kept. A refused conflict decision rolls the whole edit back. When its
  * price changes, its open sessions without payments take the new price
  * (`repriceClassSessions`, the SYS price decision), audited with the counts.
+ * When a joining option changes, the requests waiting under the old one are
+ * answered on the same transaction, once `options.joining` confirmed their
+ * numbers (BUG2, `lib/db/joining-options.ts`).
  */
 export async function updateClassWithSessions(
   db: PrismaClient,
   centerId: string,
   classGroupId: string,
-  input: ClassInput,
-  options: ClassSessionsOptions,
+  input: ClassUpdateInput,
+  options: ClassSessionsOptions & { joining?: JoiningAgreement },
   /** Y10 (D-Y10): extra writes on the SAME transaction — approving an end-class request (`lib/db/approvals.ts`). */
   hooks?: WriteHooks,
 ): Promise<UpdateClassResult> {
@@ -1288,8 +1303,27 @@ export async function updateClassWithSessions(
     !sameRooms(rooms.set.roomIds, current.baseline.roomIds) ||
     datesMoved;
 
-  return inClassTransaction(db, async (tx) => {
+  const now = options.now ?? new Date();
+  const limits = options.joining?.confirmed ? JOINING_TRANSACTION_OPTIONS : WRITE_TRANSACTION_OPTIONS;
+  return inClassTransaction(db, async (tx): Promise<UpdateClassResult> => {
     await hooks?.before?.(tx);
+    // BUG2: the options as they are now, under the class's lock; refused before anything is written.
+    await lockClassRow(tx, centerId, classGroupId);
+    const stored = await tx.classGroup.findFirstOrThrow({
+      where: scopedWhere(centerId, { id: classGroupId }),
+      select: { active: true, acceptsNewStudents: true, requiresConfirmation: true, sessionBookingMode: true },
+    });
+    const joiningAfter = {
+      acceptsNewStudents: input.acceptsNewStudents ?? stored.acceptsNewStudents,
+      requiresConfirmation: input.requiresConfirmation ?? stored.requiresConfirmation,
+      sessionBookingMode: input.sessionBookingMode ?? stored.sessionBookingMode,
+    };
+    const steps = joiningSteps(stored, joiningAfter);
+    // R4: an inactive class admits nobody — its requests wait until it is active again.
+    if (!stored.active && steps.enrolments === "approve") steps.enrolments = null;
+    const asked = await askJoining(tx, centerId, { classGroupId }, steps, options.actorUserId ? options.joining : undefined, now);
+    if (!asked.ok) return asked;
+
     const { extraRoomIds, ...fields } = input;
     const termId = keepsTerm ? current.termId : await classTermLink(tx, centerId, askedTermId, input);
     await tx.classGroup.updateMany({ where: scopedWhere(centerId, { id: classGroupId }), data: { ...fields, termId } });
@@ -1302,8 +1336,10 @@ export async function updateClassWithSessions(
     // price) are not counted and pristine ones it deleted are not repriced.
     const reprice =
       input.price !== before.price
-        ? await repriceClassSessions(tx, centerId, classGroupId, input.price, options.now ?? new Date())
+        ? await repriceClassSessions(tx, centerId, classGroupId, input.price, now)
         : null;
+    // Last, so each request meets the class as it was just saved: its rooms, seats and sessions.
+    const joining = asked.waiting.length > 0 ? await answerWaiting(tx, centerId, asked.waiting, options.actorUserId!, now) : null;
     await audit(tx, {
       centerId,
       actorUserId: options.actorUserId,
@@ -1329,16 +1365,18 @@ export async function updateClassWithSessions(
         endDate: dateKey(input.endDate),
         ...(termId !== current.termId ? { termId } : {}),
         ...(input.sessionBookingMode !== undefined ? { sessionBookingMode: input.sessionBookingMode } : {}),
-        ...(input.maxBookingSeats !== undefined ? { maxBookingSeats: input.maxBookingSeats } : {}),
         ...(input.overCapacityEnabled !== undefined ? { overCapacityEnabled: input.overCapacityEnabled } : {}),
         ...(input.maxStudents !== undefined ? { maxStudents: input.maxStudents } : {}),
+        ...(input.acceptsNewStudents !== undefined ? { acceptsNewStudents: input.acceptsNewStudents } : {}),
+        ...(input.requiresConfirmation !== undefined ? { requiresConfirmation: input.requiresConfirmation } : {}),
         ...(report ? { sessions: reportJson(report) } : {}),
         ...(reprice ? { reprice } : {}),
+        ...(joining ? { joining: joiningAudit(joining) } : {}),
       },
     });
     await hooks?.after?.(tx, classGroupId);
-    return { ok: true as const, report, reprice };
-  });
+    return { ok: true as const, report, reprice, joining };
+  }, limits);
 }
 
 // ── Weekly slots ───────────────────────────────────────────────────────────
@@ -1846,10 +1884,9 @@ export type ManualSessionSlot = {
 export type RevisionSettings = {
   seatLimit: number | null;
   bookingMode: SessionBookingMode;
-  maxBookingSeats: number | null;
 };
 
-/** The largest seat limit or booking cap a revision may set (the DB CHECK's bound). */
+/** The largest seat limit a revision may set (the DB CHECK's bound). */
 export const MAX_REVISION_SEATS = 10000;
 
 export type ManualSessionInput = ManualSessionSlot & {
@@ -1880,7 +1917,6 @@ export type OneOffSessionInput = ManualSessionSlot & {
 
 export type ManualSessionError =
   | "invalidSeatLimit"
-  | "invalidBookingCap"
   | "pastDate"
   /** AA5 — further back than 7 days, or than the branch's data window. */
   | "backdateTooFar"
@@ -2012,7 +2048,6 @@ function revisionSettingsError(revision: RevisionSettings): ManualSessionError |
   const bounded = (value: number | null) =>
     value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_REVISION_SEATS);
   if (!bounded(revision.seatLimit)) return "invalidSeatLimit";
-  if (!bounded(revision.maxBookingSeats)) return "invalidBookingCap";
   return null;
 }
 
@@ -2023,7 +2058,6 @@ function revisionFields(revision: RevisionSettings | undefined) {
     kind: "REVISION" as const,
     seatLimit: revision.seatLimit,
     bookingMode: revision.bookingMode,
-    maxBookingSeats: revision.maxBookingSeats,
   };
 }
 
@@ -2034,7 +2068,6 @@ function revisionAudit(revision: RevisionSettings | undefined): Prisma.InputJson
     revision: true,
     seatLimit: revision.seatLimit,
     bookingMode: revision.bookingMode,
-    maxBookingSeats: revision.maxBookingSeats,
   };
 }
 

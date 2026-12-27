@@ -27,6 +27,7 @@ import {
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -113,7 +114,9 @@ export function CheckInForm({
   const saved = state.status === "saved";
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
-  const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
+  // BUG2 (note 4) — "full", a refusal or a grade warning is about the session it was asked for.
+  const { answer, question } = useSlotAnswer(state, { sessionId, joinAs });
+  const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
   const selected = sessions.find((session) => session.sessionId === sessionId);
   const showChoice = selected !== undefined && !selected.enrolled && selected.hasClass;
 
@@ -164,6 +167,7 @@ export function CheckInForm({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
       <MutationIdField />
 
       {/* The same identity block as session mode (docs/04 §14.5). */}
@@ -178,8 +182,8 @@ export function CheckInForm({
         <GradeWarningStep
           warning={warning}
           refusal={
-            state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
-              ? state.error
+            answer.error === "gradeHasClasses" || answer.error === "gradeNotOffered" || answer.error === "gradeMoveChanged"
+              ? answer.error
               : null
           }
           pending={false}
@@ -246,11 +250,11 @@ export function CheckInForm({
       </div>
 
       {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
-      {state.error && !state.gradeWarning ? (
+      {answer.error && !answer.gradeWarning ? (
         <FormMessage>
-          {state.error === "sessionFull" && state.errorDate
-            ? tErrors("sessionFullOn", { date: state.errorDate })
-            : tErrors(state.error)}
+          {answer.error === "sessionFull" && answer.errorDate
+            ? tErrors("sessionFullOn", { date: answer.errorDate })
+            : tErrors(answer.error)}
         </FormMessage>
       ) : null}
 

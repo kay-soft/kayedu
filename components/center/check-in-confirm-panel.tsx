@@ -144,7 +144,9 @@ export function CheckInConfirmPanel({
   // After a grade answer, a retry (a refusal further on) keeps it: the step is not shown twice.
   const answered = useRef<GradeDecision | undefined>(undefined);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
-  const [error, setError] = useState<{ key: string; date?: string } | null>(null);
+  // BUG2 (note 4) — an error belongs to the choice it was sent with ("full" for the class is not "full" for today).
+  const [lastError, setError] = useState<{ key: string; date?: string; joinAs: JoinAs } | null>(null);
+  const error = lastError?.joinAs === joinAs ? lastError : null;
   const [warning, setWarning] = useState<GradeWarning | null>(null);
   const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | "gradeMoveChanged" | null>(null);
   // Z4 — the classes the move's confirmation named, sent with "move" (and with a retry of it).
@@ -204,7 +206,7 @@ export function CheckInConfirmPanel({
         }
         if (result.error) {
           setWarning(null);
-          setError({ key: result.error, date: result.errorDate });
+          setError({ key: result.error, date: result.errorDate, joinAs });
           // Y11 — the session's discount changed since this page loaded: fetch
           // the current one, so the line (and its stamp) shows what applies now.
           if (result.error === "sessionDiscountChanged") router.refresh();
@@ -216,7 +218,7 @@ export function CheckInConfirmPanel({
         onSaved(result, methodId);
       } catch {
         setWarning(null);
-        setError({ key: "failed" });
+        setError({ key: "failed", joinAs });
       } finally {
         confirming.current = false;
       }

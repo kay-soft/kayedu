@@ -62,7 +62,7 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  *
  * **Revisions (Y16, D-Y16)** book through the same functions with the
  * session's own settings instead of its class's: `Session.bookingMode` (Off /
- * Instant / Needs approval) and `maxBookingSeats`, seats = `Session.seatLimit`
+ * Instant / Needs approval), seats = `Session.seatLimit`
  * or the session's room set (`revisionSeatLimit`), used = CONFIRMED bookings +
  * everyone checked in without one (enrolment takes no seat in a revision). A
  * one-time revision is bookable (it has no class); a class revision needs its
@@ -107,7 +107,6 @@ const SESSION_FOR_BOOKING = {
   teacherId: true,
   seatLimit: true,
   bookingMode: true,
-  maxBookingSeats: true,
   room: { select: { capacity: true } },
   extraRooms: { select: { room: { select: { capacity: true } } } },
   classGroup: {
@@ -117,7 +116,6 @@ const SESSION_FOR_BOOKING = {
       active: true,
       acceptsNewStudents: true,
       sessionBookingMode: true,
-      maxBookingSeats: true,
       ...ROOM_SET_SELECT,
     },
   },
@@ -135,7 +133,6 @@ type ClassForBooking = NonNullable<SessionForBooking["classGroup"]>;
 type BookingTarget = {
   revision: boolean;
   mode: SessionBookingMode;
-  maxBookingSeats: number | null;
   /** The class (a class session, or a class revision's class); null for a one-time revision. */
   classGroup: ClassForBooking | null;
 };
@@ -147,7 +144,6 @@ function bookingTarget(session: SessionForBooking): BookingTarget | null {
     return {
       revision: true,
       mode: session.bookingMode ?? "OFF",
-      maxBookingSeats: session.maxBookingSeats,
       classGroup,
     };
   }
@@ -155,7 +151,6 @@ function bookingTarget(session: SessionForBooking): BookingTarget | null {
   return {
     revision: false,
     mode: classGroup.sessionBookingMode,
-    maxBookingSeats: classGroup.maxBookingSeats,
     classGroup,
   };
 }
@@ -268,11 +263,25 @@ export async function openBookingCount(db: Db, studentUserId: string, now: Date)
   return rows.filter((row) => isBookableNow(row.session, now)).length;
 }
 
-type SeatCheck = "sessionFull" | "bookingSeatsFull" | null;
+type SeatCheck = "sessionFull" | null;
 
 /**
- * Take the locks a seat needs — the class row, then the session row, the
- * order enrolment takes them — and answer whether one more CONFIRMED booking
+ * The rows a booking is decided under: the class row, then the session row, the
+ * order enrolment takes them. Y16: enrolment takes no seat in a revision, so
+ * only its session row.
+ */
+async function lockBookingTarget(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  sessionId: string,
+  target: BookingTarget,
+): Promise<void> {
+  if (!target.revision) await lockClassRow(tx, centerId, target.classGroup!.id);
+  await lockSessionRow(tx, centerId, sessionId);
+}
+
+/**
+ * Take the locks a seat needs (`lockBookingTarget`) and answer whether one more CONFIRMED booking
  * fits. Fresh counts after the locks.
  */
 async function lockAndCheckSeat(
@@ -281,18 +290,15 @@ async function lockAndCheckSeat(
   session: SessionForBooking,
   target: BookingTarget,
 ): Promise<SeatCheck> {
+  await lockBookingTarget(tx, centerId, session.id, target);
   if (target.revision) {
-    // Y16: enrolment takes no seat in a revision, so only the session row.
-    await lockSessionRow(tx, centerId, session.id);
     const usage = await revisionSeatUsage(tx, centerId, session.id);
-    return bookingSeatError(usage, revisionSeatsOf(session), target.maxBookingSeats);
+    return bookingSeatError(usage, revisionSeatsOf(session));
   }
   const classGroup = target.classGroup!;
-  await lockClassRow(tx, centerId, classGroup.id);
-  await lockSessionRow(tx, centerId, session.id);
   const usage = await sessionSeatUsage(tx, centerId, session.id, classGroup.id);
   const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
-  return bookingSeatError(usage, cap, classGroup.maxBookingSeats);
+  return bookingSeatError(usage, cap);
 }
 
 // ── Request ─────────────────────────────────────────────────────────────────
@@ -307,8 +313,7 @@ export type RequestBookingError =
   | "alreadyCheckedIn"
   | "alreadyBooked"
   | "bookingLimit"
-  | "sessionFull"
-  | "bookingSeatsFull";
+  | "sessionFull";
 
 export type RequestBookingResult =
   | { ok: true; kind: "confirmed" | "pending"; booking: SessionBooking }
@@ -370,6 +375,16 @@ export async function requestBooking(
     if (seat) return { ok: false, error: seat };
     const user = await tx.user.findUniqueOrThrow({ where: { id: studentUserId } });
     await ensureStudentProfile(tx, centerId, user);
+  } else {
+    // BUG2 (note 3): staff may be changing the option at this moment, and they
+    // answer every request they can see. Under the same lock the option is read
+    // again, so no request is left waiting for an approval nobody gives any more.
+    await lockBookingTarget(tx, centerId, sessionId, target);
+    const fresh = await loadSession(tx, centerId, sessionId, true);
+    const current = fresh ? bookingTarget(fresh) : null;
+    if (current?.mode !== target.mode || current.classGroup?.acceptsNewStudents !== target.classGroup?.acceptsNewStudents) {
+      return requestBooking(tx, params);
+    }
   }
 
   const status = instant ? CONFIRMED : PENDING;
@@ -399,8 +414,7 @@ export type StaffBookingError =
   | "alreadyEnrolled"
   | "alreadyCheckedIn"
   | "alreadyBooked"
-  | "sessionFull"
-  | "bookingSeatsFull";
+  | "sessionFull";
 
 export type StaffBookingResult =
   | { ok: true; booking: SessionBooking }
@@ -411,8 +425,8 @@ export type StaffBookingResult =
  * enrolled ("This session only" on the session page). CONFIRMED at once and
  * stamped `createdByStaffId`; **allowed whatever the class's booking mode**
  * (staff decide — OFF included) and whether or not it accepts new students,
- * but every F6 seat rule applies (`lockAndCheckSeat`: the class's seat limit
- * and `maxBookingSeats`, under the class then session row locks). A class
+ * but every F6 seat rule applies (`lockAndCheckSeat`: the class's seat
+ * limit, under the class then session row locks). A class
  * session that has not started; both `StudentBlock` scopes; an active student
  * of this branch, not enrolled, not checked in, no open booking for it. No
  * money and no per-account cap (D-18 limits self-service only). A cancelled
@@ -489,8 +503,7 @@ export type LinkBookingError =
   | "alreadyEnrolled"
   | "alreadyCheckedIn"
   | "alreadyBooked"
-  | "sessionFull"
-  | "bookingSeatsFull";
+  | "sessionFull";
 
 export type LinkBookingResult = { ok: true; booking: SessionBooking } | { ok: false; error: LinkBookingError };
 
@@ -535,8 +548,8 @@ export async function linkBookSession(
   // A class session takes the class's seats; a one-time session its own (Y16's revision rule).
   const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
   const target: BookingTarget = seatClass
-    ? { revision: false, mode: "INSTANT", maxBookingSeats: seatClass.maxBookingSeats, classGroup: seatClass }
-    : { revision: true, mode: "INSTANT", maxBookingSeats: session.maxBookingSeats, classGroup: session.classGroup };
+    ? { revision: false, mode: "INSTANT", classGroup: seatClass }
+    : { revision: true, mode: "INSTANT", classGroup: session.classGroup };
   const seat = await lockAndCheckSeat(tx, centerId, session, target);
   if (seat) return { ok: false, error: seat };
 
@@ -565,8 +578,7 @@ export type ResolveBookingError =
   | "studentBlocked"
   | "alreadyEnrolled"
   | "alreadyCheckedIn"
-  | "sessionFull"
-  | "bookingSeatsFull";
+  | "sessionFull";
 
 export type ResolveBookingResult =
   | { ok: true; booking: SessionBooking }
@@ -575,8 +587,11 @@ export type ResolveBookingResult =
 type ResolveOptions = {
   /** The teacher queue: the booking's class must be taught by this user. */
   teacherId?: string;
-  /** "teacher" on the teacher queue — recorded in the audit row. */
-  via?: "teacher";
+  /**
+   * Recorded in the audit row: "teacher" on the teacher queue, "joiningOption"
+   * when a changed joining option answered it (BUG2, `lib/db/joining-options.ts`).
+   */
+  via?: "teacher" | "joiningOption";
   now?: Date;
 };
 
@@ -842,7 +857,6 @@ export async function upcomingBookableSessions(
   centerId: string,
   classGroup: {
     id: string;
-    maxBookingSeats: number | null;
     /** Y6 — the seat limit's over-capacity settings (`classSeatLimit`). */
     overCapacityEnabled: boolean;
     maxStudents: number | null;
@@ -874,7 +888,7 @@ export async function upcomingBookableSessions(
     date: row.date,
     startTime: row.startTime,
     endTime: row.endTime,
-    seats: bookingSeatStatus(usage.get(row.id)!, cap, classGroup.maxBookingSeats),
+    seats: bookingSeatStatus(usage.get(row.id)!, cap),
   }));
 }
 

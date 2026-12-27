@@ -553,7 +553,6 @@ function forcedClassFields(ownerUserId: string, roomId: string) {
     acceptsNewStudents: false,
     requiresConfirmation: false,
     sessionBookingMode: "OFF" as const,
-    maxBookingSeats: null,
   };
 }
 

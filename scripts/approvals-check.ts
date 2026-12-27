@@ -56,6 +56,7 @@ import { pendingApprovalCounts, pendingTeacherApprovalCounts } from "../lib/db/a
 import { navForExperience, withPendingCount } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { joiningBookingCases } from "./lib/bug2-cases.ts";
 import { branchHoursCases, requestOfferCases, roomAvailabilityCases } from "./lib/aa14-request-cases.ts";
 import { addDays, dateKey, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { ownPendingRequests } from "../lib/db/own-requests.ts";
@@ -247,7 +248,6 @@ async function main() {
         lateThresholdMinutes: 10,
         requiresConfirmation: false,
         sessionBookingMode: null,
-        maxBookingSeats: null,
         note: null,
         contactPhone: null,
       }) as never,
@@ -573,6 +573,7 @@ async function main() {
   await branchHoursCases(prisma, check);
   await roomAvailabilityCases(prisma, check);
   await requestOfferCases(prisma, check);
+  await joiningBookingCases(prisma, check);
 }
 
 /**
@@ -727,7 +728,6 @@ async function checkOpenRequests(managerId: string): Promise<void> {
         lateThresholdMinutes: 10,
         requiresConfirmation: false,
         sessionBookingMode: "INSTANT",
-        maxBookingSeats: null,
         note: null,
         contactPhone: "+201001234567",
       }) as never,
@@ -746,7 +746,6 @@ async function checkOpenRequests(managerId: string): Promise<void> {
     acceptsNewStudents: true,
     requiresConfirmation: false,
     sessionBookingMode: "INSTANT" as const,
-    maxBookingSeats: null,
     ...period,
     slots,
   });

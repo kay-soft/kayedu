@@ -186,7 +186,6 @@ export function discoverClassById(
 ): Promise<
   | (DiscoverClassRow & {
       sessionBookingMode: SessionBookingMode;
-      maxBookingSeats: number | null;
     })
   | null
 > {
@@ -196,7 +195,6 @@ export function discoverClassById(
     select: {
       ...discoverClassSelect(centerId),
       sessionBookingMode: true,
-      maxBookingSeats: true,
     },
   });
 }

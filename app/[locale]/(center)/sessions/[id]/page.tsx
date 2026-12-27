@@ -29,6 +29,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { RevisionBookingButton } from "@/components/center/revision-booking-button";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
 import { sessionDiscountStamp, sessionDiscountView } from "@/lib/db/discounts";
 import { Badge } from "@/components/ui/badge";
@@ -428,6 +429,8 @@ export default async function SessionDetailPage({
   const canCancelSession = ctxCan(ctx, "session.cancel");
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
+  // BUG2 (note 3): a revision's online booking can be changed until it starts.
+  const canChangeBooking = canReschedule && session.kind === "REVISION" && displayStatus === "SCHEDULED";
   const hasActions =
     canEnd ||
     canDelete ||
@@ -589,10 +592,7 @@ export default async function SessionDetailPage({
                     ? t("revisionInfo.seats", { count: session.seatLimit })
                     : t("revisionInfo.seatsRooms"),
                   t("revisionInfo.booking", { mode: t(`newSession.revision.modes.${session.bookingMode ?? "OFF"}`) }),
-                  session.maxBookingSeats !== null ? t("revisionInfo.cap", { count: session.maxBookingSeats }) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                ].join(" · ")}
               </span>
             ) : null}
             {displayStatus === "RESCHEDULED" && session.rescheduledToId ? (
@@ -637,6 +637,9 @@ export default async function SessionDetailPage({
               />
               {canSetSessionDiscount ? (
                 <SessionDiscountButton sessionId={session.id} discount={sessionDiscount} />
+              ) : null}
+              {canChangeBooking ? (
+                <RevisionBookingButton sessionId={session.id} mode={session.bookingMode ?? "OFF"} />
               ) : null}
               {canDelete ? <DeleteSessionButton sessionId={session.id} /> : null}
             </ActionBar>

@@ -461,7 +461,6 @@ export async function rescheduleSession(
           kind: session.kind,
           seatLimit: session.seatLimit,
           bookingMode: session.bookingMode,
-          maxBookingSeats: session.maxBookingSeats,
         },
       });
       await writeSessionExtraRooms(tx, centerId, created.id, extraRoomIds);

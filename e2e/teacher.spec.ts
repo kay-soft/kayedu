@@ -449,8 +449,8 @@ test("Classes: Request a class shows the opening hours and free rooms, and refus
     await room.click();
     const marks = page.getByRole("option").filter({
       hasText: new RegExp(
-        [msg("TeacherRequests.availability.free"), msg("TeacherRequests.availability.busy")].map(escapeRegExp).join("|") +
-          `|${tPattern(appLocale, "TeacherRequests.availability.busyDates").source}`,
+        [msg("TeacherRequests.availability.free"), msg("RoomTimes.busy")].map(escapeRegExp).join("|") +
+          `|${tPattern(appLocale, "RoomTimes.busyDates").source}`,
       ),
     });
     await expect(marks.first()).toBeVisible();

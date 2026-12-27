@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { roomAvailabilityAction, type RoomAvailabilityAnswer } from "@/app/[locale]/(teacher)/teacher/room-availability-action";
+import { roomAvailabilityAction } from "@/app/[locale]/(teacher)/teacher/room-availability-action";
 import { Field } from "@/components/shared/field";
+import { ChosenRoomBusy, isBusy, RoomBusyNote, useRoomTimeText, type RoomClock } from "@/components/shared/room-times";
 import { Select } from "@/components/ui/select";
 import { closedIntervals, type DayHours } from "@/lib/branch-hours";
 import type { AvailabilityRequest, RoomChoice } from "@/lib/db/room-availability";
+import { cn } from "@/lib/utils";
 import { formatDay, formatNumber, formatTimeRange } from "@/lib/format";
 import type { BusyInterval } from "@/lib/scheduling";
+import { useLiveAnswer } from "@/lib/ui/use-live-answer";
+import type { OwnOverlapState } from "@/lib/validation/own-schedule";
 import type { TeacherActionState } from "@/lib/validation/teacher";
 
 /**
@@ -39,6 +42,11 @@ export type LiveAvailability = {
   limited: boolean;
   /** UI1: a question is on its way — the field says it is checking. */
   checking: boolean;
+  /** BUG2: the branch's clock, for "in 2 h" when the session is today; and how many weekly rows were asked about. */
+  clock: RoomClock;
+  rows: number;
+  /** BUG2 (note 4): the teacher's own sessions at exactly this day and time. */
+  own: OwnOverlapState | null;
 };
 
 const daysOf = (request: AvailabilityRequest | null) =>
@@ -51,42 +59,25 @@ const daysOf = (request: AvailabilityRequest | null) =>
  * a time that is no longer on screen.
  */
 export function useRoomAvailability(asked: Asked): LiveAvailability {
-  const [answer, setAnswer] = useState<{ asked: Asked; result: RoomAvailabilityAnswer | null } | null>(null);
-  const latest = useRef(0);
-  const key = asked.centerId === "" ? null : JSON.stringify(asked);
-
-  useEffect(() => {
-    if (!key) return;
-    const id = ++latest.current;
-    const sent = JSON.parse(key) as Asked;
-    const timer = setTimeout(() => {
-      roomAvailabilityAction(sent)
-        .then((result) => {
-          if (id === latest.current) setAnswer({ asked: sent, result });
-        })
-        .catch(() => {
-          // Advisory only: no answer is never a block — the server decides on submit.
-          if (id === latest.current) setAnswer({ asked: sent, result: null });
-        });
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [key]);
-
-  const result = answer?.asked.centerId === asked.centerId ? answer.result : null;
-  const sameDays = result !== null && daysOf(answer!.asked.request) === daysOf(asked.request);
-  const sameRequest = sameDays && JSON.stringify(answer!.asked.request) === JSON.stringify(asked.request);
-  const sameRooms = sameDays && answer!.asked.rooms.join() === asked.rooms.join();
+  const { last, checking } = useLiveAnswer(asked.centerId === "" ? null : asked, roomAvailabilityAction, 300);
+  const result = last?.asked.centerId === asked.centerId ? last.answer : null;
+  const sameDays = result !== null && daysOf(last!.asked.request) === daysOf(asked.request);
+  const sameRequest = sameDays && JSON.stringify(last!.asked.request) === JSON.stringify(asked.request);
+  const sameRooms = sameDays && last!.asked.rooms.join() === asked.rooms.join();
   const hours = sameDays ? result.hours : null;
   const hoursByDay = sameDays ? result.hoursByDay : [];
   return {
-    rooms: (result?.rooms ?? []).map((room) => (sameRequest ? room : { ...room, busy: null })),
+    rooms: (result?.rooms ?? []).map((room) => (sameRequest ? room : { ...room, busy: null, free: [] })),
     busy: [...closedIntervals(hours), ...(sameRooms ? result.taken : [])],
     busyByDay: hoursByDay.map((day, index) => [...closedIntervals(day), ...(sameRooms ? (result!.takenByDay[index] ?? []) : [])]),
     hours,
     hoursByDay,
     confirmDays: result?.confirmDays ?? null,
     limited: result?.limited ?? false,
-    checking: key !== null && (answer === null || JSON.stringify(answer.asked) !== key),
+    checking,
+    clock: sameRequest && result.nowMinutes !== null ? { nowMinutes: result.nowMinutes, receivedAt: last!.receivedAt } : null,
+    rows: asked.request?.kind === "class" ? asked.request.slots.length : 1,
+    own: sameRequest ? result.own : null,
   };
 }
 
@@ -96,8 +87,10 @@ export const wishedRooms = (value: string): string[] => (value === "" ? [] : val
 /**
  * The room a teacher would like (Y9's wish): the branch's active rooms with
  * their seats, then the pairs it can join, each marked free or busy at the
- * proposal's times. A busy one can still be chosen; a red line says what that
- * means.
+ * proposal's times. A busy one is red and says when it can hold this session
+ * (BUG2, note 2); it can still be chosen — a red panel says what that means, with
+ * the free time as a button that fills the form's own time field (`onUseTime`).
+ * Busy or free and the seats only: never who has the room.
  */
 export function RoomWishField({
   idPrefix,
@@ -105,6 +98,7 @@ export function RoomWishField({
   value,
   onChange,
   error,
+  onUseTime,
 }: {
   idPrefix: string;
   availability: LiveAvailability;
@@ -112,17 +106,17 @@ export function RoomWishField({
   onChange: (value: string) => void;
   /** Already translated. */
   error?: string;
+  /** Puts a free time in the form's time field (a class: in that weekly row). */
+  onUseTime?: (row: number, startTime: string) => void;
 }) {
   const t = useTranslations("TeacherRequests.availability");
   const locale = useLocale();
   const [preferredRoomId = "", ...extraRoomIds] = wishedRooms(value);
   const chosen = availability.rooms.find((room) => room.roomIds.join() === value) ?? null;
   const checked = availability.rooms.some((room) => room.busy !== null);
-
-  const busyLabel = (busy: NonNullable<RoomChoice["busy"]>) =>
-    busy.of > 1
-      ? t("busyDates", { count: busy.dates, dates: formatNumber(busy.dates, locale), total: formatNumber(busy.of, locale) })
-      : t("busy");
+  const text = useRoomTimeText(availability.clock);
+  const nameOf = (room: RoomChoice) =>
+    room.capacity > 0 ? t("roomSeats", { room: room.name, count: room.capacity, seats: formatNumber(room.capacity, locale) }) : room.name;
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -145,34 +139,23 @@ export function RoomWishField({
             ...availability.rooms.map((room) => ({
               value: room.roomIds.join(","),
               label: (
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <span className="min-w-0 break-words">
-                    {room.capacity > 0
-                      ? t("roomSeats", { room: room.name, count: room.capacity, seats: formatNumber(room.capacity, locale) })
-                      : room.name}
-                  </span>
-                  {room.busy === null ? null : room.busy.dates > 0 ? (
-                    <span className="text-xs font-medium text-danger-fg">{busyLabel(room.busy)}</span>
+                <span className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2", isBusy(room) && "text-danger-fg")}>
+                  <span className="min-w-0 break-words">{nameOf(room)}</span>
+                  {room.busy === null ? null : isBusy(room) ? (
+                    <RoomBusyNote choice={room} text={text} rows={availability.rows} />
                   ) : (
                     <span className="text-xs font-medium text-success-fg">{t("free")}</span>
                   )}
                 </span>
               ),
+              selectedLabel: <span className={isBusy(room) ? "text-danger-fg" : undefined}>{nameOf(room)}</span>,
             })),
           ]}
         />
       </Field>
-      {chosen?.busy && chosen.busy.dates > 0 ? (
-        <p role="status" className="text-xs font-medium text-danger-fg">
-          {chosen.busy.of > 1
-            ? t("chosenBusyDates", {
-                count: chosen.busy.dates,
-                dates: formatNumber(chosen.busy.dates, locale),
-                total: formatNumber(chosen.busy.of, locale),
-              })
-            : t("chosenBusy")}
-        </p>
-      ) : null}
+      <ChosenRoomBusy choice={chosen} text={text} rows={availability.rows} onUseTime={onUseTime}>
+        {t("askAnyway")}
+      </ChosenRoomBusy>
     </div>
   );
 }

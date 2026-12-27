@@ -11,6 +11,7 @@ import {
   type TermOption,
 } from "@/components/center/class-period-fields";
 import { RoomSetPicker, type RoomOption } from "@/components/center/room-set-picker";
+import type { RoomsFree } from "@/components/center/use-rooms-free";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormSection } from "@/components/shared/dialog-shell";
 import { ToggleRow } from "@/components/settings/toggle-row";
@@ -19,7 +20,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { useDraftState } from "@/lib/client/form-draft";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { MAX_BOOKING_SEATS, MAX_LATE_THRESHOLD_MINUTES } from "@/lib/validation/classes";
+import { MAX_LATE_THRESHOLD_MINUTES } from "@/lib/validation/classes";
 import { useSystemDefaults } from "@/components/center/use-system-defaults";
 import type { SystemDefaults } from "@/lib/catalog";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres, splitShare } from "@/lib/money";
@@ -44,8 +45,6 @@ export type ClassFieldsValues = {
   requiresConfirmation: boolean;
   /** F6 — single-session attendance online. */
   sessionBookingMode: SessionBookingMode;
-  /** F6 — the per-session booking cap as typed ("" = none). */
-  maxBookingSeats: string;
   /** Y6 — "Allow more students than the room holds". */
   overCapacityEnabled: boolean;
   /** Y6 — the maximum as typed ("" while off; "0" = no limit). */
@@ -86,8 +85,8 @@ export type ClassPlacementInputs = {
  *   own page);
  * - **Pricing & centre cut**, **Attendance** (the late threshold) and
  *   **Joining** (F6 — accept new students, how enrolment is confirmed,
- *   single-session booking and its optional cap, and the seat limit the room
- *   set gives, read-only).
+ *   single-session booking, and the seat limit the room set gives,
+ *   read-only).
  *
  * Two columns from `lg`, one below. Shared between the New class dialog and
  * the Edit class dialog, exactly like `student-fields.tsx` is shared between
@@ -108,6 +107,8 @@ export function ClassFields({
   scheduleSection,
   placementNotice,
   onPlacementChange,
+  roomsFree,
+  onUseRoomTime,
 }: {
   idPrefix: string;
   values: ClassFieldsValues;
@@ -135,6 +136,10 @@ export function ClassFields({
   placementNotice?: ReactNode;
   /** Room set or period changed — the form re-previews conflicts. */
   onPlacementChange?: (next: ClassPlacementInputs) => void;
+  /** BUG2 — which rooms are busy at the class's weekly times over its period. */
+  roomsFree?: RoomsFree;
+  /** BUG2 — puts a free time in that weekly row (New class; an existing class edits its rows on its page). */
+  onUseRoomTime?: (row: number, startTime: string) => void;
 }) {
   const t = useTranslations("Classes.fields");
   const tSections = useTranslations("Classes.sections");
@@ -157,7 +162,6 @@ export function ClassFields({
     endDate: values.endDate,
   });
   const roomSet = placement;
-  const [bookingMode, setBookingMode] = useDraftState<SessionBookingMode>(`${idPrefix}.bookingMode`, values.sessionBookingMode);
   function changePlacement(patch: Partial<ClassPlacementInputs>) {
     const next = { ...placement, ...patch };
     setPlacement(next);
@@ -230,6 +234,8 @@ export function ClassFields({
             roomError={error("roomId")}
             extraError={error("extraRoomIds")}
             onChange={(next) => changePlacement(next)}
+            free={roomsFree}
+            onUseTime={onUseRoomTime}
           />
       </FormSection>
 
@@ -373,35 +379,12 @@ export function ClassFields({
             <Select
               id={`${idPrefix}-sessionBookingMode`}
               name="sessionBookingMode"
-              value={bookingMode}
-              onValueChange={(next) => setBookingMode(next as SessionBookingMode)}
+              defaultValue={values.sessionBookingMode}
             >
               <option value="OFF">{t("bookingOff")}</option>
               <option value="INSTANT">{t("modeInstant")}</option>
               <option value="APPROVAL">{t("modeApproval")}</option>
             </Select>
-          </Field>
-
-          <Field
-            id={`${idPrefix}-maxBookingSeats`}
-            label={t("maxBookingSeats")}
-            hint={t("maxBookingSeatsHint")}
-            optional
-            error={error("maxBookingSeats")}
-          >
-            <Input
-              id={`${idPrefix}-maxBookingSeats`}
-              name="maxBookingSeats"
-              type="number"
-              dir="ltr"
-              inputMode="numeric"
-              min={1}
-              max={MAX_BOOKING_SEATS}
-              step={1}
-              defaultValue={values.maxBookingSeats}
-              disabled={bookingMode === "OFF"}
-              aria-invalid={fieldErrors?.maxBookingSeats ? true : undefined}
-            />
           </Field>
 
           <div className="flex flex-col gap-2">
@@ -467,10 +450,6 @@ export function ClassFields({
               />
             </Field>
           </FieldGrid>
-        ) : null}
-        {/* A disabled input posts nothing; keep the stored cap while booking is off. */}
-        {bookingMode === "OFF" ? (
-          <input type="hidden" name="maxBookingSeats" value={values.maxBookingSeats} />
         ) : null}
       </FormSection>
     </div>

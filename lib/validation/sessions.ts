@@ -15,11 +15,13 @@ import {
   confirmConflictsField,
   extraRoomIdsField,
   type SlotConflictState,
+  confirmJoiningField,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
 import { payoutMethodField } from "./paid-with.ts";
 import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
+import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
 
 /**
  * Session, attendance, payment and Reception Desk schemas (M5). Every Server
@@ -241,6 +243,14 @@ export const sessionRoomsSchema = z.object({
   confirmConflicts: confirmConflictsField,
 });
 
+/** BUG2 (note 3) — how students book a revision, changed after it was made. */
+export const revisionBookingSchema = z.object({
+  ...base,
+  sessionId: recordId,
+  bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }),
+  confirmJoining: confirmJoiningField,
+});
+
 // ── New session: an extra session on a class, or a one-time one (R5) ──────
 
 /** A manual session needs a primary room in both modes (R3 room set). */
@@ -270,7 +280,7 @@ const newSessionSlotFields = {
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
 
-/** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
+/** A revision's seat limit: blank = none, else a whole number 1–10000. */
 const optionalSeats = (message: string) =>
   z
     .string()
@@ -289,30 +299,27 @@ const optionalSeats = (message: string) =>
 
 /**
  * Y16 (D-Y16) — "Revision" in New session (and on a teacher's session request
- * approval): its own seat limit (blank = the room set), booking mode (Instant
- * by default) and an optional booking cap. Unticked, nothing here is used.
+ * approval): its own seat limit (blank = the room set) and booking mode
+ * (Instant by default). Unticked, nothing here is used.
  */
 const revisionFields = {
   revision: checkbox,
   seatLimit: optionalSeats("invalidSeatLimit"),
   bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("INSTANT"),
-  maxBookingSeats: optionalSeats("invalidBookingCap"),
 };
 
 export type RevisionInput = {
   seatLimit: number | null;
   bookingMode: "OFF" | "INSTANT" | "APPROVAL";
-  maxBookingSeats: number | null;
 };
 
 function revisionFrom(value: {
   revision: boolean;
   seatLimit: number | null;
   bookingMode: RevisionInput["bookingMode"];
-  maxBookingSeats: number | null;
 }): RevisionInput | undefined {
   if (!value.revision) return undefined;
-  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode, maxBookingSeats: value.maxBookingSeats };
+  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode };
 }
 
 /**
@@ -579,6 +586,8 @@ export type SessionActionState = SlotConflictState & {
     | "hoursChanged"
     | "roomsUpdated"
     | "closed"
+    // BUG2 (note 3) — a revision's own online booking changed.
+    | "bookingChanged"
     // Y11 (D-Y11) — the session-wide discount was set / cleared.
     | "discountSet"
     | "discountCleared"
@@ -591,6 +600,10 @@ export type SessionActionState = SlotConflictState & {
   errorNames?: string;
   /** AA6 — with `hasPayments`: who has paid, to void or refund first. */
   paidStudents?: PaidStudent[];
+  /** BUG2 (note 3) — with `joiningNeedsConfirmation`/`joiningNotAllowed`: the waiting requests the change would answer. */
+  joining?: JoiningNumbers;
+  /** BUG2 — what the change did to them. */
+  joined?: JoiningReport;
   /** The replacement session a reschedule created (M15) — for a link to it. */
   newSessionId?: string;
   /** Reception check-in (R7): the status the server stored — decided from the clock (R2), never client-sent. */

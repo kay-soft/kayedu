@@ -6,20 +6,18 @@ import { z } from "zod";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { previewClassSessions, previewManualSession, previewNewClassSessions } from "@/lib/db/class-sessions";
-import { hoursConflicts } from "@/lib/db/branch-hours";
 import { prisma } from "@/lib/db/client";
+import { roomAvailability, type RoomAvailability } from "@/lib/db/room-availability";
 import { resolveRoomSet } from "@/lib/db/room-sets";
-import { describeConflicts, loadBusySessions, loadSessionOccupancy } from "@/lib/db/slot-conflicts";
+import { describeConflicts, loadBusySessions } from "@/lib/db/slot-conflicts";
+import { previewSessionMove } from "@/lib/db/slot-preview";
 import { scoped } from "@/lib/db/scoped";
-import { effectiveRoomIds } from "@/lib/rooms";
 import {
   addDays,
   busyByWeekday,
   busyOnDate,
   centreTimeZone,
-  dateKey,
   dayMarker,
-  findSessionConflicts,
   MAX_CLASS_PERIOD_DAYS,
   todayInTimezone,
   CONFLICT_POLICY,
@@ -234,27 +232,8 @@ export async function checkSlotConflictsAction(
     const startTime = value.startTime ?? session.startTime;
     const endTime = value.endTime ?? session.endTime;
     if (!isValidTimeRange(startTime, endTime)) return { ...NONE, policy };
-    const roomId = value.roomId === undefined ? session.roomId : value.roomId;
-    const extraRoomIds =
-      value.roomId === undefined ? session.extraRooms.map((extra) => extra.roomId) : (value.extraRoomIds ?? []);
-    const existing = await loadSessionOccupancy(prisma, centerId, locale, date, date);
-    // AA14 (U2): a new day or time outside the opening hours; not a change of rooms alone.
-    const moved = dateKey(date) !== dateKey(session.date) || startTime !== session.startTime || endTime !== session.endTime;
-    const outside = moved ? await hoursConflicts(prisma, centerId, [{ date, startTime, endTime }]) : [];
-    const clashes = findSessionConflicts(
-      {
-        classGroupId: session.classGroupId,
-        excludeSessionId: value.sessionId,
-        teacherId: session.teacherId,
-        roomId,
-        roomIds: effectiveRoomIds(roomId, extraRoomIds),
-        date,
-        startTime,
-        endTime,
-      },
-      existing,
-    ).map((conflict) => ({ ...conflict, date: dateKey(date) }));
-    conflicts = [...outside, ...clashes];
+    const rooms = value.roomId === undefined ? undefined : { roomId: value.roomId, extraRoomIds: value.extraRoomIds ?? [] };
+    conflicts = await previewSessionMove(prisma, centerId, { id: value.sessionId, ...session }, { date, startTime, endTime, rooms }, locale);
   }
 
   return {
@@ -348,4 +327,51 @@ export async function checkBusyTimesAction(input: BusyTimesInput): Promise<BusyT
     excludeClassGroupId: value.excludeClassGroupId ?? null,
   });
   return { intervals: [], byDay: busyByWeekday(sessions) };
+}
+
+// ── Which rooms are free (BUG2, note 2) ────────────────────────────────────
+
+const looseDay = z.union([day, z.literal("")]);
+const looseTime = z.union([time, z.literal("")]);
+
+const roomsInputSchema = z.object({
+  /** The rooms chosen so far: they are answered for as one set too. */
+  rooms: roomIds,
+  request: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("session"), date: looseDay, startTime: looseTime, endTime: looseTime }),
+    z.object({
+      kind: z.literal("class"),
+      slots: z.array(z.object({ dayOfWeek: z.number().int().min(0).max(6), startTime: looseTime, endTime: looseTime })).max(14),
+      startDate: looseDay,
+      endDate: looseDay,
+    }),
+  ]),
+  /** What is being edited: it, and its own class, are never their own clash. */
+  sessionId: id.nullish(),
+  classGroupId: id.nullish(),
+});
+
+export type RoomsFreeInput = z.input<typeof roomsInputSchema>;
+
+/**
+ * `checkRoomsFreeAction` (BUG2, D-BUG2-2) — which of the branch's rooms are
+ * busy from the session's start to its end, and when each can hold it: what
+ * `RoomSetPicker` marks red before anything is chosen. **Read-only and
+ * advisory**, with the permission of the write it serves and the active
+ * branch's `centerId` only. The same read as a teacher's request
+ * (`lib/db/room-availability.ts`): times, never who has the room — the clash
+ * itself, with its class and teacher, is `checkSlotConflictsAction`'s.
+ */
+export async function checkRoomsFreeAction(input: RoomsFreeInput): Promise<RoomAvailability | null> {
+  const parsed = roomsInputSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const { rooms, request, sessionId, classGroupId } = parsed.data;
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx)) return null;
+  if (!ctxCan(ctx, request.kind === "session" ? "session.manage" : "class.manage")) return null;
+  return roomAvailability(prisma, ctx.center.id, request, {
+    chosenRoomIds: rooms,
+    checkTimes: true,
+    staff: { sessionId: sessionId ?? null, classGroupId: classGroupId ?? null },
+  });
 }

@@ -48,6 +48,7 @@ import {
   updateSessionRooms,
   type DatedConflict,
 } from "@/lib/db/sessions";
+import { changeRevisionBooking } from "@/lib/db/joining-options";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { claimStudentCode } from "@/lib/db/students";
@@ -68,6 +69,7 @@ import {
   refundPaymentSchema,
   rescheduleSessionSchema,
   sessionRoomsSchema,
+  revisionBookingSchema,
   sessionHoursSchema,
   setAttendanceSchema,
   voidPaymentSchema,
@@ -1200,6 +1202,41 @@ export async function updateSessionRoomsAction(
   };
 }
 
+/**
+ * BUG2 (note 3, D-BUG2-5) — how students book one revision, changed on its page.
+ * `session.manage`, like its other edits; the requests waiting under the old way
+ * are answered with it, which is the Approvals right (`lib/db/joining-options.ts`).
+ */
+export async function changeRevisionBookingAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx, db } = scope;
+  if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
+
+  const parsed = revisionBookingSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, sessionId, bookingMode, confirmJoining } = parsed.data;
+
+  // Scoped first (centerId + the visibility window); the writer reads it again under its lock.
+  if (!(await db.sessions.findForEdit(sessionId))) return NOT_FOUND;
+  const result = await changeRevisionBooking(prisma, ctx.center.id, sessionId, bookingMode, {
+    actorUserId: ctx.user.id,
+    joining: { canResolve: ctxCan(ctx, "approvals.manage"), confirmed: confirmJoining },
+  });
+  if (!result.ok) return "joining" in result ? { error: result.error, joining: result.joining } : { error: result.error };
+
+  revalidateSessionDetail(locale, sessionId);
+  revalidateSessionList(locale);
+  if (result.joining) {
+    revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+    revalidatePath(`/${locale}${ROUTES.teacherApprovals}`);
+  }
+  return { status: "bookingChanged", joined: result.joining ?? undefined };
+}
+
 /** Which field of the Change hours dialog a refusal belongs to. */
 const HOURS_FIELD_ERRORS: Record<string, string> = {
   startHasPassed: "startTime",
@@ -1297,9 +1334,8 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   priceRequired: "price",
   invalidCut: "shareValue",
   cutRequired: "shareValue",
-  // Y16 — a revision's own numbers.
+  // Y16 — a revision's own seat limit.
   invalidSeatLimit: "seatLimit",
-  invalidBookingCap: "maxBookingSeats",
 };
 
 /**

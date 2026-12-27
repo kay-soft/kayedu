@@ -409,7 +409,6 @@ export default async function ApprovalsPage({
                     ...(details.lateThresholdMinutes !== null ? { lateThresholdMinutes: String(details.lateThresholdMinutes) } : {}),
                     ...(details.requiresConfirmation !== null ? { requiresConfirmation: details.requiresConfirmation } : {}),
                     ...(details.sessionBookingMode ? { sessionBookingMode: details.sessionBookingMode } : {}),
-                    ...(details.maxBookingSeats !== null ? { maxBookingSeats: String(details.maxBookingSeats) } : {}),
                     ...(details.startDate && details.endDate ? { startDate: details.startDate, endDate: details.endDate } : {}),
                     ...wishedRooms(details),
                   },
@@ -467,11 +466,7 @@ export default async function ApprovalsPage({
                         details.sessionBookingMode
                           ? {
                               label: t("teacherRequests.bookingMode"),
-                              value:
-                                t(`teacherRequests.booking.${details.sessionBookingMode}`) +
-                                (details.maxBookingSeats !== null
-                                  ? ` · ${t("teacherRequests.seatCap", { count: details.maxBookingSeats })}`
-                                  : ""),
+                              value: t(`teacherRequests.booking.${details.sessionBookingMode}`),
                             }
                           : null,
                       ])}

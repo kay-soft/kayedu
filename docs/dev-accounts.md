@@ -91,11 +91,11 @@ Three existing term-long classes take single-session bookings. Each has sessions
 
 | Branch | Class | Booking | Test with |
 |---|---|---|---|
-| Center 60 — Downtown | **English · Grade 6** (Karim, Wednesdays 16:00–17:30) | **Instant**, at most **3** bookings per session | `student.nasrcity@…` (Mariam) — the fourth booking on one session is refused |
-| Center 60 — Downtown | **English · Grade 10** (American, Karim, Thursdays 17:00–19:00) | **Instant**, no booking cap (only the room's seats) | `student.nasrcity@…` (Mariam) |
+| Center 60 — Downtown | **English · Grade 6** (Karim, Wednesdays 16:00–17:30) | **Instant** (only the room's seats limit it) | `student.nasrcity@…` (Mariam) |
+| Center 60 — Downtown | **English · Grade 10** (American, Karim, Thursdays 17:00–19:00) | **Instant** (only the room's seats limit it) | `student.nasrcity@…` (Mariam) |
 | Center 60 — Nasr City | **Mathematics · Grade 12** (Hesham, Sundays 15:00–17:00) | **Needs approval** — the booking waits in Nasr City's Approvals and Hesham's own queue | `student.downtown@…` (Youssef); approve as `manager.nasrcity@…` or Hesham, `teacher.shared@…` |
 
-To reach a cap of 3 on one session, book it as Mariam, then as Youssef and Farida (`student.both@…`), then try a fourth student — or a fresh sign-up. `seed:verify` asserts the three classes, their modes and caps, that each has sessions in the coming two weeks, and that its enrolments leave seats free.
+There is no separate cap on bookings since BUG2 (D-BUG2-8): only the seats count. `seed:verify` asserts the three classes and their modes, that each has sessions in the coming two weeks, and that its enrolments leave seats free.
 
 ## Family links and the two dev parent codes (F3)
 
@@ -206,7 +206,7 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 | Where | What | Use it to test |
 |---|---|---|
-| Center 60 — Downtown (`manager.downtown@…`) | **Walid Ashour's** (`teacher.new@…`, no branch) pending class request: Physics · Grade 12, Thursdays 13:00–15:00 and Sundays 13:00–14:30, a period two weeks ahead for 90 days, 180 EGP proposed, enrolment needs approval, single sessions online with 4 seats, his phone | Approvals → Class requests: the card's **About the teacher** (Not a teacher here, his phone, no ratings, 0 classes here). **Approve** → the New class dialog prefilled; change a time, pick a room, set the price → **Create class and approve**: the class exists, the request is approved and Walid is a teacher at Downtown (Teachers list). Or **Decline** with **Block requests from this teacher**, then see him in Settings → General → Blocked from sending requests |
+| Center 60 — Downtown (`manager.downtown@…`) | **Walid Ashour's** (`teacher.new@…`, no branch) pending class request: Physics · Grade 12, Thursdays 13:00–15:00 and Sundays 13:00–14:30, a period two weeks ahead for 90 days, 180 EGP proposed, enrolment needs approval, single sessions by approval, his phone | Approvals → Class requests: the card's **About the teacher** (Not a teacher here, his phone, no ratings, 0 classes here). **Approve** → the New class dialog prefilled; change a time, pick a room, set the price → **Create class and approve**: the class exists, the request is approved and Walid is a teacher at Downtown (Teachers list). Or **Decline** with **Block requests from this teacher**, then see him in Settings → General → Blocked from sending requests |
 | Center 60 — Nasr City (`manager.nasrcity@…`) | **Salma Reda's** (`teacher.nasrcity@…`) pending session request: an extra session on her English · Grade 11 class, 8 days ahead, 18:00–19:30, preferred room Room C | Approvals → Session requests: **Approve** → the New session dialog with the room prefilled → **Create session and approve** |
 | `/teacher/centers` as `teacher.downtown@…` | Every active branch, Downtown marked **You teach here** | Request a class or a one-time session at Nasr City or Al Nokhba (approving makes them a teacher there) |
 | Settings → General (`manager.downtown@…`) | **Teacher requests** switch (on) | Turn it off: a teacher who doesn't work at Downtown sees "This branch isn't taking requests right now"; Downtown's trusted teachers still can |
@@ -361,7 +361,7 @@ Two people a branch registered who have **never signed in** — no email, no log
 | Where | What | Use it to test |
 |---|---|---|
 | Downtown → Sessions, 16 days ahead (`manager.downtown@…`) | **Physics · Grade 12** class revision, 10:00–13:00, **60 seats**, Instant, EGP 120 (its own price), badged **Revision**; 3 bookings (student.nasrcity, student.downtown, an enrolled student) | The session page's seats and booking line; Booked — not arrived; the class page's Upcoming sessions does not list it |
-| Nasr City → Sessions, 17 days ahead (`manager.nasrcity@…`) | One-time **Biology final revision** (Omar), 11:00–13:30, **Needs approval**, at most 40 online; 3 requests, 1 confirmed | Approvals → Bookings: two pending requests on a one-time session; approve or decline |
+| Nasr City → Sessions, 17 days ahead (`manager.nasrcity@…`) | One-time **Biology final revision** (Omar), 11:00–13:30, **Needs approval**; 3 requests, 1 confirmed | Approvals → Bookings: two pending requests on a one-time session; approve or decline |
 | `student.downtown@…` → Discover → **Revisions** | Both revisions with date, time, subject, grade, teacher, branch, price and a seat status | Filters (branch, grade, subject, day); open a card → the revision page; a new account books the Downtown one |
 | `/explore?view=revisions` (signed out) | The same two revisions (both branches are listed) | **Sign in to book** goes through sign-in to the Discover revision page |
 | `/explore` → a class card → **Hesham Mansour** | teacher.shared's **profile**: bio, Teaches, Grades, classes at Downtown and Nasr City | `teacher.shared@…` → Centers profile → **Public profile**: hide it → the links open his page at each branch; the photo choice lists branches with a photo |

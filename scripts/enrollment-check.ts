@@ -22,6 +22,7 @@
  * (`answerClassRequest`, `acceptOffer` — AA14) — against a throwaway
  * center. Needs a reachable database and cleans up after itself.
  */
+import { joiningEnrolmentCases } from "./lib/bug2-cases.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
 import { readFileSync } from "node:fs";
@@ -171,6 +172,7 @@ async function makeSession(
 
 async function main() {
   await cleanup();
+  await joiningEnrolmentCases(prisma, check);
 
   console.log("Pure capacity/cooldown primitives (lib/capacity.ts)");
 

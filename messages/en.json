@@ -1094,8 +1094,6 @@
       "sessionBookingMode": "Single-session attendance online",
       "sessionBookingModeHint": "Lets a student who is not enrolled book one session. They pay at the desk when they arrive.",
       "bookingOff": "Off",
-      "maxBookingSeats": "Max single-session seats per session",
-      "maxBookingSeatsHint": "Leave empty for no extra limit — the seat limit still applies.",
       "seatLimit": "Seat limit",
       "seatLimitValue": "{count} seats",
       "seatLimitUnlimited": "No limit — a room has no capacity set",
@@ -1306,7 +1304,6 @@
       "tooManySlots": "That is too many weekly rows.",
       "fixedAbovePrice": "The branch's fixed cut can't be more than the price. Lower the cut or raise the price.",
       "invalidBookingMode": "Choose how single sessions can be booked.",
-      "invalidBookingSeats": "Enter a whole number from 1 to 1000, or leave it empty.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
       "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
       "maxStudentsBelowRoom": "The maximum must be at least what the rooms hold, or 0 for no limit.",
@@ -1812,7 +1809,6 @@
       "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "sessionFullOn": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
       "sessionFull": "This session is full — every seat is taken.",
-      "bookingSeatsFull": "Every single-session seat of this session is taken.",
       "alreadyEnrolled": "This student is already enrolled in this class.",
       "alreadyBooked": "This student already has a booking or a request for this session.",
       "alreadyCheckedIn": "This student is already checked in to this session.",
@@ -1851,7 +1847,6 @@
       },
       "revisionNoEnrol": "Nobody enrolls through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
-      "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
       "invalidBookingMode": "Pick how online booking works.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "systemRequired": "Choose an education system.",
@@ -1944,8 +1939,6 @@
           "APPROVAL": "Needs approval",
           "OFF": "Off"
         },
-        "cap": "Most bookings online",
-        "capHint": "Optional — leave blank for no limit beyond the seats.",
         "price": "Price for this revision (EGP)",
         "priceHint": "Leave blank to charge the class's price.",
         "classNote": "The branch's cut is the class's; change it for this session on its page after saving.",
@@ -1992,12 +1985,18 @@
     "revisionInfo": {
       "seats": "{count, plural, one {# seat} other {# seats}}",
       "seatsRooms": "Seats: what the rooms hold",
-      "booking": "Online booking: {mode}",
-      "cap": "at most {count} booked online"
+      "booking": "Online booking: {mode}"
     },
     "backdated": {
       "badge": "Added late",
       "notice": "This session was added after its date. Record its attendance and payments now; it closes when you end it, or at the end of the day it was added."
+    },
+    "revisionBooking": {
+      "button": "Online booking",
+      "title": "Online booking for this revision",
+      "description": "How students book this revision. Bookings you already accepted stay as they are.",
+      "field": "Online booking",
+      "saved": "Online booking changed."
     }
   },
   "Reception": {
@@ -2496,7 +2495,6 @@
         "alreadyEnrolled": "This student is enrolled in the class now — they don't need a booking.",
         "alreadyCheckedIn": "This student is already checked in to the session.",
         "sessionFull": "This session is full — every seat is taken by enrolled students, bookings or walk-ins.",
-        "bookingSeatsFull": "All the seats this class keeps for single-session bookings are taken for this session.",
         "bookingOff": "Booking is closed for this class.",
         "failed": "Something went wrong. Try again."
       }
@@ -2525,7 +2523,6 @@
         "INSTANT": "Instant",
         "APPROVAL": "Needs approval"
       },
-      "seatCap": "{count, plural, one {# seat} other {# seats}} per session",
       "preferredRoom": "Preferred room",
       "oneOffHeadline": "Requests a one-time session",
       "emptyFiltered": "No requests from this teacher here",
@@ -4303,7 +4300,6 @@
         "alreadyBooked": "You already booked this session.",
         "bookingLimit": "You have 10 open session bookings — the most allowed. Cancel one or wait until one has happened.",
         "sessionFull": "This session is full.",
-        "bookingSeatsFull": "All the seats this class keeps for single-session bookings are taken for this session.",
         "failed": "Something went wrong. Try again."
       }
     },
@@ -5068,6 +5064,9 @@
         "reschedule": "Session rescheduled",
         "rooms": {
           "update": "Session rooms changed"
+        },
+        "booking": {
+          "update": "Revision booking changed"
         },
         "discount": {
           "set": "Session discount set",
@@ -7290,8 +7289,6 @@
       "bookingInstant": "Instant",
       "bookingApproval": "Needs approval",
       "bookingOff": "Off",
-      "maxBookingSeats": "Single-session seats per session",
-      "maxBookingSeatsHint": "Empty = as many as the rooms allow.",
       "note": "Note to the branch",
       "notePlaceholder": "Anything else the branch should know",
       "branchDecides": "The branch chooses the rooms and its share, and can change anything before it creates the class.",
@@ -7347,7 +7344,6 @@
       "endBeforeStart": "The end date must be on or after the start date.",
       "periodTooLong": "A class period can be at most a year long.",
       "invalidBookingMode": "Choose how single sessions are booked.",
-      "invalidBookingSeats": "Enter a whole number from 1, or leave it empty.",
       "slotsRequired": "Add at least one weekly time.",
       "slotOverlap": "Two times on the same day overlap.",
       "tooManySlots": "That is too many weekly times.",
@@ -7383,10 +7379,7 @@
       "none": "No preference",
       "roomSeats": "{room} · {count, plural, one {{seats} seat} other {{seats} seats}}",
       "free": "Free",
-      "busy": "Busy at this time",
-      "busyDates": "Busy on {dates} of {total} dates",
-      "chosenBusy": "This room is busy at this time. You can still ask for it, but the branch will have to find another room.",
-      "chosenBusyDates": "This room is busy on {dates} of {total} dates. You can still ask for it, but the branch will have to find another room.",
+      "askAnyway": "You can still ask for this room, but the branch will have to find another one.",
       "hoursDay": "Open {hours} on {day}",
       "closedDay": "The branch is closed on {day}",
       "hoursTitle": "Opening hours:",
@@ -9087,7 +9080,6 @@
       "alreadyCheckedIn": "You're already checked in to this session.",
       "sessionUnavailable": "This session has started or is no longer open.",
       "sessionFull": "This session is full.",
-      "bookingSeatsFull": "This session is full.",
       "classFull": "This class is full.",
       "notFound": "This session is no longer open.",
       "busy": "Something else was saving at the same moment. Try again.",
@@ -9347,7 +9339,6 @@
       "cut": "Branch's cut",
       "maxStudents": "Most students",
       "bookingMode": "Single sessions online",
-      "bookingSeats": "Single-session seats",
       "revision": "Revision"
     },
     "type": {
@@ -9370,7 +9361,6 @@
     "revisionYes": "Yes",
     "revisionNo": "No",
     "revisionSeats": "{count, plural, one {# seat} other {# seats}}",
-    "revisionBookings": "at most {count, plural, one {# booking} other {# bookings}}",
     "moneyPrice": "Price {price}",
     "moneyBranch": "the branch takes {amount}",
     "moneyYou": "you receive {amount}",
@@ -10171,6 +10161,46 @@
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "premiumRequired": "Your workspace is read-only until Premium is active again.",
       "workspaceArchived": "This workspace is archived, so it can't be changed."
+    }
+  },
+  "RoomTimes": {
+    "busy": "Busy at this time",
+    "busyDates": "Busy on {dates} of {total} dates",
+    "chosenBusy": "{rooms}: busy at this time.",
+    "chosenBusyDates": "{rooms}: busy on {dates} of {total} dates.",
+    "freeFrom": "Free from {time}",
+    "freeFromDay": "{day}: free from {time}",
+    "notFree": "Not free for the rest of the day",
+    "notFreeDay": "{day}: not free for the rest of the day",
+    "useTime": "Use this time",
+    "inHours": "in {hours} h",
+    "inMinutes": "in {minutes} min",
+    "inBoth": "in {hours} h {minutes} min"
+  },
+  "Joining": {
+    "title": "Save and answer {count, plural, one {# waiting request} other {# waiting requests}}?",
+    "approveEnrolments": "This will approve {count, plural, one {# request} other {# requests}} to join the class.",
+    "approveBookings": "This will approve {count, plural, one {# single-session request} other {# single-session requests}}.",
+    "declineEnrolments": "This will decline {count, plural, one {# request} other {# requests}} to join the class.",
+    "declineBookings": "This will decline {count, plural, one {# single-session request} other {# single-session requests}}.",
+    "approveHint": "The oldest go first, while there are seats. Any that can't be approved stay in Approvals.",
+    "declineHint": "Students you already accepted keep their places.",
+    "cooldownHint": "A declined student can ask to join this class again after {count, plural, one {# day} other {# days}}.",
+    "goBack": "Go back",
+    "confirm": "Save",
+    "notAllowed": "{count, plural, one {# request is} other {# requests are}} waiting, and this change would answer them. Ask someone who can approve requests to make it.",
+    "approved": "{count, plural, one {# waiting request approved} other {# waiting requests approved}}.",
+    "declined": "{count, plural, one {# waiting request declined} other {# waiting requests declined}}.",
+    "left": "{count, plural, one {# request could not be approved and is still waiting} other {# requests could not be approved and are still waiting}}:",
+    "leftRow": "{number}: {reason}",
+    "openApprovals": "Open Approvals",
+    "reasons": {
+      "classFull": "the class is full",
+      "sessionFull": "the session is full",
+      "studentBlocked": "the student is blocked, or not active at this branch",
+      "alreadyEnrolled": "the student is already in the class",
+      "alreadyCheckedIn": "the student is already checked in",
+      "other": "it can no longer be approved"
     }
   }
 }

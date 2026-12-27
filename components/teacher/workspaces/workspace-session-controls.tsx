@@ -12,8 +12,10 @@ import {
   rescheduleWorkspaceSessionAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
-import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
-import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { SlotConflictNotice } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
+import { SlotQuestionField } from "@/components/shared/slot-question";
+import { useWorkspaceSlot } from "@/components/teacher/workspaces/use-workspace-slot";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
@@ -34,7 +36,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { ROUTES } from "@/lib/routes";
-import type { SessionHoursView } from "@/lib/session-hours";
+import { sameHours, type SessionHoursView } from "@/lib/session-hours";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -135,15 +137,23 @@ function NewSessionDialog({
   const locale = useLocale();
   const [kind, setKind] = useDraftState<"extra" | "oneOff">("kind", defaultClassId || classes.length > 0 ? "extra" : "oneOff");
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useRefusedSlotConflicts(state);
-  // AA10 (T32): the teacher's own sessions elsewhere at this time.
-  const own = useOwnOverlapConfirmation(state);
-  const errors = state.fieldErrors ?? {};
   // AA5 (D-AA5-2): the teacher's own workspace may be backdated like a branch,
   // after the same red warning; a page older than the day still warns.
   const [date, setDate] = useDraftState("sessionDate", "");
+  const [time, setTime] = useDraftState("sessionTime", { start: "", end: "" });
+  const [classId, setClassId] = useDraftState("sessionClass", defaultClassId ?? classes[0]?.id ?? "");
+  // BUG2 (note 4): the clashes and (AA10, T32) the teacher's own sessions
+  // elsewhere, for the day and time the form shows now.
+  const { answer, question, conflicts, own } = useWorkspaceSlot(state, workspaceId, {
+    kind: "newSession",
+    classGroupId: kind === "extra" || defaultClassId ? classId : null,
+    date,
+    startTime: time.start,
+    endTime: time.end,
+  });
+  const errors = answer.fieldErrors ?? {};
   const [sentDate, setSentDate] = useState("");
-  const refusedAsPast = errors.date === "pastDate" && date === sentDate;
+  const refusedAsPast = state.fieldErrors?.date === "pastDate" && date === sentDate;
   const past = date !== "" && (date < todayIso || refusedAsPast);
   useActionFeedback(state, {
     success: (status) => {
@@ -177,8 +187,9 @@ function NewSessionDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="kind" value={kind} />
+      <SlotQuestionField question={question} />
       <div className="flex flex-col gap-3">
-        {dialogBanner(state.error) ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {dialogBanner(answer.error) ? <FormMessage>{message(answer.error)}</FormMessage> : null}
         <FieldGrid>
         {defaultClassId ? (
           <input type="hidden" name="classId" value={defaultClassId} />
@@ -192,7 +203,7 @@ function NewSessionDialog({
         )}
         {!defaultClassId && kind === "extra" ? (
           <Field id="ws-session-class" label={t("class")} error={message(errors.classId)}>
-            <Select id="ws-session-class" name="classId" defaultValue={classes[0]?.id ?? ""}>
+            <Select id="ws-session-class" name="classId" value={classId} onValueChange={setClassId}>
               {classes.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
@@ -244,6 +255,9 @@ function NewSessionDialog({
           idPrefix="ws-session"
           startLabel={t("start")}
           endLabel={t("end")}
+          start={time.start}
+          end={time.end}
+          onChange={setTime}
           error={message(errors.endTime ?? errors.startTime)}
           required
           className="@lg:col-span-2"
@@ -315,9 +329,17 @@ function RescheduleDialog({
   const message = useWorkspaceMessage();
   const locale = useLocale();
   const [state, dispatch, pending] = useGuardedActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useRefusedSlotConflicts(state);
-  const own = useOwnOverlapConfirmation(state);
-  const errors = state.fieldErrors ?? {};
+  const [date, setDate] = useDraftState("sessionDate", defaults.date);
+  const [time, setTime] = useDraftState("sessionTime", { start: defaults.startTime, end: defaults.endTime });
+  // BUG2 (note 4): what the new day and time would clash with, as they are typed.
+  const { answer, question, conflicts, own } = useWorkspaceSlot(state, workspaceId, {
+    kind: "session",
+    sessionId,
+    date,
+    startTime: time.start,
+    endTime: time.end,
+  });
+  const errors = answer.fieldErrors ?? {};
   useActionFeedback(state, {
     success: (status) => {
       if (status !== "rescheduled") return null;
@@ -349,27 +371,29 @@ function RescheduleDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
       <div className="flex flex-col gap-3">
-        {state.error === "hasPayments" && state.paidStudents ? (
+        {answer.error === "hasPayments" && answer.paidStudents ? (
           // AA6 (T17): D-07 stands — void or refund first — and this is who.
           <PaidStudentsNotice
             message={message("hasPayments") ?? ""}
-            students={state.paidStudents}
+            students={answer.paidStudents}
             sessionHref={ROUTES.teacherWorkspaceSession(workspaceId, sessionId)}
             onFollow={() => onOpenChange(false)}
           />
-        ) : dialogBanner(state.error) ? (
-          <FormMessage>{message(state.error)}</FormMessage>
+        ) : dialogBanner(answer.error) ? (
+          <FormMessage>{message(answer.error)}</FormMessage>
         ) : null}
         <Field id={`ws-reschedule-date-${sessionId}`} label={t("date")} error={message(errors.date)}>
-          <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} required />
+          <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} onValueChange={setDate} required />
         </Field>
         <TimeRangeFields
           idPrefix={`ws-reschedule-${sessionId}`}
           startLabel={t("start")}
           endLabel={t("end")}
-          defaultStart={defaults.startTime}
-          defaultEnd={defaults.endTime}
+          start={time.start}
+          end={time.end}
+          onChange={setTime}
           error={message(errors.endTime ?? errors.startTime)}
           required
         />
@@ -467,8 +491,16 @@ function WorkspaceHoursDialog({
   const locale = useLocale();
   const [draft, setDraft] = useState(() => initialHoursDraft(session, mode));
   const [state, formAction, pending] = useGuardedActionState(changeWorkspaceSessionHoursAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useRefusedSlotConflicts(state);
-  const own = useOwnOverlapConfirmation(state);
+  // BUG2 (note 4): the last answer and the live check, for the times shown now.
+  // Another date is a reschedule: its clashes are that dialog's to show.
+  const unchanged = draft.date !== session.date || sameHours(session, draft);
+  const { answer, question, conflicts, own } = useWorkspaceSlot(state, workspaceId, {
+    kind: "session",
+    sessionId: session.sessionId,
+    date: draft.date,
+    startTime: unchanged ? "" : draft.startTime,
+    endTime: unchanged ? "" : draft.endTime,
+  });
   useActionFeedback(state, {
     success: (status) => {
       if (status !== "hoursChanged") return null;
@@ -493,11 +525,12 @@ function WorkspaceHoursDialog({
         <>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="workspaceId" value={workspaceId} />
+          <SlotQuestionField question={question} />
         </>
       }
       errorText={(key) => message(key)}
-      error={state.error === OWN_OVERLAP_ERROR ? undefined : state.error}
-      fieldErrors={state.fieldErrors}
+      error={answer.error === OWN_OVERLAP_ERROR ? undefined : answer.error}
+      fieldErrors={answer.fieldErrors}
       conflictsBlocked={conflicts.blocked || own.blocked}
       conflictNotice={
         <>

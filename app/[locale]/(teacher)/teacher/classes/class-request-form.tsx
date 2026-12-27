@@ -23,6 +23,8 @@ import {
 } from "@/components/teacher/room-availability";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
+import { movedEnd } from "@/lib/room-times";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,12 +132,15 @@ export function ClassRequestForm({
     return next;
   }, IDLE_TEACHER_STATE);
 
-  const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  // BUG2 (note 4): the last answer, while the branch, day, times and room are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { branchId, when, room });
+  const error = (name: string) => (answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined);
   const branchError =
     sentBranchId !== branchId ? undefined : branchId === "" ? tErrors("required") : error("centerId");
-  const hoursError = useBranchHoursError(state);
-  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
-  const own = useOwnOverlapConfirmation(state);
+  const hoursError = useBranchHoursError(answer);
+  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time —
+  // BUG2: read as the times are typed, and gone as soon as they change.
+  const own = useOwnOverlapConfirmation(answer, question, availability.own);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,13 +154,14 @@ export function ClassRequestForm({
     <form key={round} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="kind" value="class" />
+      <SlotQuestionField question={question} />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
       {hoursError ? (
         <FormMessage>{hoursError}</FormMessage>
-      ) : state.error && state.error !== OWN_OVERLAP_ERROR ? (
-        <FormMessage>{tErrors(state.error)}</FormMessage>
+      ) : answer.error && answer.error !== OWN_OVERLAP_ERROR ? (
+        <FormMessage>{tErrors(answer.error)}</FormMessage>
       ) : null}
       {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
@@ -213,6 +219,7 @@ export function ClassRequestForm({
           <WeeklyScheduleRows
             idPrefix="request-slot"
             error={error("slots")}
+            value={when.slots}
             onChange={(slots) => setWhen((value) => ({ ...value, slots }))}
             busyByDay={availability.busyByDay}
           />
@@ -233,6 +240,12 @@ export function ClassRequestForm({
             value={room}
             onChange={setRoom}
             error={error("preferredRoomId")}
+            onUseTime={(index, startTime) =>
+              setWhen((value) => ({
+                ...value,
+                slots: value.slots.map((slot, at) => (at === index ? { ...slot, startTime, endTime: movedEnd(slot, startTime) } : slot)),
+              }))
+            }
           />
         </RequestFormSection>
 
@@ -261,7 +274,7 @@ export function ClassRequestForm({
         </RequestFormSection>
 
         <RequestFormSection title={t("sectionJoining")}>
-          <FieldGrid cols={3}>
+          <FieldGrid cols={2}>
             <Field id="request-requiresConfirmation" label={t("enrolment")}>
               <Select id="request-requiresConfirmation" name="requiresConfirmation" defaultValue="false">
                 <option value="false">{t("enrolmentInstant")}</option>
@@ -274,15 +287,6 @@ export function ClassRequestForm({
                 <option value="APPROVAL">{t("bookingApproval")}</option>
                 <option value="OFF">{t("bookingOff")}</option>
               </Select>
-            </Field>
-            <Field
-              id="request-maxBookingSeats"
-              label={t("maxBookingSeats")}
-              hint={t("maxBookingSeatsHint")}
-              optional
-              error={error("maxBookingSeats")}
-            >
-              <Input id="request-maxBookingSeats" name="maxBookingSeats" type="number" dir="ltr" min={1} />
             </Field>
           </FieldGrid>
         </RequestFormSection>

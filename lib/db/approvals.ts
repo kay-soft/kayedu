@@ -560,7 +560,6 @@ export async function approveClassRequest(
       endDate: dateKey(input.endDate),
       cut: { type: input.centerShareType, value: input.centerShareValue },
       sessionBookingMode: input.sessionBookingMode ?? null,
-      maxBookingSeats: input.maxBookingSeats ?? null,
       overCapacityEnabled: input.overCapacityEnabled ?? false,
       maxStudents: input.maxStudents ?? null,
     });
@@ -1031,8 +1030,6 @@ export async function approveEndClassRequest(
       centerShareType: true,
       centerShareValue: true,
       lateThresholdMinutes: true,
-      acceptsNewStudents: true,
-      requiresConfirmation: true,
       startDate: true,
       endDate: true,
     },
@@ -1074,12 +1071,11 @@ export async function approveEndClassRequest(
         centerShareType: classGroup.centerShareType,
         centerShareValue: classGroup.centerShareValue,
         lateThresholdMinutes: classGroup.lateThresholdMinutes,
-        acceptsNewStudents: classGroup.acceptsNewStudents,
-        requiresConfirmation: classGroup.requiresConfirmation,
         startDate: classGroup.startDate,
         endDate: dayMarker(lastDate),
       },
       // Only dates are removed; a clash in what remains is refused, never confirmed for staff.
+      // BUG2: how students join is left out, so it stays as stored and no waiting request is touched.
       { confirmConflicts: false, actorUserId: options.actorUserId, now: options.now, locale: options.locale },
       hooks("ended"),
     );

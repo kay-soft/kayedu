@@ -382,6 +382,17 @@ export async function reserveOrEnroll(
     return { ok: true, kind: "enrolled", enrollmentId: seat.enrollment.id };
   }
 
+  // BUG2 (note 3): staff may be changing the option at this moment, and they
+  // answer every request they can see (`lib/db/joining-options.ts`). Under the
+  // same class lock the option is read again, so no request is left waiting for
+  // an approval nobody gives any more.
+  await lockClassRow(tx, centerId, classGroupId);
+  const current = await tx.classGroup.findFirst({
+    where: scopedWhere(centerId, { id: classGroupId }),
+    select: { acceptsNewStudents: true, requiresConfirmation: true },
+  });
+  if (!current?.acceptsNewStudents || !current.requiresConfirmation) return reserveOrEnroll(tx, params);
+
   // A REJECTED/CANCELLED row from an earlier request is reused, never
   // recreated (the unique constraint would refuse a second insert anyway).
   const reservation = existingReservation

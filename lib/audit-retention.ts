@@ -122,6 +122,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // AA6 (T17): the same session, new hours (the payments it voided have their own rows).
   "session.hours.change",
   "session.rooms.update",
+  // BUG2 (note 3): how students book a revision — the option and counts only.
+  "session.booking.update",
   "session.shareOverride.update",
   "session.workbook.attach",
   "session.workbook.detach",

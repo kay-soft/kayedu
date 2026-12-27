@@ -1706,6 +1706,11 @@ function checkActionsReport() {
       const aliases = [...source.matchAll(new RegExp(`const\\s+(\\w+)\\s*(?::[^=]+)?=[^;]*\\b${name}\\b`, "g"))].map(
         (alias) => alias[1],
       );
+      // BUG2: the state while it is still about what the form asks — the `answer` a hook
+      // hands back for it (`useSlotAnswer`, or a form's own hook around it), under its own name.
+      for (const shown of source.matchAll(new RegExp(`const\\s*\\{[^}]*\\banswer(?::\\s*(\\w+))?[^}]*\\}\\s*=\\s*use\\w+\\([^;]*\\b${name}\\b`, "g"))) {
+        aliases.push(shown[1] ?? "answer");
+      }
       if (!isReported(name) && !aliases.some(isReported)) unreported.push(`${file} (${name})`);
     }
   }

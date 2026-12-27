@@ -10,8 +10,10 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { ClassPeriodFields } from "@/components/center/class-period-fields";
-import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
-import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { SlotConflictNotice } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
+import { SlotQuestionField } from "@/components/shared/slot-question";
+import { useWorkspaceSlot } from "@/components/teacher/workspaces/use-workspace-slot";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
@@ -22,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
+import type { WeeklySlotRow } from "@/lib/scheduling";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -95,11 +98,17 @@ function WorkspaceClassDialog({
     editing ? updateWorkspaceClassAction : createWorkspaceClassAction,
     IDLE_WORKSPACE_STATE,
   );
-  const conflicts = useRefusedSlotConflicts(state);
-  // AA10 (T32): the teacher's own sessions elsewhere at these times.
-  const own = useOwnOverlapConfirmation(state);
+  const [period, setPeriod] = useDraftState("when", { startDate: defaults?.startDate ?? "", endDate: defaults?.endDate ?? "" });
+  const [slots, setSlots] = useDraftState<WeeklySlotRow[]>("slots", [{ dayOfWeek: 6, startTime: "", endTime: "" }]);
+  // BUG2 (note 4): the clashes and (AA10, T32) the teacher's own sessions
+  // elsewhere, for the period and times the form shows now.
+  const { answer, question, conflicts, own } = useWorkspaceSlot(
+    state,
+    workspaceId,
+    defaults ? { kind: "class", classGroupId: defaults.classId, ...period } : { kind: "newClass", slots, ...period },
+  );
   const [price, setPrice] = useDraftState("price", defaults?.price ?? "0.00");
-  const errors = state.fieldErrors ?? {};
+  const errors = answer.fieldErrors ?? {};
 
   useActionFeedback(state, {
     success: (status, current) => {
@@ -121,7 +130,7 @@ function WorkspaceClassDialog({
   }
 
   const showBanner =
-    state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict" && state.error !== OWN_OVERLAP_ERROR;
+    answer.error && answer.error !== "conflictsNeedConfirmation" && answer.error !== "scheduleConflict" && answer.error !== OWN_OVERLAP_ERROR;
 
   return (
     <DialogShell
@@ -138,9 +147,10 @@ function WorkspaceClassDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       {defaults ? <input type="hidden" name="classId" value={defaults.classId} /> : null}
+      <SlotQuestionField question={question} />
 
       <div className="flex flex-col gap-3">
-        {showBanner ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {showBanner ? <FormMessage>{message(answer.error)}</FormMessage> : null}
 
         {/* Y4 (docs/04 §15): one "Basics" card of five fields (the price and the late
             threshold joined it — each had a card of its own), the period card, the
@@ -197,11 +207,12 @@ function WorkspaceClassDialog({
             defaultValue={{ startDate: defaults?.startDate ?? "", endDate: defaults?.endDate ?? "" }}
             startError={message(errors.startDate)}
             endError={message(errors.endDate)}
+            onChange={({ startDate, endDate }) => setPeriod({ startDate, endDate })}
           />
 
           {editing ? null : (
             <FormSection title={tSections("schedule")} description={t("scheduleHint")}>
-              <WeeklyScheduleRows idPrefix="ws-class-slots" error={message(errors.slots)} />
+              <WeeklyScheduleRows idPrefix="ws-class-slots" error={message(errors.slots)} value={slots} onChange={setSlots} />
             </FormSection>
           )}
         </DialogSections>

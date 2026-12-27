@@ -335,7 +335,6 @@ export async function createClassAction(
     acceptsNewStudents,
     requiresConfirmation,
     sessionBookingMode,
-    maxBookingSeats,
     overCapacityEnabled,
     maxStudents,
     startDate,
@@ -373,8 +372,7 @@ export async function createClassAction(
       acceptsNewStudents,
       requiresConfirmation,
       sessionBookingMode,
-      maxBookingSeats,
-      overCapacityEnabled,
+        overCapacityEnabled,
       maxStudents,
       startDate,
       endDate,
@@ -452,7 +450,6 @@ export async function createClassWithNewTeacherAction(
         acceptsNewStudents: classData.acceptsNewStudents,
         requiresConfirmation: classData.requiresConfirmation,
         sessionBookingMode: classData.sessionBookingMode,
-        maxBookingSeats: classData.maxBookingSeats,
         overCapacityEnabled: classData.overCapacityEnabled,
         maxStudents: classData.maxStudents,
         startDate: classData.startDate,
@@ -517,13 +514,13 @@ export async function updateClassAction(
     acceptsNewStudents,
     requiresConfirmation,
     sessionBookingMode,
-    maxBookingSeats,
     overCapacityEnabled,
     maxStudents,
     startDate,
     endDate,
     termId,
     confirmConflicts,
+    confirmJoining,
   } = parsed.data;
 
   const existing = await scope.db.classGroups.findById(id);
@@ -577,16 +574,22 @@ export async function updateClassAction(
       acceptsNewStudents,
       requiresConfirmation,
       sessionBookingMode,
-      maxBookingSeats,
-      overCapacityEnabled,
+        overCapacityEnabled,
       maxStudents,
       startDate,
       endDate,
       termId,
     },
-    { confirmConflicts, actorUserId: scope.ctx.user.id, locale },
+    {
+      confirmConflicts,
+      actorUserId: scope.ctx.user.id,
+      locale,
+      // BUG2 (note 3): answering the waiting requests is the Approvals right, whichever screen it is done from.
+      joining: { canResolve: ctxCan(scope.ctx, "approvals.manage"), confirmed: confirmJoining },
+    },
   );
   if (!result.ok) {
+    if ("joining" in result) return { error: result.error, joining: result.joining };
     if ("conflicts" in result) return conflictRefusal(scope.ctx, result);
     if (result.error === "notFound") return NOT_FOUND;
     return classFieldError(result.error);
@@ -594,7 +597,15 @@ export async function updateClassAction(
 
   revalidateClassDetail(locale, id);
   revalidateClassList(locale);
-  return { status: "saved", ...(await sessionsOutcome(scope.ctx, result.report, result.reprice)) };
+  if (result.joining) {
+    revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+    revalidatePath(`/${locale}${ROUTES.teacherApprovals}`);
+  }
+  return {
+    status: "saved",
+    joined: result.joining ?? undefined,
+    ...(await sessionsOutcome(scope.ctx, result.report, result.reprice)),
+  };
 }
 
 export async function setClassActiveAction(

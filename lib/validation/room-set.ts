@@ -39,6 +39,17 @@ export const confirmConflictsField = z
   .optional()
   .transform((value) => value === "on" || value === "true");
 
+/**
+ * BUG2 (note 3): the numbers of waiting requests the person agreed to have
+ * answered (`joiningToken`, `lib/joining-options.ts`). Anything else is "not
+ * asked yet", so the save is refused with the numbers.
+ */
+export const confirmJoiningField = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value && /^\d{1,6}(-\d{1,6}){3}$/.test(value) ? value : null));
+
 /** What a refused/flagged slot write hands back to the form. */
 export type SlotConflictState = {
   conflicts?: SlotConflictInfo[];

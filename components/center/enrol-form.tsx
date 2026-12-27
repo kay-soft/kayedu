@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { enrollStudentAction } from "@/app/[locale]/(center)/classes/actions";
 import { GradeWarningStep, useGradeChangedText } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -51,10 +52,12 @@ export function EnrolForm({
   const [dismissed, setDismissed] = useState<object | null>(null);
   useActionFeedback(state, { success: tToast("enrolled") });
 
-  const warning = state.gradeWarning && dismissed !== state ? state.gradeWarning : null;
+  // BUG2 (note 4) — "full" or a grade warning is about the class it was asked for.
+  const { answer, question } = useSlotAnswer(state, { classGroupId: picked });
+  const warning = answer.gradeWarning && dismissed !== state ? answer.gradeWarning : null;
   const refusal =
-    state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
-      ? state.error
+    answer.error === "gradeHasClasses" || answer.error === "gradeNotOffered" || answer.error === "gradeMoveChanged"
+      ? answer.error
       : null;
   // After a grade change here: the account grade is the student's to change.
   const noted = useRef<object | null>(null);
@@ -70,6 +73,7 @@ export function EnrolForm({
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <input type="hidden" name="source" value={source} />
       {classes ? null : <input type="hidden" name="classGroupId" value={classGroupId} />}
+      <SlotQuestionField question={question} />
 
       {warning ? (
         <GradeWarningStep
@@ -108,11 +112,11 @@ export function EnrolForm({
         </SubmitButton>
       </div>
 
-      {state.error && !warning ? (
+      {answer.error && !warning ? (
         <FormMessage>
-          {state.error === "sessionFull" && state.errorDate
-            ? tErrors("sessionFull", { date: state.errorDate })
-            : tErrors(state.error)}
+          {answer.error === "sessionFull" && answer.errorDate
+            ? tErrors("sessionFull", { date: answer.errorDate })
+            : tErrors(answer.error)}
         </FormMessage>
       ) : null}
     </form>

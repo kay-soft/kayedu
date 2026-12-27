@@ -445,7 +445,6 @@ test("@write approvals: an edited class request waits for the teacher; saved unc
           lateThresholdMinutes: 10,
           requiresConfirmation: false,
           sessionBookingMode: "INSTANT",
-          maxBookingSeats: null,
           note: `e2e ${tag}`,
           contactPhone: "+201001112233",
         }) as never,

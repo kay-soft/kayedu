@@ -165,12 +165,9 @@ const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = SHARED_EXPECTED_CENTER_
  * U3 — the bookable test classes (single-session attendance, F6) per branch
  * key, written out by hand: mode and per-session booking cap (null = none).
  */
-const EXPECTED_BOOKABLE: Record<string, { mode: SessionBookingMode; cap: number | null }[]> = {
-  downtown: [
-    { mode: "INSTANT", cap: 3 },
-    { mode: "INSTANT", cap: null },
-  ],
-  nasrcity: [{ mode: "APPROVAL", cap: null }],
+const EXPECTED_BOOKABLE: Record<string, SessionBookingMode[]> = {
+  downtown: ["INSTANT", "INSTANT"],
+  nasrcity: ["APPROVAL"],
 };
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -695,9 +692,8 @@ async function main() {
         _count: { select: { enrollments: { where: { status: "ACTIVE" } } } },
       },
     });
-    const shape = (rows: { mode: SessionBookingMode; cap: number | null }[]) =>
-      rows.map((row) => `${row.mode}/${row.cap ?? "none"}`).sort().join(", ");
-    const found = bookable.map((row) => ({ mode: row.sessionBookingMode, cap: row.maxBookingSeats }));
+    const shape = (modes: SessionBookingMode[]) => [...modes].sort().join(", ");
+    const found = bookable.map((row) => row.sessionBookingMode);
     check(
       `${branchKey}: bookable classes are ${shape(expected)}`,
       shape(found) === shape(expected),
@@ -716,7 +712,7 @@ async function main() {
       const seats = capacities.includes(0) ? 0 : capacities.reduce((sum, value) => sum + value, 0);
       const enrolled = row._count.enrollments;
       check(
-        `${branchKey} ${row.sessionBookingMode}/${row.maxBookingSeats ?? "none"}: sessions in the coming two weeks, seats partly used`,
+        `${branchKey} ${row.sessionBookingMode}: sessions in the coming two weeks, seats partly used`,
         upcoming > 0 && enrolled > 0 && (seats === 0 || enrolled < seats) && row.acceptsNewStudents,
         `upcoming=${upcoming}, enrolled=${enrolled}, seats=${seats || "unlimited"}, accepts=${row.acceptsNewStudents}`,
       );
@@ -1018,7 +1014,7 @@ async function main() {
         : 0;
     const slots = (details?.slots ?? []).map((slot) => `${slot.dayOfWeek} ${slot.startTime}-${slot.endTime}`).sort().join(", ");
     check(
-      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Grade 12 · Egyptian National, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval with 4 seats, his phone",
+      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Grade 12 · Egyptian National, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval, his phone",
       details !== null &&
         physicsS3 === 1 &&
         slots === "0 13:00-14:30, 4 13:00-15:00" &&
@@ -1027,7 +1023,6 @@ async function main() {
         details.proposedPrice === 18_000 &&
         details.requiresConfirmation === true &&
         details.sessionBookingMode === "APPROVAL" &&
-        details.maxBookingSeats === 4 &&
         details.contactPhone === "+201011112233",
       details ? JSON.stringify(details) : `${teachHere.length} request(s)`,
     );
@@ -1626,7 +1621,6 @@ async function main() {
           id: true,
           seatLimit: true,
           bookingMode: true,
-          maxBookingSeats: true,
           priceSnapshot: true,
           closedAt: true,
           classGroup: { select: { subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } } },
@@ -1634,12 +1628,11 @@ async function main() {
         },
       });
       check(
-        "Downtown: a class revision on Physics · Grade 12 — 60 seats, Instant, no cap, its own price EGP 120, upcoming",
+        "Downtown: a class revision on Physics · Grade 12 — 60 seats, Instant, its own price EGP 120, upcoming",
         dtRevision?.classGroup?.subject?.nameEn === "Physics" &&
           dtRevision.classGroup.grade?.nameEn === "Grade 12" &&
           dtRevision.seatLimit === 60 &&
           dtRevision.bookingMode === "INSTANT" &&
-          dtRevision.maxBookingSeats === null &&
           dtRevision.priceSnapshot === 12_000 &&
           dtRevision.closedAt === null,
         JSON.stringify(dtRevision),
@@ -1658,7 +1651,6 @@ async function main() {
         select: {
           seatLimit: true,
           bookingMode: true,
-          maxBookingSeats: true,
           priceSnapshot: true,
           centerShareType: true,
           centerShareValue: true,
@@ -1666,9 +1658,8 @@ async function main() {
         },
       });
       check(
-        'Nasr City: one-time revision "Biology final revision" — Needs approval, at most 40 online, the rooms\' seats, EGP 100 with a 15% cut',
+        'Nasr City: one-time revision "Biology final revision" — Needs approval, the rooms\' seats, EGP 100 with a 15% cut',
         ncRevision?.bookingMode === "APPROVAL" &&
-          ncRevision.maxBookingSeats === 40 &&
           ncRevision.seatLimit === null &&
           ncRevision.priceSnapshot === 10_000 &&
           ncRevision.centerShareType === "PERCENTAGE" &&

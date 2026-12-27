@@ -942,7 +942,6 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       // Seeded classes say their booking mode (OFF unless the plan says so),
       // so Y6's INSTANT default for new classes leaves the world unchanged.
       sessionBookingMode: def.sessionBookingMode ?? "OFF",
-      maxBookingSeats: def.maxBookingSeats ?? null,
       // Y6 (D-Y06): accepts more than its room holds, up to the plan's maximum.
       overCapacityEnabled: def.overCapacity !== undefined,
       maxStudents: def.overCapacity?.maxStudents ?? null,
@@ -2408,7 +2407,6 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       lateThresholdMinutes: 10,
       requiresConfirmation: null,
       sessionBookingMode: null,
-      maxBookingSeats: null,
       note: "A second weekly group — the Wednesday class is full.",
       contactPhone: null,
     }) as Prisma.InputJsonObject);
@@ -2440,7 +2438,6 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       lateThresholdMinutes: 10,
       requiresConfirmation: true,
       sessionBookingMode: "APPROVAL",
-      maxBookingSeats: 4,
       note: "Ten years teaching Thanaweya Amma physics; available on Thursdays and Sundays.",
       contactPhone: normalizePhone("01011112233"),
     }) as Prisma.InputJsonObject);
@@ -2644,7 +2641,7 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
           date: day,
           startTime: "10:00",
           endTime: "13:00",
-          revision: { seatLimit: 60, bookingMode: "INSTANT", maxBookingSeats: null, price: 12_000 },
+          revision: { seatLimit: 60, bookingMode: "INSTANT", price: 12_000 },
         },
         { confirmConflicts: true, actorUserId: downtown.actorId },
       );
@@ -2689,13 +2686,13 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
           price: 10_000,
           centerShareType: "PERCENTAGE",
           centerShareValue: 15,
-          revision: { seatLimit: null, bookingMode: "APPROVAL", maxBookingSeats: 40 },
+          revision: { seatLimit: null, bookingMode: "APPROVAL" },
         },
         { confirmConflicts: true, actorUserId: nasr.actorId },
       );
       if (!created.ok) throw new Error(`Nasr City revision: ${created.error}`);
       revision = { id: created.sessionId };
-      line(`  Nasr City: one-time revision "${title}", ${dateKey(day)} 11:00–13:30, Needs approval, 40 online`);
+      line(`  Nasr City: one-time revision "${title}", ${dateKey(day)} 11:00–13:30, Needs approval`);
     }
     if (revision) {
       const locals = nasr.students
@@ -2760,7 +2757,6 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
       acceptsNewStudents: true,
       requiresConfirmation: false,
       sessionBookingMode: "OFF",
-      maxBookingSeats: null,
       overCapacityEnabled: false,
       maxStudents: null,
       startDate: addDays(today, 1),

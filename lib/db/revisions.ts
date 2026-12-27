@@ -53,7 +53,6 @@ function revisionSelect(centerId: string) {
     teacherId: true,
     seatLimit: true,
     bookingMode: true,
-    maxBookingSeats: true,
     // Capacity only (the seat status) — never a room name.
     room: { select: { capacity: true } },
     extraRooms: { select: { room: { select: { capacity: true } } } },
@@ -190,7 +189,7 @@ export async function upcomingRevisionsAt(
     upcoming.map((row) => row.id),
   );
   return upcoming.map((row) =>
-    toListing(centerId, row, bookingSeatStatus(usage.get(row.id)!, revisionSeatsOf(row), row.maxBookingSeats)),
+    toListing(centerId, row, bookingSeatStatus(usage.get(row.id)!, revisionSeatsOf(row))),
   );
 }
 

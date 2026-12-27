@@ -298,7 +298,6 @@ async function ensurePremiumDowntownClass(
       acceptsNewStudents: true,
       requiresConfirmation: false,
       sessionBookingMode: "OFF",
-      maxBookingSeats: null,
       startDate: addDays(ctx.today, 1),
       endDate: ctx.fullYearEnd,
       slots: [{ dayOfWeek: def.day, startTime: def.start, endTime: def.end }],
