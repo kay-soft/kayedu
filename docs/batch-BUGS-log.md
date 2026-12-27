@@ -257,7 +257,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 
 ## BUG3 — The desk, students and parents
 
-- Status: done. BUG2 was committed (`08d69da`) and the tree was clean when this started. BUG4 was not started.
+- Status: done. BUG2 was committed (`08d69da`) and the tree was clean when this started. BUG4 was not started. BUG3 is committed (`8fb9569`); **"After the review" at the end of this section is a second change on top of it.**
 - Notes:
 
 | Note | Result | Cause | What to look at |
@@ -286,9 +286,9 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   - 1: when only the system differs there are two answers, Cancel and Continue anyway. "Change their grade" is for grades.
   - 2: someone known only outside this center is not compared before they are linked, so the branch learns nothing about their account.
   - 3: for the student, what they say themselves counts; a center's record is used only where their account is empty. An approval, a registration link and a private workspace ask nothing new.
-  - 4: from a class, a new student is registered and enrolled together, or not at all.
+  - 4: from a class, a new student is registered and enrolled together, or not at all. *(Replaced by 13, below.)*
   - 5: a student code, a scanned card or mixed text fills nothing in the new form.
-  - 6: a press outside the code's window does not close it. A parent code made by a branch or a teacher now has Share on WhatsApp too.
+  - 6: a press outside the code's window does not close it. A parent code made by a branch's staff, or by a teacher in their own private workspace, now has Share on WhatsApp too.
   - 7: at the desk, a student who was just registered opens for check-in at once.
   - 8: when a record has no phone and no email of the student, the parent's phone is shown as "Parent: …".
   - 9: a workbook's page offers today's open sessions that sell it, and chooses none. Prices, stock and who may buy did not change.
@@ -343,7 +343,52 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   13. On a workbook's page, **Sell** on a day its class has an open session. Expected: "At a session", with "No session" chosen.
   14. Add a teacher with a default subject, then New class and New session with that teacher. Expected: the subject is already chosen and can be changed. Change it on Edit teacher.
 - For review:
-  1. **A new student added from a session whose place is then refused** stays registered, and that registration is missing from the Audit trail. It was like this before; I did not change it, because the audit content is protected.
-  2. **Branch staff and teachers can now send a parent code on their own WhatsApp.** The message has the student's name. Before, only the student had this button. It is in the lawyer's document.
+  1. *Fixed after the review, below:* a new student whose place in a session was refused was missing from the Audit trail.
+  2. **Branch staff, and a teacher in their own private workspace, can now send a parent code on their own WhatsApp.** A teacher at a branch cannot (below). The message has the student's name. Before, only the student had this button. It is in the lawyer's document.
   3. **Nothing lists the students who still have 3 parents.** They keep them, and each one's page shows it. A list was not asked for and is not built.
   4. **A parent whom every branch removed still takes a place** when the student invites someone. This is how GO3B counts, and I kept it.
+
+### After the review — a refused place, and who can make a parent code
+
+**1. A new student whose place is refused**
+
+- Cause: the session form saved the student first and wrote the audit row last, after the session had answered. A refusal ended the action before that row.
+- Now: the student and the audit row are saved together, then the place is asked for. Staff read "The student was added, but not to this session." with the reason, then **Try again**, **Open the student's page** or **Close**.
+- One form adds one student. Sent twice at once, or again after a refusal, it goes on with the student it already added.
+- Every place that adds a student together with something else:
+
+| Place | Before | Now |
+|---|---|---|
+| A session, today or later: this session only, or enrolled in the class | Student kept, **no audit row**; trying again did not continue with that student | Student and audit row kept, with the message; trying again places the same student |
+| A class → New student | Refused: nobody was registered | **Changed:** the student is kept, with "…but not to this class." |
+| The desk: register, then check in | Student and audit row kept; the refusal did not say so | The same message, and one student for one form |
+| Students → Add student | No place is asked for; the same form sent twice could add two | One student |
+| A private workspace | Correct, but two presses at the same moment could add two | One student |
+| Joins, approvals, registration links | Student and place are one save, so a refusal leaves nobody | Not changed |
+| Excel import | Student and audit row are one save, and it gives no place | Not changed |
+
+- Decision 13 (`docs/00`, D-BUG3-13): the class now works like the session and the desk. This replaces decision 4.
+- Found on the way and fixed: the old code also wrote "student created" when the person was already a student here and was only added to the session.
+
+**2. Who can make or see a parent code: a branch's teacher cannot.** Nothing had to be removed. A test was added.
+
+- At a branch, the code is made in `app/[locale]/(center)/students/actions.ts:818`, behind `parentAccessContext` (lines 811 to 815). It asks for a staff role at the branch and the right `parent.link.manage`. For someone who is only a teacher there, `lib/auth/relations.ts:262` answers "no role", and `lib/auth/permissions.ts:248` then refuses every right, even one the Owner switched on for teachers.
+- In a private workspace, it is `app/[locale]/(teacher)/teacher/workspaces/student-actions.ts:185` → `lib/db/workspace-students.ts:320`. `lib/db/workspaces.ts:131` finds the workspace only for the teacher who owns it. Assistants have no such action.
+- Someone who is a teacher **and** staff at the same branch has what their staff role gives, as before.
+
+- Tests written (added only, in `scripts/lib/bug3-cases.ts`; they run the pages' own actions through the new `scripts/lib/real-actions.ts`):
+  - `check:people`: for each place, a refusal keeps the student with one audit row and says why; the same form again, and twice at the same moment, gives one student, one audit row and one place; a payment refused for someone who is in the session is only that.
+  - `check:workspaces`: four sends at the same moment, one student.
+  - `check:parent`: a branch's teacher is refused, with the right switched on for teachers and by naming the branch as a workspace; the Owner is given a code.
+  - Eight rules were broken on purpose in copies of the code, and a gate failed for each. The workspace case missed its rule at first (its two sends did not overlap), so it was made stronger.
+- Assertions changed: **none**.
+- Checks run: `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass. On a throwaway local database: `check:reception` 129, `check:people` 327, `check:parent` 238, `check:enrollment` 135, `check:audit-retention` 26, `check:permissions` 162, `check:workspaces` 557; also `check:security`, `check:isolation`, `check:phone-match`, `check:phone-verification`, `check:student-portal`, `check:class-creation`, `check:gate-fixtures`, `check:approvals`, `check:workbooks`, `check:payments`, `check:session-lifecycle` and `check:export`: none failed. Not run: `check:all`, e2e, the seed, any gate on staging or dev, a browser. No migration.
+- Docs changed: `docs/00` (D-BUG3-4, D-BUG3-13), `02` (§2, §11), `03`, `04` (§18.9), `13` (who has Share on WhatsApp), `CLAUDE.md` (conventions), this log.
+- Manual checks (English and Arabic, 375 and 1366 wide):
+  1. In a class with one place left, open **Add a new student** in two tabs and save both. Expected: the second says "The student was added, but not to this class." with "full" under it. The student is on the Students page, and the Audit trail has the registration.
+  2. There, make a place free and press **Try again**. Expected: the same student is now in the class, once.
+  3. The same from a session with **Enrol in the class**, and at the desk. Expected: "…but not to this session."
+  4. Sign in as a teacher at a branch. Expected: no parent code anywhere. In that teacher's own private workspace: **Parent code** is on each student.
+- For review:
+  1. **Importing the same Excel file twice** adds again the rows that have neither a phone nor an email, because nothing says it is the same person. It was like this before, and I did not change it.
+  2. **Earlier registrations that are missing from the Audit trail stay missing.** Nothing was written for them after the fact.

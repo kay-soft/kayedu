@@ -1,0 +1,81 @@
+/**
+ * The app's own Server Actions, run by a gate (D-BUG3-13): "by direct call"
+ * means the function the page posts to, not a copy of what it does.
+ *
+ * What is replaced is only what Next gives a request: who is signed in, which
+ * branch the cookie names, the language, and `revalidatePath`. Everything else
+ * is real — `getTenantContext`, the stored permissions, zod, the transactions.
+ *
+ * Load this **before** the first action, and only inside a gate: the client the
+ * actions use is the app's own, on the gate's `DATABASE_URL`, so `gatePrisma`
+ * must have accepted that database first.
+ */
+import { existsSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const ROOT = join(import.meta.dirname, "..", "..");
+
+type Resolved = { url: string; shortCircuit?: boolean };
+type Resolve = (specifier: string, context: unknown, next: (specifier: string, context: unknown) => Resolved) => Resolved;
+/** Node 24 has it (package.json "engines"); the installed @types/node is older. */
+const { registerHooks } = nodeModule as unknown as { registerHooks: (hooks: { resolve: Resolve }) => void };
+
+type Signed = { userId: string | null; centerId: string | null };
+const signed: Signed = { userId: null, centerId: null };
+const shared = globalThis as unknown as { __gateSigned?: Signed };
+
+const STAND_INS: Record<string, string> = {
+  "next/cache": "export const revalidatePath = () => {}; export const revalidateTag = () => {};",
+  "next-intl/server": "export const getLocale = async () => 'en'; export const getTranslations = async () => (key) => key;",
+  "@/lib/i18n/navigation": "export const redirect = () => { throw new Error('gate: the action redirected'); };",
+  "@/lib/auth/active-center":
+    "export const getActiveCenterId = async () => globalThis.__gateSigned.centerId; export const getTeacherBranchId = async () => null; export const getLastExperienceCookie = async () => null; export const setActiveCenterId = async () => {}; export const clearActiveCenterId = async () => {};",
+  "@/lib/auth/session":
+    `import { prisma } from ${JSON.stringify(pathToFileURL(join(ROOT, "lib/db/client.ts")).href)}; export const getCurrentUser = async () => prisma.user.findUnique({ where: { id: globalThis.__gateSigned.userId ?? '' } });`,
+};
+
+let ready = false;
+function prepare(): void {
+  if (ready) return;
+  ready = true;
+  shared.__gateSigned = signed;
+  registerHooks({
+    resolve(specifier, context, next) {
+      const standIn = STAND_INS[specifier];
+      if (standIn) return { url: `data:text/javascript,${encodeURIComponent(standIn)}`, shortCircuit: true };
+      if (specifier.startsWith("@/")) {
+        const base = join(ROOT, specifier.slice(2));
+        const file = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((path) => /\.\w+$/.test(path) && existsSync(path));
+        if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+}
+
+/** The actions of one file, by its repo path. */
+export async function realActions<T>(path: string): Promise<T> {
+  prepare();
+  return (await import(pathToFileURL(join(ROOT, path)).href)) as T;
+}
+
+/** The person whose request the next actions are, and the branch their browser is on. */
+export function signIn(userId: string, centerId: string): void {
+  signed.userId = userId;
+  signed.centerId = centerId;
+}
+
+/** Closes the app's own client; the gate closes its own. */
+export async function closeRealActions(): Promise<void> {
+  const { prisma } = (await import(pathToFileURL(join(ROOT, "lib/db/client.ts")).href)) as { prisma: { $disconnect(): Promise<void> } };
+  await prisma.$disconnect();
+}
+
+/** A posted form. */
+export function form(fields: Record<string, string | null | undefined>): FormData {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) if (value !== null && value !== undefined) data.set(name, value);
+  return data;
+}

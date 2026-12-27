@@ -18,11 +18,11 @@ import {
   seedLocalName,
 } from "@/lib/db/identity";
 import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
-import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { WRITE_TRANSACTION_OPTIONS, runInTransaction } from "@/lib/db/session-lifecycle";
 import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
 import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
-import { enrolStudent, newStudentStudyWarning, type EnrolError } from "@/lib/db/staff-add";
-import { writeNewStudent } from "@/lib/db/student-writes";
+import { enrolStudent, newStudentStudyWarning } from "@/lib/db/staff-add";
+import { registerStudentOnce, studentOfForm, writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
@@ -177,21 +177,16 @@ export async function lookupPersonByPhoneAction(
 
 // ── Add ────────────────────────────────────────────────────────────────────
 
-/** Rolls the new student back when the class then refuses them (BUG3). */
-class EnrolRefused extends Error {
-  readonly refusal: EnrolError;
-  constructor(refusal: EnrolError) {
-    super(refusal.error);
-    this.refusal = refusal;
-  }
-}
-
 /**
  * Register a student. BUG3 (note 7): opened from a class page it carries that
- * class (`classGroupId`, needs `class.manage` too) and registers **and**
- * enrols in one transaction — a class that refuses leaves no student behind —
- * after the question every staff add asks when the grade or the education
- * system differs.
+ * class (`classGroupId`, needs `class.manage` too) and registers, then
+ * enrols, after the question every staff add asks when the grade or the
+ * education system differs.
+ *
+ * D-BUG3-13: the student and the audit row commit together, before the class
+ * is asked for a place. A class that refuses answers with its reason **and**
+ * `registeredOnly`: the student is registered, only not in the class. The same
+ * form sent again (its `mutationId`) goes on with that student.
  */
 export async function createStudentAction(
   _state: PeopleActionState,
@@ -224,16 +219,41 @@ export async function createStudentAction(
     linkUserId,
     classGroupId,
     gradeDecision,
+    mutationId,
   } = parsed.data;
   const centerId = scope.ctx.center.id;
   if (classGroupId && !ctxCan(scope.ctx, "class.manage")) return FORBIDDEN;
+  if (!mutationId) return { error: "formOutdated" };
 
-  const [grade, system, classGroup] = await Promise.all([
+  const [grade, system, classGroup, sent] = await Promise.all([
     resolveGrade(scope.db, gradeId),
     resolveSystem(scope.db, educationSystemId),
     classGroupId ? scope.db.classGroups.findById(classGroupId) : null,
+    studentOfForm(prisma, centerId, mutationId),
   ]);
   if (classGroupId && !classGroup) return NOT_FOUND;
+
+  /** The place in the class for the student this form registered, or just "registered". */
+  const place = async (studentProfileId: string): Promise<PeopleActionState> => {
+    if (classGroup) {
+      const enrolled = await runInTransaction(prisma, (tx) =>
+        enrolStudent(tx, { centerId, classGroupId: classGroup.id, studentProfileId, actorUserId: scope.ctx.user.id, source: "class" }),
+      );
+      // Enrolled already: this form's own first send did it.
+      if (!enrolled.ok && enrolled.error !== "alreadyEnrolled") {
+        return {
+          error: enrolled.error,
+          ...(enrolled.error === "sessionFull" ? { errorDate: formatDate(enrolled.date, locale) } : {}),
+          registeredOnly: { studentProfileId },
+        };
+      }
+      revalidatePath(`/${locale}${ROUTES.centerClass(classGroup.id)}`);
+    }
+    return { status: "created", studentProfileId };
+  };
+  // Sent before: the student is there, and every question was answered then.
+  if (sent) return place(sent);
+
   if (classGroup && !classGroup.active) return { error: "classInactive" };
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
   if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
@@ -293,12 +313,14 @@ export async function createStudentAction(
   // shared with the Excel import — the person, the code claim, the profile,
   // its audit row and the parent-phone link (T8) in one transaction: a
   // rollback for any reason undoes the claim too, so a crash never burns a
-  // code into a permanent gap (docs/01 §6).
+  // code into a permanent gap (docs/01 §6). The class comes after it.
+  let created: { id: string };
   try {
-    const created = await prisma.$transaction(async (tx) => {
-      const profile = await writeNewStudent(tx, {
+    created = await registerStudentOnce(prisma, { centerId, mutationId }, (tx, id) =>
+      writeNewStudent(tx, {
         centerId,
         actorUserId: scope.ctx.user.id,
+        id,
         linkUserId: userId,
         record: {
           name,
@@ -313,30 +335,9 @@ export async function createStudentAction(
           parentAltPhone,
           locale,
         },
-      });
-      if (classGroup) {
-        const enrolled = await enrolStudent(tx, {
-          centerId,
-          classGroupId: classGroup.id,
-          studentProfileId: profile.id,
-          actorUserId: scope.ctx.user.id,
-          source: "class",
-        });
-        if (!enrolled.ok) throw new EnrolRefused(enrolled);
-      }
-      return profile;
-    }, WRITE_TRANSACTION_OPTIONS);
-
-    revalidateStudentList(locale);
-    if (classGroup) revalidatePath(`/${locale}${ROUTES.centerClass(classGroup.id)}`);
-    return { status: "created", studentProfileId: created.id };
+      }),
+    );
   } catch (error) {
-    if (error instanceof EnrolRefused) {
-      const { refusal } = error;
-      return refusal.error === "sessionFull"
-        ? { error: "sessionFull", errorDate: formatDate(refusal.date, locale) }
-        : { error: refusal.error };
-    }
     if (error instanceof MatchGoneError) return { error: "matchGone" };
     if (
       error instanceof Error &&
@@ -347,6 +348,8 @@ export async function createStudentAction(
     }
     throw error;
   }
+  revalidateStudentList(locale);
+  return place(created.id);
 }
 
 // ── Edit ───────────────────────────────────────────────────────────────────

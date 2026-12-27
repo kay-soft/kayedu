@@ -91,7 +91,7 @@ import { readSource } from "./lib/source.ts";
 import { noStudentPhotoCases, peopleImportCases } from "./lib/aa9-cases.ts";
 import { personSearchCases, personSearchPureCases } from "./lib/aa14-search-cases.ts";
 import { staffConsentCases } from "./lib/go1-cases.ts";
-import { importStudyCases, newStudentCases } from "./lib/bug3-cases.ts";
+import { addedTogetherCases, importStudyCases, newStudentCases } from "./lib/bug3-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -2043,6 +2043,7 @@ async function main() {
   await personSearchCases(prisma, check);
   newStudentCases(check);
   await importStudyCases(prisma, check);
+  await addedTogetherCases(prisma, check);
 
   // AA9 (T3, T7): Import from Excel, and no student photo anywhere.
   noStudentPhotoCases(check);

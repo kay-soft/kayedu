@@ -9,7 +9,7 @@ import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "./payments.ts";
-import { claimClassSeat, isBlockedFromClass } from "./reservations.ts";
+import { claimClassSeat, isBlockedFromClass, lockClassRow } from "./reservations.ts";
 import { runInTransaction, SessionClosedError, type SessionClosedReason } from "./session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow, SessionWorkbookRefusal, type SessionSalesOutcome } from "./session-workbooks.ts";
 import type { WorkbookPurchase } from "../validation/workbooks.ts";
@@ -530,6 +530,9 @@ export async function enrolStudent(
   // Both StudentBlock scopes (M15) — no staff override.
   if (await isBlockedFromClass(tx, centerId, classGroup, profile.userId)) return { ok: false, error: "studentBlocked" };
 
+  // Read under the class's lock: of two sends at the same moment the second one
+  // sees the first one's enrolment, and writes no second audit row.
+  await lockClassRow(tx, centerId, classGroupId);
   const existing = await tx.enrollment.findFirst({
     where: scopedWhere(centerId, { classGroupId, studentProfileId }),
     select: { status: true },

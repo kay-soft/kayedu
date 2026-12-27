@@ -314,10 +314,33 @@ export async function resolveReceptionStudentAction(
 
 // ── The check-in itself (unchanged path: attendance + payment) ──────────────
 
+/**
+ * D-BUG3-13: for a student the desk's own form has just registered
+ * (`justRegistered`), a refusal also says, with `registeredOnly`, that the
+ * student is there and only the place is not — read from the session's list
+ * after the answer, so it is never said of someone who is in the session (a
+ * payment refused after the check-in, the form pressed twice).
+ */
 export async function checkInAction(
   _state: SessionActionState,
   formData: FormData,
 ): Promise<SessionActionState> {
+  const answer = await recordCheckIn(formData);
+  if (!answer.error || answer.error === "gradeMismatch") return answer;
+  const parsed = receptionCheckInSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success || !parsed.data.justRegistered) return answer;
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx) || !ctxCan(ctx, "reception.use")) return answer;
+  const { sessionId, studentProfileId } = parsed.data;
+  const [student, row] = await Promise.all([
+    scoped(ctx).students.findById(studentProfileId),
+    findAttendee(prisma, ctx.center.id, sessionId, studentProfileId),
+  ]);
+  if (!student || (row && row.attendanceStatus !== "ABSENT")) return answer;
+  return { ...answer, registeredOnly: { studentProfileId: student.id } };
+}
+
+async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return PICK_BRANCH;
   if (!ctxCan(ctx, "reception.use")) return FORBIDDEN;
@@ -466,6 +489,14 @@ export async function checkInAction(
       // this one was refused. By now that one's result is there to answer with.
       const sameForm = await earlierAnswer();
       if (sameForm) return sameForm;
+      // …or it sold nothing, so it left no number to find: with no payment
+      // asked for either, being in the session is the whole of what was asked.
+      if (!paymentMethodId && (result.error === "alreadyEnrolled" || result.error === "alreadyCheckedIn")) {
+        const row = await findAttendee(prisma, centerId, sessionId, studentProfileId);
+        if (row && row.attendanceStatus !== "ABSENT") {
+          return { status: "saved", attendanceStatus: row.attendanceStatus, alreadyCheckedIn: true, ...changed };
+        }
+      }
       if (result.error === "sessionFull") {
         return { error: "sessionFull", errorDate: formatDate(result.date, locale), ...changed };
       }

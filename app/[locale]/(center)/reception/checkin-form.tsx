@@ -17,6 +17,7 @@ import {
 } from "@/components/center/payment-discount-control";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import type { StudentFacts } from "@/lib/student-facts";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import {
@@ -79,6 +80,7 @@ export function CheckInForm({
   preselectSessionId,
   paymentMethods,
   canEnrol,
+  justRegistered = false,
 }: {
   studentProfileId: string;
   studentName: string;
@@ -92,6 +94,8 @@ export function CheckInForm({
   paymentMethods: PaymentMethodOption[];
   /** Y8 — `class.manage`: "Enrol in the class" is usable (otherwise shown disabled). */
   canEnrol: boolean;
+  /** D-BUG3-13 — the student was registered on the way here: a refusal says so first. */
+  justRegistered?: boolean;
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
@@ -166,6 +170,7 @@ export function CheckInForm({
     <form action={formAction} className="flex flex-col gap-5">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      {justRegistered && <input type="hidden" name="justRegistered" value="on" />}
       <input type="hidden" name="sessionId" value={sessionId} />
       <SlotQuestionField question={question} />
       <MutationIdField />
@@ -251,11 +256,11 @@ export function CheckInForm({
 
       {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
       {answer.error && !answer.gradeWarning ? (
-        <FormMessage>
+        <PlaceRefusal registered={answer.registeredOnly !== undefined} place="session">
           {answer.error === "sessionFull" && answer.errorDate
             ? tErrors("sessionFullOn", { date: answer.errorDate })
             : tErrors(answer.error)}
-        </FormMessage>
+        </PlaceRefusal>
       ) : null}
 
       {sessions.length > 0 ? (

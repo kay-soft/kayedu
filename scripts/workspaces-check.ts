@@ -82,6 +82,7 @@ import { join, relative } from "node:path";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { workspaceCorrectionCases } from "./lib/bug1b-cases.ts";
+import { workspaceAddTwiceCase } from "./lib/bug3-cases.ts";
 import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
@@ -989,6 +990,8 @@ async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; 
     edited?.ok === true && forbiddenAuditKey(parentAudit?.after) === null && !JSON.stringify(parentAudit).includes(otherParentPhone) &&
       (await prisma.familyLink.count({ where: { parentUserId: otherParent.id, studentUserId: profile!.userId, status: "ACTIVE" } })) === 1,
   );
+
+  await workspaceAddTwiceCase(prisma, check, { actorUserId: ownerA.id, workspaceId: wsA, phone: freshPhone() });
 
   // BUG3 (note 14): at most 2 parents, so the third needs a place first.
   const third = profile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, profile.id) : null;

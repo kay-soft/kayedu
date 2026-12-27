@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,10 +13,12 @@ import { analyseImport, importLists, STUDENT_COLUMNS } from "../../lib/db/people
 import { sessionBuyers } from "../../lib/db/session-buyers.ts";
 import { sellSessionWorkbooksOrThrow, SessionWorkbookRefusal, sessionsSellingToday } from "../../lib/db/session-workbooks.ts";
 import { describeGradeWarning, newStudentStudyWarning, studentStudyCheck, studyQuestion } from "../../lib/db/staff-add.ts";
+import { studentIdForForm, writeStudentRecord } from "../../lib/db/student-writes.ts";
 import { createTeacherMembership } from "../../lib/db/teacher-membership.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
 import { ensureDefaultPaymentMethods, listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
 import { createWorkbook } from "../../lib/db/workbooks.ts";
+import { addWorkspaceStudent } from "../../lib/db/workspace-students.ts";
 import { studentStudyDifference, studyMismatch, type StudyPair } from "../../lib/grade-warning.ts";
 import { newStudentOptions, offeredValue, prefillFromQuery } from "../../lib/new-student-prefill.ts";
 import { ALL_STUDY, clearedStudyParams, ownStudyFilter } from "../../lib/own-study-filter.ts";
@@ -25,6 +28,7 @@ import { rowAfterRemoval, staysOnPage } from "../../lib/stay-on-page.ts";
 import { studentContact } from "../../lib/student-facts.ts";
 import { teacherDefaultSubject } from "../../lib/teacher-subject.ts";
 import { withFamilyWorld, type FamilyWorld } from "./go3b-world.ts";
+import { closeRealActions, form, realActions, signIn } from "./real-actions.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
 
@@ -36,7 +40,9 @@ import { readSource } from "./source.ts";
  * (note 13), `check:parent` `twoParentCases` (note 14) and
  * `oneTimeWindowCases` (note 15), `check:class-creation`
  * `defaultSubjectCases` (note 16), `check:workbooks` `sessionBuyerCases`
- * (note 5).
+ * (note 5). After BUG3: `check:people` `addedTogetherCases` and
+ * `check:workspaces` `workspaceAddTwiceCase` (D-BUG3-13), `check:parent`
+ * `branchTeacherCodeCases` — these run the pages' own Server Actions.
  */
 
 type Check = (name: string, passed: boolean, detail?: string) => void;
@@ -652,4 +658,244 @@ export async function sessionBuyerCases(prisma: PrismaClient, check: Check): Pro
   check("the assistant's needs payments.workspace, and stops at their floor", before(assistant, 'scopeCan(scope, "payments.workspace"', "sessionBuyers(") && /from: workspace\.floor/.test(assistant));
   const dialog = code("components/workbooks/workbook-dialogs.tsx");
   check("the dialog still searches the whole branch beside the list, and sells at the session chosen", /searchBuyers\(typed\)/.test(dialog) && /sessionBuyers\(sessionId\)/.test(dialog) && /name="sessionId" value=\{sessionId\}/.test(dialog));
+}
+
+// ── check:people — a new student and a place, together (D-BUG3-13) ─────────
+
+type SessionActions = typeof import("../../app/[locale]/(center)/sessions/actions.ts");
+type StudentActions = typeof import("../../app/[locale]/(center)/students/actions.ts");
+type DeskActions = typeof import("../../app/[locale]/(center)/reception/actions.ts");
+type Answer = { status?: string; error?: string; added?: string; studentProfileId?: string; registeredOnly?: { studentProfileId: string } };
+
+/**
+ * Every place that adds a new student together with something else, through the
+ * page's own action: the place is refused, tried again, given, and sent once
+ * more; then a fresh form sent twice at the same moment.
+ */
+export async function addedTogetherCases(prisma: PrismaClient, check: Check): Promise<void> {
+  console.log("\nD-BUG3-13: a refused place never hides the student, and a form sent twice adds one");
+  const sessions = await realActions<SessionActions>("app/[locale]/(center)/sessions/actions.ts");
+  const students = await realActions<StudentActions>("app/[locale]/(center)/students/actions.ts");
+  const desk = await realActions<DeskActions>("app/[locale]/(center)/reception/actions.ts");
+
+  await withFamilyWorld(prisma, "bug3-together", async (w) => {
+    const [a, b] = [await w.place("a"), await w.place("b")];
+    const owner = await w.staff(a, "OWNER");
+    await prisma.membership.create({ data: scopedData(b.id, { userId: owner.id, role: "OWNER", joinedAt: new Date(), firstName: "Staff", lastName: "b" }) });
+    const teacher = await w.staff(a, "TEACHER");
+    const subject = await prisma.catalogSubject.create({ data: { nameEn: `${w.run} subject`, nameAr: `${w.run} مادة` } });
+    signIn(owner.id, a.id);
+
+    // One seat, taken: every place in the class is refused until the room grows.
+    const today = todayInTimezone(TZ);
+    const later = new Date(today.getTime() + 3 * DAY);
+    const seat = async (tag: string) => {
+      const room = await prisma.room.create({ data: scopedData(a.id, { name: `${w.run} ${tag}`, capacity: 1 }) });
+      const klass = await prisma.classGroup.create({
+        data: scopedData(a.id, { startDate: new Date(today.getTime() - 30 * DAY), endDate: new Date(today.getTime() + 60 * DAY), teacherId: teacher.id, subjectId: subject.id, roomId: room.id, price: 0, centerShareType: "FIXED", centerShareValue: 0 }),
+      });
+      const session = (date: Date) =>
+        prisma.session.create({ data: scopedData(a.id, { classGroupId: klass.id, teacherId: teacher.id, roomId: room.id, date, startTime: "00:00", endTime: "23:59", priceSnapshot: 0 }) });
+      const other = await w.studentAt(a);
+      await prisma.enrollment.create({ data: scopedData(a.id, { classGroupId: klass.id, studentProfileId: other.id, status: "ACTIVE" }) });
+      return { classId: klass.id, today: (await session(today)).id, future: (await session(later)).id, open: () => prisma.room.update({ where: { id: room.id }, data: { capacity: 20 } }) };
+    };
+
+    /** A name is letters only: this run's own, per form. */
+    const letters = w.run.replace(/[^a-z0-9]/g, "").replace(/[0-9]/g, (digit) => "ghijklmnop"[Number(digit)]!);
+    const nameOf = (tag: string) => `${letters}${tag}`;
+    const names = { firstNameAr: "طالب", lastNameAr: "جديد", locale: "en" };
+    /** Everything there is of the students of one form, found by the last name it typed. */
+    const written = async (lastName: string, classId: string) => {
+      const rows = await prisma.studentProfile.findMany({ where: { centerId: a.id, lastName }, select: { id: true, userId: true } });
+      const ids = rows.map((row) => row.id);
+      const [people, audits, attended, enrolled, enrolAudits, booked] = await Promise.all([
+        prisma.user.count({ where: { lastName } }),
+        prisma.auditLog.findMany({ where: { centerId: a.id, action: "student.create", entityId: { in: ids } } }),
+        prisma.sessionAttendee.count({ where: { studentProfileId: { in: ids } } }),
+        prisma.enrollment.count({ where: { studentProfileId: { in: ids }, classGroupId: classId, status: "ACTIVE" } }),
+        prisma.auditLog.count({ where: { centerId: a.id, action: "enrollment.create", after: { path: ["studentProfileId"], equals: ids[0] ?? "none" } } }),
+        prisma.sessionBooking.count({ where: { studentId: { in: rows.map((row) => row.userId) }, status: "CONFIRMED" } }),
+      ]);
+      return { ids, people, audits, attended, enrolled, enrolAudits, booked };
+    };
+    const onlyOne = (found: Awaited<ReturnType<typeof written>>) =>
+      found.ids.length === 1 && found.people === 1 && found.audits.length === 1 && found.audits[0]!.actorUserId === owner.id;
+
+    type Seat = Awaited<ReturnType<typeof seat>>;
+    const toSession = (sessionId: (s: Seat) => string, joinAs: "session" | "enrol") => (s: Seat, lastName: string, mutationId: string) =>
+      sessions.addNewAttendeeAction({}, form({ ...names, firstName: "New", lastName, sessionId: sessionId(s), joinAs, mutationId })) as Promise<Answer>;
+    const places: { where: string; reason: string; done: string | undefined; placed: Partial<Awaited<ReturnType<typeof written>>>; send: (s: Seat, lastName: string, mutationId: string) => Promise<Answer> }[] = [
+      { where: "today's session, enrolled in its class", reason: "classFull", done: "enrolledCheckedIn", placed: { attended: 1, enrolled: 1, enrolAudits: 1, booked: 0 }, send: toSession((s) => s.today, "enrol") },
+      { where: "a later session, booked", reason: "sessionFull", done: "booked", placed: { attended: 0, enrolled: 0, enrolAudits: 0, booked: 1 }, send: toSession((s) => s.future, "session") },
+      { where: "a later session, enrolled in its class", reason: "classFull", done: "enrolled", placed: { attended: 0, enrolled: 1, enrolAudits: 1, booked: 0 }, send: toSession((s) => s.future, "enrol") },
+      {
+        where: "a class", reason: "classFull", done: undefined, placed: { attended: 0, enrolled: 1, enrolAudits: 1, booked: 0 },
+        send: (s, lastName, mutationId) => students.createStudentAction({}, form({ ...names, firstName: "New", lastName, classGroupId: s.classId, mutationId })) as Promise<Answer>,
+      },
+      {
+        // The desk: its form registers, then its check-in panel asks for the place.
+        where: "the desk", reason: "classFull", done: "enrolledCheckedIn", placed: { attended: 1, enrolled: 1, enrolAudits: 1, booked: 0 },
+        send: async (s, lastName, mutationId) => {
+          const added = (await students.createStudentAction({}, form({ ...names, firstName: "New", lastName, mutationId }))) as Answer;
+          if (added.status !== "created" || !added.studentProfileId) return added;
+          const placed = (await desk.checkInAction({}, form({ justRegistered: "on", locale: "en", sessionId: s.today, studentProfileId: added.studentProfileId, joinAs: "enrol", mutationId }))) as Answer;
+          return placed.error ? placed : { status: "created", added: "enrolledCheckedIn" };
+        },
+      },
+    ];
+    for (const [index, { where, reason, done, placed, send }] of places.entries()) {
+      const s = await seat(`room-${index}`);
+      const lastName = nameOf(`first${"abcde"[index]}`);
+      const number = randomUUID();
+      const first = await send(s, lastName, number);
+      const after = await written(lastName, s.classId);
+      check(`${where}: refused, and the answer says the student was added and why`, first.error === reason && first.registeredOnly?.studentProfileId === after.ids[0] && after.ids.length === 1, json(first));
+      check(`${where}: …registered once, with one audit row by the staff member, and in no place`, onlyOne(after) && after.attended + after.enrolled + after.booked + after.enrolAudits === 0, json(after));
+      const again = await send(s, lastName, number);
+      check(`${where}: the same form again, still refused: the same student, no second one`, again.error === reason && again.registeredOnly?.studentProfileId === after.ids[0] && onlyOne(await written(lastName, s.classId)), json(again));
+      await s.open();
+      const given = await send(s, lastName, number);
+      const now = await written(lastName, s.classId);
+      const isPlaced = (found: typeof now) => onlyOne(found) && Object.entries(placed).every(([key, value]) => found[key as keyof typeof found] === value);
+      check(`${where}: …and with a free place, that same student gets it`, given.status === "created" && given.added === done && now.ids[0] === after.ids[0] && isPlaced(now), json({ given, now }));
+      const late = await send(s, lastName, number);
+      check(`${where}: sent once more after it worked (a lost answer): done, and nothing twice`, late.status === "created" && !late.error && isPlaced(await written(lastName, s.classId)), json(late));
+
+      const twice = nameOf(`twice${"abcde"[index]}`);
+      const both = randomUUID();
+      const answers = await Promise.all([send(s, twice, both), send(s, twice, both)]);
+      const pair = await written(twice, s.classId);
+      check(`${where}: the same form sent twice at the same moment: one student, one audit row, one place`, answers.every((answer) => answer.status === "created") && isPlaced(pair), json({ answers, pair }));
+    }
+
+    // A drop-in has no seat to run out of: a blocked person is what a session refuses today.
+    const s = await seat("room-drop-in");
+    const known = await prisma.user.create({ data: { firstName: "Known", lastName: `${w.run}-known`, locale: "en", email: `${w.run}-known@kayedu.test` } });
+    await prisma.studentBlock.create({ data: scopedData(a.id, { scope: "TEACHER", refId: teacher.id, blockedUserId: known.id }) });
+    const dropIn = (fields: Record<string, string>) => sessions.addNewAttendeeAction({}, form({ ...names, firstName: "Known", lastName: "Person", sessionId: s.today, ...fields })) as Promise<Answer>;
+    const known1 = { email: known.email!, linkUserId: known.id, mutationId: randomUUID() };
+    const rowsOf = async () => {
+      const rows = await prisma.studentProfile.findMany({ where: { centerId: a.id, userId: known.id }, select: { id: true } });
+      return { rows: rows.length, audits: await prisma.auditLog.findMany({ where: { centerId: a.id, action: "student.create", entityId: { in: rows.map((row) => row.id) } } }), in: await prisma.sessionAttendee.count({ where: { studentProfileId: { in: rows.map((row) => row.id) } } }) };
+    };
+    const refused = await dropIn(known1);
+    const blocked = await rowsOf();
+    check("today's session, this session only: a blocked person is added to the branch, not to the session, and it says so", refused.error === "studentBlocked" && Boolean(refused.registeredOnly) && blocked.rows === 1 && blocked.in === 0 && blocked.audits.length === 1, json({ refused, blocked }));
+    check("…its audit row says who, that they were linked, and from which session: ids only", sameJson(Object.keys(blocked.audits[0]?.after ?? {}).sort(), ["linked", "sessionId", "studentCode", "userId"]) && (blocked.audits[0]!.after as { linked: boolean }).linked === true);
+    await prisma.studentBlock.deleteMany({ where: { centerId: a.id, blockedUserId: known.id } });
+    const unblocked = await dropIn(known1);
+    const later2 = await dropIn(known1);
+    const done = await rowsOf();
+    check("…unblocked, the same form gives them the place, once", unblocked.added === "checkedIn" && later2.added === "checkedIn" && done.rows === 1 && done.in === 1 && done.audits.length === 1, json({ unblocked, later2, done }));
+    const other = await dropIn({ ...known1, mutationId: randomUUID() });
+    check("another form for a student already in the session: refused, and never told they were added", other.error === "alreadyOnRoster" && !other.registeredOnly && (await rowsOf()).audits.length === 1, json(other));
+    const freshDrop = { firstName: "Drop", lastName: nameOf("drop"), mutationId: randomUUID() };
+    const drops = await Promise.all([dropIn(freshDrop), dropIn(freshDrop)]);
+    const dropped = await written(freshDrop.lastName, s.classId);
+    check("today's session, this session only: sent twice at the same moment, one student and one check-in", drops.every((answer) => answer.added === "checkedIn") && onlyOne(dropped) && dropped.attended === 1, json({ drops, dropped }));
+
+    // The desk never says "not in this session" of someone who is: checked in, then a payment refused.
+    const inIt = await desk.checkInAction({}, form({ justRegistered: "on", locale: "en", sessionId: s.today, studentProfileId: dropped.ids[0], joinAs: "session", paymentMethodId: randomUUID(), mutationId: randomUUID() }));
+    check("the desk: a payment refused for a student who is in the session is only that", Boolean(inIt.error) && !inIt.registeredOnly, json(inIt));
+
+    // The form's number: needed, and this branch's alone.
+    const bare = nameOf("bare");
+    const noNumber = [
+      await sessions.addNewAttendeeAction({}, form({ ...names, firstName: "New", lastName: bare, sessionId: s.today, joinAs: "session" })),
+      await students.createStudentAction({}, form({ ...names, firstName: "New", lastName: bare })),
+    ];
+    check("a form without its number is refused and writes nothing", noNumber.every((answer) => answer.error === "formOutdated") && (await prisma.user.count({ where: { lastName: bare } })) === 0, json(noNumber));
+    const number = randomUUID();
+    const lastName = nameOf("branch");
+    const register = () => students.createStudentAction({}, form({ ...names, firstName: "New", lastName, mutationId: number })) as Promise<Answer>;
+    const here = await register();
+    signIn(owner.id, b.id);
+    const there = await register();
+    signIn(owner.id, a.id);
+    const both = await prisma.studentProfile.findMany({ where: { lastName }, select: { id: true, centerId: true } });
+    check("the same number at another branch is another student: neither branch answers for the other's", here.studentProfileId !== there.studentProfileId && sameJson(both.map((row) => row.centerId).sort(), [a.id, b.id].sort()), json({ here, there }));
+
+    // Neither without the other, whatever fails.
+    const rolledBack = `${w.run}-back`;
+    const failed = await prisma
+      .$transaction(async (tx) => {
+        const user = await tx.user.create({ data: { firstName: "Roll", lastName: rolledBack, locale: "en" } });
+        await writeStudentRecord(tx, { centerId: a.id, actorUserId: owner.id, userId: user.id, id: studentIdForForm(a.id, number + "x"), linked: false, data: { firstName: "Roll", lastName: rolledBack } });
+        throw new Error("gate");
+      })
+      .then(() => false, () => true);
+    check("the record and its audit row are one write: undone together", failed && (await prisma.auditLog.count({ where: { entityId: studentIdForForm(a.id, number + "x") } })) === 0 && (await prisma.studentProfile.count({ where: { lastName: rolledBack } })) === 0);
+  });
+  await closeRealActions();
+
+  // Nobody else makes a student at a branch, and every form that does carries its number.
+  const creators = [...sources("app"), ...sources("lib")].filter((path) => /studentProfile\.create\(/.test(code(path)));
+  check(
+    "a student is created in these places only: the branch's one writer, a student joining by themselves, a private workspace, and the scoped helper nobody calls",
+    sameJson(creators.sort(), ["lib/db/reservations.ts", "lib/db/scoped.ts", "lib/db/student-writes.ts", "lib/db/workspace-students.ts"]) && ![...sources("app"), ...sources("lib")].some((path) => /\bstudents\.create\(/.test(code(path))),
+    creators.join(", "),
+  );
+  const registering = sources("app").filter((path) => /writeNewStudent\(|writeStudentRecord\(/.test(code(path)));
+  check("every action that registers one does it once for each form", registering.length === 2 && registering.every((path) => (code(path).match(/writeNewStudent\(tx|writeStudentRecord\(tx/g) ?? []).length === (code(path).match(/registerStudentOnce\(prisma/g) ?? []).length), registering.join(", "));
+  for (const path of ["app/[locale]/(center)/students/student-form.tsx", "app/[locale]/(center)/sessions/[id]/add-attendee-panel.tsx"]) {
+    check(`${path} carries its number and says "added, but not to…"`, /<MutationIdField \/>/.test(code(path)) && /<PlaceRefusal registered=\{registered !== null\}/.test(code(path)) && /tAdded\("tryAgain"\)/.test(code(path)));
+  }
+  for (const path of ["components/center/check-in-confirm-panel.tsx", "app/[locale]/(center)/reception/checkin-form.tsx"]) {
+    check(`the desk (${path}) says it too, for a student it has just registered`, /justRegistered && <input type="hidden" name="justRegistered"/.test(code(path)) && /registeredOnly !== undefined/.test(code(path)) && /<PlaceRefusal registered=/.test(code(path)));
+  }
+  check(
+    "…with the words asked for, in both languages",
+    texts.en.Students.addedNotPlaced.session === "The student was added, but not to this session." && texts.en.Students.addedNotPlaced.class === "The student was added, but not to this class." &&
+      /[\u0600-\u06FF]/.test(texts.ar.Students.addedNotPlaced.session + texts.ar.Students.addedNotPlaced.class),
+  );
+}
+
+/** Two adds of one number to a private workspace at the same moment (`check:workspaces`). */
+export async function workspaceAddTwiceCase(prisma: PrismaClient, check: Check, input: { actorUserId: string; workspaceId: string; phone: string }): Promise<void> {
+  const add = () => addWorkspaceStudent(prisma, input.actorUserId, input.workspaceId, { firstName: "Twice", lastName: "Pressed", phone: input.phone, gradeId: null });
+  // The connections are opened first, and four are sent: they really overlap.
+  await Promise.all(Array.from({ length: 4 }, () => prisma.$transaction((tx) => tx.$queryRaw`SELECT pg_sleep(0.05)::text`)));
+  const answers = await Promise.all([add(), add(), add(), add()]);
+  const rows = await prisma.studentProfile.findMany({ where: { centerId: input.workspaceId, phone: input.phone }, select: { id: true } });
+  const audits = await prisma.auditLog.count({ where: { centerId: input.workspaceId, action: "workspace.student.add", entityId: { in: rows.map((row) => row.id) } } });
+  check(
+    "BUG3: a workspace's new student sent more than once at the same moment: one student, one audit row, and the others are told the number is there",
+    rows.length === 1 && audits === 1 && answers.filter((answer) => !answer.ok && answer.error === "duplicatePhone").length === 3,
+    json(answers),
+  );
+}
+
+// ── check:parent — who can make a parent code ───────────────────────────────
+
+export async function branchTeacherCodeCases(prisma: PrismaClient, check: Check): Promise<void> {
+  console.log("\nBUG3: a teacher at a branch neither makes nor sees a parent code");
+  const branch = await realActions<StudentActions>("app/[locale]/(center)/students/actions.ts");
+  const own = await realActions<typeof import("../../app/[locale]/(teacher)/teacher/workspaces/student-actions.ts")>("app/[locale]/(teacher)/teacher/workspaces/student-actions.ts");
+  await withFamilyWorld(prisma, "bug3-code", async (w) => {
+    const a = await w.place("a");
+    const [owner, teacher] = [await w.staff(a, "OWNER"), await w.staff(a, "TEACHER")];
+    const child = await w.studentAt(a);
+    const codes = () => prisma.familyInvitation.count({ where: { studentUserId: child.userId } });
+    // Even with the switch stored for the Teacher column.
+    await prisma.permissionGrant.create({ data: scopedData(a.id, { role: "TEACHER", action: "parent.link.manage", allowed: true }) });
+    const ask = () => branch.generateParentCodeAction({}, form({ locale: "en", studentProfileId: child.id }));
+    signIn(teacher.id, a.id);
+    const refused = await ask();
+    check("a branch's teacher is refused, with the right switched on for teachers too: no code is made", refused.error === "forbidden" && !refused.code && (await codes()) === 0, json({ error: refused.error }));
+    const asWorkspace = await own.generateWorkspaceParentCodeAction({}, form({ locale: "en", workspaceId: a.id, studentProfileId: child.id }));
+    check("…nor by naming the branch as their workspace", Boolean(asWorkspace.error) && !asWorkspace.code && (await codes()) === 0, json({ error: asWorkspace.error }));
+    signIn(owner.id, a.id);
+    const given = await ask();
+    check("the branch's Owner gets one, so the refusal is about the teacher", given.status === "issued" && Boolean(given.code) && (await codes()) === 1);
+    signIn(teacher.id, a.id);
+    check("a waiting code is not the teacher's to cancel or replace", (await branch.cancelParentCodeAction({}, form({ locale: "en", studentProfileId: child.id }))).error === "forbidden" && (await ask()).error === "forbidden" && (await codes()) === 1);
+  });
+  await closeRealActions();
+  const portal = [...sources("app/[locale]/(teacher)"), ...sources("app/[locale]/(assistant)"), ...sources("components/teacher")].filter((path) => /ParentCode|familyInvitation|familyAccessForStudent|parentCodeSlipTexts/.test(code(path)));
+  check(
+    "the teacher's own pages have a parent code in their private workspace only, and an assistant's have none",
+    portal.length > 0 && portal.every((path) => path.startsWith("app/[locale]/(teacher)/teacher/workspaces/")),
+    portal.join(", "),
+  );
 }

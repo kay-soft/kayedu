@@ -87,6 +87,8 @@ export default async function ReceptionPage({
   searchParams: Promise<{
     q?: string;
     studentId?: string;
+    /** D-BUG3-13 — the desk's own form has just registered this student. */
+    registered?: string;
     session?: string;
     receipt?: string;
     notice?: string;
@@ -96,7 +98,7 @@ export default async function ReceptionPage({
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "reception.use");
 
-  const { q, studentId, session: sessionParam, receipt: receiptParam, notice } = await searchParams;
+  const { q, studentId, registered, session: sessionParam, receipt: receiptParam, notice } = await searchParams;
   const query = (q ?? "").trim();
 
   const db = scoped(ctx);
@@ -435,6 +437,7 @@ export default async function ReceptionPage({
                       workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id)) : undefined,
                     }))}
                     canEnrol={ctxCan(ctx, "class.manage")}
+                    justRegistered={registered === "1"}
                     preselectSessionId={studentSessions.preselectId}
                     paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                   />

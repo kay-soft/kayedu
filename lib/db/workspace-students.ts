@@ -13,6 +13,7 @@ import { queueNotificationEmails } from "../notify/email.ts";
 import { workspaceTeacherNames } from "./notifications.ts";
 import { claimClassSeat } from "./reservations.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { lockPhone } from "./phone-release.ts";
 import { claimStudentCode } from "./students.ts";
 import { linkParentsOfProfile } from "./family-auto-link.ts";
 import { issueBranchCode, type FamilyRefusal, type IssuedCode } from "./parents.ts";
@@ -223,7 +224,10 @@ export async function addWorkspaceStudent(
     if (!again.ok) return again;
     const access = again.access;
     // The duplicate rule, inside this workspace only: the same phone on one of
-    // its own profiles. Nothing outside the workspace is read for it.
+    // its own profiles. Nothing outside the workspace is read for it. One add
+    // at a time per number (D-BUG3-13): the form pressed twice at once finds
+    // the first one's student here, like the form sent again later.
+    await lockPhone(tx, phone);
     const duplicate = await tx.studentProfile.count({ where: scopedWhere(access.centerId, { phone }) });
     if (duplicate > 0) return { ok: false, error: "duplicatePhone" };
 

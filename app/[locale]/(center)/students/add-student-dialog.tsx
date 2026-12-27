@@ -66,7 +66,7 @@ export function AddStudentDialog({
   const created =
     onCreated ??
     (toDesk
-      ? (studentProfileId: string) => router.push(`${ROUTES.centerReception}?studentId=${studentProfileId}`, { scroll: false })
+      ? (studentProfileId: string) => router.push(`${ROUTES.centerReception}?studentId=${studentProfileId}&registered=1`, { scroll: false })
       : undefined);
 
   return (

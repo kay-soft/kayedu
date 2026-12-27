@@ -679,7 +679,8 @@
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
       "studentBlocked": "This student is blocked from this class or teacher.",
       "alreadyEnrolled": "This student is already enrolled in this class.",
-      "subjectNotOffered": "This branch doesn't offer this subject. Choose another one."
+      "subjectNotOffered": "This branch doesn't offer this subject. Choose another one.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved."
     },
     "listFilters": {
       "open": "Filters",
@@ -1044,10 +1045,17 @@
       "answered": "Saved."
     },
     "addToClass": "Register a new student",
-    "addToClassDescription": "They are registered at this branch and enrolled in this class together. A phone or email that already exists links to that person instead of creating a duplicate.",
+    "addToClassDescription": "They are registered at this branch, then enrolled in this class. A phone or email that already exists links to that person instead of creating a duplicate.",
     "addToClassSubmit": "Register and enroll",
     "registered": "Student registered.",
-    "parentContact": "Parent: <phone></phone>"
+    "parentContact": "Parent: <phone></phone>",
+    "addedNotPlaced": {
+      "session": "The student was added, but not to this session.",
+      "class": "The student was added, but not to this class.",
+      "tryAgain": "Try again",
+      "open": "Open the student's page",
+      "close": "Close"
+    }
   },
   "Classes": {
     "title": "Classes",
@@ -1879,7 +1887,8 @@
       "workspaceCutFixed": "No cut can be set in a workspace.",
       "cutDiscountExceedsShare": "With this cut, the discount of {names} would be more than the share of the side that bears it. Choose another cut, or void and record that payment again first.",
       "sessionDiscountExceedsShare": "With this cut, this session's discount would be more than the share of the side that bears it. Change the session's discount first, or choose another cut.",
-      "methodRequired": "Choose a payment method."
+      "methodRequired": "Choose a payment method.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",

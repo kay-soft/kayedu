@@ -52,8 +52,7 @@ import {
 import { changeRevisionBooking } from "@/lib/db/joining-options";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { claimStudentCode } from "@/lib/db/students";
-import { scopedData } from "@/lib/db/tenant-scope";
+import { placeAgainOnRace, registerStudentOnce, studentOfForm, writeStudentRecord } from "@/lib/db/student-writes";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
@@ -335,6 +334,12 @@ export async function setAttendanceAction(
  * rather than ever creating a second identity (spec §5). If that person
  * already has a `StudentProfile` at this center, it is reused rather than
  * duplicated — this form is for "who is this," not "is this a new record."
+ *
+ * D-BUG3-13: the student and the `student.create` audit row commit together,
+ * before the session is asked for a place. A session that refuses answers with
+ * its reason **and** `registeredOnly`: the student is registered, only not in
+ * this session. The same form sent again (its `mutationId`) goes on with that
+ * student: it asks nothing twice and registers nobody twice.
  */
 export async function addNewAttendeeAction(
   _state: SessionActionState,
@@ -350,15 +355,21 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs, gradeDecision } =
+  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs, gradeDecision, mutationId } =
     parsed.data;
   const centerId = ctx.center.id;
+  if (!mutationId) return { error: "formOutdated" };
 
-  const [session, grade, system] = await Promise.all([
+  const [session, grade, system, sent] = await Promise.all([
     db.sessions.findDetailById(sessionId),
     resolveGrade(db, parsed.data.gradeId),
     resolveSystem(db, parsed.data.educationSystemId),
+    studentOfForm(prisma, centerId, mutationId),
   ]);
+  // The student this form registered: every refusal after that says so.
+  let registeredId = sent;
+  const refused = (state: SessionActionState): SessionActionState =>
+    registeredId ? { ...state, registeredOnly: { studentProfileId: registeredId } } : state;
   if (!session) return NOT_FOUND;
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
   if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
@@ -373,178 +384,130 @@ export async function addNewAttendeeAction(
     now: new Date(),
   });
   const future = !today.ok && today.reason === "notToday";
-  if (!today.ok && !future) return { error: TODAY_REFUSAL_ERROR[today.reason] };
+  if (!today.ok && !future) return refused({ error: TODAY_REFUSAL_ERROR[today.reason] });
   // Y16 (D-Y16): nobody enrols through a revision; a future one-time revision
   // takes a staff booking like a class session.
   const revision = session.kind === "REVISION";
-  if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
+  if (joinAs === "enrol" && revision) return refused({ error: "revisionNoEnrol" });
   const enrol = joinAs === "enrol" && session.classGroupId !== null;
-  if (enrol && !ctxCan(ctx, "class.manage")) return FORBIDDEN;
-  if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return FORBIDDEN;
-  if (future && !session.classGroupId && !revision) return { error: "oneOffNotToday" };
+  if (enrol && !ctxCan(ctx, "class.manage")) return refused(FORBIDDEN);
+  if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return refused(FORBIDDEN);
+  if (future && !session.classGroupId && !revision) return refused({ error: "oneOffNotToday" });
 
-  const contact = { email, phone };
-  const resolution = await resolveContact(
-    { centerId, actorUserId: ctx.user.id, adding: "student" },
-    contact,
-  );
-  if (resolution.kind === "rateLimited") return { error: "rateLimited" };
-  if (resolution.kind === "conflict") return { error: "contactConflict" };
+  let studentProfileId = sent;
+  if (!studentProfileId) {
+    const contact = { email, phone };
+    const resolution = await resolveContact(
+      { centerId, actorUserId: ctx.user.id, adding: "student" },
+      contact,
+    );
+    if (resolution.kind === "rateLimited") return { error: "rateLimited" };
+    if (resolution.kind === "conflict") return { error: "contactConflict" };
 
-  let userId: string | null = null;
-  let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
-  if (resolution.kind === "matched") {
-    const match = await describeMatch(centerId, resolution.match, contact, locale);
-    described = match;
-    if (linkUserId !== resolution.match.user.id) {
-      return { status: "matchFound", match };
-    }
-    // Already a student here: reuse that profile (below). Anyone else must be
-    // linkable (SEC-2a, D-01/D-02) — a phone alone never attaches a record.
-    if (!match.linkable && match.existingHere !== "student") {
+    let userId: string | null = null;
+    let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
+    if (resolution.kind === "matched") {
+      const match = await describeMatch(centerId, resolution.match, contact, locale);
+      described = match;
+      if (linkUserId !== resolution.match.user.id) {
+        return { status: "matchFound", match };
+      }
+      // Already a student here: reuse that profile (below). Anyone else must be
+      // linkable (SEC-2a, D-01/D-02) — a phone alone never attaches a record.
+      if (!match.linkable && match.existingHere !== "student") {
+        return { error: "matchGone" };
+      }
+      userId = resolution.match.user.id;
+    } else if (linkUserId) {
       return { error: "matchGone" };
     }
-    userId = resolution.match.user.id;
-  } else if (linkUserId) {
-    return { error: "matchGone" };
-  }
 
-  const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
+    const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
-  // BUG3 (D-BUG3-1, -2): the grade or the education system differs from the
-  // class's or session's — asked before anyone is registered or added. A
-  // person shown without a name is not compared.
-  if (gradeDecision !== "continue") {
-    const target = session.classGroup ?? session;
-    const targetKind = session.classGroup && session.kind !== "REVISION" ? ("class" as const) : ("session" as const);
-    const gradeWarning = described?.existingProfileId
-      ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
-      : await newStudentStudyWarning(prisma, {
-          centerId,
-          locale,
-          name,
-          record: { gradeId: grade.id, educationSystemId: system.id },
-          linkUserId: described?.name ? userId : null,
-          target,
-          targetKind,
-        });
-    if (gradeWarning) return { error: "gradeMismatch", gradeWarning, ...(described ? { match: described } : {}) };
-  }
-
-  let studentProfileId: string;
-  try {
-    const profile = await prisma.$transaction(async (tx) => {
-      const personId =
-        userId ??
-        (
-          await createPerson(
-            { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone: null, locale },
-            tx,
-          )
-        ).id;
-
-      // Already registered at this center under another flow? Reuse that
-      // profile instead of creating a second one for the same person here.
-      const existingProfile = await tx.studentProfile.findFirst({
-        where: { userId: personId, centerId },
-      });
-      if (existingProfile) return existingProfile;
-      // UI2 (D-UI2-1): a sign-up may have become this person since the match.
-      if (userId && !(await isStillLinkable(tx, userId, email))) throw new MatchGoneError();
-
-      const code = await claimStudentCode(tx, centerId);
-      return tx.studentProfile.create({
-        data: scopedData(centerId, {
-          userId: personId,
-          studentCode: code,
-          firstName: name.firstName,
-          lastName: name.lastName,
-          firstNameAr: name.firstNameAr,
-          lastNameAr: name.lastNameAr,
-          email,
-          phone,
-          gradeId: grade.id,
-          educationSystemId: system.id,
-        }),
-      });
-    });
-    studentProfileId = profile.id;
-  } catch (error) {
-    if (error instanceof MatchGoneError) return { error: "matchGone" };
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      (error as { code?: string }).code === "P2002"
-    ) {
-      return { error: "contactInUse" };
+    // BUG3 (D-BUG3-1, -2): the grade or the education system differs from the
+    // class's or session's — asked before anyone is registered or added. A
+    // person shown without a name is not compared.
+    if (gradeDecision !== "continue") {
+      const target = session.classGroup ?? session;
+      const targetKind = session.classGroup && session.kind !== "REVISION" ? ("class" as const) : ("session" as const);
+      const gradeWarning = described?.existingProfileId
+        ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
+        : await newStudentStudyWarning(prisma, {
+            centerId,
+            locale,
+            name,
+            record: { gradeId: grade.id, educationSystemId: system.id },
+            linkUserId: described?.name ? userId : null,
+            target,
+            targetKind,
+          });
+      if (gradeWarning) return { error: "gradeMismatch", gradeWarning, ...(described ? { match: described } : {}) };
     }
-    throw error;
+
+    try {
+      const student = await registerStudentOnce(prisma, { centerId, mutationId }, async (tx, id) => {
+        const personId =
+          userId ??
+          (
+            await createPerson(
+              { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone: null, locale },
+              tx,
+            )
+          ).id;
+
+        // Already registered at this center under another flow? Reuse that
+        // profile instead of creating a second one for the same person here.
+        const existingProfile = await tx.studentProfile.findFirst({
+          where: { userId: personId, centerId },
+        });
+        if (existingProfile) return existingProfile;
+        // UI2 (D-UI2-1): a sign-up may have become this person since the match.
+        if (userId && !(await isStillLinkable(tx, userId, email))) throw new MatchGoneError();
+
+        return writeStudentRecord(tx, {
+          centerId,
+          actorUserId: ctx.user.id,
+          userId: personId,
+          id,
+          linked: userId !== null,
+          from: { sessionId },
+          data: {
+            firstName: name.firstName,
+            lastName: name.lastName,
+            firstNameAr: name.firstNameAr,
+            lastNameAr: name.lastNameAr,
+            email,
+            phone,
+            gradeId: grade.id,
+            educationSystemId: system.id,
+          },
+        });
+      });
+      studentProfileId = student.id;
+      if (student.registered) registeredId = student.id;
+    } catch (error) {
+      if (error instanceof MatchGoneError) return { error: "matchGone" };
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        (error as { code?: string }).code === "P2002"
+      ) {
+        return { error: "contactInUse" };
+      }
+      throw error;
+    }
+    // Registered, whatever the session answers now: search finds them at once.
+    if (registeredId) revalidatePath(`/${locale}${ROUTES.centerStudents}`);
   }
 
-  if (await db.attendees.findExisting(sessionId, studentProfileId)) {
-    return { error: "alreadyOnRoster" };
+  const profileId = studentProfileId;
+  const placed = await placeAgainOnRace(() => placeInSession(ctx, db, { session, studentProfileId: profileId, enrol, future, locale }));
+  if (!placed.ok) {
+    // In already: this form's own first send did it — said as done, not as a refusal.
+    if (registeredId && placed.already) return { status: "created", added: placed.already };
+    return placed.inSession ? placed.state : refused(placed.state);
   }
-  const student = await db.students.findById(studentProfileId);
-  if (
-    student &&
-    (await isStudentBlockedFromSession(prisma, ctx.center.id, session, student.userId))
-  ) {
-    return { error: "studentBlocked" };
-  }
-
-  let added: NonNullable<SessionActionState["added"]>;
-  if (enrol && !future) {
-    const result = await enrolAndCheckIn(prisma, {
-      centerId,
-      session,
-      studentProfileId,
-      actorUserId: ctx.user.id,
-      paymentMethodId: null,
-    });
-    if (!result.ok) return futureOrDeskError(result, locale);
-    added = "enrolledCheckedIn";
-  } else if (enrol) {
-    const result = await runInTransaction(prisma, (tx) =>
-      enrolStudent(tx, {
-        centerId,
-        classGroupId: session.classGroupId!,
-        studentProfileId,
-        actorUserId: ctx.user.id,
-        source: "session",
-        sessionId,
-      }),
-    );
-    if (!result.ok) return futureOrDeskError(result, locale);
-    added = "enrolled";
-  } else if (future) {
-    const result = await runInTransaction(prisma, (tx) =>
-      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
-    );
-    if (!result.ok) return { error: result.error };
-    added = "booked";
-  } else {
-    const attendanceResult = await writeAttendance(() =>
-      createAttendance(prisma, {
-        centerId,
-        sessionId,
-        studentProfileId,
-        enrollmentId: null,
-        isDropIn: true,
-        recordedBy: ctx.user.id,
-      }),
-    );
-    if (!attendanceResult.ok) return attendanceResult.error;
-    added = "checkedIn";
-  }
-
-  await writeAuditLog({
-    centerId,
-    actorUserId: ctx.user.id,
-    action: "student.create",
-    entityType: "StudentProfile",
-    entityId: studentProfileId,
-    after: { linked: resolution.kind === "matched", dropIn: added === "checkedIn", sessionId },
-  });
+  const { added } = placed;
 
   revalidateSessionDetail(locale, sessionId);
   revalidateSessionList(locale);
@@ -553,6 +516,68 @@ export async function addNewAttendeeAction(
     revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
   }
   return { status: "created", added };
+}
+
+type Added = NonNullable<SessionActionState["added"]>;
+
+/** The registered student's place: a check-in, an enrolment, both, or a booking. */
+async function placeInSession(
+  ctx: TenantContext,
+  db: ScopedDb,
+  input: {
+    session: { id: string; classGroupId: string | null; teacherId: string };
+    studentProfileId: string;
+    enrol: boolean;
+    future: boolean;
+    locale: string;
+  },
+): Promise<
+  | { ok: true; added: Added }
+  /** `already`: what was asked for is there. `inSession`: they are in it, though not as asked. */
+  | { ok: false; state: SessionActionState; already?: Added; inSession?: boolean }
+> {
+  const { session, studentProfileId, enrol, future, locale } = input;
+  const centerId = ctx.center.id;
+  const actorUserId = ctx.user.id;
+
+  const onRoster = async () => {
+    if (!(await db.attendees.findExisting(session.id, studentProfileId))) return null;
+    const enrolled = enrol && (await db.enrollments.findExisting(session.classGroupId!, studentProfileId))?.status === "ACTIVE";
+    const already: Added | undefined = future || (enrol && !enrolled) ? undefined : enrol ? "enrolledCheckedIn" : "checkedIn";
+    return { ok: false as const, state: { error: "alreadyOnRoster" }, inSession: true, already };
+  };
+  const there = await onRoster();
+  if (there) return there;
+  const student = await db.students.findById(studentProfileId);
+  if (student && (await isStudentBlockedFromSession(prisma, ctx.center.id, session, student.userId))) {
+    return { ok: false, state: { error: "studentBlocked" } };
+  }
+
+  if (enrol && !future) {
+    const result = await enrolAndCheckIn(prisma, { centerId, session, studentProfileId, actorUserId, paymentMethodId: null });
+    if (result.ok) return { ok: true, added: "enrolledCheckedIn" };
+    // Another send of the same form may have done it while this one waited.
+    return (await onRoster()) ?? { ok: false, state: futureOrDeskError(result, locale) };
+  }
+  if (enrol) {
+    const result = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, { centerId, classGroupId: session.classGroupId!, studentProfileId, actorUserId, source: "session", sessionId: session.id }),
+    );
+    if (result.ok) return { ok: true, added: "enrolled" };
+    return { ok: false, state: futureOrDeskError(result, locale), ...(result.error === "alreadyEnrolled" ? { already: "enrolled", inSession: true } : {}) };
+  }
+  if (future) {
+    const result = await runInTransaction(prisma, (tx) =>
+      staffBookSession(tx, { centerId, sessionId: session.id, studentProfileId, staffUserId: actorUserId }),
+    );
+    if (result.ok) return { ok: true, added: "booked" };
+    const inSession = result.error === "alreadyBooked" || result.error === "alreadyEnrolled";
+    return { ok: false, state: { error: result.error }, inSession, ...(result.error === "alreadyBooked" ? { already: "booked" } : {}) };
+  }
+  const attendance = await writeAttendance(() =>
+    createAttendance(prisma, { centerId, sessionId: session.id, studentProfileId, enrollmentId: null, isDropIn: true, recordedBy: actorUserId }),
+  );
+  return attendance.ok ? { ok: true, added: "checkedIn" } : { ok: false, state: attendance.error };
 }
 
 /** A refused staff enrolment or desk enrol-and-check-in, as the session page shows it. */

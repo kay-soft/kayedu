@@ -1539,7 +1539,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG3 — The desk, students and parents (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG3-1…12.
+Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG3-1…13.
 
 **Built:** migration `20261231120000_bug3_students` (additive: a teacher's default subject at a branch), on staging and dev; the education system is checked like the grade everywhere staff add a student, and the student is asked too, on Discover and Explore; Discover opens on the student's own grade and system; a linked account takes the center's grade and system; at most 2 parents, and whoever has 3 keeps them; every one-time code opens in one window; what was typed fills the new student's form; choosing a student no longer moves the page; Contact is the student's own; Sell starts from the session's students; a default subject on Add and Edit teacher.
 

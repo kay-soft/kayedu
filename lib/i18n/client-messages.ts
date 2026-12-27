@@ -373,6 +373,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Settlements",
     "StudentFacts",
     "StudentNote",
+    "Students.addedNotPlaced",
     "Students.fields",
     "Workbooks",
   ],

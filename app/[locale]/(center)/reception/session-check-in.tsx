@@ -13,6 +13,7 @@ import {
   CheckInConfirmPanel,
   type CheckInConfirmHandle,
 } from "@/components/center/check-in-confirm-panel";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
@@ -38,7 +39,7 @@ type Panel =
   | { kind: "ready"; ready: ReadyResolution }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   /** `unknown`: what was typed when nobody was found — the new-student form starts with it (BUG3). */
-  | { kind: "notice"; tone: "info" | "warning" | "error"; message: string; unknown?: string }
+  | { kind: "notice"; tone: "info" | "warning" | "error"; message: string; unknown?: string; notPlaced?: boolean }
   | {
       kind: "done";
       message: string;
@@ -99,6 +100,8 @@ export function SessionCheckIn({
   const latest = useRef(0);
   const [panel, setPanel] = useState<Panel>({ kind: "idle" });
   const [lastMethodId, setLastMethodId] = useState<string | null>(null);
+  /** D-BUG3-13 — the student registered from here, on the way to their check-in. */
+  const [registeredId, setRegisteredId] = useState<string | null>(null);
 
   // The brief confirmation fades on its own; the next scan replaces it anyway.
   useEffect(() => {
@@ -149,7 +152,8 @@ export function SessionCheckIn({
     controlRef.current?.clear();
   }
 
-  function apply(resolution: ReceptionResolution, typed?: string) {
+  function apply(resolution: ReceptionResolution, typed?: string, registered = false) {
+    const notPlaced = registered ? { notPlaced: true } : {};
     switch (resolution.kind) {
       case "ready":
         setPanel({ kind: "ready", ready: resolution });
@@ -172,6 +176,7 @@ export function SessionCheckIn({
           kind: "notice",
           tone: "error",
           message: t("sessionMode.blocked", { name: resolution.name }),
+          ...notPlaced,
         });
         return;
       case "inactive":
@@ -191,7 +196,7 @@ export function SessionCheckIn({
         setPanel({ kind: "notice", tone: "warning", message: t("scan.unreadable") });
         return;
       case "sessionInvalid":
-        setPanel({ kind: "notice", tone: "error", message: t("sessionMode.sessionUnavailable") });
+        setPanel({ kind: "notice", tone: "error", message: t("sessionMode.sessionUnavailable"), ...notPlaced });
         return;
       case "forbidden":
         setPanel({ kind: "notice", tone: "error", message: tErrors("forbidden") });
@@ -202,7 +207,7 @@ export function SessionCheckIn({
     }
   }
 
-  function resolveWith(run: () => Promise<ReceptionResolution>, typed?: string) {
+  function resolveWith(run: () => Promise<ReceptionResolution>, typed?: string, registered = false) {
     const token = ++latest.current;
     // Whatever was open belongs to the previous scan — drop it now.
     setPanel({ kind: "busy" });
@@ -210,7 +215,7 @@ export function SessionCheckIn({
     controlRef.current?.clear();
     run()
       .then((resolution) => {
-        if (token === latest.current) apply(resolution, typed);
+        if (token === latest.current) apply(resolution, typed, registered);
       })
       .catch(() => {
         if (token === latest.current) {
@@ -261,7 +266,11 @@ export function SessionCheckIn({
           </p>
         ) : null}
 
-        {panel.kind === "notice" ? (
+        {panel.kind === "notice" && panel.notPlaced ? (
+          <PlaceRefusal registered place="session">
+            {panel.message}
+          </PlaceRefusal>
+        ) : panel.kind === "notice" ? (
           <FormMessage tone={panel.tone === "error" ? "error" : panel.tone}>
             {panel.message}
           </FormMessage>
@@ -317,9 +326,10 @@ export function SessionCheckIn({
             variant="outline"
             query={panel.unknown}
             draft="new-student-from-scan"
-            onCreated={(studentProfileId) =>
-              resolveWith(() => resolveReceptionStudentAction(sessionId, studentProfileId, locale))
-            }
+            onCreated={(studentProfileId) => {
+              setRegisteredId(studentProfileId);
+              resolveWith(() => resolveReceptionStudentAction(sessionId, studentProfileId, locale), undefined, true);
+            }}
           />
         </div>
       ) : null}
@@ -339,6 +349,7 @@ export function SessionCheckIn({
           defaultMethodId={lastMethodId}
           discount={discount}
           workbooks={workbooks}
+          justRegistered={panel.ready.student.id === registeredId}
           onSaved={(result, methodId) => saved(result, methodId, panel.ready.student.name)}
           onCancel={cancelConfirm}
         />

@@ -12,6 +12,7 @@ import { ContactFields } from "@/components/center/contact-fields";
 import { MatchPanel } from "@/components/center/match-panel";
 import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { PersonFields } from "@/components/center/person-fields";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import {
   EducationSystemField,
@@ -21,12 +22,15 @@ import {
 } from "@/components/center/student-fields";
 import { DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
-import { FormMessage } from "@/components/shared/form-message";
+import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { IDLE_PEOPLE_STATE, type MatchCandidate, studentCreateSchema } from "@/lib/validation/people";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { useDraftSeed, useDraftState } from "@/lib/client/form-draft";
+import { useDraftForm, useDraftSeed, useDraftState } from "@/lib/client/form-draft";
 import { offeredValue, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
+import { ROUTES } from "@/lib/routes";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { cn } from "@/lib/utils";
 
 /**
  * Register a student (spec §4.1 item 4) — the body of the "Add student"
@@ -49,6 +53,10 @@ import { useClientValidation } from "@/lib/ui/client-validation";
  * typed there (`prefill`), and from a class or a session with that one's grade
  * and system (`study`). With `classGroupId` it registers and enrols together,
  * and asks first when the grade or system differs.
+ *
+ * D-BUG3-13: when the student was registered and the class then refused them,
+ * the dialog says exactly that and becomes "Try again" for the same student.
+ * The form's own number keeps a second send from adding anyone.
  */
 export function StudentForm({
   open,
@@ -77,6 +85,7 @@ export function StudentForm({
   const tSections = useTranslations("Students.addSections");
   const tCommon = useTranslations("Settings.common");
   const tErrors = useTranslations("People.errors");
+  const tAdded = useTranslations("Students.addedNotPlaced");
   const locale = useLocale();
 
   const [state, formAction, pending] = useGuardedActionState(
@@ -102,6 +111,12 @@ export function StudentForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
+  // Registered already: a language switch must not bring the typed fields back as a new form.
+  const draft = useDraftForm()?.session ?? null;
+  useEffect(() => {
+    if (state.registeredOnly) draft?.saved();
+  }, [state, draft]);
+
   const match =
     state.status === "matchFound" &&
     state.match &&
@@ -109,6 +124,7 @@ export function StudentForm({
       ? state.match
       : null;
 
+  const registered = state.registeredOnly ?? null;
   const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
   // The warning's answer goes with the person already confirmed, or the match would be asked again.
   const linkUserId = linkedMatch?.userId ?? match?.userId ?? (warning ? state.match?.userId : null) ?? null;
@@ -128,12 +144,13 @@ export function StudentForm({
       title={t("addTitle")}
       description={classGroupId ? t("addToClassDescription") : t("addDescription")}
       formProps={{ onSubmit, noValidate: true }}
-      cancelLabel={tCommon("cancel")}
-      submitLabel={classGroupId ? t("addToClassSubmit") : t("add")}
+      cancelLabel={registered ? tAdded("close") : tCommon("cancel")}
+      submitLabel={registered ? tAdded("tryAgain") : classGroupId ? t("addToClassSubmit") : t("add")}
       submitPending={pending}
       submitDisabled={match !== null || warning !== null}
     >
       <input type="hidden" name="locale" value={locale} />
+      <MutationIdField />
       {linkUserId ? (
         <input type="hidden" name="linkUserId" value={linkUserId} />
       ) : null}
@@ -144,7 +161,14 @@ export function StudentForm({
           <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
         ) : null}
         {state.error && !state.gradeWarning ? (
-          <FormMessage>{tErrors(state.error, state.errorDate ? { date: state.errorDate } : undefined)}</FormMessage>
+          <PlaceRefusal registered={registered !== null} place="class">
+            {tErrors(state.error, state.errorDate ? { date: state.errorDate } : undefined)}
+          </PlaceRefusal>
+        ) : null}
+        {registered ? (
+          <LinkButton href={ROUTES.centerStudent(registered.studentProfileId)} className="w-full sm:w-fit">
+            {tAdded("open")}
+          </LinkButton>
         ) : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
@@ -152,7 +176,8 @@ export function StudentForm({
             sits beside the email in Person, and the parent's four fields are the
             second card. AA9 (T7): no photo note — students have no photo. */}
         {/* While the question is open the fields wait for its answer; Cancel gives them back. */}
-        <div inert={warning !== null} className="inert:opacity-60">
+        {/* Registered: what was typed is saved. Hidden, not unmounted — it is sent with the next try. */}
+        <div inert={warning !== null} className={cn("inert:opacity-60", registered && "hidden")}>
         <DialogSections>
           <FormSection
             title={tSections("person")}

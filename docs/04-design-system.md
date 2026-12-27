@@ -1568,6 +1568,8 @@ On a session: "Paid EGP 100.00" in the ordinary text colour; "EGP 100.00 · Refu
 - **An import's preview** — under the row's name: "Their KayEdu account says Grade 9. This file says Grade 10. The import records what the file says; check before importing."
 - **Discover's filters** start on the student's grade and system. They look, count and clear like any other filter.
 
+**Added, but not placed (D-BUG3-13)** — `components/center/place-refusal.tsx`, in the form's error box: "The student was added, but not to this session." (or "…to this class."), and under it the reason. The typed fields are gone, since they are saved. What is left is **Try again**, **Open the student's page** and **Close**. At the desk the same words stand in the check-in panel. A refusal of someone who was here before shows the reason alone.
+
 ### 18.10 A code that is shown once (BUG3 — D-BUG3-6)
 
 `lib/ui/one-time-window.tsx`: one `narrow` dialog over whatever page is open, for every one-time code. The code large in a mono LTR run (selectable), the amber line that it is shown only once, then the actions: a parent code has **Copy code** (outline), **Share on WhatsApp** (primary) and **Print slip** (outline); an assistant's and a share code keep their own. **Done** in the footer. A press beside it does nothing; Escape, the close button and Done close it, and the code is then gone. Focus returns to the page.

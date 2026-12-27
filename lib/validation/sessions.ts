@@ -8,6 +8,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { normalizeEmail } from "../identity.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { mutationIdField } from "./mutation-id.ts";
 import { personNameFields } from "./person-name.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money.ts";
@@ -159,6 +160,8 @@ export const addNewAttendeeSchema = z.object({
   linkUserId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class" (a class session only). */
   joinAs: joinAsField,
+  /** D-BUG3-13 — the form's own number: sent again it adds the same student, never a second one. */
+  mutationId: mutationIdField,
 });
 
 // ── Payment ──────────────────────────────────────────────────────────────
@@ -532,6 +535,8 @@ export const receptionCheckInSchema = z.object({
    * data layer ignores it on every other session.
    */
   arrivedLate: checkbox,
+  /** D-BUG3-13 — the desk has just registered this student: only words a refusal, it allows nothing. */
+  justRegistered: checkbox,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */
@@ -618,6 +623,8 @@ export type SessionActionState = SlotConflictState & {
   errorDate?: string;
   /** Y8 — what the add did: checked in (as before), enrolled (and checked in), or booked one session. */
   added?: "checkedIn" | "enrolled" | "enrolledCheckedIn" | "booked";
+  /** D-BUG3-13 — with `error`: this form's student IS registered, only the place was refused. */
+  registeredOnly?: { studentProfileId: string };
   /** Y8 — the grade warning step (error "gradeMismatch", or a refused change: "gradeHasClasses"). */
   gradeWarning?: GradeWarning;
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */

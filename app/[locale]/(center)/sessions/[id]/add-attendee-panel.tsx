@@ -13,14 +13,18 @@ import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import { EducationSystemField, GradeField } from "@/components/center/student-fields";
-import { FormMessage } from "@/components/shared/form-message";
+import { LinkButton } from "@/components/shared/link-button";
+import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { ADD_ATTENDEE_INPUT_ID } from "@/components/center/search-input-ids";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { cn } from "@/lib/utils";
 import { offeredValue, prefillFromQuery, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
 import type { JoinAs } from "@/lib/validation/staff-add";
 import type { StudentFacts } from "@/lib/student-facts";
@@ -59,6 +63,11 @@ export type AttendeeCandidate = {
  * BUG3: the new-student form starts with what the search above holds (note 7)
  * and with the session's grade and education system, and asks first when what
  * is saved — or the matched person's account — differs from them (note 12).
+ *
+ * D-BUG3-13: when the student was registered and the session then refused them,
+ * the form says exactly that and becomes "Try again" for the same student: the
+ * fields go away (they are saved; their page changes them), the join choice
+ * stays, and the form's own number keeps a second send from adding anyone.
  */
 export function AddAttendeePanel({
   sessionId,
@@ -183,6 +192,7 @@ function NewAttendeeForm({
 }) {
   const t = useTranslations("Sessions.addAttendee");
   const tErrors = useTranslations("Sessions.errors");
+  const tAdded = useTranslations("Students.addedNotPlaced");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
@@ -202,6 +212,7 @@ function NewAttendeeForm({
       ? state.match
       : null;
   const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
+  const registered = state.registeredOnly ?? null;
   // The warning's answer goes with the person already confirmed, or the match would be asked again.
   const linkUserId = match?.userId ?? (warning ? state.match?.userId : null) ?? null;
 
@@ -220,22 +231,27 @@ function NewAttendeeForm({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <MutationIdField />
       <SlotQuestionField question={question} />
       {linkUserId ? <input type="hidden" name="linkUserId" value={linkUserId} /> : null}
 
       {warning ? (
         <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
       ) : null}
-      {answer.error && !answer.gradeWarning ? (
-        <FormMessage>
-          {answer.error === "sessionFull" && answer.errorDate
-            ? tErrors("sessionFullOn", { date: answer.errorDate })
-            : tErrors(answer.error)}
-        </FormMessage>
+      {registered || (answer.error && !answer.gradeWarning) ? (
+        <PlaceRefusal registered={registered !== null} place="session">
+          {!answer.error
+            ? null
+            : answer.error === "sessionFull" && answer.errorDate
+              ? tErrors("sessionFullOn", { date: answer.errorDate })
+              : tErrors(answer.error)}
+        </PlaceRefusal>
       ) : null}
 
       {/* While the question is open the fields wait for its answer; Cancel gives them back. */}
       <div inert={warning !== null} className="flex flex-col gap-4 inert:opacity-60">
+      {/* Registered: what was typed is saved. Hidden, not unmounted — it is sent with the next try. */}
+      <div className={cn("flex flex-col gap-4", registered && "hidden")}>
       <PersonFields idPrefix="new-attendee" values={prefill} fieldErrors={state.fieldErrors} autoFocus />
       <ContactFields
         idPrefix="new-attendee"
@@ -260,6 +276,7 @@ function NewAttendeeForm({
           </>
         }
       />
+      </div>
 
       {joinChoice !== "hidden" ? (
         <JoinChoiceSelector
@@ -283,10 +300,15 @@ function NewAttendeeForm({
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row">
           <SubmitButton className="w-full sm:w-auto" pending={pending}>
-            {t("add")}
+            {registered ? tAdded("tryAgain") : t("add")}
           </SubmitButton>
+          {registered ? (
+            <LinkButton href={ROUTES.centerStudent(registered.studentProfileId)} className="w-full sm:w-auto">
+              {tAdded("open")}
+            </LinkButton>
+          ) : null}
           <Button type="button" onClick={onDone} variant="outline" className="h-11 px-4 sm:w-auto">
-            {t("cancel")}
+            {registered ? tAdded("close") : t("cancel")}
           </Button>
         </div>
       )}
