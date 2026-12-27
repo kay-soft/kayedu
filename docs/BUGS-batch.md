@@ -1,6 +1,6 @@
 # BUGS batch: the founder's 46 notes, as 44 items (25 Dec 2026)
 
-A batch of its own. It starts **after GO-FINAL is finished and merged to `main`**. Run one new session each: **BUG1 -> BUG2 -> ... -> BUG9 -> BUG-FINAL**. Commit on `dev` after each one. Merge to `main` after BUG-FINAL.
+A batch of its own. It starts **after GO-FINAL is finished and merged to `main`**. Run one new session each: **BUG1 -> BUG1B -> BUG2 -> ... -> BUG9 -> BUG10 -> the founder's walk-through -> BUG-FINAL**. Commit on `dev` after each one. Merge to `main` after BUG-FINAL.
 
 | Prompt | What it covers | Notes |
 |---|---|---|
@@ -13,7 +13,10 @@ A batch of its own. It starts **after GO-FINAL is finished and merged to `main`*
 | BUG7 | Exam sessions and taking an exam | 33, 34, 35 |
 | BUG8 | Private classes and the teacher's lists | 36, 37, 38 |
 | BUG9 | Logo, home screen and account tabs | 42, 43, 44 |
+| BUG10 | The center's Schedule page (new, 27 Dec) | |
 | BUG-FINAL | One full check of the batch | |
+
+BUG1B (correct a wrong payment method) was given in chat on 27 Dec and is done. Its section is in `docs/batch-BUGS-log.md`.
 
 A note keeps its number in the logs, even when the numbers in a prompt are not in order.
 
@@ -296,6 +299,7 @@ A note keeps its number in the logs, even when the numbers in a prompt are not i
 
 **MIGRATION:** `bug8_workspaces` only if needed, additive.
 **GATES (local):** `check:workspaces`, `check:phone-match`, `check:parent`, `check:analytics`, `check:teacher-portal`, `check:assistants`, `check:isolation`, `check:security`.
+**ALSO (approved 27 Dec):** rename the one workspace test that BUG1B proposed, as written in the log under "Needs your approval". The test itself does not change. BUG1B's choice stays too: a correction counts on the money's own day in Analytics.
 **CASES TO ADD:** GO3's attack cases with a workspace as the attacker, all refused: a premium teacher who types someone's number opens nothing outside his own workspace; the teacher gets the same answer whether or not an account exists; codes and invitations already sent still work; the earnings parts add up to All.
 **COMMIT:** `feat(workspaces): simpler students and sessions, earnings in parts`
 
@@ -329,10 +333,80 @@ Look in `brand-source/` for `KAYEDU-logo-transparent`, `KAYEDU-horizontal-transp
 
 ---
 
+# BUG10: the center's Schedule page
+
+- **MODEL:** Opus · **EFFORT:** xhigh · **ID:** BUG10
+
+## GOAL
+Someone calls the center: "Are you free on Sunday at 5?" The person at the desk opens one page and answers in five seconds. The same page shows how the week looks.
+
+## READ FIRST
+`docs/04` (tokens, §6, §15, §18, §19), the AA14 opening hours and `roomAvailability`, BUG2's busy rooms and "Free from", `lib/db/slot-conflicts.ts` (`loadSessionOccupancy`), `lib/branch-hours.ts`, the teacher's Calendar, `components/shell/nav.ts`, `scripts/lib/expected-nav.ts`.
+
+## THE PAGE
+**Schedule**, in the center's sidebar just above Sessions, with the Sessions page's permission. One branch at a time: under Whole Management it asks for a branch, as Sessions does. Nine days: **yesterday, today and the next 7 days**, in the branch's own timezone.
+
+**1. The week, on top.** One row for each day, all nine on one screen at 1366x768.
+- Each row has the day and date, the opening hours, the number of sessions, and **one bar across the day's hours**. The bar shows how busy the rooms are: empty when every room is free, stronger as rooms fill, and clearly **Full** when none is left. Words back up the colour: "4 of 5 rooms free".
+- **Yesterday is dimmed** but still readable (contrast AA). Today stands out, with a line at the time now, and the hours already gone are quiet.
+- A closed day, a holiday and a pause each say so in the row, with the holiday's name.
+- Hovering, focusing or tapping a part of the bar gives the time and the free rooms by name.
+- Selecting a day opens it below. Today is open at the start. The day stays in the address.
+
+**2. The chosen day, below.** A room-by-time grid: one lane for each active room, with its seats, and time across.
+- Each session is a block: time, class or title, teacher, and seats taken ("18 of 24"). Regular, Revision and Exam look different, with the colours and badges they have elsewhere (BUG7). Live, finished and cancelled look different too; cancelled ones are hidden until asked for and never take a room.
+- A session that uses two rooms is drawn in both lanes. One with no room goes in a **No room yet** lane, so nobody misses it.
+- **The free gaps can be seen and pressed.** A gap of 30 minutes or more says "Free 2:00 to 5:00". Someone who may create sessions presses it, and New session opens with the branch, room, date and time filled in. A past gap cannot be pressed.
+- Outside the opening hours is gray. With no hours set, show 8 AM to 10 PM, wider if a session needs it.
+- Pressing a session shows a small card with its main facts and **Open session**. No student names, phones or money on this page.
+- **Things to look at** sits above the grid, only when there is something: a room or teacher booked twice, a session with no room, a session outside the hours. Each one links to the session.
+- Whoever answers requests also sees waiting class and session requests as **dashed** blocks, "Asked for", with a switch to hide them. They never count as busy.
+
+**3. Find a free time.** A small panel beside the week.
+- "How long?" (30 minutes to 4 hours, 2 hours at first), "How many students?" (optional), and "Which teacher?" (optional). It lists the next free times in these nine days, grouped by day: "Sunday, 2:00 to 6:00 PM, Room 1 (24 seats)". With a teacher chosen, times when that teacher is busy **at this branch** are left out. Linked rooms count as one bigger room when a single room is too small.
+- Pressing a result opens New session, filled in. Without that right it only shows the time.
+- **Copy free times** makes a clean text to paste in WhatsApp, in the page's language, for one day or the whole week. It has days, times and seats, and never a class, a teacher or a student.
+
+**4. Small helpers.**
+- Filters for teacher and room, kept in the address. A filter never makes a busy room look free.
+- **Print the week**: A4 landscape, for the wall, with days, times, rooms, classes and teachers.
+- "Updated at 4:32 PM" with **Refresh**. No polling and no timer that asks the server.
+- On the Dashboard, one link beside today's sessions: **See the week**.
+
+**On a phone:** a strip of nine days at the top, with how busy each is, then the chosen day as a list by time with the free gaps between the sessions. Never a sideways scroll of the page. Find a free time opens as a sheet.
+
+**In Arabic** the time runs from right to left, and the clock numbers still read correctly.
+
+**Make it look good.** This is the page an owner will show to other owners. Calm surfaces, clear blocks, few borders, the design system's tokens only. Use motion as `docs/04` allows. Empty states are friendly and useful: no rooms yet links to Settings, and a free day says "Nothing booked. All 5 rooms are free."
+
+You may add one or two ideas of your own if they help answer "when are we free?". Log them. No dragging of sessions, no month view, nothing for teachers, students or parents.
+
+## RULES
+- **One answer to "is this room free?"** Use the same source as the clash check and BUG2. A gap this page calls free must save with no room warning, and a busy time must give one. Write no second implementation.
+- **Fast.** The nine days come from a fixed, small number of database questions, whatever the number of days, rooms or sessions. Log it. Load the chosen day without asking the server again.
+- Times are the branch's wall-clock times. Test the days when Egypt changes its clock.
+- Everything filtered by `centerId`. No other branch is read, and the page never hints that a teacher is busy somewhere else.
+- A keyboard and a screen reader can use the week, the grid and the gaps. Colour is never the only sign.
+
+## LOOK AT IT
+For this prompt only, you may open the built app in a **headless** browser, on a throwaway local database with made-up sessions. Look at it with 1, 5 and 12 rooms, an empty week and a very busy one: 375, 768, 1366 and 1920 in English, 375 and 1366 in Arabic and in dark. Fix what looks wrong, and look again.
+
+## OLD -> NEW allowed
+1. The center's menu in `scripts/lib/expected-nav.ts`, `check:permissions` and the e2e menu tests: gains **Schedule** for every role that has Sessions. Nothing else changes.
+
+**MIGRATION:** none. If the page is slow without an index, propose it in the log.
+**GATES (local):** a new `check:schedule` (register its fixtures), `check:rooms`, `check:one-off-sessions`, `check:permissions`, `check:isolation`, `check:visibility`, `check:branches`, `check:approvals`.
+**CASES TO ADD:** every gap the page calls free passes the real New session check with no warning, and five minutes longer gives one; combined rooms; a session with no room; a cancelled and a rescheduled session free their room; closed day, holiday, pause, special hours; today counts only from now; a teacher or room filter does not change what is free; a receptionist without the right to create sessions; another branch by a direct address; the copied text holds no name.
+**E2E (written, not run):** a manager finds a free time on another day and creates the session from it.
+**DOCS:** besides the usual, `docs/04` gets a section for this page. In `docs/05` and `docs/10`, mark the offline desk **not planned** (founder, 27 Dec 2026). Remove no code: the "one form, one record" table is used every day.
+**COMMIT:** `feat(schedule): the center's week, free rooms and free times`
+
+---
+
 # BUG-FINAL: one full check of the batch
 
 - **MODEL:** Opus · **EFFORT:** high · **ID:** BUG-FINAL
-- Run after BUG9 is committed. **Nobody changes code while it runs.** It takes hours. Leave the PC on.
+- Run after BUG10 is committed and the founder has finished his walk-through and its fixes. **Nobody changes code while it runs.** It takes hours. Leave the PC on.
 
 ## READ FIRST
 `docs/staging.md`, GO-FINAL in `docs/GO-batch.md` and its report in `docs/batch-GO-log.md`, `docs/batch-BUGS-log.md`.
@@ -350,7 +424,7 @@ Do GO-FINAL's STEPS 1 to 7 again, on this batch's code: static checks, migration
 
 ## REPORT, at the top of `docs/batch-BUGS-log.md`
 - Real numbers: passed, failed, skipped and why, not run.
-- One table of all 44 notes: done, partly or not done.
+- One table of all 44 notes, BUG1B and BUG10: done, partly or not done.
 - Bugs found and fixed, and everything that needs approval.
 - The **20 most useful manual checks**, the money ones first.
 - A plain answer: is it ready for a demo, and what is still missing for a real center?
