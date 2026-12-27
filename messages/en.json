@@ -1393,7 +1393,7 @@
       "check": "Check the new classes",
       "back": "Back",
       "copy": "{count, plural, =0 {Nothing to copy} one {Copy # class} other {Copy # classes}}",
-      "waiting": "{count, plural, one {# class double-books a room or a teacher. Tick it to copy it, or it is left out.} other {# classes double-book a room or a teacher. Tick the ones to copy; the others are left out.}}",
+      "waiting": "{count, plural, one {# class clashes with another booking or falls outside the opening hours. Tick it to copy it, or it is left out.} other {# classes clash with another booking or fall outside the opening hours. Tick the ones to copy; the others are left out.}}",
       "sessions": "{count, plural, =0 {No sessions} one {# session} other {# sessions}}",
       "studentsMove": "{count, plural, =0 {no students to move} one {# student moves} other {# students move}}",
       "studentsStay": "students stay out",

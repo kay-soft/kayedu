@@ -39,11 +39,15 @@ const SETTINGS = [
   ["/settings/staff", "staff"],
   // AA14 (U2).
   ["/settings/hours", "hours"],
+  // GO4 (OD-4): the Owner's own.
+  ["/settings/export", "export"],
 ] as const;
 
 // AA14 (A3): an Owner has one signature for the whole center; a sibling branch only shows it.
 test("an Owner's signature is one row, used at every branch; Users & Roles lists them at the sibling", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
+  // Account opens inside the branch they work in; with none chosen it sends them to choose one.
+  await selectBranch(page, appLocale);
   await page.goto(`/${appLocale}/account`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(tPattern(appLocale, "Signatures.owner.usedAcross")).first()).toBeVisible();
@@ -68,7 +72,8 @@ test("@write Opening hours: a special day comes and goes; Copy to all days fills
 
     await page.locator("#hours-6-opens").click();
     await page.getByRole("option", { name: formatTime("09:00", appLocale), exact: true }).click();
-    const copy = page.getByRole("button", { name: msg("Settings.hours.copyAll"), exact: false });
+    // Named by its day since UI1 ("Copy Saturday's hours to all days"); the first row is Saturday, day 6.
+    const copy = page.getByRole("button", { name: tPattern(appLocale, "Settings.hours.copyAllFrom") });
     await copy.first().click();
     await expect(page.locator("#hours-0-opens")).toContainText(formatTime("09:00", appLocale));
 
@@ -101,7 +106,7 @@ test("@write Opening hours: a special day comes and goes; Copy to all days fills
 });
 
 // U5: Settings → Branches is gone — only a platform admin manages branches.
-test("every settings screen renders, and its sub-nav lists all ten (no Branches)", async ({ as, appLocale, msg }) => {
+test("every settings screen renders, and its sub-nav lists all eleven (no Branches)", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
   await selectBranch(page, appLocale);
   for (const [route] of SETTINGS) {

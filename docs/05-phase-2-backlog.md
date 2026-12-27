@@ -842,6 +842,16 @@
 
 ---
 
+## 88. Copy a branch's permissions in one write (GO-FINAL)
+
+**What it is.** Adding a branch with "copy setup" saves about 88 permission rows one by one, inside one transaction (`copyBranchSetup`, `lib/db/branches.ts`). One write for all of them would be faster and would hold the transaction open for less time.
+
+**Why deferred.** It works. It ran out of time only from Cairo on a slow connection, and was undone cleanly. GO-FINAL is a check, not the place to change how permissions are written.
+
+**Depends on.** Nothing. It fits the team's bugs batch; run `check:branches`, `check:permissions` and `check:admin` after it.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

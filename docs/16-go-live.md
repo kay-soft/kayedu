@@ -16,7 +16,7 @@
 - [ ] **0. The pilot contract is signed.** Who: **Kamal**. Nothing goes live without it (`docs/00` §2, OD-3).
   - **Proof:** a signed paper. It says who owns the data, and what happens to it when a center leaves.
 - [ ] **0b. The tested code is on `main`.** Who: **Kayyali**.
-  - GO3 and GO3B go to `main` together, after GO-FINAL.
+  - GO3 and GO3B go to `main` together, after GO-FINAL. **GO-FINAL is green since 27 Dec 2026**; the merge is still to do.
   - **Proof:** GO-FINAL is green in `docs/batch-GO-log.md`, and the release checks passed on staging (`docs/staging.md` §6).
 
 ## B. The base

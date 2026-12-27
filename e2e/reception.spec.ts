@@ -9,7 +9,7 @@ import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern, type AppLocale } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { insertSellAtFixture } from "./support/session-fixtures";
-import { choose, dayFromToday, escapeRegExp, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
+import { choose, conflictTick, dayFromToday, escapeRegExp, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -382,6 +382,8 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await manager.getByRole("button", { name: msg("Workbooks.pay.buttonOwed"), exact: true }).click();
   await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.pay.confirm"), exact: true }).click();
   await expect(manager.getByText(msg("Workbooks.position.settled"), { exact: true }).first()).toBeVisible();
+  // At 375px the toast covers Delete, and it stays while the pointer rests on it (docs/04 §14.2): move away.
+  await manager.mouse.move(2, 2);
   await manager.getByRole("button", { name: msg("Workbooks.delete.button"), exact: true }).click();
   await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.delete.confirm"), exact: true }).click();
   await manager.waitForURL(new RegExp(`/${appLocale}/workbooks$`));
@@ -558,10 +560,20 @@ async function openReceiptDetails(page: Page, locale: AppLocale) {
 /** Presses a slot dialog's submit, ticking a clash if one is listed, and stays in the dialog to read its refusal. */
 async function submitOnce(dialog: Locator, locale: AppLocale, submitName: string) {
   const submit = dialog.getByRole("button", { name: submitName, exact: true });
-  const confirm = dialog.locator("#reschedule-confirm-conflicts");
-  // The clash preview is debounced: give it its moment before deciding.
+  const confirm = conflictTick(dialog, locale);
+  const refusal = dialog.getByText(t(locale, "Sessions.errors.hasPayments"));
+  // The clash preview is debounced and answers when it can — after a press too (at night the
+  // new time is outside the opening hours): tick whenever it asks, until the refusal shows.
   await dialog.page().waitForTimeout(2_000);
-  if (await confirm.isVisible().catch(() => false)) await confirm.click();
-  await submit.click();
-  await expect(dialog.getByText(t(locale, "Sessions.errors.hasPayments"))).toBeVisible();
+  const until = Date.now() + 60_000;
+  while (Date.now() < until && !(await refusal.isVisible())) {
+    if ((await confirm.isVisible()) && !(await confirm.isChecked().catch(() => true))) {
+      await confirm.click({ timeout: 3_000 }).catch(() => undefined);
+    }
+    if (await submit.isEnabled({ timeout: 2_000 }).catch(() => false)) {
+      await submit.click({ timeout: 3_000 }).catch(() => undefined);
+    }
+    await dialog.page().waitForTimeout(1_000);
+  }
+  await expect(refusal).toBeVisible();
 }

@@ -373,6 +373,10 @@ async function main() {
   // The nav ⇄ page-gate rule (docs/02 §6.2) holds for the real definitions.
   for (const [experience, defs] of [["center", CENTER_NAV], ["teacher", TEACHER_NAV]] as const) {
     const differing = defs.filter((def) => {
+      // GO-FINAL, OLD -> NEW (approved by the founder, 25 Dec 2026), as check:permissions since UI2
+      // (D-UI2-4): the teacher's Approvals page opens for any teacher, and shows only their own
+      // requests without the permission. check:permissions holds it to that.
+      if (experience === "teacher" && def.href === "/teacher/approvals") return false;
       const page = pageGateFor(experience, def.href);
       return page.found && page.permission !== (def.permission ?? null);
     });

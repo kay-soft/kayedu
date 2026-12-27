@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { passwordFor } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { selectBranch } from "./support/ui";
 
 /**
  * GO4 (OD-4, D-GO4-4 … D-GO4-6): the Owner's copy of a branch's data. What the
@@ -13,6 +14,7 @@ const PAGE = "/settings/export";
 
 test("the owner reaches Data export from Settings, and the page fits", async ({ as, path, msg, appLocale }) => {
   const page = await as("owner");
+  await selectBranch(page, appLocale); // the seeded owner has two branches
   await page.goto(path("/settings"));
   await page.locator(`a[href="${path(PAGE)}"]`).first().click();
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
@@ -24,13 +26,16 @@ test("the owner reaches Data export from Settings, and the page fits", async ({ 
 test("a manager has no link to it, and the address does not open it", async ({ as, path, msg }) => {
   const page = await as("manager");
   await page.goto(path("/settings"));
+  // Settings really opened (its other links are there), so the missing one means something.
+  await expect(page.locator(`a[href="${path("/settings/rooms")}"]`).first()).toBeAttached();
   await expect(page.locator(`a[href="${path(PAGE)}"]`)).toHaveCount(0);
   await page.goto(path(PAGE));
   await expect(page.getByRole("button", { name: msg("DataExport.download") })).toHaveCount(0);
 });
 
-test("@write a wrong password gives no file; the right one gives a whole one", async ({ as, path, msg }) => {
+test("@write a wrong password gives no file; the right one gives a whole one", async ({ as, path, msg, appLocale }) => {
   const page = await as("owner");
+  await selectBranch(page, appLocale);
   await page.goto(path(PAGE));
   const password = page.locator("#export-password");
   const download = page.getByRole("button", { name: msg("DataExport.download") });

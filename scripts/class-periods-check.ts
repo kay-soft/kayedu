@@ -204,10 +204,13 @@ function staticChecks() {
   ];
   const sessionsSource = readSource("lib/db/sessions.ts");
   const engineSource = readSource("lib/db/class-sessions.ts");
+  // AA14 (U4), OLD -> NEW (GO-FINAL): each type spelled the field out -> both extend
+  // the one `ConflictAgreement` of lib/scheduling.ts, which requires it.
   check(
-    "ConflictConfirmation and ClassSessionsOptions both declare `confirmConflicts: boolean` (required)",
-    /export type ConflictConfirmation = \{\s*confirmConflicts: boolean;/.test(sessionsSource) &&
-      /export type ClassSessionsOptions = \{\s*confirmConflicts: boolean;/.test(engineSource),
+    "ConflictConfirmation and ClassSessionsOptions both require `confirmConflicts: boolean` (through ConflictAgreement)",
+    /export type ConflictConfirmation = ConflictAgreement & \{/.test(sessionsSource) &&
+      /export type ClassSessionsOptions = ConflictAgreement & \{/.test(engineSource) &&
+      /export type ConflictAgreement = \{ confirmConflicts: boolean;/.test(readSource("lib/scheduling.ts")),
   );
   const loose = writers.filter(([file, name]) => {
     const params = signature(readSource(file), name);

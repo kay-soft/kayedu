@@ -5,6 +5,81 @@
 
 The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its own section at the end of this log using the template below, and updates its row in "Summary". Decisions are recorded as D-GO<n>-<k>, here and in `docs/00-master-product-spec.md` §5.1.
 
+## GO-FINAL — The one full check (25 to 27 Dec 2026)
+
+**Result: green.** All 41 checks pass on staging. Of the 544 browser tests, 526 passed, 18 are skipped on purpose, none failed and none was left out. One app bug was found and fixed.
+
+- **Is it ready for a demo? Yes**, once `dev` is on `main`. The Vercel site still runs the version from before this batch, without the legal pages, "Is this you?", the corrected parent links or the data export. GO3 and GO3B go to `main` together. All migrations are already on the dev database that Vercel uses.
+- **Is it ready for a real center? No.** The code is ready. What is missing is work outside the code, and none of it can be skipped. It is the list in `docs/16-go-live.md`:
+  - **On paper:** the signed pilot contract (step 0). The lawyer's answers and the company's five facts (step 12): Terms and Privacy are still drafts, and two of the questions decide whether a real center may start at all.
+  - **The real site:** a domain, paid plans, a new empty database, email sending, the demo switches removed (steps 1 to 8).
+  - **The keys:** WhatsApp codes, the robot check, error reports (steps 9 to 11). They were tested with test settings, never with the real services.
+  - **Proof:** a backup that was really restored. **Nobody has done this yet** (step 15). Then the smoke test on the real site (step 16).
+  - The team's bugs batch also comes after this check. After it, run again the checks and tests it touches.
+
+### Numbers
+
+| What | Passed | Failed | Skipped | Not run |
+|---|---|---|---|---|
+| `tsc`, `eslint`, `prisma validate`, `npm run build` | all | 0 | 0 | 0 |
+| Migrations on staging, `check:rls` | 106 of 106, pass | 0 | 0 | 0 |
+| `seed:verify`, right after the reseed | 408 | 0 | 0 | 0 |
+| `check:all` on staging | 41 of 41 checks (6,101 lines) | 0 | 0 | 0 |
+| e2e, read-only tests | 378 | 0 | 2 | 0 |
+| e2e, tests that write | 148 | 0 | 16 | 0 |
+
+These are the **last** results of each test. Two things to know about how they were reached:
+
+- **`check:all` was 40 of 41 at first.** `check:workspaces` failed 3 of its 550 lines because it was running at midnight, and the date changed under it. Run again alone: 550 of 550.
+- **The clean e2e run was not one sitting.** It was paused twice and ran over two connections, so it is made of parts, each on the same app build. 20 tests failed at least once in it and passed when run again: 18 because of the office connection (the 4-minute limit of a test, or a lost connection), and the daily loop in both languages because of the test itself (below).
+- One stretch on the office Wi-Fi (26 Dec, 07:48 to 09:06) is not counted at all: the connection was too bad to say anything about the app. All of it was run again on a cable.
+
+**Skipped, and why (18):** 2 are a phone-width test that does not apply at desktop width. 16 are journeys that run in English at desktop width only, because most of them create accounts and sign-ups are limited to 10 an hour. All 16 passed there.
+
+### Bugs found and fixed: 1
+
+- **Copy to next term gave the wrong reason.** When a class was only outside the opening hours, the window said that it "double-books a room or a teacher". Now it says that the class "clashes with another booking or falls outside the opening hours", in both languages (`Classes.copy.waiting`). Only the sentence was wrong; the copy itself was right.
+
+### Tests changed, old → new
+
+No test was loosened to make it pass. **Two protect permissions or privacy, and the founder approved both on 25 Dec 2026:**
+
+1. **`check:assessments`.** OLD: no parent file declares a Server Action. NEW: only `consent-actions.ts` does (GO1, D-GO1-9), and it names no assessment and no attempt.
+2. **`seed:verify`.** OLD: every menu item needs its page's permission. NEW: the same, except `/teacher/approvals`, as already approved for `check:permissions` (D-UI2-4).
+
+The rest are not protected. The app had changed on purpose and the test had not:
+
+| Test | Old | New |
+|---|---|---|
+| `check:rooms` | Every decision takes `options.confirmConflicts` | Every decision takes `conflictsAgreed(conflicts, options)`, and a new line: no tick and nothing confirmed before is never an agreement |
+| `check:class-periods` | Each type spells out `confirmConflicts: boolean` | Both types extend `ConflictAgreement` |
+| `owner.spec` | Ten settings pages; the old copy-hours button | Eleven, with Data export; the button by its new name; a branch is chosen first |
+| `data-export.spec` | Starts on whichever branch was open | Chooses the branch first; the manager test also checks that a normal settings link is there |
+| `teacher.spec` | The room hint after a term is chosen | First the hint for "no time yet", then the same as before |
+| `manager.spec`, Copy to next term | Copies at once | 05:00 is outside the hours: the message, a button that cannot be pressed, the tick, then the copy |
+| `legal.spec` | Finds the consent state anywhere on the page | Reads it from its badge |
+| `reception.spec` | Presses Delete under a message; ticks a clash once | Moves the mouse off the message first; ticks whenever the window asks, for up to 60 s |
+| `e2e/support/ui.ts` | Clicks a list or calendar row as soon as it appears; saves within about 35 s | Waits until the row has stopped moving for a quarter of a second; saves within 90 s |
+
+**About the last line.** The daily loop failed twice because the click landed while the list was still moving. The recordings of the failed runs show it, but it could not be made to happen on purpose in 58 tries. After the change the daily loop passed 8 times out of 8, and all 12 files that use this step were run again: 253 passed, 0 failed.
+
+### Needs approval
+
+**Nothing.** The two protected changes above are already approved.
+
+### For later (not bugs that people see today)
+
+- **Adding a branch with "copy setup" saves about 88 permissions one by one**, in one transaction. On the slow office connection it ran out of time and was undone cleanly. Near the database it is fast. Written as entry 88 of `docs/05-phase-2-backlog.md`.
+- **The student's pages ask the database 100 to 160 questions each.** On Vercel, beside the database, this is probably not felt. It should be measured there, not from Cairo.
+
+### How it was run
+
+- **Wipe and reseed of staging:** once, as allowed. The founder ran the wipe. **Dev was not wiped, seeded or tested.**
+- **e2e:** against a production build, one file at a time, with a connection check before each; 4 workers for reading (2 for `student.spec`), 1 for writing.
+- **Afterwards:** `e2e:clean-users` and `e2e:clean-assessments` found nothing left. All servers are stopped. After the last change: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:messages`, `check:public` and `check:gate-fixtures` pass.
+- Migration: none. Decisions about the product: none.
+- Docs changed: this log, `docs/03`, `docs/05` (entry 88), `docs/16` (step 0b), `docs/staging.md`.
+
 ## Summary
 
 | Prompt | Goal | What changed (one line) | Migration | Assertions changed | Status |
@@ -14,6 +89,7 @@ The prompts and their rules are in `docs/GO-batch.md`. Every prompt appends its 
 | GO3 | One account, many centers | "Is this you?" for each center that wrote her phone on a record; only That's me opens it; a changed or new number; a parent never becomes her child | `20261227120000_go3_phone_answers` | `check:security`, `check:people`, `check:account`, `check:phone-verification` (only the five changes the prompt allows) | done; **not to `main` without GO3B** |
 | GO3B | A branch's parent link opens only that branch | A parent sees what the link was made for: one branch, or everything when the student invited them; a branch closes only itself; "Is this your child?"; "Missing a center?" | `20261228120000_go3b_parent_branches` | `check:parent`, `check:security` (only changes the prompt allows) | done; `check:catalog` approved afterwards |
 | GO4 | Ready to run | Error reports without personal data (off until the key is set); page headers that block; the owner's Excel export; lighter pages; a backup guide and a go-live list | none | `check:security` SEC-28, `check:design`, `check:public`, `check:account` (all because the code moved or got stricter) | done; **a restore was not run**, as the prompt says |
+| GO-FINAL | The one full check, on staging | Every check and every browser test; one wrong sentence fixed in Copy to next term | none | `check:assessments`, `seed:verify` (both approved); `check:rooms`, `check:class-periods` and seven e2e files (old tests) | done, **green** (report above) |
 
 ## Decisions register
 

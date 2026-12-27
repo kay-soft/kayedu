@@ -44,6 +44,30 @@ export async function firstDetailLink(page: Page, list: string): Promise<Locator
   return page.locator(`main a[href="${href}"]`).first();
 }
 
+/**
+ * GO-FINAL: waits until a popup's row has stayed in one place for a quarter of a second. A list or
+ * calendar is drawn, held still for a frame or two, then moved to its final place; Playwright's own
+ * "stable" is two frames, so a click could land where the row had just been and choose nothing.
+ */
+async function settled(row: Locator): Promise<void> {
+  await expect(row).toBeVisible();
+  let last = "";
+  let since = Date.now();
+  await expect
+    .poll(
+      async () => {
+        const box = JSON.stringify(await row.boundingBox());
+        if (box !== last) {
+          last = box;
+          since = Date.now();
+        }
+        return Date.now() - since;
+      },
+      { intervals: [50], message: "the popup stops moving" },
+    )
+    .toBeGreaterThanOrEqual(250);
+}
+
 /** Chooses `option` in the shared Select / Combobox labelled `label` (both open a listbox). */
 export async function choose(scope: Page | Locator, label: string | RegExp, option: string | RegExp) {
   const page = "page" in scope ? scope.page() : scope;
@@ -52,7 +76,9 @@ export async function choose(scope: Page | Locator, label: string | RegExp, opti
   await expect(page.getByRole("listbox").filter({ visible: true })).toHaveCount(0);
   await scope.getByLabel(typeof label === "string" ? field(label) : label).first().click();
   // The first *enabled* option — a placeholder row ("Choose a room") is disabled.
-  await page.getByRole("option", { name: option, exact: typeof option === "string", disabled: false }).first().click();
+  const row = page.getByRole("option", { name: option, exact: typeof option === "string", disabled: false }).first();
+  await settled(row);
+  await row.click();
 }
 
 /** AA4: the seeded education systems, as a picker names them in either language. */
@@ -93,6 +119,7 @@ export async function pickDate(scope: Page | Locator, locale: AppLocale, label: 
   for (let step = 0; step < 24 && !(await cell.isVisible()); step += 1) {
     await page.getByRole("button", { name: t(locale, "Shared.calendar.nextMonth") }).click();
   }
+  await settled(cell);
   await cell.click();
 }
 
@@ -143,6 +170,19 @@ export async function expectGone(page: Page, text: string) {
 }
 
 /**
+ * The "I understand" box of a slot dialog: the visible checkbox (base-ui renders a hidden
+ * native input beside it, and that one has the id). AA14 (U2): with nothing but the branch's
+ * opening hours to confirm, the box says "save anyway".
+ */
+export function conflictTick(dialog: Locator, locale: AppLocale): Locator {
+  return dialog.getByRole("checkbox", {
+    name: new RegExp(
+      `^(${["confirm", "confirmHours"].map((key) => escapeRegExp(t(locale, `RoomSets.conflicts.${key}`))).join("|")})`,
+    ),
+  });
+}
+
+/**
  * Submits a slot-writing dialog under R3's contract: the live conflict
  * preview is debounced, so wait until either the submit is enabled or the
  * "I understand, create anyway" box appears — and tick it (WARN) when it does.
@@ -150,14 +190,11 @@ export async function expectGone(page: Page, text: string) {
  */
 export async function submitConfirmingConflicts(dialog: Locator, locale: AppLocale, submitName: string) {
   const submit = dialog.getByRole("button", { name: submitName, exact: true });
-  // The visible checkbox (base-ui renders a hidden native input beside it).
-  // AA14 (U2): with nothing but the branch's opening hours to confirm, the box says "save anyway".
-  const confirm = dialog.getByRole("checkbox", {
-    name: new RegExp(
-      `^(${["confirm", "confirmHours"].map((key) => escapeRegExp(t(locale, `RoomSets.conflicts.${key}`))).join("|")})`,
-    ),
-  });
-  for (let attempt = 0; attempt < 60; attempt += 1) {
+  const confirm = conflictTick(dialog, locale);
+  // GO-FINAL: 90 s, not 60 rounds (about 35 s) — the live previews queue ahead of the save, and
+  // over a slow connection to staging one save alone took 20 s.
+  const until = Date.now() + 90_000;
+  while (Date.now() < until) {
     if (!(await dialog.isVisible().catch(() => false))) return;
     if ((await confirm.isVisible().catch(() => false)) && !(await confirm.isChecked().catch(() => true))) {
       // The dialog re-centres (animated) as the conflict list renders, so the

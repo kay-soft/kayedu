@@ -3,7 +3,7 @@ import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
-import { field, firstDetailLink, openDialog } from "./support/ui";
+import { escapeRegExp, field, firstDetailLink, openDialog } from "./support/ui";
 
 /**
  * GO1 (D-GO1-1 … D-GO1-9): the Terms of Use and the Privacy Policy, the two
@@ -56,7 +56,8 @@ test("@write guardian consent: the branch asks, a linked parent confirms, the br
   await manager.goto(`/${appLocale}/students`);
   await (await firstDetailLink(manager, "/students")).click();
   await expect(manager.getByText(msg("Students.consent.title"), { exact: true }).first()).toBeVisible();
-  const state = (key: string) => manager.getByText(msg(`Students.consent.state.${key}`), { exact: true });
+  // The badge: "Received" is also the label of the date under it.
+  const state = (key: string) => manager.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${escapeRegExp(msg(`Students.consent.state.${key}`))}$`) });
   const needed = manager.getByRole("button", { name: msg("Students.consent.markNeeded"), exact: true });
   const generate = manager.getByRole("button", { name: new RegExp(`^(${msg("Family.branch.generate")}|${msg("Family.branch.regenerate")})$`) });
   test.skip(await generate.isDisabled(), "this student's three parent slots are in use");

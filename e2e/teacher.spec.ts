@@ -440,6 +440,9 @@ test("Classes: Request a class shows the opening hours and free rooms, and refus
     await start.press("Tab");
     await end.fill("18:00");
     await end.press("Tab");
+    // Free or busy is about dates: until there are some, the form says to choose them.
+    await expect(dialog.getByText(msg("TeacherRequests.availability.roomHintNoTime"), { exact: true })).toBeVisible();
+    await choose(dialog, msg("Classes.period.term"), /./);
     // Every room is marked, and only Free or Busy: never whose class it is.
     const room = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.availability.room"))}`)).first();
     await expect(dialog.getByText(msg("TeacherRequests.availability.roomHint"), { exact: true })).toBeVisible();

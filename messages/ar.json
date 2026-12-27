@@ -1393,7 +1393,7 @@
       "check": "مراجعة المجموعات الجديدة",
       "back": "رجوع",
       "copy": "{count, plural, =0 {لا شيء للنسخ} one {نسخ مجموعة واحدة} two {نسخ مجموعتين} few {نسخ {count, number, arab} مجموعات} many {نسخ {count, number, arab} مجموعة} other {نسخ {count, number, arab} مجموعة}}",
-      "waiting": "{count, plural, one {مجموعة واحدة تحجز قاعة أو مدرّسًا مرتين.} two {مجموعتان تحجزان قاعة أو مدرّسًا مرتين.} few {{count, number, arab} مجموعات تحجز قاعة أو مدرّسًا مرتين.} many {{count, number, arab} مجموعة تحجز قاعة أو مدرّسًا مرتين.} other {{count, number, arab} مجموعة تحجز قاعة أو مدرّسًا مرتين.}} ضع علامة على ما تريد نسخه، وما عداه لا يُنسخ.",
+      "waiting": "{count, plural, one {مجموعة واحدة تتعارض مع حجز آخر أو تقع خارج مواعيد العمل.} two {مجموعتان تتعارضان مع حجز آخر أو تقعان خارج مواعيد العمل.} few {{count, number, arab} مجموعات تتعارض مع حجز آخر أو تقع خارج مواعيد العمل.} many {{count, number, arab} مجموعة تتعارض مع حجز آخر أو تقع خارج مواعيد العمل.} other {{count, number, arab} مجموعة تتعارض مع حجز آخر أو تقع خارج مواعيد العمل.}} ضع علامة على ما تريد نسخه، وما عداه لا يُنسخ.",
       "sessions": "{count, plural, =0 {لا حصص} one {حصة واحدة} two {حصتان} few {{count, number, arab} حصص} many {{count, number, arab} حصة} other {{count, number, arab} حصة}}",
       "studentsMove": "{count, plural, =0 {لا طلاب للنقل} one {يُنقل طالب واحد} two {يُنقل طالبان} few {يُنقل {count, number, arab} طلاب} many {يُنقل {count, number, arab} طالبًا} other {يُنقل {count, number, arab} طالب}}",
       "studentsStay": "بدون نقل الطلاب",

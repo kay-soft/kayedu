@@ -60,6 +60,7 @@ import { reserveOrEnroll } from "../lib/db/reservations.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
 import { closeSession } from "../lib/db/session-lifecycle.ts";
 import {
+  conflictsAgreed,
   decideConflicts,
   findSessionConflicts,
   type SessionCandidate,
@@ -241,11 +242,24 @@ function staticChecks() {
   // counting decideConflicts calls in the class actions.
   const engine = readSource("lib/db/class-sessions.ts");
   const engineDecisions = callArguments(engine, "decideConflicts");
+  // AA14 (U4), OLD -> NEW (GO-FINAL): "every decision takes options.confirmConflicts" ->
+  // "every decision takes `agreed`, and `agreed` is only ever conflictsAgreed(conflicts, options)":
+  // the tick, or exactly the clashes the branch confirmed on its offer.
+  const engineAgreements = [...engine.matchAll(/\bagreed = ([^;]+);/g)].map((match) => match[1]);
   check(
-    "Class schedule/class-edit conflicts are decided inside lib/db/class-sessions.ts with the confirmation flag",
+    "Class schedule/class-edit conflicts are decided inside lib/db/class-sessions.ts with the caller's agreement",
     engineDecisions.length >= 1 &&
-      engineDecisions.every((args) => /options\.confirmConflicts\s*$/.test(args.trim())),
-    engineDecisions.join(" | "),
+      engineDecisions.every((args) => /,\s*agreed\s*$/.test(args.trim())) &&
+      engineAgreements.length === engineDecisions.length &&
+      engineAgreements.every((value) => value === "conflictsAgreed(conflicts, options)"),
+    [...engineDecisions, ...engineAgreements].join(" | "),
+  );
+  const clash = (sessionId: string) => ({ sessionId }) as unknown as Parameters<typeof conflictsAgreed>[0][number];
+  check(
+    "No tick and nothing confirmed before is never an agreement; the tick is",
+    !conflictsAgreed([clash("a")], { confirmConflicts: false }) &&
+      !conflictsAgreed([clash("a")], { confirmConflicts: false, knownConflicts: new Set() }) &&
+      conflictsAgreed([clash("a")], { confirmConflicts: true }),
   );
 }
 

@@ -80,6 +80,16 @@ npm run e2e                          # run it ALONE: no gates, no edits at the s
 - **After e2e, `seed:verify` differs from the fresh seed on a few checks**: the e2e journeys add discounted payments (section 10's "Exactly these 6 discounted payments" and section 12's three Z5 Discounts-page checks) and sell the Exam-week booklet at check-in (append-only money, never removed); a Z13 sign-up journey that links Salma or Sherif still passes ("unlinked, or linked by that phone"). It is meant to run right after `db:seed` and inside `check:all`, both before e2e; the next reseed puts it back.
 - **`e2e:clean-users`** also removes an e2e account's session bookings (Y16's revision journey books one) before the account.
 
+**Running it from Cairo (GO-FINAL, 26 Dec 2026).** What a full check needs today:
+- **Use a cable, not Wi-Fi.** The seed was cut off when the Wi-Fi dropped, and finished on the cable.
+- **Do not let `check:all` cross midnight in Cairo.** `check:workspaces` works out its expected dates when it starts. Run between 23:55 and 00:15 it failed 3 of its 550 lines, and passed them all when run again.
+- **`check:all` takes about 3 and a half hours**, e2e about 1 and a quarter for the read-only tests and 3 and a quarter for the `@write` ones.
+- **Against a built app** (`next build`, then `next start`), one spec file at a time with a fresh server: 4 workers for read-only tests, 1 for `@write`. **`student.spec.ts` gets 2:** its pages ask the database 100 to 160 questions each, at about 0.1 s each from Cairo, and with 4 workers Discover runs out of time.
+- **At night the branch is closed**, so any new class or session asks for the "outside the opening hours" tick. A test that saves one must be ready for it, at any hour (`conflictTick`, `submitConfirmingConflicts` in `e2e/support/ui.ts`).
+- **Check the speed first.** `select 1` took about 0.28 s from home and 0.4 to 0.8 s from the office, both on a cable. At the office speed the menu tests and the longest writing journeys pass the 4-minute limit of a test: that is the connection, not the app.
+- **A click can land while a list or calendar is still moving**, and choose nothing. `choose` and `pickDate` (`e2e/support/ui.ts`) wait until it stops. Use them; do not click a popup's row directly.
+- **`data-export.spec.ts`** spends 2 of the branch's 6 exports a day (3 an hour) on each `@write` run.
+
 **Running part of the suite (E1).** Everything after `--` goes to Playwright, so a spec, a line, a project and a title filter all work, through the same loader and the same write-guard (it still refuses without `KAYEDU_ENV=staging`):
 
 ```powershell
