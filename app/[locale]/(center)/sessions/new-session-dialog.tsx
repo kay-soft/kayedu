@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { formatMoney } from "@/lib/format";
@@ -546,14 +547,9 @@ export function NewSessionDialogContent({
                       hint={t("revision.priceHint")}
                       error={error("revisionPrice")}
                     >
-                      <Input
+                      <MoneyInput
                         id="new-session-revisionPrice"
                         name="revisionPrice"
-                        type="number"
-                        dir="ltr"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
                         value={revisionPrice}
                         onChange={(event) => setRevisionPrice(event.target.value)}
                         aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
@@ -642,14 +638,9 @@ export function NewSessionDialogContent({
             <FormSection title={tSections("money")} icon={<Banknote />} wide>
               <FieldGrid cols={3}>
                 <Field id="new-session-price" label={tClasses("fields.price")} error={error("price")}>
-                  <Input
+                  <MoneyInput
                     id="new-session-price"
                     name="price"
-                    type="number"
-                    dir="ltr"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.01"
                     value={price}
                     onChange={(event) => money.typePrice(event.target.value)}
                     aria-invalid={state.fieldErrors?.price ? true : undefined}
@@ -671,14 +662,10 @@ export function NewSessionDialogContent({
                   label={shareType === "FIXED" ? tClasses("fields.shareValueEgp") : tClasses("fields.shareValuePct")}
                   error={error("shareValue")}
                 >
-                  <Input
+                  <MoneyInput
                     id="new-session-shareValue"
                     name="shareValue"
-                    type="number"
-                    dir="ltr"
-                    inputMode="decimal"
-                    min={0}
-                    {...(shareType === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
+                    {...(shareType === "FIXED" ? {} : { step: 1, max: 100 })}
                     value={shareValue}
                     onChange={(event) => money.typeShareValue(event.target.value)}
                     aria-invalid={state.fieldErrors?.shareValue ? true : undefined}

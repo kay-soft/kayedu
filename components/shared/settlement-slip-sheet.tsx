@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import { DetailRow } from "@/components/shared/field";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
+import { PaidWithText } from "@/components/shared/paid-with-text";
 import { SignatureLine } from "@/components/shared/signature-line";
 import { branchName } from "@/lib/branch-name";
 import type { settlementSlip } from "@/lib/db/settlement-board";
@@ -15,7 +16,8 @@ import { sessionDisplayName } from "@/lib/session-label";
  * **The payment slip (Y12, D-Y12 item 3; docs/04 §11.43).** One A4 page per
  * paid session: the branch, the teacher, the session, the attendance, what was
  * collected, the discounts by who bore them, the branch's share, the teacher's
- * share paid, who paid it and when, and the two signature lines.
+ * share paid, how it was paid (BUG1: the method, or each part of a split), who
+ * paid it and when, and the two signature lines.
  *
  * AA7 (T47): the same sheet for the branch (`/settlements/[sessionId]/slip`)
  * and for the teacher it paid (`/teacher/settlements/[sessionId]/slip`); each
@@ -90,6 +92,9 @@ export async function SettlementSlipSheet({
       <p className="mt-2 text-xs text-text-secondary">{t("attendanceOnly")}</p>
 
       <section className="mt-4">
+        <DetailRow label={settlement.kind === "period" ? t("paidWithPeriod") : t("paidWith")}>
+          <PaidWithText parts={settlement.parts} />
+        </DetailRow>
         <DetailRow label={t("paidBy")} value={payerName ?? "—"} />
         <DetailRow
           label={t("paidAt")}

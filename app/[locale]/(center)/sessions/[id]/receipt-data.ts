@@ -150,7 +150,7 @@ export type ReceiptWorkbooks = {
   totals: SessionWorkbookTotals;
 };
 
-/** AA7 (T18) — one student on the one-page receipt: name · status · paid. */
+/** AA7 (T18) — one student on the one-page receipt: name · status · paid · how (BUG1). */
 export type ReceiptStudent = {
   attendeeId: string;
   studentProfileId: string;
@@ -158,6 +158,8 @@ export type ReceiptStudent = {
   status: AttendanceDisplay;
   /** Piastres; null reads "—" (nothing paid, or it was given back). */
   paid: number | null;
+  /** The method frozen on that payment; null with `paid`. */
+  method: string | null;
 };
 
 export type SessionReceiptView = {
@@ -229,6 +231,7 @@ export async function loadSessionReceiptView(
         name: displayName(row.studentName, locale),
         status: row.status,
         paid: row.paid,
+        method: row.method,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
     attendance: {

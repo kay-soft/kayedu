@@ -7,6 +7,7 @@ import { localeSchema } from "./auth.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { dateOnlyField } from "./class-period.ts";
 import { mutationIdField } from "./mutation-id.ts";
+import { payoutMethodField } from "./paid-with.ts";
 import { MAX_PIASTRES, parseEgpToPiastres } from "../money.ts";
 
 /**
@@ -87,6 +88,8 @@ export const expenseCreateSchema = z.object({
   // action checks it (lib/db/expenses.ts's `expenseDateError`).
   mutationId: mutationIdField,
   date: dateOnlyField,
+  // BUG1: how it was paid.
+  paymentMethodId: payoutMethodField,
   note: z
     .string()
     .trim()

@@ -22,6 +22,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { useProductText } from "@/components/workbooks/product-text";
 import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
@@ -41,6 +42,7 @@ import { useRouter } from "@/lib/i18n/navigation";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { cn } from "@/lib/utils";
+import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import {
   IDLE_WORKBOOK_STATE,
   SELL_AT_SESSION_FIELD,
@@ -1145,12 +1147,15 @@ export function PayTeacherButton({
   workbookId,
   teacherName,
   owed,
+  methods,
   kind = "WORKBOOK",
 }: {
   workbookId: string;
   teacherName: string;
   /** The teacher's position in piastres: > 0 owed, ≤ 0 nothing owed. */
   owed: number;
+  /** The branch's active payment methods: the dialog asks how it was paid (BUG1). */
+  methods: PaymentMethodOption[];
   /** Z7 — the wording ("codes sold"). */
   kind?: WorkbookKindValue;
 }) {
@@ -1170,7 +1175,7 @@ export function PayTeacherButton({
         </Button>
       )}
       render={(dialog) => (
-        <PayTeacherDialog {...dialog} workbookId={workbookId} teacherName={teacherName} owed={owed} productKind={kind} />
+        <PayTeacherDialog {...dialog} workbookId={workbookId} teacherName={teacherName} owed={owed} methods={methods} productKind={kind} />
       )}
     />
   );
@@ -1182,6 +1187,7 @@ function PayTeacherDialog({
   workbookId,
   teacherName,
   owed,
+  methods,
   productKind,
 }: {
   open: boolean;
@@ -1189,10 +1195,12 @@ function PayTeacherDialog({
   workbookId: string;
   teacherName: string;
   owed: number;
+  methods: PaymentMethodOption[];
   productKind: WorkbookKindValue;
 }) {
   const t = useProductText(productKind, "pay");
   const tToast = useTranslations("Workbooks.toasts");
+  const tPaidWith = useTranslations("PaidWith");
   const errorText = useErrorText(productKind);
   const locale = useLocale();
   const owes = owed > 0;
@@ -1254,6 +1262,14 @@ function PayTeacherDialog({
             defaultValue={kind === "PAYOUT" && owes ? piastresToInputValue(owed) : ""}
             required
             autoComplete="off"
+          />
+        </Field>
+        <Field id="pay-paymentMethodId" label={tPaidWith("label")} error={errorText(fieldErrors?.paymentMethodId)}>
+          <Select
+            id="pay-paymentMethodId"
+            name="paymentMethodId"
+            defaultValue={defaultPayoutMethodId(methods)}
+            options={methods.map((method) => ({ value: method.id, label: method.name }))}
           />
         </Field>
         <Field id="pay-note" label={t("note")} optional error={errorText(fieldErrors?.note)}>

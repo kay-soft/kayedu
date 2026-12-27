@@ -29,6 +29,7 @@ import {
   setPaymentMethodActive,
 } from "../lib/db/payment-methods.ts";
 import { createCenterWithSettings } from "../lib/db/platform.ts";
+import { moneyOutMethodCases } from "./lib/bug1-cases.ts";
 import {
   attendanceStatus,
   receptionCheckInSchema,
@@ -395,6 +396,9 @@ async function main() {
       (await listActivePaymentMethods(prisma, centerA.id)).length === 1,
     JSON.stringify(race.map((result) => (result.ok ? "ok" : result.error))),
   );
+
+  // BUG1 — refunds, expenses and workbook payouts.
+  await moneyOutMethodCases(prisma, check);
 }
 
 main()

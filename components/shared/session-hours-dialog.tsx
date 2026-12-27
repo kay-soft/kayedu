@@ -11,6 +11,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { Radio } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
@@ -257,14 +258,10 @@ export function SessionHoursDialog({
                 label={cutType === "FIXED" ? tClasses("shareValueEgp") : tClasses("shareValuePct")}
                 error={fieldError("shareValue")}
               >
-                <Input
+                <MoneyInput
                   id={`${id}-cut-value`}
                   name={cutChanged ? "shareValue" : undefined}
-                  type="number"
-                  dir="ltr"
-                  inputMode="decimal"
-                  min={0}
-                  {...(cutType === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
+                  {...(cutType === "FIXED" ? {} : { step: 1, max: 100 })}
                   value={cutValue}
                   onChange={(event) => setCutValue(event.target.value)}
                   disabled={cutLocked}

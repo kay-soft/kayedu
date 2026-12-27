@@ -2,6 +2,8 @@ import type { Settlement } from "@prisma/client";
 import { getTranslations } from "next-intl/server";
 
 import { SettlementTransitionActions } from "@/app/[locale]/(center)/settlements/settlement-transition-actions";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import { PaidWithText, type PaidWithPartView } from "@/components/shared/paid-with-text";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -14,7 +16,10 @@ const STATUS_BADGE = {
   CANCELLED: "neutral",
 } as const;
 
-type OlderSettlement = Settlement & { session: (SessionLabelSource & { date: Date }) | null };
+type OlderSettlement = Settlement & {
+  session: (SessionLabelSource & { date: Date }) | null;
+  parts: PaidWithPartView[];
+};
 
 /**
  * **Older settlements (Y12, D-Y12 item 5).** Settlements made before
@@ -30,17 +35,21 @@ export async function OlderSettlements({
   teacherName,
   viewerId,
   isOwner,
+  methods,
   locale,
 }: {
   settlements: OlderSettlement[];
   teacherName: (id: string) => string;
   viewerId: string;
   isOwner: boolean;
+  /** The branch's active payment methods, for Mark paid. */
+  methods: PaymentMethodOption[];
   locale: string;
 }) {
   const t = await getTranslations("Settlements");
   const tOlder = await getTranslations("Settlements.older");
   const tStatus = await getTranslations("Settlements.status");
+  const tPaidWith = await getTranslations("PaidWith");
   const toFinish = settlements.filter((s) => s.status === "DRAFT" || s.status === "APPROVED");
   const paidPeriods = settlements.filter((s) => s.status === "PAID");
 
@@ -86,6 +95,8 @@ export async function OlderSettlements({
                     id={settlement.id}
                     status={settlement.status}
                     ownBlocked={settlement.createdBy === viewerId && !isOwner}
+                    total={settlement.totalAmount}
+                    methods={methods}
                   />
                 </li>
               ))}
@@ -109,6 +120,8 @@ export async function OlderSettlements({
                     <p className="text-xs text-text-secondary">
                       {scope(settlement)}
                       {settlement.paidAt ? ` · ${tOlder("paidOn", { date: formatDate(settlement.paidAt, locale) })}` : null}
+                      {" · "}
+                      {tPaidWith("label")}: <PaidWithText parts={settlement.parts} />
                     </p>
                   </div>
                   <p className="text-sm font-medium tabular-nums text-text-primary">

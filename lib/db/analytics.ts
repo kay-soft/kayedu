@@ -7,6 +7,7 @@ import type { AttendanceStatus, PrismaClient } from "@prisma/client";
 // both call these functions with different date-range defaults, so the
 // revenue/count math lives here exactly once (docs/02-architecture.md §14).
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
+import { MethodMoneyBook, type MethodFlow, type MethodMoney } from "../method-money.ts";
 import { addDays, dateKey, zonedDateTimeToUtc } from "../scheduling.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { sessionListSelect } from "./sessions.ts";
@@ -781,6 +782,80 @@ export async function expenseTotals(
     WHERE e."centerId" = ${centerId} AND e."voided" = false
       ${dayRangeSql(Prisma.sql`e."date"`, range)}`;
   return { total: moneyNumber(rows[0]?.total), count: rows[0]?.count ?? 0 };
+}
+
+// ── Money by payment method (BUG1, D-BUG1-6) ────────────────────────────────
+//
+// The same rows as the figures above, split by the method frozen on each, so
+// for any range: sessions − refunds = `revenueTotals().collected`, workbooks =
+// `workbookSalesTotals().total` and expenses = `expenseTotals().total`
+// (`check:analytics`). Each kind of money keeps its own day:
+//   - a payment, its refund and the teacher's pay for a session: the session's;
+//     an old settlement for a period: the period's last day;
+//   - an expense: its own date;
+//   - a workbook or codes sale, and a teacher's workbook payment: the branch's
+//     calendar day it was recorded on.
+// A voided payment, sale or expense counts nowhere, and only a PAID settlement
+// has moved money. One paid before BUG1 has no parts: its whole total is under
+// no method (null), never under a guess.
+
+/** With a teacher selected, expenses stay the whole branch's, as on the page. */
+export async function moneyByMethod(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  timeZone: string,
+  teacherId?: string | null,
+): Promise<MethodMoney> {
+  const instants = rangeInstants(range, timeZone);
+  const teacher = (column: Prisma.Sql) => (teacherId ? Prisma.sql`AND ${column} = ${teacherId}` : Prisma.empty);
+  const recorded = (column: Prisma.Sql) => Prisma.sql`
+    ${instants.gte ? Prisma.sql`AND ${column} >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND ${column} < ${instants.lt}` : Prisma.empty}`;
+  const settledOn = Prisma.sql`COALESCE(s."date", st."periodTo")`;
+  const rows = await db.$queryRaw<{ flow: MethodFlow; label: string | null; amount: bigint }[]>`
+    SELECT m."flow", m."label", SUM(m."amount")::bigint AS "amount" FROM (
+      SELECT 'sessions' AS "flow", p."methodLabelSnapshot" AS "label", p."amount"::bigint AS "amount"
+      FROM "Payment" p JOIN "Session" s ON s."id" = p."sessionId"
+      WHERE p."centerId" = ${centerId} AND p."voided" = false
+        ${teacher(Prisma.sql`p."teacherId"`)} ${dayRangeSql(SESSION_DATE, range)}
+      UNION ALL
+      SELECT 'workbooks', w."methodLabelSnapshot", w."amount"::bigint
+      FROM "WorkbookSale" w
+      WHERE w."centerId" = ${centerId} AND w."voided" = false
+        ${teacher(Prisma.sql`w."teacherId"`)} ${recorded(Prisma.sql`w."soldAt"`)}
+      UNION ALL
+      SELECT 'refunds', r."methodLabelSnapshot", r."amount"::bigint
+      FROM "Refund" r JOIN "Payment" p ON p."id" = r."paymentId" JOIN "Session" s ON s."id" = p."sessionId"
+      WHERE r."centerId" = ${centerId}
+        ${teacher(Prisma.sql`r."teacherId"`)} ${dayRangeSql(SESSION_DATE, range)}
+      UNION ALL
+      SELECT 'teachers', sp."methodLabelSnapshot", sp."amount"::bigint
+      FROM "SettlementPart" sp JOIN "Settlement" st ON st."id" = sp."settlementId" LEFT JOIN "Session" s ON s."id" = st."sessionId"
+      WHERE sp."centerId" = ${centerId} AND st."centerId" = ${centerId} AND st."status" = 'PAID'
+        ${teacher(Prisma.sql`st."teacherId"`)} ${dayRangeSql(settledOn, range)}
+      UNION ALL
+      SELECT 'teachers', NULL, st."totalAmount"::bigint
+      FROM "Settlement" st LEFT JOIN "Session" s ON s."id" = st."sessionId"
+      WHERE st."centerId" = ${centerId} AND st."status" = 'PAID'
+        AND NOT EXISTS (SELECT 1 FROM "SettlementPart" sp WHERE sp."settlementId" = st."id")
+        ${teacher(Prisma.sql`st."teacherId"`)} ${dayRangeSql(settledOn, range)}
+      UNION ALL
+      SELECT 'teachers', wp."methodLabelSnapshot", wp."amount"::bigint
+      FROM "WorkbookTeacherPayment" wp
+      WHERE wp."centerId" = ${centerId}
+        ${teacher(Prisma.sql`wp."teacherId"`)} ${recorded(Prisma.sql`wp."paidAt"`)}
+      UNION ALL
+      SELECT 'expenses', e."methodLabelSnapshot", e."amount"::bigint
+      FROM "Expense" e
+      WHERE e."centerId" = ${centerId} AND e."voided" = false
+        ${dayRangeSql(Prisma.sql`e."date"`, range)}
+    ) m
+    GROUP BY m."flow", m."label"
+    ORDER BY m."label" NULLS LAST, m."flow"`;
+  const book = new MethodMoneyBook();
+  for (const row of rows) book.add({ flow: row.flow, label: row.label, amount: moneyNumber(row.amount) });
+  return book.result();
 }
 
 // ── Users (spec §4.1 item 5 "Users: total/new students, total/active/new teachers") ─

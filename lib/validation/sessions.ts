@@ -17,6 +17,7 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { payoutMethodField } from "./paid-with.ts";
 import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 
@@ -171,11 +172,13 @@ export const voidPaymentSchema = z.object({
 // ── Refund (M14, spec §4.1 item 12) ─────────────────────────────────────────
 // Same shape as voidPaymentSchema on purpose: a refund and a void are both
 // "which payment, why" — the mechanism they trigger differs (CLAUDE.md rule
-// 7), the input shape does not.
+// 7). BUG1: a refund also says how the money was given back, which is not
+// always how it was paid.
 
 export const refundPaymentSchema = z.object({
   ...base,
   paymentId: recordId,
+  paymentMethodId: payoutMethodField,
   reason: z.string().trim().min(1, "required").max(200, "tooLong"),
 });
 

@@ -90,6 +90,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "NavGroups",
     "Notifications",
     "OwnSchedule",
+    "PaidWith",
     "Roles",
     "RoomSets.conflicts",
     "ScheduleRequests",
@@ -315,10 +316,12 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerCodes: [
     "Codes",
+    "PaidWith",
     "Workbooks",
   ],
   centerExpenses: [
     "Expenses",
+    "PaidWith",
     "Settings.common",
     "Settings.errors",
     "Toasts",
@@ -327,6 +330,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Classes",
     "Codes",
     "Discounts",
+    "PaidWith",
     "People.errors",
     "People.fields",
     "People.match",
@@ -351,6 +355,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Classes",
     "Codes",
     "Discounts",
+    "PaidWith",
     "People.errors",
     "People.fields",
     "People.match",
@@ -389,6 +394,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Toasts",
   ],
   centerSettlements: [
+    "PaidWith",
     "Settlements",
   ],
   centerStudents: [
@@ -431,6 +437,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerWorkbooks: [
     "Codes",
+    "PaidWith",
     "Workbooks",
   ],
   teacherApprovals: [
@@ -474,6 +481,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Family.branch",
     "Family.code",
     "Family.errors",
+    "PaidWith",
     "People.errors",
     "People.fields",
     "PersonName",

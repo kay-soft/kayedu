@@ -39,6 +39,7 @@ import { discountedSplit, discountPartPercents, splitShare } from "../lib/money.
 import { discountInputFrom } from "../lib/validation/discounts.ts";
 import { cutResplitCases } from "./lib/aa6-cases.ts";
 import { receiptShortPureCases } from "./lib/aa7-cases.ts";
+import { purchaseLinePureCases } from "./lib/bug1-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -584,6 +585,9 @@ async function main() {
 
   // AA7 — what the one-page receipt says happened.
   receiptShortPureCases(check);
+
+  // BUG1 — "Physics booklet (3)", once.
+  purchaseLinePureCases(check);
 }
 
 // ── Y11 (D-Y11) — discounts ─────────────────────────────────────────────────

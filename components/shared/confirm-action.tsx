@@ -16,6 +16,11 @@ import { Button } from "@/components/ui/button";
  * one-tap form did, so the Server Action, its rules and its result shape are
  * untouched; the row keeps rendering the result (its inline error, or the
  * success toast). The dialog closes as the form submits.
+ *
+ * BUG1: `children` puts a field in the confirmation (how a payout was paid),
+ * and `check` runs on the press of the confirm: `false` keeps the dialog open,
+ * nothing sent and what was typed in place. It is a help, never the rule: the
+ * action checks everything again.
  */
 export function ConfirmAction({
   label,
@@ -31,6 +36,9 @@ export function ConfirmAction({
   disabled,
   tone = "destructive",
   iconOnly,
+  children,
+  check,
+  onOpen,
 }: {
   /** The trigger's label (already translated). */
   label: string;
@@ -56,6 +64,11 @@ export function ConfirmAction({
   tone?: "destructive" | "default";
   /** Show only the icon on the trigger; `label` becomes its accessible name. */
   iconOnly?: boolean;
+  /** Fields of the confirmation itself, posted with `fields`. */
+  children?: ReactNode;
+  /** False keeps the dialog open and sends nothing; the caller says why in `children`. */
+  check?: (formData: FormData) => boolean;
+  onOpen?: () => void;
 }) {
   const t = useTranslations("Shared");
   const [open, setOpen] = useState(false);
@@ -63,7 +76,10 @@ export function ConfirmAction({
   return (
     <DialogShell
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next) onOpen?.();
+        setOpen(next);
+      }}
       size="narrow"
       trigger={
         <Button
@@ -85,12 +101,19 @@ export function ConfirmAction({
       submitVariant={tone}
       formProps={{
         action,
-        onSubmit: () => setOpen(false),
+        onSubmit: (event) => {
+          if (check && !check(new FormData(event.currentTarget))) {
+            event.preventDefault();
+            return;
+          }
+          setOpen(false);
+        },
       }}
     >
       {Object.entries(fields).map(([name, value]) =>
         value === undefined ? null : <input key={name} type="hidden" name={name} value={value} />,
       )}
+      {children}
     </DialogShell>
   );
 }

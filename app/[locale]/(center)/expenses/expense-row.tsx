@@ -19,6 +19,8 @@ export type ExpenseRowData = {
   date: string;
   categoryName: string | null;
   amount: number;
+  /** The method's name frozen on the expense; null = recorded before it was asked for (BUG1). */
+  method: string | null;
   note: string | null;
   /** D-24 — a voided expense stays listed, out of every total. */
   voided: { reason: string | null; at: string | null; byName: string | null } | null;
@@ -32,6 +34,7 @@ export type ExpenseRowData = {
 export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; timeZone: string }) {
   const t = useTranslations("Expenses");
   const tErrors = useTranslations("Expenses.errors");
+  const tPaidWith = useTranslations("PaidWith");
   const locale = useLocale();
   const [confirming, setConfirming] = useState(false);
   const [state, formAction] = useGuardedActionState(voidExpenseAction, IDLE_ACTION_STATE);
@@ -62,6 +65,13 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
         <span className={`text-sm break-words text-text-secondary ${struck}`}>{expense.note ?? "—"}</span>
       </div>
 
+      <div className="flex min-w-0 flex-col tbl:w-32 tbl:shrink-0">
+        <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.method")}</span>
+        <span className={`text-sm break-words text-text-secondary ${struck}`}>
+          {expense.method ? <bdi>{expense.method}</bdi> : tPaidWith("notRecorded")}
+        </span>
+      </div>
+
       <div className="flex flex-col tbl:w-32 tbl:shrink-0 tbl:text-end">
         <span className="text-xs text-text-secondary tbl:sr-only">{t("columns.amount")}</span>
         <span className={`text-sm font-medium whitespace-nowrap tabular-nums text-text-primary ${struck}`}>
@@ -69,7 +79,7 @@ export function ExpenseRow({ expense, timeZone }: { expense: ExpenseRowData; tim
         </span>
       </div>
 
-      <div className="shrink-0 tbl:w-32 tbl:text-end">
+      <div className="col-span-2 shrink-0 tbl:w-32 tbl:text-end">
         {voided ? (
           <Badge variant="danger">{t("voidedBadge")}</Badge>
         ) : confirming ? null : (

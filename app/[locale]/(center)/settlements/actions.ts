@@ -26,6 +26,8 @@ import {
   createPeriodSettlementSchema,
   createSessionSettlementSchema,
   payAllForTeacherSchema,
+  payoutFormError,
+  paySettlementSchema,
   settlementIdSchema,
   type SettlementActionState,
 } from "@/lib/validation/settlements";
@@ -81,7 +83,9 @@ function isUniqueViolation(error: unknown): boolean {
  * actor, now), its claims and its `settlement.pay` audit row (ids and the
  * amount, D-20) in one transaction. Kept under its M14 name, which the
  * session page and the gates know: it still creates the session's
- * settlement. `expectedTotal` is what the confirm showed.
+ * settlement. `expectedTotal` is what the confirm showed. `paidWith` (BUG1) is
+ * how it was paid: checked against this session's own total and frozen on the
+ * same transaction. The audit row is unchanged, the method being the record's.
  */
 export async function createSessionSettlementAction(
   _state: SettlementActionState,
@@ -93,8 +97,8 @@ export async function createSessionSettlementAction(
   if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = createSessionSettlementSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, sessionId, expectedTotal } = parsed.data;
+  if (!parsed.success) return { error: payoutFormError(parsed.error) };
+  const { locale, sessionId, expectedTotal, paidWith } = parsed.data;
 
   // Rule 9: a session outside the data-visibility window is not this
   // screen's to pay — the same "not found" a direct URL gets.
@@ -103,7 +107,10 @@ export async function createSessionSettlementAction(
   let result: Awaited<ReturnType<typeof payTeacherForSession>>;
   try {
     result = await prisma.$transaction(async (tx) => {
-      const paid = await payTeacherForSession(tx, ctx.center.id, sessionId, ctx.user.id, { expectedTotal });
+      const paid = await payTeacherForSession(tx, ctx.center.id, sessionId, ctx.user.id, {
+        expectedTotal,
+        paidWith,
+      });
       if (paid.ok) await auditOneStepPay(tx, ctx, paid.settlement, paid.claimedPayments);
       return paid;
     }, WRITE_TRANSACTION_OPTIONS);
@@ -161,7 +168,8 @@ class PayAllRefused extends Error {
  * **"Pay all for <teacher>" (Y12, D-Y12 item 4)** — every session the "Not
  * settled only" list showed for one teacher, one PAID settlement each, in
  * **one transaction**: all of them are paid, or none (a refusal or a total
- * different from the one the confirm showed rolls everything back).
+ * different from the one the confirm showed rolls everything back). One split
+ * for the total is shared out over the sessions, oldest first (BUG1, D-BUG1-3).
  */
 export async function payAllForTeacherAction(
   _state: SettlementActionState,
@@ -173,8 +181,8 @@ export async function payAllForTeacherAction(
   if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = payAllForTeacherSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, teacherId, sessionIds, expectedTotal } = parsed.data;
+  if (!parsed.success) return { error: payoutFormError(parsed.error) };
+  const { locale, teacherId, sessionIds, expectedTotal, paidWith } = parsed.data;
 
   // SEC-46's shape: a teacher of this centre, and sessions in the window.
   const db = scoped(ctx);
@@ -185,7 +193,10 @@ export async function payAllForTeacherAction(
   let paid: { sessions: number; total: number };
   try {
     paid = await prisma.$transaction(async (tx) => {
-      const result = await payTeacherForSessions(tx, ctx.center.id, teacherId, sessionIds, ctx.user.id, { expectedTotal });
+      const result = await payTeacherForSessions(tx, ctx.center.id, teacherId, sessionIds, ctx.user.id, {
+        expectedTotal,
+        paidWith,
+      });
       if (!result.ok) throw new PayAllRefused(result);
       for (const { settlement, claimedPayments } of result.settlements) {
         await auditOneStepPay(tx, ctx, settlement, claimedPayments);
@@ -318,12 +329,12 @@ export async function paySettlementAction(
   if (!ctx) return FORBIDDEN;
   if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
-  const parsed = settlementIdSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id } = parsed.data;
+  const parsed = paySettlementSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: payoutFormError(parsed.error) };
+  const { locale, id, paidWith } = parsed.data;
 
   const result = await prisma.$transaction(async (tx) => {
-    const paid = await paySettlement(tx, ctx.center.id, id, actorOf(ctx));
+    const paid = await paySettlement(tx, ctx.center.id, id, actorOf(ctx), { paidWith });
     if (paid.ok) {
       await writeAuditLog(
         {

@@ -958,6 +958,7 @@ model Center {
   refunds           Refund[]
   settlements       Settlement[]
   settlementClaims  SettlementClaim[]
+  settlementParts   SettlementPart[]
   parentLinks       ParentLink[]
   // F3 — parent codes this branch printed (`FamilyInvitation.issuingCenterId`).
   familyInvitations FamilyInvitation[]
@@ -2345,6 +2346,13 @@ model Refund {
   centerShareReversed  Int // piastres reversed from the centre's share
   teacherShareReversed Int // piastres reversed from the teacher's share
 
+  // BUG1 (D-BUG1-1) — how the money was given back: the branch's method, and its
+  // name frozen here like `Payment.methodLabelSnapshot`. Set together (CHECK);
+  // null = "Not recorded" (every refund before BUG1), never guessed.
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
+
   reason     String
   refundedBy String
   refundedAt DateTime @default(now())
@@ -2352,6 +2360,7 @@ model Refund {
 
   @@index([centerId])
   @@index([centerId, teacherId])
+  @@index([paymentMethodId])
 }
 
 /**
@@ -2416,6 +2425,9 @@ model Settlement {
 
   // SEC-2b (D-05) — the payments whose teacher share this settlement counted.
   claims SettlementClaim[]
+  // BUG1 (D-BUG1-1) — how it was paid. None on a settlement not PAID yet, or paid
+  // before BUG1 ("Not recorded").
+  parts  SettlementPart[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2449,6 +2461,35 @@ model SettlementClaim {
   @@index([centerId])
   @@index([settlementId])
   @@index([paymentId])
+}
+
+/**
+ * BUG1 (D-BUG1-1) — how a PAID settlement was paid: one row per payment method
+ * ("10,000 Cash + 20,000 InstaPay"), one row for a payout in one method. Written
+ * by lib/db/settlements.ts in the transaction that pays the settlement, never
+ * changed after (a trigger refuses UPDATE). `methodLabelSnapshot` is the
+ * method's name frozen at that moment. The parts add up to the settlement's
+ * `totalAmount`, and belong to the same branch as it and as their method: a
+ * deferred trigger (`SettlementPart_match`) checks both at commit. A
+ * settlement with no part at all was paid before BUG1: "Not recorded".
+ * RESTRICT: a method in use is deactivated, never deleted.
+ */
+model SettlementPart {
+  id                  String              @id @default(uuid())
+  centerId            String
+  center              Center              @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  settlementId        String
+  settlement          Settlement          @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  paymentMethodId     String
+  paymentMethod       CenterPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String
+  amount              Int // piastres, > 0 (CHECK)
+  position            Int // the order the parts were typed in, from 0
+  createdAt           DateTime            @default(now())
+
+  @@unique([settlementId, paymentMethodId])
+  @@index([centerId])
+  @@index([paymentMethodId])
 }
 
 /**
@@ -2514,6 +2555,11 @@ model CenterPaymentMethod {
   payments Payment[]
   // Y13 (D-Y13) — workbook sales paid with this method (RESTRICT, like Payment).
   workbookSales WorkbookSale[]
+  // BUG1 (D-BUG1-1) — the money that went out with this method.
+  settlementParts         SettlementPart[]
+  refunds                 Refund[]
+  expenses                Expense[]
+  workbookTeacherPayments WorkbookTeacherPayment[]
 
   @@index([centerId])
 }
@@ -2818,12 +2864,17 @@ model WorkbookTeacherPayment {
   kind       WorkbookTeacherPaymentKind
   amount     Int // piastres, > 0 (CHECK)
   note       String?
+  // BUG1 (D-BUG1-1) — as on `Refund`: set together, null = "Not recorded".
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
   paidBy     String
   paidAt     DateTime                   @default(now())
 
   @@index([centerId])
   @@index([workbookId])
   @@index([centerId, teacherId])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2861,6 +2912,10 @@ model Expense {
   amount     Int // piastres
   date       DateTime
   note       String?
+  // BUG1 (D-BUG1-1) — as on `Refund`: set together, null = "Not recorded".
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
   recordedBy String
   createdAt  DateTime         @default(now())
   // SEC-2b (D-24) — an expense is voided, never deleted: the row stays, with
@@ -2872,6 +2927,7 @@ model Expense {
 
   @@index([centerId])
   @@index([centerId, date])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────

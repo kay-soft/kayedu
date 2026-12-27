@@ -88,6 +88,8 @@ test("@write AA7: one printed page for ten students with both shares, the payer'
     await expect(totals).toContainText(msg("Sessions.receipt.teacherShare"));
     await expect(totals).toContainText(formatMoney(fixture.teacherShare, appLocale));
     await expect(manager.locator("[data-receipt-students]").getByRole("listitem")).toHaveCount(10);
+    // BUG1: each student's payment method, beside what they paid.
+    await expect(manager.locator("[data-receipt-students] [data-receipt-method]")).toHaveCount(10);
     await expect(manager.locator("[data-receipt-details]")).toHaveCount(0);
     const signatures = manager.locator("[data-print-signatures]");
     await expect(signatures).toContainText(msg("SessionPrint.paidBy"));
@@ -118,6 +120,9 @@ test("@write AA7: one printed page for ten students with both shares, the payer'
     const slip = teacher.locator("[data-settlement-slip]");
     await expect(slip).toContainText(formatMoney(fixture.teacherShare, appLocale));
     await expect(slip.locator("[data-signature]")).toHaveCount(1);
+    // BUG1: this payout has no part, as one from before BUG1: said, never guessed.
+    await expect(slip).toContainText(msg("Settlements.slip.paidWith"));
+    await expect(slip).toContainText(msg("PaidWith.notRecorded"));
 
     // Another teacher cannot open it.
     const other = await as("teacherShared");

@@ -1865,7 +1865,8 @@
       "voidReasonRequired": "Give a reason for voiding the payments.",
       "workspaceCutFixed": "No cut can be set in a workspace.",
       "cutDiscountExceedsShare": "With this cut, the discount of {names} would be more than the share of the side that bears it. Choose another cut, or void and record that payment again first.",
-      "sessionDiscountExceedsShare": "With this cut, this session's discount would be more than the share of the side that bears it. Change the session's discount first, or choose another cut."
+      "sessionDiscountExceedsShare": "With this cut, this session's discount would be more than the share of the side that bears it. Change the session's discount first, or choose another cut.",
+      "methodRequired": "Choose a payment method."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -2260,6 +2261,28 @@
       "parts": "Branch bore {branch} · teacher bore {teacher}",
       "unknownStaff": "Former staff member",
       "unknownTeacher": "Former teacher"
+    },
+    "byMethod": {
+      "title": "Money by payment method",
+      "note": "What your records say for this period. It is not a bank balance.",
+      "basis": "Session money, refunds and teachers' session pay count on the session's day. Workbook money and expenses count on their own day.",
+      "branchWide": "Expenses are for the whole branch. The rest is this teacher's.",
+      "columns": {
+        "method": "Method",
+        "in": "Money in",
+        "out": "Money out",
+        "left": "Left"
+      },
+      "sessions": "Sessions",
+      "workbooks": "Workbooks and codes",
+      "teachers": "Teachers",
+      "refunds": "Refunds",
+      "expenses": "Expenses",
+      "total": "Total",
+      "check": "Sessions less refunds is {collected}, the Collected figure above.",
+      "notRecordedHint": "Money that went out before the method was asked for.",
+      "empty": "No money came in or went out in this period.",
+      "emptyHint": "Payments, workbook sales, teacher pay, refunds and expenses show here by method."
     }
   },
   "Expenses": {
@@ -2280,7 +2303,8 @@
       "category": "Category",
       "note": "Note",
       "amount": "Amount",
-      "actions": "Actions"
+      "actions": "Actions",
+      "method": "Paid with"
     },
     "fields": {
       "category": "Category",
@@ -2320,7 +2344,9 @@
       "formAlreadyUsed": "This form already recorded an expense with other details, so nothing was recorded this time. Check the list below, then reload the page to add another.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded.",
       "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
-      "supportReadOnlyMoney": "Money is read-only in support mode."
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "methodRequired": "Choose how it was paid.",
+      "invalidMethod": "That payment method isn't available at this branch any more. Choose another one."
     },
     "emptyHint": "Record what the branch spends and it is subtracted from the branch's share in Analytics.",
     "clearFilters": "Clear filters",
@@ -2538,11 +2564,11 @@
   },
   "Refunds": {
     "title": "Refunds",
-    "subtitle": "Every payment given back in cash at this branch, most recent first.",
+    "subtitle": "Every payment given back at this branch, most recent first.",
     "registerTitle": "Refund register",
     "registerDescription": "Recorded from a session's roster — see a session's Refund button to issue a new one.",
     "empty": "No refunds recorded yet.",
-    "refundedOn": "Refunded {date}",
+    "refundedOn": "Refunded {date} · {method}",
     "emptyHint": "A refund appears here next to the payment it reverses. Nothing has been refunded in this branch."
   },
   "Settlements": {
@@ -2585,7 +2611,11 @@
       "periodSettlementsRetired": "Period settlements are no longer made. Pay each session from the Settlements day view.",
       "listChanged": "This teacher's list changed since it loaded, so nothing was paid. Check it and try again.",
       "tooManySessions": "That's too many sessions for one payment. Pick a shorter period.",
-      "supportReadOnlyMoney": "Money is read-only in support mode."
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "methodRequired": "Choose how it was paid.",
+      "invalidMethod": "That payment method isn't available at this branch any more. Choose another one.",
+      "invalidParts": "Give each method an amount above zero, and use each method once.",
+      "partsMismatch": "The parts must add up to the exact amount. Nothing was paid."
     },
     "teacherEmptyHint": "When a branch pays you for a session, it shows here with the day it was paid.",
     "cancelDraft": "Cancel draft",
@@ -2642,7 +2672,7 @@
     "offSchedule": "Cancelled or moved — the money it took stays here.",
     "payTeacher": "Pay teacher",
     "payConfirmTitle": "Pay {teacher} {amount}?",
-    "payConfirmBody": "This records the session's teacher share as paid, now, by you. Paid is final. Hand over the cash, then print the slip for the teacher to sign.",
+    "payConfirmBody": "This records the session's teacher share as paid, now, by you. Paid is final. Hand over the money, then print the slip for the teacher to sign.",
     "payConfirm": "Pay {amount}",
     "printSlip": "Print slip",
     "paidToast": "Paid {amount}. Print the slip from the row.",
@@ -2656,7 +2686,7 @@
       "teacherTotal": "{count, plural, one {# session} other {# sessions}} · {amount} held",
       "payAll": "Pay all for {teacher}",
       "payAllTitle": "Pay {teacher} {amount} for {count, plural, one {# session} other {# sessions}}?",
-      "payAllBody": "Each session gets its own paid settlement and slip. If anything in this list changed since it loaded, nothing is paid and you can check it again.",
+      "payAllBody": "Each session gets its own paid settlement and slip. A split is used up in the order you type it, oldest session first. If anything in this list changed since it loaded, nothing is paid and you can check it again.",
       "payAllConfirm": "Pay {amount}"
     },
     "older": {
@@ -2668,7 +2698,7 @@
     },
     "slip": {
       "title": "Teacher payment slip",
-      "hint": "One page per session — the teacher signs it when the cash is handed over.",
+      "hint": "One page per session — the teacher signs it when the money is handed over.",
       "print": "Print slip",
       "back": "Settlements",
       "printedOn": "Printed {date}",
@@ -2690,7 +2720,9 @@
       "signatureTeacher": "Teacher (signature):",
       "signatureStaff": "Paid by:",
       "attendanceOnly": "Attendance money only. Workbook money is paid from Workbooks.",
-      "teacherHint": "The slip the branch printed when it paid you for this session."
+      "teacherHint": "The slip the branch printed when it paid you for this session.",
+      "paidWith": "Paid with",
+      "paidWithPeriod": "The whole period was paid with"
     },
     "teacher": {
       "invalidPeriod": "That period couldn't be read, so the last 30 days are shown.",
@@ -2926,11 +2958,11 @@
     },
     "paymentMethods": {
       "title": "Payment methods",
-      "description": "How students pay at this branch. Reception and the session roster offer active methods only; every recorded payment keeps the name it was recorded with.",
+      "description": "How money comes in and goes out at this branch. Forms offer active methods only; everything recorded keeps the name it was recorded with.",
       "addTitle": "Add a payment method",
       "addDescription": "Use the name staff and students know it by, e.g. \"Vodafone Cash\".",
       "listTitle": "Payment methods",
-      "listDescription": "Renaming changes only future payments. A method already used by payments is deactivated instead of deleted. At least one must stay active.",
+      "listDescription": "Renaming changes only what is recorded from now on. A method already used by recorded money is deactivated instead of deleted. At least one must stay active.",
       "empty": "No payment methods yet.",
       "emptyHint": "Add the first one with the Add button above.",
       "fields": {
@@ -7879,7 +7911,9 @@
       "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
       "badge": "Workbook",
       "badgeLabel": "Bought here: {titles}",
-      "rosterLine": "{title} × {quantity} · {amount}"
+      "rosterLine": "{title} × {quantity} · {amount}",
+      "several": "{title} ({count})",
+      "atPrice": "{title} at {price}"
     },
     "sessionCard": {
       "sell": "Sell workbook",
@@ -9870,7 +9904,9 @@
       "workbooks": "Workbooks",
       "workbookSales": "Workbook sales",
       "settlements": "Settlements",
-      "totals": "Totals"
+      "totals": "Totals",
+      "workbookPayments": "Workbook teacher payments",
+      "moneyByMethod": "Money by method"
     },
     "columns": {
       "studentCode": "Student code",
@@ -9954,7 +9990,16 @@
       "paidAt": "Paid at",
       "paidBy": "Paid by",
       "settlementRef": "Settlement reference",
-      "total": "Total"
+      "total": "Total",
+      "paidWith": "Paid with",
+      "refundMethod": "Refunded with",
+      "paymentKind": "Payment",
+      "sessionsIn": "In: sessions (EGP)",
+      "workbooksIn": "In: workbooks and codes (EGP)",
+      "teachersOut": "Out: teachers (EGP)",
+      "refundsOut": "Out: refunds (EGP)",
+      "expensesOut": "Out: expenses (EGP)",
+      "left": "Left (EGP)"
     },
     "days": {
       "0": "Sunday",
@@ -9977,7 +10022,8 @@
       "workbookSales": "Workbook sales (EGP)",
       "workbookBranchShare": "Workbook sales: branch share (EGP)",
       "workbookTeacherShare": "Workbook sales: teachers' share (EGP)",
-      "settlementsPaid": "Settlements paid (EGP)"
+      "settlementsPaid": "Settlements paid (EGP)",
+      "workbookTeacherPaid": "Paid to teachers for workbooks (EGP)"
     },
     "values": {
       "yes": "Yes",
@@ -10021,7 +10067,30 @@
         "APPROVED": "Approved",
         "PAID": "Paid",
         "CANCELLED": "Cancelled"
+      },
+      "notRecorded": "Not recorded",
+      "allMethods": "All methods",
+      "workbookPay": {
+        "ADVANCE": "Advance",
+        "PAYOUT": "Payout"
       }
     }
+  },
+  "PaidWith": {
+    "label": "Paid with",
+    "refundLabel": "Given back with",
+    "notRecorded": "Not recorded",
+    "split": "Split over several methods",
+    "whole": "One method for all of it",
+    "method": "Method {number}",
+    "amountIn": "Amount in {method} (EGP)",
+    "add": "Add a method",
+    "remove": "Remove {method}",
+    "left": "{amount} still to divide",
+    "over": "{amount} more than the total",
+    "exact": "Adds up to {amount}",
+    "part": "{method} {amount}",
+    "separator": " + ",
+    "egp": "EGP"
   }
 }

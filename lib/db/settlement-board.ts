@@ -61,6 +61,8 @@ export type BoardSettlementRef = {
   paidAt: Date | null;
   createdBy: string;
   createdAt: Date;
+  /** BUG1 — how it was paid, frozen; empty before BUG1 ("Not recorded"). A legacy period's parts are the whole period's. */
+  parts: { methodLabelSnapshot: string; amount: number }[];
 };
 
 export type BoardFigures = {
@@ -235,6 +237,7 @@ const SETTLEMENT_REF_SELECT = {
   paidAt: true,
   createdBy: true,
   createdAt: true,
+  parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
 } as const satisfies Prisma.SettlementSelect;
 
 function toRef(row: Prisma.SettlementGetPayload<{ select: typeof SETTLEMENT_REF_SELECT }>): BoardSettlementRef {
@@ -248,6 +251,7 @@ function toRef(row: Prisma.SettlementGetPayload<{ select: typeof SETTLEMENT_REF_
     paidAt: row.paidAt,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
+    parts: row.parts,
   };
 }
 

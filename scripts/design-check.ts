@@ -1042,6 +1042,27 @@ function checkNav() {
 
 // ── 3. No native <select> ───────────────────────────────────────────────────
 
+/**
+ * BUG1 (note 9) — a price's arrows move by 1 EGP and stop at 0, and 250.50 can
+ * still be typed: `step="any"`, in one component. A number field for money
+ * anywhere else, or a step of a piastre, brings the old arrows back.
+ */
+function checkMoneyFields() {
+  const sources = FILES.filter((file) => /\.tsx?$/.test(file)).map((file) => [file, stripComments(read(file))] as const);
+  const piastreSteps = sources.filter(([, source]) => /step(?:=\{?|:\s*)["']?0?\.\d/.test(source)).map(([file]) => file);
+  check("No field's arrows move by a part of a pound", piastreSteps.length === 0, piastreSteps.join(", "));
+  // Millimetres on the ID card and seats in a room are not money.
+  const notMoney = ["components/ui/money-input.tsx", "app/[locale]/(center)/settings/card/card-style-controls.tsx", "app/[locale]/(center)/settings/rooms/rooms-manager.tsx"];
+  const decimals = sources
+    .filter(([file, source]) => !notMoney.includes(file) && [...source.matchAll(/<Input\b(?:[^>]|=>)*>/g)].some(([tag]) => /type="number"/.test(tag) && /inputMode="decimal"/.test(tag)))
+    .map(([file]) => file);
+  check("Every number field for an amount of money is MoneyInput", decimals.length === 0, decimals.join(", "));
+  check(
+    "MoneyInput and the settings' money field: arrows of 1 from 0, any amount can be typed",
+    /<Input min=\{0\} step="any" \{\.\.\.props\} type="number"/.test(read("components/ui/money-input.tsx")) && /step: "any"/.test(read("components/settings/entity-fields.tsx")),
+  );
+}
+
 function checkNativeSelect() {
   console.log("\nControls");
 
@@ -2224,6 +2245,7 @@ function checkNativeRadios() {
 checkLocaleToggle();
 checkNav();
 checkNativeSelect();
+checkMoneyFields();
 checkNativeRadios();
 console.log("\nTokens");
 checkTokens();

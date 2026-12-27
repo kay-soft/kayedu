@@ -20,6 +20,7 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
@@ -160,14 +161,9 @@ function WorkspaceClassDialog({
                 }}
               />
               <Field id="ws-class-price" label={tFields("price")} error={message(errors.price)}>
-                <Input
+                <MoneyInput
                   id="ws-class-price"
                   name="price"
-                  type="number"
-                  dir="ltr"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
                   value={price}
                   onChange={(event) => setPrice(event.target.value)}
                   aria-invalid={errors.price ? true : undefined}

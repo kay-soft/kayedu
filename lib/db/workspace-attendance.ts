@@ -471,7 +471,7 @@ export type WorkspaceReversalResult =
   | { ok: true; payment: Payment; refund: Refund | null }
   | {
       ok: false;
-      error: WorkspaceAuthError | "notFound" | "alreadyVoided" | "alreadyRefunded" | "reasonRequired" | SessionClosedReason;
+      error: WorkspaceAuthError | "notFound" | "alreadyVoided" | "alreadyRefunded" | "reasonRequired" | "invalidMethod" | SessionClosedReason;
     };
 
 /**
@@ -528,8 +528,11 @@ export async function workspaceRefundPayment(
     if (!auth.ok) return { ok: false, error: auth.error };
     const centerId = auth.access.centerId;
     if (await beforeFloor(tx, centerId, auth.floor, { paymentId: input.paymentId })) return { ok: false, error: "notFound" };
+    // A workspace has one hidden method (D-W40 item 2): its refunds are in cash too (D-BUG1-4).
+    const method = await workspacePaymentMethod(tx, centerId);
     const refunded = await refundPayment(tx, centerId, input.paymentId, input.reason, actor.actorUserId, {
       now,
+      paymentMethodId: method?.id ?? null,
       onBehalfOfUserId: auth.onBehalfOfUserId,
     });
     if (!refunded.ok) return refunded;

@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { requestTermsAction } from "@/app/[locale]/(teacher)/teacher/request-terms-action";
 import { Field } from "@/components/shared/field";
-import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { useDraftState } from "@/lib/client/form-draft";
 import type { RequestTerms } from "@/lib/db/request-terms";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -75,14 +75,9 @@ export function RequestPriceField({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Field id={`${idPrefix}-proposedPrice`} label={label} error={error}>
-        <Input
+        <MoneyInput
           id={`${idPrefix}-proposedPrice`}
           name="proposedPrice"
-          type="number"
-          dir="ltr"
-          inputMode="decimal"
-          min={0.01}
-          step="0.01"
           required
           value={price}
           onChange={(event) => setPrice(event.target.value)}

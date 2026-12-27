@@ -329,3 +329,68 @@ export function workbookSaleSplit(
     teacherPerCopy: perCopy.teacherShare,
   };
 }
+
+// ── How money that goes out was paid (BUG1, D-BUG1) ─────────────────────────
+
+/** The most methods one payout is split over. */
+export const MAX_PAID_WITH_PARTS = 10;
+
+/** One method of a payout as the form sent it: `amount` null = "all of it" (one method only). */
+export type PaidWithInput = { paymentMethodId: string; amount: number | null };
+/** One method's part of a payout, in piastres. */
+export type PaidWithPart = { paymentMethodId: string; amount: number };
+
+/**
+ * **The parts of one payout** (D-BUG1-2): what each method paid of `total`.
+ * One method with no amount pays all of it. Otherwise every part is a positive
+ * whole number of piastres, no method is named twice, and the parts add up to
+ * `total` **exactly** — refused (`partsMismatch`), never adjusted, when they are
+ * a piastre off. `total` is the server's own figure, never the form's.
+ */
+export function paidWithParts(
+  input: readonly PaidWithInput[],
+  total: number,
+): { ok: true; parts: PaidWithPart[] } | { ok: false; error: "invalidParts" | "partsMismatch" } {
+  if (input.length === 0 || input.length > MAX_PAID_WITH_PARTS || !Number.isSafeInteger(total) || total <= 0) {
+    return { ok: false, error: "invalidParts" };
+  }
+  if (input.length === 1 && input[0].amount === null) {
+    return { ok: true, parts: [{ paymentMethodId: input[0].paymentMethodId, amount: total }] };
+  }
+  const parts: PaidWithPart[] = [];
+  for (const { paymentMethodId, amount } of input) {
+    if (amount === null || !Number.isSafeInteger(amount) || amount <= 0) return { ok: false, error: "invalidParts" };
+    if (parts.some((part) => part.paymentMethodId === paymentMethodId)) return { ok: false, error: "invalidParts" };
+    parts.push({ paymentMethodId, amount });
+  }
+  const sum = parts.reduce((value, part) => value + part.amount, 0);
+  return sum === total ? { ok: true, parts } : { ok: false, error: "partsMismatch" };
+}
+
+/**
+ * **One split over several payouts** (Pay all, D-BUG1-3). The payouts are
+ * filled in the order given (oldest session first), each from the methods in the
+ * order they were typed: the first method is used up before the next one starts.
+ * No rounding, so each payout's parts add up to it and each method's parts add
+ * up to what was typed, to the piastre. `parts` and `totals` must have the same
+ * sum (`paidWithParts` checked it); a caller that breaks this is a bug and throws.
+ */
+export function shareOutParts(parts: readonly PaidWithPart[], totals: readonly number[]): PaidWithPart[][] {
+  const left = parts.map((part) => ({ ...part }));
+  let at = 0;
+  const shared = totals.map((total) => {
+    const own: PaidWithPart[] = [];
+    let due = total;
+    while (due > 0 && at < left.length) {
+      const take = Math.min(due, left[at].amount);
+      own.push({ paymentMethodId: left[at].paymentMethodId, amount: take });
+      left[at].amount -= take;
+      due -= take;
+      if (left[at].amount === 0) at += 1;
+    }
+    if (due !== 0) throw new RangeError("The parts are less than the payouts.");
+    return own;
+  });
+  if (at !== left.length) throw new RangeError("The parts are more than the payouts.");
+  return shared;
+}

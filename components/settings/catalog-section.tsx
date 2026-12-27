@@ -31,6 +31,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { CATALOG_NAME_MAX, type SystemCut } from "@/lib/catalog";
@@ -211,14 +212,9 @@ function SystemDefaultFields({
   return (
     <div className="grid gap-3 sm:basis-full sm:grid-cols-3">
       <Field id={`${idPrefix}-price`} label={t("fields.defaultPrice")} hint={t("fields.defaultPriceHint")} optional error={error("basePrice")}>
-        <Input
+        <MoneyInput
           id={`${idPrefix}-price`}
           name="basePrice"
-          type="number"
-          dir="ltr"
-          inputMode="decimal"
-          min={0}
-          step="0.01"
           defaultValue={price ? piastresToInputValue(price) : ""}
           aria-invalid={errors?.basePrice ? true : undefined}
         />
@@ -245,14 +241,10 @@ function SystemDefaultFields({
         optional
         error={error("shareValue")}
       >
-        <Input
+        <MoneyInput
           id={`${idPrefix}-cut-value`}
           name="shareValue"
-          type="number"
-          dir="ltr"
-          inputMode="decimal"
-          min={0}
-          {...(type === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
+          {...(type === "FIXED" ? {} : { step: 1, max: 100 })}
           defaultValue={cut ? (cut.type === "FIXED" ? piastresToInputValue(cut.value) : String(cut.value)) : ""}
           aria-invalid={errors?.shareValue ? true : undefined}
         />

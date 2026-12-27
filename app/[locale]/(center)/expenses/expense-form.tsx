@@ -8,12 +8,15 @@ import { Field } from "@/components/shared/field";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { FormMessage } from "@/components/shared/form-message";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { IDLE_ACTION_STATE, type ActionState } from "@/lib/validation/form";
 import { expenseCreateSchema } from "@/lib/validation/analytics";
+import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { DraftNote } from "@/components/shared/draft-note";
@@ -22,17 +25,21 @@ import { FormDraft } from "@/lib/client/form-draft";
 export type ExpenseCategoryOption = { value: string; label: string };
 
 /**
- * Add-expense form (spec §4.1 item 6: category, amount, date, note). One
+ * Add-expense form (spec §4.1 item 6: category, amount, how it was paid
+ * (BUG1), date, note). One
  * submit records an append-and-audit `Expense` row (`createExpenseAction`) —
  * there is no in-place edit, matching the money-adjacent "correct by
  * void/delete, not silent overwrite" spirit (CLAUDE.md rule 2).
  */
 function ExpenseFormFields({
   categories,
+  methods,
   rowCount,
   todayIso,
 }: {
   categories: ExpenseCategoryOption[];
+  /** The branch's active payment methods; the form starts on Cash. */
+  methods: PaymentMethodOption[];
   /** Remounts the form (clearing it) after a successful create. */
   rowCount: number;
   /** The centre's calendar day (R7b), computed on the server — never the browser's. */
@@ -40,6 +47,7 @@ function ExpenseFormFields({
 }) {
   const t = useTranslations("Expenses");
   const tErrors = useTranslations("Expenses.errors");
+  const tPaidWith = useTranslations("PaidWith");
   const locale = useLocale();
   // A saved form is over: the next one is empty and has its own number, also
   // when the list's filter hides the new row and the row count stays the same.
@@ -79,7 +87,7 @@ function ExpenseFormFields({
 
       <ErrorSummary fieldErrors={fieldErrors} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Field
           id="expense-categoryId"
           label={t("fields.category")}
@@ -102,15 +110,24 @@ function ExpenseFormFields({
           hint={t("fields.amountHint")}
           error={fieldErrors?.amount ? tErrors(fieldErrors.amount) : undefined}
         >
-          <Input
+          <MoneyInput
             id="expense-amount"
             name="amount"
-            type="number"
-            dir="ltr"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
             required
+          />
+        </Field>
+
+        <Field
+          id="expense-paymentMethodId"
+          label={tPaidWith("label")}
+          error={fieldErrors?.paymentMethodId ? tErrors(fieldErrors.paymentMethodId) : undefined}
+        >
+          <Select
+            id="expense-paymentMethodId"
+            name="paymentMethodId"
+            defaultValue={defaultPayoutMethodId(methods)}
+            options={methods.map((method) => ({ value: method.id, label: method.name }))}
+            aria-invalid={fieldErrors?.paymentMethodId ? true : undefined}
           />
         </Field>
 

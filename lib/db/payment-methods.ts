@@ -4,6 +4,8 @@ import type {
   PrismaClient,
 } from "@prisma/client";
 import { nameClashes } from "../like.ts";
+import { paidWithParts, type PaidWithInput, type PaidWithPart } from "../money.ts";
+import { CASH_METHOD_NAME } from "../validation/paid-with.ts";
 
 /**
  * A centre's configurable payment methods (R1, docs/01-data-model.md §3 and
@@ -18,8 +20,9 @@ import { nameClashes } from "../like.ts";
  *   state change locks the centre's method rows first (`SELECT … FOR UPDATE`)
  *   so two concurrent deactivations can't each see "another one is still
  *   active" and together leave none.
- * - **History is never orphaned.** A method a `Payment` references is
- *   deactivated instead of deleted (the M18 hard-delete-only-when-unreferenced
+ * - **History is never orphaned.** A method that recorded money references — a
+ *   payment, a workbook sale or, since BUG1, a teacher's payout, a refund, an
+ *   expense or a workbook payment — is deactivated instead of deleted (the M18 hard-delete-only-when-unreferenced
  *   convention); the FK is `RESTRICT` as a backstop. A recorded payment shows
  *   its own frozen `methodLabelSnapshot`, so neither a rename nor a
  *   deactivation ever changes what history displays.
@@ -31,7 +34,7 @@ import { nameClashes } from "../like.ts";
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** What a brand-new centre starts with (R1). Pickers list oldest first. */
-export const DEFAULT_PAYMENT_METHOD_NAMES = ["Cash", "InstaPay", "Vodafone Cash"] as const;
+export const DEFAULT_PAYMENT_METHOD_NAMES = [CASH_METHOD_NAME, "InstaPay", "Vodafone Cash"] as const;
 
 /** Picker order: oldest first, so a centre's first method is the preselected one. */
 export const PAYMENT_METHOD_ORDER: Prisma.CenterPaymentMethodOrderByWithRelationInput[] = [
@@ -85,6 +88,62 @@ export function findActivePaymentMethod(
   return db.centerPaymentMethod.findFirst({
     where: { centerId, id: paymentMethodId, active: true },
   });
+}
+
+/** A method and its name frozen at this moment — what a money-out row stores (BUG1, D-BUG1-1). */
+export type FrozenMethod = { paymentMethodId: string; methodLabelSnapshot: string };
+
+/**
+ * The frozen pair of one method for a refund, an expense or a workbook payment:
+ * this branch's own active method, else null (`invalidMethod`).
+ */
+export async function frozenMethod(db: Db, centerId: string, paymentMethodId: string): Promise<FrozenMethod | null> {
+  const method = await findActivePaymentMethod(db, centerId, paymentMethodId);
+  return method ? { paymentMethodId: method.id, methodLabelSnapshot: method.name } : null;
+}
+
+export type FrozenPart = PaidWithPart & FrozenMethod;
+export type PaidWithError = "invalidMethod" | "invalidParts" | "partsMismatch";
+
+/**
+ * How one payout of `total` was paid, checked and frozen (D-BUG1-2): every
+ * method is this branch's own and active, and the parts make `total` exactly
+ * (`paidWithParts`, lib/money.ts). Nothing is written here.
+ */
+export async function frozenParts(
+  db: Db,
+  centerId: string,
+  input: readonly PaidWithInput[],
+  total: number,
+): Promise<{ ok: true; parts: FrozenPart[] } | { ok: false; error: PaidWithError }> {
+  const split = paidWithParts(input, total);
+  if (!split.ok) return split;
+  const methods = await db.centerPaymentMethod.findMany({
+    where: { centerId, active: true, id: { in: split.parts.map((part) => part.paymentMethodId) } },
+    select: { id: true, name: true },
+  });
+  const names = new Map(methods.map((method) => [method.id, method.name]));
+  const parts: FrozenPart[] = [];
+  for (const part of split.parts) {
+    const name = names.get(part.paymentMethodId);
+    if (name === undefined) return { ok: false, error: "invalidMethod" };
+    parts.push({ ...part, methodLabelSnapshot: name });
+  }
+  return { ok: true, parts };
+}
+
+/** Everything recorded with this method, on every table that points at it. */
+async function methodReferences(tx: Prisma.TransactionClient, centerId: string, paymentMethodId: string): Promise<number> {
+  const where = { centerId, paymentMethodId };
+  const counts = [
+    await tx.payment.count({ where }),
+    await tx.workbookSale.count({ where }),
+    await tx.settlementPart.count({ where }),
+    await tx.refund.count({ where }),
+    await tx.expense.count({ where }),
+    await tx.workbookTeacherPayment.count({ where }),
+  ];
+  return counts.reduce((sum, count) => sum + count, 0);
 }
 
 export type PaymentMethodChangeResult =
@@ -167,7 +226,7 @@ export type DeletePaymentMethodResult =
   | { ok: false; error: "notFound" | "lastActiveMethod" };
 
 /**
- * Hard-deletes a method no payment references; deactivates one that is
+ * Hard-deletes a method no recorded money references; deactivates one that is
  * referenced (M18 convention — history keeps pointing at a real row). Either
  * way, the last active method is refused: deleting it or deactivating it
  * would leave the centre unable to record a payment at all.
@@ -189,7 +248,7 @@ export function deletePaymentMethod(
       if (otherActive === 0) return { ok: false, error: "lastActiveMethod" };
     }
 
-    const references = await tx.payment.count({ where: { centerId, paymentMethodId: id } });
+    const references = await methodReferences(tx, centerId, id);
     if (references > 0) {
       const after = before.active
         ? await tx.centerPaymentMethod.update({ where: { id }, data: { active: false } })

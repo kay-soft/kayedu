@@ -32,6 +32,45 @@ export type ReceiptShortChange = {
   reason: string | null;
 };
 
+/** One workbook or codes sale, as a receipt lists it. */
+export type PurchaseLine = {
+  workbookId: string;
+  unitPrice: number;
+  quantity: number;
+  amount: number;
+  voided?: boolean;
+};
+
+/**
+ * **What someone bought, said once** (BUG1, note 6): three sales of one booklet
+ * read "Physics booklet (3)", not its name three times. A line is one product at
+ * one price for one buyer, its copies and amounts added up, in the order first
+ * bought. The same product at another price keeps its own line and `priced` says
+ * to show the price, since the names alone would read the same. A voided sale is
+ * never added to one that stands.
+ */
+export function groupPurchases<T extends PurchaseLine>(
+  sales: readonly T[],
+  /** Whose sale it is, when the list holds several people's. */
+  buyerOf: (sale: T) => string = () => "",
+): (T & { priced: boolean })[] {
+  const lines = new Map<string, T & { priced: boolean }>();
+  const product = (sale: T) => JSON.stringify([buyerOf(sale), Boolean(sale.voided), sale.workbookId]);
+  for (const sale of sales) {
+    const key = `${product(sale)}:${sale.unitPrice}`;
+    const line = lines.get(key);
+    if (line) {
+      line.quantity += sale.quantity;
+      line.amount += sale.amount;
+    } else {
+      lines.set(key, { ...sale, priced: false });
+    }
+  }
+  const prices = new Map<string, number>();
+  for (const line of lines.values()) prices.set(product(line), (prices.get(product(line)) ?? 0) + 1);
+  return [...lines.values()].map((line) => ({ ...line, priced: prices.get(product(line))! > 1 }));
+}
+
 const checkedIn = (status: AttendanceStatus): status is CheckedIn => status !== "ABSENT";
 
 export function receiptShortChanges(view: {

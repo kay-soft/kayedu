@@ -11,6 +11,7 @@ import { type BilingualName } from "../branch-name.ts";
 import {
   discountTotals,
   expenseTotals,
+  moneyByMethod,
   revenueTotals,
   studentCounts,
   teacherCounts,
@@ -23,6 +24,7 @@ import {
   type TeacherCounts,
   type WorkbookSalesTotals,
 } from "./analytics.ts";
+import { MethodMoneyBook, type MethodMoney } from "../method-money.ts";
 import { sumMoney } from "./money-sums.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 
@@ -155,6 +157,21 @@ export async function expenseTotalsRollup(
     (sum, row) => ({ total: sum.total + row.total, count: sum.count + row.count }),
     { total: 0, count: 0 },
   );
+}
+
+/** BUG1 — every branch's money by method, one branch at a time, added up under the methods' names. */
+export async function moneyByMethodRollup(
+  db: Db,
+  branches: { id: string; timeZone: string }[],
+  range: BranchRange,
+  teacherId?: string | null,
+): Promise<MethodMoney> {
+  const rows = await Promise.all(
+    branches.map((branch) => moneyByMethod(db, branch.id, rangeFor(range, branch.id), branch.timeZone, teacherId)),
+  );
+  const book = new MethodMoneyBook();
+  for (const row of rows) book.addAll(row);
+  return book.result();
 }
 
 export async function studentCountsRollup(

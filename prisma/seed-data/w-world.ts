@@ -816,7 +816,7 @@ async function seedWorkspaceSession(
         totals.voids += 1;
       } else {
         const refunded = await ctx.prisma.$transaction(
-          (tx) => refundPayment(tx, workspaceId, target.id, "Left early — money returned", ownerId, at),
+          (tx) => refundPayment(tx, workspaceId, target.id, "Left early — money returned", ownerId, { ...at, paymentMethodId: target.paymentMethodId }),
           WRITE_TRANSACTION_OPTIONS,
         );
         if (!refunded.ok) failed("workspace refund", refunded);

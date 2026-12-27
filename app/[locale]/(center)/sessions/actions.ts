@@ -881,8 +881,8 @@ export async function voidPaymentAction(
 }
 
 /**
- * Cash back to the student, no balance created anywhere (M14, spec §4.1
- * item 12, §5 "Void vs. refund"). Never touches the original `Payment`
+ * Money back to the student, no balance created anywhere (M14, spec §4.1
+ * item 12, §5 "Void vs. refund"), with the method it went back by (BUG1). Never touches the original `Payment`
  * row's money fields — `lib/db/refunds.ts`'s `refundPayment` only flips
  * `Payment.refunded` and writes the reversal onto a new `Refund` row.
  */
@@ -898,10 +898,10 @@ export async function refundPaymentAction(
 
   const parsed = refundPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, paymentId, reason } = parsed.data;
+  const { locale, paymentId, paymentMethodId, reason } = parsed.data;
 
   const result = await prisma.$transaction(async (tx) => {
-    const refunded = await refundPayment(tx, ctx.center.id, paymentId, reason, ctx.user.id);
+    const refunded = await refundPayment(tx, ctx.center.id, paymentId, reason, ctx.user.id, { paymentMethodId });
     if (!refunded.ok) return refunded;
     await writeAuditLog(
       {

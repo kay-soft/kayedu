@@ -2870,7 +2870,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
       ["reschedule", refusedBy((date) => rescheduleSessionSchema.safeParse({ locale: "en", sessionId: s.id, date, startTime: "10:00", endTime: "11:00" }).success)],
       ["holiday", refusedBy((date) => holidaySchema.safeParse({ locale: "en", date }).success)],
       ["period settlement", refusedBy((date) => createPeriodSettlementSchema.safeParse({ locale: "en", teacherId: "t", from: date, to: date }).success)],
-      ["expense", refusedBy((date) => expenseCreateSchema.safeParse({ locale: "en", amount: "10", date }).success)],
+      ["expense", refusedBy((date) => expenseCreateSchema.safeParse({ locale: "en", amount: "10", date, paymentMethodId: "m" }).success)],
       ["a teacher's session request", refusedBy((date) => sessionRequestSchema.safeParse({ locale: "en", classGroupId: "c", date, startTime: "10:00", endTime: "11:00" }).success)],
       ["a stored request with an impossible date is refused on approval, never thrown", !resolved.ok && resolved.error === "invalidDate"],
     ];

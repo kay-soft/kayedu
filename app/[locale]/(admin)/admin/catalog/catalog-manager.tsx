@@ -32,6 +32,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { CATALOG_NAME_MAX, catalogLabel } from "@/lib/catalog";
 import type { CatalogAdminRow, CatalogUsage } from "@/lib/db/catalog-admin";
@@ -520,14 +521,9 @@ function EntryDialog({
             error={fieldError("defaultFixedCenterShare")}
             optional
           >
-            <Input
+            <MoneyInput
               id={`${idPrefix}-share`}
               name="defaultFixedCenterShare"
-              type="number"
-              dir="ltr"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
               defaultValue={row?.defaultFixedCenterShare != null ? piastresToInputValue(row.defaultFixedCenterShare) : ""}
               placeholder="40.00"
               aria-invalid={fieldErrors.defaultFixedCenterShare ? true : undefined}

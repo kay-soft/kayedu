@@ -850,6 +850,24 @@
 
 **Depends on.** Nothing. It fits the team's bugs batch; run `check:branches`, `check:permissions` and `check:admin` after it.
 
+## 89. Money by the day it was handed over (BUG1)
+
+**What it is.** "Money by payment method" counts a payment, its refund and the teacher's pay on the session's day (D-BUG1-6). A second view would count each on the day it changed hands, to compare with the cash box or the InstaPay statement of one day.
+
+**Why deferred.** Every other figure on Analytics uses the session's day, and the request was a table that equals them. Two bases on one page need a design that nobody can confuse.
+
+**Depends on.** Nothing: `recordedAt`, `refundedAt` and `paidAt` are already stored.
+
+---
+
+## 90. Correct how a teacher was paid (BUG1)
+
+**What it is.** Changing the method, or the split, of a settlement that is already paid, when staff chose the wrong one.
+
+**Why deferred.** A PAID settlement is final (D-05, D-Y12), and BUG1 was told to keep that. The amount is right; only the line by method is wrong. A correction needs its own audited step, like a void, and a decision on who may do it.
+
+**Depends on.** That decision.
+
 ---
 
 ## Also deferred (carried forward, no change in reasoning)

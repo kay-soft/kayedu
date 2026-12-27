@@ -31,6 +31,7 @@ export default async function RefundsPage() {
   const db = scoped(ctx);
 
   const t = await getTranslations("Refunds");
+  const tPaidWith = await getTranslations("PaidWith");
   const locale = await getLocale();
 
   const refunds = await db.refunds.list();
@@ -76,7 +77,10 @@ export default async function RefundsPage() {
                   </p>
                   <p className="text-sm break-words text-text-secondary" dir="auto">{refund.reason}</p>
                   <p className="text-xs text-text-secondary">
-                    {t("refundedOn", { date: formatDate(refund.refundedAt, locale) })}
+                    {t("refundedOn", {
+                      date: formatDate(refund.refundedAt, locale),
+                      method: refund.methodLabelSnapshot ?? tPaidWith("notRecorded"),
+                    })}
                   </p>
                 </div>
               );

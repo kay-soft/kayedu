@@ -30,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { ROUTES } from "@/lib/routes";
@@ -207,7 +208,7 @@ function NewSessionDialog({
               <Input id="ws-session-title" name="title" maxLength={120} required autoComplete="off" />
             </Field>
             <Field id="ws-session-price" label={tFields("price")} hint={t("cutNote")} error={message(errors.price)}>
-              <Input id="ws-session-price" name="price" type="number" dir="ltr" inputMode="decimal" min={0} step="0.01" defaultValue="0.00" />
+              <MoneyInput id="ws-session-price" name="price" defaultValue="0.00" />
             </Field>
           </FieldGrid>
         ) : null}

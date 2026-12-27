@@ -380,18 +380,28 @@ export async function payWorkbookTeacherAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookTeacherPaySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, amount, note, mutationId } = parsed.data;
+  const { locale, workbookId, kind, amount, paymentMethodId, note, mutationId } = parsed.data;
   // One form, one payment (UI1, docs/05 entry 82): it has no void.
   if (!mutationId) return { error: "formOutdated" };
 
   const result = await runInTransaction(prisma, (tx) =>
-    payWorkbookTeacher(tx, { centerId: scope.center.id, workbookId, kind, amount, note, actorUserId: scope.user.id, mutationId }),
+    payWorkbookTeacher(tx, {
+      centerId: scope.center.id,
+      workbookId,
+      kind,
+      amount,
+      paymentMethodId,
+      note,
+      actorUserId: scope.user.id,
+      mutationId,
+    }),
   );
   if (!result.ok) {
     if (result.error === "payoutExceedsOwed") {
       return { fieldErrors: { amount: "payoutExceedsOwed" }, errorValues: { owed: result.owed ?? 0 } };
     }
     if (result.error === "invalidAmount") return { fieldErrors: { amount: "invalidAmount" } };
+    if (result.error === "invalidMethod") return { fieldErrors: { paymentMethodId: "invalidMethod" } };
     return { error: result.error };
   }
   revalidateWorkbooks(locale, workbookId);

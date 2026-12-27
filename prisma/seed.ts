@@ -87,7 +87,7 @@ import {
 } from "../lib/db/workbooks.ts";
 import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/session-workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
-import type { DiscountInput } from "../lib/money.ts";
+import type { DiscountInput, PaidWithInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
 import { setDefaultSubject } from "../lib/db/account.ts";
 import { pickStarterGrades, setSubjectScope } from "../lib/db/catalog.ts";
@@ -1807,7 +1807,12 @@ async function seedWorkbooks(ctx: Centre, today: Date) {
       } else {
         if ((step.payKind === "ADVANCE" ? advances : payouts) > 0) continue;
         const result = await prisma.$transaction(
-          (tx) => payWorkbookTeacher(tx, { centerId, workbookId, kind: step.payKind, amount: step.amount, note: null, actorUserId: manager, now: at }),
+          // BUG1: an advance in cash, a payout by the branch's second method.
+          (tx) =>
+            payWorkbookTeacher(tx, {
+              centerId, workbookId, kind: step.payKind, amount: step.amount, note: null, actorUserId: manager, now: at,
+              paymentMethodId: (step.payKind === "PAYOUT" ? ctx.methods[1] : undefined)?.id ?? ctx.methods[0].id,
+            }),
           WRITE_TRANSACTION_OPTIONS,
         );
         if (!result.ok) throw new Error(`Pay ${plan.title}: ${result.error}`);
@@ -1917,7 +1922,7 @@ async function seedZ6Workbooks(ctx: Centre, today: Date) {
     const owed = (await workbookFiguresFor(prisma, centerId, outId)).position;
     if (owed > 0) {
       const paid = await run((tx) =>
-        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2) }),
+        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2), paymentMethodId: method.id }),
       );
       if (!paid.ok) throw new Error(`Pay sold-out workbook: ${paid.error}`);
     }
@@ -1966,7 +1971,7 @@ async function seedZ7Codes(ctx: Centre, today: Date) {
   const productId = product.id;
   if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: productId, kind: "ADVANCE" } })) === 0) {
     const paid = await run((tx) =>
-      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10") }),
+      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10"), paymentMethodId: method.id }),
     );
     if (!paid.ok) throw new Error(`Codes advance: ${paid.error}`);
   }
@@ -2148,6 +2153,9 @@ async function seedWorkbookCheckIns(ctx: Centre, today: Date) {
  *    manager that evening) for every closed session up to 8 days ago,
  *    leaving the last 7 days unsettled for the day view's Pay teacher and
  *    "Not settled only".
+ * BUG1: a session of the last 21 days says how its teacher was paid — cash, the
+ * branch's second method, or a split over both, in turn. An older one says
+ * "Not recorded", as a payout from before BUG1 does.
  * Through the real writers, each payout with its `settlement.pay` audit row on
  * its own transaction. RESUMABLE: a session already holding a settlement (or
  * claimed by the legacy period) is skipped; the legacy period is created once.
@@ -2199,11 +2207,21 @@ async function seedSettlements(ctx: Centre, today: Date, historyStart: Date) {
     orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
   });
   let paidCount = 0;
-  for (const session of sessions) {
+  const [firstMethod, secondMethod] = ctx.methods;
+  for (const [index, session] of sessions.entries()) {
     // Paid at hand-over, a little after the session ended, in the branch's day.
     const paidAt = zonedDateTimeToUtc(dateKey(session.date), toMinutes(session.endTime) + 10, ctx.tz);
     const paid = await prisma.$transaction(async (tx) => {
-      const result = await payTeacherForSession(tx, centerId, session.id, actor, { now: paidAt });
+      let paidWith: PaidWithInput[] | undefined;
+      if (firstMethod && session.date >= addDays(today, -21)) {
+        const { _sum } = await tx.payment.aggregate({ where: { centerId, sessionId: session.id, voided: false, refunded: false }, _sum: { teacherShareSnapshot: true } });
+        const half = Math.floor((_sum.teacherShareSnapshot ?? 0) / 200) * 100;
+        paidWith =
+          index % 3 === 2 && secondMethod && half > 0
+            ? [{ paymentMethodId: firstMethod.id, amount: half }, { paymentMethodId: secondMethod.id, amount: (_sum.teacherShareSnapshot ?? 0) - half }]
+            : [{ paymentMethodId: (index % 3 === 1 ? secondMethod : undefined)?.id ?? firstMethod.id, amount: null }];
+      }
+      const result = await payTeacherForSession(tx, centerId, session.id, actor, { now: paidAt, paidWith });
       if (result.ok) {
         await writeAuditRow(tx, {
           centerId, actorUserId: actor, action: "settlement.pay", entityType: "Settlement", entityId: result.settlement.id,
@@ -2261,8 +2279,13 @@ async function seedExpenses(ctx: Centre, today: Date) {
     // RESUMABLE: an entry already written (same category, day and note) is skipped.
     const already = await prisma.expense.count({ where: { centerId, categoryId: categories[category], date, note } });
     if (already > 0) continue;
+    // BUG1: rent and salaries by the second method, the rest in cash; last month's have none ("Not recorded").
+    const method = daysAgo > 30 ? undefined : (["Rent", "Salaries"].includes(category) ? ctx.methods[1] : undefined) ?? ctx.methods[0];
     const expense = await prisma.expense.create({
-      data: { centerId, categoryId: categories[category], amount, date, note, recordedBy: ctx.actorId },
+      data: {
+        centerId, categoryId: categories[category], amount, date, note, recordedBy: ctx.actorId,
+        ...(method ? { paymentMethodId: method.id, methodLabelSnapshot: method.name } : {}),
+      },
     });
     await audit(centerId, ctx.actorId, "expense.create", "Expense", expense.id, {
       categoryId: categories[category], amount, date: dateKey(date),

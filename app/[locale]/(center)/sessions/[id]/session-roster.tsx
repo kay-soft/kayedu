@@ -51,6 +51,8 @@ import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session
 import { Link, useRouter } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
+import { groupPurchases } from "@/lib/session-receipt";
+import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
@@ -96,7 +98,7 @@ export type RosterRowData = {
   } | null;
   consecutiveAbsences: number;
   /** Y14 — this student's non-voided workbook sales at this session: the book badge and their Void. */
-  workbooks: { saleId: string; title: string; quantity: number; amount: number }[];
+  workbooks: { saleId: string; workbookId: string; title: string; unitPrice: number; quantity: number; amount: number }[];
 };
 
 /**
@@ -300,6 +302,7 @@ function AttendeeRow({
   const tWorkbooks = useTranslations("Workbooks.checkIn");
   const workbookText = useWorkbookOutcomeText();
   const tErrors = useTranslations("Sessions.errors");
+  const tPaidWith = useTranslations("PaidWith");
   const tAttendance = useTranslations("Sessions.attendance");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
@@ -424,7 +427,13 @@ function AttendeeRow({
               <Badge
                 variant="neutral"
                 aria-label={tWorkbooks("badgeLabel", {
-                  titles: row.workbooks.map((sale) => sale.title).join(tWorkbooks("listSeparator")),
+                  titles: groupPurchases(row.workbooks)
+                    .map((line) =>
+                      line.quantity > 1
+                        ? tWorkbooks("several", { title: line.title, count: formatNumber(line.quantity, locale) })
+                        : line.title,
+                    )
+                    .join(tWorkbooks("listSeparator")),
                 })}
               >
                 <BookOpen className="size-3" aria-hidden />
@@ -724,7 +733,7 @@ function AttendeeRow({
         </DialogShell>
       ) : null}
 
-      {/* Refund — the money went back in cash; the original row is kept. */}
+      {/* Refund — the money went back; the original row is kept. BUG1: it says how, starting on Cash. */}
       {showMenu && payable && row.payment && !row.payment.refunded && canRefund ? (
         <DialogShell
           open={refundOpen}
@@ -751,6 +760,11 @@ function AttendeeRow({
               aria-label={t("refundReasonPlaceholder")}
               placeholder={t("refundReasonPlaceholder")}
             />
+            <p className="mt-1 text-xs font-medium text-text-secondary">{tPaidWith("refundLabel")}</p>
+            <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultPayoutMethodId(paymentMethods)} />
+            {refundState.fieldErrors?.paymentMethodId ? (
+              <FormMessage>{tErrors(refundState.fieldErrors.paymentMethodId)}</FormMessage>
+            ) : null}
             {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
           </div>
         </DialogShell>

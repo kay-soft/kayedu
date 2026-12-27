@@ -203,7 +203,14 @@ export default async function SessionDetailPage({
   for (const line of receipt.workbooks.lines) {
     if (line.voided || !line.studentProfileId) continue;
     const list = workbookSalesByStudent.get(line.studentProfileId) ?? [];
-    list.push({ saleId: line.saleId, title: line.title, quantity: line.quantity, amount: line.amount });
+    list.push({
+      saleId: line.saleId,
+      workbookId: line.workbookId,
+      title: line.title,
+      unitPrice: line.unitPrice,
+      quantity: line.quantity,
+      amount: line.amount,
+    });
     workbookSalesByStudent.set(line.studentProfileId, list);
   }
 
@@ -474,6 +481,7 @@ export default async function SessionDetailPage({
                 sessionId={session.id}
                 amount={settlementRow.figures.payable}
                 teacherName={teacherName}
+                methods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 className="w-full sm:w-fit"
               />
             </>

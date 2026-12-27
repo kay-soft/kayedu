@@ -12,6 +12,8 @@ test("analytics and expenses open; every other money or operations page refuses"
     await page.goto(`/${appLocale}${route}`);
     await expect(page).toHaveURL(new RegExp(`/${appLocale}${route}$`));
     await expectHealthy(page, appLocale);
+    // BUG1: money by payment method, for whoever sees profit.
+    if (route === "/analytics") await expect(page.locator("[data-money-by-method] [data-method-total]")).toBeVisible();
   }
   for (const route of ["/settlements", "/refunds", "/sessions", "/reception", "/students", "/settings", "/audit"]) {
     await page.goto(`/${appLocale}${route}`);

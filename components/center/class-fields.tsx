@@ -15,6 +15,7 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormSection } from "@/components/shared/dialog-shell";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { useDraftState } from "@/lib/client/form-draft";
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -259,14 +260,9 @@ export function ClassFields({
             "Percenta…" in a half-width section) — DES, docs/04 §14.7. */}
         <FieldGrid cols={3}>
           <Field id={`${idPrefix}-price`} label={t("price")} error={error("price")}>
-            <Input
+            <MoneyInput
               id={`${idPrefix}-price`}
               name="price"
-              type="number"
-              dir="ltr"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
               value={priceInput}
               onChange={(event) => money.typePrice(event.target.value)}
               aria-invalid={fieldErrors?.price ? true : undefined}
@@ -290,16 +286,10 @@ export function ClassFields({
             label={shareType === "FIXED" ? t("shareValueEgp") : t("shareValuePct")}
             error={error("shareValue") ?? (cutProblem === "fixedAbovePrice" ? tErrors("fixedAbovePrice") : undefined)}
           >
-            <Input
+            <MoneyInput
               id={`${idPrefix}-shareValue`}
               name="shareValue"
-              type="number"
-              dir="ltr"
-              inputMode="decimal"
-              min={0}
-              {...(shareType === "FIXED"
-                ? { step: "0.01" }
-                : { step: 1, max: 100 })}
+              {...(shareType === "FIXED" ? {} : { step: 1, max: 100 })}
               value={shareValue}
               onChange={(event) => money.typeShareValue(event.target.value)}
               aria-invalid={fieldErrors?.shareValue ? true : undefined}

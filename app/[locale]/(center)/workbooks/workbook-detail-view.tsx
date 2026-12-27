@@ -126,8 +126,9 @@ export async function WorkbookDetailView({
     workspace ? ROUTES.teacherWorkspaceWorkbookReceipt(workspace.id, book.id, saleId) : ROUTES.centerWorkbookReceipt(book.id, saleId);
   // AA8 (D-AA8-3): "Sell at" — a workbook with a class only.
   const hasSellAt = !isCodes && book.classGroupId !== null;
-  const [t, tCodes, tSellAt, locale, figures, movements, sales, payments, methods, sellAtRows] = await Promise.all([
+  const [t, tPaidWith, tCodes, tSellAt, locale, figures, movements, sales, payments, methods, sellAtRows] = await Promise.all([
     getProductText(book.kind),
+    getTranslations("PaidWith"),
     getTranslations("Codes"),
     getTranslations("Workbooks.sellAt"),
     getLocale(),
@@ -135,7 +136,7 @@ export async function WorkbookDetailView({
     db.workbookStockMovements.listForWorkbook(book.id),
     db.workbookSales.listForWorkbook(book.id),
     db.workbookTeacherPayments.listForWorkbook(book.id),
-    canSell && !workspace ? db.paymentMethods.listActive() : Promise.resolve([]),
+    (canSell || canManage) && !workspace ? db.paymentMethods.listActive() : Promise.resolve([]),
     hasSellAt ? sellAtSessions(prisma, ctx.center.id, book.id) : Promise.resolve([]),
   ]);
   // The ADJUSTMENT rows a Z7 used-code void wrote (old history; no code is read).
@@ -440,7 +441,13 @@ export async function WorkbookDetailView({
         description={workspace ? t("settlement.workspaceDescription") : t("settlement.description")}
         action={
           canManage && !workspace ? (
-            <PayTeacherButton workbookId={book.id} teacherName={teacherName} owed={figures.position} kind={book.kind} />
+            <PayTeacherButton
+              workbookId={book.id}
+              teacherName={teacherName}
+              owed={figures.position}
+              methods={methods.map(({ id, name }) => ({ id, name }))}
+              kind={book.kind}
+            />
           ) : undefined
         }
       >
@@ -471,6 +478,9 @@ export async function WorkbookDetailView({
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       <Badge variant={row.kind === "ADVANCE" ? "info" : "success"}>{t(`payments.kind.${row.kind}`)}</Badge>
                       <span className="text-sm font-semibold tabular-nums text-text-primary">{formatMoney(row.amount, locale)}</span>
+                      <span className="text-xs text-text-secondary">
+                        {tPaidWith("label")}: <bdi>{row.methodLabelSnapshot ?? tPaidWith("notRecorded")}</bdi>
+                      </span>
                       {row.note ? <span className="min-w-0 break-words text-sm text-text-secondary">{row.note}</span> : null}
                     </span>
                     <span className="text-xs text-text-secondary">{t("paidBy", { name: nameOf(row.paidBy) })}</span>

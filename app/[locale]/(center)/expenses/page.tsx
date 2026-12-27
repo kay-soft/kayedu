@@ -85,8 +85,9 @@ export default async function ExpensesPage({
   const t = await getTranslations("Expenses");
   const locale = await getLocale();
 
-  const [categories, totals] = await Promise.all([
+  const [categories, methods, totals] = await Promise.all([
     db.expenseCategories.list(),
+    db.paymentMethods.listActive(),
     expenseTotals(prisma, ctx.center.id, { from, to }),
   ]);
 
@@ -114,6 +115,7 @@ export default async function ExpensesPage({
       date: dateKey(expense.date),
       categoryName: expense.category ? expenseCategoryLabel(expense.category, locale) : null,
       amount: expense.amount,
+      method: expense.methodLabelSnapshot,
       note: expense.note,
       voided: expense.voided
         ? {
@@ -192,7 +194,12 @@ export default async function ExpensesPage({
           <CardTitle>{t("addTitle")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <ExpenseForm categories={categoryOptions} rowCount={total} todayIso={todayIso} />
+          <ExpenseForm
+            categories={categoryOptions}
+            methods={methods.map(({ id, name }) => ({ id, name }))}
+            rowCount={total}
+            todayIso={todayIso}
+          />
         </CardContent>
       </Card>
 
@@ -227,6 +234,7 @@ export default async function ExpensesPage({
                   <span className="w-32 shrink-0">{t("columns.date")}</span>
                   <span className="min-w-0 flex-1">{t("columns.category")}</span>
                   <span className="min-w-0 flex-[2]">{t("columns.note")}</span>
+                  <span className="w-32 shrink-0">{t("columns.method")}</span>
                   <span className="w-32 shrink-0 text-end">{t("columns.amount")}</span>
                   <span className="w-32 shrink-0 text-end">{t("columns.actions")}</span>
                 </ListHeader>
