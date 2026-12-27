@@ -289,7 +289,9 @@ function normalizeSpaces(value: string): string {
  * characters on the server and in the browser, so hydration agrees.
  */
 function timeSpaces(value: string): string {
-  return value.replace(/[\u202F\u00A0]/g, "\u00A0").replace(/\u2009/g, " ");
+  // Node and browsers put different spaces around the dash and before the
+  // meridiem, and change them between versions, so each place gets its own here (GO4).
+  return normalizeSpaces(value).replace(/ (?=\p{L})/gu, "\u00A0");
 }
 
 export function formatTime(value: string, locale: string): string {

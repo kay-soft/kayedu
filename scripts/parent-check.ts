@@ -40,9 +40,11 @@
  *  8. Never a superset of the child; cross-centre denial; inactive profile and
  *     suspended centre hidden.
  *  9. Rate limit — 10 attempts an hour per account and per IP.
- * 10. No write path — the PARENT ceiling and no "use server" under (parent).
+ * 10. No write path but one — the PARENT ceiling, and one Server Action under
+ *     (parent): the guardian's consent (GO1).
  * 11. AA9 (T8, T49) — parents linked by the parent phone (`scripts/lib/aa9-cases.ts`).
  * 14. AA14 (A2) — the child's own paid amounts and purchases (`scripts/lib/aa14-money-cases.ts`).
+ * 15. GO1 (D-GO1-9) — a linked parent confirms a guardian's consent (`scripts/lib/go1-cases.ts`).
  *
  * Old → new (the AA9 prompt's allowed changes):
  *  - "a FamilyLink is created only by accepting a code; a phone never links a
@@ -56,6 +58,10 @@
  *  - "no paid amount on a workspace row" → "the child's own paid amount on
  *    branch and workspace rows, and the child's purchases; never a share or
  *    cut" (section 14).
+ * Old → new (the GO1 prompt's allowed change, D-GO1-9):
+ *  - "no Server Action under app/[locale]/(parent)/ — no write path is
+ *    reachable from this surface" → "only this one action:
+ *    confirmChildConsentAction, in consent-actions.ts" (section 10).
  *
  * Needs a reachable database (writes throwaway rows and cleans up). Not for
  * the shared dev project as routine verification (CLAUDE.md rule 8).
@@ -102,6 +108,8 @@ import { PERMISSIONS, permissionsFor, type PermissionGrants } from "../lib/auth/
 import { readSource } from "./lib/source.ts";
 import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
 import { childMoneyCases, childPaymentPureCases } from "./lib/aa14-money-cases.ts";
+import { parentConsentCases } from "./lib/go1-cases.ts";
+import { parentBranchCases } from "./lib/go3b-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -220,10 +228,17 @@ function staticChecks() {
   const parentDir = join(ROOT, "app", "[locale]", "(parent)");
   const parentFiles = walk(parentDir);
   check("At least one file exists under app/[locale]/(parent)/ (the sweep is exercising something)", parentFiles.length > 0);
+  // GO1 (OLD -> NEW, listed in the prompt): "no Server Action at all" -> "only this one".
   const serverActionFiles = parentFiles.filter((file) => /["']use server["']/.test(readSource(file)));
+  const consentActions = join(parentDir, "parent", "consent-actions.ts");
+  const consentSource = stripComments(readSource(consentActions));
   check(
-    "No file under app/[locale]/(parent)/ declares a Server Action (\"use server\") — no write path is reachable from this surface at all",
-    serverActionFiles.length === 0,
+    "One file under app/[locale]/(parent)/ declares a Server Action, and it exports only confirmChildConsentAction — the portal's one write",
+    serverActionFiles.length === 1 &&
+      serverActionFiles[0] === consentActions &&
+      (consentSource.match(/["']use server["']/g) ?? []).length === 1 &&
+      (consentSource.match(/^export (?!type )/gm) ?? []).length === 1 &&
+      /^export async function confirmChildConsentAction\(/m.test(consentSource),
     serverActionFiles.join(", "),
   );
 
@@ -475,7 +490,7 @@ async function main() {
   const { user: fullKid } = await makeStudent(centerA.id, "fullkid");
   for (let index = 0; index < FAMILY_LIMITS.parentsPerStudent; index += 1) {
     const parent = await makeUser(`fullkid-parent-${index}`);
-    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: fullKid.id, source: "LEGACY_VERIFIED" } });
+    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: fullKid.id, source: "STUDENT_INVITE" } });
   }
   const pendingForFull = await prisma.familyInvitation.create({
     data: { studentUserId: fullKid.id, codeHash: hashFamilyCode("PARENTQQ"), codeHint: "QQ", source: "STUDENT_INVITE", createdBy: fullKid.id },
@@ -486,7 +501,7 @@ async function main() {
   const busyParent = await makeUser("busy-parent");
   for (let index = 0; index < FAMILY_LIMITS.childrenPerParent; index += 1) {
     const child = await makeUser(`busy-child-${index}`);
-    await prisma.familyLink.create({ data: { parentUserId: busyParent.id, studentUserId: child.id, source: "LEGACY_VERIFIED" } });
+    await prisma.familyLink.create({ data: { parentUserId: busyParent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
   }
   const { user: eleventh } = await makeStudent(centerA.id, "eleventh");
   const tooMany = await accept(busyParent.id, await inviteCode(eleventh.id));
@@ -580,19 +595,25 @@ async function main() {
   check("The admin path refuses a non-admin (forbidden)", !notAdmin.ok && notAdmin.error === "forbidden");
   check("Before revocation the parent reads the child", (await activeChildLinks(prisma, teacherParent.id)).length === 1);
   const byBranch = await revokeFamilyLink(prisma, { by: "branch", linkId: teacherLink.id, actorUserId: manager.id, centerId: centerA.id, studentUserId: kid.id, reason: "Not the parent" });
+  // GO3B (D-GO3B-6, approved OLD -> NEW 2): "a branch that removes a parent ends
+  // the link" → "it closes only its own branch" — the reason is on that branch's row.
   const revokedRow = await prisma.familyLink.findUniqueOrThrow({ where: { id: teacherLink.id } });
+  const closedHere = await prisma.familyAccess.findUniqueOrThrow({ where: { parentUserId_studentProfileId: { parentUserId: teacherParent.id, studentProfileId: kidProfile.id } } });
   const revokeAudit = await prisma.auditLog.findFirst({ where: { action: "family.link.revoke", entityId: teacherLink.id } });
   check(
-    "Branch staff revoke with a reason: REVOKED, the reason on the link, the audit row ids only and at this branch",
-    byBranch.ok && revokedRow.status === "REVOKED" && revokedRow.revokedReason === "Not the parent" && revokedRow.revokedBy === manager.id &&
+    "Branch staff remove a parent with a reason: this branch is closed, the reason on its own row, the link itself stays; the audit row ids only and at this branch",
+    byBranch.ok && revokedRow.status === "ACTIVE" && closedHere.removedAt !== null && closedHere.removedReason === "Not the parent" && closedHere.removedBy === manager.id &&
       revokeAudit?.centerId === centerA.id && forbiddenAuditKey(revokeAudit.after) === null && !JSON.stringify(revokeAudit).includes("Not the parent"),
   );
-  check("Reads stop immediately after revocation", (await activeChildLinks(prisma, teacherParent.id)).length === 0);
+  check("Reads of that branch stop immediately after the removal", (await activeChildLinks(prisma, teacherParent.id)).every((link) => link.studentUser.studentProfiles.length === 0));
   check("Revocation is final for its code: the old code is not reusable", (await accept(teacherParent.id, code)).ok === false);
-  const relink = await accept(teacherParent.id, await inviteCode(kid.id));
+  const byInvitation = await accept(teacherParent.id, await inviteCode(kid.id));
+  const newBranchCode = await issueBranchCode(prisma, { centerId: centerA.id, studentProfileId: kidProfile.id, actorUserId: manager.id });
+  const relink = await accept(teacherParent.id, newBranchCode.ok ? newBranchCode.code : "");
   check(
-    "Relinking needs a new code — and re-activates the same row (unique pair)",
-    relink.ok && relink.linkId === teacherLink.id && (await prisma.familyLink.count({ where: { parentUserId: teacherParent.id, studentUserId: kid.id } })) === 1,
+    "Coming back needs a new code from that same branch, never the student's invitation — on the same row (unique pair)",
+    !byInvitation.ok && relink.ok && relink.linkId === teacherLink.id &&
+      (await activeChildLinks(prisma, teacherParent.id)).flatMap((link) => link.studentUser.studentProfiles).some((profile) => profile.id === kidProfile.id) && (await prisma.familyLink.count({ where: { parentUserId: teacherParent.id, studentUserId: kid.id } })) === 1,
   );
   const unlink = await revokeFamilyLink(prisma, { by: "parent", linkId: teacherLink.id, actorUserId: teacherParent.id });
   check("The parent unlinks themself; reads stop", unlink.ok && (await activeChildLinks(prisma, teacherParent.id)).length === 0);
@@ -710,6 +731,8 @@ async function main() {
   console.log("\n14. The child's own money (AA14, A2)");
   childPaymentPureCases(check);
   await childMoneyCases(prisma, check);
+  await parentConsentCases(prisma, check);
+  await parentBranchCases(prisma, check);
 }
 
 /**
@@ -731,7 +754,7 @@ async function checkChildAssessments() {
   const child = await makeStudent(branch.id, "aa12-child");
   await prisma.enrollment.create({ data: scopedData(branch.id, { studentProfileId: child.profile.id, classGroupId: klass.id }) });
   const parent = await makeUser("aa12-parent");
-  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.user.id, source: "LEGACY_VERIFIED" } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.user.id, source: "STUDENT_INVITE" } });
 
   const exam = await prisma.assessment.create({
     data: {

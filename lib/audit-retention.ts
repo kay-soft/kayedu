@@ -68,9 +68,18 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   // Security: sign-ins, credentials, identity links and access to a person's data.
   "user.sessions.cutoff",
   "account.",
+  // GO4 (OD-4): an Owner took a copy of a branch's data.
+  "center.data.export",
   "family.",
   "student.block",
   "student.unblock",
+  // GO1 (D-GO1-7): a guardian's consent recorded, confirmed or taken back.
+  "student.consent",
+  // GO3 (D-GO3-7): whose record it is — "That's me", "Not me" and its undo
+  // (written with no centre, so no branch's trail holds them), a phone changed
+  // on a student's record, and a new number sent, used or ignored.
+  "person.phone.",
+  "student.phone.",
   "workspace.invitation.",
   "workspace.code.",
   "workspace.student.invite",
@@ -80,6 +89,7 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "workspace.join",
   // KayEdu: users (ban, sign-out, passwords), support mode, billing, premium,
   // a branch's lifecycle, deletes and limits.
+  // GO2 (D-GO2): "platform.user.phone.release" — a number KayEdu took off an account — is one of these.
   "platform.user.",
   "platform.support.",
   // AA10 (T37): KayEdu opening a teacher's workspace read-only (a support session).

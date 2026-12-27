@@ -736,10 +736,10 @@ export const Z8_WORKSPACE_PRODUCTS = {
 /**
  * Z13 (D-Z13): two people a branch registered who have never signed in — no
  * email, a fixed phone (docs/dev-accounts.md prints both). A sign-up with
- * either phone is linked to that record at once: the student lands in the
- * student portal with their Downtown class and history, the teacher in the
- * teacher portal with their Nasr City record, and the branch's Owner and
- * Managers get the link notice.
+ * either phone is asked "Is this you?" about that record (GO3, D-GO3-2). After
+ * "That's me" the student lands in the student portal with their Downtown class
+ * and history, the teacher in the teacher portal with their Nasr City record;
+ * the branch is not told.
  */
 export const DEV_Z_LINK_TARGETS = {
   student: { branch: "downtown" as BranchKey, key: "z13-student", first: "Salma", last: "Fathy", phone: "01000001301" },

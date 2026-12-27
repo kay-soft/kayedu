@@ -21,6 +21,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { PHONE_INPUT_MAX } from "@/lib/phone";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STUDENT_STATE } from "@/lib/validation/workspace-students";
 
@@ -123,7 +124,7 @@ function AddStudentDialog({
         <NamePairFields idPrefix="ws-student" error={(field) => errors[field]} translateOther={(key) => message(key) ?? ""} />
         <FieldGrid>
         <Field id="ws-student-phone" label={tPeople("phone")} hint={t("phoneHint")} error={message(errors.phone)}>
-          <Input id="ws-student-phone" name="phone" type="tel" inputMode="tel" dir="ltr" required maxLength={20} autoComplete="off" />
+          <Input id="ws-student-phone" name="phone" type="tel" inputMode="tel" dir="ltr" required maxLength={PHONE_INPUT_MAX} autoComplete="off" />
         </Field>
         <Field id="ws-student-grade" label={t("grade")} error={message(errors.gradeId)}>
           <Select id="ws-student-grade" name="gradeId" defaultValue="">

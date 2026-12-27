@@ -9,7 +9,7 @@
 
 ### 1. High: a branch can take over a person that another center registered — CLOSED at UI2
 
-**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant is left for the founders (D-UI2-7):** a branch that registers the person *first* with its own phone. It needs the phone link, which is off on production.
+**Closed (D-UI2-1)**, as proposed below, by phone and by email; the attack is now a test, `check:security` UI2-LINK. **One variant was left for the founders (D-UI2-7), and GO3 closed it (D-GO3-3):** a branch that registers the person *first* with its own phone. A phone now opens nothing by itself, and the question it asks is about the one record the number is written on: that branch is offered its own record back, never center A's. Both are tests in `check:phone-match` and `check:security` UI2-LINK.
 
 - **Where:** `lib/db/account-link.ts:64` (`contactWhere`) and `:89` (`findLinkTarget`); adding by email is allowed by `lib/db/identity.ts:56` (`isLinkableMatch`).
 - **How it could be used.** Center A registered a teacher or student who has no login yet. A person working at center B adds the same person by their email. Center B now has its own contact details for them, which it may edit. The worker changes the phone or email there to their own, and signs up with it. The sign-up looks at the contact details of **every** branch, finds this person, and gives the new login **all** their records, center A's too: a teacher's classes, students and earnings, or a student's record.
@@ -18,7 +18,9 @@
 
 ### 2. High until M20: a sign-up's phone is not checked — CLOSED on production at UI2
 
-**Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. Dev and staging still link by phone.
+**Closed (D-UI2-2):** `SIGNUP_PHONE_AUTOLINK`, off on production until M20. **Since GO3** nowhere does a phone link by itself: the person is asked, center by center, and a stranger who only typed the number is asked nothing while phone codes are on.
+
+**GO2 (D-GO2-9) built the missing check:** while phone codes are on, only a phone its owner confirmed with a code counts for anything, a typed one for nothing. They are on once the WhatsApp keys are set (`14-whatsapp-setup.md`). In test mode the code is on the screen, so it proves nothing: it must be off before real centers.
 
 - **Where:** `lib/auth/identity-link.ts:181`, `lib/db/account-link.ts:89`.
 - **How it could be used.** Anyone who knows the phone number on the record of a student or teacher with no login can sign up with that number and becomes that person. No code is sent to the phone.
@@ -43,10 +45,10 @@
 
 ### 5. Information
 
-- **A premium teacher and a parent's phone.** A premium teacher may add a workspace student with any parent phone. Where `PARENT_PHONE_AUTOLINK` is on, the parent with that number then sees that child. It is off in production.
+- **A premium teacher and a parent's phone.** A premium teacher may add a workspace student with any parent phone. Where `PARENT_PHONE_AUTOLINK` is on, the parent with that number then sees that child. It is off in production. **Closed at GO3B (D-GO3B-1):** they see the child in that workspace only, never at a branch or in another workspace. A teacher who types their own number learns nothing they did not type themself. Tests: `check:parent`, GO3B.
 - **Teachers' phones on the Sessions page.** The page sends each teacher's branch phone to a receptionist, because the teacher picker searches by it (`app/[locale]/(center)/sessions/page.tsx:233`). A receptionist cannot open the Teachers page. **Closed at UI2:** the phone goes only to who may open it.
-- **The Content-Security-Policy only reports** (`next.config.ts:51`). It does not block yet. In the backlog.
-- **Every page carries all the texts of its language**, about 400 KB before compression. No secrets are in them. It makes pages heavier on a phone.
+- **The Content-Security-Policy only reports** (`next.config.ts:51`). It does not block yet. In the backlog. **Closed at GO4:** it blocks.
+- **Every page carries all the texts of its language**, about 400 KB before compression. No secrets are in them. It makes pages heavier on a phone. **Closed at GO4:** each area sends only its own.
 
 ### 6. `npm audit` (report only)
 

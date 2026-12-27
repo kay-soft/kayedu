@@ -32,7 +32,7 @@ import {
 import { onboardingPath } from "@/lib/auth/onboarding";
 import { loadPermissionGrants } from "@/lib/db/permissions";
 import { liveSupportSession, type LiveSupportSession } from "@/lib/db/support-sessions";
-import { activeChildLinks } from "@/lib/db/parents";
+import { activeChildLinks, childNameOf } from "@/lib/db/parents";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { hasWorkspaceStudentProfile, studentWorkspaceProfiles } from "@/lib/db/workspace-students";
 import { redirect } from "@/lib/i18n/navigation";
@@ -564,7 +564,7 @@ export type ParentChildren = {
  * A parent's readable children — the **only** child list any parent-portal
  * page may build on (F3, `lib/db/parents.ts`'s `activeChildLinks`: ACTIVE
  * family links, and per child only the active profiles at accessible
- * branches). A pending invitation is not a link and contributes nothing; a
+ * branches that the link opens — GO3B, D-GO3B-1). A pending invitation is not a link and contributes nothing; a
  * revoked link is gone from the next request.
  */
 export const getParentChildren = cache(async (parentUserId: string): Promise<ParentChildren> => {
@@ -585,7 +585,8 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
     ),
     linked: links.map((link) => ({
       linkId: link.id,
-      childName: displayName(link.studentUser, locale),
+      // GO3B (D-GO3B-4): the name on a record this parent can see.
+      childName: displayName(childNameOf(link), locale),
       branchCount: link.studentUser.studentProfiles.length,
     })),
   };

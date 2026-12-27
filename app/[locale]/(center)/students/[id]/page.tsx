@@ -4,6 +4,8 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
+import { GuardianConsentCard } from "@/app/[locale]/(center)/students/[id]/guardian-consent-card";
+import { NewNumberCard } from "@/app/[locale]/(center)/students/[id]/new-number-card";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
 import {
   CancelParentCodeButton,
@@ -33,13 +35,17 @@ import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { catalogGradeById } from "@/lib/db/account-study";
+import { linkedAccountOf } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
 import { countOtherCenterRelations } from "@/lib/db/identity";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
+import { actorNames } from "@/lib/db/payments";
+import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
+import { waitingNewNumber } from "@/lib/db/student-phone";
 import { idCardGeneratedAt } from "@/lib/db/storage";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -89,7 +95,7 @@ export default async function StudentDetailPage({
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, slipAr, slipEn] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slipAr, slipEn] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -105,6 +111,8 @@ export default async function StudentDetailPage({
       // AA9 (T8, D-AA9-6): a parent phone here belongs to an account the
       // student's full parent places keep from being linked — computed on read.
       autoLinkBlockedByCap(prisma, ctx.center.id, student.id),
+      // GO3 (D-GO3-9): a number the student confirmed and sent to this branch.
+      waitingNewNumber(prisma, { centerId: ctx.center.id, studentProfileId: student.id }),
       // F3: the printable parent-code slip is bilingual whatever the page's language.
       getTranslations({ locale: "ar", namespace: "Family.slip" }),
       getTranslations({ locale: "en", namespace: "Family.slip" }),
@@ -188,6 +196,12 @@ export default async function StudentDetailPage({
     accountDiffers && !offeredAccountGrade && accountGradeId ? await catalogGradeById(prisma, accountGradeId) : null;
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
 
+  // GO1: who recorded or confirmed the guardian's consent — this branch's own
+  // name for a staff member, the account's name for a parent.
+  const consentBy = student.guardianConsentByUserId
+    ? (await actorNames(prisma, ctx.center.id, [student.guardianConsentByUserId])).get(student.guardianConsentByUserId)
+    : undefined;
+
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
   const parentName = displayName(parentNameFields(student), locale);
@@ -254,6 +268,10 @@ export default async function StudentDetailPage({
           </ActionBar>
         }
       />
+
+      {newNumber ? (
+        <NewNumberCard studentProfileId={student.id} newNumberId={newNumber.id} phone={newNumber.phone} />
+      ) : null}
 
       <DetailLayout
         main={
@@ -434,17 +452,33 @@ export default async function StudentDetailPage({
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
             </DetailCard>
 
+            {/* GO1 (D-GO1-7): recorded only — nothing on this page waits for it. */}
+            <DetailCard title={t("consent.title")} description={t("consent.description")}>
+              <GuardianConsentCard
+                studentProfileId={student.id}
+                state={guardianConsentState(student)}
+                needed={guardianConsentNeeded(student)}
+                declaredUnder15={student.user.declaredUnder15}
+                received={
+                  student.guardianConsentMethod && student.guardianConsentAt
+                    ? {
+                        method: student.guardianConsentMethod,
+                        date: formatDate(student.guardianConsentAt, locale),
+                        by: consentBy ? displayName(consentBy, locale) : null,
+                      }
+                    : null
+                }
+                readOnly={ctx.support !== null}
+              />
+            </DetailCard>
+
             {/* Z13 (D-Z13 decision 4): the login this record belongs to, with
                 Unlink / Link to an account (student.manage, the page's own). */}
             <DetailCard title={t("account.title")} description={t("account.description")}>
               <LinkedAccountPanel
                 relation="student"
                 recordId={student.id}
-                account={
-                  student.user.authId
-                    ? { linked: true, email: student.user.email, phone: student.user.phone }
-                    : { linked: false }
-                }
+                account={linkedAccountOf(student)}
                 canManage
               />
             </DetailCard>

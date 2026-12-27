@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Field, FieldGrid } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
-import { formatPhone } from "@/lib/phone";
+import { PHONE_INPUT_MAX, formatPhone } from "@/lib/phone";
 
 /**
  * A person's contact details **as this center has them on file**
@@ -34,6 +34,8 @@ export function ContactFields({
   belowPhone,
   afterEmail,
   ownProfile,
+  phoneHint,
+  phoneError,
 }: {
   idPrefix: string;
   values?: ContactValues;
@@ -50,6 +52,10 @@ export function ContactFields({
   afterEmail?: ReactNode;
   /** See `PersonFields`: autofill only for the person's own profile. */
   ownProfile?: boolean;
+  /** GO3: another line under the phone (the student's edit form: "New number? Change it here."). */
+  phoneHint?: string;
+  /** GO3: a phone refusal already in words — one that carries a value ("… in 24 minutes"). */
+  phoneError?: string;
 }) {
   const t = useTranslations("People.fields");
   const tErrors = useTranslations("People.errors");
@@ -63,8 +69,8 @@ export function ContactFields({
         id={`${idPrefix}-phone`}
         label={t("phone")}
         optional={!atLeastOneRequired}
-        hint={atLeastOneRequired ? t("phoneOrEmailHint") : t("phoneHint")}
-        error={error("phone")}
+        hint={phoneHint ?? (atLeastOneRequired ? t("phoneOrEmailHint") : t("phoneHint"))}
+        error={phoneError ?? error("phone")}
       >
         <Input
           id={`${idPrefix}-phone`}
@@ -74,7 +80,7 @@ export function ContactFields({
           inputMode="tel"
           dir="ltr"
           defaultValue={formatPhone(values?.phone)}
-          maxLength={20}
+          maxLength={PHONE_INPUT_MAX}
           placeholder={t("phonePlaceholder")}
           aria-invalid={fieldErrors?.phone ? true : undefined}
         />
@@ -94,7 +100,7 @@ export function ContactFields({
           inputMode="tel"
           dir="ltr"
           defaultValue={formatPhone(values?.altPhone)}
-          maxLength={20}
+          maxLength={PHONE_INPUT_MAX}
           placeholder={t("phonePlaceholder")}
           aria-invalid={fieldErrors?.altPhone ? true : undefined}
         />

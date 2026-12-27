@@ -42,7 +42,7 @@ export async function PublicShell({
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
-      <header className="border-b border-border bg-surface">
+      <header className="border-b border-border bg-surface print:hidden">
         <div className={cn("mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4", !bleed && PUBLIC_WIDE)}>
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
             {/* A step smaller on a phone: the two toggles share its row at 375px (AA3).

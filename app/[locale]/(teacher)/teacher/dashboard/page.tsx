@@ -2,6 +2,7 @@ import { Building2, CalendarClock, CalendarDays, Coins, Hourglass, Star, Users }
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { toGradePlaces } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
@@ -130,6 +131,8 @@ export default async function TeacherDashboardPage() {
         // A role is a fact, not an action — and not a status (docs/04 §14.1).
         meta={<Badge variant="neutral">{tRoles("TEACHER")}</Badge>}
       />
+      {/* GO3 (D-GO3-2, -6): another branch may have this teacher's number on a record. */}
+      <PhoneQuestionsNotice userId={user.id} next={ROUTES.teacherDashboard} />
 
       <StatGrid count={earningsVisibleAt.size > 0 ? 6 : 5}>
         <StatCard

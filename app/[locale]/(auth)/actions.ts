@@ -2,11 +2,14 @@
 
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
+import { openRecordQuestions } from "@/lib/db/phone-questions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
 import { adoptTheme, leaveTheme } from "@/lib/auth/theme-cookie";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
+import { phoneToConfirm, phoneVerificationOn } from "@/lib/auth/phone-verification";
+import { TURNSTILE_FIELD, checkTurnstile } from "@/lib/auth/turnstile";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
   clearActiveCenterId,
@@ -33,12 +36,13 @@ import {
 import { invitationByToken } from "@/lib/db/platform";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { redirect } from "@/lib/i18n/navigation";
-import { ROUTES, authConfirmUrl, homePathForRole, safeNextPath } from "@/lib/routes";
+import { ROUTES, authConfirmUrl, confirmPhonePath, homePathForRole, phoneRecordsPath, safeNextPath } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   acceptInvitationSchema,
   inviteSignUpSchema,
   localeSchema,
+  phoneSignInSchema,
   setDefaultExperienceSchema,
   resendConfirmationSchema,
   selectCenterSchema,
@@ -48,9 +52,10 @@ import {
   switchExperienceSchema,
 } from "@/lib/validation/auth";
 import type { Role, User } from "@prisma/client";
+import { LEGAL } from "@/lib/legal";
 import { logBestEffort } from "@/lib/log";
 import { endSupportSession } from "@/lib/db/support-sessions";
-import { phoneHeldByAccount } from "@/lib/db/account";
+import { accountByConfirmedPhone, phoneHeldByAccount } from "@/lib/db/account";
 import { acceptInvitationFor, invitationProblem, type AcceptInvitationResult } from "@/lib/db/staff-membership";
 import { clearStaleDefaultExperience, resolveDefaultExperience } from "@/lib/auth/default-experience";
 
@@ -116,43 +121,54 @@ async function resolveLandingPath(user: User): Promise<string> {
   return home.href;
 }
 
+/** Signed in with instead of the email of a phone nobody confirmed: no account can have it, so the answer and the work are a wrong password's. */
+const NO_SUCH_LOGIN = "no-account@phone.invalid";
+
+/**
+ * Sign-in, by email and password — or, while phones are verified (GO2, D-GO2),
+ * by the phone **confirmed** on the account. An unknown or unconfirmed phone, a
+ * wrong email and a wrong password all get one answer, and all ask Supabase.
+ */
 export async function signInAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const parsed = signInSchema.safeParse(Object.fromEntries(formData));
+  const byPhone = phoneVerificationOn();
+  const wrong: AuthFormState = { error: byPhone ? "invalidSignIn" : "invalidCredentials" };
+  const parsed = (byPhone ? phoneSignInSchema : signInSchema).safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     return { fieldErrors: fieldErrorsFrom(parsed.error) };
   }
-  const { email, password, locale, next } = parsed.data;
+  const { email: typed, password, locale, next } = parsed.data;
+  const phone = typed.includes("@") ? null : typed;
 
   // SEC-27: per email and per client address, in the shared store, before
   // Supabase is ever asked — password spraying stops here, not at GoTrue's
   // per-IP limit (which sees Vercel's address for everyone).
+  // GO2: a phone has its own count (lib/limits.ts says why).
   const allowed = await checkRateLimits([
-    { name: "signInPerEmail", key: email },
+    phone ? { name: "signInPerPhone", key: phone } : { name: "signInPerEmail", key: typed },
     { name: "signInPerIp", key: await clientIp() },
   ]);
   if (!allowed) return { error: "rateLimited" };
+  // GO2: Turnstile. Cloudflare not answering never stops a sign-in — the limits above still hold.
+  if ((await checkTurnstile(formData.get(TURNSTILE_FIELD), "sign_in")) === "failed") return { error: "botCheckFailed" };
 
+  const email = phone ? ((await accountByConfirmedPhone(prisma, phone))?.email ?? NO_SUCH_LOGIN) : typed;
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email,
     password,
   });
 
-  if (error || !data.user) {
-    return { error: "invalidCredentials" };
-  }
+  if (error || !data.user) return wrong;
 
   const identity = await syncUserFromAuth(data.user);
   if (identity.kind !== "user") {
     // No app user for this login (an unconfirmed email under
     // REQUIRE_EMAIL_CONFIRMATION, or an email held elsewhere): no session.
     await supabase.auth.signOut();
-    return identity.kind === "unconfirmed"
-      ? { status: "emailConfirmationRequired", email }
-      : { error: "invalidCredentials" };
+    return identity.kind === "unconfirmed" ? { status: "emailConfirmationRequired", email } : wrong;
   }
 
   // Y19 (D-Y19): a banned account's sign-in succeeds only to show "Your
@@ -191,6 +207,8 @@ export async function signUpAction(
   // AA4 (T35): only a teacher's sign-up carries one.
   const defaultSubjectId =
     "defaultSubjectId" in parsed.data && signupIntent === "TEACHER" ? parsed.data.defaultSubjectId : undefined;
+  // GO1 (D-GO1-6): only a student's sign-up carries the answer.
+  const under15 = "under15" in parsed.data && signupIntent === "STUDENT" ? parsed.data.under15 === "yes" : undefined;
 
   if (invite) {
     // The invitation is bound to its email (D-01): the field is read-only on
@@ -207,11 +225,16 @@ export async function signUpAction(
     { name: "signUpPerEmail", key: email },
   ]);
   if (!allowed) return { error: "rateLimited" };
+  // GO2: Turnstile. A new account can wait until Cloudflare answers.
+  const bot = await checkTurnstile(formData.get(TURNSTILE_FIELD), "sign_up");
+  if (bot !== "ok") return { error: bot === "failed" ? "botCheckFailed" : "botCheckUnavailable" };
 
   // Z13 (D-Z13, the founder's decision — reverses D-02 (a)): the phone is the
   // account's, and unique. One another account already holds is refused here
-  // ("sign in instead"); one only a branch's record holds is how the sign-up
-  // is linked to that record (lib/db/account-link.ts).
+  // ("sign in instead"); one a branch's record holds is what "is this you?"
+  // is asked about (GO3, lib/db/phone-questions.ts). GO2 (D-GO2): while phones
+  // are verified, only one another account confirmed — a number someone merely
+  // typed is accepted here, and moves to whoever confirms it.
   if (await phoneHeldByAccount(prisma, phone)) return { fieldErrors: { phone: "phoneHasAccount" } };
 
   const supabase = await createSupabaseServerClient();
@@ -220,8 +243,9 @@ export async function signUpAction(
     password,
     options: {
       // From an invitation, the confirmation link comes back to it, signed in:
-      // the invite page then accepts it on load (Y3).
-      emailRedirectTo: authConfirmUrl(locale, invite ? ROUTES.invite(invite) : undefined),
+      // the invite page then accepts it on load (Y3). GO2: any other one opens
+      // "Confirm your phone", which goes on by itself when there is nothing to confirm.
+      emailRedirectTo: authConfirmUrl(locale, invite ? ROUTES.invite(invite) : phoneVerificationOn() ? ROUTES.confirmPhone : undefined),
       // `signup_intent` (F4) rides in the metadata so it survives the
       // confirm-email round trip; `resolveAppIdentity` stores it on the new
       // User. It routes onboarding and authorises nothing.
@@ -237,6 +261,10 @@ export async function signUpAction(
         signup_intent: signupIntent,
         // AA4: stored on the account at first sight, if it is still on offer.
         default_subject: defaultSubjectId,
+        // GO1 (D-GO1-4): the schema refused an unticked box; the version is the
+        // server's, never the form's. Both are stored at first sight.
+        terms_version: LEGAL.version,
+        under_15: under15,
       },
     },
   });
@@ -252,8 +280,8 @@ export async function signUpAction(
     return { status: "emailConfirmationRequired", email };
   }
 
-  // Z13 (D-Z13): a person a branch registered with this phone (then email)
-  // is this account from now on — linked here, in one transaction.
+  // A person a branch registered with this email is this account from now on
+  // (D-Z13) — linked here, in one transaction. By phone she is asked (GO3).
   const identity = await syncUserFromAuth(data.user);
   if (identity.kind !== "user") {
     await supabase.auth.signOut();
@@ -275,25 +303,39 @@ export async function signUpAction(
     const result = await acceptInvitationFor(prisma, identity.user, invite, {
       requireEmailConfirmation: requireEmailConfirmation(),
     });
-    if (result.ok) return landInAcceptedBranch(result, locale);
+    if (result.ok) return landInAcceptedBranch(result, locale, identity.user);
     redirect({ href: ROUTES.invite(invite), locale });
     return {};
   }
 
-  const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
-
-  redirect({ href: target, locale });
+  // Without a `next` the root decides where she lands after a first step: one of them may give her a centre.
+  const target = safeNextPath(next);
+  const step = await firstStep(identity.user, target ?? "/");
+  redirect({ href: step ?? target ?? (await resolveLandingPath(identity.user)), locale });
   return {};
+}
+
+/**
+ * What a new account is asked on the way to `href`, or null; it can be skipped
+ * there. GO2 (D-GO2): "Confirm your phone", while it has a number to prove — the
+ * questions follow the code (`confirmPhoneAction`). GO3 (D-GO3-2): with nothing
+ * to prove (verification off), "Is this you?" at once — or a parent's "Is this
+ * your child?" (GO3B).
+ */
+async function firstStep(user: User, href: string): Promise<string | null> {
+  if (phoneToConfirm(user)) return confirmPhonePath(href);
+  return (await openRecordQuestions(prisma, user.id)).length > 0 ? phoneRecordsPath(href) : null;
 }
 
 /**
  * After an accepted invitation (Y3): the branch is made active, the hub's
  * "Last used" names it, and the client is told where to go and what to say.
  */
-async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>, locale: string): Promise<AuthFormState> {
+async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>, locale: string, user: User): Promise<AuthFormState> {
   await setActiveCenterId(result.centerId);
   await setLastExperienceCookie({ key: staffExperienceKey(result.centerId), centerId: result.centerId });
-  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
+  const home = homePathForRole(result.role);
+  return { accepted: { href: (await firstStep(user, home)) ?? home, role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
 }
 
 /**
@@ -529,7 +571,7 @@ export async function acceptInvitationAction(
     requireEmailConfirmation: requireEmailConfirmation(),
   });
   if (!result.ok) return { error: result.error };
-  return landInAcceptedBranch(result, locale);
+  return landInAcceptedBranch(result, locale, user);
 }
 
 // ── The default view (Y3, D-Y03) ─────────────────────────────────────────────

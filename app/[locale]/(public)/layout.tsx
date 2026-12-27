@@ -1,4 +1,5 @@
 import { PublicShell } from "@/components/explore/public-shell";
+import { AreaMessages } from "@/components/shell/area-messages";
 import { getCurrentUser } from "@/lib/auth/session";
 
 /**
@@ -8,5 +9,9 @@ import { getCurrentUser } from "@/lib/auth/session";
  */
 export default async function PublicLayout({ children }: LayoutProps<"/[locale]">) {
   const user = await getCurrentUser();
-  return <PublicShell signedIn={Boolean(user)}>{children}</PublicShell>;
+  return (
+    <AreaMessages area="public">
+      <PublicShell signedIn={Boolean(user)}>{children}</PublicShell>
+    </AreaMessages>
+  );
 }

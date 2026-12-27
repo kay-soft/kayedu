@@ -21,6 +21,8 @@ export const PERMISSIONS = [
   "permission.manage", // edit the permission matrix (M12)
   "membership.role.assign", // grant/change a member's role (M12)
   "membership.branch.grant", // widen a member's branch access (M12)
+  // GO4 (OD-4, D-GO4-6): one branch's data as an Excel file. Never a matrix cell.
+  "center.data.export",
   // Center-level
   "center.settings.edit",
   "center.branding.edit",
@@ -122,6 +124,7 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
   "permission.manage",
   "membership.role.assign",
   "membership.branch.grant",
+  "center.data.export",
   // U5: there is no centre-side branch action at all — `organization.branch.create`
   // (F1) was removed from the catalogue. Branches are a platform admin's alone.
 ];

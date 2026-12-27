@@ -7,6 +7,7 @@ import { THEMES } from "../theme.ts";
 import { personNameFields } from "./person-name.ts";
 // Z13 (D-Z13): the account's phone — required at sign-up, one normalizer.
 import { requiredPhone } from "./phone-schema.ts";
+import { looksLikePhone, normalizePhone } from "../phone.ts";
 
 export const localeSchema = z.enum(["ar", "en"]);
 /** AA3: what the light/dark toggle may save. */
@@ -45,6 +46,28 @@ export const signInSchema = z.object({
   next: z.string().max(512).optional(),
 });
 
+/**
+ * GO2 (D-GO2): a phone (stored form) or an email (lower case), in one field —
+ * sign-in while phones are verified, and "Forgot password?". An "@" makes it an
+ * email, so an address that starts with a phone number stays an address.
+ */
+export const phoneOrEmail = z
+  .string()
+  .trim()
+  .min(1, "required")
+  .max(254, "tooLong")
+  .transform((value, ctx) => {
+    const phone = value.includes("@") ? null : normalizePhone(value);
+    if (phone && looksLikePhone(value)) return phone;
+    const parsed = email.safeParse(value);
+    if (parsed.success) return parsed.data;
+    ctx.addIssue({ code: "custom", message: looksLikePhone(value) ? "invalidPhone" : "invalidPhoneOrEmail" });
+    return z.NEVER;
+  });
+
+/** Sign-in while phone verification is on: the same form, whose first field also takes a phone. */
+export const phoneSignInSchema = signInSchema.extend({ email: phoneOrEmail });
+
 /** "Send the confirmation email again" (SEC-2a). */
 export const resendConfirmationSchema = z.object({
   email,
@@ -56,6 +79,9 @@ export const signupIntentSchema = z.enum(["STUDENT", "PARENT", "TEACHER"], {
   error: "intentRequired",
 });
 
+/** GO1 (D-GO1-4): the box that agrees to the Terms and the Privacy Policy — ticked by the person, never pre-ticked. */
+export const acceptTermsField = z.literal("on", { error: "termsRequired" });
+
 const signUpFields = {
   ...personNameFields,
   phone: requiredPhone,
@@ -64,6 +90,7 @@ const signUpFields = {
   confirmPassword: z.string().max(72, "tooLong"),
   locale: localeSchema,
   next: z.string().max(512).optional(),
+  acceptTerms: acceptTermsField,
 };
 
 const passwordsMatch = {
@@ -81,9 +108,30 @@ export const signUpSchema = z
       .max(64, "tooLong")
       .optional()
       .transform((value) => (value && value.length > 0 ? value : undefined)),
+    // GO1 (D-GO1-6): asked of a student only, yes or no — no birth date.
+    under15: z.enum(["yes", "no"]).optional(),
     ...signUpFields,
   })
-  .refine(passwordsMatch.check, passwordsMatch.params);
+  .refine(passwordsMatch.check, passwordsMatch.params)
+  .refine((value) => value.signupIntent !== "STUDENT" || value.under15 !== undefined, {
+    path: ["under15"],
+    message: "under15Required",
+  });
+
+/**
+ * GO1 (D-GO1-5): "please agree again", once, when a new final version is
+ * published. The version is the one the page showed: the action refuses it when
+ * a newer one was published meanwhile. No user id — the session says who.
+ */
+export const acceptTermsSchema = z.object({
+  acceptTerms: acceptTermsField,
+  version: z.string().min(1).max(40),
+  locale: localeSchema,
+  next: z.string().max(512).optional(),
+});
+
+export type AcceptTermsState = { error?: string; fieldErrors?: Record<string, string> };
+export const IDLE_ACCEPT_TERMS_STATE: AcceptTermsState = {};
 
 /**
  * Y3 (D-Y03): a sign-up that started from a staff invitation link. No "I'm

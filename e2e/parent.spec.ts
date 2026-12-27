@@ -11,11 +11,12 @@ import { dayFromToday, field, firstDetailLink, openDialog } from "./support/ui";
 /**
  * Journey 8 — the parent (SYS Part A, F3): the child selector and the
  * read-only mirror; and onboarding a new parent with a one-time code (OD-6
- * decided). A Parent sign-up (F4) carries no phone and links nothing: it sees
+ * decided). A Parent sign-up (F4) links nothing by itself: it sees
  * "No child linked yet" until it uses a code. The branch prints a code; the
  * parent links with it at /family/join (the code in the URL fragment) and
  * lands in the portal; then unlinks from Account → Family, which frees the
- * slot so the journey can run again.
+ * slot so the journey can run again. GO3B (D-GO3B): the code opens that branch
+ * only, and the branch closes only itself.
  */
 
 test("a linked parent switches between children in a read-only mirror", async ({ as, appLocale, msg }) => {
@@ -24,6 +25,8 @@ test("a linked parent switches between children in a read-only mirror", async ({
   await expectHealthy(page, appLocale);
   const selector = page.getByLabel(msg("ParentPortal.childSelectorLabel"));
   await expect(selector).toBeVisible();
+  // GO3B (D-GO3B-5): under the selector for every parent, whatever they see.
+  await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
   await selector.click();
   const options = page.getByRole("option");
   await expect(options, "two linked children, one per branch").toHaveCount(2);
@@ -34,10 +37,16 @@ test("a linked parent switches between children in a read-only mirror", async ({
   await expect(page.getByRole("button", { name: /save|submit|enrol|reserve|cancel request|rate/i })).toHaveCount(0);
 });
 
-test("a parent whose one child studies at two branches sees both", async ({ as, appLocale }) => {
+test("a parent whose one child studies at two branches sees both", async ({ as, appLocale, msg }) => {
   const page = await as("parentNokhba");
   await page.goto(`/${appLocale}/parent`);
   await expectHealthy(page, appLocale);
+  // GO3B: the same line on every page with a selector, and in Account → Family.
+  for (const path of ["parent/calendar", "parent/classes", "parent/assessments", "parent/performance", "account"]) {
+    await page.goto(`/${appLocale}/${path}`);
+    await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
+    await expectHealthy(page, appLocale);
+  }
 });
 
 // AA14 (A2, D-AA14-22): the child's own paid amounts, and a Purchases section — never a share or a cut.
@@ -119,6 +128,19 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await expect(page.getByLabel(field(msg("Family.join.codeLabel")))).toHaveValue(code.replace("-", ""));
   await page.getByRole("button", { name: msg("Family.join.submit") }).click();
   await expect(page.getByText(msg("Family.errors.alreadyLinked")).or(page.getByText(msg("Family.errors.invalidCode")))).toBeVisible();
+
+  // GO3B (D-GO3B-6): the branch removes the parent — it closes itself, and the
+  // parent's page has no branch to show.
+  await manager.reload();
+  const row = manager.getByRole("listitem").filter({ hasText: `Parent ${nameTag(tag)}` });
+  await row.getByRole("button", { name: msg("Family.branch.revoke"), exact: true }).click();
+  await row.getByLabel(field(msg("Family.branch.reason"))).fill("e2e");
+  await row.getByRole("button", { name: msg("Family.branch.revoke"), exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.goto(`/${appLocale}/parent`);
+  await expect(page.getByText(msg("ParentPortal.noBranchTitle"))).toBeVisible();
+  await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
+  await expectHealthy(page, appLocale);
 
   // The parent unlinks from Account → Family; reads stop.
   await page.goto(`/${appLocale}/account?from=parent`);

@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import {
   BanUserButton,
   EditUserButton,
+  ReleasePhoneButton,
   SignOutEverywhereButton,
   TemporaryPasswordControl,
   UnbanUserButton,
@@ -18,6 +19,7 @@ import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent } from "@/components/ui/card";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
 import { Badge } from "@/components/ui/badge";
+import { phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { AdminNotesSection } from "@/components/admin/admin-notes-section";
@@ -94,6 +96,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const name = displayName(account, locale);
   const when = (value: Date) => formatDateTime(value, locale, DEFAULT_TIMEZONE);
   const isSelf = account.id === admin.id;
+  const verifiesPhones = phoneVerificationOn();
   const staff = account.memberships.filter((membership) => membership.role !== "TEACHER" && membership.center.kind === "BRANCH");
   const teaching = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "BRANCH");
   const workspaces = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "PERSONAL" && !membership.center.deletedAt);
@@ -110,7 +113,24 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
 
   const facts: { label: string; value: ReactNode }[] = [
     { label: t("email"), value: account.email ? <Ltr>{account.email}</Ltr> : t("none") },
-    { label: t("phone"), value: account.phone ? <Ltr>{formatPhone(account.phone)}</Ltr> : t("none") },
+    {
+      label: t("phone"),
+      value: account.phone ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <Ltr>{formatPhone(account.phone)}</Ltr>
+          {/* GO2: whether it was proved — said only where phones are proved. */}
+          {verifiesPhones && account.authId ? (
+            <Badge variant={account.phoneConfirmedAt ? "success" : "warning"}>{t(account.phoneConfirmedAt ? "phoneConfirmed" : "phoneNotConfirmed")}</Badge>
+          ) : null}
+        </span>
+      ) : (
+        t("none")
+      ),
+    },
+    // GO2: typed, and still someone else's until this account confirms it.
+    ...(verifiesPhones && account.pendingPhone
+      ? [{ label: t("pendingPhone"), value: <Ltr>{formatPhone(account.pendingPhone)}</Ltr> }]
+      : []),
     { label: t("contactPhone"), value: account.contactPhone ? <Ltr>{formatPhone(account.contactPhone)}</Ltr> : t("none") },
     { label: t("created"), value: when(account.createdAt) },
     { label: t("lastSignIn"), value: account.authId ? (signedIn ? when(signedIn) : t("unknown")) : t("noLogin") },
@@ -160,6 +180,21 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
           </p>
           <p className="text-xs font-medium text-text-secondary">{t("bannedReason")}</p>
           <p className="text-sm break-words whitespace-pre-line text-text-primary"><bdi>{account.bannedReason}</bdi></p>
+        </div>
+      ) : null}
+
+      {/* GO2: the phones KayEdu took off this account, and why. Never the numbers: they are someone else's now. */}
+      {account.phoneReleases.length > 0 ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle p-4">
+          <p className="text-sm font-medium text-text-primary">{t("phoneReleases")}</p>
+          <ul className="flex flex-col gap-2">
+            {account.phoneReleases.map((release) => (
+              <li key={release.id} className="text-sm text-text-secondary">
+                <span className="font-medium text-text-primary">{when(release.releasedAt)}</span>
+                <span className="block break-words whitespace-pre-line"><bdi>{release.reason}</bdi></span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
@@ -317,6 +352,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                   />
                   {!isSelf ? (
                     <>
+                      {account.phone ? <ReleasePhoneButton userId={account.id} name={name} /> : null}
                       <SignOutEverywhereButton userId={account.id} name={name} />
                       {account.isPlatformAdmin ? null : account.authId ? (
                         <TemporaryPasswordControl userId={account.id} name={name} />

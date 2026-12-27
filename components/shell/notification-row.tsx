@@ -12,9 +12,13 @@ import {
   KeyRound,
   Link2,
   Megaphone,
+  Phone,
+  PhoneOff,
   ReceiptText,
   Sparkles,
+  Unlink,
   UserPlus,
+  UserRoundSearch,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -61,12 +65,22 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   PREMIUM_ENDED: { icon: Sparkles, tone: "bg-danger-bg text-danger-fg" },
   // Y22: a KayEdu announcement — information, blue.
   PLATFORM_ANNOUNCEMENT: { icon: Megaphone, tone: "bg-info-bg text-info-fg" },
+  // GO2: the reader's own sign-in changed — amber: check it was you.
+  PASSWORD_RESET: { icon: KeyRound, tone: "bg-warning-bg text-warning-fg" },
+  PHONE_REMOVED: { icon: PhoneOff, tone: "bg-warning-bg text-warning-fg" },
+  // GO3: a branch's record waits for "that's me" — pending, amber, like a
+  // number a student sent for the branch to use; a record taken off — information.
+  PHONE_RECORD_FOUND: { icon: UserRoundSearch, tone: "bg-warning-bg text-warning-fg" },
+  STUDENT_NEW_NUMBER: { icon: Phone, tone: "bg-warning-bg text-warning-fg" },
+  RECORD_UNLINKED: { icon: Unlink, tone: "bg-info-bg text-info-fg" },
   // Z13: an account linked to a branch's record — done, green.
   ACCOUNT_LINKED: { icon: Link2, tone: "bg-success-bg text-success-fg" },
   ACCOUNT_LINKED_BRANCH: { icon: Link2, tone: "bg-success-bg text-success-fg" },
   // AA9: a parent linked to a child by the parent phone — done, green.
   FAMILY_AUTO_LINKED: { icon: Users, tone: "bg-success-bg text-success-fg" },
   FAMILY_AUTO_LINKED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  FAMILY_BRANCH_OPENED: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  FAMILY_BRANCH_OPENED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
   // AA10: someone joined the teacher's workspace through a registration link — done, green.
   WORKSPACE_JOINED: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
   // AA14: a request that waits for an answer (the teacher's, or the branch's

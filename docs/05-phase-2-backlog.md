@@ -144,7 +144,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13; since UI2 only where `SIGNUP_PHONE_AUTOLINK` is on, D-UI2-2):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (re-decided at GO3, D-GO3-2):** a phone links nobody by itself; its owner is asked, center by center. Verifying that phone by a WhatsApp code was not this entry, and **GO2 built it** (D-GO2-9): a code by WhatsApp confirms the phone, a confirmed phone signs in with the password, and the code resets a forgotten password. What stays here: a code **instead of** a password, SMS for people without WhatsApp, and MFA. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -234,9 +234,9 @@
 
 ---
 
-## 22. ~~Enforce the Content-Security-Policy~~ — moved to M20 (SEC-2c)
+## 22. ~~Enforce the Content-Security-Policy~~ — done at GO4
 
-**Moved, not dropped.** Enforcing the policy SEC-2a ships as `Content-Security-Policy-Report-Only` is now an **M20** build item (`03-build-order.md` M20, `00-master-product-spec.md` §2.1-C): it needs a browser pass over every route group in both locales and a reporting endpoint (Sentry's CSP intake), both of which M20 brings. The number is kept so older references still resolve; an item lives in one list only.
+**Done at GO4** (D-GO4-2, `02-architecture.md` §13): the policy blocks, with a nonce for each request. The number is kept so older references still resolve.
 
 ---
 
@@ -254,6 +254,12 @@
 
 **What it is.** A platform-admin tool to merge two global `User` rows that turn out to be the same person (registered twice before the duplicate-match caught it, or a sign-up whose account claim was declined and who is later proven to be the staff-created person): move every `Membership`, `StudentProfile`, `FamilyLink` (both sides) and `FamilyInvitation`, rating and claim from one `User` to the other, in one audited transaction, and retire the loser.
 
+**What GO3 already solves, and what is left (D-GO3).** One person at several centers is no longer a duplicate: each center keeps its own record, and the student's own **That's me** brings them into one account, with no merge. A merge tool is still needed for:
+1. **Two accounts of one person** (two logins, for example one by email and one by a new number).
+2. **Two student records of one person at one branch.** An account can take only one there. It happens when staff add the student twice, and when a student's own request to join is approved at a branch that already has her record under the same phone: the request makes a second record. The branch's page does not warn about it.
+3. **A teacher's record with a history, for an account that is already somebody** (D-GO3-13). Classes, sessions, payments, refunds, payouts, workbooks and their sales, advances, ratings, student blocks and requests name the teacher by `User` id (`teacherId`, `requestedBy`, `StudentBlock.refId`, `TeacherRequestBlock.userId`). Moving them means changing `teacherId` on frozen money rows, in one transaction that no payment being recorded can slip past. The amounts would not change, but nothing in the app may write those rows today. Until then: the branch adds the teacher by email, or the teacher asks to teach there.
+4. **A brother or sister with the same phone at one branch, when first added.** The branch's own duplicate rule still refuses the second child with that number, by hand and in Excel. Adding him with no number, or another one, works. This is a rule to decide, not a merge.
+
 **Why deferred.** Earlier docs described "merge is a manual, audited admin action" as if it existed; the SYS audit found no such tool (`docs/08-system-audit.md`). The match workflow (M3, SEC-2a) already prevents most duplicates by refusing to create a second `User` for a known global email, and an `AccountClaim` (D-01) covers the sign-up case without a merge. A merge touches money-bearing history across centres (`Payment.studentProfileId`, `Settlement.teacherId`, `Payment.teacherId`) and the identity rules of CLAUDE.md rule 4, so it needs its own design — including what happens when both rows hold a profile at the same centre.
 
 **Depends on.** A decision on conflict rules (two profiles at one centre; two Supabase logins), the verified-phone/OTP work (entry 12) for proving the merge is wanted, and the retention/erasure rule (OD-2) for the retired row.
@@ -264,7 +270,7 @@
 
 **What it is.** A migration that drops the deprecated `ParentLink` table, its `ParentLinkStatus` enum and the three relations to it (`User.parentLinks`, `StudentProfile.parentLinks`, `Center.parentLinks`), plus `gate-db`'s orphan filter on it.
 
-**Why deferred.** F3 replaced it with `FamilyLink` and copied its VERIFIED rows across (`LEGACY_VERIFIED`), and nothing reads or writes it any more — but every migration in the F3 batch is additive, so the live build and the dev database can be migrated in either order. Dropping a table is the one change that is not; it waits until the pilot has run on family links and nobody needs to look back at the old rows.
+**Why deferred.** F3 replaced it with `FamilyLink` and copied its VERIFIED rows across (`LEGACY_VERIFIED`), and nothing reads or writes it any more — but every migration in the F3 batch is additive, so the live build and the dev database can be migrated in either order. Dropping a table is the one change that is not; it waits until the pilot has run on family links and nobody needs to look back at the old rows. *(GO3B's migration reads its VERIFIED rows once, to know which branch an old link opens. Drop the table only after that migration has run on every database.)*
 
 **Depends on.** The pilot (M20 → first centre live) having run on F3's family links; a backup taken before the drop (M20's tested restore).
 
@@ -278,7 +284,7 @@
 
 **Depends on.** A support process (backlog entry 9's support tickets, or the pilot's own escalation route); OD-2 for what an admin may see of a minor's family.
 
-*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)*
+*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)* *(GO3B: a branch now closes only itself, so ending a wrong link at every branch at once is this screen, or the parent's own Unlink.)*
 
 ---
 
@@ -348,7 +354,7 @@
 
 **Why deferred.** It deletes minors' records and money history, so what may be erased, after how long, and with what export first is exactly the retention question **OD-2** (legal review for minors' data, D-20's retention half) is open on. Building an eraser before that answer would either erase what the law requires us to keep or keep what it requires us to erase. A soft delete is reversible and harmless meanwhile.
 
-**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
+**Depends on.** OD-2 answered (retention and erasure rules); the Owner's export exists since GO4 (a centre may be owed one before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
 
 ---
 
@@ -378,7 +384,7 @@
 
 **Why deferred.** W1 decided parents are not notified in v1 (decision 10 of the W1 prompt). A parent's reach is through `FamilyLink` (a per-child view, M16/F3), not a relation of their own, so the read-time access re-check needs a second rule ("the child is still linked, and the child still reaches the branch"), and the text would name a child — a person's name rendered in a notice, which needs its own decision on what a parent may see after a link ends.
 
-**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices.
+**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices. **Since GO3B (D-GO3B-4)** the rule must also ask `opensRecord`: a parent is told only about the branches their link opens, and a branch that closes for them hides its notices, as `hiddenFamilyNoticeIds` does for the family ones.
 
 ---
 
@@ -632,9 +638,9 @@
 
 **What it is.** A download of the Earnings page's figures — per source, per class, per week — for the period shown.
 
-**Why deferred.** Out of scope for W8d by decision (D-W41). Export scope for the whole product is still an open decision (OD-4), and a file leaving the server is a new data surface to review.
+**Why deferred.** Out of scope for W8d by decision (D-W41). GO4's export (OD-4) is a branch's records for its Owner; a teacher's own file is another surface to review.
 
-**Depends on.** OD-4; the same per-source reads (`lib/db/teacher-earnings.ts`), formatted through `lib/format.ts`; the assistant's windows applied identically.
+**Depends on.** GO4's writer (`lib/xlsx-stream.ts`); the same per-source reads (`lib/db/teacher-earnings.ts`), formatted through `lib/format.ts`; the assistant's windows applied identically.
 
 ---
 
@@ -798,10 +804,53 @@
 
 ---
 
-## 83. Send only the texts a page needs (UI1)
-- **What:** every page carries all the texts of its language, about 400 KB before compression. Send each page the part it uses.
-- **Why deferred:** it touches every client component that reads a text, and a missed one shows a missing text on a live page. It needs its own task and the full e2e suite.
-- **Depends on:** nothing.
+## 83. ~~Send only the texts a page needs (UI1)~~ — done at GO4
+
+**Done at GO4** (D-GO4-7, `02-architecture.md` §8). The number is kept so older references still resolve.
+
+## 84. A guardian's consent in a private workspace (GO1)
+
+**What it is.** The Guardian consent card, the printed form, the filter and the parent's own confirmation, for a student in a teacher's PERSONAL workspace. Today only a branch has them; the draft Privacy Policy says the teacher asks for the consent on their own.
+
+**Why deferred.** GO1 asked for it on the branch's student page (D-GO1-10). A workspace has no students' list filter and its own student page, and what a teacher with no center must do is one of the lawyer's questions.
+
+**Depends on.** The lawyer's answer about under 15 and about who is responsible in a private workspace (`13-legal-review.md`, questions 1 and 5).
+
+## 85. Confirm a phone by writing to KayEdu first (GO2)
+
+**What it is.** A **Confirm by WhatsApp** button that opens WhatsApp with a ready message; the person sends it, and the message proves the number because it comes from it. Messages from people cost KayEdu nothing.
+
+**Why deferred.** The code KayEdu sends costs $0.0036 to an Egyptian number (Meta's rate card, 25 Dec 2026), so the saving is under $4 for 1,000 people. This way also needs a public address that receives messages from Meta and checks their signature, and it is easier to trick someone into sending a message than into reading out a code. The comparison is in `14-whatsapp-setup.md` §6.
+
+**Depends on.** The WhatsApp keys in use, and enough codes a month to matter (about 50,000).
+
+## 86. Readable line numbers in the error reports (GO4)
+
+**What it is.** Sending Sentry the map from the built files back to our source, so that a report names `components/…/file.tsx:42` and not a place in a compressed file.
+
+**Why deferred.** It needs a second, secret Sentry key on Vercel and a change to the build, and the maps are our source code, held by another company. A report already names the page, the kind of error and the digest that leads to the full error in Vercel's log.
+
+**Depends on.** The Sentry account (`16-go-live.md` step 11), and a week of real reports that show whether it is needed.
+
+## 87. More in the owner's export (GO4)
+
+**What it is.** A sheet with which student is in which class, and the export of a teacher's private workspace.
+
+**Why deferred.** The founder's list for the first version does not have them (D-GO4-3). Attendance and payments already show which classes a student came to.
+
+**Depends on.** An owner or a teacher who asks for it, or the lawyer's answer on copies (`13-legal-review.md`, question 12).
+
+---
+
+## 88. Copy a branch's permissions in one write (GO-FINAL)
+
+**What it is.** Adding a branch with "copy setup" saves about 88 permission rows one by one, inside one transaction (`copyBranchSetup`, `lib/db/branches.ts`). One write for all of them would be faster and would hold the transaction open for less time.
+
+**Why deferred.** It works. It ran out of time only from Cairo on a slow connection, and was undone cleanly. GO-FINAL is a check, not the place to change how permissions are written.
+
+**Depends on.** Nothing. It fits the team's bugs batch; run `check:branches`, `check:permissions` and `check:admin` after it.
+
+---
 
 ## Also deferred (carried forward, no change in reasoning)
 
@@ -816,5 +865,5 @@ Already listed in `00-master-product-spec.md` §6 before it became a pointer. Re
 | **Marketplace monetization** | Discover is a browse surface, not a market; taking a platform cut of a center's revenue is a business-model change, not a feature. |
 | **Student debt / credit balances** | Explicitly rejected (§2): attend = pay, or not counted. Refunds at M14 are **cash-back only** and deliberately create no balance (`00-master-product-spec.md` §5 "Refunds"). |
 | **Packages / subscriptions / prepaid** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. **Discounts left this row at Y11 (D-Y11)** with the designed answer it asked for: a discount is an amount off one payment's price, frozen on that payment with the part each side bore (`00-master-product-spec.md` §5 "Center cut with a discount"). A package or subscription still needs its own: money taken once for many sessions has no single session to snapshot against. |
-| **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. |
+| **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. *(GO2 uses WhatsApp for one thing: a code to confirm a phone or reset a password. It is not a notification.)* |
 | **Full parent portal (as previously scoped)** | **No longer deferred.** A parent role and a per-child mirror of the student portal are Phase 1 as of M16 (`00-master-product-spec.md` §4.5). What stays out is everything §6 originally bundled under "parent portal" that belongs to other entries here: parent messaging (entry 9), homework/grades visibility (entry 5), and online payment by a parent (entry 7). |

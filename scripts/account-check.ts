@@ -41,6 +41,7 @@ import {
   emailChangeMode,
   productionAuthProblems,
 } from "../lib/auth/auth-config.ts";
+import { signUpAgreementCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -140,6 +141,8 @@ check("Account actions take the user from the session, never from the form", !/f
 // ── 3. Credential changes: password first, no claim, audited ids-only ───────
 console.log("\nPassword and email changes");
 const account = code("lib/auth/account.ts");
+// GO4: the probe has a file of its own, shared with the data export.
+const probe = code("lib/supabase/password-probe.ts");
 const verify = functionBody("lib/auth/account.ts", "verifyCurrentPassword");
 check(
   "the current password is rate-limited per account and per IP before Supabase is asked",
@@ -158,7 +161,7 @@ const sync = functionBody("lib/auth/identity-link.ts", "syncLinkedUser");
 check("the email sync audits account.email.change with the write", /"account\.email\.change"/.test(sync) && /\$transaction/.test(sync));
 check("account.email.change carries no address (D-20)", !/after:\s*\{[^}]*\bemail\b/.test(sync));
 check("changePassword audits account.password.change, centerId null", /"account\.password\.change"/.test(account) && /centerId:\s*null/.test(account));
-check("The password probe never uses this session's cookie client", /persistSession:\s*false/.test(actions));
+check("The password probe never uses this session's cookie client", /persistSession:\s*false/.test(probe) && !/cookies|supabase\/server/.test(probe) && /verifyPassword: passwordSignsIn/.test(actions) && !/signInWithPassword/.test(actions));
 
 // ── 4. The ALLOW_UNVERIFIED_EMAIL_CHANGE override ───────────────────────────
 console.log("\nALLOW_UNVERIFIED_EMAIL_CHANGE");
@@ -284,7 +287,7 @@ check(
 // ── Z13 (D-Z13): sign-up requires the account's phone ─────────────────────
 {
   const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
-  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en" };
+  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en", acceptTerms: "on", under15: "no" };
   const noPhone = signUpSchema.safeParse(base);
   const withPhone = signUpSchema.safeParse({ ...base, phone: "٠١٠١٢٣٤٥٦٧٨" });
   check(
@@ -330,7 +333,7 @@ check(
   intentReaders.join(", "),
 );
 check(
-  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study and subject gates and the student-account refusal",
+  "the only readers of signupIntent are sign-up, routing, onboarding display, the account study and subject gates, the student-account refusal and D-GO3-8",
   intentReaders.every((file) =>
     [
       "app/[locale]/(auth)/actions.ts",
@@ -340,13 +343,31 @@ check(
       "lib/auth/identity-link.ts",
       "lib/auth/onboarding.ts",
       "lib/auth/tenant.ts",
+      "lib/db/account-link.ts", // GO3 (D-GO3-8, approved OLD -> NEW): see the next check
       "lib/db/account-study.ts",
       "lib/db/account.ts", // AA4 (T35, D-AA4-14): whether Account shows "My subject"; approved at AA13 (item 18)
       "lib/db/parents.ts",
+      "lib/db/phone-questions.ts", // GO3 (D-GO3-8, approved OLD -> NEW): see the next check
       "lib/validation/auth.ts",
     ].includes(file),
   ),
   intentReaders.join(", "),
+);
+// GO3 (approved OLD -> NEW: "no linking code reads the sign-up answer"): only
+// D-GO3-8 reads it, and only to hide the student question or skip a student's
+// record. Every comparison with it is one of these three; the rest copies it.
+const intentTests = (path: string) => (code(path).match(/[^\n]*signupIntent (?:===|!==)[^\n]*/g) ?? []).map((line) => line.trim());
+check(
+  "GO3: linking code compares the sign-up answer only to skip a student's record (email) or keep the answer with the login",
+  intentTests("lib/db/account-link.ts").join("|") ===
+    '...(contact.signupIntent === "PARENT" ? { studentProfiles: { none: {} } } : {}),|if (login.signupIntent === "PARENT") data.signupIntent = "PARENT";',
+  intentTests("lib/db/account-link.ts").join(" | "),
+);
+check(
+  "GO3: …and the phone questions only to hide the student ones, inside the one function that decides it",
+  intentTests("lib/db/phone-questions.ts").length === 2 &&
+    intentTests("lib/db/phone-questions.ts").every((line) => functionBody("lib/db/phone-questions.ts", "asksAboutStudents").includes(line)),
+  intentTests("lib/db/phone-questions.ts").join(" | "),
 );
 const signUpAction = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
 check(
@@ -436,7 +457,7 @@ check(
     "AA4: a default subject travels only with the TEACHER intent",
     metadata("TEACHER").defaultSubjectId === "subject-1" && metadata("STUDENT").defaultSubjectId === null && metadata("PARENT").defaultSubjectId === null,
   );
-  const base = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678", email: "a@b.co", password: "Passw0rd!x", confirmPassword: "Passw0rd!x", locale: "en" };
+  const base = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678", email: "a@b.co", password: "Passw0rd!x", confirmPassword: "Passw0rd!x", locale: "en", acceptTerms: "on" };
   const without = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER" });
   const withOne = signUpSchema.safeParse({ ...base, signupIntent: "TEACHER", defaultSubjectId: "subject-1" });
   check("AA4: …and is optional at sign-up", without.success && without.data.defaultSubjectId === undefined && withOne.success && withOne.data.defaultSubjectId === "subject-1");
@@ -651,6 +672,8 @@ console.log("\nW5 - the role switcher's list and its cookie");
   );
   check("the switcher is a full-width bottom sheet below sm", /inset-x-0 top-auto bottom-0/.test(switcher));
 }
+
+signUpAgreementCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} account check(s) failed.`);

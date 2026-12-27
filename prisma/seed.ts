@@ -319,11 +319,18 @@ async function linkAuth(user: User, def: PersonDef, isPlatformAdmin = false): Pr
   });
   // Seed accounts are created confirmed (`email_confirm: true`), so the app
   // row carries the stamp too (SEC-2a: REQUIRE_EMAIL_CONFIRMATION reads it).
-  return user.authId === authId && user.emailVerifiedAt
+  // GO2 (D-GO2-9): so does its phone — while phone codes are on, only a confirmed
+  // one signs in, links a child or can be invited to a private class.
+  const phoneSettled = !user.phone || user.phoneConfirmedAt !== null;
+  return user.authId === authId && user.emailVerifiedAt && phoneSettled
     ? user
     : prisma.user.update({
         where: { id: user.id },
-        data: { authId, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
+        data: {
+          authId,
+          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+          ...(phoneSettled ? {} : { phoneConfirmedAt: new Date() }),
+        },
       });
 }
 
@@ -2969,23 +2976,24 @@ async function seedParents(centres: Centre[]) {
   const family = await ensurePerson(PARENTS.family);
   const nokhba = await ensurePerson(PARENTS.nokhba);
 
-  // A link the demo needs: skipped when it is already ACTIVE (a re-run, or the
-  // F3 migration's LEGACY_VERIFIED copy of the old verified ParentLink).
-  async function ensureLink(parentId: string, studentKey: string, via: "student" | "branch") {
+  // A link the demo needs: skipped when it is already ACTIVE the same way. GO3B:
+  // the student's invitation opens every branch, a branch's code that branch
+  // alone — so an older link is widened when the demo wants the invitation.
+  async function ensureLink(parentId: string, declared: typeof PARENTS.family | typeof PARENTS.nokhba, studentKey: string, via: "student" | "branch") {
     const { centre, row } = studentUser(studentKey);
     const existing = await prisma.familyLink.findUnique({
       where: { parentUserId_studentUserId: { parentUserId: parentId, studentUserId: row.userId } },
     });
-    if (existing?.status === "ACTIVE") return `${studentKey}: already linked (${existing.source})`;
+    if (existing?.status === "ACTIVE" && (via === "branch" || existing.source === "STUDENT_INVITE")) return `${studentKey}: already linked (${existing.source})`;
     const issued =
       via === "student"
         ? await issueStudentInvitation(prisma, {
             studentUserId: row.userId,
-            declaredParentFirstName: PARENTS.family.first,
-            declaredParentLastName: PARENTS.family.last,
-            declaredParentFirstNameAr: arabicNameFor(PARENTS.family.first),
-            declaredParentLastNameAr: arabicNameFor(PARENTS.family.last),
-            declaredParentPhone: phones.forKey(PARENTS.family.key).canonical,
+            declaredParentFirstName: declared.first,
+            declaredParentLastName: declared.last,
+            declaredParentFirstNameAr: arabicNameFor(declared.first),
+            declaredParentLastNameAr: arabicNameFor(declared.last),
+            declaredParentPhone: phones.forKey(declared.key).canonical,
           })
         : await issueBranchCode(prisma, { centerId: centre.center.id, studentProfileId: row.profileId, actorUserId: centre.actorId });
     if (!issued.ok) throw new Error(`Issue a code for ${studentKey}: ${issued.error}`);
@@ -2996,10 +3004,10 @@ async function seedParents(centres: Centre[]) {
 
   line("\n■ Families");
   // Hanan: Yara (her own invitation) and Ziad (Nasr City's printed code).
-  line(`  ${PARENTS.family.email}: ${await ensureLink(family.id, "dt-yara", "student")}`);
-  line(`  ${PARENTS.family.email}: ${await ensureLink(family.id, "nc-ziad", "branch")}`);
-  // Ashraf: Farida, by Al Nokhba's printed code — she shows at both her branches.
-  line(`  ${PARENTS.nokhba.email}: ${await ensureLink(nokhba.id, "nk-farida", "branch")}`);
+  line(`  ${PARENTS.family.email}: ${await ensureLink(family.id, PARENTS.family, "dt-yara", "student")}`);
+  line(`  ${PARENTS.family.email}: ${await ensureLink(family.id, PARENTS.family, "nc-ziad", "branch")}`);
+  // Ashraf: Farida, by her own invitation — so she shows at both her branches (GO3B).
+  line(`  ${PARENTS.nokhba.email}: ${await ensureLink(nokhba.id, PARENTS.nokhba, "nk-farida", "student")}`);
 
   // The two waiting dev codes (fixture rows in the exact shape the issuers write).
   const farida = studentUser("nk-farida").row;
@@ -3061,7 +3069,7 @@ async function seedParents(centres: Centre[]) {
  * one is left as it is.
  */
 /**
- * Z13 (D-Z13): the two people a sign-up can be linked to by phone — a
+ * Z13 (D-Z13; GO3, D-GO3-2): the two people a sign-up is asked about by phone — a
  * Downtown student (enrolled in a class there, so the portal has something to
  * show) and a Nasr City teacher, both with no email and no login. Through the
  * real writers (`createPerson` + the student code + the profile, as

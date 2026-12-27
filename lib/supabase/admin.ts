@@ -12,8 +12,10 @@ import { requireSupabaseEnv } from "./env.ts";
  * whole point, and why it must be gone before a real centre (M20). Y19
  * (D-Y19) adds the platform admin's two account-support calls — the
  * temporary password and an account's last sign-in — in one wrapper,
- * `lib/supabase/admin-auth.ts`, behind `requirePlatformAdmin()`. Never by any
- * other page. The tenant boundary for files is
+ * `lib/supabase/admin-auth.ts`, behind `requirePlatformAdmin()`. GO2 (D-GO2-5)
+ * adds one: a new password after a right phone code
+ * (`lib/supabase/reset-auth.ts`), which has no session to do it with. Never by
+ * any other page. The tenant boundary for files is
  * `lib/storage-paths.ts` + `lib/db/storage.ts` (docs/02 §10), exactly as
  * `lib/db/tenant-scope.ts` is the boundary for queries; every bucket is
  * private with no `storage.objects` policy (D-19 (a)).

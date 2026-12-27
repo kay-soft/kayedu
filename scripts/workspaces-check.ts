@@ -1952,7 +1952,7 @@ async function workspaceMoney(fx: {
       (await prisma.sessionRatingSkip.count({ where: { sessionId } })) === 0,
   );
   const parent = await makeUser("money-parent");
-  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: loginStudent.id, source: "LEGACY_VERIFIED" } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: loginStudent.id, source: "STUDENT_INVITE" } });
   const links = await activeChildLinks(prisma, parent.id);
   // AA9 (T49, OLD -> NEW): "a parent reads the child's profiles at accessible
   // BRANCHES only" → "…and the child's PERSONAL-workspace profiles".

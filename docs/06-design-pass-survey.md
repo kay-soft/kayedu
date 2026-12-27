@@ -75,6 +75,18 @@ Where any signed-in account redeems a teacher's private-class share code (D-W43)
 ### `app/[locale]/(auth)/join/[token]/page.tsx` — **AA10 (new)**
 A workspace registration link (D-AA10-5 … D-AA10-9); open to guests. `AuthCard`. Signed out: **Sign in** (primary) and **Create an account** (outline), full width, both returning to the link through `next=`. Signed in: "Signed in as …", a `bg-surface-subtle` panel with the class or session, the workspace's colour dot and name "· with <teacher>", a two-column fact list and "Registering is free. You pay the teacher at the session"; a session has one **Register**, a class two 44px radio cards (**Enroll in the class** / **Just this one session**, with a **Session** select). One `FormMessage` for every refusal (one line for an unknown, expired or revoked link). `04-design-system.md` §11.63.
 
+### `app/[locale]/(auth)/forgot-password/page.tsx` — **GO2 (new)**
+"Forgot password?" from the sign-in screen; open to guests. `AuthCard` with one field (a phone, an email, or either, by what works on the deployment) and **Continue**. By email it ends in an info panel ("Check your email"). By phone the same card goes on to the 6-digit code and the new password twice, with **Ask for another code** (outline) below. An account unused for 60 days ends in an info `FormMessage` that a link went to its email too. With neither way available: one info line, no field. A ghost **Back to sign in** closes every state. The answer never says whether an account exists. `04-design-system.md` §21.
+
+### `app/[locale]/(auth)/reset-password/page.tsx` — **GO2 (new)**
+Where an emailed reset link ends: `AuthCard` with the new password twice and **Save and continue**. A visit no fresh link opened gets an amber notice and **Ask for a new link**. `04-design-system.md` §21.
+
+### `app/[locale]/(auth)/confirm-phone/page.tsx` — **GO2 (new)**
+"Confirm your phone", after sign-up or from Account. `AuthCard`: the number (LTR), **Send code**, then the code field, **Confirm** and **Send a new code**; below a rule **Skip for now** with "You can confirm it later in Account" and **Wrong number?**, or **Back to Account** when it was opened there. In test mode an amber box, "Test mode: no message was sent", shows the WhatsApp message with its code and **Use this code**. `04-design-system.md` §21.
+
+### `app/[locale]/(auth)/your-centers/page.tsx` — **GO3 (new)**
+"Is this you?", after the phone is confirmed, and from the home card, the bell and Account. `AuthCard`: one bordered row per record — the branch's name, then the name on its record (a teacher's with a neutral **Teacher** badge) — with **That's me** (primary) and **Not me** (outline) side by side at 44px; Not me asks "Are you sure?" first, and a child's own record asks once more before That's me. Under the list, one line about brothers and sisters. "Send your new number to your centers?" with **Send it** / **Don't send** is a second section below a rule, or the whole card when nothing else is asked. **Answer later** (ghost) closes it. Nothing left: it goes on by itself, or an `EmptyState`. **GO3B:** a parent reads "Is this your child?" with **My child** and **Not mine**; a parent who also studies gets three buttons. `04-design-system.md` §22.
+
 ### `app/[locale]/(auth)/select-center/page.tsx`
 Branch cards had hover but **no selected state** — the branch you are already in looked like the others — and the "Whole Management" card was always brand-tinted, even when not selected. **R10a:** `AuthCard`; the active branch/roll-up gets a brand outline, tint and a check (not colour alone); idle cards share one hover state.
 **F3:** the empty state gains a third start, **I'm a parent: link my child** (to `/family/join`); a staff member or teacher who is also a parent gets a ghost **Your children (parent view)** link under their branches.
@@ -93,6 +105,9 @@ Both pages render in the signed-out frame (`AuthFrame`) with the language toggle
 
 ### `app/[locale]/(restricted)/change-password/page.tsx` — **Y19 (new)**
 "Choose a new password": `NewPasswordField` with its live checklist, a confirm field (kept form), **Save and continue** full width and a ghost **Sign out**. One column, 44px. §11.50.
+
+### `app/[locale]/(restricted)/accept-terms/page.tsx` — **GO1 (new)**
+"Our terms have changed": links to both texts, the agreement box, **Agree and continue** full width and a ghost **Sign out**. One column, 44px. Shown only once a final text is published. docs/04 §20.
 
 ## Account (every experience)
 
@@ -182,6 +197,9 @@ Consistent (`EntityManager`). **R10a:** its list header uses `ListHeader` via th
 
 ### `app/[locale]/(center)/settings/hours/page.tsx`
 AA14 (U2): the week's opening hours and the special days. Added to this survey at UI1, which looked at it for the first time (`docs/batch-UI-log.md`).
+
+### `app/[locale]/(center)/settings/export/page.tsx` (Data export)
+**GO4:** new, the Owner's only and never in support mode. Two cards: the form first — an optional From / To for the file's totals sheet, the password, one Download button (full width on a phone, and it says so while the file is being written) — then what the file holds and what it leaves out. A wrong password is said on its field; every other answer above the button. Same at 375 and 1366, both languages, both themes. docs/04 §23.
 
 ### `app/[locale]/(center)/settings/rooms/page.tsx`
 **T3:** the separate "Rooms that can be combined" card and its "needs two rooms" note are gone; the list is `rooms-manager.tsx` (Add room button, shared settings list with a "Combines with" column) and add/edit are one dialog that carries "Can be combined with" (chips + checklist, 04 §11.12). **T1:** the Status badge was hidden under the Edit button and the Actions header did not line up with the buttons; the rooms list is now the shared settings-list layout (04 §14.8).
@@ -482,7 +500,7 @@ One workspace session for the assistant: `PageHeader` (session name, the workspa
 ### `app/[locale]/(parent)/parent/page.tsx`
 **T7:** the selected child's booked and requested single sessions appear in Upcoming with the same Booked / Requested badges (read-only, through the same reads as the student schedule).
 "No children linked" was a bare muted sentence in a padded card. **R10a:** `EmptyState`.
-**F3:** zero linked children → a card with the info `EmptyState` "No child linked yet" whose action is a code field + **Continue** (it writes nothing — it carries the code to `/family/join` in the URL fragment) and the "where to get a code" line under it. Linked children at no branch yet → an info `EmptyState` naming them. Otherwise as before, with a ghost **Link another child** (to Account → Family) as the header action and an info line naming any linked child who has not joined a branch.
+**F3:** zero linked children → a card with the info `EmptyState` "No child linked yet" whose action is a code field + **Continue** (it writes nothing — it carries the code to `/family/join` in the URL fragment) and the "where to get a code" line under it. Linked children at no branch yet → an info `EmptyState` naming them (**GO3B:** "No branch to show yet", the same for a child whose branches this parent cannot see). **GO3B:** "Missing a center?", one muted line under the selector here and on every parent page, and in Account → Family; always there. Otherwise as before, with a ghost **Link another child** (to Account → Family) as the header action and an info line naming any linked child who has not joined a branch.
 
 ### `app/[locale]/(parent)/parent/calendar/page.tsx` — **U7 (new)**
 The selected child's month calendar, read-only, on the shared `SessionCalendar` — the same colours, legend and day list as the student's own. The child selector above it (`?child=`, kept while moving between months); no child at a branch → an info `EmptyState` with a link back to the parent portal.
@@ -602,6 +620,12 @@ The public teacher profile: `PageHeader` with the chosen photo as `leading` and 
 ### `app/[locale]/(landing)/kayedu/page.tsx` — **Z14 (new)**
 What is KayEdu? — public, signed in or not, **static** (prerendered per locale; no data, no session — `check:public`). In `PublicShell` with `signedIn={null}` (the guest links) and `bleed`: a navy hero (eyebrow, the one `h1`, lead, **Create an account** + **Explore classes**, four anchor pills to the audience bands, the Reception mock-up with a check-in toast); one band per audience — centres (a payment mock-up with frozen shares, nine features 1 / 2 / 3 columns), teachers (a two-branch day and earnings; a Premium card), students (a class card), parents (a week in the four status colours) — each two columns from `lg`, the mock-up alternating sides; three pillars; How a centre starts (three numbered cards and a sign-up callout); an FAQ of eight native `<details>`; a navy closing band with the contact line. Mock-ups are HTML/CSS from the tokens, one `role="img"` each, names as muted bars. Entrance motion: `reveal-rise` / `reveal-on-scroll`, none under reduced motion. Exempt from `PageHeader` (the hero carries the `h1`). docs/04 §11.59.
 
+### `app/[locale]/(landing)/terms/page.tsx` — **GO1 (new)**
+The Terms of Use: `LegalDocument` in the guest `PublicShell` — the draft notice, version, contents list (beside the text from `lg`, above it below), numbered sections, Print. Static. Exempt from `PageHeader` (it carries the `h1`). docs/04 §20.
+
+### `app/[locale]/(landing)/privacy/page.tsx` — **GO1 (new)**
+The Privacy Policy: the same layout and rules as `/terms`.
+
 ### `app/[locale]/[...rest]/page.tsx` — **DES (new)**
 The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the bilingual `app/[locale]/not-found.tsx` instead of Next's bare English default page. Renders nothing itself.
 
@@ -614,6 +638,9 @@ Print sheet — outside the shell by design. No change.
 Print sheet. No change.
 
 **DES:** the shared `PrintToolbar`, with a card-specific hint (card size, card paper, no margins).
+
+### `app/[locale]/(print)/students/[id]/consent/page.tsx` — **GO1 (new)**
+Print sheet: the guardian consent form for one student, in the language and direction of `?lang=`, with the shared `PrintToolbar`, the draft mark and lines to sign. docs/04 §20.
 
 ### `app/[locale]/(print)/students/[id]/paper/page.tsx`
 Print sheet. No change.

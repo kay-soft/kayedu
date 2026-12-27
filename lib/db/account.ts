@@ -1,10 +1,12 @@
-import type { Prisma, PrismaClient, Role } from "@prisma/client";
+import type { Prisma, PrismaClient, Role, User } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:security` exercises this
 // module outside the Next.js runtime (same reasoning as lib/db/payments.ts).
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
+import { phonePlace, takeFromRecord } from "./account-link.ts";
+import { accountPhone, phoneVerificationOn } from "../auth/phone-verification.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -42,22 +44,42 @@ export type AccountProfileResult = { ok: true } | { ok: false; fieldErrors: { ph
  * or a person a branch created) is refused, and nothing is written. A change
  * is audited `account.phone.change` on the same transaction — whether a
  * phone is set, never the number (D-20). It never links a person to a branch
- * record: that is a new sign-up's (`lib/db/account-link.ts`). AA9 (T8): a new
+ * record: a number asks, one centre at a time (`lib/db/phone-questions.ts`),
+ * and no centre's own copy changes (D-GO3-9). AA9 (T8): a new
  * phone does link the account as the parent of a child whose parent phone it
  * is (`lib/db/family-auto-link.ts`), on the same transaction.
+ *
+ * GO2 (D-GO2): while phone verification is on, only a number another account
+ * holds **confirmed** is refused. One someone holds unconfirmed waits on
+ * `pendingPhone` (`phonePlace`) and looks the same here. Either way the new
+ * number is not confirmed, links nothing yet, and the old one is given up.
  */
 export async function updateAccountProfile(
   db: PrismaClient,
   userId: string,
   input: AccountProfileInput,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<AccountProfileResult> {
   return db.$transaction(async (tx) => {
-    const current = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true } });
-    const phoneChanged = current.phone !== input.phone;
+    const current = await tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { phone: true, pendingPhone: true, phoneConfirmedAt: true },
+    });
+    // The number the form showed: while verification is on, the one waiting.
+    const shown = accountPhone(current, env);
+    const phoneChanged = shown !== input.phone;
+    let waits = false;
     if (phoneChanged && input.phone) {
       const holder = await tx.user.findUnique({ where: { phone: input.phone }, select: { id: true } });
-      if (holder && holder.id !== userId) return { ok: false, fieldErrors: { phone: "phoneInUse" } } as const;
+      if (holder && holder.id !== userId) {
+        const place = await phonePlace(tx, input.phone, userId, env);
+        if (place === "taken") return { ok: false, fieldErrors: { phone: "phoneInUse" } } as const;
+        waits = place === "waits";
+        // GO3: a person with no login gives it up, as at sign-up.
+        if (place === "takes") await takeFromRecord(tx, input.phone);
+      }
     }
+    const numbers = waits ? { phone: null, pendingPhone: input.phone } : { phone: input.phone, pendingPhone: null };
     await tx.user.update({
       where: { id: userId },
       data: {
@@ -65,7 +87,7 @@ export async function updateAccountProfile(
         lastName: input.lastName,
         firstNameAr: input.firstNameAr,
         lastNameAr: input.lastNameAr,
-        phone: input.phone,
+        ...(phoneChanged ? numbers : {}),
         locale: input.locale,
       },
     });
@@ -76,13 +98,14 @@ export async function updateAccountProfile(
         action: "account.phone.change",
         entityType: "User",
         entityId: userId,
-        before: { set: current.phone !== null },
+        before: { set: shown !== null },
         after: { set: input.phone !== null },
       });
       // AA9 (T8, D-AA9): the new phone links this account as the parent of
       // every child whose parent phone equals it. A phone removed or changed
       // away ends no link (only explicit, audited revocation does).
-      if (input.phone) await linkChildrenOfAccount(tx, { userId, via: "phoneChange" });
+      // GO2: an unconfirmed one links nothing yet while verification is on.
+      if (input.phone) await linkChildrenOfAccount(tx, { userId, via: "phoneChange" }, env);
     }
     return { ok: true } as const;
   });
@@ -92,10 +115,64 @@ export async function updateAccountProfile(
  * Z13 (D-Z13): whether an account (a person with a login) holds this phone as
  * `User.phone` — sign-up refuses it ("sign in instead"). A phone only a
  * branch's unlinked record holds is not "an account": that is the link.
+ * GO2 (D-GO2): while verification is on, only an account that **confirmed** it.
  */
-export async function phoneHeldByAccount(db: Db, phone: string): Promise<boolean> {
-  const holder = await db.user.findUnique({ where: { phone }, select: { authId: true } });
-  return Boolean(holder?.authId);
+export async function phoneHeldByAccount(
+  db: Db,
+  phone: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  const holder = await db.user.findUnique({ where: { phone }, select: { authId: true, phoneConfirmedAt: true } });
+  if (!holder?.authId) return false;
+  return !phoneVerificationOn(env) || holder.phoneConfirmedAt !== null;
+}
+
+/**
+ * GO2 (D-GO2): the account a phone signs in to, or whose password it resets —
+ * while verification is on, and only the one that confirmed it. Null otherwise.
+ */
+export async function accountByConfirmedPhone(
+  db: Db,
+  phone: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<User | null> {
+  if (!phoneVerificationOn(env)) return null;
+  return db.user.findFirst({ where: { phone, phoneConfirmedAt: { not: null }, authId: { not: null } } });
+}
+
+// ── Whose records are asked about, and who gets a new number (GO3) ──────────
+
+/**
+ * "I also study at a center" (D-GO3-8), pressed and confirmed once by an account
+ * that is not asked about student records. Own row only. It opens nothing: from
+ * then on the account's own confirmed phone is asked about too
+ * (`lib/db/phone-questions.ts`), and its children stay linked.
+ */
+export async function setAlsoStudies(db: Db, userId: string, now: Date = new Date()): Promise<void> {
+  await db.user.updateMany({ where: { id: userId, authId: { not: null }, alsoStudiesAt: null }, data: { alsoStudiesAt: now } });
+}
+
+/** "Send it to your centers?" is asked once (D-GO3-9): true for the one answer that closed it. */
+export async function closeShareAsk(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+  const { count } = await tx.user.updateMany({ where: { id: userId, phoneShareAskAt: { not: null } }, data: { phoneShareAskAt: null } });
+  return count === 1;
+}
+
+/** Today as `User.lastUsedOn` stores it: a UTC day. */
+export function utcDay(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/**
+ * GO2 (D-GO2): saves that the account was open today — a signed-in visit, at
+ * most one write a day, best effort (`getAppIdentity`). Never a failed sign-in
+ * or a password-reset request: neither has a session. Only "Forgot password?"
+ * by phone reads it.
+ */
+export async function saveAccountDay(db: Db, user: Pick<User, "id" | "lastUsedOn">, now: Date = new Date()): Promise<void> {
+  const today = utcDay(now);
+  if (user.lastUsedOn && user.lastUsedOn.getTime() >= today.getTime()) return;
+  await db.user.updateMany({ where: { id: user.id }, data: { lastUsedOn: today } });
 }
 
 /**

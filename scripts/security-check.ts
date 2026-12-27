@@ -38,8 +38,14 @@ import {
 } from "../lib/auth/session-cutoff.ts";
 import { updateAccountProfile } from "../lib/db/account.ts";
 import { banUser, setTemporaryPassword, unbanUser } from "../lib/db/admin-users.ts";
-import { accountRestriction, isRestrictionExempt, restrictedPath } from "../lib/auth/account-status.ts";
+import { accountRestriction, isRestrictionExempt, restrictedPath, termsQuestionPath } from "../lib/auth/account-status.ts";
+import { acceptCurrentTerms } from "../lib/db/terms-acceptance.ts";
+import { LEGAL } from "../lib/legal.ts";
+import { termsQuestionSteps } from "./lib/go1-cases.ts";
 import { completeForcedPasswordChange } from "../lib/auth/account.ts";
+import { resetPasswordByCode, type PasswordResetPort } from "../lib/auth/password-reset.ts";
+import { sendPhoneCode } from "../lib/db/phone-codes.ts";
+import { openPhoneQuestions } from "../lib/db/phone-questions.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { PASSWORD_MIN_LENGTH } from "../lib/password-policy.ts";
@@ -67,6 +73,7 @@ import {
   activeChildLinks,
   hashFamilyCode,
   issueBranchCode,
+  issueStudentInvitation,
   revokeFamilyLink,
 } from "../lib/db/parents.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
@@ -124,6 +131,9 @@ import { readBodyWithin } from "../lib/body-limit.ts";
 import { unpacksWithin } from "../lib/xlsx-guard.ts";
 import { boundSearchArgs, parseActionArgs, SEARCH_QUERY_MAX, searchArgs } from "../lib/validation/action-args.ts";
 import { readSource } from "./lib/source.ts";
+import { STATIC_PAGES, THEME_SCRIPT_HASH, contentSecurityPolicy, isStaticPage } from "../lib/csp.ts";
+import { cleanEvent, errorCode } from "../lib/monitoring/event.ts";
+import { NOTHING_COLLECTED, monitoringDsn, monitoringOptions } from "../lib/monitoring/options.ts";
 
 const prisma = await gatePrisma();
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -313,9 +323,15 @@ async function main() {
   // first, then email; ambiguous → nobody; never a relink of a person with a
   // login; never by parentPhone or a staff membership. The confirmation and
   // production-guard steps are unchanged.
-  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by phone, then email — never a relink (auto-confirm simulated ON)", async () => {
+  // GO3 (D-GO3, approved OLD -> NEW 1 and 2): by **phone** a sign-up links
+  // nobody any more. Each record the number is written on is its own question,
+  // and only "That's me" links (check:phone-match). By email it is as before.
+  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by email, and by phone only asks — never a relink (auto-confirm simulated ON)", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
     const confirmedNow = () => new Date().toISOString();
+    /** What the new login is asked about, by record id. */
+    const askedOf = async (identity: Awaited<ReturnType<typeof resolveAppIdentity>>) =>
+      identity.kind === "user" ? (await openPhoneQuestions(prisma, identity.user.id, devEnv)).map((item) => item.recordId).sort().join() : "";
     /** A first sign-in of a fresh login; its link-lookup budget key is cleaned up. */
     const signUp = (identity: { id: string; email: string; user_metadata?: Record<string, unknown> }) => {
       rateLimitKeys.add(`identityLookupPerUser:signup-link:${identity.id}`);
@@ -345,36 +361,40 @@ async function main() {
     // 2. Never a relink: another login with the same email, or the same phone.
     const again = await signUp({ id: randomUUID(), email: victimEmail });
 
-    // 3. Phone first: P holds the phone (a teacher here); Q holds the sign-up's email.
+    // 3. P holds the phone (a teacher here); Q holds the sign-up's email.
     const phoneP = await freePhone();
     const p = await person("PhoneP", { phone: phoneP });
-    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
+    const pRecord = await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
     const q = await person("EmailQ", { email: EMAIL("emailq") });
     await makeStudent(orgCenter.id, q, { email: EMAIL("emailq") });
     const byPhone = await signUp({ id: randomUUID(), email: EMAIL("emailq"), user_metadata: { phone: phoneP } });
+    const byPhoneAsked = await askedOf(byPhone);
     const pAfter = await prisma.user.findUniqueOrThrow({ where: { id: p.id } });
     const qAfter = await prisma.user.findUniqueOrThrow({ where: { id: q.id } });
-    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: p.id } });
+    const phoneAudits = await prisma.auditLog.count({ where: { action: "account.link", entityId: p.id } });
     const reusedPhone = await signUp({ id: randomUUID(), email: EMAIL("phone-again"), user_metadata: { phone: phoneP } });
 
-    // 4. Several people, none holding it as their own phone → nobody, and no fall-through to email.
+    // 4. Several people with the phone on a record: none is linked, each record is its own question.
     const phoneY = await freePhone();
     const r1 = await person("R1", {});
     const r2 = await person("R2", {});
-    await makeStudent(orgCenter.id, r1, { phone: phoneY });
-    await makeStudent(otherCenter.id, r2, { phone: phoneY });
+    const r1Record = await makeStudent(orgCenter.id, r1, { phone: phoneY });
+    const r2Record = await makeStudent(otherCenter.id, r2, { phone: phoneY });
     const r3 = await person("R3", { email: EMAIL("r3") });
     await makeStudent(orgCenter.id, r3, { email: EMAIL("r3") });
-    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r3"), user_metadata: { phone: phoneY } });
+    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r-none"), user_metadata: { phone: phoneY } });
+    const ambiguousAsked = await askedOf(ambiguous);
     const rAfter = await prisma.user.findMany({ where: { id: { in: [r1.id, r2.id, r3.id] } }, select: { authId: true } });
 
-    // 5. Several people, one holding it as `User.phone` → that one.
+    // 5. Several people, one holding it as `User.phone` only: what counts is the record it is written on.
     const phoneT = await freePhone();
     const t1 = await person("T1", { phone: phoneT });
     await makeStudent(siblingCenter.id, t1);
     const t2 = await person("T2", {});
-    await makeStudent(orgCenter.id, t2, { phone: phoneT });
+    const t2Record = await makeStudent(orgCenter.id, t2, { phone: phoneT });
     const tieBreak = await signUp({ id: randomUUID(), email: EMAIL("tie"), user_metadata: { phone: phoneT } });
+    const tieAsked = await askedOf(tieBreak);
+    const tAfter = await prisma.user.findMany({ where: { id: { in: [t1.id, t2.id] } }, select: { authId: true } });
 
     // 6. Never by parentPhone, never by a staff membership, never with no branch record.
     const phoneZ = await freePhone();
@@ -449,12 +469,12 @@ async function main() {
       ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
       ["the person is told; a link writes no branch notice (AA1)", personNotice === 1 && branchNotices === 0],
       ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
-      ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
-      ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],
-      ["phone: audited with matchedOn phone", (phoneAudit?.after as { matchedOn?: string } | null)?.matchedOn === "phone"],
+      ["by phone nobody is linked: its holder is asked about, the email's holder is the login", byPhone.kind === "user" && byPhone.user.id === q.id && pAfter.authId === null && qAfter.authId !== null && byPhoneAsked === pRecord.id],
+      ["the email stays with the person it links, and the phone's holder gets none", qAfter.email === EMAIL("emailq") && pAfter.email === null],
+      ["no link is audited for the phone's holder", phoneAudits === 0],
       ["never a relink: the same phone again makes a new account, without the phone", reusedPhone.kind === "user" && reusedPhone.user.id !== p.id && reusedPhone.user.phone === null],
-      ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
-      ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
+      ["several matches by phone → nobody linked, each record its own question; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null) && ambiguousAsked === [r1Record.id, r2Record.id].sort().join()],
+      ["a person's own User.phone picks nobody: only the record it is written on is asked about", tieBreak.kind === "user" && ![t1.id, t2.id].includes(tieBreak.user.id) && tAfter.every((row) => row.authId === null) && tieAsked === t2Record.id],
       ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
       ["AA9: the separate family auto-link makes that sign-up the child's parent (source PARENT_PHONE) — never the child", parentPhoneLink?.status === "ACTIVE" && parentPhoneLink.source === "PARENT_PHONE"],
       ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
@@ -487,6 +507,10 @@ async function main() {
   // UI2 (D-UI2-1, approved old -> new): "a phone or email on any branch's
   // record links the sign-up" -> "only when everything that person has is at
   // that one branch; otherwise only the person's own phone or email".
+  // GO3 (D-GO3-3, approved OLD -> NEW 1 and 3): by phone nothing links, and each
+  // branch's record is offered only to the number written on it. Every attack
+  // case stands; each is tried by a record's email too, the one contact that
+  // still links by itself.
   await assertSec("UI2-LINK", "a contact typed on one branch's record never opens a person another branch also holds", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
     let counter = 0;
@@ -554,6 +578,15 @@ async function main() {
     const studentPhone = await freePhone();
     await makeStudent(orgCenter.id, student, { phone: studentPhone });
     const byStudentPhone = await signUp({ phone: studentPhone });
+    // GO3: what each attacker is offered: the record their own number is written on, and never centre A's.
+    const offered = async (identity: Awaited<ReturnType<typeof signUp>>) =>
+      identity.kind === "user" ? (await openPhoneQuestions(prisma, identity.user.id, devEnv)).map((item) => item.centerId).join() : "no user";
+    const offeredTeacher = await offered(byPhone.identity);
+    const offeredStudent = await offered(byStudentPhone);
+    const mailStudent = await person("att-student-mail");
+    await makeStudent(otherCenter.id, mailStudent, { email: EMAIL("ui2-att-student-mail") });
+    await makeStudent(orgCenter.id, mailStudent, { email: EMAIL("ui2-mallory-student") });
+    const byStudentEmail = await signUp({ email: EMAIL("ui2-mallory-student") });
 
     // 3. Whatever the other place holds counts: an ended membership, another
     //    branch of the same centre, a workspace's profile, a class left behind.
@@ -578,9 +611,11 @@ async function main() {
     for (const [index, [label, hold]] of elsewhere.entries()) {
       const victim = await person(`else-${index}`, { email: null });
       const phone = await freePhone();
-      await teacherAt(orgCenter.id, victim.id, { phone });
+      const local = EMAIL(`ui2-else-local-${index}`);
+      await teacherAt(orgCenter.id, victim.id, { phone, email: local });
       await hold(victim.id);
       elsewhereSteps.push([`${label} elsewhere counts: the branch's phone links nobody`, await notLinked(await signUp({ phone }), victim.id)]);
+      elsewhereSteps.push([`${label} elsewhere counts: the branch's email links nobody`, await notLinked(await signUp({ email: local }), victim.id)]);
     }
     await prisma.classGroup.deleteMany({ where: { centerId: otherCenter.id, subjectId: leftSubject.id } });
     await prisma.catalogSubject.delete({ where: { id: leftSubject.id } });
@@ -589,7 +624,8 @@ async function main() {
     //    sign-up runs; the sign-up waits for it, then sees it.
     const raced = await person("raced", { email: null });
     const racedPhone = await freePhone();
-    await teacherAt(orgCenter.id, raced.id, { phone: racedPhone });
+    // GO3: by the record's email too — the contact whose link has to wait for the insert.
+    await teacherAt(orgCenter.id, raced.id, { phone: racedPhone, email: EMAIL("ui2-raced-local") });
     const desk = await gatePrisma({ sweepUsers: false });
     let racedIdentity: Awaited<ReturnType<typeof signUp>>;
     try {
@@ -601,18 +637,20 @@ async function main() {
         await new Promise((done) => setTimeout(done, 1_500));
       }, WRITE_TRANSACTION_OPTIONS);
       await whenInserted;
-      [racedIdentity] = await Promise.all([signUp({ phone: racedPhone }), adding]);
+      [racedIdentity] = await Promise.all([signUp({ phone: racedPhone, email: EMAIL("ui2-raced-local") }), adding]);
     } finally {
       await desk.$disconnect();
     }
 
-    // 5. What still links: a person at one branch only, by either contact on its
-    //    record; and a shared person by a phone or email that is their own.
+    // 5. What still links: a person at one branch only, by the email on its record;
+    //    and a shared person by their own email. A phone asks (GO3), and a shared
+    //    person's own phone opens nothing it is not written on.
     const onePhone = await freePhone();
     const oneByPhone = await person("one-phone", { email: null });
     await teacherAt(orgCenter.id, oneByPhone.id, { phone: onePhone });
     await makeStudent(orgCenter.id, oneByPhone);
     const linkedOnePhone = await signUp({ phone: onePhone });
+    const offeredOnePhone = await offered(linkedOnePhone);
     const oneByEmail = await person("one-email", { email: null });
     await makeStudent(orgCenter.id, oneByEmail, { email: EMAIL("ui2-one-email-local") });
     const linkedOneEmail = await signUp({ email: EMAIL("ui2-one-email-local") });
@@ -621,6 +659,7 @@ async function main() {
     await teacherAt(orgCenter.id, sharedPhone.id);
     await teacherAt(otherCenter.id, sharedPhone.id);
     const linkedOwnPhone = await signUp({ phone: ownPhone });
+    const offeredOwnPhone = await offered(linkedOwnPhone);
     const sharedEmail = await person("shared-email");
     const sharedLocalPhone = await freePhone();
     await teacherAt(orgCenter.id, sharedEmail.id, { phone: sharedLocalPhone });
@@ -638,9 +677,9 @@ async function main() {
     // 7. Centre A confirmed "Use this person" by email; before its add is
     //    written, a sign-up becomes that person and the email is the login's.
     const stale = await person("stale");
-    const stalePhone = await freePhone();
-    await teacherAt(orgCenter.id, stale.id, { phone: stalePhone });
-    await signUp({ phone: stalePhone });
+    // GO3: by the email on the one branch's record — a phone no longer makes a sign-up that person.
+    await teacherAt(orgCenter.id, stale.id, { email: EMAIL("ui2-stale-local") });
+    await signUp({ email: EMAIL("ui2-stale-local") });
     const typed = { firstName: "Victim", lastName: "stale", firstNameAr: null, lastNameAr: null, email: EMAIL("ui2-stale"), phone: null, altPhone: null };
     const staleAdded = await prisma.$transaction((tx) =>
       addTeacherMembership(tx, otherCenter.id, { ...typed, locale: "en" }, { actorUserId: manager.id, linkUserId: stale.id, via: "teacher.add", refusePrivileged: false }),
@@ -671,11 +710,18 @@ async function main() {
       "lib/db/account-link.ts", // the link, and staff's Unlink / Link (nobody else's person only)
       "lib/db/account-study.ts", // the person's own study details
       "lib/db/account.ts", // the person's own Account settings
-      "lib/db/admin-users.ts", // KayEdu's admin (never User.phone or email)
+      "lib/db/admin-users.ts", // KayEdu's admin (never User.email; User.phone only to empty it: GO2, "Release this number")
       "lib/db/people-import.ts", // defaultSubjectId of a person it just created
       "lib/db/premium.ts", // KayEdu's premium dates
       "lib/db/school-year.ts", // the year's grade move
+      "lib/db/terms-acceptance.ts", // the person's own agreement to the Terms (GO1)
     ];
+    const uncommented = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const termsWriter = uncommented("lib/db/terms-acceptance.ts");
+    const termsAction = uncommented("app/[locale]/(restricted)/accept-terms/actions.ts");
+    const termsCallers = [...walk("app"), ...walk("lib"), ...walk("components")].filter(
+      (file) => file !== "lib/db/terms-acceptance.ts" && /acceptCurrentTerms|terms-acceptance/.test(uncommented(file)),
+    );
     const userWriters = [...walk("app"), ...walk("lib"), ...walk("components")]
       .filter((file) => /\buser\.(update|updateMany|upsert)\(/.test(read(file)))
       .sort();
@@ -685,24 +731,97 @@ async function main() {
       ["the attack by phone fails: the new login is not that teacher", await notLinked(byPhone.identity, byPhone.victim.id)],
       ["the attack by email fails: the new login is not that teacher", await notLinked(byEmail.identity, byEmail.victim.id)],
       ["the attack on a student fails", await notLinked(byStudentPhone, student.id)],
+      ["the attack on a student by email fails", await notLinked(byStudentEmail, mailStudent.id)],
+      ["GO3: each attacker is offered centre B's own record only, never centre A's", offeredTeacher === orgCenter.id && offeredStudent === orgCenter.id],
       ...elsewhereSteps,
       ["a record added at the same moment is seen: nobody is linked", await notLinked(racedIdentity, raced.id)],
-      ["one branch only: its record's phone still links", isUser(linkedOnePhone, oneByPhone.id)],
+      ["one branch only: its record's phone asks, and links nobody", !isUser(linkedOnePhone, oneByPhone.id) && (await loginOf(oneByPhone.id)) === null && offeredOnePhone === orgCenter.id],
       ["one branch only: its record's email still links", isUser(linkedOneEmail, oneByEmail.id)],
-      ["two centres: the person's own phone still links", isUser(linkedOwnPhone, sharedPhone.id)],
+      ["two centres: the person's own phone opens neither record: it is written on none", !isUser(linkedOwnPhone, sharedPhone.id) && (await loginOf(sharedPhone.id)) === null && offeredOwnPhone === ""],
       ["two centres: the person's own email still links, when only a branch's phone matched", isUser(linkedOwnEmail, sharedEmail.id)],
       ["the other way round: a staff add confirmed before a sign-up became the person is refused (matchGone)", staleAdd === "matchGone" && staleStudent === "matchGone" && staleRows === 0],
       ["…and the desk's add of a new student asks the same thing in its transaction", /if \(userId && !\(await isStillLinkable\(tx, userId, email\)\)\) throw new MatchGoneError\(\)/.test(read("app/[locale]/(center)/sessions/actions.ts"))],
       // No branch screen writes the person's own phone or email: whoever writes
       // a `User` row is on this list, and a new writer has to be read first.
       ["only the known modules update a User row", userWriters.join() === USER_WRITERS.join()],
+      [
+        "lib/db/terms-acceptance.ts makes one write, of termsVersion and termsAcceptedAt alone",
+        (termsWriter.match(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$(executeRaw|queryRaw|transaction)/g) ?? []).join() === ".updateMany(" &&
+          /data: \{ termsVersion: version, termsAcceptedAt: now \},/.test(termsWriter),
+      ],
+      [
+        `…and only the accept-terms action calls it, with the session's own user (${termsCallers.join(", ") || "none"})`,
+        termsCallers.join() === "app/[locale]/(restricted)/accept-terms/actions.ts" &&
+          (termsAction.match(/acceptCurrentTerms\(/g) ?? []).length === 1 &&
+          /const user = await getCurrentUser\(\);[\s\S]*acceptCurrentTerms\(prisma, user\.id\)/.test(termsAction),
+      ],
       ["…and a branch's edit of its student or teacher never does", !/\buser\.(update|updateMany|upsert)\(/.test(read("app/[locale]/(center)/students/actions.ts") + read("app/[locale]/(center)/teachers/actions.ts") + read("lib/db/scoped.ts"))],
       ["a person with a login is never relinked, by phone or email", !isUser(relinkPhone, hasLogin.id) && !isUser(relinkEmail, hasLogin.id) && (await loginOf(hasLogin.id)) === hasLogin.authId],
     ];
   });
 
   // UI2 (D-UI2-2, approved old -> new): the phone link was "always on".
-  await assertSec("UI2-SWITCH", "the sign-up phone link is off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
+  await assertSec("GO1", "agreeing to the Terms and the under-15 answer belong to the login, and nobody answers for another person", async () => {
+    const createdAt = new Date(Date.now() - 60_000);
+    const signUp = async (email: string, created: Date, metadata: Record<string, unknown>) => {
+      const id = randomUUID();
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
+      const identity = await resolveAppIdentity(
+        prisma,
+        { id, email, created_at: created.toISOString(), email_confirmed_at: new Date().toISOString(), user_metadata: { signup_intent: "STUDENT", first_name: "Sec", last_name: "Terms", ...metadata } },
+        { REQUIRE_EMAIL_CONFIRMATION: "false" },
+      );
+      if (identity.kind !== "user") throw new Error(`GO1 sign-up: ${identity.kind}`);
+      createdUserIds.add(identity.user.id);
+      return prisma.user.findUniqueOrThrow({ where: { id: identity.user.id } });
+    };
+    const agreed = { terms_version: LEGAL.version, under_15: true };
+    const fresh = await signUp(EMAIL("go1-fresh"), createdAt, agreed);
+    const ahead = await signUp(EMAIL("go1-ahead"), new Date(Date.now() + 86_400_000), agreed);
+    const made = await signUp(EMAIL("go1-made-up"), createdAt, { terms_version: "made-up" });
+
+    // A student a branch typed becomes the login's; Unlink and Link move the two answers with it.
+    const typed = await makeUser("go1-typed", { authId: null });
+    await makeStudent(orgCenter.id, typed);
+    const read1 = await signUp(EMAIL("go1-typed"), createdAt, agreed);
+    const scope = { centerId: orgCenter.id, actorUserId: manager.id, userId: typed.id, relation: "student" as const };
+    const unlinked = await unlinkAccount(prisma, scope);
+    const record = await prisma.user.findUniqueOrThrow({ where: { id: typed.id } });
+    const account = await prisma.user.findUniqueOrThrow({ where: { authId: read1.authId! } });
+    createdUserIds.add(account.id);
+    const lookup = parseAccountLookup(EMAIL("go1-typed"));
+    const relinked = lookup ? await linkAccountByHand(prisma, { ...scope, lookup }) : null;
+    const back = await prisma.user.findUniqueOrThrow({ where: { id: typed.id } });
+    const holds = (user: { termsVersion: string | null; termsAcceptedAt: Date | null; declaredUnder15: boolean | null }) =>
+      user.termsVersion === LEGAL.version && user.termsAcceptedAt?.getTime() === createdAt.getTime() && user.declaredUnder15 === true;
+
+    // Agreeing later: only a person with a login, only their own row, and the first time stays.
+    const noLogin = await makeUser("go1-no-login", { authId: null });
+    const forNobody = await acceptCurrentTerms(prisma, noLogin.id, new Date(), "v-next");
+    const first = await acceptCurrentTerms(prisma, fresh.id, new Date(2030, 0, 1), "v-next");
+    const second = await acceptCurrentTerms(prisma, fresh.id, new Date(2031, 0, 1), "v-next");
+    const later = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } });
+    const others = await prisma.user.count({ where: { termsVersion: "v-next" } });
+    // Which columns the agreement changed on the person's row (`updatedAt` moves with any write).
+    const changed = (Object.keys(fresh) as (keyof typeof fresh)[])
+      .filter((key) => key !== "updatedAt" && JSON.stringify(fresh[key]) !== JSON.stringify(later[key]))
+      .sort();
+    return [
+      ["a new account keeps the version, the auth server's time and the answer", holds(fresh)],
+      ["a time that lies ahead is replaced by the server's own", ahead.termsAcceptedAt !== null && ahead.termsAcceptedAt <= new Date()],
+      ["a version KayEdu never showed is not stored, and neither is a time", made.termsVersion === null && made.termsAcceptedAt === null],
+      ["linked to the person a branch typed: both come with the login", read1.id === typed.id && holds(read1)],
+      ["Unlink: the branch's record has agreed to nothing; the login keeps its own", unlinked.ok && record.termsVersion === null && record.termsAcceptedAt === null && record.declaredUnder15 === null && account.id !== typed.id && holds(account)],
+      ["Link to an account by hand: they come back with it", relinked?.ok === true && holds(back)],
+      ["nobody agrees for a person without a login", !forNobody && (await prisma.user.findUniqueOrThrow({ where: { id: noLogin.id } })).termsVersion === null],
+      ["agreeing again writes nobody else's account and keeps the first time", first && !second && others === 1 && later.termsAcceptedAt?.getFullYear() === 2030],
+      [`agreeing changes the version and the time, nothing else (${changed.join(", ")})`, changed.join() === "termsAcceptedAt,termsVersion"],
+      ...termsQuestionSteps(termsQuestionPath),
+    ];
+  });
+
+  // GO3 (approved OLD -> NEW 1): where the phone linked, it asks now; the switch is the questions'.
+  await assertSec("UI2-SWITCH", "the sign-up phone's questions are off on a production deployment unless SIGNUP_PHONE_AUTOLINK=true", async () => {
     const signUp = async (tag: string, phone: string, env: Record<string, string>) => {
       const id = randomUUID();
       rateLimitKeys.add(`identityLookupPerUser:signup-link:${id}`);
@@ -722,14 +841,15 @@ async function main() {
       ["\"true\", production", { ...production, SIGNUP_PHONE_AUTOLINK: "true" }, true],
     ];
     const steps: Step[] = [];
-    for (const [index, [label, env, links]] of cases.entries()) {
+    for (const [index, [label, env, asks]] of cases.entries()) {
       const phone = await freePhone();
       const user = await createPerson({ firstName: "Switch", lastName: "Case", email: null, phone, altPhone: null, locale: "en" }, prisma);
       createdUserIds.add(user.id);
-      await makeStudent(orgCenter.id, user, { phone });
+      const record = await makeStudent(orgCenter.id, user, { phone });
       const got = await signUp(`ui2-switch-${index}`, phone, env);
-      steps.push([`${label}: the phone ${links ? "links" : "links nobody"}`, got !== null && (got === user.id) === links]);
-      if (links) continue;
+      const asked = got ? (await openPhoneQuestions(prisma, got, env)).map((item) => item.recordId).join() : "";
+      steps.push([`${label}: the phone ${asks ? "asks" : "asks nothing"}, and links nobody`, got !== null && got !== user.id && asked === (asks ? record.id : "")]);
+      if (asks) continue;
       // The confirmed email still links the person with the switch off.
       const email = EMAIL(`ui2-switch-mail-${index}`);
       const mailed = await createPerson({ firstName: "Switch", lastName: "Mail", email, phone: null, altPhone: null, locale: "en" }, prisma);
@@ -1102,13 +1222,24 @@ async function main() {
     await makeStudent(siblingCenter.id, classmate);
     const issued = await issueBranchCode(prisma, { centerId: orgCenter.id, studentProfileId: profile.id, actorUserId: manager.id });
     const code = issued.ok ? issued.code : "";
+    // GO3B (D-GO3B-8, approved OLD -> NEW 5): "a student account is always refused" →
+    // "refused, except as D-GO3B-8 says": a code the branch printed, for that branch alone.
+    const elsewhere = await makeStudent(siblingCenter.id, child);
+    const invited = await issueStudentInvitation(prisma, { studentUserId: child.id, declaredParentFirstName: "A", declaredParentLastName: "B", declaredParentPhone: null });
+    const byInvitation = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code: invited.ok ? invited.code : "", ip: familyJoinIp(classmate.id) });
+    const young = await makeUser("under15-3");
+    await prisma.user.update({ where: { id: young.id }, data: { declaredUnder15: true } });
+    const byYoung = await acceptFamilyCode(prisma, { acceptorUserId: young.id, code, ip: familyJoinIp(young.id) });
     const byClassmate = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code, ip: familyJoinIp(classmate.id) });
+    const classmateReads = (await activeChildLinks(prisma, classmate.id)).flatMap((link) => link.studentUser.studentProfiles).map((record) => record.id);
     const row = issued.ok ? await prisma.familyInvitation.findUnique({ where: { id: issued.invitationId } }) : null;
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
     return [
       ["sign-up originates nothing from a phone", !/originateParentLinks|acceptFamilyCode|familyLink|parentLink\./.test(signUp)],
       ["a stranger whose phone is the parent phone has no link and reads no child", (await prisma.familyLink.count({ where: { parentUserId: stranger.id } })) === 0 && (await activeChildLinks(prisma, stranger.id)).length === 0],
-      ["a classmate (a student account) cannot accept the child's code", !byClassmate.ok && byClassmate.error === "studentAccount"],
+      ["a classmate (a student account) cannot accept the child's own invitation", invited.ok && !byInvitation.ok && byInvitation.error === "studentAccount"],
+      ["an account marked under 15 can accept no code at all, a branch's included", !byYoung.ok && byYoung.error === "studentAccount"],
+      ["a code the branch printed links a student account, to that branch alone", byClassmate.ok && classmateReads.join() === profile.id && classmateReads[0] !== elsewhere.id],
       ["the code is stored as its sha256 only", row !== null && row.codeHash === hashFamilyCode(code) && !JSON.stringify(row).includes(code)],
       ["the staff Verify stand-in is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/verify-parent-link-button.tsx"))],
     ];
@@ -1128,13 +1259,15 @@ async function main() {
     const afterPhoneChange = await reads();
     const linkId = accepted.ok ? accepted.linkId : "";
     const revoked = await revokeFamilyLink(prisma, { by: "branch", linkId, actorUserId: manager.id, centerId: orgCenter.id, studentUserId: child.id, reason: "seccheck" });
+    // GO3B (D-GO3B-6, approved OLD -> NEW 2): the removal closes this branch alone; the link stays.
     const row = await prisma.familyLink.findUnique({ where: { id: linkId } });
+    const closedHere = await prisma.familyAccess.findUnique({ where: { parentUserId_studentProfileId: { parentUserId: parent.id, studentProfileId: profile.id } } });
     const audits = await prisma.auditLog.count({ where: { action: "family.link.revoke", entityId: linkId } });
     return [
       ["the linked parent reads before anything changes", accepted.ok && before === 1],
       ["a deactivated child disappears (D-10)", whileInactive === 0],
       ["a parent-phone change ends nothing (the phone is not the key)", afterPhoneChange === 1],
-      ["staff revoke the link: REVOKED, with the reason on the record", revoked.ok && row?.status === "REVOKED" && row.revokedReason === "seccheck"],
+      ["staff remove the parent: this branch is closed, with the reason on its own row", revoked.ok && row?.status === "ACTIVE" && Boolean(closedHere?.removedAt) && closedHere?.removedReason === "seccheck"],
       ["reads stop at once", (await reads()) === 0],
       ["the revocation is audited (family.link.revoke)", audits === 1],
       ["staff editing the parent phone revokes nothing", !/revoke/i.test(exportedBody("app/[locale]/(center)/students/actions.ts", "updateStudentAction"))],
@@ -1237,7 +1370,7 @@ async function main() {
     await makeStudent(suspended.id, child);
     const parent = await makeUser("parent16");
     // F3: a family link to the child's account; the child's only branch is SUSPENDED.
-    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "LEGACY_VERIFIED" } });
+    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
     const profileAction = exportedBody("app/[locale]/(student)/student/profile/actions.ts", "completeStudentProfileAction");
     return [
       ["reserving at a SUSPENDED centre → notFound", !atSuspended.ok && atSuspended.error === "notFound"],
@@ -1746,18 +1879,82 @@ async function main() {
     ];
   });
 
-  await assertSec("SEC-28", "security headers ship on every route (CSP report-only)", async () => {
+  await assertSec("SEC-28", "security headers ship on every route, and the Content-Security-Policy is enforced (GO4)", async () => {
     const config = (await import("../next.config.ts")).default;
     const routes = (await config.headers?.()) ?? [];
     const all = routes.find((route) => route.source === "/:path*")?.headers ?? [];
     const value = (key: string) => all.find((header) => header.key === key)?.value ?? "";
+    const policy = value("Content-Security-Policy");
+    const live = { NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: "https://ref.supabase.co" };
+    const page = contentSecurityPolicy("bm9uY2U=", live);
+    const script = /script-src ([^;]*)/.exec(page)?.[1] ?? "";
+    const proxy = read("proxy.ts");
+    // The pages made ahead of time carry no nonce: the list and the pages agree.
+    const madeAhead = walk("app").filter((file) => /\/page\.tsx$/.test(file) && /export const dynamic = "error"/.test(read(file))).map((file) => file.replace(/^app\/\[locale\]/, "").replace(/\/\([a-z]+\)/g, "").replace(/\/page\.tsx$/, ""));
     return [
-      ["X-Frame-Options SAMEORIGIN + CSP frame-ancestors 'self'", value("X-Frame-Options") === "SAMEORIGIN" && /frame-ancestors 'self'/.test(value("Content-Security-Policy-Report-Only"))],
+      ["X-Frame-Options SAMEORIGIN + CSP frame-ancestors 'self'", value("X-Frame-Options") === "SAMEORIGIN" && /frame-ancestors 'self'/.test(policy)],
       ["nosniff", value("X-Content-Type-Options") === "nosniff"],
       ["Referrer-Policy strict-origin-when-cross-origin", value("Referrer-Policy") === "strict-origin-when-cross-origin"],
       ["Permissions-Policy turns camera, microphone, geolocation off", /camera=\(\)/.test(value("Permissions-Policy")) && /microphone=\(\)/.test(value("Permissions-Policy")) && /geolocation=\(\)/.test(value("Permissions-Policy"))],
       ["HSTS", /max-age=\d+/.test(value("Strict-Transport-Security"))],
-      ["CSP is report-only for now (enforcing it is backlog)", value("Content-Security-Policy-Report-Only") !== "" && value("Content-Security-Policy") === ""],
+      ["the CSP is enforced, not report-only", policy !== "" && value("Content-Security-Policy-Report-Only") === ""],
+      ["a page's own policy: an inline script runs by its nonce or the theme's hash only", script.includes("'nonce-bm9uY2U='") && script.includes(THEME_SCRIPT_HASH) && !script.includes("unsafe-inline") && !script.includes("unsafe-eval") && !/\*|https:(?!\/\/)/.test(script)],
+      ["plugins, foreign forms and a foreign <base> are refused", /object-src 'none'/.test(page) && /form-action 'self'/.test(page) && /base-uri 'self'/.test(page)],
+      ["the browser may call this site and Supabase only, and Sentry only with its key", /connect-src 'self' https:\/\/ref\.supabase\.co;/.test(page) && /connect-src 'self' https:\/\/ref\.supabase\.co https:\/\/o1\.ingest\.example;/.test(contentSecurityPolicy(null, { ...live, NEXT_PUBLIC_SENTRY_DSN: "https://k@o1.ingest.example/1" }))],
+      ["the proxy makes a new number for every request, never one a visitor sent", /crypto\.getRandomValues\(new Uint8Array\(16\)\)/.test(proxy) && /else request\.headers\.delete\(CSP\)/.test(proxy) && !/headers\.get\(CSP\)/.test(proxy)],
+      [`only the pages made ahead of time go without a nonce (${madeAhead.join(", ")})`, JSON.stringify([...STATIC_PAGES].sort()) === JSON.stringify(madeAhead.sort()) && isStaticPage("/terms/") && !isStaticPage("/dashboard") && !isStaticPage("/terms/x")],
+    ];
+  });
+
+  // GO4 (D-GO4-1): what an error report may hold, over the real function.
+  await assertSec("GO4-SENTRY", "an error report names nobody, and nothing is sent without the key", () => {
+    const secret = /Sara|Ahmed|2012345|kayedu\.test|SECRET|cookie|breadcrumb|@/i;
+    const dirty = {
+      type: undefined, event_id: "e1", timestamp: 1, platform: "javascript", message: "Sara Ahmed", server_name: "SECRET", transaction: "/en/students/SECRET",
+      user: { id: "SECRET", email: "sara@kayedu.test", ip_address: "1.2.3.4" }, request: { url: "https://x/en/join/SECRET?phone=+201234567890", cookies: { a: "SECRET" }, headers: { cookie: "SECRET" }, data: "Sara" },
+      breadcrumbs: [{ message: "Sara" }], extra: { name: "Sara" }, contexts: { form: { name: "Sara" } }, modules: { a: "SECRET" },
+      tags: { side: "browser", route: "/[locale]/students/[id]", code: "P2002", phone: "+201234567890", boundary: "Sara Ahmed <x>" },
+      exception: { values: [{ type: "TypeError", value: "Sara Ahmed +201234567890", mechanism: { type: "x", data: { a: "SECRET" } }, stacktrace: { frames: [
+        { filename: "https://kayedu.example/en/join/SECRET?a=Sara", function: "render", lineno: 3, colno: 4, vars: { name: "Sara" }, context_line: "Sara", abs_path: "SECRET" },
+        { filename: "https://kayedu.example/_next/static/chunks/a1.js?v=SECRET", function: "Sara Ahmed +2012345", lineno: 1 },
+      ] } }] },
+    } as unknown as Parameters<typeof cleanEvent>[0];
+    const sent = cleanEvent(dirty);
+    const text = JSON.stringify(sent);
+    const options = monitoringOptions("https://k@o1.ingest.example/1", { environment: "production", release: undefined });
+    const shipped = [...walk("app"), ...walk("components"), ...walk("lib"), "instrumentation.ts", "instrumentation-client.ts", "proxy.ts"];
+    const users = shipped.filter((file) => /(?:from|import\()\s*["']@sentry\//.test(read(file))).sort();
+    return [
+      ["nothing of the person, the address, the form, the cookies or the message is left", !secret.test(text)],
+      ["what is left still finds the fault: class, code, route pattern, file and line", sent?.exception?.values?.[0].type === "TypeError" && sent.tags?.code === "P2002" && sent.transaction === "/[locale]/students/[id]" && sent.exception.values[0].stacktrace?.frames?.[1].filename === "/_next/static/chunks/a1.js"],
+      ["a report with no error in it is not sent", cleanEvent({ type: undefined, message: "Sara" } as Parameters<typeof cleanEvent>[0]) === null],
+      ["the code is a code, never the message around it", errorCode(new Error("Sara Ahmed")) === undefined && errorCode(Object.assign(new Error("Sara"), { code: "P2002" })) === "P2002" && errorCode(Object.assign(new Error("x"), { code: "Sara Ahmed" })) === undefined],
+      ["Sentry's own collecting is off: no integrations, breadcrumbs, tracing, person, cookies, headers, bodies or variables", options.defaultIntegrations === false && options.integrations.length === 0 && options.maxBreadcrumbs === 0 && options.beforeSendTransaction() === null && options.traceLifecycle === "static" && options.beforeBreadcrumb() === null && !("tracesSampleRate" in options) && Object.values(NOTHING_COLLECTED).flatMap((kind) => (typeof kind === "object" ? Object.values(kind) : [kind])).every((kind) => !kind)],
+      ["every report passes cleanEvent", options.beforeSend === cleanEvent],
+      ["no key, or not a key: off", [undefined, "", "yes", "https://o1.ingest.example/1", "javascript:alert(1)"].every((key) => monitoringDsn(key) === null) && monitoringDsn("https://k@o1.ingest.example/1") !== null],
+      [`only lib/monitoring talks to Sentry (${users.join(", ")})`, users.length > 0 && users.every((file) => file.startsWith("lib/monitoring/"))],
+      ["no replay, feedback or tracing is ever asked for", !/replayIntegration|feedbackIntegration|browserTracing|tracesSampleRate|sendDefaultPii|setUser\(/.test(users.map(read).join("\n"))],
+    ];
+  });
+
+  await assertSec("GO4-GLOBAL-ERROR", "the last screen stands when the root layout fails (SEC-75)", () => {
+    const source = read("app/global-error.tsx");
+    return [
+      ["it is a client component with its own <html> and <body>", /^"use client";/.test(source) && /<html lang=\{locale\} dir=/.test(source) && /<body/.test(source)],
+      ["it needs no translation provider", !/next-intl/.test(source) && /messages\/global-error\.json/.test(source)],
+      ["it never shows the error", !/error\.message|error\.stack|\{error\}/.test(source)],
+    ];
+  });
+
+  // GO4 (OD-4): behaviour, isolation and totals are check:export's.
+  await assertSec("GO4-EXPORT", "one way out for a branch's data, and one password check in front of it", () => {
+    const shipped = [...walk("app"), ...walk("components"), ...walk("lib")];
+    const callers = (name: RegExp, own: string) => shipped.filter((file) => file !== own && name.test(read(file)));
+    return [
+      ["only the export route builds the file", callers(/\bcenterExport\(/, "lib/db/center-export.ts").join() === "app/api/center-export/route.ts"],
+      ["the password probe is reached only through verifyCurrentPassword's callers", callers(/\bpasswordSignsIn\b/, "lib/supabase/password-probe.ts").sort().join() === "app/[locale]/account/actions.ts,app/api/center-export/route.ts"],
+      ["the probe keeps no session behind", /persistSession: false/.test(read("lib/supabase/password-probe.ts")) && /signOut\(\{ scope: "local" \}\)/.test(read("lib/supabase/password-probe.ts"))],
+      ["the compare script only reads, and prints no address", /SET TRANSACTION READ ONLY/.test(read("scripts/backup-compare.ts")) && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|CREATE)\b/.test(read("scripts/backup-compare.ts").replace(/\/\*[\s\S]*?\*\//g, "")) && !/console\.\w+\([^)]*(source|copy|url)\b[^)]*\$\{(source|copy|url)/.test(read("scripts/backup-compare.ts"))],
     ];
   });
 
@@ -1837,6 +2034,83 @@ async function main() {
     return [[`client import closures reaching server-only modules: ${leaks.length === 0 ? "none" : leaks.slice(0, 5).join("; ")}`, leaks.length === 0]];
   });
 
+  await assertSec("GO2-RESET", "the service role sets a password only in the reset flow, after the code, the 60-day rule and the KayEdu admin's email rule", async () => {
+    const stripped = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const app = [...walk("app"), ...walk("components"), ...walk("lib")];
+    const using = (pattern: RegExp) => app.filter((file) => pattern.test(stripped(file))).sort().join();
+    const wrapper = stripped("lib/supabase/reset-auth.ts");
+    const actions = stripped("app/[locale]/(auth)/reset-actions.ts");
+    const flow = exportedBody("lib/auth/password-reset.ts", "resetPasswordByCode").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const at = (text: string) => flow.indexOf(text);
+
+    // The real flow, with Supabase faked and the code kept instead of sent.
+    const env = { WHATSAPP_ACCESS_TOKEN: "gate", WHATSAPP_PHONE_NUMBER_ID: "gate", REQUIRE_EMAIL_CONFIRMATION: "true" };
+    const phone = await freePhone();
+    const authId = randomUUID();
+    const user = await makeUser("go2-reset", { authId, phone });
+    createdUserIds.add(user.id);
+    await prisma.user.update({ where: { id: user.id }, data: { phoneConfirmedAt: new Date() } });
+    const ip = `seccheck-${randomUUID()}`;
+    for (const key of [`phoneCodeTryPerIp:${ip}`, `phoneCodePerUser:${user.id}`, `phoneCodePerUserDay:${user.id}`, `phoneCodePerPhone:${phone}`, `phoneCodePerPhoneDay:${phone}`]) rateLimitKeys.add(key);
+    const passwords: string[] = [];
+    const links: string[] = [];
+    const port: PasswordResetPort = {
+      async sendResetLink(address) {
+        links.push(address);
+        return true;
+      },
+      async setPasswordOf(id) {
+        passwords.push(id);
+        return { ok: true };
+      },
+    };
+    const newCode = async () => {
+      let code = "";
+      const sent = await sendPhoneCode(prisma, { phone, userId: user.id, purpose: "RESET", locale: "en", ip: null }, env, {
+        name: "meta",
+        paid: false,
+        async send(message) {
+          code = message.code;
+          return { ok: true };
+        },
+      });
+      if (!sent.ok) throw new Error(`GO2-RESET code: ${sent.error}`);
+      return code;
+    };
+    const reset = (code: string) => resetPasswordByCode(prisma, port, { phone, code, password: "Abcdefg1", ip }, env);
+    const account = (daysAgo: number, isPlatformAdmin: boolean) =>
+      prisma.user.update({ where: { id: user.id }, data: { isPlatformAdmin, lastUsedOn: new Date(Date.now() - daysAgo * 86_400_000) } });
+
+    await account(0, false);
+    const first = await newCode();
+    const wrong = await reset(String((Number(first) + 1) % 1_000_000).padStart(6, "0"));
+    const afterWrong = passwords.length;
+    await account(61, false);
+    const old = await reset(first);
+    const afterOld = passwords.length;
+    await account(0, true);
+    const admin = await reset(await newCode());
+    const afterAdmin = passwords.length;
+    await account(0, false);
+    const third = await newCode();
+    const good = await reset(third);
+    const again = await reset(third);
+
+    return [
+      [`only the reset action names lib/supabase/reset-auth.ts (${using(/supabase\/reset-auth/) || "none"})`, using(/supabase\/reset-auth/) === "app/[locale]/(auth)/reset-actions.ts"],
+      ["…and only hands it to the flow, never calls it", (actions.match(/setPasswordAfterCode/g) ?? []).length === 2 && /setPasswordOf: setPasswordAfterCode,/.test(actions)],
+      ["it does one thing: one login's password, by its id", (wrapper.match(/createSupabaseAdminClient\(\)/g) ?? []).length === 1 && /createSupabaseAdminClient\(\)\.auth\.admin\.updateUserById\(authId, \{ password \}\)/.test(wrapper)],
+      [`the flow calls it once, after the code is spent and the two rules (${using(/\.setPasswordOf\(/) || "none"})`,
+        using(/\.setPasswordOf\(/) === "lib/auth/password-reset.ts" && (flow.match(/\.setPasswordOf\(/g) ?? []).length === 1 &&
+          at("checkPhoneCode(") > 0 && at("checkPhoneCode(") < at("spendPhoneCode(") && at("spendPhoneCode(") < at("phoneAloneIsEnough(") && at("phoneAloneIsEnough(") < at(".setPasswordOf(")],
+      ["a wrong code sets nothing", !wrong.ok && afterWrong === 0],
+      ["a right code on an account unused for 61 days sets nothing: a link goes to its email", old.ok && old.status === "emailToo" && afterOld === 0 && links.length >= 1],
+      ["a right code on a KayEdu admin's account, used today, sets nothing: a link goes to its email", admin.ok && admin.status === "emailToo" && afterAdmin === 0 && links.length === 2],
+      ["a right code on an account used today sets that login's password", good.ok && good.status === "done" && passwords[0] === authId],
+      ["…once: the same code again sets nothing", !again.ok && passwords.length === 1],
+    ];
+  });
+
   await assertSec("SYS-STORAGE", "one storage seam: only the selected adapter talks to its provider, every file stays private (SYS, Z2)", () => {
     const files = [...walk("app"), ...walk("components"), ...walk("lib")];
     // Z2: imports are resolved (the `@/` alias and relative paths alike), so a
@@ -1864,8 +2138,12 @@ async function main() {
     // only while every importer of that wrapper is in the platform-admin
     // console, and it never touches Storage.
     const adminAuthWrapper = "lib/supabase/admin-auth.ts";
+    // GO2 (approved old -> new): a password reset by phone code has no session, so
+    // the new password is saved by the service role — one file, one caller. What
+    // must pass first is asserted right below (GO2-RESET).
+    const resetAuthWrapper = "lib/supabase/reset-auth.ts";
     const unexpectedAdminImporters = importsAdmin.filter(
-      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
+      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper && file !== resetAuthWrapper,
     );
     const wrapperImporters = importers("lib/supabase/admin-auth");
     // Z2 (D-Z02): Cloudinary is the second adapter. Nothing but it may import the
@@ -1880,7 +2158,7 @@ async function main() {
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
-        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) and ${adminAuthWrapper} (the admin console's Auth calls) import the service-role client (${importsAdmin.join(", ") || "none"})`,
+        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) , ${adminAuthWrapper} (the admin console's Auth calls) and ${resetAuthWrapper} (a new password after a right phone code) import the service-role client (${importsAdmin.join(", ") || "none"})`,
         importsAdmin.includes("lib/storage/supabase.ts") && unexpectedAdminImporters.length === 0,
       ],
       [
@@ -1955,6 +2233,8 @@ async function main() {
         password,
         confirmPassword: password,
         locale: "en",
+        acceptTerms: "on", // GO1: the box and the under-15 answer are required at sign-up
+        under15: "no",
       });
     const change = (newPassword: string) =>
       changePasswordSchema.safeParse({ currentPassword: "old", newPassword, confirmPassword: newPassword, signOutOthers: "true", locale: "en" });

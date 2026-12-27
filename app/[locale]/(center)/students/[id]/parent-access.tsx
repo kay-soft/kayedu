@@ -188,8 +188,8 @@ export function CancelParentCodeButton({ studentProfileId }: { studentProfileId:
 /**
  * "Remove access" — a confirmation that needs input (the reason), so it is
  * the inline panel of docs/04 §14.6, not a dialog: the reason, then Keep /
- * the solid destructive confirm. The reason is kept on the link, never in
- * the audit row (D-20).
+ * the solid destructive confirm. GO3B (D-GO3B-6): it closes this branch
+ * alone. The reason is kept on the branch's own row, never in the audit row (D-20).
  */
 export function RevokeParentLinkButton({
   studentProfileId,

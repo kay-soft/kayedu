@@ -33,6 +33,7 @@ import { noIndexDemo } from "../lib/auth/auth-config.ts";
 import { appOrigin, appOriginProblem } from "../lib/app-origin.ts";
 import { ROUTES, safeNextPath } from "../lib/routes.ts";
 import { EXPLORE_BRANCH_PAGE_SIZE, EXPLORE_CLASS_PAGE_SIZE, PUBLIC_LIFECYCLE_STATES } from "../lib/db/public-catalog.ts";
+import { legalPageCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -391,6 +392,8 @@ const teacherPhotos = code("app/api/teacher-photos/[centerId]/[teacherUserId]/ro
 check("class-image route: a guest goes through publicClassImage, a signed-in user through the accessible-centre lookup, and the key is re-checked against the centre", /publicClassImage\(/.test(classImages) && /accessibleCenterId\(/.test(classImages) && /isPathInCenter\(/.test(classImages));
 check("teacher-photo route: a guest goes through publicTeacherPhotoKey and the key is re-checked against the centre", /publicTeacherPhotoKey\(/.test(teacherPhotos) && /isPathInCenter\(/.test(teacherPhotos));
 check("both routes cache a guest's copy only briefly", /public, max-age=300, s-maxage=300/.test(classImages) && /public, max-age=300, s-maxage=300/.test(teacherPhotos));
+
+legalPageCases(check);
 
 console.log(failures === 0 ? "\nAll public checks passed." : `\n${failures} public check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

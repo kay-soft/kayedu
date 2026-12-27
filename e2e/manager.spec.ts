@@ -606,7 +606,11 @@ test("@write Classes: Copy to next term makes the class again with its student",
     await dialog.locator(`label[for="copy-class-${classId}"]`).click();
     await check.click();
 
-    // One class, nothing in its way: the button says how many go.
+    // AA14 (U2), OLD -> NEW: "nothing in its way, the button is ready" → 05:00 is outside the
+    // branch's opening hours, so it waits for the tick; then the button says how many go.
+    await expect(dialog.getByText(tFormat(appLocale, "Classes.copy.waiting", { count: 1 }), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: tFormat(appLocale, "Classes.copy.copy", { count: 0 }), exact: true })).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: tPattern(appLocale, "Classes.copy.confirmConflicts") }).check();
     const copy = dialog.getByRole("button", { name: tFormat(appLocale, "Classes.copy.copy", { count: 1 }), exact: true });
     await expect(copy).toBeEnabled();
     expect(await fixture.copies(), "checking writes nothing").toHaveLength(0);

@@ -17,6 +17,9 @@ import {
   seedLocalName,
 } from "@/lib/db/identity";
 import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
+import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
+import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
 import { writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
@@ -26,13 +29,16 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
 import { redirect } from "@/lib/i18n/navigation";
+import { limitValue } from "@/lib/limits";
 import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { ID_CARDS_BUCKET, studentIdCardPath } from "@/lib/storage-paths";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import { staffConsentSchema } from "@/lib/validation/guardian-consent";
 import {
   gradePromotionConfirmSchema,
   gradePromotionUndoSchema,
+  newNumberSchema,
   studentActionSchema,
   studentActiveSchema,
   studentCreateSchema,
@@ -345,14 +351,16 @@ export async function updateStudentAction(
     parentLastNameAr,
     parentPhone,
     parentAltPhone,
+    phoneChange,
   } = parsed.data;
 
   const student = await scope.db.students.findDetailById(studentProfileId);
   if (!student) return NOT_FOUND;
 
-  const [grade, system] = await Promise.all([
+  const [grade, system, perHour] = await Promise.all([
     resolveGrade(scope.db, gradeId, student.gradeId),
     resolveSystem(scope.db, educationSystemId, student.educationSystemId),
+    limitValue("studentPhoneChangePerStudent"),
   ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
   if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
@@ -361,9 +369,20 @@ export async function updateStudentAction(
   // lock of any kind (docs/01 §6). The student code is never part of this
   // form; it was assigned once, at creation.
   // AA9 (T8, D-AA9): saving a parent phone links the account that holds it
-  // (lib/db/family-auto-link.ts), on the save's own transaction. Changing or
-  // clearing the phone ends nothing — only explicit, audited revocation does.
-  await prisma.$transaction(async (tx) => {
+  // (lib/db/family-auto-link.ts), on the save's own transaction. GO3B
+  // (D-GO3B-6): a number changed or cleared closes what it opened at this branch.
+  // GO3 (D-GO3-5): the phone first, by its own rule (lib/db/student-phone.ts) —
+  // refused or still to be asked about, nothing of this form is saved.
+  const phoneChanged = await prisma.$transaction(async (tx) => {
+    const changed = await changeStudentPhone(tx, {
+      centerId: scope.ctx.center.id,
+      studentProfileId: student.id,
+      phone,
+      choice: phoneChange ?? null,
+      actorUserId: scope.ctx.user.id,
+      perHour,
+    });
+    if (!changed.ok) return changed;
     await tx.studentProfile.updateMany({
       where: scopedWhere(scope.ctx.center.id, { id: student.id }),
       data: {
@@ -374,7 +393,6 @@ export async function updateStudentAction(
         gradeId: grade.id,
         educationSystemId: system.id,
         email,
-        phone,
         altPhone,
         parentFirstName,
         parentLastName,
@@ -384,14 +402,53 @@ export async function updateStudentAction(
         parentAltPhone,
       },
     });
-    if (parentPhone || parentAltPhone) {
-      await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
+    // GO3B (D-GO3B-6): also with no parent phone left — a number taken off closes what it opened here.
+    await linkParentsOfProfile(tx, { centerId: scope.ctx.center.id, studentProfileId: student.id, actorUserId: scope.ctx.user.id });
+    return changed;
+  }, WRITE_TRANSACTION_OPTIONS);
+  if (!phoneChanged.ok) {
+    if (phoneChanged.error === "askWhose") return { status: "askWhose" };
+    if (phoneChanged.error === "tooManyPhoneChanges") {
+      return { fieldErrors: { phone: "tooManyPhoneChanges" }, minutes: phoneChanged.minutes };
     }
-  });
+    return { error: phoneChanged.error };
+  }
 
   revalidateStudentDetail(locale, student.id);
   revalidateStudentPrintables(locale, student.id);
   revalidateStudentList(locale);
+  return { status: "saved" };
+}
+
+/**
+ * GO3 (D-GO3-9): the number this student confirmed and sent to this branch —
+ * *Use it* puts it on the record, *Ignore* leaves the record as it is.
+ */
+export async function answerNewNumberAction(
+  _state: PeopleActionState,
+  formData: FormData,
+): Promise<PeopleActionState> {
+  const scope = await studentScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = newNumberSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "generic" };
+  const { locale, studentProfileId, newNumberId, use } = parsed.data;
+
+  const answered = await answerNewNumber(prisma, {
+    centerId: scope.ctx.center.id,
+    studentProfileId,
+    newNumberId,
+    actorUserId: scope.ctx.user.id,
+    use,
+  });
+  revalidateStudentDetail(locale, studentProfileId);
+  if (!answered.ok) return { error: "newNumberGone" };
+  if (use) {
+    revalidateStudentPrintables(locale, studentProfileId);
+    revalidateStudentList(locale);
+  }
   return { status: "saved" };
 }
 
@@ -628,6 +685,41 @@ export async function applyAccountGradeAction(
 
   revalidateStudentList(locale);
   revalidateStudentDetail(locale, studentProfileId);
+  return { status: "saved" };
+}
+
+/**
+ * Guardian consent (GO1, D-GO1-7): needed or not, a signed paper received, or a
+ * recorded consent removed — this branch's own record, audited
+ * `student.consent`. Refused in support mode: KayEdu never answers for a guardian.
+ */
+export async function changeGuardianConsentAction(
+  _state: PeopleActionState,
+  formData: FormData,
+): Promise<PeopleActionState> {
+  const scope = await studentScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+  if (scope.ctx.support) return { error: "supportNoConsent" };
+
+  const parsed = staffConsentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+  const { studentProfileId, change, locale } = parsed.data;
+
+  const result = await changeConsentAsStaff(prisma, {
+    centerId: scope.ctx.center.id,
+    actorUserId: scope.ctx.user.id,
+    studentProfileId,
+    change,
+  });
+  // Another person answered first: show what is recorded now.
+  revalidateStudentDetail(locale, studentProfileId);
+  if (!result.ok) {
+    if (result.error === "alreadyReceived") return { error: "consentAlreadyReceived" };
+    if (result.error === "notReceived") return { error: "consentNotReceived" };
+    return NOT_FOUND;
+  }
+  revalidateStudentList(locale);
   return { status: "saved" };
 }
 

@@ -1,6 +1,7 @@
 import type { Page, TestInfo } from "@playwright/test";
 
-import { test } from "./fixtures";
+import { phoneVerificationOn } from "../../lib/auth/phone-verification";
+import { expect, signInField, test } from "./fixtures";
 import { t, type AppLocale } from "./i18n";
 import { fillNamePair } from "./ui";
 
@@ -32,8 +33,9 @@ export async function signUp(
   page: Page,
   locale: AppLocale,
   /** Z12: the English name must be letters only (`nameTag` for a run tag); the Arabic one defaults. */
-  /** Z13: `phone` defaults to a fresh one (`e2ePhone`); pass a branch's to be linked to that record. */
-  person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string; phone?: string },
+  /** Z13: `phone` defaults to a fresh one (`e2ePhone`); GO3: pass a branch's to be asked about that record on `/your-centers`. */
+  /** GO2: while phone codes are on, "Confirm your phone" comes next: skipped, or `confirmPhone` for a journey that needs the phone to link. */
+  person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string; phone?: string; confirmPhone?: boolean },
   intent: SignupIntent = "STUDENT",
 ) {
   await page.goto(`/${locale}/register`);
@@ -45,13 +47,47 @@ export async function signUp(
   await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(person.email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel(t(locale, "Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+  // GO1: a student answers "Are you under 15?", and everybody ticks the Terms box.
+  if (intent === "STUDENT") await page.locator('input[name="under15"][value="no"]').check();
+  await acceptTerms(page, locale);
   await page.getByRole("button", { name: t(locale, "Auth.register.submit"), exact: true }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/register"), { timeout: 120_000 });
+  if (person.confirmPhone) await confirmPhoneStep(page, locale);
+  else await skipPhoneStep(page, locale);
+}
+
+const leftPhoneStep = (page: Page) => page.waitForURL((url) => !url.pathname.endsWith("/confirm-phone"), { timeout: 120_000 });
+
+/** GO2 (D-GO2): "Confirm your phone", on the way in while phone codes are on — these journeys go on without it. */
+export async function skipPhoneStep(page: Page, locale: AppLocale) {
+  if (!phoneVerificationOn()) return;
+  await page.waitForURL(/\/confirm-phone/, { timeout: 120_000 });
+  await page.getByRole("link", { name: t(locale, "PhoneCode.skip"), exact: true }).click();
+  await leftPhoneStep(page);
+}
+
+/** GO2: the same step done, with the code test mode shows on the page (docs/14 §7). Nothing to do while phone codes are off. */
+export async function confirmPhoneStep(page: Page, locale: AppLocale) {
+  if (!phoneVerificationOn()) return;
+  await page.waitForURL(/\/confirm-phone/, { timeout: 120_000 });
+  await page.getByRole("button", { name: t(locale, "PhoneCode.send"), exact: true }).click();
+  await page.getByRole("button", { name: t(locale, "PhoneCode.useCode"), exact: true }).click();
+  await page.getByRole("button", { name: t(locale, "PhoneCode.confirm"), exact: true }).click();
+  await leftPhoneStep(page);
+}
+
+/** GO1 (D-GO1-4): the required box; it starts empty. Its name holds two links, so it is found by role and first words. */
+export async function acceptTerms(page: Page, locale: AppLocale) {
+  const box = page.getByRole("checkbox", { name: new RegExp(t(locale, "Legal.terms")) });
+  await expect(box).not.toBeChecked();
+  // A click on the label's own words, not on a link in it.
+  await box.click();
+  await expect(box).toBeChecked();
 }
 
 export async function signInWith(page: Page, locale: AppLocale, email: string) {
   await page.goto(`/${locale}/login`);
-  await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(email);
+  await signInField(page, locale).fill(email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole("button", { name: t(locale, "Auth.login.submit"), exact: true }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 120_000 });

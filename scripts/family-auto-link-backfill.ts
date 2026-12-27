@@ -12,10 +12,11 @@
  * (`via: "backfill"`).
  *
  * **Dry run** (no `--apply`): reads only. For each account with a login and a
- * phone, the children whose parent phone it is, and the decision for each
- * pair (`autoLinkDecision`) — printed as counts and ids, never a name or a
- * phone. A dry run judges each pair on its own, so two parents racing for one
- * student's last slot both read "would link"; `--apply` takes the slots in
+ * phone, the records whose parent phone it is, and the decision for each
+ * (`autoLinkDecision`; since GO3B a phone opens one branch's record at a time)
+ * — printed as counts and ids, never a name or a phone. A dry run judges each
+ * record on its own, so two parents racing for one record's last place both
+ * read "would link"; `--apply` takes the slots in
  * order and the second is skipped `capReached`.
  *
  * `--apply` also needs `PARENT_PHONE_AUTOLINK` on (lib/auth/auth-config.ts):
@@ -44,14 +45,14 @@ async function main() {
     select: { id: true },
     orderBy: { createdAt: "asc" },
   });
-  const wouldLink: { parent: string; student: string }[] = [];
+  const wouldLink: { parent: string; record: string }[] = [];
   const skipped = new Map<AutoLinkSkip, number>();
   let matched = 0;
   let linked = 0;
 
   for (const account of accounts) {
-    const { children } = await childrenMatchingAccount(prisma, account.id);
-    if (children.length === 0) continue;
+    const { records } = await childrenMatchingAccount(prisma, account.id);
+    if (records.length === 0) continue;
     matched += 1;
     if (apply) {
       const outcome = await prisma.$transaction((tx) => linkChildrenOfAccount(tx, { userId: account.id, via: "backfill" }), WRITE_TRANSACTION_OPTIONS);
@@ -59,19 +60,19 @@ async function main() {
       for (const skip of outcome.skipped) skipped.set(skip.reason, (skipped.get(skip.reason) ?? 0) + 1);
       continue;
     }
-    for (const child of children) {
-      const decision = await autoLinkDecision(prisma, { parentUserId: account.id, studentUserId: child.userId });
-      if (decision.ok) wouldLink.push({ parent: account.id, student: child.userId });
+    for (const record of records) {
+      const decision = await autoLinkDecision(prisma, { ...record, parentUserId: account.id });
+      if (decision.ok) wouldLink.push({ parent: account.id, record: record.studentProfileId });
       else skipped.set(decision.reason, (skipped.get(decision.reason) ?? 0) + 1);
     }
   }
 
   console.log(`Accounts with a login and a phone: ${accounts.length}`);
   console.log(`…whose phone is a child's parent phone: ${matched}`);
-  if (apply) console.log(`Links written: ${linked}`);
+  if (apply) console.log(`Records opened: ${linked}`);
   else {
-    console.log(`Links a backfill would write: ${wouldLink.length}`);
-    for (const pair of wouldLink) console.log(`  parent ${pair.parent} → student ${pair.student}`);
+    console.log(`Records a backfill would open: ${wouldLink.length}`);
+    for (const pair of wouldLink) console.log(`  parent ${pair.parent} → student record ${pair.record}`);
   }
   for (const [reason, count] of skipped) console.log(`Skipped (${reason}): ${count}`);
 }

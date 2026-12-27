@@ -20,6 +20,14 @@ export const ROUTES = {
   notifications: "/notifications",
   /** Where Supabase's confirmation link lands (SEC-66). */
   authConfirm: "/auth/confirm",
+  /** GO2 (D-GO2): "Forgot password?" — asks for a link by email or a code by WhatsApp. */
+  forgotPassword: "/forgot-password",
+  /** GO2: where the emailed reset link ends — a new password, once. */
+  resetPassword: "/reset-password",
+  /** GO2: "Confirm your phone" — after sign-up (it can be skipped) and from Account. `?next=`. */
+  confirmPhone: "/confirm-phone",
+  // GO3 (D-GO3-2): "is this you?" — the centres that wrote the account's phone on a record.
+  phoneRecords: "/your-centers",
   /**
    * Y2 (D-Y02): where a session past its cut-off is sent — a route handler
    * that signs it out (scope "local"), clears its cookies and lands on
@@ -33,6 +41,8 @@ export const ROUTES = {
   accountSuspended: "/account-suspended",
   /** Y19 (D-Y19): the forced change after a temporary password, before anything else. */
   changePassword: "/change-password",
+  /** GO1 (D-GO1-5): "please agree again", once, when a new final version of the legal pages is published. */
+  acceptTerms: "/accept-terms",
   selectCenter: "/select-center",
   /**
    * F3: a parent accepts a code here. The code travels in the URL fragment
@@ -60,6 +70,9 @@ export const ROUTES = {
    * an ad or a shared link. Static, no data read (`(landing)` route group).
    */
   kayedu: "/kayedu",
+  // GO1 (D-GO1-1): the Terms of Use and the Privacy Policy — public, static, printable.
+  terms: "/terms",
+  privacy: "/privacy",
   // F5: the public Explore pages — guests, no sign-in (`(public)` route group).
   explore: "/explore",
   exploreBranch: (slug: string) => `/explore/${encodeURIComponent(slug)}`,
@@ -82,6 +95,8 @@ export const ROUTES = {
   centerStudentsPromote: "/students/promote",
   centerStudentCard: (id: string) => `/students/${id}/card`,
   centerStudentPaper: (id: string) => `/students/${id}/paper`,
+  // GO1 (D-GO1-8): the guardian consent form to sign, printed in either language.
+  centerStudentConsent: (id: string, language: "ar" | "en") => `/students/${id}/consent?lang=${language}`,
   // Classes, schedules & enrollment (M4).
   centerClasses: "/classes",
   centerClass: (id: string) => `/classes/${id}`,
@@ -123,6 +138,8 @@ export const ROUTES = {
   // F8: the branch logo.
   centerSettingsBranding: "/settings/branding",
   centerSettingsPermissions: "/settings/permissions",
+  /** GO4 (OD-4): an Owner's copy of the branch's data. */
+  centerSettingsExport: "/settings/export",
   // F1: the organization's branches and an Owner's Add branch.
   centerStaff: "/settings/staff",
   teacherDashboard: "/teacher/dashboard",
@@ -318,6 +335,16 @@ export function authConfirmUrl(locale: "ar" | "en", next?: string): string | und
   const url = `${origin}/${locale}${ROUTES.authConfirm}`;
   // Y3: a sign-up from an invitation link comes back to it once confirmed.
   return next ? `${url}?next=${encodeURIComponent(next)}` : url;
+}
+
+/** GO2 (D-GO2): "Confirm your phone", then on to `next` (a same-origin path; the page checks it again). */
+export function confirmPhonePath(next?: string): string {
+  return next ? `${ROUTES.confirmPhone}?next=${encodeURIComponent(next)}` : ROUTES.confirmPhone;
+}
+
+/** GO3 (D-GO3-2): "Is this you?", then on to `next` (a same-origin path; the page checks it again). */
+export function phoneRecordsPath(next?: string): string {
+  return next ? `${ROUTES.phoneRecords}?next=${encodeURIComponent(next)}` : ROUTES.phoneRecords;
 }
 
 /**

@@ -25,6 +25,8 @@ export type FamilyActionState = {
   status?: "issued" | "saved" | "linked" | "revoked";
   /** The plaintext code, 8 symbols, only on `issued`. */
   code?: string;
+  /** On `linked` by a branch's code: the branch it opened (GO3B), in the page's language. */
+  branch?: string;
 };
 
 export const IDLE_FAMILY_STATE: FamilyActionState = {};

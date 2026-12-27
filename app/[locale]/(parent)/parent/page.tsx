@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History, Link2, Users } from "lucide-react";
 
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,18 +15,21 @@ import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
+import { consentForChild } from "@/lib/db/guardian-consent";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ChildPurchasesCard } from "@/components/parent/child-purchases-card";
 import { childPaymentText } from "@/components/parent/child-payment-text";
+import { ChildConsentRequest } from "./child-consent";
 import { sameChild } from "./child-places";
-import { ChildSelector } from "./child-selector";
+import { ChildHeading } from "./child-heading";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
 import { sessionLabelParts } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { LinkChildPrompt } from "@/components/family/link-child-prompt";
+import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { accountPath } from "@/lib/routes";
@@ -187,7 +191,8 @@ async function loadChildSchedule(
  * at accessible branches (F3), so a pending code's (or someone else's) child
  * can never be selected, by URL or otherwise: the `?child=` param is
  * re-checked against that list below, never trusted directly. A child linked
- * but at no branch yet is named, with nothing to read.
+ * but at no branch yet is named, with nothing to read — and so, word for word,
+ * is one whose branches this parent may not see (GO3B, D-GO3B-5).
  */
 export default async function ParentPage({
   searchParams,
@@ -202,6 +207,8 @@ export default async function ParentPage({
   const locale = await getLocale();
 
   const tErrors = await getTranslations("Family.errors");
+  // GO3 (D-GO3-8): a parent who teaches, or who also studies at a centre. A link only.
+  const phoneQuestions = <PhoneQuestionsNotice userId={session.user.id} next={ROUTES.parentHome} />;
   const withoutBranch = session.linkedChildren.filter((child) => child.branchCount === 0);
   const linkAnother = (
     <LinkButton href={accountPath("parent")} variant="outline" className="w-full sm:w-fit">
@@ -216,6 +223,7 @@ export default async function ParentPage({
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("subtitle")} />
+        {phoneQuestions}
         <Card>
           <CardContent className="flex flex-col gap-4">
             <EmptyState
@@ -232,17 +240,20 @@ export default async function ParentPage({
     );
   }
 
-  // Linked, but no child is at a branch yet: nothing to read until they join one.
+  // Linked, but no branch is open to this parent: the child is at none yet, or
+  // (GO3B) at none that opened itself — the words never say which.
   if (session.children.length === 0) {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("subtitle")} action={linkAnother} />
+        {phoneQuestions}
         <EmptyState
           icon={<Users />}
           tone="info"
           title={t("noBranchTitle")}
           description={t("noBranch", { names: withoutBranch.map((child) => child.childName).join(locale === "ar" ? "، " : ", ") })}
         />
+        <MissingCenterHint />
       </div>
     );
   }
@@ -257,7 +268,7 @@ export default async function ParentPage({
   // R7b: "today" is the selected child's own centre's calendar day.
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
-  const [{ upcoming, past, homeworkSessions }, purchases] = await Promise.all([
+  const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
     loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
@@ -269,6 +280,13 @@ export default async function ParentPage({
         return rows.map((row) => ({ ...row, place: place.centerName, zone }));
       }),
     ).then((lists) => lists.flat().sort((a, b) => b.soldAt.getTime() - a.soldAt.getTime())),
+    // GO1 (D-GO1-9): what each of the child's branches has on record about the parent's
+    // consent — a branch's own record, so one read per branch; never a private workspace.
+    Promise.all(
+      sameChild(session.children, selected)
+        .filter((place) => !place.workspace)
+        .map(async (place) => ({ place, consent: await consentForChild(prisma, place.centerId, place.studentProfileId) })),
+    ),
   ]);
   const tNow = await getTranslations("ScheduleNow");
   const homeworkHref = (sessionId: string) =>
@@ -299,6 +317,7 @@ export default async function ParentPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} action={linkAnother} />
+      {phoneQuestions}
 
       {withoutBranch.length > 0 ? (
         <FormMessage tone="info">
@@ -306,27 +325,27 @@ export default async function ParentPage({
         </FormMessage>
       ) : null}
 
+      {/* GO1 (D-GO1-9): the portal's one write — only while a branch waits for it. */}
+      {consents.map(({ place, consent }) =>
+        consent?.state === "missing" ? (
+          <ChildConsentRequest
+            key={place.studentProfileId}
+            studentProfileId={place.studentProfileId}
+            child={place.childName}
+            branch={place.centerName}
+          />
+        ) : consent?.state === "received" && consent.at ? (
+          <p key={place.studentProfileId} className="text-xs text-text-secondary">
+            {t("consent.received", { child: place.childName, branch: place.centerName, date: formatDate(consent.at, locale) })}
+          </p>
+        ) : null,
+      )}
+
       {/* AA12 (T51, D-AA12-9): the child's session running now, at the top. */}
       <ScheduleNow rows={nowRows} heading="parent" />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        {session.children.length > 1 ? (
-          <ChildSelector
-            options={session.children.map((child) => ({
-              id: child.studentProfileId,
-              label: `${child.childName} · ${child.centerName}`,
-            }))}
-            selectedId={selected.studentProfileId}
-            label={t("childSelectorLabel")}
-          />
-        ) : (
-          <div>
-            <p className="text-xs font-medium text-text-secondary">{t("childSelectorLabel")}</p>
-            <p className="text-sm text-text-primary">
-              {selected.childName} · {selected.centerName}
-            </p>
-          </div>
-        )}
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <ChildHeading options={session.children} selected={selected} />
 
         <ParentDateFilter
           date={dateFilter}

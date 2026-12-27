@@ -1,5 +1,15 @@
 import { getLocale, getTranslations } from "next-intl/server";
-import { AlertTriangle, Building2, CalendarClock, GraduationCap, HeartHandshake, ReceiptText, TrendingUp, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  CalendarClock,
+  GraduationCap,
+  HeartHandshake,
+  MessageCircle,
+  ReceiptText,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { LinkButton } from "@/components/shared/link-button";
@@ -9,6 +19,7 @@ import { PageSection } from "@/components/shared/page-section";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
 import { Card, CardContent } from "@/components/ui/card";
+import { phoneCodeSender } from "@/lib/auth/phone-verification";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
@@ -112,6 +123,21 @@ export default async function AdminPlatformPage() {
           </div>
         </div>
       </PageSection>
+
+      {/* GO2: what the WhatsApp codes cost to track — shown once they are paid for, never a number. */}
+      {phoneCodeSender() === "meta" || dashboard.phoneCodes.month > 0 || dashboard.phoneCodes.failedMonth > 0 ? (
+        <PageSection title={t("phoneCodes.title")} description={t("phoneCodes.description")}>
+          <StatGrid count={2} dense>
+            <StatCard label={t("phoneCodes.today")} value={count(dashboard.phoneCodes.today)} icon={<MessageCircle className="size-4" />} />
+            <StatCard
+              label={t("phoneCodes.month")}
+              value={count(dashboard.phoneCodes.month)}
+              hint={t("phoneCodes.failed", { count: count(dashboard.phoneCodes.failedMonth) })}
+              icon={<MessageCircle className="size-4" />}
+            />
+          </StatGrid>
+        </PageSection>
+      ) : null}
 
       <PageSection title={t("people.title")} description={t("people.description")}>
         <div className="flex flex-col gap-4">

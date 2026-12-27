@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { expect, test as base, type Page } from "@playwright/test";
 
+import { phoneVerificationOn } from "../../lib/auth/phone-verification";
 import { E2E_USER_PREFIX, removeE2eUsers } from "../../scripts/lib/e2e-users";
 
 import { ACCOUNTS, passwordFor, storageStatePath, uniqueTag, type AccountKey } from "./accounts";
@@ -117,10 +118,18 @@ export async function expectHealthy(page: Page, locale: AppLocale) {
   await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
 }
 
+/**
+ * The sign-in form's first field. GO2 (D-GO2): it says "Mobile number or email"
+ * while phone codes are on, else "Email" — these journeys type the email in both.
+ */
+export function signInField(page: Page, locale: AppLocale) {
+  return page.getByLabel(t(locale, phoneVerificationOn() ? "Auth.fields.phoneOrEmail" : "Auth.fields.email"), { exact: true });
+}
+
 /** Signs in through the real login form; used by e2e/auth.setup.ts. */
 export async function signIn(page: Page, account: AccountKey, locale: AppLocale = "en") {
   await page.goto(`/${locale}/login`);
-  await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(ACCOUNTS[account].email);
+  await signInField(page, locale).fill(ACCOUNTS[account].email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(passwordFor(account));
   await page.getByRole("button", { name: t(locale, "Auth.login.submit"), exact: true }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 120_000 });

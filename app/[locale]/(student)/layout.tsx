@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { studentShell } from "@/app/[locale]/(student)/student-shell";
 import { AppShell } from "@/components/shell/app-shell";
+import { AreaMessages } from "@/components/shell/area-messages";
 
 /**
  * The student portal — gate and shell data in `studentShell()`, shared with
@@ -15,9 +16,11 @@ export default async function StudentLayout({
 }) {
   const frame = await studentShell();
   return (
-    <AppShell {...frame.props}>
-      {frame.lead}
-      {frame.replace ?? children}
-    </AppShell>
+    <AreaMessages area="student">
+      <AppShell {...frame.props}>
+        {frame.lead}
+        {frame.replace ?? children}
+      </AppShell>
+    </AreaMessages>
   );
 }

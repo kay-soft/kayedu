@@ -8,7 +8,7 @@ import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, tPattern, type AppLocale } from "./support/i18n";
-import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
+import { E2E_PASSWORD, acceptTerms, e2ePhone, signUp, signUpProjectOnly, skipPhoneStep } from "./support/signup";
 import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
@@ -39,11 +39,15 @@ const SETTINGS = [
   ["/settings/staff", "staff"],
   // AA14 (U2).
   ["/settings/hours", "hours"],
+  // GO4 (OD-4): the Owner's own.
+  ["/settings/export", "export"],
 ] as const;
 
 // AA14 (A3): an Owner has one signature for the whole center; a sibling branch only shows it.
 test("an Owner's signature is one row, used at every branch; Users & Roles lists them at the sibling", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
+  // Account opens inside the branch they work in; with none chosen it sends them to choose one.
+  await selectBranch(page, appLocale);
   await page.goto(`/${appLocale}/account`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(tPattern(appLocale, "Signatures.owner.usedAcross")).first()).toBeVisible();
@@ -68,7 +72,8 @@ test("@write Opening hours: a special day comes and goes; Copy to all days fills
 
     await page.locator("#hours-6-opens").click();
     await page.getByRole("option", { name: formatTime("09:00", appLocale), exact: true }).click();
-    const copy = page.getByRole("button", { name: msg("Settings.hours.copyAll"), exact: false });
+    // Named by its day since UI1 ("Copy Saturday's hours to all days"); the first row is Saturday, day 6.
+    const copy = page.getByRole("button", { name: tPattern(appLocale, "Settings.hours.copyAllFrom") });
     await copy.first().click();
     await expect(page.locator("#hours-0-opens")).toContainText(formatTime("09:00", appLocale));
 
@@ -101,7 +106,7 @@ test("@write Opening hours: a special day comes and goes; Copy to all days fills
 });
 
 // U5: Settings → Branches is gone — only a platform admin manages branches.
-test("every settings screen renders, and its sub-nav lists all ten (no Branches)", async ({ as, appLocale, msg }) => {
+test("every settings screen renders, and its sub-nav lists all eleven (no Branches)", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
   await selectBranch(page, appLocale);
   for (const [route] of SETTINGS) {
@@ -312,12 +317,14 @@ test("@write invite journey: a guest registers from the link with no intent card
     await guest.getByLabel(msg("Auth.fields.phone"), { exact: true }).fill(e2ePhone());
     await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
     await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await acceptTerms(guest, appLocale); // GO1: invited staff agree too; nobody asks them their age
     const toast = guest
       .getByText(msg("Auth.invite.acceptedToast", { role: msg("Roles.RECEPTIONIST"), branch: SEED.downtown }), { exact: true })
       .first()
       .waitFor({ state: "visible", timeout: 120_000 });
     await guest.getByRole("button", { name: msg("Auth.register.submit"), exact: true }).click();
     await toast;
+    await skipPhoneStep(guest, appLocale); // GO2: only while phone codes are on
     await guest.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
     await expectHealthy(guest, appLocale);
 
@@ -346,6 +353,7 @@ test("@write invite journey: an invitee already signed in with the invited email
     .waitFor({ state: "visible", timeout: 120_000 });
   await page.goto(link);
   await toast;
+  await skipPhoneStep(page, appLocale); // GO2: only while phone codes are on
   await page.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("button", { name: msg("Auth.invite.accept"), exact: true })).toHaveCount(0);

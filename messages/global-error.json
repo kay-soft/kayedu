@@ -1,0 +1,14 @@
+{
+  "en": {
+    "title": "This screen didn’t load",
+    "description": "Something broke on our side. Try again — if it keeps happening, tell your branch owner.",
+    "retry": "Try again",
+    "home": "Go to your home screen"
+  },
+  "ar": {
+    "title": "تعذّر تحميل هذه الشاشة",
+    "description": "حدث خلل من جانبنا. حاول مرة أخرى — وإن تكرر الأمر فأبلغ مالك الفرع.",
+    "retry": "إعادة المحاولة",
+    "home": "الذهاب إلى شاشتك الرئيسية"
+  }
+}

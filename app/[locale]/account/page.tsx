@@ -11,6 +11,7 @@ import {
   AssistantSection,
   DefaultSubjectSection,
   FamilySection,
+  PhoneRecordsSection,
   PremiumSection,
   PrivateClassSection,
   SignatureSection,
@@ -22,15 +23,20 @@ import { AppShell } from "@/components/shell/app-shell";
 import { shellFrameFor } from "@/components/shell/experience-frame";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { OpenRoleSwitcherButton } from "@/components/shell/open-role-switcher-button";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { emailChangeMode } from "@/lib/auth/auth-config";
+import { emailChangeMode, parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
+import { accountPhone, phoneToConfirm, phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
+import { asksAboutChildren } from "@/lib/db/parents";
+import { alsoStudiesState } from "@/lib/db/phone-questions";
+import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { HubShell } from "@/components/shell/hub-shell";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
@@ -61,7 +67,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass, alsoStudies, asksIfChild] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
@@ -70,6 +76,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
     shellExperiences(user.id, null),
     // Z3 (D-Z03 item 1): who is offered "Join a private class".
     offersPrivateClassJoinTo(user),
+    // GO3 (D-GO3-8): "off" is a parent who is not asked about student records.
+    alsoStudiesState(prisma, user),
+    parentPhoneAutoLinkEnabled() ? asksAboutChildren(prisma, user.id) : false,
   ]);
   const defaultRow = experiences?.defaultKey
     ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
@@ -93,7 +102,11 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               lastName={user.lastName}
               firstNameAr={user.firstNameAr ?? ""}
               lastNameAr={user.lastNameAr ?? ""}
-              phone={user.phone ?? ""}
+              phone={accountPhone(user) ?? ""}
+              // GO2 (D-GO2): said only where phones are verified, and only for an account that has one.
+              phoneState={phoneVerificationOn() && accountPhone(user) ? (phoneToConfirm(user) ? "unconfirmed" : "confirmed") : null}
+              asksAboutRecords={signupPhoneAutoLinkEnabled() && alsoStudies !== "off"}
+              asksAboutChildren={asksIfChild}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 
@@ -162,12 +175,14 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
           </div>
           {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
           <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            {/* GO3 (D-GO3): whose records a branch wrote this account's number on. */}
+            <PhoneRecordsSection user={user} />
             <StudyDetailsSection user={user} />
             <FamilySection user={user} />
           </div>
         </div>
 
-        <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
+        <PageSection id="security" title={t("securitySection")} description={t("securitySectionDescription")}>
           {/* Two columns: Password is about as tall as Email and Other devices together,
               so those two stack beside it and the bottoms line up. Below lg it is one
               column in the order Email, Password, Other devices. */}
@@ -185,6 +200,18 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             </div>
             <AccountPasswordForm />
           </div>
+        </PageSection>
+
+        {/* GO1: the two texts, and the version this person agreed to. */}
+        <PageSection
+          title={t("legal.title")}
+          description={
+            user.termsVersion && user.termsAcceptedAt
+              ? t("legal.agreed", { version: user.termsVersion, date: formatDate(user.termsAcceptedAt, locale) })
+              : t("legal.notAgreed")
+          }
+        >
+          <LegalLinks className="-ms-3 justify-start" />
         </PageSection>
       </div>
   );

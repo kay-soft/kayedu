@@ -1,6 +1,7 @@
 import { hasLocale } from "next-intl";
 import { getRequestConfig } from "next-intl/server";
 import { FORMATS } from "./formats";
+import { messageFallback, reportMessageError } from "./missing-message";
 import { routing } from "./routing";
 
 export default getRequestConfig(async ({ requestLocale }) => {
@@ -13,5 +14,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
     locale,
     messages: (await import(`../../messages/${locale}.json`)).default,
     formats: FORMATS,
+    onError: reportMessageError,
+    getMessageFallback: messageFallback,
   };
 });

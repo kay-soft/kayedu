@@ -192,11 +192,30 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // GO2 (D-GO2): the reader's own sign-in — nothing to fill in.
+      case "PASSWORD_RESET":
+      case "PHONE_REMOVED": {
+        text = t(`kinds.${row.kind}`);
+        break;
+      }
       // Z13 (D-Z13): "Your account is linked to <branch>'s record" (the
       // person), and "<name> signed up and was linked to their record at
       // <branch>" (the branch's OWNERs and MANAGERs — its own record's name).
       case "ACCOUNT_LINKED": {
         text = t("kinds.ACCOUNT_LINKED", { branch });
+        break;
+      }
+      // GO3 (D-GO3): "<branch> has a record with your phone number", a record
+      // the branch took off the reader's account, and a student's new number —
+      // the branch's own record's name, as ACCOUNT_LINKED_BRANCH reads it.
+      case "PHONE_RECORD_FOUND":
+      case "RECORD_UNLINKED": {
+        text = t(`kinds.${row.kind}`, { branch });
+        break;
+      }
+      case "STUDENT_NEW_NUMBER": {
+        const name = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        text = t("kinds.STUDENT_NEW_NUMBER", { name: name ? isolate(name) : fallback, branch });
         break;
       }
       case "ACCOUNT_LINKED_BRANCH": {
@@ -205,17 +224,21 @@ export async function presentNotifications(
         break;
       }
       // AA9 (D-AA9, T8): a parent phone linked a parent and a child — each is
-      // told the other's account name, read now (ids only in the row).
+      // told the other's name, read now (ids only in the row). GO3B: the child's
+      // comes from a record the parent can see (D-GO3B-4), and one more branch
+      // names that branch alone (D-GO3B-3).
       case "FAMILY_AUTO_LINKED":
-      case "FAMILY_AUTO_LINKED_STUDENT": {
-        const otherId = row.kind === "FAMILY_AUTO_LINKED" ? payload.studentUserId : payload.parentUserId;
-        const other = otherId ? subjects.accounts.get(otherId) : undefined;
-        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback });
+      case "FAMILY_BRANCH_OPENED":
+      case "FAMILY_AUTO_LINKED_STUDENT":
+      case "FAMILY_BRANCH_OPENED_STUDENT": {
+        const childId = payload.studentUserId;
+        const other = childId ? (subjects.children.get(childId) ?? subjects.accounts.get(childId)) : subjects.accounts.get(payload.parentUserId ?? "");
+        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback, branch });
         break;
       }
       // AA10 (T33): "<name> joined <workspace> through your registration link".
       case "WORKSPACE_JOINED": {
-        const name = row.centerId && payload.studentProfileId ? subjects.workspaceProfiles.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        const name = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
         text = t("kinds.WORKSPACE_JOINED", { name: name ? isolate(name) : fallback, workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback });
         break;
       }

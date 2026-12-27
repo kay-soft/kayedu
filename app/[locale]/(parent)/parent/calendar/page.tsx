@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Users } from "lucide-react";
 
-import { ChildSelector } from "@/app/[locale]/(parent)/parent/child-selector";
+import { ChildHeading } from "@/app/[locale]/(parent)/parent/child-heading";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
@@ -98,23 +98,7 @@ export default async function ParentCalendarPage({
     <div className="flex flex-col gap-6">
       <PageHeader title={t("parentTitle")} description={t("parentSubtitle")} />
 
-      {session.children.length > 1 ? (
-        <ChildSelector
-          options={session.children.map((child) => ({
-            id: child.studentProfileId,
-            label: `${child.childName} · ${child.centerName}`,
-          }))}
-          selectedId={selected.studentProfileId}
-          label={tParent("childSelectorLabel")}
-        />
-      ) : (
-        <div>
-          <p className="text-xs font-medium text-text-secondary">{tParent("childSelectorLabel")}</p>
-          <p className="text-sm text-text-primary">
-            {selected.childName} · {selected.centerName}
-          </p>
-        </div>
-      )}
+      <ChildHeading options={session.children} selected={selected} />
 
       {/* The child selector changes the whole calendar: one region dims it. */}
       <ResultsRegion>

@@ -3,7 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { supabaseCookieOptions, supabaseEnv } from "@/lib/supabase/env";
 import { storedAccessToken } from "@/lib/supabase/stored-session";
 import { isSessionCutOff, latestSessionEndReason, readSessionClaims } from "@/lib/auth/session-cutoff";
-import { accountRestriction, isRestrictionExempt, restrictedPath } from "@/lib/auth/account-status";
+import { accountRestriction, isRestrictionExempt, restrictedPath, termsQuestionPath } from "@/lib/auth/account-status";
 import { routing } from "@/lib/i18n/routing";
 import { ROUTES } from "@/lib/routes";
 import { prisma } from "@/lib/db/client";
@@ -132,11 +132,19 @@ async function restrictedRedirect(request: NextRequest, authId: string): Promise
   try {
     const user = await prisma.user.findUnique({
       where: { authId },
-      select: { bannedAt: true, mustChangePassword: true },
+      select: { bannedAt: true, mustChangePassword: true, termsVersion: true },
     });
     const restriction = accountRestriction(user);
-    if (!restriction) return null;
     const { locale, path } = splitLocale(request);
+    if (!restriction) {
+      // GO1 (D-GO1-5): a new final version of the legal pages is asked about
+      // once, on the next page opened — then back to where they were going.
+      const question = isPrefetch(request) ? null : termsQuestionPath(user, path);
+      if (!question) return null;
+      const target = new URL(`/${locale}${question}`, request.url);
+      target.searchParams.set("next", `${path}${request.nextUrl.search}`);
+      return NextResponse.redirect(target);
+    }
     if (isRestrictionExempt(path, restriction)) return "restricted";
     return NextResponse.redirect(new URL(`/${locale}${restrictedPath(restriction)}`, request.url));
   } catch (error) {

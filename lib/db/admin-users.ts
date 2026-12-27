@@ -23,13 +23,16 @@ import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { PLATFORM_CENTER } from "./platform.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
+import { dedupeKeys } from "../notifications/kinds.ts";
+import { notify } from "./notifications.ts";
+import { lockPhone } from "./phone-release.ts";
 import { SEARCH_ORDER_CAP, inIdOrder } from "./people-search.ts";
 
 /**
  * **The platform admin's accounts console (Y19, D-Y19)** — Users, one user's
  * page, Owners, the abuse watch, and the account-support writers: ban, unban,
- * sign out everywhere, a temporary password, and editing the platform name,
- * contact phone, language and account grade.
+ * sign out everywhere, a temporary password, releasing a phone (GO2), and
+ * editing the platform name, contact phone, language and account grade.
  *
  * Every function starts by loading the acting user fresh and refusing
  * `forbidden` unless they are a platform admin — whatever the caller checked
@@ -58,6 +61,8 @@ export const ADMIN_USER_AUDIT_ACTIONS = {
   update: "platform.user.update",
   signOut: "platform.user.signOut",
   temporaryPassword: "platform.user.temporaryPassword",
+  // GO2 (D-GO2).
+  phoneRelease: "platform.user.phone.release",
 } as const;
 
 export { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS };
@@ -312,6 +317,10 @@ const DETAIL_SELECT = {
   lastNameAr: true,
   email: true,
   phone: true,
+  // GO2 (D-GO2): confirmed or not, and the numbers released from this account — never which.
+  phoneConfirmedAt: true,
+  pendingPhone: true,
+  phoneReleases: { orderBy: { releasedAt: "desc" }, take: 5, select: { id: true, reason: true, releasedAt: true } },
   contactPhone: true,
   createdAt: true,
   locale: true,
@@ -597,6 +606,8 @@ export type BanError = "forbidden" | "accountNotFound" | "selfBan" | "adminTarge
 export type UnbanError = "forbidden" | "accountNotFound" | "notBanned" | "stale";
 export type SupportError = "forbidden" | "accountNotFound" | "self" | "adminTarget" | "noLogin" | "failed";
 
+export type PhoneReleaseError = "forbidden" | "accountNotFound" | "self" | "noPhone" | "reasonRequired" | "reasonTooLong" | "stale";
+
 export type AdminWriteResult<E extends string> = { ok: true } | { ok: false; error: E };
 
 /**
@@ -635,6 +646,59 @@ export async function banUser(
       entityType: "User",
       entityId: input.userId,
       after: { bannedAt: now.toISOString() },
+    });
+    return { ok: true };
+  });
+}
+
+/**
+ * **"Release this number" (GO2, D-GO2)** — for a number that now belongs to
+ * someone else. The account loses only its phone: its records, links, email and
+ * password stay, and it is told. The new owner can then sign up with the number
+ * and confirm it.
+ *
+ * From this moment every record that already carried the number stops speaking
+ * for it (`lib/db/phone-release.ts`): it links nothing until the centre writes
+ * it again. The release is dated by the database's clock, like those records,
+ * and taken under the number's own lock, so it cannot cross a confirmation.
+ *
+ * The reason stays on the `PhoneRelease` row; the audit row
+ * `platform.user.phone.release` carries ids only. Not on your own account — a
+ * platform admin changes their own number in Account.
+ */
+export async function releasePhone(
+  db: Db,
+  input: { actorUserId: string | null | undefined; userId: string; reason: string; now?: Date },
+): Promise<AdminWriteResult<PhoneReleaseError>> {
+  const now = input.now ?? new Date();
+  return runInTransaction(db, async (tx): Promise<AdminWriteResult<PhoneReleaseError>> => {
+    if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
+    const reason = input.reason.trim();
+    if (!reason) return { ok: false, error: "reasonRequired" };
+    if (reason.length > BAN_REASON_MAX) return { ok: false, error: "reasonTooLong" };
+    if (input.userId === input.actorUserId) return { ok: false, error: "self" };
+    const target = await tx.user.findUnique({ where: { id: input.userId }, select: { phone: true, authId: true } });
+    if (!target) return { ok: false, error: "accountNotFound" };
+    if (!target.phone) return { ok: false, error: "noPhone" };
+
+    await lockPhone(tx, target.phone);
+    const { count } = await tx.user.updateMany({ where: { id: input.userId, phone: target.phone }, data: { phone: null, phoneConfirmedAt: null } });
+    if (count !== 1) return { ok: false, error: "stale" };
+    await tx.phoneCode.deleteMany({ where: { phone: target.phone } });
+    await tx.$executeRaw`
+      INSERT INTO "PhoneRelease" ("id", "phone", "userId", "releasedBy", "reason", "releasedAt")
+      VALUES (gen_random_uuid()::text, ${target.phone}, ${input.userId}, ${input.actorUserId!}, ${reason}, timezone('utc', clock_timestamp()))`;
+    if (target.authId) {
+      await notify(tx, [{ userId: input.userId, kind: "PHONE_REMOVED", centerId: null, payload: {}, dedupeKey: dedupeKeys.phoneRemoved(now) }]);
+    }
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: input.actorUserId!,
+      action: ADMIN_USER_AUDIT_ACTIONS.phoneRelease,
+      entityType: "User",
+      entityId: input.userId,
+      before: { phoneSet: true },
+      after: { phoneSet: false },
     });
     return { ok: true };
   });

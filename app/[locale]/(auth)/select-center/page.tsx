@@ -4,6 +4,7 @@ import { Building2, Check, ChevronLeft, GraduationCap } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { switchExperienceAction } from "@/app/[locale]/(auth)/actions";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { SignOutButton } from "@/components/shell/sign-out-button";
 import { AnchorButton } from "@/components/shared/link-button";
 import { AuthCard } from "@/components/shared/auth-card";
@@ -154,6 +155,8 @@ export default async function SelectCenterPage({
   return (
     <div className="flex flex-col gap-4">
       {stale ? <ForgetStaleExperience /> : null}
+      {/* GO3 (D-GO3-2): "a center has a record with your phone number". */}
+      <PhoneQuestionsNotice userId={user!.id} next="/" />
       <AuthCard
         // With nothing to choose, the title says so (DES, docs/04 §12).
         title={connected ? (hasPortal ? t("titleExperiences") : t("title")) : t("emptyTitle")}

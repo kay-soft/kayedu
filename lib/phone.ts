@@ -27,6 +27,17 @@ export const LEGACY_PHONE_PATTERN = "^01[0125][0-9]{8}$";
  */
 export const MIGRATABLE_PHONE_PATTERN = "^(0|20)1[0125][0-9]{8}$";
 
+/** How long a phone field may be: a full number with its spaces, brackets and hidden marks (GO3; 20 cut a pasted one short). */
+export const PHONE_INPUT_MAX = 40;
+
+/** What a paste brings along unseen: direction marks, zero-width characters, a byte-order mark (GO3). */
+const HIDDEN_MARKS = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\u061c\ufeff]/g;
+
+/** Typed or pasted text without its hidden marks — a number copied from WhatsApp or Excel often carries some. */
+export function withoutHiddenMarks(input: string): string {
+  return input.replace(HIDDEN_MARKS, "");
+}
+
 /** Only the digits of what was typed, in ASCII. */
 export function typedDigits(input: string): string {
   return toAsciiDigits(input).replace(/[^\d]/g, "");
@@ -34,6 +45,8 @@ export function typedDigits(input: string): string {
 
 /** The 10-digit national number (`1012345678`), or null when it is not an Egyptian mobile. */
 function nationalNumber(input: string | null | undefined): string | null {
+  // An address that happens to hold a number is an email, never a phone.
+  if (input?.includes("@")) return null;
   let national = typedDigits(input ?? "");
   if (national.startsWith("0020")) national = national.slice(4);
   else if (national.startsWith("20") && national.length > 11) national = national.slice(2);
@@ -43,9 +56,11 @@ function nationalNumber(input: string | null | undefined): string | null {
 
 /**
  * Egyptian mobile numbers to the one stored form, E.164 `+20XXXXXXXXXX`:
- * `01012345678`, `1012345678`, `+201012345678`, `00201012345678` and
- * `201012345678` — with any spaces, dashes, dots or brackets, in ASCII,
- * Arabic-Indic (٠-٩) or Persian (۰-۹) digits — are all the same person.
+ * `01012345678`, `1012345678` (Excel drops the first zero), `+201012345678`,
+ * `00201012345678`, `201012345678` and `+20 01012345678` — with any spaces,
+ * dashes, dots, brackets or hidden marks, in ASCII, Arabic-Indic (٠-٩) or
+ * Persian (۰-۹) digits — are all the same number. `check:phone-match` lists
+ * the shapes and tries each one everywhere a phone is typed or searched.
  * Returns null for anything that is not an Egyptian mobile (010/011/012/015).
  */
 export function normalizePhone(input: string | null | undefined): string | null {
@@ -81,7 +96,7 @@ const PHONE_SHAPED = /^[\d\s+\-().٠-٩۰-۹]+$/;
 
 /** Whether typed text is written like a phone (`+20 100 123`, `0100-`, `٠١٠٠`) rather than a name. */
 export function looksLikePhone(query: string): boolean {
-  return PHONE_SHAPED.test(query.trim());
+  return PHONE_SHAPED.test(withoutHiddenMarks(query).trim());
 }
 
 /**
@@ -89,9 +104,9 @@ export function looksLikePhone(query: string): boolean {
  * pickers). A full number would go through `normalizePhone`; a *prefix or
  * tail* of one cannot, so this keeps whatever was typed, in ASCII digits, and
  * drops only the Egypt prefix a person adds out of habit: `+20 100…`,
- * `0020100…` and `20100…` all search as `100…`, exactly as `0100…` does.
- * Local numbers never start with 20, so the prefix is only dropped before a
- * mobile prefix (10/11/12/15). Empty when no digits were typed.
+ * `0020100…` and `20100…` all search as `100…`, exactly as `0100…` does, and
+ * `+20 0100…` (GO3) as `0100…`. Local numbers never start with 20, so the
+ * prefix is only dropped before a mobile prefix (10/11/12/15, or 010…). Empty when no digits were typed.
  *
  * The result is always a substring of the stored E.164 form whenever it is a
  * substring of the local `01…` form — `+20` is followed by the national
@@ -99,7 +114,7 @@ export function looksLikePhone(query: string): boolean {
  * search match on the stored column directly.
  */
 export function phoneSearchDigits(input: string): string {
-  return typedDigits(input).replace(/^(?:00)?20(?=1[0125])/, "");
+  return typedDigits(input).replace(/^(?:00)?20(?=0?1[0125])/, "");
 }
 
 /**

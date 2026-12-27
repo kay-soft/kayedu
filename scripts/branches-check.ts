@@ -1054,7 +1054,7 @@ async function checkDeleteAndRestore() {
     data: scopedData(target.id, { userId: child.id, studentCode: "U5-CHILD", firstName: "C", lastName: "u5" }),
   });
   const parent = await person("parent");
-  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "LEGACY_VERIFIED" } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
   await prisma.centerSettings.update({ where: { centerId: target.id }, data: { publicListing: true } });
 
   // Blockers on their own branches.

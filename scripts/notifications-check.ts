@@ -449,7 +449,7 @@ async function checkAssessmentNotices() {
   const blocked = await makeStudentIn("blocked", classPublish.id, "BLOCKED");
   const notEnrolled = await makeStudentIn("not-enrolled", null);
   const parent = await makeUser("w3b-parent");
-  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: enrolled.user.id, source: "LEGACY_VERIFIED" } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: enrolled.user.id, source: "STUDENT_INVITE" } });
 
   const examId = await newExam(classPublish.id, 2 * HOUR_MS);
   const unreadBefore = await countUnread(prisma, enrolled.user.id, await fullReach(enrolled.user.id, T, { unreadOnly: true }));
@@ -1255,7 +1255,7 @@ async function checkAnnouncements() {
     ],
   });
   await prisma.studentProfile.create({ data: { userId: student.id, centerId: branch.id, studentCode: "Y22-N-1", firstName: "N", lastName: "student", active: true } });
-  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, status: "ACTIVE", source: "STUDENT_INVITE" } });
   await prisma.$transaction((tx) =>
     createPersonalWorkspace(tx, { owner: { id: wsTeacher.id, firstName: "N", lastName: "ws-teacher", email: wsTeacher.email, phone: null }, name: `${STEM} y22 workspace` }),
   );
@@ -1371,7 +1371,7 @@ async function checkAnnouncements() {
   check("The student had not: it is gone from their bell — hidden, not deleted",
     !(await visibleIds(student.id)).includes(ids.EVERYONE) && (await ours(student.id)).includes(ids.EVERYONE));
   const lateParent = await user("late-parent", { createdAt: before });
-  await prisma.familyLink.create({ data: { parentUserId: lateParent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await prisma.familyLink.create({ data: { parentUserId: lateParent.id, studentUserId: student.id, status: "ACTIVE", source: "STUDENT_INVITE" } });
   await syncAnnouncementNotices(prisma, { userId: lateParent.id, createdAt: lateParent.createdAt }, now);
   check("A first read after the unpublish is never given it", JSON.stringify(await ours(lateParent.id)) === JSON.stringify(want("PARENTS")));
   const unpublishRow = await prisma.auditLog.findFirst({ where: { action: "platform.announcement.unpublish", entityId: ids.EVERYONE } });

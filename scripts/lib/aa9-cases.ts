@@ -36,6 +36,7 @@ import {
 } from "../../lib/db/people-import.ts";
 import { writeNewStudent } from "../../lib/db/student-writes.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
+import { unpacksWithin } from "../../lib/xlsx-guard.ts";
 import { deleteAuditRows } from "./audit-maintenance.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
@@ -56,7 +57,7 @@ async function freePhone(prisma: PrismaClient): Promise<string> {
 const national = (phone: string) => `0${phone.slice(3)}`;
 
 /** The template texts, as the route builds them (both headers from the messages). */
-function importTexts(kind: ImportKind, locale: "ar" | "en"): ImportTexts {
+export function importTexts(kind: ImportKind, locale: "ar" | "en"): ImportTexts {
   const en = messages("en").PeopleImport;
   const ar = messages("ar").PeopleImport;
   const own = locale === "ar" ? ar : en;
@@ -122,6 +123,27 @@ export async function peopleImportCases(prisma: PrismaClient, check: Check): Pro
         (await parseImportFile("students", new Uint8Array([1, 2, 3]), textsAr.headers)).ok === false &&
         (await parseImportFile("students", new Uint8Array(IMPORT_LIMITS.maxBytes + 1), textsAr.headers)).ok === false,
     );
+    // GO1: `exceljs` runs on a forced `uuid` (package.json "overrides"). Each
+    // template, in each language, is written, opened, filled, saved and read back.
+    for (const kind of ["students", "teachers"] as const) {
+      for (const locale of ["en", "ar"] as const) {
+        const texts = importTexts(kind, locale);
+        const columns = kind === "students" ? STUDENT_COLUMNS : TEACHER_COLUMNS;
+        const bytes = await buildImportTemplate(kind, texts, lists);
+        const opened = new ExcelJS.Workbook();
+        await opened.xlsx.load(bytes as unknown as ArrayBuffer);
+        const first = opened.worksheets[0];
+        const headersRight = columns.every((column, index) => first.getRow(1).getCell(index + 1).text === texts.headers[column.key][locale]);
+        first.getRow(2).values = ["Mona", "Adel", "منى", "عادل"];
+        const saved = new Uint8Array(await opened.xlsx.writeBuffer());
+        const readBack = await parseImportFile(kind, saved, texts.headers);
+        check(
+          `GO1: the ${kind} template in ${locale} opens, fills and reads back, its ${columns.length} headers in that language, under the 40 MB guard`,
+          headersRight && unpacksWithin(saved, IMPORT_LIMITS.maxUnpackedBytes) && readBack.ok && readBack.rows.length === 1 &&
+            readBack.rows[0].values.firstName === "Mona" && readBack.rows[0].values.lastNameAr === "عادل",
+        );
+      }
+    }
     const big = new ExcelJS.Workbook();
     const bigSheet = big.addWorksheet("x");
     bigSheet.getRow(1).values = STUDENT_COLUMNS.map((column) => textsAr.headers[column.key].en);
@@ -424,7 +446,7 @@ export async function familyAutoLinkCases(prisma: PrismaClient, check: Check): P
     const capParent = await person({ phone: capPhone, login: true });
     const capKid = await studentAt(branch.id, (await person()).id, capPhone);
     for (let index = 0; index < 3; index += 1) {
-      await prisma.familyLink.create({ data: { parentUserId: (await person()).id, studentUserId: capKid.userId, source: "LEGACY_VERIFIED" } });
+      await prisma.familyLink.create({ data: { parentUserId: (await person()).id, studentUserId: capKid.userId, source: "STUDENT_INVITE" } });
     }
     const capped = await saved(branch.id, capKid.id);
     check(

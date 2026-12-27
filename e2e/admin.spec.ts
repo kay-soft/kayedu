@@ -13,7 +13,7 @@ import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED, uniqueTag } from "./support/accounts";
-import { expect, expectHealthy, test } from "./support/fixtures";
+import { expect, expectHealthy, signInField, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
@@ -405,7 +405,7 @@ test("@write users: find by phone, ban and unban, temporary password forces a ch
     const temporary = await passwordField.inputValue();
 
     await page.goto(`/${appLocale}/login`);
-    await page.getByLabel(msg("Auth.fields.email"), { exact: true }).fill(email);
+    await signInField(page, appLocale).fill(email);
     await page.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(temporary);
     await page.getByRole("button", { name: msg("Auth.login.submit"), exact: true }).click();
     await expect(page).toHaveURL(/\/change-password$/, { timeout: 120_000 });

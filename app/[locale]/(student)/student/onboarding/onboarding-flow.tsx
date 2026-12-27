@@ -17,6 +17,7 @@ import { StudyPicker } from "@/components/student/study-picker";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useRouter } from "@/lib/i18n/navigation";
+import { PHONE_INPUT_MAX } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import type { StudyPickerData } from "@/lib/student-grade-options";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -176,7 +177,7 @@ function ParentStep({ studentName }: { studentName: string }) {
               dir="ltr"
               placeholder="01012345678"
               required
-              maxLength={20}
+              maxLength={PHONE_INPUT_MAX}
             />
           </Field>
           <div className="grid gap-2 sm:flex sm:flex-wrap">

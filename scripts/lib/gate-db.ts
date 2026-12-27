@@ -47,6 +47,11 @@
  *    (`sweepUsers: false`) is capped at `GATE_DESK_CONNECTION_LIMIT`
  *    connections; the main client keeps `DATABASE_URL`'s `connection_limit`.
  *
+ * 7. **A gate never reads a developer's phone or bot-check settings (GO2).** An
+ *    `.env` with test mode or WhatsApp keys would turn phone verification on
+ *    under every gate, and could send a real, paid message. They are blanked
+ *    here; a gate that proves verification passes its own environment.
+ *
  * Shared dev database rules still hold (CLAUDE.md rule 7): nothing here
  * resets, truncates or touches a row the run did not create.
  */
@@ -185,7 +190,19 @@ function recordCreatedUsers(operation: string, args: unknown, result: unknown, i
   }
 }
 
+/** GO2: what decides whether phones are verified and whether a message is sent (point 7). */
+const OUTSIDE_SERVICE_KEYS = [
+  "PHONE_CODE_ON_SCREEN",
+  "PHONE_CODE_CONSOLE",
+  "WHATSAPP_ACCESS_TOKEN",
+  "WHATSAPP_PHONE_NUMBER_ID",
+  "TURNSTILE_SITE_KEY",
+  "TURNSTILE_SECRET_KEY",
+] as const;
+
 export async function gatePrisma(options: GateOptions = {}): Promise<PrismaClient> {
+  // Blank, not deleted: Prisma would read a missing one back from `.env`.
+  for (const key of OUTSIDE_SERVICE_KEYS) process.env[key] = "";
   if (!options.readOnly) assertSafeToWrite(`npm run check:${gateName.replace(/-check$/, "")}`);
   // G2: a race's other desk (`sweepUsers: false`) never runs more than three
   // operations at once, so it gets GATE_DESK_CONNECTION_LIMIT connections, not

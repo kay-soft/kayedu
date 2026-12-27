@@ -56,6 +56,27 @@ export function useActionFeedback<S extends ResultState>(
   }, [state, success, error, draft]);
 }
 
+/**
+ * The feedback of a control that **leaves the page with its own answer** (GO3):
+ * a question that disappears once it is answered, a card that is not there
+ * after its button. Its component is gone in the same render that would have
+ * delivered the state, so `useActionFeedback` never runs; this says the result
+ * as it arrives instead. Otherwise it is `useGuardedActionState`.
+ */
+export function useDepartingActionState<S extends ResultState>(
+  action: (state: Awaited<S>, formData: FormData) => S | Promise<S>,
+  initialState: Awaited<S>,
+  { success, error }: { success: (status: string) => string | null; error: (key: string) => string },
+) {
+  return useGuardedActionState<S>(async (previous, formData) => {
+    const answer = await action(previous, formData);
+    const said = answer?.status ? success(answer.status) : null;
+    if (said) notify("success", said);
+    else if (answer?.error) notify("error", error(answer.error));
+    return answer;
+  }, initialState);
+}
+
 /** True for a fetch that never reached the server (offline, DNS, reset). */
 function isNetworkFailure(cause: unknown): boolean {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true;

@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { Role } from "@prisma/client";
@@ -8,6 +7,8 @@ import type { Role } from "@prisma/client";
 import { signUpAction, type AuthFormState } from "@/app/[locale]/(auth)/actions";
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { IntentCards, type SignupIntentValue } from "@/app/[locale]/(auth)/register/intent-cards";
+import { Under15Question, type Under15Answer } from "@/app/[locale]/(auth)/register/under-15-question";
+import { AcceptTermsBox } from "@/components/legal/accept-terms-box";
 import { Field } from "@/components/shared/field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
@@ -24,7 +25,8 @@ import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
 import { DraftNote } from "@/components/shared/draft-note";
-import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
+import { TurnstileField } from "@/components/auth/turnstile-field";
 
 const initialState: AuthFormState = {};
 
@@ -35,6 +37,9 @@ function RegisterFormFields({
   subjects = [],
   invite,
   phoneLinks,
+  childLinks,
+  confirmsPhone,
+  turnstileKey,
 }: {
   next?: string;
   defaultEmail?: string;
@@ -47,8 +52,13 @@ function RegisterFormFields({
    * "I'm joining as", and its email is fixed (the invitation is bound to it).
    */
   invite?: { token: string; email: string; branch: string; role: Role };
-  /** UI2 (D-UI2-2): SIGNUP_PHONE_AUTOLINK — off, the form does not promise the link. */
+  /** SIGNUP_PHONE_AUTOLINK (D-UI2-2, GO3): off, nobody is asked "is this you?" and the form does not say so. */
   phoneLinks: boolean;
+  /** GO3B (D-GO3B-10): a parent is asked "is this your child?" about the number (PARENT_PHONE_AUTOLINK). */
+  childLinks: boolean;
+  /** GO2 (D-GO2): the number is confirmed with a WhatsApp code after this form. */
+  confirmsPhone: boolean;
+  turnstileKey: string | null;
 }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
@@ -56,7 +66,10 @@ function RegisterFormFields({
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
   useDraftSaved(state.status ? state : null);
-  const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
+  // AA3: kept across a language switch, like every other field here.
+  const [intent, setIntent] = useDraftState<SignupIntentValue | null>("signupIntent", defaultIntent);
+  // GO1 (D-GO1-6): a student's own answer; nothing is picked for them.
+  const [under15, setUnder15] = useDraftState<Under15Answer | null>("under15", null);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
   const form = useKeptForm({
@@ -99,6 +112,11 @@ function RegisterFormFields({
         />
       )}
 
+      {/* GO1 (D-GO1-6): one question, only for a student. No birth date. */}
+      {!invite && intent === "STUDENT" ? (
+        <Under15Question value={under15} onChange={setUnder15} error={fieldError("under15")} />
+      ) : null}
+
       {/* AA4 (T35): only a teacher is asked, and may leave it for later. */}
       {!invite && intent === "TEACHER" && subjects.length > 0 ? (
         <Field
@@ -127,10 +145,9 @@ function RegisterFormFields({
         translateOther={(key) => tErrors(key)}
       />
 
-      {/* Z13 (D-Z13): the account's phone — required. A branch that already
-          registered this number is linked at once (lib/db/account-link.ts), where
-          SIGNUP_PHONE_AUTOLINK is on. */}
-      <Field id="phone" label={t("fields.phone")} hint={t(phoneLinks ? "register.phoneHint" : "register.phoneHintPlain")} error={fieldError("phone")}>
+      {/* Z13 (D-Z13): the account's phone — required. */}
+      <div className="flex flex-col gap-1">
+      <Field id="phone" label={t("fields.phone")} hint={t(confirmsPhone ? "register.phoneHintConfirm" : "register.phoneHintPlain")} error={fieldError("phone")}>
         <Input
           id="phone"
           name="phone"
@@ -143,6 +160,11 @@ function RegisterFormFields({
           aria-invalid={form.error("phone") ? true : undefined}
         />
       </Field>
+      {/* GO3: what the number is used for — while the questions are on (SIGNUP_PHONE_AUTOLINK),
+          and never for a parent, who is asked about her children instead (D-GO3-8, D-GO3B-10). */}
+      {phoneLinks && intent !== "PARENT" ? <p className="text-xs text-text-secondary">{t("register.phoneRecords")}</p> : null}
+      {childLinks && intent === "PARENT" ? <p className="text-xs text-text-secondary">{t("register.phoneChildren")}</p> : null}
+      </div>
 
       <Field
         id="email"
@@ -194,6 +216,11 @@ function RegisterFormFields({
           aria-invalid={form.error("confirmPassword") ? true : undefined}
         />
       </Field>
+
+      {/* GO1 (D-GO1-4): everyone who creates an account, invited staff included. */}
+      <AcceptTermsBox id="acceptTerms" error={fieldError("acceptTerms")} />
+
+      <TurnstileField siteKey={turnstileKey} action="sign_up" resetOn={state} />
 
       <SubmitButton className="w-full" pending={pending}>
         {t("register.submit")}

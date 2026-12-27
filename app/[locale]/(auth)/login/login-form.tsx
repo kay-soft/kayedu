@@ -14,13 +14,26 @@ import { ROUTES } from "@/lib/routes";
 import { GuestLink } from "@/components/shared/guest-link";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
-import { signInSchema } from "@/lib/validation/auth";
+import { phoneSignInSchema, signInSchema } from "@/lib/validation/auth";
+import { TurnstileField } from "@/components/auth/turnstile-field";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const initialState: AuthFormState = {};
 
-function LoginFormFields({ next }: { next?: string }) {
+function LoginFormFields({
+  next,
+  phoneToo,
+  canReset,
+  turnstileKey,
+}: {
+  next?: string;
+  /** GO2 (D-GO2): phones are verified here, so the first field takes a confirmed phone too. */
+  phoneToo: boolean;
+  /** GO2: a password can be reset here, by email or by phone. */
+  canReset: boolean;
+  turnstileKey: string | null;
+}) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
@@ -28,7 +41,7 @@ function LoginFormFields({ next }: { next?: string }) {
   useDraftSaved(state.status ? state : null);
   // Y1: client-validated with the server's schema; submitted through
   // startTransition so a wrong password keeps the email (and the password) typed.
-  const form = useKeptForm({ schema: signInSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
+  const form = useKeptForm({ schema: phoneToo ? phoneSignInSchema : signInSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   const fieldError = (name: string) => {
     const key = form.error(name);
     return key ? tErrors(key) : undefined;
@@ -48,17 +61,17 @@ function LoginFormFields({ next }: { next?: string }) {
 
       <Field
         id="email"
-        label={t("fields.email")}
+        label={t(phoneToo ? "fields.phoneOrEmail" : "fields.email")}
         error={fieldError("email")}
       >
         <Input
           id="email"
           name="email"
-          type="email"
+          type={phoneToo ? "text" : "email"}
           spellCheck={false}
           autoCapitalize="none"
-          autoComplete="email"
-          inputMode="email"
+          autoComplete={phoneToo ? "username" : "email"}
+          inputMode={phoneToo ? undefined : "email"}
           dir="ltr"
           placeholder="name@example.com"
           required
@@ -79,6 +92,20 @@ function LoginFormFields({ next }: { next?: string }) {
           aria-invalid={form.error("password") ? true : undefined}
         />
       </Field>
+
+      {/* GO2: a way back in, or — with neither email nor WhatsApp working here — who can help. */}
+      {canReset ? (
+        <Link
+          href={ROUTES.forgotPassword}
+          className="-my-2 inline-flex min-h-11 items-center self-start rounded-sm text-sm font-medium text-brand focus-ring hover:underline"
+        >
+          {t("login.forgot")}
+        </Link>
+      ) : (
+        <p className="text-xs text-text-muted">{t("login.forgotAsk")}</p>
+      )}
+
+      <TurnstileField siteKey={turnstileKey} action="sign_in" resetOn={state} />
 
       <SubmitButton className="w-full" pending={pending}>
         {t("login.submit")}

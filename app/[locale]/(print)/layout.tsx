@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { getLocale } from "next-intl/server";
 
+import { AreaMessages } from "@/components/shell/area-messages";
 import { isCenterStaffRole } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getUserCenterRelations } from "@/lib/auth/tenant";
@@ -42,8 +43,10 @@ export default async function PrintLayout({
 
   return (
     // AA3: what is on this page is what comes out on paper, so it stays light in dark mode.
-    <div className="theme-light min-h-dvh bg-canvas text-text-primary print:min-h-0 print:bg-surface">
-      {children}
-    </div>
+    <AreaMessages area="print">
+      <div className="theme-light min-h-dvh bg-canvas text-text-primary print:min-h-0 print:bg-surface">
+        {children}
+      </div>
+    </AreaMessages>
   );
 }

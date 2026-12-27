@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { likeSearchToken } from "./like.ts";
-import { looksLikePhone, normalizePhone, phoneMatchesQuery, phoneSearchDigits, typedDigits } from "./phone.ts";
+import { looksLikePhone, normalizePhone, phoneMatchesQuery, phoneSearchDigits, typedDigits, withoutHiddenMarks } from "./phone.ts";
 
 /**
  * AA14 (U1, D-AA14-1…5) — **the one person search**: what a typed query means,
@@ -107,7 +107,7 @@ function joinDigitGroups(parts: string[]): string[] {
 
 /** What was typed, as the rule reads it. */
 export function parseSearch(query: string): SearchQuery {
-  const typed = query.trim();
+  const typed = withoutHiddenMarks(query).trim();
   if (typed === "") return { kind: "empty" };
   if (typed.includes("@")) {
     // `_` is common in an address and stays: LIKE reads it as "any one character".

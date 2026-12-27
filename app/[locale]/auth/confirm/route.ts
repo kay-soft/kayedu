@@ -40,6 +40,8 @@ export async function GET(
   // Y3: a sign-up from an invitation link returns to it (a same-origin path
   // only, through `safeNextPath`), where the signed-in person accepts it.
   const next = safeNextPath(url.searchParams.get("next"));
-  const target = ok ? (next ? `${prefix}${next}` : prefix || "/") : `${prefix}${ROUTES.login}`;
+  // GO2: a reset link that no longer works says so where its new password would be chosen.
+  const failed = next === ROUTES.resetPassword ? ROUTES.resetPassword : ROUTES.login;
+  const target = ok ? (next ? `${prefix}${next}` : prefix || "/") : `${prefix}${failed}`;
   return NextResponse.redirect(new URL(target, url.origin));
 }

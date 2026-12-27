@@ -42,6 +42,9 @@ jobs:
       # F5: the public Explore pages read only lib/db/public-catalog.ts, its
       # selects name nothing private, and ?next= stays on-site. No database.
       - run: npm run check:public
+      # GO4: each area sends the browser the message groups it uses, and no text
+      # the code asks for is missing in either language. No database.
+      - run: npm run check:messages
       # Every gate's fixture stem is registered for seed:verify. No database.
       - run: npm run check:gate-fixtures
       # Z10: every audit action the code writes is in the retention list
@@ -85,10 +88,13 @@ jobs:
       - run: npm run check:isolation
       - run: npm run check:config
       - run: npm run check:people
+      - run: npm run check:phone-verification
+      - run: npm run check:phone-match
       - run: npm run check:classes
       - run: npm run check:payments
       - run: npm run check:payment-methods
       - run: npm run check:analytics
+      - run: npm run check:export
       - run: npm run check:teacher-portal
       - run: npm run check:student-portal
       - run: npm run check:approvals

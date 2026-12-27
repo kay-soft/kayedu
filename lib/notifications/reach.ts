@@ -15,6 +15,9 @@ import {
 import { pendingYearPrompt } from "@/lib/db/school-year";
 import { hiddenBillingNoticeIds, syncBillingNotices, type BillingReader } from "@/lib/db/billing-notices";
 import { hiddenAnnouncementNoticeIds, syncAnnouncementNotices } from "@/lib/db/announcements";
+import { myPhoneQuestions } from "@/lib/auth/my-phone-questions";
+import { hiddenFamilyNoticeIds } from "@/lib/db/family-auto-link";
+import { hiddenPhoneRecordNoticeIds, syncPhoneRecordNotices } from "@/lib/db/phone-questions";
 import { expireOffersAt } from "@/lib/db/request-offers";
 import type { CenterRelation } from "@/lib/auth/relations";
 
@@ -88,16 +91,20 @@ export async function notificationReach(
   // Y18 (D-Y18): a year-end notice shows only while it is the prompt still owed.
   // Y21 (D-Y21): a billing reminder shows only while it still holds.
   // Y22 (D-Y22): an unread announcement hides once unpublished or no longer for the reader; a read one stays.
-  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements] = await Promise.all([
+  // GO3 (D-GO3-2): "is this you?" shows only while it is still asked.
+  // GO3B (D-GO3B-4): "one more branch opened" shows only while it is open.
+  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements, hiddenPhoneRecords, hiddenFamily] = await Promise.all([
     hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, now, options),
     pendingYearPrompt(prisma, userId, now).then((prompt) => hiddenYearEndNoticeIds(prisma, userId, prompt, options)),
     billingReader(userId).then((reader) => hiddenBillingNoticeIds(prisma, reader, now, options)),
     hiddenAnnouncementNoticeIds(prisma, userId),
+    myPhoneQuestions(userId).then((questions) => hiddenPhoneRecordNoticeIds(prisma, userId, questions, options)),
+    hiddenFamilyNoticeIds(prisma, userId),
   ]);
   return {
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
-    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements],
+    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords, ...hiddenFamily],
     workspaceCenterIds,
     invitationCenterIds,
   };
@@ -122,6 +129,8 @@ export async function notificationReach(
  *   that reach them — one indexed read of the live announcements; the
  *   reader's audience facts only when one has no notice yet. No fan-out at
  *   publish.
+ * - GO3 (D-GO3-2): "is this you?" — one per branch record that holds the
+ *   reader's confirmed phone; three indexed reads when none does.
  * - AA14 (U4): at a branch the reader leads (a real OWNER or MANAGER relation),
  *   offers a teacher never answered are moved to Expired, which tells the
  *   branch once — one indexed read per branch when nothing is due.
@@ -139,6 +148,7 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
     studentCenterIds.length > 0 ? syncAssessmentGradedNotices(prisma, userId, studentCenterIds, now) : null,
     syncYearEndNotice(prisma, userId, now),
     billingReader(userId).then((reader) => syncBillingNotices(prisma, reader, now)),
+    myPhoneQuestions(userId).then((questions) => syncPhoneRecordNotices(prisma, userId, questions, now)),
     readerAccount(userId).then((account) =>
       account ? syncAnnouncementNotices(prisma, { userId, createdAt: account.createdAt }, now) : 0,
     ),

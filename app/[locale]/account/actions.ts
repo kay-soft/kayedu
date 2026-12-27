@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@supabase/supabase-js";
 
 import {
   changeEmail,
@@ -11,6 +10,7 @@ import {
   type AccountResult,
 } from "@/lib/auth/account";
 import { getAuthUser, getCurrentUser, getSessionClaims } from "@/lib/auth/session";
+import { phoneVerificationOn } from "@/lib/auth/phone-verification";
 import { clientIp } from "@/lib/auth/request-ip";
 import { updateAccountProfile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
@@ -18,7 +18,7 @@ import { redirect } from "@/lib/i18n/navigation";
 import { logBestEffort } from "@/lib/log";
 import { ROUTES, authConfirmUrl } from "@/lib/routes";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { requireSupabaseEnv } from "@/lib/supabase/env";
+import { passwordSignsIn } from "@/lib/supabase/password-probe";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { localeSchema } from "@/lib/validation/auth";
 import { accountProfileSchema, changeEmailSchema, changePasswordSchema } from "@/lib/validation/account";
@@ -50,18 +50,7 @@ function portError(error: { code?: string } | null): "emailTaken" | "weakPasswor
 async function supabasePort(authId: string, locale: "ar" | "en"): Promise<AccountAuthPort> {
   const supabase = await createSupabaseServerClient();
   return {
-    async verifyPassword(email, password) {
-      // A throwaway client with no cookie store: the check must neither replace
-      // this session nor leave a second one behind, so its session is revoked.
-      const { url, anonKey } = requireSupabaseEnv();
-      const probe = createClient(url, anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      });
-      const { data, error } = await probe.auth.signInWithPassword({ email, password });
-      if (error || !data.session) return false;
-      await probe.auth.signOut({ scope: "local" }).catch(logBestEffort("account password probe sign-out"));
-      return true;
-    },
+    verifyPassword: passwordSignsIn,
     async setPassword(password) {
       const { error } = await supabase.auth.updateUser({ password });
       return error ? { ok: false, code: portError(error) } : { ok: true };
@@ -123,7 +112,8 @@ export async function updateAccountProfileAction(
     phone: parsed.data.phone,
     locale: parsed.data.preferredLocale,
   });
-  if (!result.ok) return { fieldErrors: result.fieldErrors };
+  // GO2 (D-GO2): while phones are verified, "in use" means another account confirmed it: say what to do.
+  if (!result.ok) return { fieldErrors: phoneVerificationOn() ? { phone: "phoneHasAccount" } : result.fieldErrors };
   revalidateAccount(locale);
   return { status: "saved" };
 }

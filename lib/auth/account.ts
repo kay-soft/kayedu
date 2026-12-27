@@ -4,8 +4,10 @@ import type { Prisma, PrismaClient, User } from "@prisma/client";
 // Next with a fake `AccountAuthPort`, so the gate exercises the REAL refusal
 // order (rate limit → current password → collisions), not a copy of it.
 import { writeAuditRow } from "../db/audit-row.ts";
+import { notify } from "../db/notifications.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import { normalizeEmail } from "../identity.ts";
+import { dedupeKeys } from "../notifications/kinds.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { emailChangeMode } from "./auth-config.ts";
 import { resolveAppIdentity, type AuthIdentity } from "./identity-link.ts";
@@ -69,11 +71,12 @@ export type AccountResult =
 /**
  * The gate every credential change passes (F2): rate-limited per account and
  * per client IP **before** Supabase is asked — a wrong guess counts like any
- * other — then the current password, checked by a real password sign-in.
+ * other — then the current password, checked by a real password sign-in. Since
+ * GO4 an Owner's data export passes it too (`app/api/center-export/route.ts`).
  */
-async function verifyCurrentPassword(
-  port: AccountAuthPort,
-  caller: AccountCaller,
+export async function verifyCurrentPassword(
+  port: Pick<AccountAuthPort, "verifyPassword">,
+  caller: Pick<AccountCaller, "authEmail" | "ip"> & { user: { id: string } },
   password: string,
 ): Promise<AccountResult | null> {
   const allowed = await checkRateLimits([
@@ -175,6 +178,41 @@ export async function completeForcedPasswordChange(
     });
   });
   return { ok: true, status: "passwordChanged" };
+}
+
+/**
+ * **What a password reset leaves behind (GO2, D-GO2)** — after Supabase took the
+ * new password, on one transaction: every other session of this person ends
+ * (the cut-off; `keepSessionId` is the visit the emailed link opened, or null
+ * after a phone code), a pending temporary-password change is done with, the
+ * reset is audited (`via` only) and the person told.
+ */
+export async function recordPasswordReset(
+  db: Db,
+  input: { userId: string; via: "email" | "phone"; keepSessionId: string | null; now?: Date },
+): Promise<void> {
+  const now = input.now ?? new Date();
+  await inTransaction(db, async (tx) => {
+    await setSessionCutoff(tx, {
+      userId: input.userId,
+      actorUserId: input.userId,
+      keepSessionId: input.keepSessionId,
+      reason: "passwordChanged",
+      now,
+    });
+    await tx.user.updateMany({ where: { id: input.userId, mustChangePassword: true }, data: { mustChangePassword: false } });
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: input.userId,
+      action: "account.password.reset",
+      entityType: "User",
+      entityId: input.userId,
+      after: { via: input.via },
+    });
+    await notify(tx, [
+      { userId: input.userId, kind: "PASSWORD_RESET", centerId: null, payload: {}, dedupeKey: dedupeKeys.passwordReset(now) },
+    ]);
+  });
 }
 
 /**

@@ -5,6 +5,7 @@ import { TeachAtCenterCard } from "@/app/[locale]/(teacher)/teacher/centers/teac
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { OfferAnswer } from "@/components/teacher/offer-answer";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -123,6 +124,8 @@ export default async function TeacherCentersPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={session.hasCenter ? t("subtitleMember") : t("subtitle")} />
+      {/* GO3 (D-GO3-2, -6): home for a teacher with no branch yet. */}
+      <PhoneQuestionsNotice userId={session.user.id} next="/" />
 
       {/* W8a (D-W38): a premium account with no branch can run its own
           workspace instead — the only way in from here, since this shell's

@@ -9,6 +9,7 @@ import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import type { ErrorBoundaryName } from "@/lib/error-boundaries";
 import { logBestEffort } from "@/lib/log";
+import { reportBrowserError } from "@/lib/monitoring/browser";
 
 /**
  * What a route's `error.tsx` renders (docs/04-design-system.md §5 "Error
@@ -23,7 +24,8 @@ import { logBestEffort } from "@/lib/log";
  *
  * Z1 (D-Z01): once per error it reports the boundary, the digest and the
  * error's class name to the server log (`reportBoundaryErrorAction`) — never
- * the message — so a production failure is findable in the Vercel log.
+ * the message — so a production failure is findable in the Vercel log. GO4: one
+ * that failed in the browser also goes to Sentry, when its key is set.
  */
 export function ErrorState({
   boundary,
@@ -47,6 +49,7 @@ export function ErrorState({
     reportBoundaryErrorAction({ boundary, digest: error.digest, name: error.name }).catch(
       logBestEffort("error boundary report"),
     );
+    reportBrowserError(error, boundary);
   }, [boundary, error]);
 
   return (

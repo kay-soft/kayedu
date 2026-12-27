@@ -931,6 +931,7 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(center)/settings/hours/special-days.tsx", /draft="special-hours"/],
   ["components/settings/entity-manager.tsx", /draft="new-entry"/],
   ["app/[locale]/(auth)/register/register-form.tsx", /<FormDraft form="register">/],
+  ["app/[locale]/(auth)/forgot-password/forgot-password-form.tsx", /<FormDraft form="forgot-password">/],
   ["app/[locale]/(student)/student/onboarding/onboarding-flow.tsx", /<FormDraft form="onboarding">/],
   ["app/[locale]/account/account-forms.tsx", /<FormDraft form="account-profile">/],
   ["app/[locale]/(admin)/admin/announcements/announcement-dialogs.tsx", /draft="new-announcement"/],
@@ -1152,6 +1153,8 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/[...rest]/page.tsx": "unknown-path catch-all — calls notFound(), renders nothing (DES)",
   "app/[locale]/(landing)/kayedu/page.tsx":
     "What is KayEdu? (Z14) — a public product page: its hero carries the one h1, in the public shell",
+  "app/[locale]/(landing)/terms/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
+  "app/[locale]/(landing)/privacy/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
   "app/[locale]/(student)/student/profile/page.tsx": "redirect-only (the layout renders the profile form)",
   "app/[locale]/(auth)/login/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/register/page.tsx": "signed-out screen — AuthCard carries the heading",
@@ -1162,8 +1165,14 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/assistant-join/page.tsx": "auth screen (W7a, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/workspace-join/page.tsx": "auth screen (W10, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/join/[token]/page.tsx": "auth screen (AA10 registration link, guests too) — AuthCard carries the heading",
+  "app/[locale]/(auth)/forgot-password/page.tsx": "signed-out screen (GO2) — AuthCard carries the heading",
+  "app/[locale]/(auth)/reset-password/page.tsx": "auth screen (GO2, a visit a reset link opened) — AuthCard carries the heading",
+  "app/[locale]/(auth)/confirm-phone/page.tsx": "auth screen (GO2, after sign-up or from Account) — AuthCard carries the heading",
+  "app/[locale]/(auth)/your-centers/page.tsx": "auth screen (GO3, after the phone is confirmed, or from a card or a notice) — AuthCard carries the heading",
   "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
+  "app/[locale]/(restricted)/accept-terms/page.tsx": "restricted screen (GO1) in the signed-out frame — AuthCard carries the heading",
+  "app/[locale]/(print)/students/[id]/consent/page.tsx": "print sheet — no app chrome (GO1 guardian consent form)",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
@@ -2049,7 +2058,7 @@ function checkBranchScopeGuard() {
   check(
     "The settings layout renders only the page under a roll-up (no branch's settings chrome)",
     settingsCtx !== undefined &&
-      guardedAfter(settingsLayout, settingsCtx, /if \(requireBranchScope\(ctx\)\) return children;/, 1),
+      guardedAfter(settingsLayout, settingsCtx, /if \(requireBranchScope\(ctx\)\) return <AreaMessages area="centerSettings">\{children\}<\/AreaMessages>;/, 1),
   );
 
   const shell = stripComments(read("app/[locale]/(center)/center-shell.tsx"));

@@ -30,6 +30,7 @@ import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabelWithSelection, systemDefaultsById } from "@/lib/catalog";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { termOption } from "@/lib/term-options";
+import { linkedAccountOf } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
 import { teacherWorkbookLine } from "@/lib/db/analytics";
 import { teacherRatingAverage } from "@/lib/db/ratings";
@@ -296,11 +297,7 @@ export default async function TeacherDetailPage({
               <LinkedAccountPanel
                 relation="teacher"
                 recordId={teacher.id}
-                account={
-                  teacher.user.authId
-                    ? { linked: true, email: teacher.user.email, phone: teacher.user.phone }
-                    : { linked: false }
-                }
+                account={linkedAccountOf(teacher)}
                 canManage
               />
               <DetailRow

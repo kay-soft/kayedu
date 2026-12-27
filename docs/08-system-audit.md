@@ -262,16 +262,18 @@ Still ungated (none is a money or isolation rule): the confirmation dialogs them
 
 ### 5.2 What M20 still has to do before the first real centre
 
+*GO4: the live version of this list is `docs/16-go-live.md`.*
+
 1. **Domain** (OD-1) and `NEXT_PUBLIC_APP_URL` per environment.
 2. **Email:** a real sender, password reset, Supabase *Confirm email* on, and `REQUIRE_EMAIL_CONFIRMATION=true` (start-up refuses production without it). Remove the `ALLOW_AUTO_CONFIRM_DEMO` demo override if it was used (DEPLOY-1).
 3. **Abuse:** CAPTCHA on sign-up and sign-in (D-18), Supabase leaked-password protection.
-4. **Observability:** Sentry (server + client) and an `app/global-error.tsx`.
-5. **CSP:** move from report-only to enforced.
+4. **Observability:** Sentry's key. The code and `app/global-error.tsx` are done (GO4).
+5. ~~**CSP:** move from report-only to enforced.~~ Done (GO4).
 6. **Staging:** a dedicated Supabase project, seeded; CI secrets (`DATABASE_URL`, `DIRECT_URL`, seed passwords); the database gates **and `npm run e2e`** in CI (NEEDS-DECISION 4).
 7. **Production database:** `migrate deploy`, then `check:rls` against it; `PRODUCTION_PROJECT_REFS` so the seed and the wipe refuse it; delete the legacy auth users.
-8. **Backups:** confirm the plan's point-in-time recovery and run one restore test.
+8. **Backups:** choose the plan and run one restore test (`docs/15-backup-and-restore.md`).
 9. **Vercel:** the variables of `02` §16 per environment (server-only ones never `NEXT_PUBLIC_*`), region `fra1`, and the pooler sized for `connection_limit × concurrent instances`.
-10. **Data export** (OD-4) and the **legal review of minors' data** (OD-2) — OD-6 itself was decided at F3 on the founder's call, subject to that review.
+10. ~~**Data export** (OD-4)~~ done (GO4), and the **legal review of minors' data** (OD-2) — OD-6 itself was decided at F3 on the founder's call, subject to that review.
 11. An image host, if wanted, as a new `lib/storage` adapter (above).
 
 ### 5.3 Observed, not changed

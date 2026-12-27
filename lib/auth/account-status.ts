@@ -1,5 +1,6 @@
 // Relative imports only: `npm run check:security` and `check:admin` run this
 // rule outside Next.
+import { LEGAL, mustAcceptTerms, type LegalFacts } from "../legal.ts";
 import { ROUTES } from "../routes.ts";
 
 /**
@@ -46,4 +47,24 @@ export function isRestrictionExempt(path: string, restriction: AccountRestrictio
     path.startsWith(`${ROUTES.sessionEnded}`) ||
     path.startsWith(`${ROUTES.authConfirm}`)
   );
+}
+
+/** Pages a person who has not agreed yet still opens: the question itself, the two texts, and the way out. */
+const TERMS_EXEMPT: readonly string[] = [ROUTES.acceptTerms, ROUTES.terms, ROUTES.privacy, ROUTES.login];
+
+/**
+ * GO1 (D-GO1-5): where a **page visit** goes when a new final version of the
+ * Terms and the Privacy Policy waits for this person's answer, or null. It is a
+ * question, not a restriction: only the proxy asks it, on a page they open —
+ * never on a Server Action, so a form already open still saves, and nothing in
+ * `getAppIdentity` depends on it. Never while the text is a draft.
+ */
+export function termsQuestionPath(
+  user: { termsVersion: string | null } | null | undefined,
+  path: string,
+  legal: Pick<LegalFacts, "status" | "version"> = LEGAL,
+): string | null {
+  if (!mustAcceptTerms(user, legal)) return null;
+  if (TERMS_EXEMPT.includes(path) || path.startsWith("/auth/")) return null;
+  return ROUTES.acceptTerms;
 }
