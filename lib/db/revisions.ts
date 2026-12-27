@@ -24,7 +24,7 @@ import { scopedWhere } from "./tenant-scope.ts";
  *   the price, the booking mode and the seats **as a status** — the counts
  *   are read and dropped here (`bookingSeatStatus`); a number never leaves.
  * - The caller adds the teacher's name (the branch's own, rule 4) and decides
- *   who may see the branch (Discover and Explore: `LISTED_BRANCH`).
+ *   who may see the branch (Explore: `LISTED_BRANCH`; Discover: `discoverableBy`).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;

@@ -13,7 +13,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
 | BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
-| BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows nothing of an unlisted branch (note 22, see its For review 1) | done |
+| BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
 
 ## Needs your approval
 
@@ -22,10 +22,10 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - Why: in a teacher's private workspace, a refund from before BUG1 says "Not recorded". It can now be given its method, so the dialog there offers Cash, the workspace's one method. Recording a payment, a sale or a refund still offers none.
    - Proposed name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
 
-2. **BUG4, another name that is no longer fully true.** It still passes and was not edited.
+2. **BUG4, another name that was no longer fully true. Approved and done** (27 Dec 2026): only the name changed, the check itself is as it was.
    - File and test: `scripts/public-check.ts`, "a guest's teacher photo needs a listed class there (no probing who works where)".
    - Why: a public profile now opens with no open class (note 23), and shows the teacher's photo. So a guest may load exactly that photo too, while the profile is not hidden. Any other photo still needs a listed class or revision there.
-   - Proposed name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The check itself stays as it is. The new rule has its own tests in `check:student-portal`.
+   - New name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The new rule has its own tests in `check:student-portal`.
 
 ## Log template (append one section per prompt)
 
@@ -434,7 +434,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   - 7: an Owner who also teaches there stays a teacher. With two Owners, you choose which one is replaced.
   - 8: when no Owner ever joined, the new link replaces the first invitation. If you cancel it, start again.
   - 9: Reactivate always makes the branch Active. The reason is for KayEdu only. Billing's own Suspend asks for none, and the page says so.
-  - 10: a branch that turns its listing off is gone from Discover too, for its own students as well. Their schedule, classes and bookings stay.
+  - 10: a branch that turns its listing off stays on Discover for its own students only (your decision; see "After the review").
   - 11: a profile with nothing open names no branch.
   - 12: a class edit now stores the values before and after (ids, numbers, yes or no; never a typed text). The shares of a payment show only to who may see profit. An invited person's email is never shown.
   - 13: what KayEdu decided about a branch (suspended it, renamed it) stays on the branch's trail, by "KayEdu", never by a person's name.
@@ -475,14 +475,51 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   6. The same with **Cancel the change** before accepting. Expected: the link says it is no longer valid, and nothing changed.
   7. As the center's Owner, while a change waits: Users & Roles. Expected: nothing about it.
   8. `/admin/centers/[id]` → **Suspend branch**. Expected: a list of what stops, and it asks why. Then `/admin/centers` → **Suspended (n)**. Expected: the branch is there. **Reactivate branch**. Expected: Active.
-  9. Create a new center and open Explore signed out. Expected: its branch is there at once. Turn off "List this branch on Explore". Expected: gone from Explore, and from Discover.
+  9. Create a new center and open Explore signed out. Expected: its branch is there at once. Turn off "List this branch on Explore". Expected: gone from Explore, and from Discover for everyone but its own students (see "After the review").
   10. Add a teacher with a login and no class, sign in as them → Profile → **View public profile**. Expected: the page, with "No open classes yet". Hide the profile and open it again. Expected: a line says it is hidden. Signed out: page not found.
   11. Change a class's price, then open the Audit trail. Expected: who, the class as a link, and from what to what. Do the same for a void, an attendance correction, a role and a permission.
   12. As the KayEdu admin, open a branch's page, and once in support mode. Then as its Owner: the Audit trail, the notices, the dashboard. Expected: nothing about it. `/admin/audit`: both are there.
 - For review:
-  1. **A branch that turned its listing off is no longer on Discover, for its own students too.** You asked for one rule for both, so I applied it there. No branch on dev or staging has the listing off today, so nobody loses anything now. To let a branch's own students keep it, say so.
+  1. **An unlisted branch and its own students:** answered. They keep it on Discover; see "After the review" below.
   2. **After the merge, branches still being set up appear on Explore.** On dev that is one branch (on staging, three). Turn off the listing of any that should wait.
   3. **The branch is not told when KayEdu looks at it.** The Privacy page and the lawyer's document (question 14) now say so openly.
   4. **Older audit rows say less.** They hold less, and nothing is guessed: "changed the class", with the names of the fields. New rows say from what to what.
   5. **The center's requests to KayEdu are not in the Owner's Excel file.** They are a conversation with KayEdu, not the branch's records.
   6. **The link for a new Owner is sent by you.** The app sends no email yet.
+
+### After the review — an unlisted branch and its own students (27 Dec 2026)
+
+- Status: done. BUG4 was already committed (`fc77b61`), so this is a second change on top of it, staged. BUG5 was not started.
+- What changed:
+  - **With "List this branch on Explore" off, the branch stays on Discover for its own students:** anyone with an active student record there. Its page, classes, teachers and revisions work as before BUG4, with the same blocks, and they can request a class or book a session. "Book again" in My requests works for them too.
+  - **For everyone else it does not exist:** a guest, another branch's student, a student whose record there is no longer active, a parent of its student. A direct address is "page not found". **A direct request or booking now answers "not found" too**; before, someone who knew the ids could still send one.
+  - A suspended, archived or deleted branch is hidden from everyone, its own students too.
+  - The setting says: "On by default, also while the branch is still being set up. Off: only your own students see this branch in KayEdu." In English and Arabic.
+  - The line a teacher sees on their own profile when no branch of theirs is listed no longer says "Only you": those branches' own students can open it now.
+- One rule, one place: `discoverableBy`, beside `LISTED_BRANCH` in `lib/db/platform.ts`. Explore's rule did not change.
+- Student pages, questions to the database, on a local database (two branches with 12 classes and 12 revisions each):
+
+| Page | Before this fix | After | After, one branch unlisted, asked by its own student |
+|---|---|---|---|
+| Discover → Classes | 28 | 28 | 28 |
+| Discover → Revisions | 28 | 28 | 28 |
+| Discover, one branch | 35 | 35 | 35 |
+| A teacher's profile | 72 | 72 | 72 |
+| My requests | 12 | 12 | 12 |
+
+  The two buttons (request a class, book a session) ask the rule first, which is two more questions on the press, not on the page.
+- Migration: none. Seed: none.
+- Tests: new cases in `scripts/lib/bug4-cases.ts` (`ownStudentListingCases`, run by `check:student-portal`). For each person (own student, another branch's student, a student with an inactive record, a parent, someone with no record, a guest) they ask what every Discover page reads, and run the two real actions by direct call. Also: blocks, suspended, archived, deleted, a private workspace, and a record that stops being active. `check:public` gained three: the setting's text, that every Discover page and action says who is asking, and that no student page writes the rule again.
+  - The rule was broken on purpose in 8 ways, in copies of the code. A gate failed for each.
+- **Protected assertions: none changed.** One test changed only its person: "My requests offers no link that leads nowhere" was asked for the branch's own student, whose link now works. It is asked for someone with a booking and no record there. Its words and its expected answer are the same, and a new test next to it says the own student keeps the link.
+- The test name you approved is changed in `scripts/public-check.ts`; the check itself is not.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87. On a local database: `check:public` 132, `check:student-portal` 317, `check:isolation` 72, `check:enrollment` 135, `check:security` 96, and, because they read the same functions, `check:branches` 68, `check:workspaces` 557, `check:approvals` 218, `check:parent` 238. None failed.
+- Not run: `check:all`, e2e. Nothing was looked at in a browser.
+- Docs changed: `docs/00` (§4.3, §4.7, §5.1), `01`, `02`, `03`, `04`, `13`, `dev-accounts.md`, `CLAUDE.md` (rule 13), this log. The Privacy page gained one sentence in both languages: an unlisted branch shows its classes and teachers only to its own students.
+- Manual checks (English and Arabic):
+  1. Settings → General: turn off **List this branch on Explore**. Expected: the text under it says who still sees the branch.
+  2. Sign in as a student of that branch → Discover. Expected: the branch, its classes, its revisions and its teachers are there. Request a class and book a session. Expected: both work.
+  3. Copy the address of the branch's page and open it as a student of another branch, then as a parent. Expected: page not found.
+  4. Open Explore signed out. Expected: the branch is not there.
+- For review:
+  1. **Pictures, unchanged:** a signed-in person who already knows a branch's internal id can still load its logo, a class cover or a teacher's photo by its address, listed or not. It was so before BUG4 and staff pages use it. No page gives them that id.

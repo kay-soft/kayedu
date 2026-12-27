@@ -6,6 +6,7 @@ import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { classStudyTarget } from "@/lib/db/account-study";
+import { discoverCenter } from "@/lib/db/discover";
 import { reserveOrEnroll } from "@/lib/db/reservations";
 import { formatDate } from "@/lib/format";
 import { checkRateLimits } from "@/lib/rate-limit";
@@ -49,6 +50,10 @@ export async function reserveClassAction(
     { name: "selfServicePerIp", key: await clientIp() },
   ]);
   if (!allowed) return { error: "rateLimited" };
+
+  // BUG4 (D-BUG4-10): a branch Discover does not show them answers like one that
+  // does not exist — before any question that would say what is there.
+  if (!(await discoverCenter(prisma, centerId, user.id))) return { error: "notFound" };
 
   // BUG3 (note 12): another grade or system than theirs — asked here too, for a
   // page left open or a direct call. It warns; "Continue anyway" goes on.

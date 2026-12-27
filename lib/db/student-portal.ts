@@ -22,7 +22,7 @@ import {
   zonedDateTimeToUtc,
 } from "../scheduling.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
-import { ACCESSIBLE_CENTER, LISTED_BRANCH, LIVE_WORKSPACE } from "./platform.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE, discoverableBy } from "./platform.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -249,9 +249,9 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
           id: true,
           name: true,
           nameEn: true,
-          // BUG4 (D-BUG4-10): "Book again" opens the class in Discover, which shows
-          // listed branches only. Counted inside this read, so the page asks nothing more.
-          _count: { select: { classGroups: { where: { center: LISTED_BRANCH } } } },
+          // BUG4 (D-BUG4-10): "Book again" opens the class in Discover, which may not
+          // show them this branch. Counted inside this read, so the page asks nothing more.
+          _count: { select: { classGroups: { where: { center: discoverableBy(studentUserId) } } } },
         },
       },
       session: {
@@ -279,7 +279,7 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
   return rows.map(({ center: { _count, ...center }, ...row }) => ({
     ...row,
     center,
-    /** Its class can be opened in Discover: the branch is listed. */
+    /** Its class can be opened in Discover: the branch is listed, or they are its student. */
     listed: _count.classGroups > 0,
     session: {
       ...row.session,

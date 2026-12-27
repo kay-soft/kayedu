@@ -17,7 +17,7 @@ import {
   teacherPhotoKeys,
   type DiscoverClassRow,
 } from "@/lib/db/discover";
-import { LISTED_BRANCH, listListedBranches } from "@/lib/db/platform";
+import { discoverableBy, listListedBranches } from "@/lib/db/platform";
 import { teacherRatingAverage, teacherRatingAverages } from "@/lib/db/ratings";
 import { branchTimeZone, revisionBlocked, upcomingRevisionsAt } from "@/lib/db/revisions";
 import { studentBookingsBySession } from "@/lib/db/session-bookings";
@@ -44,9 +44,9 @@ import { centerLogoSrc, classImageSrc, teacherPhotoSrc } from "@/lib/storage-pat
 
 /**
  * Discover's one read (M8, F5; Y15 split it out so the Classes tab, the
- * Branches tab and a Discover branch page share it): every listed branch, the
- * same ones a guest sees on Explore (`listListedBranches` — `LISTED_BRANCH`, so
- * never a PERSONAL workspace; BUG4, D-BUG4-10), each read on its own through the `centerId`-scoped
+ * Branches tab and a Discover branch page share it): every listed branch, and the
+ * student's own (`listListedBranches` — `discoverableBy`, so never a PERSONAL
+ * workspace; BUG4, D-BUG4-10), each read on its own through the `centerId`-scoped
  * helpers in lib/db/discover.ts and unioned here in memory (rule 1), with the
  * student's blocks, enrolments and requests applied. Names are each branch's
  * own (lib/catalog.ts, the active locale); filters stay on the global ids.
@@ -114,7 +114,7 @@ export async function loadDiscover({
   centerId?: string;
 }): Promise<{ cards: DiscoverCard[]; branches: DiscoverBranch[]; allBranches: { id: string; name: string }[] }> {
   const [allCenters, blockedByCenter, reservationByClass, enrolledClassIds] = await Promise.all([
-    listListedBranches(prisma),
+    listListedBranches(prisma, userId),
     studentBlockedRefsByCenter(prisma, userId),
     studentReservationStatusByClass(prisma, userId),
     studentActiveEnrollmentClassIds(prisma, userId),
@@ -129,7 +129,7 @@ export async function loadDiscover({
       teacherDisplayNames(prisma, center.id, teacherIds, await getLocale()),
       teacherPhotoKeys(prisma, center.id, teacherIds),
       currentBranchPause(prisma, center.id),
-      discoverCenterLocation(prisma, center.id),
+      discoverCenterLocation(prisma, center.id, userId),
     ]);
     return { center, classes, teacherNames, photoKeys, pausedUntil: pause?.endDate ?? null, location };
   });
@@ -245,8 +245,8 @@ export type DiscoverRevision = {
 };
 
 /**
- * Discover's revisions (Y16): every listed branch (`LISTED_BRANCH`, so
- * `BRANCH_ONLY`) — or one — each read on its own (`upcomingRevisionsAt`,
+ * Discover's revisions (Y16): every branch Discover shows this student
+ * (`discoverableBy`, so `BRANCH_ONLY`) — or one — each read on its own (`upcomingRevisionsAt`,
  * centre-scoped) and unioned in memory, soonest first, with the student's
  * blocks applied and their own bookings attached.
  */
@@ -273,7 +273,7 @@ export async function loadDiscoverRevisions({
 }): Promise<DiscoverRevision[]> {
   const now = new Date();
   const [allCenters, blockedByCenter] = await Promise.all([
-    listListedBranches(prisma),
+    listListedBranches(prisma, userId),
     studentBlockedRefsByCenter(prisma, userId),
   ]);
   const centers = centerId ? allCenters.filter((center) => center.id === centerId) : allCenters;
@@ -345,15 +345,15 @@ export type DiscoverTeacherProfile = {
   photoUrl: string | null;
   /** Average out of 5 — never a count. */
   rating: number | null;
-  /** Set only for the teacher themselves, while nobody else can open the page. */
+  /** Set only for the teacher themselves, while a guest cannot open the page. */
   preview: ProfilePreviewReason | null;
   branches: { id: string; name: string; cards: DiscoverCard[]; revisions: DiscoverRevision[] }[];
 };
 
 /**
  * A teacher's profile on Discover, under Explore's rules (BUG4, note 23): it
- * opens while the teacher is active at a listed branch and has not hidden it,
- * and names the branches where this student can see an open class or an upcoming
+ * opens while the teacher is active at a branch Discover shows this student and
+ * has not hidden it, and names the branches where this student can see an open class or an upcoming
  * revision of theirs — the same cards and revisions the rest of Discover shows,
  * blocks applied. With none, the page says so. Its own teacher, when nobody else
  * can open it, gets it with `preview`: why.
@@ -371,7 +371,7 @@ export async function loadDiscoverTeacherProfile({
   const own = teacherUserId === userId;
   const settings = await teacherProfileSettings(prisma, teacherUserId);
   if (!settings.visible && !own) return null;
-  const centerIds = await teacherBranchIds(prisma, teacherUserId, LISTED_BRANCH);
+  const centerIds = await teacherBranchIds(prisma, teacherUserId, discoverableBy(userId));
   if (centerIds.length === 0 && (!own || (await teacherBranchIds(prisma, teacherUserId, {})).length === 0)) return null;
   const preview: ProfilePreviewReason | null = !settings.visible ? "hidden" : centerIds.length === 0 ? "notListed" : null;
 

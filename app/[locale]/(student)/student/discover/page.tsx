@@ -267,12 +267,12 @@ async function RevisionsTab({
     listCatalogEducationSystems(prisma),
     listCatalogSubjects(prisma),
     listCatalogGrades(prisma),
-    listListedBranches(prisma),
+    listListedBranches(prisma, userId),
   ]);
   // BUG3 (note 12): opened on the student's own grade and system, like the Classes tab.
   const grade = ownStudyFilter(filters.gradeId ?? rawParams.grade, accountGradeId, allGrades);
   const system = ownStudyFilter(filters.educationSystemId ?? rawParams.system, accountSystemId, allSystems);
-  // Only a listed branch narrows the read (`loadDiscoverRevisions` reads only those).
+  // Only a branch they are shown narrows the read (`loadDiscoverRevisions` reads only those).
   const branchId = filters.branchId && centers.some((center) => center.id === filters.branchId) ? filters.branchId : "";
   const scopes = branchId ? await centerSubjectScopes(prisma, branchId) : null;
   const revisions = await loadDiscoverRevisions({

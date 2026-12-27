@@ -387,7 +387,7 @@ check("PublicClass carries imageUrl as a signing-route path", /imageUrl:\s*strin
 check("PublicClass, PublicTeacher and PublicBranch expose no storage key", ["PublicClass", "PublicTeacher", "PublicBranch"].every((name) => !/\b(coverKey|photoKey|logoPath)\b/.test(typeBody(name))));
 check("the teacher page's photo is a separate read, so PublicTeacher keeps its F5 shape", /export async function publicTeacherPhotoUrl/.test(CATALOG) && !/photoUrl/.test(typeBody("PublicTeacher")));
 check("a guest's image lookup requires a listed branch and a listed class", /export async function publicClassImage[\s\S]*?publicBranchWhere\(\{ id: centerId \}\)[\s\S]*?publicClassWhere\(branch, now, \{ id: classId \}\)/.test(CATALOG));
-check("a guest's teacher photo needs a listed class there (no probing who works where)", /export async function publicTeacherPhotoKey[\s\S]*?publicClassWhere\(branch, now, \{ teacherId: teacherUserId \}\)/.test(CATALOG));
+check("a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)", /export async function publicTeacherPhotoKey[\s\S]*?publicClassWhere\(branch, now, \{ teacherId: teacherUserId \}\)/.test(CATALOG));
 
 const classImages = code("app/api/class-images/[centerId]/[classId]/route.ts");
 const teacherPhotos = code("app/api/teacher-photos/[centerId]/[teacherUserId]/route.ts");

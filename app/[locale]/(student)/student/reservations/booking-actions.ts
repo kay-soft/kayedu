@@ -6,6 +6,7 @@ import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { sessionStudyTarget } from "@/lib/db/account-study";
+import { discoverCenter } from "@/lib/db/discover";
 import { cancelBookingByStudent, requestBooking } from "@/lib/db/session-bookings";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import { checkRateLimits } from "@/lib/rate-limit";
@@ -51,6 +52,10 @@ export async function bookSessionAction(
     { name: "selfServicePerIp", key: await clientIp() },
   ]);
   if (!allowed) return { error: "rateLimited" };
+
+  // BUG4 (D-BUG4-10): as in `reserveClassAction` — a branch Discover does not
+  // show them answers like one that does not exist.
+  if (!(await discoverCenter(prisma, centerId, user.id))) return { error: "notFound" };
 
   // BUG3 (note 12): the same question as joining a class; it never blocks.
   if (!studyOk) {

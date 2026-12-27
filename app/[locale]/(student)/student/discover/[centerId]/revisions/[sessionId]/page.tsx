@@ -15,8 +15,8 @@ import { ROUTES } from "@/lib/routes";
 import { centerLogoSrc } from "@/lib/storage-paths";
 
 /**
- * A revision for the signed-in student (Y16, D-Y16): any accessible branch
- * (`discoverCenter` — `LISTED_BRANCH`, never a PERSONAL workspace), an
+ * A revision for the signed-in student (Y16, D-Y16): a listed branch or one of
+ * their own (`discoverCenter` — `discoverableBy`, never a PERSONAL workspace), an
  * upcoming REVISION there, hidden when a block applies (`loadDiscoverRevisions`
  * applies them). **Book** is F6's path with the revision's own settings — an
  * enrolled student may book too; nobody needs to be enrolled.
@@ -28,7 +28,7 @@ export default async function StudentDiscoverRevisionPage({
 }) {
   const session = await requireStudentUser();
   const { centerId, sessionId } = await params;
-  const center = await discoverCenter(prisma, centerId);
+  const center = await discoverCenter(prisma, centerId, session.user.id);
   if (!center) notFound();
 
   const locale = await getLocale();

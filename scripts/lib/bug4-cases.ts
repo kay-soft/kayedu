@@ -12,7 +12,7 @@ import { writeAuditRow } from "../../lib/db/audit-row.ts";
 import { answerCatalogRequest, countWaitingCatalogRequests, listAdminCatalogRequests, listCenterCatalogRequests, resendCatalogRequest, sendCatalogRequest } from "../../lib/db/catalog-requests.ts";
 import { selectCatalogEntries } from "../../lib/db/catalog.ts";
 import { centerExport } from "../../lib/db/center-export.ts";
-import { discoverCenter, discoverCenterLocation } from "../../lib/db/discover.ts";
+import { discoverCenter, discoverCenterLocation, discoverClassById } from "../../lib/db/discover.ts";
 import { listNotifications } from "../../lib/db/notifications.ts";
 import { cancelOwnerChange, organizationOwnership, renewOwnerChangeLink, startOwnerChange } from "../../lib/db/owner-change.ts";
 import { actorNames } from "../../lib/db/payments.ts";
@@ -42,7 +42,7 @@ import { saveTeacherPublicProfile } from "../../lib/db/teacher-profiles.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
 import { LIMITS } from "../../lib/limits.ts";
 import { withFamilyWorld, type FamilyWorld, type Place } from "./go3b-world.ts";
-import { closeRealActions, realActions } from "./real-actions.ts";
+import { closeRealActions, form, realActions, signIn } from "./real-actions.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
 
@@ -51,7 +51,7 @@ import { readSource } from "./source.ts";
  * `check:catalog` `catalogRequestCases` (notes 17, 18); `check:permissions`
  * `ownerChangeCases` (note 20); `check:admin` `branchStateCases` (note 21) and
  * `kayEduHiddenCases` (note 24); `check:student-portal` `listingCases` (note
- * 22) and `teacherProfileCases` (note 23); `check:isolation`
+ * 22), `ownStudentListingCases` (D-BUG4-10) and `teacherProfileCases` (note 23); `check:isolation`
  * `auditNameIsolationCases` (note 24); `check:export` `exportHidesKayEduCase`;
  * `check:public` `listingSourceCases`. The audit sentences themselves are
  * `bug4-audit-cases.ts` (`check:audit-retention`).
@@ -550,12 +550,153 @@ export async function listingCases(prisma: PrismaClient, check: Check): Promise<
     check("…and so are its classes", await found());
     // My requests: "Book again" opens the class in Discover.
     const booked = await prisma.session.findFirstOrThrow({ where: { centerId: fresh.id, classGroupId }, select: { id: true } });
-    await prisma.sessionBooking.create({ data: scopedData(fresh.id, { sessionId: booked.id, studentId: student.userId, status: "CONFIRMED" }) });
-    const bookAgain = async () => (await listBookingsForStudent(prisma, student.userId)).map((row) => row.listed).join();
+    // Someone who has a booking there and no student record yet (a request still waiting).
+    const asker = await w.person("asker");
+    for (const studentId of [asker.id, student.userId]) await prisma.sessionBooking.create({ data: scopedData(fresh.id, { sessionId: booked.id, studentId, status: "CONFIRMED" }) });
+    const bookAgain = async (userId = asker.id) => (await listBookingsForStudent(prisma, userId)).map((row) => row.listed).join();
     check("…and a booking there says its class can be opened", (await bookAgain()) === "true");
     await prisma.centerSettings.update({ where: { centerId: fresh.id }, data: { publicListing: false } });
     check("turning the listing off takes both away at once", (await publicBranchBySlug(prisma, slug)) === null && !(await found()));
     check("…and My requests offers no link that leads nowhere", (await bookAgain()) === "false");
+    check("…while the branch's own student still has theirs", (await bookAgain(student.userId)) === "true");
+  });
+}
+
+/**
+ * D-BUG4-10: a branch with its listing off is still on Discover for its own
+ * students — whoever has an active record there — and for nobody else. Asked of
+ * what each student page reads, and of the two actions a page posts to.
+ */
+export async function ownStudentListingCases(prisma: PrismaClient, check: Check): Promise<void> {
+  console.log("\nBUG4 (D-BUG4-10): an unlisted branch and its own students\n");
+  await withFamilyWorld(prisma, "own", async (w) => {
+    const now = new Date();
+    const home = await w.place("own-home");
+    const other = await w.place("own-other");
+    await prisma.center.update({ where: { id: home.id }, data: { logoPath: `${home.id}/logo.v1.png`, settings: { create: { publicListing: false, address: "12 Home Street" } } } });
+    await prisma.center.update({ where: { id: other.id }, data: { settings: { create: { publicListing: true } } } });
+    const slug = (await prisma.center.findUniqueOrThrow({ where: { id: home.id } })).slug;
+
+    const own = await w.person("own");
+    const record = await w.studentAt(home, { userId: own.id });
+    const stranger = await w.person("stranger");
+    await w.studentAt(other, { userId: stranger.id });
+    const former = await w.person("former");
+    const formerRecord = await w.studentAt(home, { userId: former.id });
+    await prisma.studentProfile.update({ where: { id: formerRecord.id }, data: { active: false } });
+    const nobody = await w.person("nobody");
+    // A parent who opened a child's record there: a link to the child, no record of their own.
+    const desk = await w.staff(home);
+    const parent = await w.person("parent", { intent: "PARENT" });
+    const joined = await w.accept(parent, await w.codeFrom(home, record, desk));
+    check("fixture: the parent opens the child's record at the unlisted branch", joined.ok && (await w.placesOf(parent)).join() === "own-home");
+
+    // What the branch offers: a class to join, one session of it to book, and a revision.
+    const { classGroupId: first } = await w.history(home, record);
+    const { teacherId, subjectId } = await prisma.classGroup.findUniqueOrThrow({ where: { id: first } });
+    const day = (offset: number) => new Date(`${new Date(now.getTime() + offset * DAY).toISOString().slice(0, 10)}T00:00:00Z`);
+    const [grade, otherGrade] = [await prisma.catalogGrade.create({ data: { nameEn: `${w.run} g1`, nameAr: "أ" } }), await prisma.catalogGrade.create({ data: { nameEn: `${w.run} g2`, nameAr: "ب" } })];
+    const klass = (requiresConfirmation: boolean) =>
+      prisma.classGroup.create({
+        data: scopedData(home.id, { startDate: day(-30), endDate: day(90), teacherId, subjectId, gradeId: grade.id, price: 10_000, centerShareType: "FIXED", centerShareValue: 1_000, requiresConfirmation }),
+      });
+    const [toJoin, toBook] = [await klass(true), await klass(false)];
+    const one = await prisma.session.create({ data: scopedData(home.id, { classGroupId: toBook.id, teacherId, date: day(5), startTime: "10:00", endTime: "12:00", priceSnapshot: 10_000 }) });
+    const revision = await prisma.session.create({
+      data: scopedData(home.id, { teacherId, gradeId: grade.id, kind: "REVISION", bookingMode: "INSTANT", seatLimit: 20, title: "Final revision", date: day(6), startTime: "10:00", endTime: "12:00", priceSnapshot: 10_000, centerShareType: "FIXED", centerShareValue: 1_000 }),
+    });
+
+    type Card = { centerId: string; classGroupId: string };
+    const { loadDiscover, loadDiscoverRevisions, loadDiscoverTeacherProfile } = await realActions<{
+      loadDiscover: (input: { userId: string; locale: string; centerId?: string }) => Promise<{ cards: Card[]; branches: { id: string; address: string | null }[]; allBranches: { id: string }[] }>;
+      loadDiscoverRevisions: (input: { userId: string; locale: string; centerId?: string; sessionId?: string }) => Promise<{ id: string }[]>;
+      loadDiscoverTeacherProfile: (input: { userId: string; locale: string; teacherUserId: string }) => Promise<{ branches: { id: string; cards: Card[]; revisions: { id: string }[] }[] } | null>;
+    }>("app/[locale]/(student)/student/discover/discover-data.ts");
+    /** What each student page finds of the branch, read as the page reads it. */
+    const pages = async (userId: string): Promise<Record<string, boolean>> => {
+      const who = { userId, locale: "en" };
+      const [all, page, revisions, center, teacher] = [await loadDiscover(who), await loadDiscover({ ...who, centerId: home.id }), await loadDiscoverRevisions(who), await discoverCenter(prisma, home.id, userId), await loadDiscoverTeacherProfile({ ...who, teacherUserId: teacherId })];
+      return {
+        "the Classes tab": all.cards.some((card) => card.classGroupId === toJoin.id),
+        "the Branches tab": all.branches.some((row) => row.id === home.id),
+        "the Branch filter": all.allBranches.some((row) => row.id === home.id),
+        "the revisions' Branch filter": (await listListedBranches(prisma, userId)).some((row) => row.id === home.id),
+        "the Revisions tab": revisions.some((row) => row.id === revision.id),
+        "the branch's page": page.branches.length > 0,
+        "its address": page.branches[0]?.address === "12 Home Street",
+        "its classes": page.cards.some((card) => card.classGroupId === toJoin.id),
+        "a class's page": center !== null && (await discoverClassById(prisma, center.id, toJoin.id)) !== null,
+        "a revision's page": center !== null && (await loadDiscoverRevisions({ ...who, centerId: center.id, sessionId: revision.id })).length === 1,
+        "the teacher's profile": teacher !== null,
+        "the teacher's classes and revisions": Boolean(teacher?.branches.some((row) => row.id === home.id && row.cards.length > 0 && row.revisions.length > 0)),
+      };
+    };
+    /** The pages whose answer is not `shown`. */
+    const not = async (userId: string, shown: boolean) => Object.entries(await pages(userId)).filter(([, seen]) => seen !== shown).map(([where]) => where).join(", ");
+
+    const { reserveClassAction } = await realActions<{ reserveClassAction: (state: object, data: FormData) => Promise<{ status?: string; error?: string }> }>("app/[locale]/(student)/student/discover/actions.ts");
+    const { bookSessionAction } = await realActions<{ bookSessionAction: (state: object, data: FormData) => Promise<{ status?: string; error?: string }> }>("app/[locale]/(student)/student/reservations/booking-actions.ts");
+    const said = (answer: { status?: string; error?: string }) => answer.status ?? answer.error ?? "?";
+    /** The page's own actions, by direct call: request the class, book the session, book the revision. */
+    const calls = async (userId: string, centerId = home.id, studyOk: string | null = null) => {
+      signIn(userId, "");
+      return [
+        said(await reserveClassAction({}, form({ locale: "en", centerId, classGroupId: toJoin.id, studyOk }))),
+        said(await bookSessionAction({}, form({ locale: "en", centerId, sessionId: one.id, studyOk }))),
+        said(await bookSessionAction({}, form({ locale: "en", centerId, sessionId: revision.id, studyOk }))),
+      ].join();
+    };
+    const NOTHING = "notFound,notFound,notFound";
+
+    check("its own student sees it on every Discover page, with its classes, teacher and revisions", (await not(own.id, true)) === "", await not(own.id, true));
+    // Someone of another grade would be asked about it — a question that says what is there.
+    await prisma.user.updateMany({ where: { id: { in: [stranger.id, former.id, nobody.id, parent.id] } }, data: { gradeId: otherGrade.id } });
+    for (const [what, person] of [["another branch's student", stranger], ["a student whose record there is no longer active", former], ["a parent of its student", parent], ["a signed-in person with no record anywhere", nobody]] as const) {
+      const seen = await not(person.id, false);
+      check(`${what} sees it on no page`, seen === "", seen);
+      const [here, nowhere] = [await calls(person.id), await calls(person.id, randomUUID())];
+      check(`…and a direct call answers like a branch that does not exist`, here === NOTHING && here === nowhere, `${here} / ${nowhere}`);
+    }
+    const left = { studentId: { in: [stranger.id, former.id, nobody.id, parent.id] }, centerId: home.id };
+    check("…and none of it left a request, a booking or a record behind", (await prisma.reservation.count({ where: left })) === 0 && (await prisma.sessionBooking.count({ where: left })) === 0 && (await prisma.studentProfile.count({ where: { centerId: home.id, userId: { in: [stranger.id, nobody.id, parent.id] } } })) === 0);
+
+    const guest = {
+      "the branch": await publicBranchBySlug(prisma, slug),
+      "its logo": await publicBranchLogo(prisma, home.id),
+      "the teacher's profile": await publicTeacherProfile(prisma, teacherId, now, "en"),
+      "the teacher's photo": await publicTeacherPhotoKey(prisma, home.id, teacherId, now),
+      "Discover's branch, asked by nobody": await discoverCenter(prisma, home.id),
+      "its classes": (await searchPublicClasses(prisma, now, { branch: slug })).length || null,
+    };
+    check("a guest sees it on no page", Object.values(guest).every((answer) => answer === null), JSON.stringify(guest));
+    check("…and a guest's direct call is refused", (await calls("")) === "forbidden,forbidden,forbidden");
+
+    // The same blocks as before BUG4.
+    const block = await prisma.studentBlock.create({ data: scopedData(home.id, { scope: "TEACHER" as const, refId: teacherId, blockedUserId: own.id }) });
+    const blocked = await pages(own.id);
+    check("a block still hides the teacher's classes and revisions from its own student", blocked["the branch's page"] && !blocked["its classes"] && !blocked["the Classes tab"] && !blocked["the Revisions tab"] && !blocked["a revision's page"], JSON.stringify(blocked));
+    check("…and refuses a direct call", (await calls(own.id)) === "studentBlocked,studentBlocked,studentBlocked");
+    await prisma.studentBlock.deleteMany({ where: { id: block.id, centerId: home.id } });
+
+    for (const [what, data] of [["SUSPENDED", { lifecycleState: "SUSPENDED" as const }], ["ARCHIVED", { lifecycleState: "ARCHIVED" as const }], ["deleted", { deletedAt: now, restorableUntil: new Date(now.getTime() + 30 * DAY) }]] as const) {
+      await prisma.center.update({ where: { id: home.id }, data });
+      const [seen, answer] = [await not(own.id, false), await calls(own.id)];
+      check(`${what}: hidden from its own student too, by page and by direct call`, seen === "" && answer === NOTHING, `${seen} / ${answer}`);
+      await prisma.center.update({ where: { id: home.id }, data: { lifecycleState: "ACTIVE", deletedAt: null, restorableUntil: null } });
+    }
+    const workspace = await w.place("own-ws", { workspace: true });
+    await w.studentAt(workspace, { userId: own.id });
+    check("a private workspace never shows on Discover, not even to its own student", (await discoverCenter(prisma, workspace.id, own.id)) === null && !(await listListedBranches(prisma, own.id)).some((row) => row.id === workspace.id));
+
+    check("its own student can request the class, book the session and book the revision", (await calls(own.id)) === "pending,booked,booked");
+    await prisma.studentProfile.update({ where: { id: record.id }, data: { active: false } });
+    check("the day the record is no longer active, the branch is gone for them", (await not(own.id, false)) === "" && (await calls(own.id)) === NOTHING);
+
+    // The grades are this gate's own: free them, then the world removes the rest.
+    await prisma.session.updateMany({ where: { centerId: home.id }, data: { gradeId: null } });
+    await prisma.classGroup.updateMany({ where: { centerId: home.id }, data: { gradeId: null } });
+    await prisma.user.updateMany({ where: { gradeId: { in: [grade.id, otherGrade.id] } }, data: { gradeId: null } });
+    await prisma.catalogGrade.deleteMany({ where: { id: { in: [grade.id, otherGrade.id] } } });
   });
 }
 
@@ -570,6 +711,12 @@ export function listingSourceCases(check: Check): void {
     const words = JSON.stringify(texts[locale]);
     check(`the setting says who sees a listed branch (${locale})`, /publicListing/.test(words));
   }
+  check("…and who sees it when it is off", texts.en.Settings.general.publicListingHint.includes("Off: only your own students see this branch in KayEdu.") && texts.ar.Settings.general.publicListingHint.includes("طلابك فقط يرون هذا الفرع في كايإدو."));
+  // D-BUG4-10: the student's own branches are one rule, and every Discover read says who is asking.
+  const student = ["discover/discover-data.ts", "discover/page.tsx", "discover/actions.ts", "discover/[centerId]/[classId]/page.tsx", "discover/[centerId]/revisions/[sessionId]/page.tsx", "reservations/booking-actions.ts"].map((path) => code(`app/[locale]/(student)/student/${path}`));
+  const asks = student.flatMap((text) => text.match(/\b(?:listListedBranches|discoverCenter|discoverCenterLocation|discoverableBy)\([^)]*\)/g) ?? []);
+  check("every Discover page and action says who is asking", student.every((text) => /(?:listListedBranches|discoverCenter)\(/.test(text)) && asks.every((ask) => /\b(?:userId|user\.id)\)$/.test(ask)), asks.join("; "));
+  check("no student page writes the listing rule again", student.every((text) => !/publicListing|LISTED_BRANCH|studentProfiles:/.test(text)));
 }
 
 // ── check:student-portal — note 23 ──────────────────────────────────────────

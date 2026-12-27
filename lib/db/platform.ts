@@ -77,19 +77,44 @@ export const ACCESSIBLE_CENTER = {
 } satisfies Prisma.CenterWhereInput;
 
 /**
- * **Which branches the public pages show — one rule, for a guest on Explore and
- * a signed-in student on Discover (BUG4, note 22, D-BUG4-10):** a branch that
+ * **Which branches everyone is shown (BUG4, note 22, D-BUG4-10):** a branch that
  * may operate (`ACCESSIBLE_CENTER`: ONBOARDING, ACTIVE or GRACE, not deleted,
  * never a PERSONAL workspace) whose "List this branch on Explore" is on. Its
- * logo, its classes, its revisions and its teachers' profiles follow it. Before
- * BUG4 a guest saw ACTIVE and GRACE only, and a student saw every branch,
- * listed or not.
+ * logo, its classes, its revisions and its teachers' profiles follow it. A guest
+ * on Explore is shown these and no others; a signed-in student, these and their
+ * own (`discoverableBy`, just below).
  */
 const LISTING_ON = { is: { publicListing: true } } satisfies Prisma.CenterWhereInput["settings"];
 export const LISTED_BRANCH = {
   ...ACCESSIBLE_CENTER,
   settings: LISTING_ON,
 } satisfies Prisma.CenterWhereInput;
+
+/** Every branch Discover shows this person (`discoverableBy`); without one, the listed ones. */
+export function listListedBranches(db: Db, studentUserId?: string) {
+  return db.center.findMany({
+    where: discoverableBy(studentUserId),
+    // Y15: `nameEn` too — Discover names each branch in the active locale.
+    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/**
+ * **Which branches Discover shows this person — the one rule, for the pages and
+ * for a direct call (BUG4, D-BUG4-10):** the listed ones, as on Explore, and the
+ * branches where they have an **active** student record, listed or not. A parent's
+ * child, another branch's student or a record that is no longer active opens
+ * nothing. A branch that may not operate is shown to nobody. It is part of each
+ * read's own `where`, so it never costs a question of its own.
+ */
+export function discoverableBy(studentUserId?: string): Prisma.CenterWhereInput {
+  if (!studentUserId) return LISTED_BRANCH;
+  return {
+    ...ACCESSIBLE_CENTER,
+    OR: [{ settings: LISTING_ON }, { studentProfiles: { some: { userId: studentUserId, active: true } } }],
+  };
+}
 
 /**
  * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
@@ -944,16 +969,6 @@ export async function setTeacherAssistantsAllowed(
       after: { allowTeacherAssistants: input.allow },
     });
     return { ok: true, changed: true } as const;
-  });
-}
-
-/** Every branch Discover shows a signed-in student — the same ones a guest sees on Explore (`LISTED_BRANCH`). */
-export function listListedBranches(db: Db) {
-  return db.center.findMany({
-    where: LISTED_BRANCH,
-    // Y15: `nameEn` too — Discover names each branch in the active locale.
-    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
-    orderBy: { name: "asc" },
   });
 }
 

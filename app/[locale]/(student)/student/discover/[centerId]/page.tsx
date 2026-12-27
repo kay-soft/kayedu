@@ -24,8 +24,8 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
  * A branch on Discover (Y15, D-Y15) — the signed-in twin of Explore's branch
  * page: name, logo, address and "Open in Maps", the classes this student can
  * join there (the same cards, blocks applied), and its teachers. A branch that
- * Explore lists (BUG4, `LISTED_BRANCH`, so never a PERSONAL workspace);
- * anything else is a 404. Y16 (D-Y16): the branch's
+ * Explore lists, or one of the student's own (BUG4, `discoverableBy`, so never
+ * a PERSONAL workspace); anything else is a 404. Y16 (D-Y16): the branch's
  * upcoming revisions under its classes, and each teacher linked to their
  * profile (none when they hid it — Discover has no per-branch teacher page).
  */

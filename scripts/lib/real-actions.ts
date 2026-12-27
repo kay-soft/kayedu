@@ -3,7 +3,7 @@
  * means the function the page posts to, not a copy of what it does.
  *
  * What is replaced is only what Next gives a request: who is signed in, which
- * branch the cookie names, the language, and `revalidatePath`. Everything else
+ * branch the cookie names, the client's address, the language, and `revalidatePath`. Everything else
  * is real — `getTenantContext`, the stored permissions, zod, the transactions.
  *
  * Load this **before** the first action, and only inside a gate: the client the
@@ -29,6 +29,7 @@ const shared = globalThis as unknown as { __gateSigned?: Signed };
 const STAND_INS: Record<string, string> = {
   "next/cache": "export const revalidatePath = () => {}; export const revalidateTag = () => {};",
   "next-intl/server": "export const getLocale = async () => 'en'; export const getTranslations = async () => (key) => key;",
+  "@/lib/auth/request-ip": "export const clientIp = async () => `gate-${globalThis.__gateSigned.userId ?? 'guest'}`;",
   "@/lib/i18n/navigation": "export const redirect = () => { throw new Error('gate: the action redirected'); };",
   "@/lib/auth/active-center":
     "export const getActiveCenterId = async () => globalThis.__gateSigned.centerId; export const getTeacherBranchId = async () => null; export const getLastExperienceCookie = async () => null; export const setActiveCenterId = async () => {}; export const clearActiveCenterId = async () => {};",
@@ -49,6 +50,12 @@ function prepare(): void {
         const base = join(ROOT, specifier.slice(2));
         const file = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((path) => /\.\w+$/.test(path) && existsSync(path));
         if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+      }
+      // A sibling named without its extension, as Next allows ("./auth").
+      const parent = (context as { parentURL?: string }).parentURL;
+      if (/^\.\.?\//.test(specifier) && !/\.\w+$/.test(specifier) && parent?.startsWith("file:") && !parent.includes("node_modules")) {
+        const file = new URL(`${specifier}.ts`, parent);
+        if (existsSync(file)) return { url: file.href, shortCircuit: true };
       }
       return next(specifier, context);
     },

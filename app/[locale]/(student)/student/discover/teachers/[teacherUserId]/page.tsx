@@ -22,7 +22,7 @@ import { ROUTES } from "@/lib/routes";
  * A teacher's profile on Discover (Y16, D-Y16): the account's own name, the
  * chosen photo, the bio, what they teach, the rating average (no count), and
  * their open classes and upcoming revisions grouped by branch — every listed
- * branch, the student's blocks applied. BUG4 (note 23): with nothing open it
+ * branch and the student's own, their blocks applied. BUG4 (note 23): with nothing open it
  * says so; a hidden profile is a 404, except for its own teacher.
  */
 export default async function StudentDiscoverTeacherPage({

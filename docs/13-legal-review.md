@@ -61,7 +61,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Parent linked by a branch (its printed code, the parent phone on its record, or their own "My child") | The same, **at that branch only**. The app never tells them that the child has a record somewhere else, and never tells one branch about another |
 | Student | Their own record |
 | The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me", or, for a parent, "My child" |
-| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. Nothing about a student |
+| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same only to its own students, signed in. Nothing about a student |
 | **KayEdu staff** | See section 4 |
 
 ## 4. What KayEdu's own staff can do

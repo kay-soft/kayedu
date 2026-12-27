@@ -46,7 +46,7 @@ import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { closedByOption } from "../lib/joining-options.ts";
 import { readSource } from "./lib/source.ts";
 import { studentStudyCases } from "./lib/bug3-cases.ts";
-import { listingCases, teacherProfileCases } from "./lib/bug4-cases.ts";
+import { listingCases, ownStudentListingCases, teacherProfileCases } from "./lib/bug4-cases.ts";
 import {
   bookedCalendarEntries,
   childBookedUpcoming,
@@ -2547,6 +2547,7 @@ G1 — the centre's day at 00:30 Cairo`);
 
   await studentStudyCases(prisma, check);
   await listingCases(prisma, check);
+  await ownStudentListingCases(prisma, check);
   await teacherProfileCases(prisma, check);
   await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }

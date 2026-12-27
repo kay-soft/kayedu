@@ -353,7 +353,7 @@ Two people a branch registered who have **never signed in** — no email, no log
 | Nasr City → Settings → General → **Location** | Address **42 Abbas El-Akkad St, Nasr City, Cairo**, a Google Maps search link | The same, per branch |
 | `/explore` → Branches → Center 60 — Downtown (signed out) | The address on the card; on the page, the address and **Open in Maps** | A listed branch's location is public; the other seeded branches show none |
 | `student.downtown@…` → Discover → **Branches** | Branch cards with logo, name, address and "n open classes" | Open one: the Discover branch page (classes, teachers, location) |
-| Discover / Explore → Classes → **Branch** filter | Every listed branch, the same on both (BUG4; Al Amal Learning Hub, still ONBOARDING, is one of them) | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
+| Discover / Explore → Classes → **Branch** filter | Every listed branch, the same on both (BUG4; an unlisted one shows on Discover to its own students only; Al Amal Learning Hub, still ONBOARDING, is one of them) | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
 
 - Written by `seedCentre` from `BRANCH_EXTRAS` (only while the branch has neither value), each link checked by `lib/map-url.ts` first. `seed:verify` checks both branches' values.
 

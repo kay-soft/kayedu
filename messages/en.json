@@ -2880,7 +2880,7 @@
       "publicListingTitle": "Public listing",
       "publicListingDescription": "Who can find this branch: everyone on Explore, without an account, and signed-in students in Discover. They see its name, logo, classes open to new students, their prices and teachers. Contact details and students are never shown.",
       "publicListingLabel": "List this branch on Explore",
-      "publicListingHint": "On by default, also while the branch is still being set up. Turn it off and the branch disappears from Explore and Discover at once, for everyone. Its own students keep their schedule, classes and bookings.",
+      "publicListingHint": "On by default, also while the branch is still being set up. Off: only your own students see this branch in KayEdu.",
       "teacherRequestsTitle": "Teacher requests",
       "teacherRequestsDescription": "Who can ask this branch for a new class or session.",
       "teacherRequestsLabel": "Any teacher can send class and session requests",
@@ -8207,7 +8207,7 @@
     "emptyHint": "When this teacher opens a class or adds a revision, it appears here.",
     "preview": {
       "hidden": "Only you can see this page: your public profile is hidden. Turn on “Show my public profile” to open it to everyone.",
-      "notListed": "Only you can see this page: none of your branches is listed on Explore now.",
+      "notListed": "Guests can't see this page: none of your branches is listed on Explore now. Only you and those branches' own students can open it.",
       "edit": "Edit my profile"
     }
   },
@@ -9553,7 +9553,7 @@
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. They do not see other students.",
               "Students see their own record.",
-              "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. Nothing about a student is public."
+              "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
           ]
         },

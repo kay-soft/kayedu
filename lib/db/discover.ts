@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient, Role, SessionBookingMode } from "@prisma/cli
 // lib/db/teacher-portal.ts).
 import { scopedWhere } from "./tenant-scope.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
-import { ACCESSIBLE_CENTER, LISTED_BRANCH } from "./platform.ts";
+import { ACCESSIBLE_CENTER, discoverableBy } from "./platform.ts";
 import { localDisplayName } from "../person-name.ts";
 
 /**
@@ -200,14 +200,14 @@ export function discoverClassById(
 }
 
 /**
- * A centre Discover may show, or null: the same branches a guest sees on
- * Explore (BUG4, D-BUG4-10 — `LISTED_BRANCH`, so `BRANCH_ONLY`, never a
- * PERSONAL workspace). Y15 (D-Y15): with its address and map link for the
- * Discover branch page.
+ * A centre Discover may show this person, or null (BUG4, D-BUG4-10 —
+ * `discoverableBy`: a listed branch, or one where they have an active student
+ * record; never a PERSONAL workspace). Without a person, listed ones only.
+ * Y15 (D-Y15): with its address and map link for the Discover branch page.
  */
-export function discoverCenter(db: PrismaClient, centerId: string) {
+export function discoverCenter(db: PrismaClient, centerId: string, studentUserId?: string) {
   return db.center.findFirst({
-    where: { id: centerId, ...ACCESSIBLE_CENTER, ...LISTED_BRANCH },
+    where: { id: centerId, ...ACCESSIBLE_CENTER, ...discoverableBy(studentUserId) },
     select: {
       id: true,
       name: true,
@@ -220,16 +220,17 @@ export function discoverCenter(db: PrismaClient, centerId: string) {
 }
 
 /**
- * Y15 — one listed branch's address and map link, for Discover's Branches tab.
+ * Y15 — one shown branch's address and map link, for Discover's Branches tab.
  * Per centre (the caller loops, rule 1 — never a read spanning centres), and the
  * rule is repeated here so nothing else is read through it.
  */
 export async function discoverCenterLocation(
   db: PrismaClient,
   centerId: string,
+  studentUserId?: string,
 ): Promise<{ address: string | null; mapUrl: string | null }> {
   const row = await db.centerSettings.findFirst({
-    where: { centerId, publicListing: true, center: ACCESSIBLE_CENTER },
+    where: { centerId, AND: [{ center: ACCESSIBLE_CENTER }, { center: discoverableBy(studentUserId) }] },
     select: { address: true, mapUrl: true },
   });
   return { address: row?.address ?? null, mapUrl: row?.mapUrl ?? null };

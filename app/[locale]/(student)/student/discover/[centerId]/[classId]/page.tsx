@@ -33,7 +33,7 @@ import { joinStudy } from "@/lib/student-study";
 /**
  * A Discover class for the signed-in student (F5): the same class page
  * component as Explore (`ClassDetail`), under Discover's own rules — a
- * listed branch (BUG4, the same ones as Explore), active and accepting new
+ * listed branch or one of their own (BUG4, `discoverableBy`), active and accepting new
  * students, hidden when a block applies, with this student's own status.
  */
 export default async function StudentDiscoverClassPage({
@@ -44,7 +44,7 @@ export default async function StudentDiscoverClassPage({
   const session = await requireStudentUser();
   const { centerId, classId } = await params;
 
-  const center = await discoverCenter(prisma, centerId);
+  const center = await discoverCenter(prisma, centerId, session.user.id);
   if (!center) notFound();
   const row = await discoverClassById(prisma, center.id, classId);
   if (!row) notFound();
