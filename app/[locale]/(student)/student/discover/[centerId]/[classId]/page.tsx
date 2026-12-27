@@ -28,6 +28,7 @@ import {
 } from "@/lib/db/student-portal";
 import { centerLogoSrc, classImageSrc } from "@/lib/storage-paths";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 
 /**
  * A Discover class for the signed-in student (F5): the same class page
@@ -113,6 +114,8 @@ export default async function StudentDiscoverClassPage({
           startDate: row.startDate,
           endDate: row.endDate,
         });
+  // BUG3 (note 12): the class, and so each of its sessions, is for another grade or system.
+  const study = isEnrolled ? [] : await joinStudy(center.id, row, "class");
 
   return (
     <div className="flex flex-col gap-6">
@@ -145,7 +148,7 @@ export default async function StudentDiscoverClassPage({
             classGroupId={row.id}
             requiresConfirmation={row.requiresConfirmation}
             labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-            summary={{ ...summary, clashes: classClashes }}
+            summary={{ ...summary, clashes: classClashes, study }}
             canLeave={isEnrolled}
             pendingReservationId={pendingReservationId}
           />
@@ -159,7 +162,7 @@ export default async function StudentDiscoverClassPage({
         mode={row.sessionBookingMode}
         enrolled={isEnrolled}
         myBookings={myBookings}
-        summary={{ ...summary, schedule: undefined, period: undefined }}
+        summary={{ ...summary, schedule: undefined, period: undefined, study }}
       />
     </div>
   );

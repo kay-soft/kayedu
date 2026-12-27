@@ -8,6 +8,9 @@ import { rateThroughPopup } from "./support/ratings";
 import { SYSTEM_NAME, choose, field } from "./support/ui";
 import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
 
+/** BUG3 (note 12): the join dialog's button — "Continue anyway" when a warning stands above it (a clash, another grade or system). */
+const joinConfirm = (msg: (key: string) => string) => new RegExp(`^(${msg("StudentActions.join.confirm")}|${msg("StudentActions.join.continueAnyway")})$`);
+
 /**
  * Journey 7 — the student (SYS Part A): the rating pop-up (mandatory since Y1: it
  * has no Skip and no close button, so the test rates through it), the schedule, Discover, reservations, and a brand-new
@@ -21,6 +24,8 @@ import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
  * Y18: the year-end dialog at sign-in (every other test answers it "Remind me
  * later" through the `as()` fixture's handler, which writes nothing), Move
  * refused while classes of the grade run, and Study details' refusal.
+ * BUG3: Discover's Revisions tab opens on the student's own grade and system,
+ * so the journeys that need every revision choose All.
  */
 
 test("a seeded student: the rating pop-up is mandatory - no skip, no close, Escape ignored - and rating clears it; every page renders", async ({ as, appLocale, msg }) => {
@@ -185,7 +190,7 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
   await page.getByRole("button", { name: msg("StudentDiscover.card.enroll"), exact: true }).first().click();
   const confirm = page.getByRole("dialog");
   await expect(confirm.getByText(msg("StudentActions.join.noCharge"))).toBeVisible();
-  await confirm.getByRole("button", { name: msg("StudentActions.join.confirm"), exact: true }).click();
+  await confirm.getByRole("button", { name: joinConfirm(msg) }).click();
   // Once a seat is claimed the (student) layout substitutes the one-time
   // profile form for whatever page is shown (M18) — no redirect involved.
   await expect(page.getByRole("heading", { name: msg("StudentProfile.title") })).toBeVisible();
@@ -211,7 +216,11 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
 
 test("Revisions and teacher profiles (Y16): the Revisions tab lists the seeded 60-seat revision, its page, and a teacher's profile across branches", async ({ as, appLocale, msg }) => {
   const page = await as("studentDowntown");
+  // BUG3: the tab opens on the student's own grade and system, like Classes — both are on in the filters.
   await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  await expectHealthy(page, appLocale);
+  await expect(page.locator("#filters-grade")).not.toContainText(msg("StudentDiscover.filters.all"));
+  await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("link", { name: msg("StudentDiscover.views.revisions"), exact: true })).toHaveAttribute("aria-current", "page");
   const revisionCards = page.locator("article[data-revision-card]");
@@ -243,14 +252,15 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await choose(page, msg("Account.study.picker.grade"), /.+/);
   await page.getByRole("button", { name: msg("Onboarding.student.continue"), exact: true }).click();
   await page.getByRole("link", { name: msg("Onboarding.student.skip"), exact: true }).click();
-  await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
   await expectHealthy(page, appLocale);
   // The seeded Downtown class revision is Instant: Book confirms at once.
   const card = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
   await card.getByRole("button", { name: msg("Revisions.book"), exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(msg("StudentActions.join.bookInstantOutcome"))).toBeVisible();
-  await dialog.getByRole("button", { name: msg("StudentActions.join.confirm"), exact: true }).click();
+  // BUG3: "Continue anyway" when the revision is for another grade or system than the one just chosen.
+  await dialog.getByRole("button", { name: joinConfirm(msg) }).click();
   // A first booking at a branch opens the student's record there, and the app asks
   // them to complete it (the branch's first-run form) before anything else.
   const profileHeading = page.getByRole("heading", { name: msg("StudentProfile.title"), exact: true });
@@ -258,7 +268,7 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await page.getByRole("button", { name: msg("StudentProfile.submit"), exact: true }).click();
   // The save finishes (and the form goes) before the next page is opened.
   await expect(profileHeading).toBeHidden();
-  await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
   const booked = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
   await expect(booked.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
 });

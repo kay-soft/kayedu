@@ -23,6 +23,7 @@
  * center. Needs a reachable database and cleans up after itself.
  */
 import { joiningEnrolmentCases } from "./lib/bug2-cases.ts";
+import { staffStudyCases } from "./lib/bug3-cases.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
 import { readFileSync } from "node:fs";
@@ -59,7 +60,7 @@ import {
   enrolStudent,
   moveThenAdd,
   planGradeMove,
-  studentGradeCheck,
+  studentStudyCheck,
 } from "../lib/db/staff-add.ts";
 import { gradeMismatches, isHigherGrade } from "../lib/grade-warning.ts";
 import { DEFAULT_TIMEZONE, addDays, todayInTimezone } from "../lib/scheduling.ts";
@@ -173,6 +174,7 @@ async function makeSession(
 async function main() {
   await cleanup();
   await joiningEnrolmentCases(prisma, check);
+  await staffStudyCases(prisma, check);
 
   console.log("Pure capacity/cooldown primitives (lib/capacity.ts)");
 
@@ -988,6 +990,9 @@ async function checkOverCapacity(centerId: string, teacherId: string, managerId:
   );
 }
 
+/** A class or session with this grade and no education system. */
+const gradeOnly = (gradeId: string | null) => ({ gradeId, educationSystemId: null });
+
 /**
  * Y8 (D-Y08) — staff adding a student who isn't enrolled, through the REAL
  * writers in `lib/db/staff-add.ts`: the one staff enrolment (`enrolStudent` —
@@ -1179,13 +1184,13 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
   const graded = await makeStudentProfile(centerId, "y8-graded");
   await prisma.studentProfile.update({ where: { id: graded.profile.id }, data: { gradeId: gradeFrom.id } });
   await prisma.user.update({ where: { id: graded.user.id }, data: { gradeId: gradeFrom.id } });
-  const layers = await studentGradeCheck(prisma, centerId, graded.profile.id, gradeTo.id);
+  const layers = await studentStudyCheck(prisma, centerId, graded.profile.id, gradeOnly(gradeTo.id));
   check(
-    "studentGradeCheck: both layers differ from the class's grade → the two grades; the same grade or none → no check",
+    "studentStudyCheck: both layers differ from the class's grade → the two grades; the same grade or none → no check",
     layers?.branchGradeId === gradeFrom.id &&
       layers.accountGradeId === gradeFrom.id &&
-      (await studentGradeCheck(prisma, centerId, graded.profile.id, gradeFrom.id)) === null &&
-      (await studentGradeCheck(prisma, centerId, graded.profile.id, null)) === null,
+      (await studentStudyCheck(prisma, centerId, graded.profile.id, gradeOnly(gradeFrom.id))) === null &&
+      (await studentStudyCheck(prisma, centerId, graded.profile.id, gradeOnly(null))) === null,
   );
 
   const fromClass = await prisma.classGroup.update({ where: { id: (await openClass()).id }, data: { gradeId: gradeFrom.id } });
@@ -1276,13 +1281,13 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
       (await planGradeMove(prisma, centerId, mover.profile.id, null, g6.id)) === null &&
       (await planGradeMove(prisma, centerId, mover.profile.id, g5.id, g5.id)) === null,
   );
-  const moverLayers = await studentGradeCheck(prisma, centerId, mover.profile.id, g6.id);
+  const moverLayers = await studentStudyCheck(prisma, centerId, mover.profile.id, gradeOnly(g6.id));
   const described = moverLayers
     ? await describeGradeWarning(prisma, {
         centerId,
         locale: "en",
         studentProfileId: mover.profile.id,
-        targetGradeId: g6.id,
+        target: gradeOnly(g6.id),
         targetKind: "class",
         layers: moverLayers,
         canChange: true,
@@ -1302,7 +1307,7 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
         centerId,
         locale: "en",
         studentProfileId: mover.profile.id,
-        targetGradeId: g6.id,
+        target: gradeOnly(g6.id),
         targetKind: "session",
         layers: moverLayers,
         canChange: true,

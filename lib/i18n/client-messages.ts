@@ -317,7 +317,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "RequestOffers",
     "RoomSets",
     "RoomTimes",
-    "Students.enrol",
+    "Students",
     "Teachers",
     "Toasts",
   ],
@@ -350,6 +350,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Sessions.receipt.tabs",
     "StudentFacts",
     "Students",
+    "Toasts",
     "Workbooks",
   ],
   centerSessions: [
@@ -372,6 +373,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Settlements",
     "StudentFacts",
     "StudentNote",
+    "Students.fields",
     "Workbooks",
   ],
   centerSettings: [

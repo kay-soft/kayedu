@@ -15,6 +15,7 @@ import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useOneTimeAction } from "@/lib/ui/one-time-window";
 import { IDLE_WORKSPACE_SHARE_CODE_STATE } from "@/lib/validation/workspace-share-codes";
 
 /**
@@ -53,22 +54,19 @@ function ShareCodeDialog({
   const t = useTranslations("WorkspaceStudents.shareCode");
   const message = useWorkspaceStudentMessage();
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(createWorkspaceShareCodeAction, IDLE_WORKSPACE_SHARE_CODE_STATE);
-
-  if (state.status === "created" && state.code && state.expiresAt) {
-    return (
-      <DialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        size="narrow"
-        title={t("createdTitle")}
-        description={t("createdDescription", { name: studentName })}
-        cancelLabel={t("done")}
-      >
-        <WorkspaceCodeReveal code={state.code} expiresAt={state.expiresAt} />
-      </DialogShell>
-    );
-  }
+  // BUG3 (note 15): the code's own window, beside the page the answer redraws.
+  const [state, formAction, pending] = useOneTimeAction(createWorkspaceShareCodeAction, IDLE_WORKSPACE_SHARE_CODE_STATE, {
+    window: (answer) =>
+      answer.status === "created" && answer.code && answer.expiresAt
+        ? {
+            title: t("createdTitle"),
+            description: t("createdDescription", { name: studentName }),
+            doneLabel: t("done"),
+            content: <WorkspaceCodeReveal code={answer.code} expiresAt={answer.expiresAt} />,
+          }
+        : null,
+    onShown: () => onOpenChange(false),
+  });
 
   return (
     <DialogShell

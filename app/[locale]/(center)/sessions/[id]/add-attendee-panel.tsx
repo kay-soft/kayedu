@@ -1,22 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState, type FormEvent } from "react";
 import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { addNewAttendeeAction } from "@/app/[locale]/(center)/sessions/actions";
+import type { NewStudentOptions } from "@/app/[locale]/(center)/students/add-student-dialog";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
 import { ContactFields } from "@/components/center/contact-fields";
+import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
+import { EducationSystemField, GradeField } from "@/components/center/student-fields";
 import { FormMessage } from "@/components/shared/form-message";
+import { ADD_ATTENDEE_INPUT_ID } from "@/components/center/search-input-ids";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { offeredValue, prefillFromQuery, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
 import type { JoinAs } from "@/lib/validation/staff-add";
 import type { StudentFacts } from "@/lib/student-facts";
 
@@ -50,7 +55,10 @@ export type AttendeeCandidate = {
  * Y8 (D-Y08): on a class session both carry **This session only / Enrol in the
  * class** — the confirm panel for an existing student, the form itself for a
  * new one (enrolled and checked in today; on a later day booked, or enrolled).
- * A brand-new registration has no grade here, so it has no grade check.
+ *
+ * BUG3: the new-student form starts with what the search above holds (note 7)
+ * and with the session's grade and education system, and asks first when what
+ * is saved — or the matched person's account — differs from them (note 12).
  */
 export function AddAttendeePanel({
   sessionId,
@@ -60,6 +68,8 @@ export function AddAttendeePanel({
   future = false,
   joinChoice = "hidden",
   canBook = true,
+  query = "",
+  newStudent,
 }: {
   sessionId: string;
   candidates: AttendeeCandidate[];
@@ -72,9 +82,19 @@ export function AddAttendeePanel({
   joinChoice?: JoinChoice;
   /** Y8 — `approvals.manage`: book a later session. */
   canBook?: boolean;
+  /** The search in the address: what the new-student form starts with. */
+  query?: string;
+  /** This branch's grades and systems, and the session's own; absent without `student.manage` (no registering here). */
+  newStudent?: NewStudentOptions & { study: NewStudentStudy };
 }) {
   const t = useTranslations("Sessions.addAttendee");
-  const [showNewForm, setShowNewForm] = useState(false);
+  const [prefill, setPrefill] = useState<NewStudentPrefill | null>(null);
+
+  function openNewForm() {
+    // What the field holds now: a name typed but not yet searched counts.
+    const field = document.getElementById(ADD_ATTENDEE_INPUT_ID);
+    setPrefill(prefillFromQuery((field instanceof HTMLInputElement ? field.value.trim() : "") || query));
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -90,16 +110,18 @@ export function AddAttendeePanel({
         )
       ) : null}
 
-      {showNewForm ? (
+      {!newStudent ? null : prefill ? (
         <NewAttendeeForm
           sessionId={sessionId}
-          onDone={() => setShowNewForm(false)}
+          prefill={prefill}
+          newStudent={newStudent}
+          onDone={() => setPrefill(null)}
           future={future}
           joinChoice={joinChoice}
           canBook={canBook}
         />
       ) : (
-        <Button type="button" onClick={() => setShowNewForm(true)} variant="outline" className="h-11 px-4 border-dashed w-fit">
+        <Button type="button" onClick={openNewForm} variant="outline" className="h-11 px-4 border-dashed w-fit">
           <UserPlus className="size-4" aria-hidden />
           {t("registerNew")}
         </Button>
@@ -144,12 +166,16 @@ function ExistingCandidateRow({ candidate }: { candidate: AttendeeCandidate }) {
 
 function NewAttendeeForm({
   sessionId,
+  prefill,
+  newStudent,
   onDone,
   future,
   joinChoice,
   canBook,
 }: {
   sessionId: string;
+  prefill: NewStudentPrefill;
+  newStudent: NewStudentOptions & { study: NewStudentStudy };
   onDone: () => void;
   future: boolean;
   joinChoice: JoinChoice;
@@ -158,7 +184,8 @@ function NewAttendeeForm({
   const t = useTranslations("Sessions.addAttendee");
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
+  const [state, formAction, pending] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
+  const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
   // BUG2 (note 4) — "full" is about joining this session, or about the class: it goes when the choice changes.
@@ -174,19 +201,32 @@ function NewAttendeeForm({
     state.match.userId !== dismissedMatch
       ? state.match
       : null;
+  const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
+  // The warning's answer goes with the person already confirmed, or the match would be asked again.
+  const linkUserId = match?.userId ?? (warning ? state.match?.userId : null) ?? null;
+
+  // Not a `<form action>`: React empties one when it answers, and a refusal or a question keeps what was typed.
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    startTransition(() => formAction(formData));
+  }
 
   return (
     <form
-      action={formAction}
+      onSubmit={onSubmit}
       className="flex flex-col gap-4 rounded-xl border border-border p-4"
       noValidate
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <SlotQuestionField question={question} />
-      {match ? <input type="hidden" name="linkUserId" value={match.userId} /> : null}
+      {linkUserId ? <input type="hidden" name="linkUserId" value={linkUserId} /> : null}
 
-      {answer.error ? (
+      {warning ? (
+        <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
+      ) : null}
+      {answer.error && !answer.gradeWarning ? (
         <FormMessage>
           {answer.error === "sessionFull" && answer.errorDate
             ? tErrors("sessionFullOn", { date: answer.errorDate })
@@ -194,8 +234,32 @@ function NewAttendeeForm({
         </FormMessage>
       ) : null}
 
-      <PersonFields idPrefix="new-attendee" fieldErrors={state.fieldErrors} autoFocus />
-      <ContactFields idPrefix="new-attendee" fieldErrors={state.fieldErrors} />
+      {/* While the question is open the fields wait for its answer; Cancel gives them back. */}
+      <div inert={warning !== null} className="flex flex-col gap-4 inert:opacity-60">
+      <PersonFields idPrefix="new-attendee" values={prefill} fieldErrors={state.fieldErrors} autoFocus />
+      <ContactFields
+        idPrefix="new-attendee"
+        values={prefill}
+        fieldErrors={state.fieldErrors}
+        afterEmail={
+          <>
+            <GradeField
+              idPrefix="new-attendee"
+              gradeId={offeredValue(newStudent.grades, newStudent.study.gradeId)}
+              grades={newStudent.grades}
+              fieldErrors={state.fieldErrors}
+              noneLabel={newStudent.noneLabel}
+            />
+            <EducationSystemField
+              idPrefix="new-attendee"
+              educationSystemId={offeredValue(newStudent.systems, newStudent.study.educationSystemId)}
+              systems={newStudent.systems}
+              fieldErrors={state.fieldErrors}
+              noneLabel={newStudent.noneLabel}
+            />
+          </>
+        }
+      />
 
       {joinChoice !== "hidden" ? (
         <JoinChoiceSelector
@@ -206,17 +270,21 @@ function NewAttendeeForm({
           enrolDisabled={joinChoice === "noPermission"}
         />
       ) : null}
+      </div>
 
-      {match ? (
+      {warning ? null : match ? (
         <MatchPanel
           match={match}
           linkLabel={t("linkAsStudent")}
           blocked={false}
           onCancel={() => setDismissedMatch(match.userId)}
+          pending={pending}
         />
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row">
-          <SubmitButton className="w-full sm:w-auto">{t("add")}</SubmitButton>
+          <SubmitButton className="w-full sm:w-auto" pending={pending}>
+            {t("add")}
+          </SubmitButton>
           <Button type="button" onClick={onDone} variant="outline" className="h-11 px-4 sm:w-auto">
             {t("cancel")}
           </Button>

@@ -50,6 +50,7 @@ import { sessionListFilterSchema } from "@/lib/validation/sessions";
 import { dateFilterSchema, toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
+import { teacherDefaultSubject } from "@/lib/teacher-subject";
 
 /**
  * Today's Sessions dashboard (spec §4.1 item 7): a KPI row, filters (date/
@@ -232,7 +233,7 @@ export default async function SessionsPage({
     // The centre's own phone for them (docs/01 §6) — what the picker searches,
     // sent only to who may open the Teachers page (UI2, D-UI2-5).
     phone: ctxCan(ctx, "teacher.manage") ? teacher.phone : null,
-    defaultSubjectId: teacher.user.defaultSubjectId,
+    defaultSubjectId: teacherDefaultSubject(teacher),
   }));
   // `scoped(ctx)`'s catalog lists already resolve `.name` to this centre's own
   // display-name override or the catalog entry's bilingual name. The filter

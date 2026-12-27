@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-dialog";
 import { CheckInForm } from "@/app/[locale]/(center)/reception/checkin-form";
+import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
 import { ReceiptDialog } from "@/app/[locale]/(center)/reception/receipt-dialog";
 import { ReceptionSearch } from "@/app/[locale]/(center)/reception/reception-search";
 import {
@@ -48,6 +49,7 @@ import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { centerIdsMatch, parseScannedStudentInput } from "@/lib/id-card";
 import { Link, redirect } from "@/lib/i18n/navigation";
+import { newStudentOptions, type NewStudentStudy } from "@/lib/new-student-prefill";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { localDisplayName } from "@/lib/person-name";
@@ -143,6 +145,8 @@ export default async function ReceptionPage({
   // request — same centre, today in the centre's timezone, not cancelled,
   // rescheduled or closed, and the signed-in role may check students in.
   let attending: (typeof cards)[number] | null = null;
+  // BUG3 — a student registered for this session starts with its grade and system.
+  let attendingStudy: NewStudentStudy | undefined;
   if (sessionParam) {
     const check = await validateReceptionSession(prisma, {
       centerId,
@@ -151,6 +155,9 @@ export default async function ReceptionPage({
       now,
     });
     attending = check.ok ? (cards.find((card) => card.id === sessionParam && card.canAttend) ?? null) : null;
+    if (check.ok) {
+      attendingStudy = { gradeId: check.session.gradeId, educationSystemId: check.session.educationSystemId };
+    }
     if (!attending) {
       // Silently out of session mode, with a notice (and the receipt, if one was asked for).
       redirect({
@@ -277,14 +284,9 @@ export default async function ReceptionPage({
   const receiptView =
     receiptCard && receiptSession ? await loadSessionReceiptView(centerId, receiptSession, timeZone) : null;
 
-  const onOffer = (rows: { id: string; name: string; active: boolean; catalogActive: boolean }[]) =>
-    rows
-      .filter((row) => row.catalogActive)
-      .map((row) => ({
-        value: row.id,
-        label: row.active ? row.name : `${row.name} · ${tCommon("inactive")}`,
-      }));
-
+  const newStudent = ctxCan(ctx, "student.manage")
+    ? newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") })
+    : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -295,7 +297,17 @@ export default async function ReceptionPage({
         action={
           // The desk's primary is the search, so Register student is outline here.
           <div className="flex flex-wrap items-center gap-2">
-            <AddStudentDialog grades={onOffer(grades)} systems={onOffer(systems)} noneLabel={tCommon("none")} variant="outline" />
+            {newStudent ? (
+              <AddStudentDialog
+                {...newStudent}
+                variant="outline"
+                // BUG3 (note 7): what the search holds; then on to their check-in.
+                query={selectedStudent ? "" : query}
+                searchInputId={selectedStudent ? undefined : RECEPTION_SEARCH_INPUT_ID}
+                study={attendingStudy}
+                toDesk={!attending}
+              />
+            ) : null}
             {canSellProducts ? (
               <BranchWorkbookScope>
                 <DeskSellButton
@@ -349,6 +361,7 @@ export default async function ReceptionPage({
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 discount={discountSetup(attending)}
+                newStudent={newStudent && attendingStudy ? { ...newStudent, study: attendingStudy } : undefined}
                 workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id)) : undefined}
               />
               <RecentCheckIns
@@ -376,13 +389,16 @@ export default async function ReceptionPage({
 
               {query.length > 0 && !selectedStudent && !scanProblem ? (
                 results.length === 0 ? (
-                  <EmptyState compact icon={<SearchX />} tone="warning" title={t("noMatches")} description={t("noMatchesHint")} />
+                  <EmptyState compact icon={<SearchX />} tone="warning" title={t("noMatches")} description={t("noMatchesHint")}
+                    action={newStudent ? <AddStudentDialog {...newStudent} variant="outline" query={query} toDesk draft="new-student-from-search" /> : null}
+                  />
                 ) : (
                   <ul className="grid gap-2 xl:grid-cols-2">
                     {results.map((result) => (
                       <li key={result.studentProfileId}>
                         <Link
                           href={`${ROUTES.centerReception}?studentId=${result.studentProfileId}`}
+                          scroll={false}
                           className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border p-3 transition-ui focus-ring hover:border-border-strong hover:bg-surface-hover active:bg-surface-active"
                         >
                           <span className="break-words text-sm font-medium text-text-primary">

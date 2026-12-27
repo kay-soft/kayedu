@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { lookupPersonByPhoneAction } from "@/app/[locale]/(center)/teachers/actions";
 import { ContactFields } from "@/components/center/contact-fields";
+import { DefaultSubjectField } from "@/components/center/default-subject-field";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
@@ -37,7 +38,13 @@ export function NewTeacherFields({
   pending,
   lookupBranchId,
   openToRequests,
+  subjects,
+  onDefaultSubjectChange,
 }: {
+  /** BUG3 (note 16): the subjects this branch offers, for **Default subject**. */
+  subjects: { value: string; label: string }[];
+  /** The class dialog fills its own empty subject from it. */
+  onDefaultSubjectChange?: (subjectId: string) => void;
   /**
    * AA2 (T52): the target branch takes requests from any teacher, so "Trusted
    * teacher" shows on and cannot be changed here. What is stored is still the
@@ -123,6 +130,12 @@ export function NewTeacherFields({
 
       {linksExistingTeacher ? null : (
         <>
+          <DefaultSubjectField
+            id={`${idPrefix}-defaultSubjectId`}
+            subjects={subjects}
+            error={fieldErrors?.defaultSubjectId}
+            onValueChange={onDefaultSubjectChange}
+          />
           {/* An explicit value, so an untouched form posts "true", not nothing. */}
           <input type="hidden" name="isTrustedTeacher" value={trusted ? "true" : "false"} />
           <ToggleRow

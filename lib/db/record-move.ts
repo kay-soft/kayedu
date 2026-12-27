@@ -110,8 +110,8 @@ export async function removeEmptiedPerson(tx: Tx, userId: string): Promise<boole
  *   their login, or another branch's record stays with them — stays, and the
  *   new person gets a link of its own (`family.link.create`);
  * - the parent **is** the new person ("That's me" on her child's record), had
- *   ended the link to them with KayEdu or a branch, or the record is past its 3
- *   places: it closes (`family.link.revoke`).
+ *   ended the link to them with KayEdu or a branch, or the record would hold more
+ *   than the 3 a move keeps (`FAMILY_LIMITS.keptOnMove`): it closes (`family.link.revoke`).
  *
  * `all`: the person it leaves keeps no record and has no login, so no link stays
  * behind on them — a parent would see a child who is nobody. Call it once the
@@ -146,7 +146,7 @@ export async function moveFamily(tx: Tx, move: RecordMove, options: { all: boole
   }
 
   for (const code of codes) {
-    if ((await recordSlotsInUse(tx, await read())) >= FAMILY_LIMITS.slotsPerStudent) break;
+    if ((await recordSlotsInUse(tx, await read())) >= FAMILY_LIMITS.keptOnMove) break;
     await tx.familyInvitation.update({ where: { id: code.id }, data: { studentUserId: toUserId } });
   }
 }
@@ -187,7 +187,7 @@ async function settleParent(
   const isThem = parentUserId === toUserId;
   // Unlinked by the parent themself: this record was opened to them since, so the pair may stand again. Ended by anyone else: only a new code.
   const ended = pair?.status === "REVOKED" && pair.revokedBy !== parentUserId;
-  const full = open && parentsBeside(record, parentUserId) >= FAMILY_LIMITS.parentsPerStudent;
+  const full = open && parentsBeside(record, parentUserId) >= FAMILY_LIMITS.keptOnMove;
   const crowded =
     open && !pair && stays && (await tx.familyLink.count({ where: { parentUserId, status: "ACTIVE" } })) >= FAMILY_LIMITS.childrenPerParent;
 

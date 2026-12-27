@@ -1178,6 +1178,11 @@ model Membership {
   // M7/M9 behavior ("every active TEACHER membership is trusted") is
   // unchanged until a manager deliberately revokes trust for one teacher.
   isTrustedTeacher Boolean   @default(true)
+  // Teacher-only (BUG3, note 16): the subject this branch's New class and New
+  // session start with for them; null falls back to the one in their own
+  // account (`User.defaultSubjectId`). It limits nothing.
+  defaultSubjectId String?
+  defaultSubject   CatalogSubject? @relation("MembershipDefaultSubject", fields: [defaultSubjectId], references: [id], onDelete: SetNull)
   invitedAt        DateTime  @default(now())
   joinedAt         DateTime?
   // Y2 (D-Y02): an OWNER removed this (already deactivated) staff member from
@@ -1410,6 +1415,7 @@ model CatalogSubject {
   // default subject it is.
   scopes       CenterSubjectScope[]
   defaultUsers User[]                   @relation("UserDefaultSubject")
+  defaultMemberships Membership[]       @relation("MembershipDefaultSubject")
 }
 
 /// DEPRECATED (AA4, D-AA4-5) — U3's "this subject is taught in this grade". A

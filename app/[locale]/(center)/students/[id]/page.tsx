@@ -22,7 +22,7 @@ import { LinkedAccountPanel } from "@/components/center/linked-account";
 import { StudentFactsLine } from "@/components/center/student-facts-line";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
-import type { SlipTexts } from "@/components/family/parent-code-slip";
+import type { ParentCodeCopy } from "@/components/family/parent-code-content";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -47,6 +47,7 @@ import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
 import { waitingNewNumber } from "@/lib/db/student-phone";
 import { idCardGeneratedAt } from "@/lib/db/storage";
+import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -95,7 +96,7 @@ export default async function StudentDetailPage({
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slipAr, slipEn] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -113,9 +114,7 @@ export default async function StudentDetailPage({
       autoLinkBlockedByCap(prisma, ctx.center.id, student.id),
       // GO3 (D-GO3-9): a number the student confirmed and sent to this branch.
       waitingNewNumber(prisma, { centerId: ctx.center.id, studentProfileId: student.id }),
-      // F3: the printable parent-code slip is bilingual whatever the page's language.
-      getTranslations({ locale: "ar", namespace: "Family.slip" }),
-      getTranslations({ locale: "en", namespace: "Family.slip" }),
+      parentCodeSlipTexts(),
     ]);
 
   // A TEACHER block names the teacher by their User id; a CLASS block names
@@ -493,8 +492,7 @@ export default async function StudentDetailPage({
                 slip={{
                   branchName: branchName(ctx.center, locale),
                   studentName: personName,
-                  ar: slipTexts(slipAr),
-                  en: slipTexts(slipEn),
+                  ...slip,
                 }}
               />
             </DetailCard>
@@ -515,20 +513,6 @@ export default async function StudentDetailPage({
       />
     </div>
   );
-}
-
-type SlipTranslator = Awaited<ReturnType<typeof getTranslations<"Family.slip">>>;
-
-function slipTexts(tSlip: SlipTranslator): SlipTexts {
-  return {
-    title: tSlip("title"),
-    branch: tSlip("branch"),
-    student: tSlip("student"),
-    code: tSlip("code"),
-    link: tSlip("link"),
-    handOver: tSlip("handOver"),
-    steps: tSlip("steps"),
-  };
 }
 
 /**
@@ -552,7 +536,7 @@ async function ParentAccessCard({
   /** AA9 (D-AA9-6): an account holds a parent phone here, but the slots are full. */
   capBlocked: boolean;
   locale: string;
-  slip: { branchName: string; studentName: string; ar: SlipTexts; en: SlipTexts };
+  slip: ParentCodeCopy;
 }) {
   const t = await getTranslations("Family.branch");
   if (!access) return null;
@@ -592,7 +576,10 @@ async function ParentAccessCard({
       )}
 
       <p className="text-xs text-text-secondary">
-        {t("slots", { used: access.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
+        {t(access.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", {
+          used: access.slotsUsed,
+          max: FAMILY_LIMITS.slotsPerStudent,
+        })}
       </p>
 
       {capBlocked ? <FormMessage tone="warning">{t("autoLinkCapReached")}</FormMessage> : null}

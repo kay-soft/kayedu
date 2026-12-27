@@ -11,7 +11,8 @@ import { Ltr } from "@/components/shared/ltr";
 import { useUrlFilters } from "@/components/shared/url-filters";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { useRouter } from "@/lib/i18n/navigation";
+import { usePathname, useRouter } from "@/lib/i18n/navigation";
+import { staysOnPage } from "@/lib/stay-on-page";
 import { cn } from "@/lib/utils";
 
 export type TypeAheadResult = {
@@ -94,6 +95,10 @@ const useIsomorphicLayoutEffect =
  * full-page submit and stays exactly that. Session mode (`onSubmitValue`) never
  * navigates at all.
  *
+ * **A pick keeps the place (BUG3, note 8).** A result that is this same page
+ * with another query (the class roster, the block list, the desk) moves without
+ * scrolling, and pressing an option never takes the focus off the field.
+ *
  * `onClear` adds a clear (X) control and makes Escape — when no list is open —
  * do the same: the reception desk's way back to its default state.
  */
@@ -105,7 +110,6 @@ export function TypeAheadSearch({
   submitLabel,
   keep,
   search,
-  emptyAction,
   autoFocus,
   inputId: inputIdProp,
   controlRef,
@@ -125,8 +129,6 @@ export function TypeAheadSearch({
   keep?: Record<string, string | undefined>;
   /** Server Action: bounded, debounced results for the typed query. */
   search: (query: string) => Promise<TypeAheadResult[]>;
-  /** Rendered in the "no results" state — e.g. an "add new" link. */
-  emptyAction?: React.ReactNode;
   /** Focus the input on load (the reception desk's scan input). */
   autoFocus?: boolean;
   /** A stable id for the input, when another component needs to find it to refocus it. */
@@ -164,6 +166,7 @@ export function TypeAheadSearch({
 }) {
   const t = useTranslations("Shared.typeAhead");
   const router = useRouter();
+  const pathname = usePathname();
   const urlFilters = useUrlFilters();
   const generatedInputId = useId();
   const inputId = inputIdProp ?? generatedInputId;
@@ -328,7 +331,7 @@ export function TypeAheadSearch({
     cancelPending();
     settledQuery.current = inputRef.current?.value ?? query;
     if (onSelect) onSelect(result);
-    else router.push(result.href);
+    else router.push(result.href, { scroll: !staysOnPage(result.href, pathname) });
   }
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -465,6 +468,8 @@ export function TypeAheadSearch({
                       <li key={result.id} role="option" aria-selected={index === activeIndex}>
                         <button
                           type="button"
+                          // The field keeps the focus: the panel goes with the pick.
+                          onMouseDown={(event) => event.preventDefault()}
                           onClick={() => select(result)}
                           className={cn(
                             "flex w-full flex-col gap-0.5 px-3 py-2 text-start text-sm",
@@ -487,10 +492,7 @@ export function TypeAheadSearch({
                     ))}
                   </ul>
                 ) : searched && !loading ? (
-                  <div className="flex flex-col gap-2 px-3 py-3 text-sm text-text-secondary">
-                    <span>{t("noResults")}</span>
-                    {emptyAction}
-                  </div>
+                  <p className="px-3 py-3 text-sm text-text-secondary">{t("noResults")}</p>
                 ) : null}
               </div>,
               document.body,

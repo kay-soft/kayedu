@@ -118,6 +118,21 @@ export function phoneSearchDigits(input: string): string {
 }
 
 /**
+ * The start of an Egyptian mobile as it was typed, in its local `01…` spelling
+ * (BUG3): "0101 23" and "+20 101 23" → "010123". Null for a full number
+ * (`normalizePhone` reads that), for fewer than 5 digits, and for digits that
+ * could be anything else: a student code never starts like a mobile.
+ */
+export function mobileStart(input: string): string | null {
+  if (!looksLikePhone(input) || normalizePhone(input)) return null;
+  const digits = phoneSearchDigits(input);
+  const typedLocal = digits.startsWith("0");
+  const international = /^(?:\+|00)/.test(toAsciiDigits(withoutHiddenMarks(input).trim()));
+  const local = typedLocal ? digits : `0${digits}`;
+  return (typedLocal || international) && local.length > 4 && /^01[0125]/.test(local) ? local : null;
+}
+
+/**
  * Whether a stored phone matches a typed query, in any format (`+20…`, `0100…`,
  * `100…`, a tail, Arabic digits). The stored value is compared in its local
  * `01…` spelling, so a query never matches on the `+2` country code alone.

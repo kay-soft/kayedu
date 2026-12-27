@@ -1,8 +1,8 @@
 import { cache } from "react";
 
-import { getUserCenterRelations } from "@/lib/auth/tenant";
+import { getUserCenterRelations, studentWorkspaceProfilesOnce } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
-import { pendingInvitationCenterIds, studentWorkspaceProfiles } from "@/lib/db/workspace-students";
+import { pendingInvitationCenterIds } from "@/lib/db/workspace-students";
 import {
   countUnread,
   hiddenAssessmentNoticeIds,
@@ -79,7 +79,7 @@ export async function notificationReach(
 ): Promise<NotificationReach> {
   const [relations, workspaceProfiles, invitationCenterIds] = await Promise.all([
     getUserCenterRelations(userId),
-    studentWorkspaceProfiles(prisma, userId),
+    studentWorkspaceProfilesOnce(userId),
     pendingInvitationCenterIds(prisma, userId),
   ]);
   const workspaceCenterIds = workspaceProfiles.map((profile) => profile.centerId);
@@ -136,7 +136,7 @@ export async function notificationReach(
  *   branch once — one indexed read per branch when nothing is due.
  */
 export const ensureSoonNotices = cache(async (userId: string): Promise<void> => {
-  const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfiles(prisma, userId)]);
+  const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfilesOnce(userId)]);
   const studentCenterIds = [
     ...relations.filter((relation) => relation.studentProfile).map((relation) => relation.center.id),
     ...workspaceProfiles.map((profile) => profile.centerId),

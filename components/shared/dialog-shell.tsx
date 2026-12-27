@@ -59,6 +59,7 @@ export function DialogShell({
   submitVariant = "default",
   footerExtra,
   hideFooter,
+  keepOnBackdrop,
   children,
 }: {
   open: boolean;
@@ -83,6 +84,8 @@ export function DialogShell({
    * request form with its Send and Cancel). Never for a confirmation.
    */
   hideFooter?: boolean;
+  /** BUG3 — a press on the backdrop does not close it, as for a form: what it shows is shown once. */
+  keepOnBackdrop?: boolean;
   children: ReactNode;
 }) {
   // AA3 (docs/04 §11.15): a form that keeps a draft carries the language toggle
@@ -146,7 +149,7 @@ export function DialogShell({
   return (
     // A form dialog is not dismissed by a stray press on the backdrop
     // (docs/04 §14.1a); Escape, Cancel and the close button still close it.
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal={Boolean(formProps)}>
+    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal={Boolean(formProps) || keepOnBackdrop}>
       {trigger ? <DialogTrigger render={trigger} /> : null}
       <DialogContent
         className={cn(

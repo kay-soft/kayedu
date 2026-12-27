@@ -28,15 +28,15 @@ Everything below is in the database (Supabase) unless the last column says other
 | A number KayEdu took off an account | The number, the reason and when | KayEdu staff | |
 | Everyone with an account | The version of the Terms and Privacy Policy they agreed to, and when | The app | |
 | Everyone with an account | Notices inside the app | The app | |
-| Student | Grade, education system, answer to "Are you under 15?" (yes or no; no birth date) | The student | |
-| Student, at each branch | Student code, name, mobile numbers, email, parent's or guardian's name and numbers, grade | The branch, or the student | The student card, at Cloudinary |
+| Student | Grade, education system, answer to "Are you under 15?" (yes or no; no birth date) | The student. When they gave no grade or system and a center's record becomes theirs, that center's are copied to the account; they can change them, and what they chose is never replaced | |
+| Student, at each branch | Student code, name, mobile numbers, email, parent's or guardian's name and numbers, grade, education system | The branch, or the student | The student card, at Cloudinary |
 | Student, at each branch | Whether a guardian's consent is needed; if received: how, when, and who recorded or confirmed it | The branch, the student's answer, or a linked parent | The signed paper stays at the branch |
 | Student | Classes, sessions, attendance, bookings, requests, and blocks with their reason | The branch, the teacher, the student | |
 | Student | Payments and how they were paid, any correction of that, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
 | Student | Exam and homework answers, marks, the teacher's comments, how long an exam took | The student, the teacher, an assistant | |
 | Student | Ratings from 1 to 5. Only a teacher's average is ever shown | The student | |
 | Parent | The children they are linked to, how each link was made, when it ended and why. For each branch: whether they can see its record of the child, since when, through a code, the parent phone (which number) or "My child", and whether the branch removed them and why | The app, the branch, the parent | |
-| Teacher | Subjects, classes, requests, share of each payment, what was paid, public profile | The teacher, the branch | Photo, at Cloudinary |
+| Teacher | Subjects, the subject a branch chooses first for them, classes, requests, share of each payment, what was paid, public profile | The teacher, the branch | Photo, at Cloudinary |
 | Teacher's assistant | Which teacher, and what they are allowed to do | The teacher | |
 | Branch staff | Role, permissions, and a log of important actions | The branch | Signature picture, at Cloudinary |
 | Center and branch | Name, address, phone, logo, opening hours, prices, expenses, what they pay to KayEdu | The branch, KayEdu | Logo and class pictures, at Cloudinary |
@@ -82,6 +82,8 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |
 
+**"Share on WhatsApp" is not in this table.** For a parent code, the app opens the WhatsApp of the person who pressed it, with a message ready: the student's name, the branch if a branch made the code, the link and the code. KayEdu sends nothing; the person chooses who receives it. Branch staff and teachers have this button too since December 2026, not only the student.
+
 **So the personal data of Egyptian minors is stored outside Egypt.** We have not checked the data agreement of any of these companies with a lawyer. Any new company gets added to this table and to the Privacy Policy before it is switched on.
 
 ## 6. Questions for the lawyer
@@ -98,7 +100,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 6 | From 15 to 17 | Is the student's own agreement enough, or is a guardian needed too? For which uses? | Nobody is asked, unless the branch says a consent is needed | The sign-up question; the consent form |
 | 7 | Students registered by a branch | A branch can register a student who never opened the app. What must the family be told, and when? | The branch can print the consent form | A notice at registration |
 | 8 | Consent taken back | What must happen to the data? Can a parent do it in the app? | The branch can remove a recorded consent. The parent has to ask the branch | A button for the parent |
-| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent | The parent portal |
+| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent. A student has at most 2 parents; one who had 3 keeps them | The parent portal |
 | 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | We plan a weekly copy of the whole database, encrypted, kept for three months (`15-backup-and-restore.md`). It has not started. Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
 | 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | **The owner** of a center can download each branch's records as an Excel file, after typing their password. It is written in the branch's log. Another branch's records, exam answers, pictures, and whether someone has an account are not in it. **A person** (student, parent, teacher) has no such button | A copy for one person |

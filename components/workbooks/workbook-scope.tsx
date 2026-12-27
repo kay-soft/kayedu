@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
+import type { SessionBuyer } from "@/lib/session-buyers";
 import type { WorkbookActionState, WorkbookKindValue } from "@/lib/validation/workbooks";
 
 export type WorkbookFormAction = (state: WorkbookActionState, formData: FormData) => Promise<WorkbookActionState>;
@@ -42,6 +43,8 @@ export type WorkbookScope = {
   /** AA8 (D-AA8-1) — may this student buy it ("Students of this teacher"), at this session if any. */
   checkBuyer: (workbookId: string, studentProfileId: string, sessionId: string | null) => Promise<boolean | null>;
   searchBuyers: (query: string) => Promise<TypeAheadResult[]>;
+  /** BUG3 — the students of the session the sale is made at: who attended first, then the others, by name. */
+  sessionBuyers: (sessionId: string) => Promise<SessionBuyer[]>;
   /** Hidden fields every form posts besides its own. */
   hidden: Record<string, string>;
   /** A sale's receipt, or null where this viewer has none (an assistant). */

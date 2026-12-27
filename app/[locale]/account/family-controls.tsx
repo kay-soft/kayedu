@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition } from "react";
-import { MessageCircle, RefreshCw, UserPlus } from "lucide-react";
+import { RefreshCw, UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -10,56 +10,54 @@ import {
   regenerateInvitationAction,
   unlinkChildAction,
 } from "@/app/[locale]/account/family-actions";
-import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
+import { ParentCodeContent, type ParentCodeCopy } from "@/components/family/parent-code-content";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
-import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatFamilyCodeForDisplay } from "@/lib/family-code";
 import { PHONE_INPUT_MAX } from "@/lib/phone";
-import { familyJoinUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
+import { useOneTimeAction } from "@/lib/ui/one-time-window";
+import { IDLE_FAMILY_STATE, type FamilyActionState } from "@/lib/validation/parents";
 
 /**
  * Account → Family's controls (F3, docs/04 §11.22). Every write goes through
  * `family-actions.ts`, which takes the actor from the session.
  */
 
-/** The student's "Share on WhatsApp": the join link (code in its fragment) in a prefilled message. */
-export function WhatsAppShare({ code, studentName }: { code: string; studentName: string }) {
-  const t = useTranslations("Family.code");
-  const locale = useLocale() === "en" ? "en" : "ar";
-  const display = formatFamilyCodeForDisplay(code);
-  const url = familyJoinUrl(window.location.origin, locale, code);
-  const text = t("shareText", { student: studentName, url, code: display });
-  return (
-    <AnchorButton
-      href={`https://wa.me/?text=${encodeURIComponent(text)}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      variant="default"
-      className="w-full sm:w-auto"
-    >
-      <MessageCircle className="size-4" aria-hidden />
-      {t("whatsapp")}
-    </AnchorButton>
-  );
+/** The student's own code, in the one-time window (BUG3, note 15): the same from Invite a parent, New code and onboarding. */
+export function useStudentCodeAction(
+  action: (state: FamilyActionState, formData: FormData) => Promise<FamilyActionState>,
+  copy: ParentCodeCopy,
+  onShown?: () => void,
+) {
+  const t = useTranslations("Family.invite");
+  return useOneTimeAction(action, IDLE_FAMILY_STATE, {
+    window: (answer) =>
+      answer.status === "issued" && answer.code
+        ? {
+            title: t("issuedTitle"),
+            description: t("issuedDescription"),
+            doneLabel: t("done"),
+            content: <ParentCodeContent code={answer.code} copy={copy} />,
+          }
+        : null,
+    onShown,
+  });
 }
 
 /** "Invite a parent": the declared parent, then the code, once. */
 export function InviteParentButton({
   disabled,
   disabledReason,
-  studentName,
+  copy,
 }: {
   disabled: boolean;
   disabledReason: string;
-  studentName: string;
+  copy: ParentCodeCopy;
 }) {
   const t = useTranslations("Family.student");
   return (
@@ -77,7 +75,7 @@ export function InviteParentButton({
             {t("invite")}
           </Button>
         )}
-        render={(dialog) => <InviteParentDialog {...dialog} studentName={studentName} />}
+        render={(dialog) => <InviteParentDialog {...dialog} copy={copy} />}
       />
       {disabled ? (
         <p id="invite-parent-reason" className="text-xs text-text-secondary">
@@ -91,35 +89,17 @@ export function InviteParentButton({
 function InviteParentDialog({
   open,
   onOpenChange,
-  studentName,
+  copy,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  studentName: string;
+  copy: ParentCodeCopy;
 }) {
   const t = useTranslations("Family.invite");
   const tErrors = useTranslations("Family.errors");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(inviteParentAction, IDLE_FAMILY_STATE);
-  const issued = state.status === "issued" && state.code ? state.code : null;
+  const [state, formAction, pending] = useStudentCodeAction(inviteParentAction, copy, () => onOpenChange(false));
   const fieldError = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
-
-  if (issued) {
-    return (
-      <DialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        size="narrow"
-        title={t("issuedTitle")}
-        description={t("issuedDescription")}
-        cancelLabel={t("done")}
-      >
-        <FamilyCodeReveal code={issued}>
-          <WhatsAppShare code={issued} studentName={studentName} />
-        </FamilyCodeReveal>
-      </DialogShell>
-    );
-  }
 
   return (
     <DialogShell
@@ -168,14 +148,12 @@ function InviteParentDialog({
   );
 }
 
-/** "New code" on a pending invitation: confirm, then the new code once. */
-export function RegenerateInvitationButton({
-  invitationId,
-  studentName,
-}: {
-  invitationId: string;
-  studentName: string;
-}) {
+/**
+ * "New code" on a pending invitation: confirm, then the new code once. The new
+ * code is a new invitation, so this row is gone with the answer: the window that
+ * shows it stands beside the page (BUG3, note 15).
+ */
+export function RegenerateInvitationButton({ invitationId, copy }: { invitationId: string; copy: ParentCodeCopy }) {
   const t = useTranslations("Family.student");
   return (
     <DialogLauncher
@@ -185,7 +163,7 @@ export function RegenerateInvitationButton({
           {t("newCode")}
         </Button>
       )}
-      render={(dialog) => <RegenerateDialog {...dialog} invitationId={invitationId} studentName={studentName} />}
+      render={(dialog) => <RegenerateDialog {...dialog} invitationId={invitationId} copy={copy} />}
     />
   );
 }
@@ -194,37 +172,18 @@ function RegenerateDialog({
   open,
   onOpenChange,
   invitationId,
-  studentName,
+  copy,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invitationId: string;
-  studentName: string;
+  copy: ParentCodeCopy;
 }) {
   const t = useTranslations("Family.student");
-  const tInvite = useTranslations("Family.invite");
   const tErrors = useTranslations("Family.errors");
   const tShared = useTranslations("Shared");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(regenerateInvitationAction, IDLE_FAMILY_STATE);
-  const issued = state.status === "issued" && state.code ? state.code : null;
-
-  if (issued) {
-    return (
-      <DialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        size="narrow"
-        title={tInvite("issuedTitle")}
-        description={tInvite("issuedDescription")}
-        cancelLabel={tInvite("done")}
-      >
-        <FamilyCodeReveal code={issued}>
-          <WhatsAppShare code={issued} studentName={studentName} />
-        </FamilyCodeReveal>
-      </DialogShell>
-    );
-  }
+  const [state, formAction, pending] = useStudentCodeAction(regenerateInvitationAction, copy, () => onOpenChange(false));
 
   return (
     <DialogShell

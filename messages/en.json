@@ -672,7 +672,14 @@
       "consentNotReceived": "No consent is recorded, so there is nothing to remove.",
       "tooManyPhoneChanges": "You can change this number again in {minutes, plural, one {# minute} other {# minutes}}.",
       "newNumberGone": "This number is not waiting any more. Reload the page.",
-      "recordChanged": "This record was changed a moment ago. Reload the page, then try again."
+      "recordChanged": "This record was changed a moment ago. Reload the page, then try again.",
+      "gradeMismatch": "Check the student's grade and education system first.",
+      "classInactive": "This class is deactivated. Reactivate it before enrolling students.",
+      "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
+      "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
+      "studentBlocked": "This student is blocked from this class or teacher.",
+      "alreadyEnrolled": "This student is already enrolled in this class.",
+      "subjectNotOffered": "This branch doesn't offer this subject. Choose another one."
     },
     "listFilters": {
       "open": "Filters",
@@ -798,6 +805,12 @@
       "open": "See their workbooks",
       "codes": "Codes sold",
       "openCodes": "See their codes"
+    },
+    "defaultSubject": {
+      "label": "Default subject",
+      "hint": "Filled in on new classes and sessions for this teacher. They can still teach any subject.",
+      "none": "No default",
+      "fromAccount": "From their account: {subject}"
     }
   },
   "Students": {
@@ -1029,7 +1042,12 @@
       "use": "Use it",
       "ignore": "Ignore",
       "answered": "Saved."
-    }
+    },
+    "addToClass": "Register a new student",
+    "addToClassDescription": "They are registered at this branch and enrolled in this class together. A phone or email that already exists links to that person instead of creating a duplicate.",
+    "addToClassSubmit": "Register and enroll",
+    "registered": "Student registered.",
+    "parentContact": "Parent: <phone></phone>"
   },
   "Classes": {
     "title": "Classes",
@@ -1308,7 +1326,7 @@
       "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
       "maxStudentsBelowRoom": "The maximum must be at least what the rooms hold, or 0 for no limit.",
       "invalidMaxStudents": "Enter a whole number from 0 to 10,000.",
-      "gradeMismatch": "Check the student's grade first.",
+      "gradeMismatch": "Check the student's grade and education system first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
       "gradeNotOffered": "That grade isn't offered at this branch.",
       "gradeMoveChanged": "The student's classes changed since the warning was shown. Check again.",
@@ -1817,7 +1835,7 @@
       "studentInactive": "This student is deactivated at this branch.",
       "noClass": "A one-time session has no class to enroll in.",
       "oneOffNotToday": "Students are added to a one-time session on its day, at check-in.",
-      "gradeMismatch": "Check the student's grade first.",
+      "gradeMismatch": "Check the student's grade and education system first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
       "gradeNotOffered": "That grade isn't offered at this branch.",
       "gradeMoveChanged": "The student's classes changed since the warning was shown. Check again.",
@@ -2114,7 +2132,6 @@
     },
     "gradeWarning": {
       "title": "Is this the right student?",
-      "body": "{hasBranch, select, yes {{name} is in {branch} here} other {{name} has no grade on file here}} ({hasAccount, select, yes {their account says {account}} other {no grade on their account}}). This {kind, select, class {class} other {session}} is {target}. Is this the right student?",
       "cancel": "Cancel",
       "continue": "Continue anyway",
       "change": "Change their grade here to {grade} and continue",
@@ -2133,7 +2150,9 @@
       "changed": "{name}'s grade here was changed.",
       "changedAskAccount": "{name}'s grade here was changed. Ask {name} to update their own grade in Account → Study details.",
       "moved": "{name} moved up here and left {count, plural, one {# class} other {# classes}}.",
-      "movedAskAccount": "{name} moved up here and left {count, plural, one {# class} other {# classes}}. Ask {name} to update their own grade in Account → Study details."
+      "movedAskAccount": "{name} moved up here and left {count, plural, one {# class} other {# classes}}. Ask {name} to update their own grade in Account → Study details.",
+      "line": "{layers, select, account {{name}'s account says {account}.} both {{name} is in {branch} here, and their account says {account}.} other {{name} is in {branch}.}} {kind, select, class {This class is {target}.} other {This session is {target}.}}",
+      "ask": "Continue?"
     },
     "arrivedLate": "Arrived late",
     "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this."
@@ -4161,7 +4180,10 @@
       "cancel": "Cancel",
       "clashTitle": "This overlaps your schedule",
       "clashNote": "You can still go ahead — nothing stops you joining both.",
-      "continueAnyway": "Continue anyway"
+      "continueAnyway": "Continue anyway",
+      "study": "You're in {mine}. {kind, select, class {This class is {target}.} other {This session is {target}.}}",
+      "studyTitle": "Is this the right one for you?",
+      "studyNote": "Continue if it is. If your own details are out of date, change them in Account → Study details."
     }
   },
   "StudentSchedule": {
@@ -4274,7 +4296,8 @@
       "alreadyRequested": "You already have a pending request for this class.",
       "classFull": "This class is full — every seat is taken.",
       "coolingOff": "Your last request for this class was declined. You can request it again from {date}.",
-      "sessionFull": "The session on {date} is fully booked, so you can't enroll in the whole class yet. You can still book other single sessions."
+      "sessionFull": "The session on {date} is fully booked, so you can't enroll in the whole class yet. You can still book other single sessions.",
+      "studyMismatch": "This is for another grade or education system than yours. Check it, then continue."
     },
     "emptyHint": "No published class matches these filters. Clear one to see more.",
     "sessions": {
@@ -4300,7 +4323,8 @@
         "alreadyBooked": "You already booked this session.",
         "bookingLimit": "You have 10 open session bookings — the most allowed. Cancel one or wait until one has happened.",
         "sessionFull": "This session is full.",
-        "failed": "Something went wrong. Try again."
+        "failed": "Something went wrong. Try again.",
+        "studyMismatch": "This is for another grade or education system than yours. Check it, then continue."
       }
     },
     "pageSubtitle": "Browse branches and the classes open to new students.",
@@ -5506,14 +5530,16 @@
       "copied": "Copied",
       "copyFailed": "The browser didn't allow copying. Select the code and copy it by hand.",
       "whatsapp": "Share on WhatsApp",
-      "shareText": "{student} invited you to follow their classes on KayEdu. Open {url} and enter the code {code}."
+      "shareText": "{student} invited you to follow their classes on KayEdu. Open {url} and enter the code {code}.",
+      "print": "Print slip",
+      "shareTextBranch": "{branch}: this code lets you follow {student}'s classes, attendance and payments on KayEdu. Open {url} and enter the code {code}."
     },
     "student": {
       "title": "Your parents",
       "description": "A parent you invite can see your schedule, attendance and payments at every center. A parent linked by a center sees that center only. They can't change anything.",
       "slots": "{used} of {max} parent slots used",
       "invite": "Invite a parent",
-      "slotsFull": "All {max} parent slots are in use. Cancel an invitation you no longer need first.",
+      "slotsFull": "A student can have at most {max} parents, waiting codes included. Cancel an invitation you no longer need first.",
       "noParents": "No parent is linked yet.",
       "noParentsHint": "Invite a parent, then send them the code.",
       "since": "Linked {date}",
@@ -5527,7 +5553,8 @@
       "newCodeDescription": "The old code stops working at once. The new one is shown only once.",
       "cancel": "Cancel invitation",
       "cancelTitle": "Cancel this invitation?",
-      "cancelDescription": "The code stops working. You can invite again later."
+      "cancelDescription": "The code stops working. You can invite again later.",
+      "slotsOver": "{used} parents and waiting codes. The limit is now {max}. Everyone already linked stays."
     },
     "invite": {
       "title": "Invite a parent",
@@ -5603,11 +5630,11 @@
       "reasonHint": "Kept on the record for staff. Required.",
       "keep": "Keep access",
       "dialogTitle": "Parent code for {student}",
-      "dialogDescription": "Print the slip and hand it to the parent in person. This is the only time the code is shown.",
-      "print": "Print slip",
+      "dialogDescription": "Give it to the parent yourself: print it, or send it on WhatsApp. This is the only time the code is shown.",
       "done": "Done",
-      "slotsFullHint": "All 3 parent slots are in use. The student can cancel an unused invitation, or remove a parent's access first.",
-      "autoLinkCapReached": "A KayEdu account has a parent phone on this record, but the student's three parent places are full. Remove a parent or cancel a waiting code, then save the record again to link it."
+      "slotsFullHint": "A student can have at most 2 parents, waiting codes included. The student can cancel an unused invitation, or remove a parent's access first.",
+      "autoLinkCapReached": "A KayEdu account has a parent phone on this record, but the student already has the most parents allowed (2). Remove a parent or cancel a waiting code, then save the record again to link it.",
+      "slotsOver": "{used} parents and waiting codes. The limit is now {max}. Everyone already linked stays."
     },
     "slip": {
       "title": "Parent access code",
@@ -5624,10 +5651,10 @@
       "studentAccount": "Ask your child's center for a parent code.",
       "platformAdmin": "A platform administrator account can't be linked as a parent.",
       "alreadyLinked": "You're already linked to this child, and this code opens nothing new.",
-      "parentLimit": "This child already has 3 parents linked.",
+      "parentLimit": "A child can have at most 2 parents linked.",
       "childLimit": "You already have 10 children linked — the most one account can hold.",
       "rateLimited": "Too many attempts. Try again in an hour.",
-      "slotsFull": "All 3 parent slots are in use. Cancel an unused invitation or remove a parent first.",
+      "slotsFull": "A student can have at most 2 parents, waiting codes included. Cancel an unused invitation or remove a parent first.",
       "notAStudent": "Only a student's own account can invite a parent.",
       "notFound": "That is no longer available. Refresh the page.",
       "forbidden": "You don't have permission to do that.",
@@ -5651,7 +5678,9 @@
       "parentTitle": "Invite a parent",
       "parentDescription": "Optional. Give us your parent's details and you get a one-time code to send them. A parent only sees your schedule and attendance. You can skip this and do it later in Account settings.",
       "skip": "Skip for now",
-      "toDiscover": "Find classes"
+      "toDiscover": "Find classes",
+      "parentInvitedTitle": "The code is ready",
+      "parentInvitedDescription": "If you closed it too soon, make a new code in Account → Family."
     }
   },
   "Explore": {
@@ -7678,7 +7707,17 @@
       "notTeacherStudent": "Not one of this teacher's students: they can't buy it.",
       "titleDesk": "Sell",
       "product": "Product",
-      "codeOption": "{title} · code cards · {price}"
+      "codeOption": "{title} · code cards · {price}",
+      "session": "At a session",
+      "sessionNone": "No session",
+      "sessionHint": "Lists that session's students and records the sale on it.",
+      "sessionOption": "{time} · {name}",
+      "sessionStudentHint": "Pick a student, or type a name or any student code of this branch.",
+      "groupAttended": "Attended",
+      "groupOthers": "Not checked in",
+      "groupBranch": "Not in this session",
+      "sessionLoading": "Loading the session's students…",
+      "sessionEmpty": "This session has no students yet. Search for the buyer."
     },
     "sales": {
       "title": "Sales",
@@ -9025,7 +9064,8 @@
       "matchGone": "The matched person changed. Import again.",
       "staffMember": "Already a staff member here.",
       "privilegedPerson": "This contact can't be added as a teacher."
-    }
+    },
+    "differs": "Their KayEdu account says {account}. This file says {file}. The import records what the file says; check before importing."
   },
   "JoinLink": {
     "title": "Register for a private class",
@@ -9474,7 +9514,7 @@
             ],
             "Students, as well:",
             [
-              "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date.",
+              "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date. If you gave no grade or system and a center's record is linked to your account, that center's are copied to your account. You can change them.",
               "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
               "Your classes, sessions, attendance, bookings and requests.",
               "Payments, discounts, refunds, and the workbooks and code cards you bought.",
@@ -9862,7 +9902,7 @@
       "tooLate": "The 7 days are over, so this can't be undone.",
       "rateLimited": "Too many answers. Wait a while, then try again.",
       "failed": "Something went wrong. Try again.",
-      "parentLimit": "This child already has 3 parents at this center. Ask the center to remove one first.",
+      "parentLimit": "A child can have at most 2 parents at a center. Ask the center to remove one first.",
       "childLimit": "You already have 10 children linked, the most one account can hold."
     }
   },
@@ -10019,7 +10059,8 @@
       "methodBefore": "Method before",
       "methodAfter": "Method after",
       "correctionReason": "Reason for the correction",
-      "rowRef": "Record reference"
+      "rowRef": "Record reference",
+      "defaultSubject": "Default subject"
     },
     "days": {
       "0": "Sunday",

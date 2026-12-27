@@ -51,6 +51,7 @@ import { phoneMatchesQuery, phoneSearchDigits } from "../lib/phone.ts";
 import { fromTimeParts, minutesBetween, parseTimeInput, suggestEndTime, timeParts } from "../lib/time-input.ts";
 import { toAsciiDigits } from "../lib/digits.ts";
 import { readSource } from "./lib/source.ts";
+import { defaultSubjectCases } from "./lib/bug3-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -634,6 +635,7 @@ async function throws(run: () => Promise<unknown>): Promise<boolean> {
 async function main() {
   staticChecks();
   pureChecks();
+  await defaultSubjectCases(prisma, check);
 
   await cleanup();
   console.log("\nDatabase-backed checks");

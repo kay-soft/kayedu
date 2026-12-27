@@ -12,8 +12,10 @@ import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
-import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
+import { parseActionArgs, searchArgs, sessionBuyersArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
+import { sessionBuyers } from "@/lib/db/session-buyers";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
+import type { SessionBuyer } from "@/lib/session-buyers";
 import {
   createWorkbook,
   deleteWorkbook,
@@ -517,4 +519,18 @@ export async function searchWorkbookBuyersAction(query: string): Promise<TypeAhe
     secondary: row.studentCode,
     href: ROUTES.centerStudent(row.id),
   }));
+}
+
+/**
+ * BUG3 (D-BUG3-13) — the students of the session a sale is made at, for the
+ * Sell dialog's list. `workbook.sell`; the session is read through the scoped
+ * helper first (this branch, inside the data window), as the sale does.
+ */
+export async function sessionWorkbookBuyersAction(sessionId: string): Promise<SessionBuyer[]> {
+  const locale = await getLocale();
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return [];
+  const args = parseActionArgs(sessionBuyersArgs, [sessionId]);
+  if (!args || !(await scoped(scope).sessions.findById(args[0]))) return [];
+  return (await sessionBuyers(prisma, scope.center.id, args[0], { locale })) ?? [];
 }

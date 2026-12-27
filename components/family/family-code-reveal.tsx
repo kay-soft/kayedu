@@ -12,8 +12,8 @@ import { formatFamilyCodeForDisplay } from "@/lib/family-code";
 
 /**
  * A freshly issued parent code, shown **once** (F3, docs/04 §11.22): the code
- * large, in an LTR run, the "shown only once" warning, and Copy. The caller
- * adds its own second action (WhatsApp for a student, Print for a branch).
+ * large, in an LTR run, the "shown only once" warning, and Copy;
+ * `ParentCodeContent` adds WhatsApp and Print.
  * The code lives only in this component's props — it is never stored, never
  * put in a URL the server sees, and gone when the dialog closes.
  */

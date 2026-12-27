@@ -279,6 +279,20 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     if (!issued.ok) throw new Error(`fixture: invitation ${issued.error}`);
     return issued.code;
   };
+  /**
+   * A parent whom this place let in by a code, written as the rows a code
+   * leaves: a record that took its third parent before BUG3 (2 since).
+   */
+  const letInBefore = async (at: Place, record: { id: string }, parent: Person) => {
+    const { userId } = await prisma.studentProfile.findUniqueOrThrow({ where: { id: record.id }, select: { userId: true } });
+    const pair = { parentUserId: parent.id, studentUserId: userId };
+    await prisma.familyLink.upsert({
+      where: { parentUserId_studentUserId: pair },
+      update: {},
+      create: { ...pair, source: "CENTER_CODE", accessSetAt: new Date() },
+    });
+    await prisma.familyAccess.create({ data: { centerId: at.id, studentProfileId: record.id, parentUserId: parent.id, codeAt: new Date() } });
+  };
   /** What a staff save does with the record's parent phones. */
   const saveParentPhone = async (at: Place, record: { id: string }, phone: string | null, actor: Person, env: Record<string, string> = ON, alt: string | null = null) => {
     return prisma.$transaction(async (tx) => {
@@ -321,7 +335,7 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     await prisma.rateLimitBucket.deleteMany({ where: { OR: [{ key: { contains: run } }, ...ids.map((id) => ({ key: { endsWith: id } }))] } });
   };
 
-  return { run, place, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, consent, hasHub, cleanup };
+  return { run, place, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, letInBefore, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, consent, hasHub, cleanup };
 }
 
 export type FamilyWorld = Awaited<ReturnType<typeof familyWorld>>;

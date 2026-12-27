@@ -915,7 +915,7 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(center)/classes/copy-to-term-dialog.tsx", /draft="copy-to-term"/],
   ["app/[locale]/(center)/sessions/new-session-dialog.tsx", /draft="new-session"/],
   ["app/[locale]/(center)/approvals/teacher-request-actions.tsx", /draft=\{`approve-/],
-  ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft="new-student"/],
+  ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft = "new-student"[\s\S]*draft=\{draft\}/],
   ["app/[locale]/(center)/students/[id]/student-profile-form.tsx", /<FormDraft form="student-profile">/],
   ["app/[locale]/(center)/teachers/add-teacher-dialog.tsx", /draft="new-teacher"/],
   ["app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx", /<FormDraft form="teacher-profile">/],
@@ -1601,7 +1601,7 @@ function checkAddDialogs() {
     "Add student: the match panel is passed to ContactFields' belowPhone slot",
     /belowPhone=\{[\s\S]*<MatchPanel\b/.test(studentForm),
   );
-  check("Add student: the primary is held back while a match waits", /submitDisabled=\{match !== null\}/.test(studentForm));
+  check("Add student: the primary is held back while a match, or the grade and system question, waits", /submitDisabled=\{match !== null \|\| warning !== null\}/.test(studentForm));
   const newTeacherFields = stripComments(read("components/center/new-teacher-fields.tsx")).replace(/\n/g, " ");
   check(
     "Add teacher: the match panel is passed to ContactFields' belowPhone slot",

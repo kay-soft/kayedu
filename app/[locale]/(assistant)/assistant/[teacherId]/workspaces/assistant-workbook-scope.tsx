@@ -6,6 +6,7 @@ import {
   assistantWorkspaceCheckBuyerAction,
   assistantWorkspaceSearchBuyersAction,
   assistantWorkspaceSellWorkbookAction,
+  assistantWorkspaceSessionBuyersAction,
   assistantWorkspaceVoidWorkbookSaleAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/workspaces/workbook-actions";
 import { NOT_OFFERED, WorkbookScopeProvider, type WorkbookScope } from "@/components/workbooks/workbook-scope";
@@ -42,6 +43,7 @@ export function AssistantWorkbookScope({
       checkBuyer: (workbookId, studentProfileId, sessionId) =>
         assistantWorkspaceCheckBuyerAction(teacherId, workspaceId, workbookId, studentProfileId, sessionId),
       searchBuyers: (query) => assistantWorkspaceSearchBuyersAction(teacherId, workspaceId, query),
+      sessionBuyers: (sessionId) => assistantWorkspaceSessionBuyersAction(teacherId, workspaceId, sessionId),
       hidden: { workspaceId, teacherId },
       receiptHref: null,
       productHref: null,

@@ -14,7 +14,14 @@ import {
   workspaceVoidWorkbookSale,
 } from "@/lib/db/workspace-workbooks";
 import { ROUTES } from "@/lib/routes";
-import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
+import { sessionBuyers } from "@/lib/db/session-buyers";
+import type { SessionBuyer } from "@/lib/session-buyers";
+import {
+  parseActionArgs,
+  workspaceSearchArgs,
+  workspaceSessionBuyersArgs,
+  workspaceWorkbookBuyerArgs,
+} from "@/lib/validation/action-args";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -152,6 +159,26 @@ export async function assistantWorkspaceSearchBuyersAction(
     secondary: row.studentCode,
     href: ROUTES.assistantWorkspace(teacherId, workspace.centerId),
   }));
+}
+
+/**
+ * BUG3 (D-BUG3-13) — the students of the session a sale is made at.
+ * `payments.workspace` only, and only a session within the assistant's floor:
+ * the ones they can sell at.
+ */
+export async function assistantWorkspaceSessionBuyersAction(
+  teacherId: string,
+  workspaceId: string,
+  sessionId: string,
+): Promise<SessionBuyer[]> {
+  const locale = await getLocale();
+  const args = parseActionArgs(workspaceSessionBuyersArgs, [workspaceId, sessionId]);
+  if (!args) return [];
+  const scope = await assistantActionScope(teacherId);
+  if (!scope) return [];
+  const workspace = scopeWorkspace(scope, args[0]);
+  if (!workspace || !scopeCan(scope, "payments.workspace", workspace.centerId)) return [];
+  return (await sessionBuyers(prisma, workspace.centerId, args[1], { locale, from: workspace.floor, ownNamesOnly: true })) ?? [];
 }
 
 export async function assistantWorkspaceCorrectMethodAction(

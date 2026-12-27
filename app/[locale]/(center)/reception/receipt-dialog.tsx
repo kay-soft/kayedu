@@ -45,9 +45,9 @@ export function ReceiptDialog({
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) {
-          router.replace(closeHref);
+          router.replace(closeHref, { scroll: false });
           // Radix hands focus back to the opener; the desk wants it on the scan input.
-          setTimeout(() => document.getElementById(RECEPTION_SEARCH_INPUT_ID)?.focus(), 0);
+          setTimeout(() => document.getElementById(RECEPTION_SEARCH_INPUT_ID)?.focus({ preventScroll: true }), 0);
         }
       }}
       size="narrow"

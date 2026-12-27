@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { EditClassDialog } from "@/app/[locale]/(center)/classes/[id]/class-profile-form";
 import {
   ClassRoster,
+  EnrolCandidates,
   type BlockedRow,
   type EnrollCandidate,
   type RosterRow,
@@ -13,8 +14,10 @@ import {
   ScheduleBuilder,
   type ScheduleSlotRow,
 } from "@/app/[locale]/(center)/classes/[id]/schedule-builder";
+import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-dialog";
 import { searchEnrollCandidatesAction } from "@/app/[locale]/(center)/classes/actions";
 import { removeClassCoverAction, updateClassCoverAction } from "@/app/[locale]/(center)/classes/cover-actions";
+import { ROSTER_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
@@ -38,12 +41,14 @@ import { piastresToInputValue } from "@/lib/money";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { systemDefaultsById } from "@/lib/catalog";
 import { classDisplayName } from "@/lib/session-label";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { classSeatLimit, effectiveRoomIds, isOverRoomCapacity } from "@/lib/rooms";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { termOption } from "@/lib/term-options";
 import { Link } from "@/lib/i18n/navigation";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { displayName, localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
+import { teacherDefaultSubject } from "@/lib/teacher-subject";
 
 const MAX_CANDIDATES = 8;
 
@@ -206,7 +211,7 @@ export default async function ClassDetailPage({
     label: localDisplayName(row, row.user, locale),
     altLabel: otherLanguageName(localPersonName(row, row.user), locale),
     phone: row.phone,
-    defaultSubjectId: row.user.defaultSubjectId,
+    defaultSubjectId: teacherDefaultSubject(row),
   }));
   // A class whose teacher has since been deactivated still shows them as
   // chosen (and can be saved unchanged) instead of an empty picker.
@@ -216,7 +221,7 @@ export default async function ClassDetailPage({
       label: `${localDisplayName(teacher, teacher.user, locale)} · ${tCommon("inactive")}`,
       altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
       phone: teacher.phone,
-      defaultSubjectId: teacher.user.defaultSubjectId,
+      defaultSubjectId: teacherDefaultSubject(teacher),
     });
   }
 
@@ -452,20 +457,30 @@ export default async function ClassDetailPage({
         below={
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <TypeAheadSearch
+              inputId={ROSTER_SEARCH_INPUT_ID}
               value={query}
               label={t("roster.searchLabel")}
               placeholder={t("roster.searchPlaceholder")}
               submitLabel={t("roster.searchSubmit")}
               search={searchEnrollCandidatesAction.bind(null, classGroup.id)}
             />
-            <ResultsRegion>
-              <ClassRoster
-                classGroupId={classGroup.id}
-                roster={roster}
-                blocked={blocked}
-                candidates={candidates}
-                query={query}
-              />
+            <ResultsRegion className="flex flex-col gap-4">
+              <EnrolCandidates classGroupId={classGroup.id} candidates={candidates} query={query} />
+              {/* BUG3 (note 7) — nobody by that name or phone: register and enrol them, with what was typed. */}
+              {classGroup.active && ctxCan(ctx, "student.manage") ? (
+                <div>
+                  <AddStudentDialog
+                    {...newStudentOptions(grades, educationSystems, { inactive: tCommon("inactive"), none: tCommon("none") })}
+                    variant="outline"
+                    query={query}
+                    searchInputId={ROSTER_SEARCH_INPUT_ID}
+                    study={{ gradeId: classGroup.gradeId, educationSystemId: classGroup.educationSystemId }}
+                    classGroupId={classGroup.id}
+                    draft="new-class-student"
+                  />
+                </div>
+              ) : null}
+              <ClassRoster classGroupId={classGroup.id} roster={roster} blocked={blocked} />
             </ResultsRegion>
           </DetailCard>
         }

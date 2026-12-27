@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { notify } from "@/components/ui/toast";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
-import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
+import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
 
 /**
  * Y8 (D-Y08) — one staff "Enrol" with the grade check in front of it: the
@@ -47,10 +47,18 @@ export function EnrolForm({
   const gradeChangedText = useGradeChangedText();
   const locale = useLocale();
 
-  const [state, formAction] = useGuardedActionState(enrollStudentAction, IDLE_CLASS_STATE);
+  // BUG3: on the class page the student leaves the results as they are enrolled,
+  // and this form with them, so its answer is said as it arrives.
+  const leaves = source === "class";
+  const [state, formAction] = useGuardedActionState<ClassActionState>(async (previous, formData) => {
+    const result = await enrollStudentAction(previous, formData);
+    if (leaves && result.status) notify("success", tToast("enrolled"));
+    if (leaves && result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
+    return result;
+  }, IDLE_CLASS_STATE);
   const [picked, setPicked] = useState(classGroupId ?? "");
   const [dismissed, setDismissed] = useState<object | null>(null);
-  useActionFeedback(state, { success: tToast("enrolled") });
+  useActionFeedback(state, { success: leaves ? undefined : tToast("enrolled") });
 
   // BUG2 (note 4) — "full" or a grade warning is about the class it was asked for.
   const { answer, question } = useSlotAnswer(state, { classGroupId: picked });
@@ -62,10 +70,10 @@ export function EnrolForm({
   // After a grade change here: the account grade is the student's to change.
   const noted = useRef<object | null>(null);
   useEffect(() => {
-    if (!state.gradeChanged || noted.current === state) return;
+    if (leaves || !state.gradeChanged || noted.current === state) return;
     noted.current = state;
     notify("info", gradeChangedText(state.gradeChanged));
-  }, [state, gradeChangedText]);
+  }, [state, gradeChangedText, leaves]);
 
   return (
     <form action={formAction} className={cn("flex flex-col gap-3", className)}>

@@ -67,6 +67,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
+import { linkedStudyCases } from "./lib/bug3-cases.ts";
 
 const prisma = await gatePrisma();
 const STEM = "phone-match-check";
@@ -823,10 +824,12 @@ async function trail() {
   check("The migration only adds, with RLS on its two tables", !/DROP (TABLE|COLUMN|INDEX|TYPE)/i.test(sql) && ["PhoneAnswer", "StudentNewNumber"].every((table) => sql.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`)));
 }
 
+const studyDetails = () => linkedStudyCases(prisma, check);
+
 async function main() {
   await cleanup();
   // Each on its own fixtures: one that breaks does not hide the others.
-  for (const part of [shapes, adding, sara, attacks, siblings, parents, notMeRules, changes, races, newNumber, released, teachers, trail]) {
+  for (const part of [shapes, adding, sara, attacks, siblings, parents, notMeRules, changes, races, newNumber, released, teachers, trail, studyDetails]) {
     await part().catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? error.message).slice(-900) : String(error)));
   }
 }

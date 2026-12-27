@@ -990,6 +990,10 @@ async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; 
       (await prisma.familyLink.count({ where: { parentUserId: otherParent.id, studentUserId: profile!.userId, status: "ACTIVE" } })) === 1,
   );
 
+  // BUG3 (note 14): at most 2 parents, so the third needs a place first.
+  const third = profile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, profile.id) : null;
+  check("BUG3 (note 14): a workspace student with two parents takes no code for a third", third !== null && !third.ok && third.error === "slotsFull");
+  if (profile) await prisma.familyLink.updateMany({ where: { parentUserId: otherParent.id, studentUserId: profile.userId }, data: { status: "REVOKED", revokedAt: new Date() } });
   const code = profile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, profile.id) : null;
   const invitation = code?.ok ? await prisma.familyInvitation.findUnique({ where: { id: code.invitationId } }) : null;
   check(

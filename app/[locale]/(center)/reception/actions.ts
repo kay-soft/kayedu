@@ -427,7 +427,7 @@ export async function checkInAction(
     if (!attendee) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
-        targetGradeId: session.gradeId,
+        target: session,
         targetKind: "class",
         decision: gradeDecision,
         moveClassIds,
@@ -516,12 +516,12 @@ export async function checkInAction(
       return { error: "studentBlocked" };
     }
     // Y8 — a student who isn't enrolled is being added to this session: the
-    // grade check runs first (an enrolled student is not "added").
+    // grade and education system check runs first (an enrolled student is not "added").
     let move: GradeStepMove | null = null;
     if (!enrolled) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
-        targetGradeId: session.gradeId,
+        target: session,
         targetKind: session.classGroupId ? "class" : "session",
         decision: gradeDecision,
         moveClassIds,

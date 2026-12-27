@@ -1,8 +1,10 @@
 /**
- * Y8 (D-Y08) — the grade check before staff add a student to a class or a
- * session (docs/00 §5.1 "Grade has two layers"). Pure: no Prisma, no React,
- * so the data layer, the Server Actions, the client step and the gates share
- * the one rule.
+ * Y8 (D-Y08) — the check before a student is added to a class or a session
+ * (docs/00 §5.1 "Grade has two layers"). Pure: no Prisma, no React, so the
+ * data layer, the Server Actions, the client step and the gates share the one
+ * rule. **BUG3 (D-BUG3-1): the education system is checked the same way as the
+ * grade**, and a student is asked too (`studentStudyDifference`). It warns and
+ * never blocks.
  *
  * A student has two grades: the branch's grade on file
  * (`StudentProfile.gradeId`) and their own account grade (`User.gradeId`).
@@ -22,6 +24,34 @@ export function gradeMismatches(
     (branchGradeId !== null && branchGradeId !== targetGradeId) ||
     (accountGradeId !== null && accountGradeId !== targetGradeId)
   );
+}
+
+/** A grade and an education system: what a class or session has, or one layer of a student's own. */
+export type StudyPair = { gradeId: string | null; educationSystemId: string | null };
+
+/** Which half differs. */
+export type StudyDiffers = { grade: boolean; system: boolean };
+
+/** The staff check: each half on its own, by the one rule above. Null when neither differs. */
+export function studyMismatch(target: StudyPair, branch: StudyPair, account: StudyPair): StudyDiffers | null {
+  const grade = gradeMismatches(target.gradeId, branch.gradeId, account.gradeId);
+  const system = gradeMismatches(target.educationSystemId, branch.educationSystemId, account.educationSystemId);
+  return grade || system ? { grade, system } : null;
+}
+
+/**
+ * The student's own check (BUG3, Discover and Explore): what they say
+ * themselves decides; the centre's record only where they say nothing — a
+ * centre's old grade never argues with the student.
+ */
+export function studentStudyDifference(target: StudyPair, own: StudyPair, record: StudyPair | null): (StudyDiffers & { mine: StudyPair }) | null {
+  const mine: StudyPair = {
+    gradeId: own.gradeId ?? record?.gradeId ?? null,
+    educationSystemId: own.educationSystemId ?? record?.educationSystemId ?? null,
+  };
+  const none: StudyPair = { gradeId: null, educationSystemId: null };
+  const differs = studyMismatch(target, none, mine);
+  return differs ? { ...differs, mine } : null;
 }
 
 /**
@@ -52,9 +82,14 @@ export type GradeWarning = {
   studentProfileId: string;
   /** The branch's own first name for the student (the relationship's record). */
   name: string;
+  /** BUG3: which half differs — the step names each one that does. */
+  differs: StudyDiffers;
   branchGrade: string | null;
   accountGrade: string | null;
+  /** Empty when the class or session has no grade (then only the system differs). */
   targetGrade: string;
+  /** BUG3: the education systems, when they differ. */
+  system: { branch: string | null; account: string | null; target: string } | null;
   /** Whether the grade belongs to a class (enrol, a class session) or a one-time session. */
   targetKind: "class" | "session";
   /** `student.promote` — "Change their grade here" is offered only with it. */

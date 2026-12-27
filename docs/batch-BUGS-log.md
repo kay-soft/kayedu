@@ -12,6 +12,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG1 | 1, 6, 9 | Money that goes out keeps its payment method; Analytics, the receipt, the slip and the export show it | `20261229120000_bug1_payment_methods` | None | done |
 | BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
 | BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
+| BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
 
 ## Needs your approval
 
@@ -253,3 +254,96 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **Closing wins over Instant.** If someone turns "Accept new students" off and chooses Instant in one save, the waiting requests are declined, not approved.
   3. **"Free from" for a class** is a time that is free on every date of that weekly row. With one busy date in the middle of a term, the time it suggests can be later than on most weeks.
   4. **A branch still on the old code on Vercel** keeps reading the two caps until the merge. The numbers were not touched.
+
+## BUG3 — The desk, students and parents
+
+- Status: done. BUG2 was committed (`08d69da`) and the tree was clean when this started. BUG4 was not started.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 5. Selling a workbook | Done, on a session's page, on a workbook's page, and in a private workspace | Not a bug: the dialog had only a search | **Sell workbook** on a session; **Sell** on a workbook's page |
+| 7. A student was not found | Done, in the desk, sessions, classes and the Students page | "Add as new" opened an empty form | Search a new number, then add them |
+| 8. The page jumps to the top | Fixed in the shared search field, so everywhere | Choosing a student opened a new address without "keep the scroll", and the click took the focus away | A long class page: the roster's search |
+| 11. Contact shows the parent's phone | Fixed | The column read "the parent's phone, or else the student's" | Students → Contact |
+| 12. Education system warnings | Done, in every place of the note | Only the grade was compared, and the student was never asked | Enrol, check in, add to a session; Discover and Explore |
+| 13. A linked account takes the center's details | Done, for "That's me", by email and by staff | A link moved the record and left the account's own grade and system empty | Account → Study details, after a link |
+| 14. At most 2 parents | Done; a student with 3 keeps them | Not a bug | Account → Family; a student's page → Parent access |
+| 15. A new parent code shows nothing | Fixed, for every one-time code | The answer with the code redraws the page. "New code" replaces the invitation, so its row left the page together with the window that held the code | Account → Family → New code |
+| 16. Default subject for a teacher | Done | Only the Excel import had it | Add teacher (Teachers, and New class → New teacher); Edit teacher |
+
+- What changed:
+  - **"Sara is in American. This class is IG. Continue?"** Staff are asked when the grade or the education system differs, wherever a student is added: enrol, check in, add to a session, a single-session booking, the student's own page, a new student, and a line in the import's preview. It never blocks.
+  - **The student is asked too**, on Discover and Explore, for a class and for a session: "You're in American. This class is IG." with **Continue anyway**.
+  - **Discover opens on the student's own grade and system**, on Classes and on Revisions. They are shown as chosen filters, and Reset filters clears them.
+  - **A new student added from a class or a session** starts with its grade and system, and with the phone or the name that was just typed.
+  - **Every one-time code opens in one window that nothing on the page can close**: the code, Copy, Share on WhatsApp, Print.
+  - **At most 2 parents.** Nobody is removed. A student with 3 reads "The limit is now 2. Everyone already linked stays."
+  - **Sell lists the session's students**, those who attended first, and filters as you type. Any student code of the branch still works.
+  - **Choosing a student no longer moves the page.** On a class page the students found are now directly under the search, not under the roster.
+  - **A teacher has a default subject at the branch.** It is chosen first on new classes and sessions, and limits nothing.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: when only the system differs there are two answers, Cancel and Continue anyway. "Change their grade" is for grades.
+  - 2: someone known only outside this center is not compared before they are linked, so the branch learns nothing about their account.
+  - 3: for the student, what they say themselves counts; a center's record is used only where their account is empty. An approval, a registration link and a private workspace ask nothing new.
+  - 4: from a class, a new student is registered and enrolled together, or not at all.
+  - 5: a student code, a scanned card or mixed text fills nothing in the new form.
+  - 6: a press outside the code's window does not close it. A parent code made by a branch or a teacher now has Share on WhatsApp too.
+  - 7: at the desk, a student who was just registered opens for check-in at once.
+  - 8: when a record has no phone and no email of the student, the parent's phone is shown as "Parent: …".
+  - 9: a workbook's page offers today's open sessions that sell it, and chooses none. Prices, stock and who may buy did not change.
+  - 10: a grade KayEdu took off the list is not copied, and a private workspace gives nothing.
+  - 11: a record that moves to another account keeps up to 3 parents. "New code" in place of a waiting one needs no free place.
+  - 12: the default subject is the branch's own. Without it, the one in the teacher's account is used, as before.
+- Migration: `20261231120000_bug3_students`, one empty column (a teacher's default subject at a branch). Applied to staging and then dev. Both match the schema. The code on Vercel does not know the column and is not affected; it keeps allowing 3 parents until the merge.
+- Seed: Mona's default subject at Downtown is Arabic, and `seed:verify` checks it. No seeded child has more than 2 parents. Not run.
+- Student pages, questions to the database before → after, on a local database (12 classes and 12 revisions at two branches):
+
+| Page | Before | After |
+|---|---|---|
+| Discover, as it opens | 86 | 83 |
+| Discover, All chosen | 86 | 84 |
+| Discover → Revisions, as it opens | 85 | 82 |
+| Discover, an account with no grade | 80 | 79 |
+| A class of the student's own system | 75 | 72 |
+| A class of another system | 77 | 73 |
+| Onboarding | 59 | 59 |
+| Account | 85 | 83 |
+| Explore, a class of another system, signed in | 19 | 20 |
+
+  The new question costs one or two reads. It is paid for by reading the student's private-class list once per page instead of four times; that also helps the student pages that did not change here. Explore asks one more, only when there is something to say.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:reception` 129, `check:people` 281, `check:parent` 233, `check:enrollment` 135, `check:workbooks` 206, `check:phone-match` 153, `check:account` 149, `check:student-portal` 274, `check:class-creation` 211: none failed.
+  - Also, because this touches them: `check:security` 96, `check:isolation` 68, `check:export` 96, `check:permissions` 162, `check:workspaces` 556, `check:assistants` 196, `check:notifications` 314, `check:phone-verification` 135, `check:assessments` 563, `check:admin` 410, `check:approvals` 218, `check:session-lifecycle` 190, `check:catalog` 186, `check:public` 125, `check:one-off-sessions` 120, `check:teacher-portal` 86, `check:visibility` 68, `check:classes` 63, `check:audit-retention` 26, `check:gate-fixtures` 14, `check:performance` 6: none failed.
+  - **The new tests catch what they are for:** 51 rules were broken on purpose, one at a time, in copies of the code. A gate failed for 48. Two of the others were the two halves of one double protection: with both broken, a gate fails. The last one was a gap in `check:reception` (it looked at one of two buttons), closed now.
+  - To count the questions, the student pages above were opened once each on the local database with a made-up sign-in. "You're in American. This class is IG." was there where it should be, and nowhere else.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug3-cases.ts`, used by seven gates, with every case the prompt asks for: every place of note 12, by page and by direct call; "That's me" never replaces a chosen grade; a third parent is refused and an existing third stays. Also the list of every action that makes a one-time code: a new one that does not use the window fails.
+  - Written, not run: `e2e/parent.spec.ts` (new: a student invites a parent, then asks for a new code, and sees both), `e2e/student.spec.ts` (Revisions opens filtered; "Continue anyway"), `e2e/legal.spec.ts`.
+- Assertions changed, old → new:
+  - **OLD → NEW 1**, in `check:parent` (`parent-check.ts`, `aa9-cases.ts`, `go3b-cases.ts`): "at most 3 parents" → "at most 2; a student who has more keeps them". `check:workspaces` asked for a third parent code in its setup, so a place is freed first, and the refusal is now a test of its own.
+  - Not protected, the same meaning: `check:reception` (clearing the search also keeps the scroll), `check:design` (Add student's button also waits for the new question), `check:enrollment` (a function takes one more value).
+  - **The list of code that may write to a person's account (`check:security`) did not change.** The first version of the default subject would have needed a new name on it, so the code was changed instead.
+- Docs changed: `docs/00` (§4.3, §5.1), `01`, `02` (§2, §3, §7, §11, §14), `03`, `04` (§11.22, §14.5, §18.9 to §18.12 new), `13` (note 13, WhatsApp, 2 parents), `dev-accounts.md`, `CLAUDE.md` (rule 4 and the conventions), this log. **The Privacy page changed in both languages** (note 13).
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As a student with one waiting invitation: Account → Family → **New code** → confirm. Expected: a window with the new code, Copy, Share on WhatsApp and Print. A press outside does not close it. The old code stops working.
+  2. The same on a student's page at the branch (**Generate parent code**, then **Replace the code**), and in a teacher's private workspace. Expected: the same window each time.
+  3. In a class with a long roster, scroll down and search for a student to add. Expected: the page does not move, and the result is under the search field. Do the same in a session and for a teacher's blocked students.
+  4. Search for a mobile number nobody has, in the desk, a session and a class, and choose to add a new student. Expected: the number is in the phone field. With an Arabic name: it is in the Arabic name fields.
+  5. From an IG · Grade 11 class, add a new student. Expected: IG and Grade 11 are already chosen. Change the system to American and save. Expected: "… is in American. This class is IG." Cancel: nothing is saved. Again, with Continue anyway: they are registered and in the class.
+  6. Take a student whose system here is American and enrol them in an IG class, from the class, from their own page, at the desk, and into one session. Expected: the same question each time.
+  7. Import a file with a student who has an account in another system. Expected: a line under their name in the preview, and the row can still be imported.
+  8. As a student in American · Grade 11, open Discover. Expected: both filters are chosen on Classes and on Revisions, and Reset filters shows everything. Join an IG class. Expected: "You're in American. This class is IG." and **Continue anyway**. The same on Explore.
+  9. A student's record with a grade and a system, and a new account with that phone and no grade: press **That's me**. Expected: Account → Study details has both, and nothing asks for them. With a grade chosen before: it stays.
+  10. A student with 2 parents: **Invite a parent** is off, with the reason. A student who has 3: all three are still there, with "The limit is now 2".
+  11. Students page: a student with their own phone and a parent's. Expected: Contact is the student's. A student with only a parent's phone: "Parent: …".
+  12. In a session with some students present: **Sell workbook**. Expected: those who attended come first. Type part of a name: the list gets shorter. Type the code of a student who is not in the session, and press Enter. Expected: that student.
+  13. On a workbook's page, **Sell** on a day its class has an open session. Expected: "At a session", with "No session" chosen.
+  14. Add a teacher with a default subject, then New class and New session with that teacher. Expected: the subject is already chosen and can be changed. Change it on Edit teacher.
+- For review:
+  1. **A new student added from a session whose place is then refused** stays registered, and that registration is missing from the Audit trail. It was like this before; I did not change it, because the audit content is protected.
+  2. **Branch staff and teachers can now send a parent code on their own WhatsApp.** The message has the student's name. Before, only the student had this button. It is in the lawyer's document.
+  3. **Nothing lists the students who still have 3 parents.** They keep them, and each one's page shows it. A list was not asked for and is not built.
+  4. **A parent whom every branch removed still takes a place** when the student invites someone. This is how GO3B counts, and I kept it.

@@ -24,6 +24,7 @@ import {
 } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { listAccessibleCenters } from "@/lib/db/platform";
+import { clearedStudyParams, ownStudyFilter } from "@/lib/own-study-filter";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
 import { parseRevisionFilters } from "@/lib/validation/explore";
@@ -34,6 +35,12 @@ const DISCOVER_VIEWS = ["classes", "revisions", "branches"] as const;
 type DiscoverView = (typeof DISCOVER_VIEWS)[number];
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+/** A list's address with these filters set. */
+function withParams(href: string, params: [string, string][]): string {
+  if (params.length === 0) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams(params)}`;
+}
 
 export default async function StudentDiscoverPage({
   searchParams,
@@ -74,7 +81,13 @@ export default async function StudentDiscoverPage({
       {view === "branches" ? (
         <BranchesTab userId={session.user.id} locale={locale} />
       ) : view === "revisions" ? (
-        <RevisionsTab userId={session.user.id} rawParams={rawParams} locale={locale} />
+        <RevisionsTab
+          userId={session.user.id}
+          accountGradeId={session.user.gradeId}
+          accountSystemId={session.user.educationSystemId}
+          rawParams={rawParams}
+          locale={locale}
+        />
       ) : (
         <ClassesTab
           userId={session.user.id}
@@ -106,12 +119,6 @@ async function ClassesTab({
   const dayNames = tClasses.raw("dayNames") as string[];
 
   const subjectFilter = rawParams.subject?.trim() || "";
-  // F4, AA4: the student's own account grade and education system pre-select
-  // their filters until they choose otherwise. An empty param can never mean
-  // "all" (the URL helper drops empty values), so choosing "All" is the
-  // explicit `grade=all` / `system=all`.
-  const gradeParam = rawParams.grade?.trim() || "";
-  const systemParam = rawParams.system?.trim() || "";
   const dayFilter = rawParams.day?.trim() || "";
   // Y15: one branch (an accessible one — `loadDiscover` reads only those).
   const branchParam = rawParams.branch?.trim() || "";
@@ -125,11 +132,10 @@ async function ClassesTab({
     listCatalogGrades(prisma),
   ]);
 
-  // F4: only an active entry can pre-select (it is also what the picker lists).
-  const accountGradeActive = accountGradeId !== null && allGrades.some((grade) => grade.id === accountGradeId);
-  const gradeFilter = gradeParam === "all" ? "" : gradeParam || (accountGradeActive ? accountGradeId! : "");
-  const accountSystemActive = accountSystemId !== null && allSystems.some((system) => system.id === accountSystemId);
-  const systemFilter = systemParam === "all" ? "" : systemParam || (accountSystemActive ? accountSystemId! : "");
+  // F4, AA4: the student's own account grade and education system pre-select
+  // their filters until they choose otherwise (lib/own-study-filter.ts).
+  const grade = ownStudyFilter(rawParams.grade, accountGradeId, allGrades);
+  const system = ownStudyFilter(rawParams.system, accountSystemId, allSystems);
 
   // Global catalog ids (M13) mean the same thing at every centre, so the
   // subject/grade filter is a real scoped `where` per centre (docs/02 §14).
@@ -137,8 +143,8 @@ async function ClassesTab({
     userId,
     locale,
     subjectId: subjectFilter || undefined,
-    gradeId: gradeFilter || undefined,
-    educationSystemId: systemFilter || undefined,
+    gradeId: grade.id || undefined,
+    educationSystemId: system.id || undefined,
     centerId: branchFilter || undefined,
   });
   // AA4: with a branch chosen, a subject it limits is offered only where it teaches it.
@@ -160,8 +166,8 @@ async function ClassesTab({
     const params = new URLSearchParams();
     if (branchFilter) params.set("branch", branchFilter);
     if (subjectFilter) params.set("subject", subjectFilter);
-    if (gradeParam) params.set("grade", gradeParam);
-    if (systemParam) params.set("system", systemParam);
+    if (rawParams.grade) params.set("grade", rawParams.grade);
+    if (rawParams.system) params.set("system", rawParams.system);
     if (dayFilter) params.set("day", dayFilter);
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
@@ -174,10 +180,10 @@ async function ClassesTab({
         branch={branchFilter}
         branches={allBranches.map((branch) => ({ value: branch.id, label: branch.name }))}
         subject={subjectFilter}
-        grade={gradeParam === "all" ? "all" : gradeFilter}
-        system={systemParam === "all" ? "all" : systemFilter}
-        allGradesValue={accountGradeActive ? "all" : ""}
-        allSystemsValue={accountSystemActive ? "all" : ""}
+        grade={grade.selected}
+        system={system.selected}
+        allGradesValue={grade.allValue}
+        allSystemsValue={system.allValue}
         day={dayFilter}
         catalog={catalogFilterOptions(locale, {
           systems: allSystems,
@@ -186,9 +192,9 @@ async function ClassesTab({
         })}
         dayNames={dayNames}
         allLabel={t("filters.all")}
-        // Z16: the account's grade and system are the default, so only a chosen one (or "All") counts.
-        activeCount={[branchFilter, subjectFilter, gradeParam, systemParam, dayFilter].filter(Boolean).length}
-        resetHref={ROUTES.studentDiscover}
+        // BUG3 (note 12): the account's own grade and system are filters like the others — counted, and cleared by Reset.
+        activeCount={[branchFilter, subjectFilter, grade.id, system.id, dayFilter].filter(Boolean).length}
+        resetHref={withParams(ROUTES.studentDiscover, clearedStudyParams(grade, system))}
       />
 
       <ResultsRegion className="flex flex-col gap-6">
@@ -242,10 +248,14 @@ async function BranchesTab({ userId, locale }: { userId: string; locale: string 
  */
 async function RevisionsTab({
   userId,
+  accountGradeId,
+  accountSystemId,
   rawParams,
   locale,
 }: {
   userId: string;
+  accountGradeId: string | null;
+  accountSystemId: string | null;
   rawParams: Record<string, string | undefined>;
   locale: string;
 }) {
@@ -259,6 +269,9 @@ async function RevisionsTab({
     listCatalogGrades(prisma),
     listAccessibleCenters(prisma),
   ]);
+  // BUG3 (note 12): opened on the student's own grade and system, like the Classes tab.
+  const grade = ownStudyFilter(filters.gradeId ?? rawParams.grade, accountGradeId, allGrades);
+  const system = ownStudyFilter(filters.educationSystemId ?? rawParams.system, accountSystemId, allSystems);
   // Only an accessible branch narrows the read (`loadDiscoverRevisions` reads only those).
   const branchId = filters.branchId && centers.some((center) => center.id === filters.branchId) ? filters.branchId : "";
   const scopes = branchId ? await centerSubjectScopes(prisma, branchId) : null;
@@ -267,8 +280,8 @@ async function RevisionsTab({
     locale,
     centerId: branchId || undefined,
     subjectId: filters.subjectId,
-    gradeId: filters.gradeId,
-    educationSystemId: filters.educationSystemId,
+    gradeId: grade.id || undefined,
+    educationSystemId: system.id || undefined,
     date: filters.date ? dayMarker(filters.date) : undefined,
   });
 
@@ -279,8 +292,8 @@ async function RevisionsTab({
     const params = new URLSearchParams({ view: "revisions" });
     if (branchId) params.set("branch", branchId);
     if (filters.subjectId) params.set("subject", filters.subjectId);
-    if (filters.gradeId) params.set("grade", filters.gradeId);
-    if (filters.educationSystemId) params.set("system", filters.educationSystemId);
+    if (rawParams.grade) params.set("grade", rawParams.grade);
+    if (rawParams.system) params.set("system", rawParams.system);
     if (filters.date) params.set("date", filters.date);
     if (targetPage > 1) params.set("page", String(targetPage));
     return `${ROUTES.studentDiscover}?${params.toString()}`;
@@ -293,9 +306,11 @@ async function RevisionsTab({
         branches={centers
           .map((center) => ({ value: center.id, label: branchName(center, locale) }))
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
-        grade={filters.gradeId ?? ""}
+        grade={grade.selected}
         subject={filters.subjectId ?? ""}
-        system={filters.educationSystemId ?? ""}
+        system={system.selected}
+        allGradesValue={grade.allValue}
+        allSystemsValue={system.allValue}
         date={filters.date ?? ""}
         catalog={catalogFilterOptions(locale, {
           systems: allSystems,
@@ -304,7 +319,7 @@ async function RevisionsTab({
         })}
         allLabel={tDiscover("filters.all")}
         todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE))}
-        resetHref={ROUTES.studentDiscoverRevisions}
+        resetHref={withParams(ROUTES.studentDiscoverRevisions, clearedStudyParams(grade, system))}
       />
 
       <ResultsRegion className="flex flex-col gap-6">

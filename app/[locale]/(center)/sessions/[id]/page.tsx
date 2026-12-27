@@ -1,5 +1,6 @@
 import { saveStaffStudentNoteAction } from "@/app/[locale]/(center)/sessions/student-note-actions";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
 import { notFound } from "next/navigation";
@@ -324,7 +325,9 @@ export default async function SessionDetailPage({
   // Not offered to add: the roster, and (Z4) anyone enrolled in the class now —
   // a student who joined after this session started is enrolled, not a drop-in.
   const rosterStudentIds = new Set([...roster.map((row) => row.studentProfileId), ...activeStudentIds]);
-  const [, candidateProfiles] = await Promise.all([
+  // BUG3 — registering someone new here: the form's grade and system pickers.
+  const canRegister = !rosterReadOnly && ctxCan(ctx, "student.manage");
+  const [, candidateProfiles, newGrades, newSystems] = await Promise.all([
     streakClassId
       ? Promise.all(
           roster
@@ -351,6 +354,8 @@ export default async function SessionDetailPage({
           take: MAX_CANDIDATES,
         })
       : null,
+    canRegister ? db.grades.list() : null,
+    canRegister ? db.educationSystems.list() : null,
   ]);
   const teacherName = displayName(session.teacher, locale);
   const className = sessionDisplayName(locale, session);
@@ -758,6 +763,15 @@ export default async function SessionDetailPage({
                             : "hidden"
                         }
                         canBook={canBook}
+                        query={query}
+                        newStudent={
+                          newGrades && newSystems
+                            ? {
+                                ...newStudentOptions(newGrades, newSystems, { inactive: tCommon("inactive"), none: tCommon("none") }),
+                                study: session.classGroup ?? session,
+                              }
+                            : undefined
+                        }
                       />
                     </ResultsRegion>
                   </div>

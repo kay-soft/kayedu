@@ -12,7 +12,6 @@ import {
   WorkspaceParentButton,
 } from "@/components/teacher/workspaces/workspace-student-controls";
 import { GenerateParentCodeButton } from "@/app/[locale]/(center)/students/[id]/parent-access";
-import type { SlipTexts } from "@/components/family/parent-code-slip";
 import { Ltr } from "@/components/shared/ltr";
 import { RevokeShareCodeButton, ShareCodeButton } from "@/components/teacher/workspaces/workspace-share-code-controls";
 import { RowActions } from "@/components/shared/action-bar";
@@ -29,6 +28,7 @@ import { formatPhone } from "@/lib/phone";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { displayName, parentNameFields } from "@/lib/person-name";
 import { branchName } from "@/lib/branch-name";
+import { parentCodeSlipTexts } from "@/lib/family-slip";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("WorkspaceStudents");
@@ -57,22 +57,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
   const { id } = await params;
   const ctx = await getWorkspaceContext(id);
   if (!ctx) notFound();
-  const [t, locale, slipAr, slipEn] = await Promise.all([
-    getTranslations("WorkspaceStudents"),
-    getLocale(),
-    // F3: the printed parent-code slip is bilingual whatever the page's language.
-    getTranslations({ locale: "ar", namespace: "Family.slip" }),
-    getTranslations({ locale: "en", namespace: "Family.slip" }),
-  ]);
-  const slipText = (tSlip: typeof slipAr): SlipTexts => ({
-    title: tSlip("title"),
-    branch: tSlip("branch"),
-    student: tSlip("student"),
-    code: tSlip("code"),
-    link: tSlip("link"),
-    handOver: tSlip("handOver"),
-    steps: tSlip("steps"),
-  });
+  const [t, locale, slip] = await Promise.all([getTranslations("WorkspaceStudents"), getLocale(), parentCodeSlipTexts()]);
   const writable = workspaceOffersWrites(ctx);
   const [students, grades, systems, copyable, activeCodes] = await Promise.all([
     listWorkspaceStudents(prisma, ctx.center.id),
@@ -166,8 +151,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                     slip={{
                       branchName: branchName(ctx.center, locale),
                       studentName: displayName(student, locale),
-                      ar: slipText(slipAr),
-                      en: slipText(slipEn),
+                      ...slip,
                     }}
                   />
                 </RowActions>

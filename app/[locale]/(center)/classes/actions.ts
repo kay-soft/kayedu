@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { resolveSubject } from "@/lib/center-catalog-choice";
 import { writeAuditLog } from "@/lib/db/audit";
 import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -429,7 +430,10 @@ export async function createClassWithNewTeacherAction(
   });
   if (!refs.ok) return { fieldErrors: refs.fieldErrors };
 
-  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher, defaultSubjectId } = parsedTeacher.data;
+  // BUG3 (note 16)
+  const teacherSubject = await resolveSubject(scope.db, defaultSubjectId);
+  if (!teacherSubject.ok) return { teacherFieldErrors: { defaultSubjectId: "subjectNotOffered" } };
   const result = await createClassWithNewTeacher(
     prisma,
     scope.ctx.center.id,
@@ -437,6 +441,7 @@ export async function createClassWithNewTeacherAction(
       teacher: { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale: classData.locale },
       linkUserId,
       isTrustedTeacher,
+      defaultSubjectId: teacherSubject.id,
       class: {
         subjectId: refs.subjectId,
         gradeId: refs.gradeId,
@@ -825,10 +830,10 @@ export async function enrollStudentAction(
     return { error: "alreadyEnrolled" };
   }
 
-  // Y8 — the grade warning step before anything is written.
+  // Y8 — the grade (BUG3: and education system) warning step before anything is written.
   const step = await runGradeStep(scope.ctx, {
     studentProfileId,
-    targetGradeId: classGroup.gradeId,
+    target: classGroup,
     targetKind: "class",
     decision: gradeDecision,
     moveClassIds,

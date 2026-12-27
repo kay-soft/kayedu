@@ -125,6 +125,7 @@ import { correctSaleCases } from "./lib/bug1b-cases.ts";
 import { workbookFormCases, workspaceStockFormCase } from "./lib/ui1-form-cases.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
 import { workbookPurchasesFrom, workbookSaleSchema } from "../lib/validation/workbooks.ts";
+import { sessionBuyerCases } from "./lib/bug3-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = join(import.meta.dirname, "..");
@@ -193,6 +194,7 @@ function ctxFor(centerId: string, role: string) {
 }
 
 async function main() {
+  await sessionBuyerCases(prisma, check);
   await cleanup();
   console.log("Workbooks — Y13 (D-Y13)");
   const centerA = await makeCenter(SLUG_A);

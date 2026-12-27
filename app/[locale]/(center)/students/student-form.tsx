@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(center)/students/actions";
 import { ContactFields } from "@/components/center/contact-fields";
 import { MatchPanel } from "@/components/center/match-panel";
+import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { PersonFields } from "@/components/center/person-fields";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import {
@@ -22,8 +23,9 @@ import { DialogSections, DialogShell, FormSection } from "@/components/shared/di
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { FormMessage } from "@/components/shared/form-message";
 import { IDLE_PEOPLE_STATE, type MatchCandidate, studentCreateSchema } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
-import { useDraftState } from "@/lib/client/form-draft";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftSeed, useDraftState } from "@/lib/client/form-draft";
+import { offeredValue, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
 import { useClientValidation } from "@/lib/ui/client-validation";
 
 /**
@@ -42,6 +44,11 @@ import { useClientValidation } from "@/lib/ui/client-validation";
  * The form submits through `startTransition`, not a `<form action>`, which
  * React 19 resets once the action returns — a refused or "match found" submit
  * keeps everything typed.
+ *
+ * BUG3 (note 7): opened from a search that found nobody it starts with what was
+ * typed there (`prefill`), and from a class or a session with that one's grade
+ * and system (`study`). With `classGroupId` it registers and enrols together,
+ * and asks first when the grade or system differs.
  */
 export function StudentForm({
   open,
@@ -49,12 +56,22 @@ export function StudentForm({
   grades,
   systems,
   noneLabel,
+  prefill,
+  study,
+  classGroupId,
+  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   grades: GradeOption[];
   systems: GradeOption[];
   noneLabel: string;
+  prefill?: NewStudentPrefill;
+  study?: NewStudentStudy;
+  /** The class page: register and enrol in this class. */
+  classGroupId?: string;
+  /** The desk: go on with the student just registered. */
+  onCreated?: (studentProfileId: string) => void;
 }) {
   const t = useTranslations("Students");
   const tSections = useTranslations("Students.addSections");
@@ -72,9 +89,18 @@ export function StudentForm({
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
   const [linkedMatch, setLinkedMatch] = useDraftState<MatchCandidate | null>("linkedMatch", null);
 
+  const start = useDraftSeed("prefill", prefill ?? {});
+  const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
+
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: classGroupId ? tToast("enrolled") : t("registered") });
   useEffect(() => {
-    if (state.status === "created") onOpenChange(false);
-  }, [state.status, onOpenChange]);
+    if (state.status !== "created") return;
+    onOpenChange(false);
+    if (state.studentProfileId) onCreated?.(state.studentProfileId);
+    // Once for each answer, whatever the page passes in on its next render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
 
   const match =
     state.status === "matchFound" &&
@@ -83,11 +109,14 @@ export function StudentForm({
       ? state.match
       : null;
 
-  const linkUserId = linkedMatch?.userId ?? match?.userId ?? null;
+  const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
+  // The warning's answer goes with the person already confirmed, or the match would be asked again.
+  const linkUserId = linkedMatch?.userId ?? match?.userId ?? (warning ? state.match?.userId : null) ?? null;
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
+    // With the button that sent it: the warning's answer is that button's own value.
+    const formData = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
     if (!check(event.currentTarget, formData)) return;
     startTransition(() => formAction(formData));
   }
@@ -97,25 +126,33 @@ export function StudentForm({
       open={open}
       onOpenChange={onOpenChange}
       title={t("addTitle")}
-      description={t("addDescription")}
+      description={classGroupId ? t("addToClassDescription") : t("addDescription")}
       formProps={{ onSubmit, noValidate: true }}
       cancelLabel={tCommon("cancel")}
-      submitLabel={t("add")}
+      submitLabel={classGroupId ? t("addToClassSubmit") : t("add")}
       submitPending={pending}
-      submitDisabled={match !== null}
+      submitDisabled={match !== null || warning !== null}
     >
       <input type="hidden" name="locale" value={locale} />
       {linkUserId ? (
         <input type="hidden" name="linkUserId" value={linkUserId} />
       ) : null}
+      {classGroupId ? <input type="hidden" name="classGroupId" value={classGroupId} /> : null}
 
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {warning ? (
+          <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
+        ) : null}
+        {state.error && !state.gradeWarning ? (
+          <FormMessage>{tErrors(state.error, state.errorDate ? { date: state.errorDate } : undefined)}</FormMessage>
+        ) : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {/* Y4 (docs/04 §15): a section card holds three or more fields — the grade
             sits beside the email in Person, and the parent's four fields are the
             second card. AA9 (T7): no photo note — students have no photo. */}
+        {/* While the question is open the fields wait for its answer; Cancel gives them back. */}
+        <div inert={warning !== null} className="inert:opacity-60">
         <DialogSections>
           <FormSection
             title={tSections("person")}
@@ -131,25 +168,27 @@ export function StudentForm({
               values={
                 linkedMatch?.name
                   ? { firstName: linkedMatch.name.split(" ")[0], lastName: linkedMatch.name.split(" ").slice(1).join(" ") }
-                  : undefined
+                  : start
               }
               fieldErrors={fieldErrors}
             />
             <ContactFields
               key={`contact-${linkedMatch?.userId ?? "new"}`}
               idPrefix="student-create"
-              values={linkedMatch ? { phone: linkedMatch.phone ?? "", email: linkedMatch.email ?? "" } : undefined}
+              values={linkedMatch ? { phone: linkedMatch.phone ?? "", email: linkedMatch.email ?? "" } : start}
               fieldErrors={fieldErrors}
               afterEmail={
                 <>
                   <GradeField
                     idPrefix="student-create"
+                    gradeId={offeredValue(grades, study?.gradeId)}
                     grades={grades}
                     fieldErrors={fieldErrors}
                     noneLabel={noneLabel}
                   />
                   <EducationSystemField
                     idPrefix="student-create"
+                    educationSystemId={offeredValue(systems, study?.educationSystemId)}
                     systems={systems}
                     fieldErrors={fieldErrors}
                     noneLabel={noneLabel}
@@ -178,6 +217,7 @@ export function StudentForm({
             <ParentFields idPrefix="student-create" fieldErrors={fieldErrors} />
           </FormSection>
         </DialogSections>
+        </div>
 
       </div>
     </DialogShell>

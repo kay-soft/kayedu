@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { updateTeacherAction } from "@/app/[locale]/(center)/teachers/actions";
 import { ContactFields, type ContactValues } from "@/components/center/contact-fields";
+import { DefaultSubjectField } from "@/components/center/default-subject-field";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { FormGroup } from "@/components/shared/field";
@@ -30,12 +31,15 @@ function TeacherProfileFormFields({
   membershipId,
   name,
   contact,
+  defaultSubject,
   isTrustedTeacher,
   openToRequests,
 }: {
   membershipId: string;
   name: PersonValues;
   contact: ContactValues;
+  /** BUG3 (note 16): this branch's own default subject for them, and the one in their account when it has none. */
+  defaultSubject: { id: string; options: { value: string; label: string }[]; fromAccount: string | null };
   isTrustedTeacher: boolean;
   /** AA2 (T52): the branch takes requests from any teacher — the switch shows on, read-only, and the stored value is kept. */
   openToRequests: boolean;
@@ -81,6 +85,13 @@ function TeacherProfileFormFields({
       </FormGroup>
 
       <FormGroup title={t("settingsTitle")}>
+        <DefaultSubjectField
+          id={`teacher-${membershipId}-defaultSubjectId`}
+          subjects={defaultSubject.options}
+          defaultValue={defaultSubject.id}
+          fromAccount={defaultSubject.fromAccount}
+          error={state.fieldErrors?.defaultSubjectId}
+        />
         {openToRequests ? (
           <>
             {/* The stored value travels unchanged: if the setting was turned off

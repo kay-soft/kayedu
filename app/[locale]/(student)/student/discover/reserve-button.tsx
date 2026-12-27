@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { reserveClassAction } from "@/app/[locale]/(student)/student/discover/actions";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { JoinSummaryList, useJoinSubmitLabel } from "@/components/student/join-summary-list";
+import { JoinSummaryList, useJoinSubmitLabel, useStudyAsked } from "@/components/student/join-summary-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { JoinSummary } from "@/lib/join-summary";
@@ -31,7 +31,7 @@ export function ReserveButton({
   centerId,
   classGroupId,
   requiresConfirmation,
-  summary,
+  summary: planned,
   defaultOpen = false,
 }: {
   centerId: string;
@@ -43,11 +43,12 @@ export function ReserveButton({
   const t = useTranslations("StudentDiscover");
   const tErrors = useTranslations("StudentDiscover.errors");
   const tJoin = useTranslations("StudentActions.join");
-  const submitLabel = useJoinSubmitLabel(summary);
   const locale = useLocale();
   const [open, setOpen] = useState(defaultOpen);
 
   const [state, formAction, pending] = useGuardedActionState(reserveClassAction, IDLE_STUDENT_STATE);
+  const { summary, asked, dismiss } = useStudyAsked(state, planned);
+  const submitLabel = useJoinSubmitLabel(summary);
 
   if (state.status === "pending" || state.status === "enrolled") {
     return (
@@ -59,6 +60,7 @@ export function ReserveButton({
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
+    if (!next) dismiss();
     // The sign-in intent is spent once the dialog is dismissed: drop it from
     // the URL so a reload does not open the dialog again.
     if (!next && typeof window !== "undefined" && window.location.search.includes("join=")) {
@@ -70,14 +72,14 @@ export function ReserveButton({
 
   return (
     <div className="flex flex-col gap-2">
-      {state.error ? (
+      {state.error && !asked ? (
         <p className="text-xs text-danger-fg">
           {/* coolingOff and sessionFull (F6) both name a date. */}
           {state.errorDate ? tErrors(state.error, { date: state.errorDate }) : tErrors(state.error)}
         </p>
       ) : null}
       <DialogShell
-        open={open}
+        open={open || asked}
         onOpenChange={onOpenChange}
         size="narrow"
         title={requiresConfirmation ? tJoin("requestTitle") : tJoin("enrolTitle")}

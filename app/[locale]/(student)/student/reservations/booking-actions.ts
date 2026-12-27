@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache";
 import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
+import { sessionStudyTarget } from "@/lib/db/account-study";
 import { cancelBookingByStudent, requestBooking } from "@/lib/db/session-bookings";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 import {
   bookSessionSchema,
   cancelBookingSchema,
@@ -42,13 +44,20 @@ export async function bookSessionAction(
 
   const parsed = bookSessionSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
-  const { locale, centerId, sessionId } = parsed.data;
+  const { locale, centerId, sessionId, studyOk } = parsed.data;
 
   const allowed = await checkRateLimits([
     { name: "selfServicePerUser", key: user.id },
     { name: "selfServicePerIp", key: await clientIp() },
   ]);
   if (!allowed) return { error: "rateLimited" };
+
+  // BUG3 (note 12): the same question as joining a class; it never blocks.
+  if (!studyOk) {
+    const target = await sessionStudyTarget(prisma, centerId, sessionId);
+    const study = target ? await joinStudy(centerId, target, "session") : [];
+    if (study.length > 0) return { error: "studyMismatch", study };
+  }
 
   const result = await runInTransaction(prisma, (tx) =>
     requestBooking(tx, { centerId, sessionId, studentUserId: user.id }),

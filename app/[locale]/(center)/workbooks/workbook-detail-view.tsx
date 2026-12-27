@@ -33,7 +33,7 @@ import { prisma } from "@/lib/db/client";
 import { rowMethodsOf } from "@/lib/db/method-corrections";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
-import { sellAtSessions } from "@/lib/db/session-workbooks";
+import { sellAtSessions, sessionsSellingToday } from "@/lib/db/session-workbooks";
 import { deleteBlocker, usedCodeWriteOffs, workbookFiguresFor } from "@/lib/db/workbooks";
 import { buyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
@@ -131,7 +131,7 @@ export async function WorkbookDetailView({
     workspace ? ROUTES.teacherWorkspaceWorkbookReceipt(workspace.id, book.id, saleId) : ROUTES.centerWorkbookReceipt(book.id, saleId);
   // AA8 (D-AA8-3): "Sell at" — a workbook with a class only.
   const hasSellAt = !isCodes && book.classGroupId !== null;
-  const [t, tPaidWith, tCodes, tSellAt, locale, figures, movements, sales, payments, activeMethods, sellAtRows] = await Promise.all([
+  const [t, tPaidWith, tCodes, tSellAt, locale, figures, movements, sales, payments, activeMethods, sellAtRows, sellingToday] = await Promise.all([
     getProductText(book.kind),
     getTranslations("PaidWith"),
     getTranslations("Codes"),
@@ -143,6 +143,8 @@ export async function WorkbookDetailView({
     db.workbookTeacherPayments.listForWorkbook(book.id),
     canSell || canManage ? db.paymentMethods.listActive() : Promise.resolve([]),
     hasSellAt ? sellAtSessions(prisma, ctx.center.id, book.id) : Promise.resolve([]),
+    // BUG3: today's open sessions that offer it — the sale may be made at one.
+    canSell ? sessionsSellingToday(prisma, ctx.center.id, book, centreTimeZone(ctx.settings)) : Promise.resolve([]),
   ]);
   // The ADJUSTMENT rows a Z7 used-code void wrote (old history; no code is read).
   const usedWriteOffs = isCodes
@@ -248,6 +250,13 @@ export async function WorkbookDetailView({
                   methods={methods.map((method) => ({ value: method.id, label: method.name }))}
                   disabledReason={sellBlocked}
                   kind={book.kind}
+                  sessions={sellingToday.map((row) => ({
+                    value: row.id,
+                    label: t("sell.sessionOption", {
+                      time: formatTimeRange(row.startTime, row.endTime, locale),
+                      name: sessionDisplayName(locale, row),
+                    }),
+                  }))}
                 />
               ) : null}
             </RowActions>

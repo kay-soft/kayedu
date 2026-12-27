@@ -8,6 +8,7 @@ import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant"
 import { applyAccountGrade } from "@/lib/db/account-study";
 import { confirmGradePromotion, undoGradePromotion } from "@/lib/db/promotion";
 import { writeAuditLog } from "@/lib/db/audit";
+import { resolveGrade, resolveSystem } from "@/lib/center-catalog-choice";
 import { prisma } from "@/lib/db/client";
 import {
   deletePersonIfOrphaned,
@@ -20,6 +21,7 @@ import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
 import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
 import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
+import { enrolStudent, newStudentStudyWarning, type EnrolError } from "@/lib/db/staff-add";
 import { writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
@@ -28,6 +30,7 @@ import { studentDeleteBlockers } from "@/lib/db/students";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
+import { formatDate } from "@/lib/format";
 import { redirect } from "@/lib/i18n/navigation";
 import { limitValue } from "@/lib/limits";
 import { normalizePhone } from "@/lib/phone";
@@ -98,35 +101,6 @@ function revalidateStudentDetail(locale: string, studentId: string): void {
 function revalidateStudentPrintables(locale: string, studentId: string): void {
   revalidatePath(`/${locale}${ROUTES.centerStudentCard(studentId)}`);
   revalidatePath(`/${locale}${ROUTES.centerStudentPaper(studentId)}`);
-}
-
-/**
- * Re-resolves a form-supplied grade inside this center. A grade the platform
- * has deactivated cannot be newly assigned (R8) — only kept, when it is the
- * student's current one (`currentGradeId`).
- */
-async function resolveGrade(
-  db: ScopedDb,
-  gradeId: string | null,
-  currentGradeId: string | null = null,
-): Promise<{ ok: true; id: string | null } | { ok: false }> {
-  if (gradeId === null) return { ok: true, id: null };
-  const grade = await db.grades.findById(gradeId);
-  if (!grade) return { ok: false };
-  if (!grade.catalogActive && gradeId !== currentGradeId) return { ok: false };
-  return { ok: true, id: gradeId };
-}
-
-/** The same rule for the student's education system (AA4). */
-async function resolveSystem(
-  db: ScopedDb,
-  educationSystemId: string | null,
-  currentId: string | null = null,
-): Promise<{ ok: true; id: string | null } | { ok: false }> {
-  if (educationSystemId === null) return { ok: true, id: null };
-  const system = await db.educationSystems.findById(educationSystemId);
-  if (!system || (!system.catalogActive && educationSystemId !== currentId)) return { ok: false };
-  return { ok: true, id: educationSystemId };
 }
 
 // ── Live type-ahead (M18, docs/04 §11.8) ────────────────────────────────────
@@ -203,6 +177,22 @@ export async function lookupPersonByPhoneAction(
 
 // ── Add ────────────────────────────────────────────────────────────────────
 
+/** Rolls the new student back when the class then refuses them (BUG3). */
+class EnrolRefused extends Error {
+  readonly refusal: EnrolError;
+  constructor(refusal: EnrolError) {
+    super(refusal.error);
+    this.refusal = refusal;
+  }
+}
+
+/**
+ * Register a student. BUG3 (note 7): opened from a class page it carries that
+ * class (`classGroupId`, needs `class.manage` too) and registers **and**
+ * enrols in one transaction — a class that refuses leaves no student behind —
+ * after the question every staff add asks when the grade or the education
+ * system differs.
+ */
 export async function createStudentAction(
   _state: PeopleActionState,
   formData: FormData,
@@ -232,13 +222,19 @@ export async function createStudentAction(
     parentPhone,
     parentAltPhone,
     linkUserId,
+    classGroupId,
+    gradeDecision,
   } = parsed.data;
   const centerId = scope.ctx.center.id;
+  if (classGroupId && !ctxCan(scope.ctx, "class.manage")) return FORBIDDEN;
 
-  const [grade, system] = await Promise.all([
+  const [grade, system, classGroup] = await Promise.all([
     resolveGrade(scope.db, gradeId),
     resolveSystem(scope.db, educationSystemId),
+    classGroupId ? scope.db.classGroups.findById(classGroupId) : null,
   ]);
+  if (classGroupId && !classGroup) return NOT_FOUND;
+  if (classGroup && !classGroup.active) return { error: "classInactive" };
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
   if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
@@ -278,14 +274,29 @@ export async function createStudentAction(
   // either way, no lock.
   const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
+  // BUG3 (D-BUG3-2): the class's grade or system differs — asked before anyone
+  // is registered. A person shown without a name is not compared.
+  if (classGroup && gradeDecision !== "continue") {
+    const gradeWarning = await newStudentStudyWarning(prisma, {
+      centerId,
+      locale,
+      name,
+      record: { gradeId: grade.id, educationSystemId: system.id },
+      linkUserId: described?.name ? userId : null,
+      target: classGroup,
+      targetKind: "class",
+    });
+    if (gradeWarning) return { error: "gradeMismatch", gradeWarning, ...(described ? { match: described } : {}) };
+  }
+
   // AA9 (D-AA9): the one writer of a new student (lib/db/student-writes.ts),
   // shared with the Excel import — the person, the code claim, the profile,
   // its audit row and the parent-phone link (T8) in one transaction: a
   // rollback for any reason undoes the claim too, so a crash never burns a
   // code into a permanent gap (docs/01 §6).
   try {
-    await prisma.$transaction((tx) =>
-      writeNewStudent(tx, {
+    const created = await prisma.$transaction(async (tx) => {
+      const profile = await writeNewStudent(tx, {
         centerId,
         actorUserId: scope.ctx.user.id,
         linkUserId: userId,
@@ -302,12 +313,30 @@ export async function createStudentAction(
           parentAltPhone,
           locale,
         },
-      }),
-    );
+      });
+      if (classGroup) {
+        const enrolled = await enrolStudent(tx, {
+          centerId,
+          classGroupId: classGroup.id,
+          studentProfileId: profile.id,
+          actorUserId: scope.ctx.user.id,
+          source: "class",
+        });
+        if (!enrolled.ok) throw new EnrolRefused(enrolled);
+      }
+      return profile;
+    }, WRITE_TRANSACTION_OPTIONS);
 
     revalidateStudentList(locale);
-    return { status: "created" };
+    if (classGroup) revalidatePath(`/${locale}${ROUTES.centerClass(classGroup.id)}`);
+    return { status: "created", studentProfileId: created.id };
   } catch (error) {
+    if (error instanceof EnrolRefused) {
+      const { refusal } = error;
+      return refusal.error === "sessionFull"
+        ? { error: "sessionFull", errorDate: formatDate(refusal.date, locale) }
+        : { error: refusal.error };
+    }
     if (error instanceof MatchGoneError) return { error: "matchGone" };
     if (
       error instanceof Error &&

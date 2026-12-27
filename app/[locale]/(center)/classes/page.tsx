@@ -40,6 +40,7 @@ import { catalogLabelWithSelection, systemDefaultsById } from "@/lib/catalog";
 import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
+import { teacherDefaultSubject } from "@/lib/teacher-subject";
 
 /**
  * Classes (spec §4.1 item 3) — a filterable dashboard first, exactly like
@@ -138,7 +139,7 @@ export default async function ClassesPage({
     altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
-    defaultSubjectId: teacher.user.defaultSubjectId,
+    defaultSubjectId: teacherDefaultSubject(teacher),
   }));
   // The list filter keeps every entry (an existing class may use one the
   // platform has since deactivated); the New class dialog offers only the

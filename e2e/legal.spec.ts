@@ -60,7 +60,7 @@ test("@write guardian consent: the branch asks, a linked parent confirms, the br
   const state = (key: string) => manager.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${escapeRegExp(msg(`Students.consent.state.${key}`))}$`) });
   const needed = manager.getByRole("button", { name: msg("Students.consent.markNeeded"), exact: true });
   const generate = manager.getByRole("button", { name: new RegExp(`^(${msg("Family.branch.generate")}|${msg("Family.branch.regenerate")})$`) });
-  test.skip(await generate.isDisabled(), "this student's three parent slots are in use");
+  test.skip(await generate.isDisabled(), "this student's two parent places are in use");
   if (await needed.count()) await needed.click();
   await expect(state("missing")).toBeVisible();
 

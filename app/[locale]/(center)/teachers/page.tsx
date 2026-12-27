@@ -119,7 +119,13 @@ export default async function TeachersPage({
     // F1: every branch where this actor may add a teacher.
     branchesWithPermission("teacher.manage"),
   ]);
-  const addTeacher = <AddTeacherDialog branches={addBranches} activeBranchId={ctx.center.id} />;
+  const addTeacher = (
+    <AddTeacherDialog
+      branches={addBranches}
+      activeBranchId={ctx.center.id}
+      subjects={branchSubjects.filter((row) => row.active && row.catalogActive).map((row) => ({ value: row.id, label: row.name }))}
+    />
+  );
 
   // Block counts only for the teachers on this page — never the whole table.
   const blockCounts = await db.studentBlocks.countByRef(

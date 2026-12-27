@@ -990,6 +990,8 @@ export type NewTeacherClassInput = {
   linkUserId: string | null;
   /** U1: the new membership's trusted flag; omitted = the column default (trusted). */
   isTrustedTeacher?: boolean;
+  /** BUG3 (note 16): the new membership's default subject; the caller checked that the branch offers it. */
+  defaultSubjectId?: string | null;
   /** The class, without its teacher — the teacher is created first. */
   class: Omit<ClassInput, "teacherId">;
   slots: ClassSlot[];
@@ -1076,6 +1078,7 @@ export async function createClassWithNewTeacher(
         via: "class.create",
         refusePrivileged: true,
         isTrustedTeacher: input.isTrustedTeacher,
+        defaultSubjectId: input.defaultSubjectId,
       });
       if (!teacher.ok) throw new TeacherStepRefusedError(teacher);
 

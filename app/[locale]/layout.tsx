@@ -17,6 +17,7 @@ import { noIndexDemo } from "@/lib/auth/auth-config";
 import { CLIENT_MESSAGES } from "@/lib/i18n/client-messages";
 import { pickMessages } from "@/lib/i18n/pick-messages";
 import { routing } from "@/lib/i18n/routing";
+import { OneTimeWindowHost } from "@/lib/ui/one-time-window";
 import "../globals.css";
 
 const cairo = Cairo({
@@ -99,6 +100,8 @@ export default async function RootLayout({
             {children}
             {/* One toast layer for every experience (docs/04 §14.2). */}
             <Toaster />
+            {/* BUG3: a code that is shown once, beside whatever page made it. */}
+            <OneTimeWindowHost />
             {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
             <AccessNoticeToasts />
             {/* UI1: a thin line while the next page is on its way. */}

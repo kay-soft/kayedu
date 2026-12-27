@@ -23,7 +23,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useProductText } from "@/components/workbooks/product-text";
 import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
-import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -38,6 +37,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
+import { buyerGroups, typedBuyer, type Buyer, type SessionBuyer } from "@/lib/session-buyers";
 import { useRouter } from "@/lib/i18n/navigation";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
@@ -676,6 +676,7 @@ export function SellButton({
   methods,
   disabledReason,
   kind = "WORKBOOK",
+  sessions = [],
 }: {
   workbookId: string;
   title: string;
@@ -689,6 +690,8 @@ export function SellButton({
   disabledReason: string | null;
   /** Z7 — a workbook (default) or a codes product. */
   kind?: WorkbookKindValue;
+  /** BUG3 — today's open sessions that offer it: the sale may be made at one. */
+  sessions?: Option[];
 }) {
   const t = useTranslations("Workbooks.sell");
   return (
@@ -705,6 +708,7 @@ export function SellButton({
             {...dialog}
             choices={[{ id: workbookId, title, unitPrice, onHand, buyerRule, kind }]}
             methods={methods}
+            sessions={sessions}
           />
         )}
       />
@@ -778,7 +782,8 @@ function SellDialog({
   onOpenChange,
   choices,
   methods,
-  sessionId,
+  sessionId: atSession,
+  sessions = [],
   desk = false,
 }: {
   open: boolean;
@@ -786,13 +791,17 @@ function SellDialog({
   /** One workbook (its own page), the session's (Y14) or the desk's (AA8) — at least one. */
   choices: SellChoice[];
   methods: Option[];
-  /** Y14 — the session the sale is made at, if any. */
+  /** Y14 — the session page's own session: the sale is made at it. */
   sessionId?: string;
+  /** BUG3 — a workbook's own page: the sessions the sale may be made at (none chosen at first). */
+  sessions?: Option[];
   /** AA8 — the desk's Sell menu (its own title; the choice names each kind). */
   desk?: boolean;
 }) {
   const locale = useLocale();
   const [selectedId, setSelectedId] = useState(choices[0]?.id ?? "");
+  const [chosenSession, setChosenSession] = useState("");
+  const sessionId = atSession ?? (chosenSession || undefined);
   const chosen = choices.find((choice) => choice.id === selectedId) ?? choices[0];
   const kind: WorkbookKindValue = chosen?.kind ?? "WORKBOOK";
   const t = useProductText(kind, "sell");
@@ -808,10 +817,10 @@ function SellDialog({
   // AA8 (D-AA8-1): "Students of this teacher" has no walk-in.
   const teacherOnly = buyerRule === "TEACHER_STUDENTS";
   const buyerKind = teacherOnly ? "student" : buyerKindChoice;
-  const [student, setStudent] = useState<TypeAheadResult | null>(null);
-  // Whether the picked student may buy it (asked once per pick and product).
+  const [student, setStudent] = useState<Buyer | null>(null);
+  // Whether the picked student may buy it (asked once per pick, product and session).
   const [membership, setMembership] = useState<{ key: string; allowed: boolean | null } | null>(null);
-  const memberKey = student ? `${workbookId}:${student.id}` : null;
+  const memberKey = student ? `${workbookId}:${sessionId ?? ""}:${student.id}` : null;
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
   const { checkBuyer } = scope;
@@ -897,6 +906,18 @@ function SellDialog({
           </Field>
         ) : null}
 
+        {/* BUG3 — on a workbook's own page: at one of today's sessions, or none. */}
+        {!atSession && sessions.length > 0 ? (
+          <Field id="sell-session" label={t("session")} hint={t("sessionHint")}>
+            <Select
+              id="sell-session"
+              value={chosenSession}
+              onValueChange={setChosenSession}
+              options={[{ value: "", label: t("sessionNone") }, ...sessions]}
+            />
+          </Field>
+        ) : null}
+
         <FieldGrid>
           <Field
             id="sell-quantity"
@@ -960,7 +981,7 @@ function SellDialog({
             </div>
           ) : (
             <div className="flex flex-col gap-1">
-              <BuyerPicker onPick={setStudent} />
+              <BuyerPicker key={sessionId ?? ""} sessionId={sessionId ?? null} onPick={setStudent} />
               {fieldErrors?.studentProfileId ? (
                 <FormMessage className="text-xs">{errorText(fieldErrors.studentProfileId)}</FormMessage>
               ) : null}
@@ -980,32 +1001,71 @@ function SellDialog({
 }
 
 /**
- * The Sell dialog's student search: the type-ahead's rules (300 ms debounce,
- * at least 2 characters, 8 results, docs/04 §11.8) without its own `<form>`,
- * which cannot nest inside the dialog's. Enter picks the first match and
- * never submits the sale. The input has no `name`, so nothing typed here is
- * posted; the pick is the hidden `studentProfileId`.
+ * The Sell dialog's student picker. With a session (BUG3, D-BUG3-13) it opens
+ * on that session's students — who attended first, then the others, by name —
+ * and typing filters them. The branch-wide search runs beside it (300 ms
+ * debounce, at least 2 characters, 8 results, docs/04 §11.8), so any student
+ * code of the branch works. It has no `<form>` of its own, which cannot nest
+ * inside the dialog's: Enter picks the code typed in full, else the first
+ * match, and never submits the sale. The input has no `name`, so nothing
+ * typed here is posted; the pick is the hidden `studentProfileId`.
  */
-function BuyerPicker({ onPick }: { onPick: (result: TypeAheadResult) => void }) {
+function BuyerPicker({ sessionId, onPick }: { sessionId: string | null; onPick: (buyer: Buyer) => void }) {
   const t = useTranslations("Workbooks.sell");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<TypeAheadResult[] | null>(null);
-  const latest = useRef(0);
-  const { searchBuyers } = useWorkbookScope();
+  // The branch search's last answer, and what was typed when it was asked.
+  const [answer, setAnswer] = useState<{ query: string; rows: Buyer[] } | null>(null);
+  // The session's students; null until they are read.
+  const [ofSession, setOfSession] = useState<SessionBuyer[] | null>(null);
+  const latest = useRef("");
+  const { searchBuyers, sessionBuyers } = useWorkbookScope();
+  const typed = query.trim();
 
   useEffect(() => {
-    const trimmed = query.trim();
-    const request = ++latest.current;
-    if (trimmed.length < 2) return;
+    if (!sessionId) return;
+    let live = true;
+    // A list that could not be read leaves the search, which finds everyone.
+    void sessionBuyers(sessionId)
+      .catch(() => [])
+      .then((rows) => {
+        if (live) setOfSession(rows);
+      });
+    return () => {
+      live = false;
+    };
+  }, [sessionId, sessionBuyers]);
+
+  useEffect(() => {
+    latest.current = typed;
+    if (typed.length < 2) return;
     const timer = setTimeout(() => {
-      void searchBuyers(trimmed).then((found) => {
-        if (request === latest.current) setResults(found);
+      void searchBuyers(typed).then((rows) => {
+        if (latest.current === typed) setAnswer({ query: typed, rows });
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, searchBuyers]);
-  // Below two characters nothing is searched, and no stale list shows.
-  const shown = query.trim().length >= 2 ? results : null;
+  }, [typed, searchBuyers]);
+
+  // Below two characters the branch is not searched, and no stale answer shows.
+  const found = typed.length >= 2 && answer ? answer.rows : [];
+  const groups = buyerGroups(typed, ofSession ?? [], found);
+  const count = groups.attended.length + groups.others.length + groups.branch.length;
+  const answered = typed.length >= 2 && answer?.query === typed;
+  const listed = [
+    { key: "attended", label: t("groupAttended"), rows: groups.attended },
+    { key: "others", label: t("groupOthers"), rows: groups.others },
+    { key: "branch", label: t("groupBranch"), rows: groups.branch },
+  ].filter((group) => group.rows.length > 0);
+
+  /** Enter: a code scanned or typed fast is looked up now, not after the pause. */
+  async function pickTyped() {
+    if (typed === "") return;
+    const rows = answered || typed.length < 2 ? found : await searchBuyers(typed);
+    if (latest.current !== typed) return;
+    const best = typedBuyer(typed, buyerGroups(typed, ofSession ?? [], rows));
+    if (best) onPick(best);
+    else setAnswer({ query: typed, rows });
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -1021,7 +1081,7 @@ function BuyerPicker({ onPick }: { onPick: (result: TypeAheadResult) => void }) 
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
             event.preventDefault();
-            if (shown && shown.length > 0) onPick(shown[0]);
+            void pickTyped();
           }}
           placeholder={t("studentSearchPlaceholder")}
           autoComplete="off"
@@ -1030,31 +1090,49 @@ function BuyerPicker({ onPick }: { onPick: (result: TypeAheadResult) => void }) 
         />
       </div>
       <p id="sell-student-search-hint" className="text-xs text-text-muted">
-        {t("studentSearchHint")}
+        {sessionId ? t("sessionStudentHint") : t("studentSearchHint")}
       </p>
-      {shown !== null ? (
-        shown.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t("studentNone")}</p>
-        ) : (
-          <ul className="flex flex-col divide-y divide-border-subtle rounded-lg border border-border" aria-live="polite">
-            {shown.map((result) => (
-              <li key={result.id}>
-                <button
-                  type="button"
-                  onClick={() => onPick(result)}
-                  className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-start transition-ui hover:bg-surface-hover focus-ring md:min-h-10"
-                >
-                  <span className="min-w-0 truncate text-sm font-medium text-text-primary">{result.primary}</span>
-                  {result.secondary ? (
-                    <span className="shrink-0 text-xs text-text-secondary" dir="ltr">
-                      {result.secondary}
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )
+      {sessionId && ofSession === null ? (
+        <p className="text-sm text-text-secondary" role="status">
+          {t("sessionLoading")}
+        </p>
+      ) : null}
+      {count > 0 ? (
+        <div className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border">
+          {listed.map((group) => (
+            <section key={group.key} aria-label={sessionId ? group.label : undefined}>
+              {sessionId ? (
+                <p className="border-b border-border-subtle bg-surface-subtle px-3 py-1.5 text-xs font-medium text-text-secondary">
+                  {group.label}
+                </p>
+              ) : null}
+              <ul className="flex flex-col divide-y divide-border-subtle" aria-live={sessionId ? undefined : "polite"}>
+                {group.rows.map((buyer) => (
+                  <li key={buyer.id}>
+                    <button
+                      type="button"
+                      onClick={() => onPick(buyer)}
+                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-start transition-ui hover:bg-surface-hover focus-ring md:min-h-10"
+                    >
+                      <span className="min-w-0 truncate text-sm font-medium text-text-primary">{buyer.primary}</span>
+                      {buyer.secondary ? (
+                        <span className="shrink-0 text-xs text-text-secondary" dir="ltr">
+                          {buyer.secondary}
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : answered ? (
+        <p className="text-sm text-text-secondary" role="status">
+          {t("studentNone")}
+        </p>
+      ) : sessionId && ofSession?.length === 0 && typed === "" ? (
+        <p className="text-sm text-text-secondary">{t("sessionEmpty")}</p>
       ) : null}
     </div>
   );

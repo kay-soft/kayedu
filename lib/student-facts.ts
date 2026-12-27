@@ -26,6 +26,19 @@ export type StudentFacts = {
   linked: boolean;
 };
 
+/**
+ * The Students list's Contact (BUG3, note 11): the **student's** phone, else
+ * their email. A parent's phone is shown only when there is neither, and in its
+ * own field, so the list labels it as the parent's. All in the display form.
+ */
+export function studentContact(row: { phone: string | null; email: string | null; parentPhone: string | null }): {
+  contact: string | null;
+  parentContact: string | null;
+} {
+  const contact = formatPhone(row.phone) || row.email || null;
+  return { contact, parentContact: contact ? null : formatPhone(row.parentPhone) || null };
+}
+
 /** The relations a row needs for its facts — the grade and system with this branch's own names. */
 export function studentFactsInclude(centerId: string) {
   const catalog = {

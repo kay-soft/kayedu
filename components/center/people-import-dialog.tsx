@@ -30,7 +30,7 @@ type Preview = {
   status: "preview";
   fingerprint: string;
   total: number;
-  valid: { row: number; name: string; link: boolean }[];
+  valid: { row: number; name: string; link: boolean; differs?: { file: string; account: string }[] }[];
   errors: Issue[];
   duplicates: Issue[];
 };
@@ -240,6 +240,8 @@ function PeopleImportDialog({
                 row: row.row,
                 name: row.name,
                 badge: row.link ? t("willLink") : null,
+                // BUG3 (note 12): the account and the file name different grades or systems.
+                warning: row.differs?.map((half) => t("differs", half)).join(" ") ?? null,
               }))}
             />
             {preview.errors.length > 0 ? (
@@ -290,7 +292,7 @@ function RowList({
   tone = "neutral",
 }: {
   title: string;
-  rows: { key: string; row: number; name: string; detail?: string | null; badge?: string | null }[];
+  rows: { key: string; row: number; name: string; detail?: string | null; badge?: string | null; warning?: string | null }[];
   tone?: keyof typeof ROW_TONE;
 }) {
   const t = useTranslations("PeopleImport");
@@ -309,6 +311,7 @@ function RowList({
               {item.badge ? <Badge variant="info">{item.badge}</Badge> : null}
             </div>
             {item.detail ? <p className="text-xs break-words text-text-secondary">{item.detail}</p> : null}
+            {item.warning ? <p className="text-xs break-words text-warning-fg">{item.warning}</p> : null}
           </li>
         ))}
       </ul>

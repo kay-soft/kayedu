@@ -4,6 +4,7 @@
  * Nothing here is trusted — an id is only ever a value in a scoped `where`
  * (lib/db/public-catalog.ts), and anything malformed is simply dropped.
  */
+import { ALL_STUDY } from "../own-study-filter.ts";
 import { dateKey } from "../scheduling.ts";
 
 export const EXPLORE_VIEWS = ["branches", "classes", "revisions"] as const;
@@ -15,7 +16,8 @@ const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function id(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
-  return trimmed && ID_PATTERN.test(trimmed) ? trimmed : undefined;
+  // Discover's explicit "All" (lib/own-study-filter.ts) is no id.
+  return trimmed && trimmed !== ALL_STUDY && ID_PATTERN.test(trimmed) ? trimmed : undefined;
 }
 
 export function parseExploreFilters(raw: Record<string, string | undefined>) {

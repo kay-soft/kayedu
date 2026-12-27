@@ -14,7 +14,7 @@ import type { PrismaClient } from "@prisma/client";
 import { auditRetentionTier, isClassifiedAuditAction } from "../../lib/audit-retention.ts";
 import { unlinkAccount } from "../../lib/db/account-link.ts";
 import { hiddenFamilyNoticeIds, linkChildrenOfAccount } from "../../lib/db/family-auto-link.ts";
-import { activeChildLinks, childNameOf, familyAccessForStudent, familyForAccount, issueBranchCode, issueStudentInvitation, revokeBranchCode, revokeFamilyLink } from "../../lib/db/parents.ts";
+import { activeChildLinks, childNameOf, familyAccessForStudent, familyForAccount, issueBranchCode, issueStudentInvitation, revokeBranchCode, revokeFamilyLink, revokeStudentInvitation } from "../../lib/db/parents.ts";
 import { answerThatsMe, openPhoneQuestions, openRecordQuestions, phoneQuestionsForAccount, syncPhoneRecordNotices, undoNotMe } from "../../lib/db/phone-questions.ts";
 import { displayName } from "../../lib/person-name.ts";
 import { ON, withFamilyWorld, type Check, type FamilyWorld } from "./go3b-world.ts";
@@ -111,12 +111,12 @@ export async function proveItFirstCases(prisma: PrismaClient, check: Check): Pro
   await withFamilyWorld(prisma, "prove5b", async (w) => {
     const { a, b, atA, atB } = await saraAtTwo(w);
     const [managerA, managerB] = [await w.staff(a), await w.staff(b)];
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       const parent = await w.person(`linked-by-b-${index}`, { intent: "PARENT" });
       await w.accept(parent, await w.codeFrom(b, atB, managerB));
     }
     const fromA = await issueBranchCode(prisma, { centerId: a.id, studentProfileId: atA.id, actorUserId: managerA.id });
-    check("GO3B 5: three parents linked by B do not make A's code refused", fromA.ok, fromA.ok ? "" : fromA.error);
+    check("GO3B 5: two parents linked by B do not make A's code refused", fromA.ok, fromA.ok ? "" : fromA.error);
   });
 }
 
@@ -176,9 +176,16 @@ async function waysCases(prisma: PrismaClient, check: Check) {
     check("GO3B: a place the student joins later opens for the student's invitation only",
       sameJson(await w.placesOf(invited), ["a", "b", "c", "later", "w"]) && sameJson(await w.placesOf(byCode), ["a", "b", "c"]) && sameJson(await w.placesOf(byPhone), ["w"]));
 
-    const everything = await w.accept(byPhone, await w.inviteFrom(sara));
+    // Another child, with both places free (BUG3): Sara's records are full by now.
+    const omar = await w.person("omar", { intent: "STUDENT", first: "Omar" });
+    const omarAtW = await w.studentAt(workspace, { userId: omar.id, first: "Omar" });
+    for (const place of [a, b, later]) await w.studentAt(place, { userId: omar.id, first: "Omar" });
+    const linked = await w.person("linked-first", { intent: "PARENT", phone: await w.freePhone() });
+    await w.saveParentPhone(workspace, omarAtW, linked.phone, desk);
+    const before = await w.placesOf(linked);
+    const everything = await w.accept(linked, await w.inviteFrom(omar));
     check("GO3B: a parent a branch linked accepts the student's invitation: everything opens",
-      everything.ok && everything.branch === null && sameJson(await w.placesOf(byPhone), ["a", "b", "c", "later", "w"]));
+      sameJson(before, ["w"]) && everything.ok && everything.branch === null && sameJson(await w.placesOf(linked), ["a", "b", "later", "w"]));
   });
 }
 
@@ -362,6 +369,9 @@ async function bothCases(prisma: PrismaClient, check: Check) {
     const studentFirst = await w.person("student-first", { intent: "STUDENT", phone: await w.freePhone() });
     const own = await w.studentAt(a, { userId: studentFirst.id });
     const byInvite = await w.accept(studentFirst, await w.inviteFrom(kid));
+    // The refused invitation is cancelled: waiting, it would take the second place (BUG3) and hide why the rest answer as they do.
+    const waiting = await prisma.familyInvitation.findFirstOrThrow({ where: { studentUserId: kid.id, status: "PENDING" } });
+    await revokeStudentInvitation(prisma, { studentUserId: kid.id, invitationId: waiting.id });
     const byOwnCode = await w.accept(studentFirst, await w.codeFrom(a, own, deskA));
     await w.saveParentPhone(b, atB, studentFirst.phone, deskB);
     check("GO3B: an account that joined as a student is refused another student's invitation, its own code and the parent phone",
@@ -478,18 +488,18 @@ async function myChildCases(prisma: PrismaClient, check: Check) {
     check("GO3B: a released number left on an old field links no parent and asks nothing", nothing.linked.length === 0 && quiet.length === 0);
     check("GO3B: …until that center writes it again", sameJson((await w.visible(owner)).map((profile) => profile.id), [oldParent.id]) && sameJson(await w.asked(owner), ["a/Old:child"]));
 
-    // The limits: 3 parents of the record, 10 children.
+    // The limits: 2 parents of the record (BUG3; 3 before), 10 children.
     const full = await mother("full");
     const crowded = await w.studentAt(a, { first: "Full", phone: full.phone });
-    for (let index = 0; index < 3; index += 1) await w.accept(await w.person(`slot-${index}`, { intent: "PARENT" }), await w.codeFrom(a, crowded, desk));
-    const fourth = await w.myChild(full.person, crowded);
+    for (let index = 0; index < 2; index += 1) await w.accept(await w.person(`slot-${index}`, { intent: "PARENT" }), await w.codeFrom(a, crowded, desk));
+    const third = await w.myChild(full.person, crowded);
     const many = await mother("many");
     const eleventh = await w.studentAt(a, { first: "Eleventh", phone: many.phone });
     for (let index = 0; index < 10; index += 1) {
       await prisma.familyLink.create({ data: { parentUserId: many.person.id, studentUserId: (await w.person(`many-${index}`, { login: false })).id, source: "STUDENT_INVITE" } });
     }
     const tooMany = await w.myChild(many.person, eleventh);
-    check("GO3B: My child keeps the limits: 3 parents of that record, 10 children", !fourth.ok && fourth.error === "parentLimit" && !tooMany.ok && tooMany.error === "childLimit");
+    check("GO3B: My child keeps the limits: 2 parents of that record, 10 children", !third.ok && third.error === "parentLimit" && !tooMany.ok && tooMany.error === "childLimit");
 
     const again = await mother("again");
     const child = await w.studentAt(a, { first: "Again", phone: again.phone });
@@ -514,7 +524,8 @@ async function movedRecordCases(prisma: PrismaClient, check: Check) {
     await w.accept(invited, await w.inviteFrom(sara));
     await w.accept(ofB, await w.codeFrom(b, atB, deskB));
     await w.accept(ofBoth, await w.codeFrom(a, atA, deskA));
-    await w.accept(ofBoth, await w.codeFrom(b, atB, deskB));
+    // B's third parent, from before the limit was 2 (BUG3): a move brings the ones there are.
+    await w.letInBefore(b, atB, ofBoth);
     const separated = await w.changePhone(b, atB, await w.freePhone(), "wrongPerson", deskB);
     const { userId } = await prisma.studentProfile.findUniqueOrThrow({ where: { id: atB.id } });
     check("GO3B: B says \"Wrong person\": its record leaves Sara, and the parents B linked go with it and still see B",
@@ -532,8 +543,8 @@ async function movedRecordCases(prisma: PrismaClient, check: Check) {
   });
 }
 
-/** D-GO3B-7: the 3 places are counted for one record, and a waiting code takes one only where it opens. */
-async function threePlacesCases(prisma: PrismaClient, check: Check) {
+/** D-GO3B-7: the places (2 since BUG3) are counted for one record, and a waiting code takes one only where it opens. */
+async function countedPlacesCases(prisma: PrismaClient, check: Check) {
   await withFamilyWorld(prisma, "places", async (w) => {
     const [a, b] = [await w.place("a"), await w.place("b")];
     const sara = await w.person("sara", { intent: "STUDENT", first: "Sara" });
@@ -541,17 +552,16 @@ async function threePlacesCases(prisma: PrismaClient, check: Check) {
     const [deskA, deskB] = [await w.staff(a), await w.staff(b)];
     const parent = async (tag: string) => w.person(tag, { intent: "PARENT" });
     await w.accept(await parent("one"), await w.codeFrom(b, atB, deskB));
-    await w.accept(await parent("two"), await w.codeFrom(b, atB, deskB));
     await w.codeFrom(a, atA, deskA);
     const inUse = async (at: typeof a, record: typeof atA) => (await familyAccessForStudent(prisma, at.id, record.id))?.slotsUsed;
     const [usedA, usedB] = [await inUse(a, atA), await inUse(b, atB)];
-    const third = await w.accept(await parent("three"), await w.codeFrom(b, atB, deskB));
-    check("GO3B: a code waiting at A takes a place at A alone; B, with two parents, still has its third", usedA === 1 && usedB === 2 && third.ok, JSON.stringify([usedA, usedB, third]));
+    const second = await w.accept(await parent("two"), await w.codeFrom(b, atB, deskB));
+    check("GO3B: a code waiting at A takes a place at A alone; B, with one parent, still has its second", usedA === 1 && usedB === 1 && second.ok, JSON.stringify([usedA, usedB, second]));
 
-    const fourth = await issueBranchCode(prisma, { centerId: b.id, studentProfileId: atB.id, actorUserId: deskB.id });
+    const third = await issueBranchCode(prisma, { centerId: b.id, studentProfileId: atB.id, actorUserId: deskB.id });
     const invite = await issueStudentInvitation(prisma, { studentUserId: sara.id, declaredParentFirstName: "Declared", declaredParentLastName: "Parent", declaredParentPhone: null });
-    check("GO3B: a fourth parent is refused at B, and so is the student's own invitation, which would open B too",
-      !fourth.ok && fourth.error === "slotsFull" && !invite.ok && invite.error === "slotsFull");
+    check("GO3B: a third parent is refused at B, and so is the student's own invitation, which would open B too",
+      !third.ok && third.error === "slotsFull" && !invite.ok && invite.error === "slotsFull");
 
     await revokeBranchCode(prisma, { centerId: a.id, studentProfileId: atA.id, actorUserId: deskA.id });
     const kid = await w.person("kid", { intent: "STUDENT", first: "Kid" });
@@ -563,7 +573,7 @@ async function threePlacesCases(prisma: PrismaClient, check: Check) {
 
 export async function parentBranchCases(prisma: PrismaClient, check: Check): Promise<void> {
   console.log("\n16. GO3B — a branch's parent link opens only that branch");
-  for (const part of [waysCases, existingLinkCases, endingCases, threePlacesCases, nothingRevealedCases, bothCases, myChildCases, movedRecordCases]) {
+  for (const part of [waysCases, existingLinkCases, endingCases, countedPlacesCases, nothingRevealedCases, bothCases, myChildCases, movedRecordCases]) {
     // Each on its own fixtures: one that breaks does not hide the others.
     await part(prisma, check).catch((error: unknown) => check(`GO3B: ${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? error.message).slice(0, 900) : String(error)));
   }

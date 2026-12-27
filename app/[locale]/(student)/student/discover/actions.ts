@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache";
 import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
+import { classStudyTarget } from "@/lib/db/account-study";
 import { reserveOrEnroll } from "@/lib/db/reservations";
 import { formatDate } from "@/lib/format";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   reserveClassSchema,
@@ -38,7 +40,7 @@ export async function reserveClassAction(
   if (!parsed.success) {
     return { error: Object.values(fieldErrorsFrom(parsed.error))[0] ?? "notFound" };
   }
-  const { locale, centerId, classGroupId } = parsed.data;
+  const { locale, centerId, classGroupId, studyOk } = parsed.data;
 
   // D-18 (SEC-26): per account and per client IP, in the shared store; the
   // per-account caps on what is held live in `reserveOrEnroll` itself.
@@ -47,6 +49,14 @@ export async function reserveClassAction(
     { name: "selfServicePerIp", key: await clientIp() },
   ]);
   if (!allowed) return { error: "rateLimited" };
+
+  // BUG3 (note 12): another grade or system than theirs — asked here too, for a
+  // page left open or a direct call. It warns; "Continue anyway" goes on.
+  if (!studyOk) {
+    const target = await classStudyTarget(prisma, centerId, classGroupId);
+    const study = target ? await joinStudy(centerId, target, "class") : [];
+    if (study.length > 0) return { error: "studyMismatch", study };
+  }
 
   const result = await runInTransaction(prisma, (tx) =>
     reserveOrEnroll(tx, { centerId, classGroupId, studentUserId: user.id }),

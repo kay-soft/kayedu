@@ -109,6 +109,7 @@ Parents are linked to children by one-time codes (`docs/00-master-product-spec.m
 - **`parent.family@…`** (Hanan Kamel) — two linked children: **Yara** (Downtown, by Yara's own invitation) and **Ziad** (Nasr City, by Nasr City's printed code). Mazen's code is the waiting one above.
 - **`parent.nokhba@…`** (Ashraf Salah) — one child, **Farida**, linked by her own invitation; she studies at Al Nokhba **and** Downtown, so both appear in the child selector. *(GO3B: before, this link was Al Nokhba's printed code, which now opens Al Nokhba only. A database seeded before GO3B shows Ashraf Al Nokhba alone until it is seeded again.)*
 - On a database that had the old verified `ParentLink`s, the F3 migration already copied them into family links (shown as "Linked before codes"); the seed then leaves those links as they are.
+- **At most 2 parents (BUG3).** Farida has one parent and one waiting invitation, so both her places are in use: **Invite a parent** is off until the code is used, cancelled or replaced. No seeded child has more than two.
 - Each code works **once**. After one is used, re-running the seed reports it as `ACCEPTED`; to test again, use the student or branch screens to make a fresh code. **Never** seed these codes into a production project (the seed refuses one anyway).
 
 ## Premium, assistants and workspaces (W6–W10, seeded since X1)

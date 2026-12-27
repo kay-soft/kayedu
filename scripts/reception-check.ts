@@ -266,7 +266,8 @@ function staticChecks() {
   const receptionSearch = read(`${receptionDir}/reception-search.tsx`);
   check(
     "Plain mode: the desk's clear returns to the bare desk, and the field is the shared type-ahead with no onSubmitValue (plain GET form)",
-    receptionSearch.includes("router.push(ROUTES.centerReception)") &&
+    receptionSearch.includes("router.push(ROUTES.centerReception, { scroll: false })") &&
+      !receptionSearch.includes("router.push(ROUTES.centerReception)") &&
       receptionSearch.includes("onClear={hasSelection ? clearDesk : undefined}") &&
       !receptionSearch.includes("onSubmitValue") &&
       page.includes("<ReceptionSearch") &&

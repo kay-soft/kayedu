@@ -45,6 +45,7 @@ import { askedAbout, centerList, phoneQuestionViews } from "@/lib/phone-question
 import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
+import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
@@ -213,13 +214,14 @@ export async function FamilySection({ user }: AccountSectionProps) {
   const family = await familyForAccount(prisma, user.id);
   if (!family.showParentView && !family.showStudentView) return null;
 
-  const [t, tStudent, tParent, locale] = await Promise.all([
+  const [t, tStudent, tParent, locale, slip] = await Promise.all([
     getTranslations("Family.section"),
     getTranslations("Family.student"),
     getTranslations("Family.parent"),
     getLocale(),
+    parentCodeSlipTexts(),
   ]);
-  const studentName = displayName(user, locale);
+  const copy = { branchName: null, studentName: displayName(user, locale), ...slip };
   const slotsFull = family.slotsUsed >= FAMILY_LIMITS.slotsPerStudent;
 
   return (
@@ -233,7 +235,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <p className="text-sm text-text-secondary">
-                {tStudent("slots", { used: family.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
+                {tStudent(family.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", { used: family.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
               </p>
 
               {family.parents.length === 0 ? (
@@ -279,7 +281,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                         </div>
                         {invitation.source === "STUDENT_INVITE" ? (
                           <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-                            <RegenerateInvitationButton invitationId={invitation.id} studentName={studentName} />
+                            <RegenerateInvitationButton invitationId={invitation.id} copy={copy} />
                             <CancelInvitationButton invitationId={invitation.id} />
                           </div>
                         ) : null}
@@ -292,7 +294,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
               <InviteParentButton
                 disabled={slotsFull}
                 disabledReason={tStudent("slotsFull", { max: FAMILY_LIMITS.slotsPerStudent })}
-                studentName={studentName}
+                copy={copy}
               />
             </CardContent>
           </Card>

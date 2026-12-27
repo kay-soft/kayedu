@@ -290,6 +290,11 @@ async function main() {
     const rows = await prisma.membership.findMany({ where: { userId: sharedTeacher.id, role: "TEACHER" }, include: { center: true } });
     check("The shared teacher has TWO memberships (both Center 60 branches), one User", rows.length === 2 && new Set(rows.map((r) => r.center.organizationId)).size === 1);
   }
+  const mona = byEmail.get(mail("teacher.downtown"));
+  if (mona) {
+    const rows = await prisma.membership.findMany({ where: { userId: mona.id, role: "TEACHER" }, select: { defaultSubject: { select: { nameEn: true } } } });
+    check("BUG3: Mona's default subject at Downtown is Arabic", rows.some((row) => row.defaultSubject?.nameEn === "Arabic"));
+  }
   const crossOrg = byEmail.get(mail("teacher.crossorg"));
   if (crossOrg) {
     const rows = await prisma.membership.findMany({ where: { userId: crossOrg.id, role: "TEACHER" }, include: { center: true } });

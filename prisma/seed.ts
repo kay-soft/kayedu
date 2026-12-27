@@ -649,6 +649,13 @@ async function seedCentre(
   // The centre's picks from the global catalog — its education systems, the
   // twelve grades and every subject, a few renamed for the centre itself.
   await pickCatalog(center.id, branch, catalog, actorId);
+  // BUG3 (note 16): a teacher's default subject at this branch, set once.
+  for (const [key, subject] of Object.entries(branch.defaultSubjects ?? {})) {
+    await prisma.membership.updateMany({
+      where: { centerId: center.id, userId: teacherIds[key], role: "TEACHER", defaultSubjectId: null },
+      data: { defaultSubjectId: catalog.subject(subject).id },
+    });
+  }
 
   return {
     branch, center, tz: DEFAULT_TIMEZONE, ownerId, managerId, receptionistId, actorId,

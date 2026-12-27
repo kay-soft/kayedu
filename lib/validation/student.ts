@@ -19,10 +19,17 @@ import { refineParentName } from "./person-name";
 
 const recordId = z.string().trim().min(1, "notFound").max(64, "notFound");
 
+/** BUG3 (note 12) — "Continue anyway": the student saw that the class or session is for another grade or system. */
+const studyOk = z
+  .string()
+  .optional()
+  .transform((value) => value === "true");
+
 export const reserveClassSchema = z.object({
   locale: localeSchema,
   centerId: recordId,
   classGroupId: recordId,
+  studyOk,
 });
 
 export const cancelReservationSchema = z.object({
@@ -46,6 +53,7 @@ export const bookSessionSchema = z.object({
   locale: localeSchema,
   centerId: recordId,
   sessionId: recordId,
+  studyOk,
 });
 
 /** F6 — a student withdrawing their own booking. */
@@ -77,6 +85,8 @@ export type StudentActionState = {
   /** `booked` / `bookingPending` — F6's two booking outcomes. */
   status?: "enrolled" | "pending" | "cancelled" | "profileCompleted" | "booked" | "bookingPending" | "left";
   fieldErrors?: Record<string, string>;
+  /** BUG3 — `studyMismatch`: what differs, already worded; the confirmation shows it and asks. */
+  study?: string[];
 };
 
 export const IDLE_STUDENT_STATE: StudentActionState = {};

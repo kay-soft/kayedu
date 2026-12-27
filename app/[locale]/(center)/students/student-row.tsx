@@ -18,7 +18,10 @@ export type StudentRowData = {
   name: string;
   studentCode: string;
   gradeName: string | null;
+  /** The student's own phone, else their email. */
   contact: string | null;
+  /** The parent's phone, only when the student has neither — always labelled as the parent's (BUG3). */
+  parentContact: string | null;
   active: boolean;
 };
 
@@ -80,7 +83,11 @@ export function StudentRow({
           {t("columns.contact")}
         </span>
         <span className="text-sm break-words text-text-secondary">
-          <Ltr>{student.contact ?? "—"}</Ltr>
+          {student.parentContact ? (
+            t.rich("parentContact", { phone: () => <Ltr>{student.parentContact}</Ltr> })
+          ) : (
+            <Ltr>{student.contact ?? "—"}</Ltr>
+          )}
         </span>
       </div>
 

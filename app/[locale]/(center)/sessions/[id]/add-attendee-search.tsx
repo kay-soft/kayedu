@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { searchAddAttendeeCandidatesAction } from "@/app/[locale]/(center)/sessions/actions";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
+import { ADD_ATTENDEE_INPUT_ID } from "@/components/center/search-input-ids";
 import { TypeAheadSearch, type TypeAheadResult } from "@/components/center/type-ahead-search";
 
 /**
@@ -38,6 +39,7 @@ export function AddAttendeeSearch({ sessionId, value }: { sessionId: string; val
 
   return (
     <TypeAheadSearch
+      inputId={ADD_ATTENDEE_INPUT_ID}
       value={value}
       label={t("searchLabel")}
       placeholder={t("searchPlaceholder")}

@@ -29,6 +29,12 @@ export type JoinSummary = {
    * a refusal: with any clash the dialog's Confirm reads "Continue anyway".
    */
   clashes?: JoinClash[];
+  /**
+   * BUG3 (note 12): the class or session is for another grade or education
+   * system than the student's — one worded line for each half that differs
+   * (`lib/student-study.ts`). Like a clash it warns and never refuses.
+   */
+  study?: string[];
 };
 
 export type JoinClash = { text: string; href: string; linkLabel: string };

@@ -8,6 +8,7 @@ import { isAtCapacity, type SeatStatus } from "@/lib/capacity";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
+import type { StudyTarget } from "@/lib/db/account-study";
 import { prisma } from "@/lib/db/client";
 import {
   discoverCenterLocation,
@@ -58,6 +59,8 @@ export type DiscoverCard = {
   gradeName: string | null;
   /** Y15, AA4 — the branch's own name for the class's education system. */
   systemName: string | null;
+  /** BUG3 — what the class is for, to ask a student of another grade or system. */
+  study: StudyTarget;
   teacherUserId: string;
   teacherName: string;
   /** Y16 — the teacher's profile, or null when they hid it. */
@@ -164,6 +167,7 @@ export async function loadDiscover({
         subjectName: catalogLabelWithSelection(locale, row.subject),
         gradeName: catalogLabelWithSelection(locale, row.grade),
         systemName: catalogLabelWithSelection(locale, row.educationSystem),
+        study: { grade: row.grade, educationSystem: row.educationSystem },
         teacherUserId: row.teacherId,
         teacherName: teacherNames.get(row.teacherId) ?? "—",
         teacherHref: hiddenProfiles.has(row.teacherId) ? null : ROUTES.studentDiscoverTeacher(row.teacherId),
@@ -223,6 +227,8 @@ export type DiscoverRevision = {
   name: string;
   subjectName: string | null;
   gradeName: string | null;
+  /** BUG3 — the revision's own grade and system, or its class's. */
+  study: StudyTarget;
   teacherUserId: string;
   /** The branch's own name for the teacher (rule 4). */
   teacherName: string;
@@ -312,6 +318,7 @@ export async function loadDiscoverRevisions({
           name: sessionDisplayName(locale, row),
           subjectName,
           gradeName,
+          study: { grade: row.grade, educationSystem: row.educationSystem },
           teacherUserId: row.teacherUserId,
           teacherName: names.get(row.teacherUserId) ?? "—",
           teacherHref: hidden.has(row.teacherUserId) ? null : ROUTES.studentDiscoverTeacher(row.teacherUserId),

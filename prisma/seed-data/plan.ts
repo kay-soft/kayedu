@@ -104,6 +104,8 @@ export type BranchDef = {
   staff: StaffDef[];
   /** Teacher keys (see TEACHERS) with a membership at this branch. */
   teachers: string[];
+  /** BUG3: a teacher's default subject at this branch (teacher key → subject). */
+  defaultSubjects?: Record<string, string>;
   rooms: { name: string; capacity: number }[];
   roomLinks: [number, number][];
   /** One extra payment method beyond Cash / InstaPay / Vodafone Cash. */
@@ -222,6 +224,8 @@ const DOWNTOWN: BranchDef = {
     },
   ],
   teachers: ["hesham", "mona", "karim", "yasser", "dina", "tamer"],
+  // BUG3: chosen first on Mona's new classes and sessions here.
+  defaultSubjects: { mona: "Arabic" },
   rooms: [
     { name: "Room 1", capacity: 18 },
     { name: "Room 2", capacity: 18 },

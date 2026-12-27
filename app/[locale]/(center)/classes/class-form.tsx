@@ -145,6 +145,8 @@ export function NewClassDialogContent({
 
   const [mode, setMode] = useDraftState<TeacherMode>("teacherMode", "select");
   const [teacherId, setTeacherId] = useDraftState("teacherId", lockedTeacher?.userId ?? "");
+  // BUG3 (note 16): a new teacher's default subject fills this class's empty one too.
+  const [newTeacherSubject, setNewTeacherSubject] = useState("");
   const [rows, setRows] = useDraftState<WeeklySlotRow[]>(
     "rows",
     request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
@@ -333,6 +335,8 @@ export function NewClassDialogContent({
         ) : null}
         <NewTeacherFields
           openToRequests={defaults.openToRequests}
+          subjects={catalog.subjects}
+          onDefaultSubjectChange={setNewTeacherSubject}
           idPrefix="class-teacher"
           fieldErrors={answer.teacherFieldErrors}
           serverMatch={answer.status === "matchFound" ? (answer.match ?? null) : null}
@@ -397,7 +401,7 @@ export function NewClassDialogContent({
           catalog={catalog}
           systemDefaults={systemDefaults}
           preferredSubjectId={
-            !request && mode === "select" ? (teachers.find((teacher) => teacher.value === teacherId)?.defaultSubjectId ?? null) : null
+            request ? null : mode === "new" ? newTeacherSubject || null : (teachers.find((teacher) => teacher.value === teacherId)?.defaultSubjectId ?? null)
           }
           rooms={rooms}
           roomLinks={roomLinks}

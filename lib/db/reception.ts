@@ -252,6 +252,8 @@ export type ReceptionSessionCheck =
         priceSnapshot: number;
         /** Y8 — the grade the grade check compares with: the class's, or a one-time session's own. */
         gradeId: string | null;
+        /** BUG3: with the grade, what a student being added is checked against. */
+        educationSystemId: string | null;
       };
     }
   | { ok: false; reason: ReceptionSessionRefusal };
@@ -286,7 +288,8 @@ export async function validateReceptionSession(
       timezone: true,
       backdatedAt: true,
       gradeId: true,
-      classGroup: { select: { active: true, gradeId: true } },
+      educationSystemId: true,
+      classGroup: { select: { active: true, gradeId: true, educationSystemId: true } },
     },
   });
   if (!row) return { ok: false, reason: "notFound" };
@@ -319,6 +322,7 @@ export async function validateReceptionSession(
       kind: row.kind,
       priceSnapshot: row.priceSnapshot,
       gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
+      educationSystemId: row.classGroup ? row.classGroup.educationSystemId : row.educationSystemId,
     },
   };
 }

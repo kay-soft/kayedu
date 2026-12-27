@@ -6,6 +6,7 @@ import { parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "../auth/
 import { phoneVerificationOn } from "../auth/phone-verification.ts";
 import { PHONE_QUESTION } from "../limits.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
+import { fillStudyFromRecords } from "./account-study.ts";
 import { accountIsBlank, moveLogin, personReachesBeyond } from "./account-link.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { ACCESS_COLUMNS, FAMILY_LIMITS, familyRecord, openForParent, opensRecord, recordSlotsInUse, rowOf } from "./family-access.ts";
@@ -407,6 +408,8 @@ export async function answerThatsMe(
     const move = { centerId: item.centerId, fromUserId: item.personId, toUserId: userId };
     if (item.kind === "student") {
       if (!(await moveStudentRecord(tx, { ...move, studentProfileId: item.recordId }, { actorUserId: userId }))) return GONE;
+      // BUG3 (note 13): the first branch answered fills the study details the account left empty.
+      await fillStudyFromRecords(tx, userId, [{ centerId: item.centerId, studentProfileId: item.recordId }]);
     } else if (item.movesLogin) {
       const [account, person] = await Promise.all([
         tx.user.findUniqueOrThrow({ where: { id: userId } }),
@@ -428,7 +431,7 @@ export type MyChildResult = PhoneAnswerResult | { ok: false; error: "parentLimit
  * **My child** (GO3B, D-GO3B-10): this account becomes a parent who sees this
  * branch's record, and no other. The record stays where it is, on a person with
  * no login: the child can still answer "That's me" one day, and the parent goes
- * along (`moveFamily`). The limits are F3's — 3 places of this record, 10
+ * along (`moveFamily`). The limits are F3's — 2 places of this record (BUG3), 10
  * children. A child the parent had unlinked themself may be answered for again;
  * one KayEdu or a branch unlinked them from is not asked about. Audited
  * `family.link.create` at the branch, ids only.

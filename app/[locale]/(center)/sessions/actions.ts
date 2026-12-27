@@ -21,6 +21,7 @@ import {
   deleteManualSession,
   type CreateManualSessionResult,
 } from "@/lib/db/class-sessions";
+import { resolveGrade, resolveSystem } from "@/lib/center-catalog-choice";
 import { prisma } from "@/lib/db/client";
 import {
   MatchGoneError,
@@ -36,7 +37,7 @@ import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { validateReceptionSession } from "@/lib/db/reception";
 import { staffBookSession } from "@/lib/db/session-bookings";
-import { enrolAndCheckIn, enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
+import { enrolAndCheckIn, enrolStudent, moveThenAdd, newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { CONFLICT_POLICY, DEFAULT_TIMEZONE, dateKey } from "@/lib/scheduling";
@@ -349,12 +350,18 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs } =
+  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs, gradeDecision } =
     parsed.data;
   const centerId = ctx.center.id;
 
-  const session = await db.sessions.findById(sessionId);
+  const [session, grade, system] = await Promise.all([
+    db.sessions.findDetailById(sessionId),
+    resolveGrade(db, parsed.data.gradeId),
+    resolveSystem(db, parsed.data.educationSystemId),
+  ]);
   if (!session) return NOT_FOUND;
+  if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
+  if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
   // Y8 — where the new student goes: today's session (a check-in, as before,
   // or enrolled and checked in) or a future one (a staff booking, or the
@@ -404,6 +411,26 @@ export async function addNewAttendeeAction(
 
   const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
+  // BUG3 (D-BUG3-1, -2): the grade or the education system differs from the
+  // class's or session's — asked before anyone is registered or added. A
+  // person shown without a name is not compared.
+  if (gradeDecision !== "continue") {
+    const target = session.classGroup ?? session;
+    const targetKind = session.classGroup && session.kind !== "REVISION" ? ("class" as const) : ("session" as const);
+    const gradeWarning = described?.existingProfileId
+      ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
+      : await newStudentStudyWarning(prisma, {
+          centerId,
+          locale,
+          name,
+          record: { gradeId: grade.id, educationSystemId: system.id },
+          linkUserId: described?.name ? userId : null,
+          target,
+          targetKind,
+        });
+    if (gradeWarning) return { error: "gradeMismatch", gradeWarning, ...(described ? { match: described } : {}) };
+  }
+
   let studentProfileId: string;
   try {
     const profile = await prisma.$transaction(async (tx) => {
@@ -436,6 +463,8 @@ export async function addNewAttendeeAction(
           lastNameAr: name.lastNameAr,
           email,
           phone,
+          gradeId: grade.id,
+          educationSystemId: system.id,
         }),
       });
     });
@@ -463,8 +492,6 @@ export async function addNewAttendeeAction(
     return { error: "studentBlocked" };
   }
 
-  // A brand-new registration has no grade at this branch (the form takes
-  // none), so there is no grade to compare here (Y8, D-Y08).
   let added: NonNullable<SessionActionState["added"]>;
   if (enrol && !future) {
     const result = await enrolAndCheckIn(prisma, {
@@ -601,7 +628,7 @@ export async function addToFutureSessionAction(
 
   const step = await runGradeStep(ctx, {
     studentProfileId,
-    targetGradeId: session.classGroup?.gradeId ?? session.gradeId ?? null,
+    target: session.classGroup ?? session,
     targetKind: revision ? "session" : "class",
     decision: gradeDecision,
     moveClassIds,

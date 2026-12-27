@@ -139,9 +139,9 @@ export const setAttendanceSchema = z
 
 /**
  * A brand-new student, added directly as a drop-in (spec §4.1 item 7). Kept
- * intentionally slim — name + contact only — because this is a fast add at
- * the point of attendance; grade and parent details are filled in later from
- * the student's own profile (`lib/db/identity.ts` seeds/edits them exactly
+ * intentionally slim — name, contact, grade and education system (BUG3: they
+ * start as the session's) — because this is a fast add at the point of
+ * attendance; parent details are filled in later from the student's own profile (`lib/db/identity.ts` seeds/edits them exactly
  * like the Students screen does).
  */
 export const addNewAttendeeSchema = z.object({
@@ -150,6 +150,10 @@ export const addNewAttendeeSchema = z.object({
   ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
+  gradeId: optionalRef,
+  educationSystemId: optionalRef,
+  /** BUG3 — the answer to "the grade or system differs"; absent until it was asked. */
+  gradeDecision: gradeDecisionField,
   status: noClientStatus,
   /** Present only after the duplicate-match panel has been confirmed. */
   linkUserId: optionalRef,

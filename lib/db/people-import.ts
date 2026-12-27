@@ -11,7 +11,9 @@ import { unpacksWithin } from "../xlsx-guard.ts";
 import { studentCreateSchema, teacherCreateSchema } from "../validation/people.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystems, centerGrades, listCatalogSubjects } from "./catalog.ts";
+import { studyMismatch } from "../grade-warning.ts";
 import { MatchGoneError, describeMatch, resolveContact } from "./identity.ts";
+import { gradeLabel, systemLabel } from "./staff-add.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { writeNewStudent } from "./student-writes.ts";
 import { addTeacherMembership, isUniqueViolation } from "./teacher-membership.ts";
@@ -276,7 +278,17 @@ export function importFingerprint(bytes: Uint8Array): string {
 // ── Checking the rows ───────────────────────────────────────────────────────
 
 export type ImportRowIssue = { row: number; name: string; column: string; message: string; params?: Record<string, string | number> };
-export type ImportValidRow = { row: number; name: string; link: boolean };
+export type ImportValidRow = {
+  row: number;
+  name: string;
+  link: boolean;
+  /**
+   * BUG3 (note 12) — the row is linked to an existing person whose own account
+   * has another grade or education system than the file: both are named, and
+   * the row is still imported. Only for a person shown by name here (D-08).
+   */
+  differs?: { file: string; account: string }[];
+};
 
 type StudentPlan = {
   kind: "students";
@@ -467,7 +479,42 @@ export async function analyseImport(
     valid.push({ row: item.row, name: item.name, link: linkUserId !== null });
   }
 
+  if (kind === "students") await addStudyDifferences(db, { centerId, locale, plans, valid });
   return { total: input.rows.length, valid, errors, duplicates, plans };
+}
+
+/** BUG3 — the grade and system the file gives a linked student, against what their account says. */
+async function addStudyDifferences(
+  db: Db,
+  input: { centerId: string; locale: string; plans: Plan[]; valid: ImportValidRow[] },
+): Promise<void> {
+  const linked = input.plans.filter(
+    (plan): plan is StudentPlan & { linkUserId: string } => plan.kind === "students" && plan.linkUserId !== null && plan.seedPersonName,
+  );
+  if (linked.length === 0) return;
+  const accounts = new Map(
+    (
+      await db.user.findMany({
+        where: { id: { in: linked.map((plan) => plan.linkUserId) } },
+        select: { id: true, gradeId: true, educationSystemId: true },
+      })
+    ).map((user) => [user.id, user]),
+  );
+  for (const plan of linked) {
+    const account = accounts.get(plan.linkUserId);
+    const differs = account ? studyMismatch(plan.data, account, account) : null;
+    const row = input.valid.find((entry) => entry.row === plan.row);
+    if (!account || !differs || !row) continue;
+    const { centerId, locale } = input;
+    row.differs = await Promise.all([
+      ...(differs.grade
+        ? [Promise.all([gradeLabel(db, centerId, locale, plan.data.gradeId!), gradeLabel(db, centerId, locale, account.gradeId!)])]
+        : []),
+      ...(differs.system
+        ? [Promise.all([systemLabel(db, centerId, locale, plan.data.educationSystemId!), systemLabel(db, centerId, locale, account.educationSystemId!)])]
+        : []),
+    ]).then((pairs) => pairs.map(([file, own]) => ({ file, account: own })));
+  }
 }
 
 /** One count per preview and per import, per staff member and per branch. */
@@ -538,7 +585,7 @@ async function writePlan(tx: Tx, plan: Plan, centerId: string, actorUserId: stri
       altPhone: data.altPhone,
       locale,
     },
-    { actorUserId, linkUserId: plan.linkUserId, via: "teacher.import", refusePrivileged: false, isTrustedTeacher: data.isTrustedTeacher },
+    { actorUserId, linkUserId: plan.linkUserId, via: "teacher.import", refusePrivileged: false, isTrustedTeacher: data.isTrustedTeacher, defaultSubjectId: plan.defaultSubjectId },
   );
   if (!result.ok) throw new RowRefused(result.error);
   // The subject they teach seeds a new person only — never an existing account's own preference.

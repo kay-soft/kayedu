@@ -45,6 +45,7 @@ import { calendarGrid, calendarMonthRange, parseCalendarDay, parseCalendarMonth 
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { closedByOption } from "../lib/joining-options.ts";
 import { readSource } from "./lib/source.ts";
+import { studentStudyCases } from "./lib/bug3-cases.ts";
 import {
   bookedCalendarEntries,
   childBookedUpcoming,
@@ -2538,6 +2539,7 @@ G1 — the centre's day at 00:30 Cairo`);
     JSON.stringify({ upcoming: g1Upcoming.length, booked: g1Booked.ok || g1Booked.error, schedule: g1Schedule.length }),
   );
 
+  await studentStudyCases(prisma, check);
   await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 

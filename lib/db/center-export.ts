@@ -185,6 +185,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
         active: true,
         removedAt: true,
         isTrustedTeacher: true,
+        defaultSubject: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
         createdAt: true,
         user: { select: personSelect },
       },
@@ -292,7 +293,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "teachers",
-      ["firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "trusted", "active", "addedOn"],
+      ["firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "defaultSubject", "trusted", "active", "addedOn"],
       (async function* () {
         yield members
           .filter((member) => member.role === "TEACHER")
@@ -301,6 +302,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             text(member.phone),
             text(member.altPhone),
             text(member.email),
+            text(catalogLabelWithSelection(locale, member.defaultSubject)),
             yesNo(member.isTrustedTeacher),
             yesNo(member.active && !member.removedAt),
             when(member.createdAt),
