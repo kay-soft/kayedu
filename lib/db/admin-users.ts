@@ -369,6 +369,10 @@ export type AdminUserDetail = Prisma.UserGetPayload<{ select: typeof DETAIL_SELE
 export type AdminUserAuditRow = {
   id: string;
   action: string;
+  entityType: string;
+  entityId: string;
+  before: Prisma.JsonValue | null;
+  after: Prisma.JsonValue | null;
   createdAt: Date;
   actor: { id: string; firstName: string; lastName: string } | null;
 };
@@ -394,7 +398,7 @@ export async function adminUserDetail(
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: USER_PAGE_AUDIT_LIMIT,
-      select: { id: true, action: true, createdAt: true, actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
+      select: { id: true, action: true, entityType: true, entityId: true, before: true, after: true, createdAt: true, actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
     }),
   ]);
   return { ok: true, account: { ...row, bannedByName, audit } };

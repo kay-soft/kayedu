@@ -1,4 +1,4 @@
-import { fromPiastres } from "@/lib/money";
+import { fromPiastres } from "./money.ts";
 
 /**
  * Numeral convention (docs/02 §8, docs/04 §3): Arabic-Indic digits in `ar`,
@@ -234,6 +234,14 @@ export function formatWeekdayNarrow(value: Date, locale: string): string {
     weekday: "narrow",
     timeZone: "UTC",
   }).format(value);
+}
+
+/** A weekday's full name; Sunday is 0, as the schedule stores it (4 January 2026 was a Sunday). */
+export function formatWeekday(dayOfWeek: number, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(2026, 0, 4 + dayOfWeek)));
 }
 
 /** A bare day-of-month number for a calendar cell. */

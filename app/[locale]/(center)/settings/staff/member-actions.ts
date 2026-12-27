@@ -14,6 +14,7 @@ import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { grantMembershipBranch, revokeMembershipBranch } from "@/lib/db/permissions";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
+import { revokeInvitationsFrom } from "@/lib/db/staff-invitations";
 import { removeStaffMembership, setStaffMembershipActive } from "@/lib/db/staff-membership";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
@@ -88,37 +89,15 @@ async function ownerGuard(
   return null;
 }
 
-/**
- * An OWNER who stops being one takes their unaccepted invitations with them
- * (SEC-42): a departing owner must not leave a week-long OWNER invitation
- * behind. Revoked branch by branch across the organisation an Owner reaches
- * — one `centerId`-scoped write per branch, never a cross-centre `where`.
- */
-async function revokeInvitationsBy(
-  ctx: TenantContext,
-  inviterUserId: string,
-): Promise<number> {
+/** SEC-42: an OWNER who stops being one takes their unaccepted invitations with them (`revokeInvitationsFrom`). */
+async function revokeInvitationsBy(ctx: TenantContext, inviterUserId: string): Promise<number> {
   const branches = await organizationBranches(prisma, ctx.center.organizationId);
-  const branchIds = new Set([ctx.center.id, ...branches.map((branch) => branch.id)]);
-  let revoked = 0;
-  for (const branchId of branchIds) {
-    const { count } = await prisma.invitation.updateMany({
-      where: scopedWhere(branchId, { invitedBy: inviterUserId, status: "PENDING" as const }),
-      data: { status: "REVOKED" },
-    });
-    revoked += count;
-  }
-  if (revoked > 0) {
-    await writeAuditLog({
-      centerId: ctx.center.id,
-      actorUserId: ctx.user.id,
-      action: "invitation.revoke",
-      entityType: "User",
-      entityId: inviterUserId,
-      after: { trigger: "inviterLostOwner", count: revoked },
-    });
-  }
-  return revoked;
+  return revokeInvitationsFrom(prisma, {
+    inviterUserId,
+    actorUserId: ctx.user.id,
+    branchIds: [ctx.center.id, ...branches.map((branch) => branch.id)],
+    auditCenterId: ctx.center.id,
+  });
 }
 
 export async function changeMemberRoleAction(

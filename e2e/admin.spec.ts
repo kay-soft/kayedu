@@ -96,6 +96,17 @@ test("@write provision a branch, move it ONBOARDING → ACTIVE → ARCHIVED, ove
   };
   await moveTo("ACTIVE");
 
+  // BUG4 (note 21): Suspend and Reactivate are buttons, each with a reason.
+  for (const [move, after] of [["suspend", "SUSPENDED"], ["reactivate", "ACTIVE"]] as const) {
+    await page.getByRole("button", { name: msg(`AdminCenters.state.${move}.button`), exact: true }).click();
+    const dialog = openDialog(page);
+    const confirm = dialog.getByRole("button", { name: msg(`AdminCenters.state.${move}.confirm`), exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(msg("AdminCenters.state.reason")).fill(`e2e ${tag}`);
+    await confirm.click();
+    await expect(page.getByText(msg(`AdminCenters.lifecycle.${after}`)).first()).toBeVisible();
+  }
+
   await page.getByLabel(msg("AdminCenters.detail.visibilityCenter.label"), { exact: true }).fill("200");
   await page.getByLabel(msg("AdminCenters.detail.visibilityTeacher.label"), { exact: true }).fill("20");
   await page.getByRole("button", { name: msg("AdminCenters.detail.saveVisibility"), exact: true }).click();
@@ -529,13 +540,14 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
     const roomRows = await db.auditLog.findMany({ where: { entityType: "Room", entityId: room.id } });
     expect(roomRows.map((item) => item.action).sort()).toEqual(["room.create", "room.delete", "room.update"]);
     expect(roomRows.every((item) => item.actorKind === "PLATFORM_SUPPORT" && item.supportSessionId === session.id)).toBe(true);
+    // BUG4 (note 24): a row is a sentence; the room it names is gone by now, and says so.
     await admin.goto(`/${appLocale}/admin/audit?action=room.update&branch=${downtown.id}`);
     await expectHealthy(admin, appLocale);
-    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AuditSentences.gone.room")).first()).toBeVisible();
     await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
     await admin.goto(`/${appLocale}/admin/centers/${downtown.id}/audit?action=room`);
     await expectHealthy(admin, appLocale);
-    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AuditSentences.gone.room")).first()).toBeVisible();
     await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
 
     // …and the branch's own Audit trail reads none of them.

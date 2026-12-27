@@ -861,7 +861,7 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
     await expectHealthy(page, locale);
     await page.getByRole("button", { name: msg("Workbooks.add"), exact: true }).click();
     const dialog = openDialog(page);
-    await expect(dialog.getByLabel(field(msg("Workbooks.form.cutPercent")))).toHaveCount(0);
+    await expect(dialog.locator("[id$='-shareValue']")).toHaveCount(0);
     await expect(dialog.getByLabel(field(msg("Workbooks.form.teacher")))).toHaveCount(0);
     await dialog.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
     await dialog.getByLabel(field(msg("Workbooks.form.price"))).fill(String(bookPrice / 100));

@@ -20,7 +20,7 @@ import { logBestEffort } from "./log.ts";
  *   later) is clamped into it on read, never trusted as-is.
  * - **What it counts** = per account, per client IP, per email, per phone,
  *   per branch or in total, in a fixed window (`windowMs`), or — a cap
- *   (`windowMs: null`) — how many one account may hold at once. The window is
+ *   (`windowMs: null`) — how many one account, or one branch, may hold at once. The window is
  *   not editable; only the count.
  * - **Security floor (D-Z11 item 5):** the limits that protect sign-in, sign-up
  *   and the confirmation email, password reset, phone codes, identity
@@ -41,14 +41,14 @@ import { logBestEffort } from "./log.ts";
  * asserts every key has both.
  */
 
-export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
+export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments" | "catalog";
 /** What one count is attached to. */
 export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "student" | "link" | "total";
 
 export type LimitDefinition = {
   group: LimitGroup;
   per: LimitSubject;
-  /** The fixed window, in ms; `null` = a cap on what one account holds at once. */
+  /** The fixed window, in ms; `null` = a cap on what one account (or one branch, `per`) holds at once. */
   windowMs: number | null;
   default: number;
   min: number;
@@ -74,9 +74,9 @@ function rate(group: LimitGroup, per: LimitSubject, windowMs: number, value: num
   return { group, per, windowMs, default: value, min: 1, max: value * 10, floor: false };
 }
 
-/** A cap on what one account holds at once: 1 … 10× the default. */
-function cap(group: LimitGroup, value: number): CapDefinition {
-  return { group, per: "account", windowMs: null, default: value, min: 1, max: value * 10, floor: false };
+/** A cap on what one account (or one branch) holds at once: 1 … 10× the default. */
+function cap(group: LimitGroup, value: number, per: "account" | "branch" = "account"): CapDefinition {
+  return { group, per, windowMs: null, default: value, min: 1, max: value * 10, floor: false };
 }
 
 /** GO2 (D-GO2): a phone code's digits, minutes and tries (a file the browser may read). */
@@ -181,6 +181,8 @@ export const LIMITS = {
   workspaceActive: cap("workspaces", 100),
   // W3a: autosave and start, per account only (a class shares one Wi-Fi address).
   assessmentWritePerUser: rate("assessments", "account", MINUTE, 120),
+  // BUG4 (D-BUG4-3): requests to KayEdu for a missing catalog entry that one branch has open at once.
+  openCatalogRequests: cap("catalog", 10, "branch"),
 } as const satisfies Record<string, LimitDefinition>;
 
 export type LimitKey = keyof typeof LIMITS;
@@ -192,7 +194,7 @@ export type RateLimitKey = { [K in LimitKey]: (typeof LIMITS)[K] extends RateDef
 export const LIMIT_KEYS = Object.keys(LIMITS) as LimitKey[];
 
 /** The order the console groups them in. */
-export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "phoneCodes", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments"];
+export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "phoneCodes", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments", "catalog"];
 
 export function isLimitKey(key: string): key is LimitKey {
   return Object.prototype.hasOwnProperty.call(LIMITS, key);

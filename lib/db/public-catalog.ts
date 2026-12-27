@@ -14,6 +14,7 @@ import type { BranchHoursView } from "../branch-hours.ts";
 import { branchHoursView } from "./branch-hours.ts";
 import { pausedUntilFrom } from "./branch-pauses.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { ACCESSIBLE_LIFECYCLE_STATES, LISTED_BRANCH } from "./platform.ts";
 import { cleanAddress, safeMapUrl } from "../map-url.ts";
 import { upcomingRevisionById, upcomingRevisionsAt, type RevisionFilters, type RevisionListing } from "./revisions.ts";
 import {
@@ -23,6 +24,8 @@ import {
   teacherBranchIds,
   teacherMembershipAt,
   teacherProfileSettings,
+  type ProfilePreviewReason,
+  type TeacherProfileSettings,
 } from "./teacher-profiles.ts";
 import { localDisplayName } from "../person-name.ts";
 
@@ -37,9 +40,10 @@ import { localDisplayName } from "../person-name.ts";
  *   period, price and join options; a teacher is that branch's local name.
  *   No phone, email, student, enrolment, payment, staff or rating-count field
  *   is ever selected (`check:public` reads the selects).
- * - **Listed branches only**: ACTIVE or GRACE *and* `CenterSettings.
- *   publicListing`. Anything else is `null` here, which a page turns into 404.
- *   The signed-in student Discover keeps its own rules (lib/db/discover.ts).
+ * - **Listed branches only** (`LISTED_BRANCH`): ONBOARDING, ACTIVE or GRACE
+ *   *and* `CenterSettings.publicListing`. Anything else is `null` here, which a
+ *   page turns into 404. The signed-in student's Discover shows the same ones
+ *   (BUG4, D-BUG4-10).
  * - **Per-branch reads stay `centerId`-scoped** through `scopedWhere`; a
  *   search across branches is a union of per-branch queries in memory
  *   (docs/02 §14), never a `where` spanning centres.
@@ -49,8 +53,12 @@ import { localDisplayName } from "../person-name.ts";
 
 type Db = PrismaClient;
 
-/** The lifecycle states a branch may be publicly listed in (never ONBOARDING, SUSPENDED or ARCHIVED). */
-export const PUBLIC_LIFECYCLE_STATES: readonly CenterLifecycleState[] = ["ACTIVE", "GRACE"];
+/**
+ * The lifecycle states a listed branch shows in: ONBOARDING, ACTIVE and GRACE
+ * (never SUSPENDED or ARCHIVED). BUG4 (note 22): a new branch starts as
+ * ONBOARDING, and a guest did not see it until KayEdu made it ACTIVE.
+ */
+export const PUBLIC_LIFECYCLE_STATES: readonly CenterLifecycleState[] = ACCESSIBLE_LIFECYCLE_STATES;
 
 export const EXPLORE_BRANCH_PAGE_SIZE = 12;
 export const EXPLORE_CLASS_PAGE_SIZE = 20;
@@ -104,14 +112,13 @@ export type PublicBranch = {
   mapUrl: string | null;
 };
 
+/** BUG4 (D-BUG4-10): the one rule, shared with Discover — `LISTED_BRANCH` (lib/db/platform.ts). */
 function publicBranchWhere(extra: Prisma.CenterWhereInput = {}): Prisma.CenterWhereInput {
   return {
     ...extra,
-    // W8a (D-W20): a teacher's PERSONAL workspace is never public.
+    // W8a (D-W20): a teacher's PERSONAL workspace is never public (said again beside the rule).
     ...BRANCH_ONLY,
-    lifecycleState: { in: [...PUBLIC_LIFECYCLE_STATES] },
-    // U5: a branch a platform admin deleted is gone from Explore at once.
-    deletedAt: null,
+    ...LISTED_BRANCH,
     settings: { is: { publicListing: true } },
   };
 }
@@ -524,7 +531,7 @@ export async function publicTeacherPhotoUrl(db: Db, branch: PublicBranch, teache
 /**
  * The stored object a guest may be shown for a listed class (`/api/class-images`):
  * the cover, else the teacher's photo at the branch. `null` unless the branch is
- * listed (ACTIVE/GRACE with `publicListing`) **and** the class is itself listed —
+ * listed (`LISTED_BRANCH`) **and** the class is itself listed —
  * so unlisting a branch or a class stops its image within the route's cache.
  */
 export async function publicClassImage(
@@ -551,7 +558,8 @@ export async function publicClassImage(
 /**
  * A teacher's photo key at a listed branch for a guest (`/api/teacher-photos`):
  * only when the teacher has a listed class there — the same rule that keeps
- * `publicTeacherAt` from being a way to probe who works where.
+ * `publicTeacherAt` from being a way to probe who works where — or when it is
+ * the photo their own public profile shows (BUG4).
  */
 export async function publicTeacherPhotoKey(
   db: Db,
@@ -571,9 +579,28 @@ export async function publicTeacherPhotoKey(
   });
   // Y16 (D-Y16): or an upcoming revision of theirs at this listed branch.
   if (!listed && (await upcomingRevisionsAt(db, branch.id, branch.timeZone, now, { teacherId: teacherUserId })).length === 0) {
-    return null;
+    // BUG4 (note 23): or exactly the photo on their public profile, which opens with nothing open.
+    return publicProfilePhotoAt(db, branch.id, teacherUserId);
   }
   return (await teachersAt(db, branch.id, [teacherUserId], "en")).get(teacherUserId)?.photoKey ?? null;
+}
+
+/** The photo on a teacher's public profile, when it is the one from this branch; null when the profile is hidden. */
+async function publicProfilePhotoAt(db: Db, centerId: string, teacherUserId: string): Promise<string | null> {
+  const settings = await teacherProfileSettings(db, teacherUserId);
+  if (!settings.visible) return null;
+  const centerIds = await teacherBranchIds(db, teacherUserId, publicBranchWhere());
+  const candidates = await Promise.all(
+    centerIds.map(async (id) => {
+      const membership = await teacherMembershipAt(db, id, teacherUserId);
+      return membership ? { centerId: id, membershipId: membership.id, photoKey: membership.photoKey } : null;
+    }),
+  );
+  const photo = pickProfilePhoto(
+    candidates.filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+    settings.photoMembershipId,
+  );
+  return photo?.centerId === centerId ? photo.photoKey : null;
 }
 
 // ── Filter options ──────────────────────────────────────────────────────────
@@ -747,9 +774,11 @@ export type PublicTeacherProfile = {
 };
 
 /**
- * A teacher's public profile on Explore: `null` when they hid it, or when no
- * listed branch has an open class or an upcoming revision of theirs — so the
- * page cannot be used to probe who works where. Listed branches only
+ * A teacher's public profile on Explore: `null` when they hid it, or when they
+ * are active at no listed branch. BUG4 (note 23, D-BUG4-11): with nothing open
+ * it is a page that says so, no longer a 404 — a teacher a branch has just
+ * added could not open their own. It names the branches with something open and
+ * no other, so it still does not say who works where. Listed branches only
  * (`publicBranchWhere`, so `BRANCH_ONLY`); one scoped read set per branch.
  */
 export async function publicTeacherProfile(
@@ -764,6 +793,36 @@ export async function publicTeacherProfile(
   if (!settings.visible) return null;
   const centerIds = await teacherBranchIds(db, teacherUserId, publicBranchWhere());
   if (centerIds.length === 0) return null;
+  return buildTeacherProfile(db, teacherUserId, settings, centerIds, now, locale);
+}
+
+/**
+ * BUG4 (note 23): the same page for its own teacher while nobody else can open
+ * it — they hid it, or no branch of theirs is listed. `teacherUserId` must be
+ * the signed-in reader's own id: the pages ask only after comparing the two.
+ */
+export async function ownTeacherProfilePreview(
+  db: Db,
+  teacherUserId: string,
+  now: Date,
+  locale: string = "en",
+): Promise<{ profile: PublicTeacherProfile; why: ProfilePreviewReason } | null> {
+  const settings = await teacherProfileSettings(db, teacherUserId);
+  const centerIds = await teacherBranchIds(db, teacherUserId, publicBranchWhere());
+  // An account that teaches at no branch has no profile to preview.
+  if (centerIds.length === 0 && (await teacherBranchIds(db, teacherUserId, {})).length === 0) return null;
+  const profile = await buildTeacherProfile(db, teacherUserId, settings, centerIds, now, locale);
+  return profile ? { profile, why: settings.visible ? "notListed" : "hidden" } : null;
+}
+
+async function buildTeacherProfile(
+  db: Db,
+  teacherUserId: string,
+  settings: TeacherProfileSettings,
+  centerIds: string[],
+  now: Date,
+  locale: string,
+): Promise<PublicTeacherProfile | null> {
   const rows = await db.center.findMany({
     where: publicBranchWhere({ id: { in: centerIds } }),
     select: PUBLIC_BRANCH_SELECT,
@@ -793,12 +852,12 @@ export async function publicTeacherProfile(
       revisions,
     }))
     .filter((entry) => entry.classes.length > 0 || entry.revisions.length > 0);
-  if (branches.length === 0) return null;
 
-  const shown = new Set(branches.map((entry) => entry.branch.id));
+  // BUG4: any listed branch they are active at may give the photo — the one
+  // `publicTeacherPhotoKey` serves a guest.
   const photo = pickProfilePhoto(
     perBranch
-      .filter((entry) => shown.has(entry.branch.id) && entry.membership)
+      .filter((entry) => entry.membership)
       .map((entry) => ({
         centerId: entry.branch.id,
         membershipId: entry.membership!.id,

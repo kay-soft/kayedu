@@ -107,6 +107,7 @@ import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } f
 import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
 import { signatureCases } from "./lib/aa7-cases.ts";
 import { correctMethodPermissionCases } from "./lib/bug1b-cases.ts";
+import { ownerChangeCases } from "./lib/bug4-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -354,6 +355,7 @@ async function main() {
   // AA7 (T29) — whose signature a person may set.
   await signatureCases(prisma, check);
   await correctMethodPermissionCases(prisma, check);
+  await ownerChangeCases(prisma, check);
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();

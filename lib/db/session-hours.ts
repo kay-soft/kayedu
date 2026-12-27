@@ -487,12 +487,14 @@ export function sessionHoursView(
     scheduledStartTime: string | null;
     originalStartTime: string | null;
     classGroupId: string | null;
+    priceSnapshot: number;
     centerShareType: SessionCut["type"] | null;
     centerShareValue: number | null;
     classGroup: { centerShareType: SessionCut["type"]; centerShareValue: number } | null;
   },
   facts: { live: boolean; activePayments: number; canVoid: boolean; canChangeCut: boolean },
 ): SessionHoursView {
+  const cut = facts.canChangeCut ? effectiveCut(session) : null;
   return {
     sessionId: session.id,
     date: dateKey(session.date),
@@ -500,7 +502,8 @@ export function sessionHoursView(
     endTime: session.endTime,
     scheduledStartTime: scheduledStart(session),
     live: facts.live,
-    cut: facts.canChangeCut ? effectiveCut(session) : null,
+    cut,
+    ...(cut ? { price: session.priceSnapshot } : {}),
     activePayments: facts.activePayments,
     canVoid: facts.canVoid,
   };

@@ -148,6 +148,7 @@ import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { latestSessionEndReason } from "../lib/auth/session-cutoff.ts";
 import { TEMPORARY_PASSWORD_PATTERN } from "../lib/auth/temporary-password.ts";
 import { passwordChecks } from "../lib/password-policy.ts";
+import { branchStateCases, kayEduHiddenCases } from "./lib/bug4-cases.ts";
 import { EXPECTED_ADMIN_NAV } from "./lib/expected-nav.ts";
 import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
@@ -785,6 +786,8 @@ async function main() {
   await checkBilling(admin.id);
   await checkDashboardHealthNotes(admin.id);
   await checkPlatformLimits(admin.id);
+  await branchStateCases(prisma, check);
+  await kayEduHiddenCases(prisma, check);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─

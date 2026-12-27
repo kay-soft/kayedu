@@ -1,6 +1,11 @@
+import { BookOpen } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
+import { EmptyState } from "@/components/shared/empty-state";
+import { FormMessage } from "@/components/shared/form-message";
+import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ROUTES } from "@/lib/routes";
 
 /**
  * A teacher profile's "About" card (Y16, D-Y16; docs/04 §11.47), shared by
@@ -36,6 +41,27 @@ export async function TeacherProfileAbout({
         <Chips label={t("grades")} items={grades} />
       </CardContent>
     </Card>
+  );
+}
+
+/** BUG4 (note 23): the teacher is there and nothing of theirs is open now. */
+export async function TeacherProfileEmpty() {
+  const t = await getTranslations("TeacherPublicProfile");
+  return <EmptyState icon={<BookOpen />} title={t("empty")} description={t("emptyHint")} />;
+}
+
+/** BUG4 (note 23): only its own teacher sees the page now, and why. */
+export async function TeacherProfilePreviewNote({ why }: { why: "hidden" | "notListed" }) {
+  const t = await getTranslations("TeacherPublicProfile.preview");
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <FormMessage tone="warning" className="min-w-0 flex-1">
+        {t(why)}
+      </FormMessage>
+      <LinkButton href={ROUTES.teacherProfile} variant="outline" className="w-full sm:w-auto">
+        {t("edit")}
+      </LinkButton>
+    </div>
   );
 }
 

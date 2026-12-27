@@ -41,6 +41,9 @@ Everything below is in the database (Supabase) unless the last column says other
 | Branch staff | Role, permissions, and a log of important actions | The branch | Signature picture, at Cloudinary |
 | Center and branch | Name, address, phone, logo, opening hours, prices, expenses, what they pay to KayEdu | The branch, KayEdu | Logo and class pictures, at Cloudinary |
 | Any account | KayEdu's own private notes, a suspension and its reason | KayEdu staff | |
+| Branch staff | What a branch writes to KayEdu to ask for a missing subject, grade or education system, KayEdu's answers, and which person wrote each line. The branch reads "KayEdu" and KayEdu reads the branch's name, not a person's | The branch, KayEdu staff | |
+| Owner of a center | When KayEdu changes who owns a center: the new owner's email, the owner before and what was chosen for them, the reason, who started it, and when it was accepted or cancelled | KayEdu staff | |
+| Center and branch | Why KayEdu suspended or reactivated a branch, who did it and when | KayEdu staff | |
 | Every visitor | Network (IP) address, used to stop repeated wrong attempts. Our counters are cleared after about a day | The app | The hosting companies' own logs |
 
 **Not kept:** birth dates, national ID numbers, health information, bank or card numbers, student photos, advertising or tracking cookies.
@@ -58,7 +61,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Parent linked by a branch (its printed code, the parent phone on its record, or their own "My child") | The same, **at that branch only**. The app never tells them that the child has a record somewhere else, and never tells one branch about another |
 | Student | Their own record |
 | The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me", or, for a parent, "My child" |
-| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. Nothing about a student |
+| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. Nothing about a student |
 | **KayEdu staff** | See section 4 |
 
 ## 4. What KayEdu's own staff can do
@@ -66,6 +69,8 @@ Everything below is in the database (Supabase) unless the last column says other
 The draft Privacy Policy says all of this. Please check that saying it is enough.
 
 - **Open a branch** ("support mode") for up to 60 minutes. They see what the owner sees and can change things, but **not money**, and not a guardian's consent. They must type a reason. What they change is recorded in KayEdu's own log. **The branch does not see that log.**
+- **Look at a branch from KayEdu's own pages**, without opening it: its numbers, its settings, and the log of what its staff did. Each visit is recorded in KayEdu's own log. **The branch is not told** (since December 2026; before that, its own log showed the visit), and the Excel file its owner downloads does not mention it.
+- **Suspend a branch, or change who owns a center.** They must type a reason. The center does not see the reason. The owners are told who the new owner is.
 - **Open a teacher's private workspace**, to give support or check abuse. Read only, with a reason. **The teacher is not told.**
 - **Look at an account:** its details and private notes. They can suspend it, sign it out, or set a temporary password. **They cannot see a password.**
 - **Release a phone number** that now belongs to someone else. They must type a reason. The account is told, and keeps everything except the number.
@@ -105,7 +110,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
 | 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | **The owner** of a center can download each branch's records as an Excel file, after typing their password. It is written in the branch's log. Another branch's records, exam answers, pictures, and whether someone has an account are not in it. **A person** (student, parent, teacher) has no such button | A copy for one person |
 | 13 | Breach notice | Who must be told, by whom, how fast, and saying what? What must our contract with a center say? | The draft says we tell the branches concerned | A written breach plan |
-| 14 | KayEdu's access | May KayEdu staff open a branch or a private workspace as in section 4? Must the branch or the teacher be told, before or after? | They are not told. The draft policy says so openly | Support mode; a notice to the teacher |
+| 14 | KayEdu's access | May KayEdu staff open a branch or a private workspace as in section 4? Must the branch or the teacher be told, before or after? | They are not told, also when KayEdu only looks at a branch's page from its own console. The draft policy says so openly | Support mode; a notice to the teacher or the branch |
 | 15 | Agreeing at sign-up | Is one box for both texts enough? May someone under 18 accept the Terms at all? Must people who already have an account agree? | One box, never ticked for the person. A new final version asks everybody once | The sign-up form |
 | 16 | The Terms | Please write the liability section, and confirm the law, the courts, and which language counts | Marked as drafts on the page | `/terms` |
 | 17 | Marketing | Are the public teacher profiles, photos and average ratings allowed as they are? | The teacher adds the photo and profile. The rating is an average | The public pages |

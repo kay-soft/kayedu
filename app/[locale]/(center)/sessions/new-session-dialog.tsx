@@ -3,7 +3,6 @@
 import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpenCheck, CalendarClock, CalendarPlus, Banknote, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import { useSystemDefaults } from "@/components/center/use-system-defaults";
 import type { SystemDefaults } from "@/lib/catalog";
@@ -27,6 +26,7 @@ import {
   DialogShell,
   FormSection,
 } from "@/components/shared/dialog-shell";
+import { PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
@@ -37,11 +37,10 @@ import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
-import { formatMoney } from "@/lib/format";
 import { movedEnd } from "@/lib/room-times";
 import { useRouter } from "@/lib/i18n/navigation";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MAX_PRICE_PIASTRES, parseEgpToPiastres, splitShare } from "@/lib/money";
+import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
@@ -181,6 +180,7 @@ export function NewSessionDialogContent({
   const t = useTranslations("Sessions.newSession");
   const tPickers = useTranslations("Pickers.class");
   const tClasses = useTranslations("Classes");
+  const tCut = useTranslations("Cut");
   const tCommon = useTranslations("Settings.common");
   const tSections = useTranslations("Sessions.newSession.sections");
   const tErrors = useTranslations("Sessions.errors");
@@ -332,13 +332,7 @@ export function NewSessionDialogContent({
     label: option.label,
   }));
 
-  // Preview only — the same parser and split the server uses (lib/money.ts,
-  // SEC-74); the server re-derives everything on submit.
   const pricePiastres = mode === "oneOff" ? parseEgpToPiastres(price, MAX_PRICE_PIASTRES) : null;
-  const cutValue =
-    shareType === "FIXED" ? parseEgpToPiastres(shareValue, MAX_PRICE_PIASTRES) : Number.isInteger(Number(shareValue)) && shareValue.trim() !== "" ? Number(shareValue) : null;
-  const preview =
-    pricePiastres !== null && cutValue !== null ? splitShare(pricePiastres, shareType, cutValue) : null;
   const zeroPrice = pricePiastres === 0;
   const revisionPricePiastres =
     mode === "class" && revision && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
@@ -636,42 +630,28 @@ export function NewSessionDialogContent({
 
           {mode === "oneOff" ? (
             <FormSection title={tSections("money")} icon={<Banknote />} wide>
-              <FieldGrid cols={3}>
-                <Field id="new-session-price" label={tClasses("fields.price")} error={error("price")}>
-                  <MoneyInput
-                    id="new-session-price"
-                    name="price"
-                    value={price}
-                    onChange={(event) => money.typePrice(event.target.value)}
-                    aria-invalid={state.fieldErrors?.price ? true : undefined}
-                  />
-                </Field>
-                <Field id="new-session-shareType" label={tClasses("fields.shareType")}>
-                  <Select
-                    id="new-session-shareType"
-                    name="centerShareType"
-                    value={shareType}
-                    onValueChange={(next) => money.chooseShareType(next as ShareType)}
-                  >
-                    <option value="PERCENTAGE">{tClasses("fields.percentage")}</option>
-                    <option value="FIXED">{tClasses("fields.fixed")}</option>
-                  </Select>
-                </Field>
-                <Field
-                  id="new-session-shareValue"
-                  label={shareType === "FIXED" ? tClasses("fields.shareValueEgp") : tClasses("fields.shareValuePct")}
-                  error={error("shareValue")}
-                >
-                  <MoneyInput
-                    id="new-session-shareValue"
-                    name="shareValue"
-                    {...(shareType === "FIXED" ? {} : { step: 1, max: 100 })}
-                    value={shareValue}
-                    onChange={(event) => money.typeShareValue(event.target.value)}
-                    aria-invalid={state.fieldErrors?.shareValue ? true : undefined}
-                  />
-                </Field>
-              </FieldGrid>
+              <PriceAndCutFields
+                priceValue={price}
+                price={
+                  <Field id="new-session-price" label={tCut("price")} error={error("price")}>
+                    <MoneyInput
+                      id="new-session-price"
+                      name="price"
+                      value={price}
+                      onChange={(event) => money.typePrice(event.target.value)}
+                      aria-invalid={state.fieldErrors?.price ? true : undefined}
+                    />
+                  </Field>
+                }
+                cut={{
+                  idPrefix: "new-session",
+                  type: shareType,
+                  onTypeChange: money.chooseShareType,
+                  value: shareValue,
+                  onValueChange: money.typeShareValue,
+                  error: error("shareValue"),
+                }}
+              />
               {zeroPrice ? (
                 <label
                   htmlFor="new-session-confirm-zero-price"
@@ -688,18 +668,6 @@ export function NewSessionDialogContent({
                     <span className="text-xs text-text-secondary">{t("zeroPriceHint")}</span>
                   </span>
                 </label>
-              ) : null}
-              {preview ? (
-                <dl className="flex flex-col gap-1 text-sm sm:flex-row sm:gap-6">
-                  <div className="flex justify-between gap-3 sm:block">
-                    <dt className="text-text-secondary">{tClasses("fields.centerShare")}</dt>
-                    <dd className="font-semibold tabular-nums">{formatMoney(preview.centerShare, locale)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3 sm:block">
-                    <dt className="text-text-secondary">{tClasses("fields.teacherShare")}</dt>
-                    <dd className="font-semibold tabular-nums">{formatMoney(preview.teacherShare, locale)}</dd>
-                  </div>
-                </dl>
               ) : null}
               <p className="text-xs text-text-muted">{t("oneOffMoneyNote")}</p>
             </FormSection>

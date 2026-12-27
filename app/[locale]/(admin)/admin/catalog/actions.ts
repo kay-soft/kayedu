@@ -12,9 +12,11 @@ import {
   updateCatalogEntry,
   type CatalogWriteError,
 } from "@/lib/db/catalog-admin";
+import { answerCatalogRequest } from "@/lib/db/catalog-requests";
 import { ROUTES } from "@/lib/routes";
-import { fieldErrorsFrom } from "@/lib/validation/form";
+import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
 import {
+  catalogRequestAnswerSchema,
   catalogEntryCreateSchema,
   catalogEntryDeleteSchema,
   catalogEntryToggleSchema,
@@ -146,4 +148,23 @@ export async function moveCatalogGradeAction(
 
   revalidatePath(catalogPath(locale));
   return { status: "moved" };
+}
+
+/** BUG4 (note 18, D-BUG4-3) — Added, Ask for changes or Reject on a branch's request; it adds nothing to the catalog itself. */
+export async function answerCatalogRequestAction(_prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+
+  const parsed = catalogRequestAnswerSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, requestId, answer, message } = parsed.data;
+
+  const result = await answerCatalogRequest(prisma, { actorUserId: admin.id, requestId, answer, message });
+  if (!result.ok) {
+    return result.error === "messageRequired" || result.error === "tooLong"
+      ? { fieldErrors: { message: result.error } }
+      : { error: result.error };
+  }
+
+  revalidatePath(catalogPath(locale));
+  return { status: "saved" };
 }

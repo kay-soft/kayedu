@@ -6,8 +6,10 @@ import type { Center, Invitation, Membership, Prisma, PrismaClient, Role } from 
 import type { Permission } from "../auth/permissions.ts";
 import { withAccessNotices } from "./access-notices.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { applyOwnerChange, lockOwnerChange } from "./owner-change.ts";
 import { isAccessibleCenter } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { BRANCH_INVITATION, STAFF_INVITE_TTL_DAYS, staffInviteExpiry } from "./staff-invitations.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -176,8 +178,7 @@ export async function acceptInvitationMembership(
 
 // ── Staff invitations (Y3, D-Y03) ────────────────────────────────────────────
 
-/** How long a staff invitation stays open (Users & Roles and the seed). */
-export const STAFF_INVITE_TTL_DAYS = 7;
+export { STAFF_INVITE_TTL_DAYS };
 
 /**
  * **The one writer of a staff invitation** — Users & Roles' Invite and the
@@ -201,10 +202,10 @@ export async function issueStaffInvitation(
 ): Promise<Invitation> {
   const now = input.now ?? new Date();
   await tx.invitation.updateMany({
-    where: scopedWhere(input.centerId, { email: input.email, role: input.role, status: "PENDING" as const }),
+    where: scopedWhere(input.centerId, { email: input.email, role: input.role, status: "PENDING" as const, ...BRANCH_INVITATION }),
     data: { status: "REVOKED" },
   });
-  const expiresAt = new Date(now.getTime() + STAFF_INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = staffInviteExpiry(now);
   const invitation = await tx.invitation.create({
     data: {
       centerId: input.centerId,
@@ -265,6 +266,12 @@ class InvitationNoLongerPending extends Error {}
  * a second accept that lands in between leaves no membership behind, so each
  * link is used once. The membership write is a permission change: audited
  * `membership.create`, ids only, on the same transaction.
+ *
+ * BUG4 (D-BUG4-5): the link of a **change of Owner** is accepted here like any
+ * other, and the change happens in the same transaction, under the
+ * organization's lock: the new Owner's membership, then what was chosen for the
+ * Owner before (`applyOwnerChange`). A change cancelled meanwhile rolls it all
+ * back.
  */
 export async function acceptInvitationFor(
   prisma: PrismaClient,
@@ -273,7 +280,10 @@ export async function acceptInvitationFor(
   options: { requireEmailConfirmation: boolean; now?: Date },
 ): Promise<AcceptInvitationResult> {
   const now = options.now ?? new Date();
-  const invitation = await prisma.invitation.findUnique({ where: { token }, include: { center: true } });
+  const invitation = await prisma.invitation.findUnique({
+    where: { token },
+    include: { center: true, ownerChange: { select: { id: true, organizationId: true } } },
+  });
   const problem = invitationProblem(invitation, now);
   if (!invitation || problem) {
     if (invitation && problem === "inviteExpired" && invitation.status === "PENDING") {
@@ -294,8 +304,11 @@ export async function acceptInvitationFor(
   let membership: Membership;
   try {
     membership = await prisma.$transaction(async (tx) => {
+      const { ownerChange } = invitation;
+      if (ownerChange) await lockOwnerChange(tx, ownerChange.organizationId);
       const claimed = await tx.invitation.updateMany({
-        where: { id: invitation.id, status: "PENDING", expiresAt: { gt: now } },
+        // The token too: KayEdu's "New link" keeps the row and stops the old one.
+        where: { id: invitation.id, token, status: "PENDING", expiresAt: { gt: now } },
         data: { status: "ACCEPTED" },
       });
       if (claimed.count !== 1) throw new InvitationNoLongerPending();
@@ -316,6 +329,9 @@ export async function acceptInvitationFor(
         entityId: accepted.id,
         after: { userId: user.id, role: invitation.role, via: "invitation", invitationId: invitation.id },
       });
+      if (ownerChange && !(await applyOwnerChange(tx, { ownerChangeId: ownerChange.id, newOwnerUserId: user.id, now }))) {
+        throw new InvitationNoLongerPending();
+      }
       return accepted;
     }, WRITE_TRANSACTION_OPTIONS);
   } catch (error) {

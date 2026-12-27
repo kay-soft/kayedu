@@ -49,7 +49,7 @@ export default async function AdminLimitsPage() {
 
   const counts = (key: LimitKey) => {
     const definition = LIMITS[key];
-    if (definition.windowMs === null) return t("counts.cap");
+    if (definition.windowMs === null) return t("counts.cap", { per: t(`per.${definition.per}`) });
     const { unit, count } = windowParts(definition.windowMs);
     return t("counts.rate", { per: t(`per.${definition.per}`), window: t(`window.${unit}`, { count }) });
   };

@@ -46,6 +46,7 @@ import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { closedByOption } from "../lib/joining-options.ts";
 import { readSource } from "./lib/source.ts";
 import { studentStudyCases } from "./lib/bug3-cases.ts";
+import { listingCases, teacherProfileCases } from "./lib/bug4-cases.ts";
 import {
   bookedCalendarEntries,
   childBookedUpcoming,
@@ -1224,8 +1225,8 @@ async function checkCalendar(
 }
 
 /**
- * F5 — the public catalog (lib/db/public-catalog.ts) lists only ACTIVE/GRACE
- * branches with `publicListing`, only active, accepting, not-ended classes,
+ * F5 — the public catalog (lib/db/public-catalog.ts) lists only ONBOARDING,
+ * ACTIVE or GRACE branches (BUG4) with `publicListing`, only active, accepting, not-ended classes,
  * keeps every read branch-scoped, and lets no count leave: seats are a
  * status, and a teacher page is a name, an average and classes.
  */
@@ -1255,12 +1256,13 @@ async function checkPublicCatalog() {
   const suspended = await makeBranch(PUBLIC_SLUGS.suspended, "SUSPENDED");
   const archived = await makeBranch(PUBLIC_SLUGS.archived, "ARCHIVED");
 
-  // Branches: listed and GRACE resolve; everything else is null (a 404).
+  // Branches: listed, GRACE and ONBOARDING resolve; everything else is null (a 404).
   check("a listed ACTIVE branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed)) !== null);
   check("a listed GRACE branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.grace)) !== null);
+  // BUG4 (note 22), OLD -> NEW 1 (given): ONBOARDING is hidden from Explore -> shown when the listing is on.
+  check("a listed ONBOARDING branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.onboarding)) !== null);
   const hiddenCases: [string, string][] = [
     ["an unlisted (publicListing off)", PUBLIC_SLUGS.unlisted],
-    ["an ONBOARDING", PUBLIC_SLUGS.onboarding],
     ["a SUSPENDED", PUBLIC_SLUGS.suspended],
     ["an ARCHIVED", PUBLIC_SLUGS.archived],
   ];
@@ -1275,17 +1277,17 @@ async function checkPublicCatalog() {
     if (page * EXPLORE_BRANCH_PAGE_SIZE >= total) break;
   }
   check(
-    "the branch list shows listed and GRACE, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    "the branch list shows listed, GRACE and ONBOARDING, never unlisted / SUSPENDED / ARCHIVED",
     listedSlugs.has(PUBLIC_SLUGS.listed) &&
       listedSlugs.has(PUBLIC_SLUGS.grace) &&
-      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) =>
+      listedSlugs.has(PUBLIC_SLUGS.onboarding) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) =>
         listedSlugs.has(slug),
       ),
   );
   check(
-    "a guest gets no logo key for an unlisted, ONBOARDING, SUSPENDED or ARCHIVED branch",
+    "a guest gets no logo key for an unlisted, SUSPENDED or ARCHIVED branch",
     (await publicBranchLogo(prisma, unlisted.id)) === null &&
-      (await publicBranchLogo(prisma, onboarding.id)) === null &&
       (await publicBranchLogo(prisma, suspended.id)) === null &&
       (await publicBranchLogo(prisma, archived.id)) === null,
   );
@@ -1462,10 +1464,11 @@ async function checkPublicCatalog() {
   );
   const y15Options = new Set((await publicBranchOptions(prisma)).map((option) => option.slug));
   check(
-    "Y15: the Branch filter lists the listed and GRACE branches, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    "Y15: the Branch filter lists the listed, GRACE and ONBOARDING branches, never unlisted / SUSPENDED / ARCHIVED",
     y15Options.has(PUBLIC_SLUGS.listed) &&
       y15Options.has(PUBLIC_SLUGS.grace) &&
-      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
+      y15Options.has(PUBLIC_SLUGS.onboarding) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
   );
   check(
     "Y15: the Explore branch param accepts a slug and drops anything else",
@@ -1474,12 +1477,15 @@ async function checkPublicCatalog() {
       parseExploreFilters({ branch: "" }).branch === undefined,
   );
 
-  // Discover's branch page: any accessible branch (listed or not), never an archived one.
-  const y15Discover = await discoverCenter(prisma, unlisted.id);
+  // BUG4 (note 22: "one rule for both"), OLD -> NEW: Discover read any accessible branch, listed
+  // or not -> it reads the branches Explore shows, no others.
+  const y15Discover = await discoverCenter(prisma, listed.id);
   check(
-    "Y15: Discover's branch page reads an accessible branch's location, listed on Explore or not",
-    y15Discover?.settings?.address === "Unlisted street" &&
-      (await discoverCenterLocation(prisma, unlisted.id)).address === "Unlisted street",
+    "Y15: Discover's branch page reads a listed branch's location, and nothing of an unlisted one",
+    y15Discover?.settings?.address === Y15_ADDRESS &&
+      (await discoverCenterLocation(prisma, listed.id)).address === Y15_ADDRESS &&
+      (await discoverCenter(prisma, unlisted.id)) === null &&
+      (await discoverCenterLocation(prisma, unlisted.id)).address === null,
   );
   check(
     "Y15: Discover's branch page is null for an ARCHIVED or SUSPENDED branch",
@@ -2540,6 +2546,8 @@ G1 — the centre's day at 00:30 Cairo`);
   );
 
   await studentStudyCases(prisma, check);
+  await listingCases(prisma, check);
+  await teacherProfileCases(prisma, check);
   await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 

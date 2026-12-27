@@ -32,8 +32,8 @@ import { joinStudy } from "@/lib/student-study";
 
 /**
  * A Discover class for the signed-in student (F5): the same class page
- * component as Explore (`ClassDetail`), under Discover's own rules — any
- * accessible branch (not only publicly listed ones), active and accepting new
+ * component as Explore (`ClassDetail`), under Discover's own rules — a
+ * listed branch (BUG4, the same ones as Explore), active and accepting new
  * students, hidden when a block applies, with this student's own status.
  */
 export default async function StudentDiscoverClassPage({

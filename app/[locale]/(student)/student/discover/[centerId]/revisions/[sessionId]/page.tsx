@@ -16,7 +16,7 @@ import { centerLogoSrc } from "@/lib/storage-paths";
 
 /**
  * A revision for the signed-in student (Y16, D-Y16): any accessible branch
- * (`discoverCenter` — `ACCESSIBLE_CENTER`, never a PERSONAL workspace), an
+ * (`discoverCenter` — `LISTED_BRANCH`, never a PERSONAL workspace), an
  * upcoming REVISION there, hidden when a block applies (`loadDiscoverRevisions`
  * applies them). **Book** is F6's path with the revision's own settings — an
  * enrolled student may book too; nobody needs to be enrolled.

@@ -141,6 +141,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "center.logo.remove",
   "catalog.selection.update",
   "catalog.scope.update",
+  // BUG4: a branch asks KayEdu for a missing entry, and KayEdu's answers.
+  "catalog.request.",
   "paymentMethod.",
   "expenseCategory.",
   "workbook.create",

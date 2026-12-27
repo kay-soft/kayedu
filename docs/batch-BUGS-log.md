@@ -13,6 +13,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
 | BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
+| BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows nothing of an unlisted branch (note 22, see its For review 1) | done |
 
 ## Needs your approval
 
@@ -20,6 +21,11 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - File and test: `scripts/workspaces-check.ts`, "The hidden method is listed nowhere: no workspace screen or action reads or offers payment methods (static)".
    - Why: in a teacher's private workspace, a refund from before BUG1 says "Not recorded". It can now be given its method, so the dialog there offers Cash, the workspace's one method. Recording a payment, a sale or a refund still offers none.
    - Proposed name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
+
+2. **BUG4, another name that is no longer fully true.** It still passes and was not edited.
+   - File and test: `scripts/public-check.ts`, "a guest's teacher photo needs a listed class there (no probing who works where)".
+   - Why: a public profile now opens with no open class (note 23), and shows the teacher's photo. So a guest may load exactly that photo too, while the profile is not hidden. Any other photo still needs a listed class or revision there.
+   - Proposed name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The check itself stays as it is. The new rule has its own tests in `check:student-portal`.
 
 ## Log template (append one section per prompt)
 
@@ -392,3 +398,91 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 - For review:
   1. **Importing the same Excel file twice** adds again the rows that have neither a phone nor an email, because nothing says it is the same person. It was like this before, and I did not change it.
   2. **Earlier registrations that are missing from the Audit trail stay missing.** Nothing was written for them after the fact.
+
+## BUG4 — The catalog and KayEdu's admin
+
+- Status: done. BUG3 and its follow-up were committed (`8fb9569`, `72376f6`) and the tree was clean when this started. BUG5 was not started.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 17. Several catalog entries at once | Done | Not a bug: the form took one | Settings → Academic catalog → **Add from the catalog** |
+| 18. Ask KayEdu for a missing entry | Done | The old suggestion queue was removed at R8; "contact us" was all that was left | The same page → **Requests to KayEdu**; `/admin/catalog` → **Requests** |
+| 19. Price per session, or per student? | Done, in all six places that set a cut | Two short labels, "Default price per session" and "Branch cut", said neither who pays nor of what | Any price: the catalog, New class, New session, a session's new cut, New workbook, codes |
+| 20. Change a center's Owner | Done | It did not exist | `/admin/organizations/[id]` → **Owner** |
+| 21. Suspend a center | Done; no move was missing | Suspend was one line of a "Move to" list | `/admin/centers/[id]`; the state filter on `/admin/centers` |
+| 22. A guest does not see a new branch | Fixed, one rule for both | **Proven:** Explore asked for ACTIVE or GRACE, and a new branch starts as ONBOARDING. Discover did not look at the listing at all. No cache delayed it: only pictures are kept, for 5 minutes | Explore signed out; Discover as a student |
+| 23. "View my public profile" fails | Fixed | **Proven:** with no open class at any branch the page answered 404 on purpose | A new teacher → Profile → **View public profile** |
+| 24. Audit trail | Done, for every action the app writes | The page showed the action's name; the ids were never looked up. The visit to the admin page (`platform.support.access`) was written as an ordinary row of the branch | Audit trail; `/admin/audit` |
+
+- What changed:
+  - **Tick many entries and add them together.** The ones already there are marked. If one cannot be added, the others are.
+  - **A center asks KayEdu for a missing entry** and sees the answer: Added, Rejected, or Changes asked, which it edits and sends again. Everything said stays on the request. Both sides get a notice.
+  - **"Price a student pays for one session"** and **"The branch's part of each student's payment"**, with a line that follows what you type: "Student pays EGP 100. Branch EGP 20, teacher EGP 80." No calculation changed.
+  - **KayEdu can change the Owner of a center** with a link. Nothing happens until the new Owner accepts. Until then it can be cancelled, or the link replaced.
+  - **Suspend** and **Reactivate** are buttons, with a reason and a list of what stops.
+  - **Explore and Discover show the same branches:** listed, and being set up, active or in grace.
+  - **A teacher's profile opens with "No open classes yet".** A hidden one opens only for its own teacher, with a line that says it is hidden.
+  - **The Audit trail speaks:** "Mona changed the price of Physics · Grade 10 from EGP 80 to EGP 100", with a link to the class. **A branch never sees that KayEdu came in.**
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the answer says how many entries were added, and how many could not be.
+  - 2: one component types a cut everywhere, so the words cannot differ again. The line starts with "For example" until a price and a part are typed.
+  - 3: at most 10 open requests **for each branch**, because each branch has its own catalog. The number is on `/admin/limits`.
+  - 4: a name that is already in the catalog, or already asked for, is refused at once. "Added" only warns when nothing has that name. A center cannot withdraw a request.
+  - 5: the link is KayEdu's. No branch sees it or can revoke it. One change can wait for each center.
+  - 6: every Owner is told, the one before too.
+  - 7: an Owner who also teaches there stays a teacher. With two Owners, you choose which one is replaced.
+  - 8: when no Owner ever joined, the new link replaces the first invitation. If you cancel it, start again.
+  - 9: Reactivate always makes the branch Active. The reason is for KayEdu only. Billing's own Suspend asks for none, and the page says so.
+  - 10: a branch that turns its listing off is gone from Discover too, for its own students as well. Their schedule, classes and bookings stay.
+  - 11: a profile with nothing open names no branch.
+  - 12: a class edit now stores the values before and after (ids, numbers, yes or no; never a typed text). The shares of a payment show only to who may see profit. An invited person's email is never shown.
+  - 13: what KayEdu decided about a branch (suspended it, renamed it) stays on the branch's trail, by "KayEdu", never by a person's name.
+- Migration: `20270101120000_bug4_catalog_requests_owner_change`: four new tables with RLS on, five kinds of notice. No table that existed gained a column, and no row was changed. Applied to staging and then dev. Both match the schema. The code on Vercel does not know the tables and is not affected.
+- Seed: none needed. Not run.
+- Student pages, questions to the database before → after, on a local database (two branches with 12 classes and 12 revisions each):
+
+| Page | Before | After |
+|---|---|---|
+| Discover → Classes | 28 | 28 |
+| Discover → Revisions | 28 | 28 |
+| Discover, one branch | 35 | 35 |
+| A teacher's profile | 72 | 72 |
+| My requests | 12 | 12 |
+
+  These are the questions of the page's own data, without the menu and the bell, which did not change. So they cannot be compared with BUG3's table.
+- Checks run:
+  - `tsc`, `eslint` (0 errors; 1 old warning in a file BUG4 did not change, and those of the scratch files in `tmp/ui1`, which git ignores), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:catalog` 221, `check:branches` 68, `check:notifications` 314, `check:admin` 429, `check:permissions` 211, `check:security` 96, `check:isolation` 72, `check:public` 129, `check:student-portal` 295, `check:audit-retention` 43, `check:people` 327: none failed.
+  - Also, because this touches them: `check:workspaces` 557, `check:assessments` 563, `check:parent` 238, `check:approvals` 218, `check:class-creation` 211, `check:workbooks` 206, `check:assistants` 196, `check:session-lifecycle` 190, `check:phone-match` 153, `check:class-periods` 152, `check:payments` 150, `check:account` 149, `check:enrollment` 135, `check:phone-verification` 135, `check:reception` 129, `check:settlements` 128, `check:rooms` 124, `check:one-off-sessions` 120, `check:analytics` 100, `check:export` 98, `check:teacher-portal` 86, `check:timezone` 84, `check:visibility` 68, `check:classes` 63, `check:payment-methods` 52, `check:ratings` 22, `check:config` 22, `check:filters` 18, `check:gate-fixtures` 14, `check:rls`: none failed.
+  - **The new tests catch what they are for:** 18 rules were broken on purpose, one at a time, in copies of the code. A gate failed for 17. The last was a gap in a test (it did not look at the invitation after a cancel), closed now.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug4-cases.ts` and `scripts/lib/bug4-audit-cases.ts`, used by eight gates, with every case the prompt asks for: an owner change accepted twice and at the same moment, and accepted while it is cancelled; a center never without an Owner; every audit action with its own sentence in English and Arabic, and nothing stored that no sentence says; no support row on the branch's pages, notices or export. A new audit action with no sentence now fails `check:audit-retention`.
+  - Written, not run: `e2e/admin.spec.ts` (Suspend and Reactivate with a reason; the audit in words), `e2e/owner.spec.ts`, `e2e/reception.spec.ts`, `e2e/workspaces.spec.ts` (the new cut field).
+- Assertions changed, old → new:
+  - **OLD → NEW 1**, in `check:public` and `check:student-portal`: "only ACTIVE and GRACE are listable" → "only ONBOARDING, ACTIVE and GRACE"; an ONBOARDING branch is now in the list, in the filter, opens by its address and shows its logo.
+  - **Note 22, "one rule for both"**, in `check:student-portal`: "Discover's branch page reads an accessible branch's location, listed on Explore or not" → "reads a listed branch's location, and nothing of an unlisted one". The note asks for it, but the OLD → NEW list does not name this line. See For review 1.
+  - Not protected, the same meaning: `check:catalog` counts 6 admin actions, not 5 (the new one also asks "is this a KayEdu admin?" first); `check:workspaces` and `check:branches` use the new name of Discover's list, and the one about the teacher's directory now reads the list the directory really uses.
+  - OLD → NEW 2, 3 and 4 needed no change to a test: none tested the old rule. The new rules have tests of their own.
+- Docs changed: `docs/00` (§2, §4.1, §4.3, §4.4, §4.7, §5.1), `01`, `02`, `03`, `04` (§24 new), `13`, `dev-accounts.md`, `CLAUDE.md` (working rule 7; rules 3, 6, 7 and 13), this log. **The Privacy page changed in both languages:** what a branch writes to KayEdu, a change of Owner, a suspension, that KayEdu may look at a branch without telling it, and when a teacher's profile is public.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. Settings → Academic catalog → **Add from the catalog** on Subjects: tick three and add. Expected: one message, "3 entries added", and the ones already there are ticked and marked.
+  2. **Ask for a missing entry**: a subject, both names, why. Expected: "Waiting for KayEdu". As the KayEdu admin: a notice, and **Requests (1)** on Catalog. Press **Ask for changes** with a message. Back at the center: a notice, the message, **Edit and send again**. Then answer **Added**. Expected: the whole exchange is there, on both sides.
+  3. Ask for a subject that is already in the catalog. Expected: refused, next to the name.
+  4. New class: type a price of 100 and an amount of 20. Expected: "Student pays EGP 100. Branch EGP 20, teacher EGP 80." Change to a percent, 25. Expected: 25 and 75. Look at the same words in New session, New workbook (one copy) and codes (one card).
+  5. `/admin/organizations/[id]` → **Change Owner**, with a second email of yours, "Stays with another role", Manager, one branch, a reason. Expected: a link, and nothing changed at the center. Open the link with that email and accept. Expected: the new Owner is in; the old one is signed out, comes back as Manager at that branch only, and has a notice.
+  6. The same with **Cancel the change** before accepting. Expected: the link says it is no longer valid, and nothing changed.
+  7. As the center's Owner, while a change waits: Users & Roles. Expected: nothing about it.
+  8. `/admin/centers/[id]` → **Suspend branch**. Expected: a list of what stops, and it asks why. Then `/admin/centers` → **Suspended (n)**. Expected: the branch is there. **Reactivate branch**. Expected: Active.
+  9. Create a new center and open Explore signed out. Expected: its branch is there at once. Turn off "List this branch on Explore". Expected: gone from Explore, and from Discover.
+  10. Add a teacher with a login and no class, sign in as them → Profile → **View public profile**. Expected: the page, with "No open classes yet". Hide the profile and open it again. Expected: a line says it is hidden. Signed out: page not found.
+  11. Change a class's price, then open the Audit trail. Expected: who, the class as a link, and from what to what. Do the same for a void, an attendance correction, a role and a permission.
+  12. As the KayEdu admin, open a branch's page, and once in support mode. Then as its Owner: the Audit trail, the notices, the dashboard. Expected: nothing about it. `/admin/audit`: both are there.
+- For review:
+  1. **A branch that turned its listing off is no longer on Discover, for its own students too.** You asked for one rule for both, so I applied it there. No branch on dev or staging has the listing off today, so nobody loses anything now. To let a branch's own students keep it, say so.
+  2. **After the merge, branches still being set up appear on Explore.** On dev that is one branch (on staging, three). Turn off the listing of any that should wait.
+  3. **The branch is not told when KayEdu looks at it.** The Privacy page and the lawyer's document (question 14) now say so openly.
+  4. **Older audit rows say less.** They hold less, and nothing is guessed: "changed the class", with the names of the fields. New rows say from what to what.
+  5. **The center's requests to KayEdu are not in the Owner's Excel file.** They are a conversation with KayEdu, not the branch's records.
+  6. **The link for a new Owner is sent by you.** The app sends no email yet.

@@ -101,7 +101,9 @@ export async function notificationReach(
     myPhoneQuestions(userId).then((questions) => hiddenPhoneRecordNoticeIds(prisma, userId, questions, options)),
     hiddenFamilyNoticeIds(prisma, userId),
   ]);
+  const account = await readerAccount(userId);
   return {
+    platformAdmin: account?.isPlatformAdmin === true,
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
     hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords, ...hiddenFamily],

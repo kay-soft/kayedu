@@ -45,6 +45,7 @@ import ar from "../messages/ar.json" with { type: "json" };
 import en from "../messages/en.json" with { type: "json" };
 import { exportMethodCases } from "./lib/bug1-cases.ts";
 import { correctedExportCases } from "./lib/bug1b-cases.ts";
+import { exportHidesKayEduCase } from "./lib/bug4-cases.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -398,6 +399,7 @@ async function main() {
   };
   await exportMethodCases(prisma, check, exportOf);
   await correctedExportCases(prisma, check, exportOf);
+  await exportHidesKayEduCase(prisma, check);
 
   // ── Limits and the trace ──────────────────────────────────────────────────
   console.log("\nLimits and the audit row");

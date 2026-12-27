@@ -6,7 +6,12 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
 import { ExploreRevisionGrid } from "@/components/explore/explore-revisions";
-import { distinctLabels, TeacherProfileAbout } from "@/components/explore/teacher-profile-header";
+import {
+  distinctLabels,
+  TeacherProfileAbout,
+  TeacherProfileEmpty,
+  TeacherProfilePreviewNote,
+} from "@/components/explore/teacher-profile-header";
 import { PageHeader } from "@/components/shared/page-header";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -14,22 +19,30 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
-import { publicTeacherProfile } from "@/lib/db/public-catalog";
+import { ownTeacherProfilePreview, publicTeacherProfile } from "@/lib/db/public-catalog";
 import { formatRating } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 
 type Params = { params: Promise<{ teacherUserId: string }> };
 
-/** Once per request — the metadata and the page share it. */
-const load = cache(async (teacherUserId: string) =>
-  publicTeacherProfile(prisma, decodeURIComponent(teacherUserId), new Date(), await getLocale()),
-);
+/**
+ * Once per request — the metadata and the page share it. BUG4 (note 23): when
+ * nobody else can open it, its own teacher gets it as a preview (`why`).
+ */
+const load = cache(async (rawId: string) => {
+  const teacherUserId = decodeURIComponent(rawId);
+  const [now, locale] = [new Date(), await getLocale()];
+  const profile = await publicTeacherProfile(prisma, teacherUserId, now, locale);
+  if (profile) return { profile, why: null };
+  const reader = await getCurrentUser();
+  return reader?.id === teacherUserId ? ownTeacherProfilePreview(prisma, reader.id, now, locale) : null;
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { teacherUserId } = await params;
-  const profile = await load(teacherUserId);
-  return profile ? { title: profile.name } : {};
+  const loaded = await load(teacherUserId);
+  return loaded ? { title: loaded.profile.name } : {};
 }
 
 /**
@@ -38,12 +51,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * classes, each branch's names), the rating average (no count), and their
  * open classes and upcoming revisions grouped by **listed** branch. Never a
  * phone, an email, a student, money other than prices, or a PERSONAL
- * workspace. A hidden profile, or one with nothing listed, is a 404.
+ * workspace. BUG4 (note 23): with nothing open it says so. A hidden profile, or
+ * a teacher active at no listed branch, is a 404 — except for that teacher, who
+ * sees a preview that says why nobody else can.
  */
 export default async function ExploreTeacherProfilePage({ params }: Params) {
   const { teacherUserId } = await params;
-  const profile = await load(teacherUserId);
-  if (!profile) notFound();
+  const loaded = await load(teacherUserId);
+  if (!loaded) notFound();
+  const { profile, why } = loaded;
 
   const locale = await getLocale();
   const t = await getTranslations("TeacherPublicProfile");
@@ -66,12 +82,15 @@ export default async function ExploreTeacherProfilePage({ params }: Params) {
         }
       />
 
+      {why ? <TeacherProfilePreviewNote why={why} /> : null}
+
       <TeacherProfileAbout
         bio={profile.bio}
         subjects={distinctLabels(classes.map((item) => catalogLabelWithSelection(locale, item.subject)))}
         grades={distinctLabels(classes.map((item) => catalogLabelWithSelection(locale, item.grade)))}
       />
 
+      {profile.branches.length === 0 ? <TeacherProfileEmpty /> : null}
       {await Promise.all(
         profile.branches.map(async ({ branch, classes: branchClasses, revisions }) => {
           const name = branchName(branch, locale);

@@ -2,8 +2,8 @@ import type { AttendanceStatus, Prisma, PrismaClient, Role } from "@prisma/clien
 
 // Relative imports on purpose — `npm run check:security` reads the feed
 // directly, outside the Next.js runtime.
-import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
-import { MONEY_ROW_ENTITY, MONEY_ROW_KINDS, type MethodPart, type MoneyRowKind } from "../method-correction.ts";
+import { auditCategoryWhere, BRANCH_TRAIL_WHERE, type AuditCategory } from "../audit-categories.ts";
+import { isKayEduAction } from "../audit-sentence.ts";
 import { methodCorrectionViews } from "./method-corrections.ts";
 import { actorNames } from "./payments.ts";
 import { englishName, localPersonName, type PersonNameValues } from "../person-name.ts";
@@ -72,14 +72,14 @@ export type AuditEntry = {
    * is not even looked up — and `viaAssistant` is true.
    */
   actorName: Name | null;
+  /** BUG4 (D-BUG4-13): KayEdu's own decision about the branch — never which person there. */
+  byKayEdu: boolean;
   viaAssistant: boolean;
   /** The person the row is about (the paying student; the paid teacher). */
   subjectName: Name | null;
   amount: number | null;
   /** The reason, from the record itself (D-20). */
   reason: string | null;
-  /** BUG1B: a corrected payment method, from its correction. */
-  methodChange: { kind: MoneyRowKind | null; from: MethodPart[]; to: MethodPart[] } | null;
   sessionId: string | null;
   /** True when an OWNER approved/paid a settlement they created (D-12). */
   selfApproved: boolean;
@@ -105,11 +105,11 @@ export async function loadAuditFeed(
   options: AuditFeedOptions = {},
 ): Promise<{ entries: AuditEntry[]; total: number }> {
   // D-W11: centre staff read nothing about assessments, the trail included.
-  // Y20 (D-Y20, the founder's choice): nor KayEdu's support-mode rows — only
-  // the branch's own people's (USER). KayEdu reads those on its own pages.
+  // Y20 (D-Y20, the founder's choice), BUG4 (D-BUG4-13): nor anything that says
+  // KayEdu came in. KayEdu reads those on its own pages.
   const where: Prisma.AuditLogWhereInput = {
+    ...BRANCH_TRAIL_WHERE,
     centerId,
-    actorKind: "USER",
     entityType: { notIn: TEACHER_ONLY_ENTITIES },
     AND: [auditCategoryWhere(filter), ...feedOptionsWhere(options)],
   };
@@ -243,16 +243,17 @@ export async function loadAuditFeed(
     else if (stockMovement?.kind === "ADJUSTMENT") reason = stockMovement.note;
     else if (correction) reason = correction.reason;
     const amountFrom = (value: unknown) => (typeof value === "number" ? value : null);
+    const shown = row.onBehalfOfUserId ?? row.actorUserId;
+    // An actor the branch may not be told the name of is KayEdu's (`actorNames`).
+    const byKayEdu = isKayEduAction(row.action) || (shown !== null && !people.has(shown));
     return {
       id: row.id,
       action: row.action,
       entityType: row.entityType,
       entityId: row.entityId,
       createdAt: row.createdAt,
-      actorName: (() => {
-        const shown = row.onBehalfOfUserId ?? row.actorUserId;
-        return shown ? people.get(shown) ?? null : null;
-      })(),
+      actorName: shown && !byKayEdu ? (people.get(shown) ?? null) : null,
+      byKayEdu,
       viaAssistant: row.onBehalfOfUserId !== null,
       subjectName: settlement
         ? people.get(settlement.teacherId) ?? null
@@ -268,9 +269,6 @@ export async function loadAuditFeed(
         (row.action === "workbook.teacher.pay" || row.action === "payment.method.correct" ? amountFrom(after?.amount) : null) ??
         amountFrom(before?.amount),
       reason,
-      methodChange: correction
-        ? { kind: MONEY_ROW_KINDS.find((kind) => MONEY_ROW_ENTITY[kind] === row.entityType) ?? null, from: correction.from, to: correction.to }
-        : null,
       sessionId: payment?.sessionId ?? change?.sessionId ?? settlement?.sessionId ?? str(after?.sessionId),
       selfApproved: after?.selfApproved === true,
       before,

@@ -35,13 +35,16 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
  *    reach the branch — "you no longer have access" is exactly the notice a
  *    relation re-check would hide. It names the branch and a role, nothing else.
+ *  - `platform` (BUG4) — a branch wrote to KayEdu: visible only while the
+ *    reader is a platform admin (`NotificationReach.platformAdmin`), never
+ *    through a relation at that branch.
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation" | "self";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform";
 
 /**
  * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
@@ -337,6 +340,38 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
   },
+  // BUG4 (D-BUG4-3): a branch asks KayEdu for a missing catalog entry — to every
+  // KayEdu admin, each time it is sent; the entry's names are read at render.
+  CATALOG_REQUEST_SENT: {
+    ids: ["catalogRequestId"],
+    audience: "platform",
+    href: () => ROUTES.adminCatalogRequests,
+  },
+  // …and KayEdu's answer, to the branch's OWNERs, MANAGERs and whoever sent it.
+  CATALOG_REQUEST_ADDED: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  CATALOG_REQUEST_REJECTED: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  CATALOG_REQUEST_CHANGES: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  // BUG4 (D-BUG4-6): a center's new Owner accepted — to the Owner before them
+  // and every other Owner. `userId` is the new Owner; the name is read at
+  // render. About the reader's own center, so `self`: the Owner before may be
+  // gone from it. What changed for the reader is their own ACCESS_CHANGED.
+  OWNER_CHANGED: {
+    ids: ["organizationId", "userId"],
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -366,6 +401,17 @@ export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as Notific
  * hidden by `visibleWhere`, never deleted.
  */
 export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
+
+/** BUG4: what a branch wrote to KayEdu — a platform admin's, never a relation's. */
+export const PLATFORM_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "platform");
+
+/** BUG4: the four about a catalog request — each names the entry asked for, and its branch. */
+export const CATALOG_REQUEST_KINDS = [
+  "CATALOG_REQUEST_SENT",
+  "CATALOG_REQUEST_ADDED",
+  "CATALOG_REQUEST_REJECTED",
+  "CATALOG_REQUEST_CHANGES",
+] as const satisfies readonly NotificationKind[];
 
 /** Y2: the kinds about the reader's own access — always theirs to see. */
 export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");
@@ -529,6 +575,9 @@ export const dedupeKeys = {
   // AA14 (U4): one notice per offer — a second version of the same request is a new one.
   requestOffer: (kind: (typeof REQUEST_OFFER_KINDS)[number], requestId: string, counterAt: Date) =>
     `${kind}:${requestId}:${counterAt.getTime()}`,
+  // BUG4: one notice per line of the exchange, and one per change of Owner.
+  catalogRequest: (step: "sent" | "added" | "rejected" | "changes", requestId: string, at: Date) => `catalog-request-${step}:${requestId}:${at.getTime()}`,
+  ownerChanged: (ownerChangeId: string) => `owner-changed:${ownerChangeId}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

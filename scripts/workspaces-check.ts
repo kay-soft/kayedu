@@ -94,7 +94,7 @@ import {
   ACCESSIBLE_CENTER,
   COUNTED_BRANCHES,
   addBranchToOrganization,
-  listAccessibleCenters,
+  listListedBranches,
   lockOrganizationBranches,
   platformAdoptionTrend,
   platformCenterById,
@@ -171,6 +171,7 @@ import { attendedSessionsToRate, skipSessionRating, submitSessionRating } from "
 import { DEFAULT_PAYMENT_METHOD_NAMES, ensureDefaultPaymentMethods } from "../lib/db/payment-methods.ts";
 import { sessionReceiptTotals } from "../lib/db/payments.ts";
 import { WORKSPACE_PAYMENT_METHOD_NAME } from "../lib/db/platform.ts";
+import { listRequestBranches } from "../lib/db/teacher-requests.ts";
 import { createPeriodSettlement, createSessionSettlement, payTeacherForSession } from "../lib/db/settlements.ts";
 import {
   workspaceCheckIn,
@@ -586,7 +587,7 @@ async function main() {
 
   // ── 4. Private: Discover, Explore, reservations, bookings ─────────────
   console.log("\n4. Private: never in Discover or Explore; reservations and bookings refused by direct call");
-  check("Discover's centre list leaves the workspace out", !(await listAccessibleCenters(prisma)).some((center) => center.id === wsA));
+  check("Discover's centre list leaves the workspace out", !(await listListedBranches(prisma)).some((center) => center.id === wsA));
   check("Discover's centre lookup does not find it", (await discoverCenter(prisma, wsA)) === null);
   check("Discover's class list for it is empty (never browsable)", (await discoverClassesForCenter(prisma, wsA)).length === 0);
   const publicPage = await listPublicBranches(prisma, 1);
@@ -613,7 +614,7 @@ async function main() {
     expA.every((entry) => entry.centerId !== wsA && entry.kind !== "staff" && entry.kind !== "rollup") &&
       expA.find((entry) => entry.kind === "teacher")?.href === ROUTES.teacherDashboard,
   );
-  check("The teacher centre directory (listAccessibleCenters) leaves it out", !(await listAccessibleCenters(prisma)).some((center) => center.id === wsB));
+  check("The teacher centre directory (listRequestBranches) leaves it out", !(await listRequestBranches(prisma, ownerB.id)).some((center) => center.id === wsB));
   check("ACCESSIBLE_CENTER reads BRANCH only", (await prisma.center.count({ where: { id: { in: [wsA, wsB] }, ...ACCESSIBLE_CENTER } })) === 0);
   const orgList = await platformOrganizationList(prisma);
   check("Admin organization list leaves personal organizations out", !orgList.some((org) => org.id === centerA.organizationId));
@@ -1319,7 +1320,7 @@ async function workspaceStudents(fx: {
   check("Calendar: the same class only", month.length > 0 && month.every((entry) => entry.classGroupId === classId));
   check("History: readable (no check-in before W8c, so empty)", Array.isArray(await studentPastAttendance(prisma, wsA, p1Profile, addDays(today, 31))));
   check("Another teacher's workspace holds nothing for this student", (await prisma.studentProfile.count({ where: { userId: student.id, centerId: wsB } })) === 0);
-  check("Discover still leaves the workspace out", !(await listAccessibleCenters(prisma)).some((center) => center.id === wsA));
+  check("Discover still leaves the workspace out", !(await listListedBranches(prisma)).some((center) => center.id === wsA));
   const relations = await resolveCenterRelations(prisma, student.id);
   check("A branch student is unaffected: their relations are the branch only", relations.length === 1 && relations[0].center.id === fx.branchId);
   const studentEntries = (await loadExperiences(prisma, student.id)).filter((entry) => entry.kind === "student");
@@ -1815,7 +1816,7 @@ async function workspaceMoney(fx: {
     !(await organizationBranches(prisma, fx.branchOrganizationId)).some((row) => row.id === ws) &&
       (await organizationBranches(prisma, ownerOrg.organizationId)).length === 0 &&
       !(await resolveCenterRelations(prisma, owner.id)).some((row) => row.center.id === ws) &&
-      !(await listAccessibleCenters(prisma)).some((row) => row.id === ws),
+      !(await listListedBranches(prisma)).some((row) => row.id === ws),
   );
 
   // ── 14l. Receipt totals, live then closed ───────────────────────────────
@@ -2438,7 +2439,7 @@ async function workspaceEarnings(fx: W8dFixture) {
   check(
     "No centre-side list reaches the workspace: the personal organization has no branch, the accessible centres and the platform session count leave it out",
     (await organizationBranches(prisma, personalOrg.organizationId)).length === 0 &&
-      !(await listAccessibleCenters(prisma)).some((row) => row.id === ws) &&
+      !(await listListedBranches(prisma)).some((row) => row.id === ws) &&
       (await platformSessionCount(prisma)) === platformSessionsBefore,
   );
   check(
@@ -3249,7 +3250,7 @@ async function workspaceAssessments(fx: W9Fixture) {
       relationsS.every((relation) => relation.center.kind !== "PERSONAL") &&
       expS.every((entry) => entry.centerId !== ws),
   );
-  check("Admin and directory reads leave the workspace out", !(await platformCenterList(prisma)).some((center) => center.id === ws) && !(await listAccessibleCenters(prisma)).some((center) => center.id === ws));
+  check("Admin and directory reads leave the workspace out", !(await platformCenterList(prisma)).some((center) => center.id === ws) && !(await listListedBranches(prisma)).some((center) => center.id === ws));
 
   // ── 17k. Archived: new attempts blocked, results kept, writes refused ───
   const lastExam = await createAssessment(prisma, me, owner, { type: "EXAM", classGroupId: classId, draft: w9Draft("EXAM") });
@@ -3693,7 +3694,7 @@ async function workspaceShareCodes(fx: {
   check(
     "Nothing else: no branch relation (hub, switcher), no Discover listing, no other teacher's workspace",
     (await resolveCenterRelations(prisma, student.id)).length === 0 &&
-      !(await listAccessibleCenters(prisma)).some((center) => center.id === wsX) &&
+      !(await listListedBranches(prisma)).some((center) => center.id === wsX) &&
       (await prisma.studentProfile.count({ where: { userId: student.id, centerId: { in: [wsY, wsX2] } } })) === 0,
   );
 

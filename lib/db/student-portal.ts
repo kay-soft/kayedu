@@ -22,7 +22,7 @@ import {
   zonedDateTimeToUtc,
 } from "../scheduling.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
-import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { ACCESSIBLE_CENTER, LISTED_BRANCH, LIVE_WORKSPACE } from "./platform.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -244,7 +244,16 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
       cancelReason: true,
       requestedAt: true,
       sessionAttendeeId: true,
-      center: { select: { id: true, name: true, nameEn: true } },
+      center: {
+        select: {
+          id: true,
+          name: true,
+          nameEn: true,
+          // BUG4 (D-BUG4-10): "Book again" opens the class in Discover, which shows
+          // listed branches only. Counted inside this read, so the page asks nothing more.
+          _count: { select: { classGroups: { where: { center: LISTED_BRANCH } } } },
+        },
+      },
       session: {
         select: {
           id: true,
@@ -267,8 +276,11 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
   });
   const classes = rows.flatMap((row) => (row.session.classGroup ? [row.session.classGroup] : []));
   const labelled = new Map((await withCentreCatalogNames(db, classes)).map((row) => [row.id, row]));
-  return rows.map((row) => ({
+  return rows.map(({ center: { _count, ...center }, ...row }) => ({
     ...row,
+    center,
+    /** Its class can be opened in Discover: the branch is listed. */
+    listed: _count.classGroups > 0,
     session: {
       ...row.session,
       classGroup: row.session.classGroup ? labelled.get(row.session.classGroup.id)! : null,

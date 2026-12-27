@@ -25,6 +25,7 @@ import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/wo
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
+import { PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -33,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -262,6 +264,70 @@ export function WorkbookFormButton({
   );
 }
 
+type ProductCut = { price: number; centerShareType: "FIXED" | "PERCENTAGE"; centerShareValue: number };
+
+/**
+ * A product's price and the branch's part of it (BUG4, note 19: the same words
+ * and control as a class's). A workspace takes no cut — the teacher keeps it all
+ * (Z8, D-Z08 item 1) — so there it is the price alone.
+ */
+function ProductPriceFields({
+  idPrefix,
+  unit,
+  priceLabel,
+  priceHint,
+  cutHint,
+  initial,
+  withCut,
+  errors,
+}: {
+  idPrefix: string;
+  unit: "copy" | "card";
+  priceLabel: string;
+  priceHint?: string;
+  cutHint?: (type: "FIXED" | "PERCENTAGE") => string;
+  initial: ProductCut | null;
+  withCut: boolean;
+  errors: { price?: string; shareValue?: string };
+}) {
+  const cutText = (type: "FIXED" | "PERCENTAGE") =>
+    // A new cut type starts from the current value only when it is the current type.
+    initial && type === initial.centerShareType
+      ? type === "PERCENTAGE"
+        ? String(initial.centerShareValue)
+        : piastresToInputValue(initial.centerShareValue)
+      : "";
+  const [price, setPrice] = useDraftState("price", initial ? piastresToInputValue(initial.price) : "");
+  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", initial?.centerShareType ?? "PERCENTAGE");
+  const [cutValue, setCutValue] = useDraftState("cutValue", cutText(initial?.centerShareType ?? "PERCENTAGE"));
+  const priceField = (
+    <Field id={`${idPrefix}-price`} label={priceLabel} hint={priceHint} error={errors.price}>
+      <MoneyInput id={`${idPrefix}-price`} name="price" value={price} onChange={(event) => setPrice(event.target.value)} required autoComplete="off" />
+    </Field>
+  );
+  if (!withCut) return priceField;
+  return (
+    <PriceAndCutFields
+      priceValue={price}
+      price={priceField}
+      exampleUnit={unit}
+      cut={{
+        idPrefix,
+        type: cutType,
+        onTypeChange: (next) => {
+          setCutType(next);
+          setCutValue(cutText(next));
+        },
+        value: cutValue,
+        onValueChange: setCutValue,
+        hint: cutHint?.(cutType),
+        error: errors.shareValue,
+        required: true,
+      }}
+    />
+  );
+}
+
 function WorkbookFormDialog({
   open,
   onOpenChange,
@@ -283,7 +349,6 @@ function WorkbookFormDialog({
   const locale = useLocale();
   const editing = Boolean(initial);
   const [teacherId, setTeacherId] = useDraftState("teacherId", initial?.teacherId ?? teachers[0]?.value ?? "");
-  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", initial?.centerShareType ?? "PERCENTAGE");
   const [active, setActive] = useDraftState("active", initial?.active ?? true);
   const [classId, setClassId] = useDraftState("classId", initial?.classGroupId ?? "");
   const [buyerRule, setBuyerRule] = useDraftState<WorkbookBuyerRuleValue>("buyerRule", initial?.buyerRule ?? "ANYONE");
@@ -372,60 +437,16 @@ function WorkbookFormDialog({
           )}
         </FieldGrid>
 
-        <FieldGrid>
-          <Field id="workbook-price" label={t("price")} hint={inWorkspace ? t("priceHintWorkspace") : t("priceHint")} error={err("price")}>
-            <Input
-              id="workbook-price"
-              name="price"
-              type="text"
-              inputMode="decimal"
-              dir="ltr"
-              defaultValue={initial ? piastresToInputValue(initial.price) : ""}
-              required
-              autoComplete="off"
-            />
-          </Field>
-          {/* Z8 (D-Z08 item 1): a workspace product takes no cut — the teacher keeps 100%. */}
-          {inWorkspace ? null : (
-          <Field
-            id="workbook-shareValue"
-            label={cutType === "PERCENTAGE" ? t("cutPercent") : t("cutFixed")}
-            hint={cutType === "PERCENTAGE" ? t("cutPercentHint") : t("cutFixedHint")}
-            error={err("shareValue")}
-          >
-            <Input
-              id="workbook-shareValue"
-              name="shareValue"
-              type="text"
-              inputMode="decimal"
-              dir="ltr"
-              defaultValue={
-                initial
-                  ? initial.centerShareType === "PERCENTAGE"
-                    ? String(initial.centerShareValue)
-                    : piastresToInputValue(initial.centerShareValue)
-                  : ""
-              }
-              required
-              autoComplete="off"
-            />
-          </Field>
-          )}
-        </FieldGrid>
-
-        {inWorkspace ? null : (
-          <Choice
-            label={t("cutType")}
-            name="centerShareType"
-            value={cutType}
-            onChange={setCutType}
-            options={[
-              { value: "PERCENTAGE", label: t("cutTypePercent") },
-              { value: "FIXED", label: t("cutTypeFixed") },
-            ]}
-            hint={t("cutTypeHint")}
-          />
-        )}
+        <ProductPriceFields
+          idPrefix="workbook"
+          unit={isCodes ? "card" : "copy"}
+          priceLabel={t("price")}
+          priceHint={inWorkspace ? t("priceHintWorkspace") : t("priceHint")}
+          cutHint={(type) => (type === "PERCENTAGE" ? t("cutPercentHint") : t("cutFixedHint"))}
+          initial={initial ?? null}
+          withCut={!inWorkspace}
+          errors={{ price: err("price"), shareValue: err("shareValue") }}
+        />
 
         {/* AA8 (T28): New workbook and New code product both take the quantity received now. */}
         {editing ? null : (
@@ -542,7 +563,6 @@ function StockDialog({
 }) {
   const t = useProductText(product, "stockDialog");
   const tForm = useProductText(product, "form");
-  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", restock?.centerShareType ?? "PERCENTAGE");
   const tToast = useProductText(product, "toasts");
   const errorText = useErrorText(product);
   const locale = useLocale();
@@ -606,58 +626,14 @@ function StockDialog({
               </>
             )}
             <p className="text-xs text-text-muted">{inWorkspace ? t("priceHintWorkspace") : t("priceHint")}</p>
-            <FieldGrid>
-              <Field id="stock-price" label={tForm("price")} error={errorText(fieldErrors?.price)}>
-                <Input
-                  id="stock-price"
-                  name="price"
-                  type="text"
-                  inputMode="decimal"
-                  dir="ltr"
-                  defaultValue={piastresToInputValue(restock.price)}
-                  required
-                  autoComplete="off"
-                />
-              </Field>
-              {inWorkspace ? null : (
-              <Field
-                id="stock-shareValue"
-                label={cutType === "PERCENTAGE" ? tForm("cutPercent") : tForm("cutFixed")}
-                error={errorText(fieldErrors?.shareValue)}
-              >
-                <Input
-                  // A new cut type starts from the current value only when it is the current type.
-                  key={cutType}
-                  id="stock-shareValue"
-                  name="shareValue"
-                  type="text"
-                  inputMode="decimal"
-                  dir="ltr"
-                  defaultValue={
-                    cutType !== restock.centerShareType
-                      ? ""
-                      : cutType === "PERCENTAGE"
-                        ? String(restock.centerShareValue)
-                        : piastresToInputValue(restock.centerShareValue)
-                  }
-                  required
-                  autoComplete="off"
-                />
-              </Field>
-              )}
-            </FieldGrid>
-            {inWorkspace ? null : (
-              <Choice
-                label={tForm("cutType")}
-                name="centerShareType"
-                value={cutType}
-                onChange={setCutType}
-                options={[
-                  { value: "PERCENTAGE", label: tForm("cutTypePercent") },
-                  { value: "FIXED", label: tForm("cutTypeFixed") },
-                ]}
-              />
-            )}
+            <ProductPriceFields
+              idPrefix="stock"
+              unit={product === "CODE" ? "card" : "copy"}
+              priceLabel={tForm("price")}
+              initial={restock}
+              withCut={!inWorkspace}
+              errors={{ price: errorText(fieldErrors?.price), shareValue: errorText(fieldErrors?.shareValue) }}
+            />
           </fieldset>
         ) : null}
       </div>

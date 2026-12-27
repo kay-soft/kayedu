@@ -29,15 +29,18 @@ import {
   countSubjectsLimitedTo,
   findSelectionById,
   removeCatalogSelection,
-  selectCatalogEntry,
+  selectCatalogEntries,
   setCatalogSelectionActive,
   setSubjectScope,
   updateCatalogSelection,
 } from "@/lib/db/catalog";
-import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
+import { resendCatalogRequest, sendCatalogRequest } from "@/lib/db/catalog-requests";
+import { limitValue } from "@/lib/limits";
+import { fieldErrorsFrom, type ActionState, type CatalogPickState } from "@/lib/validation/form";
 import {
   cardLayoutSchema,
   catalogDeselectSchema,
+  catalogRequestSchema,
   catalogSelectSchema,
   catalogSelectionToggleSchema,
   catalogSelectionUpdateSchema,
@@ -206,11 +209,29 @@ async function deleteRoomRecord(formData: FormData): Promise<ActionState> {
 // display names (Arabic and English) for that pick, an education system's
 // default price and cut, and where it teaches a subject (AA4). Nothing here ever
 // writes to a canonical CatalogEducationSystem/CatalogGrade/CatalogSubject
-// row, and there is no way to suggest one: a centre that needs an entry
-// contacts the platform, and a platform admin adds it (/admin/catalog,
-// docs/00-master-product-spec.md §5.1).
+// row. A centre that needs an entry the catalog lacks asks for it (BUG4,
+// D-BUG4-3), and a platform admin adds it by hand (/admin/catalog).
 
-export async function selectCatalogEntryAction(
+/** BUG4 (note 17): several entries at once; one that cannot be added never loses the others. */
+export async function selectCatalogEntriesAction(
+  _state: CatalogPickState,
+  formData: FormData,
+): Promise<CatalogPickState> {
+  const scope = await editorScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = catalogSelectSchema.safeParse({ ...Object.fromEntries(formData), catalogIds: formData.getAll("catalogId") });
+  if (!parsed.success) return { error: fieldErrorsFrom(parsed.error).catalogIds ?? "notFound" };
+
+  const { kind, catalogIds, locale } = parsed.data;
+  const picked = await selectCatalogEntries(prisma, scope.ctx.center.id, kind, catalogIds);
+  revalidateSettings(locale);
+  return picked.added > 0 ? { status: "created", picked } : { error: picked.already > 0 ? "catalogAlreadySelected" : "notFound" };
+}
+
+/** BUG4 (note 18, D-BUG4-3): asks KayEdu for a missing entry, or sends one again after changes were asked. */
+export async function sendCatalogRequestAction(
   _state: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
@@ -218,26 +239,21 @@ export async function selectCatalogEntryAction(
   if (isPickBranch(scope)) return scope;
   if (!scope) return FORBIDDEN;
 
-  const parsed = catalogSelectSchema.safeParse(Object.fromEntries(formData));
+  const parsed = catalogRequestSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { kind, catalogId, locale } = parsed.data;
-  const result = await selectCatalogEntry(
-    prisma,
-    scope.ctx.center.id,
-    kind,
-    catalogId,
-    null,
-    null,
-  );
+  const { requestId, locale, ...draft } = parsed.data;
+  const who = { centerId: scope.ctx.center.id, actorUserId: scope.ctx.user.id };
+  const result = requestId
+    ? await resendCatalogRequest(prisma, { ...who, requestId, draft })
+    : await sendCatalogRequest(prisma, { ...who, draft, limit: await limitValue("openCatalogRequests") });
   if (!result.ok) {
-    return result.error === "alreadySelected"
-      ? { error: "catalogAlreadySelected" }
-      : NOT_FOUND;
+    if ("field" in result) return { fieldErrors: { [result.field]: result.error } };
+    return result.error === "tooManyOpen" ? { error: result.error, errorValues: { limit: result.limit } } : { error: result.error };
   }
 
   revalidateSettings(locale);
-  return { status: "created" };
+  return { status: requestId ? "saved" : "created" };
 }
 
 export async function updateCatalogSelectionAction(

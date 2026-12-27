@@ -4,7 +4,12 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { DiscoverCardGrid } from "@/app/[locale]/(student)/student/discover/discover-card-grid";
 import { loadDiscoverTeacherProfile } from "@/app/[locale]/(student)/student/discover/discover-data";
 import { DiscoverRevisionGrid } from "@/app/[locale]/(student)/student/discover/discover-revision-grid";
-import { distinctLabels, TeacherProfileAbout } from "@/components/explore/teacher-profile-header";
+import {
+  distinctLabels,
+  TeacherProfileAbout,
+  TeacherProfileEmpty,
+  TeacherProfilePreviewNote,
+} from "@/components/explore/teacher-profile-header";
 import { PageHeader } from "@/components/shared/page-header";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -16,9 +21,9 @@ import { ROUTES } from "@/lib/routes";
 /**
  * A teacher's profile on Discover (Y16, D-Y16): the account's own name, the
  * chosen photo, the bio, what they teach, the rating average (no count), and
- * their open classes and upcoming revisions grouped by branch — every
- * accessible branch (`BRANCH_ONLY`), the student's blocks applied. A hidden
- * profile, or one with nothing to show this student, is a 404.
+ * their open classes and upcoming revisions grouped by branch — every listed
+ * branch, the student's blocks applied. BUG4 (note 23): with nothing open it
+ * says so; a hidden profile is a 404, except for its own teacher.
  */
 export default async function StudentDiscoverTeacherPage({
   params,
@@ -53,12 +58,15 @@ export default async function StudentDiscoverTeacherPage({
         }
       />
 
+      {profile.preview ? <TeacherProfilePreviewNote why={profile.preview} /> : null}
+
       <TeacherProfileAbout
         bio={profile.bio}
         subjects={distinctLabels(cards.map((card) => card.subjectName))}
         grades={distinctLabels(cards.map((card) => card.gradeName))}
       />
 
+      {profile.branches.length === 0 ? <TeacherProfileEmpty /> : null}
       {profile.branches.map((branch) => (
         <section key={branch.id} aria-labelledby={`teacher-branch-${branch.id}`} className="flex flex-col gap-4">
           <h2 id={`teacher-branch-${branch.id}`} className="text-lg font-semibold text-text-primary">

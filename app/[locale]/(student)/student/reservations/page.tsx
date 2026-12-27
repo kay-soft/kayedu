@@ -183,7 +183,7 @@ export default async function StudentRequestsPage({
                     <div className="flex shrink-0 flex-wrap items-center gap-3">
                       <Badge variant={BOOKING_BADGE[status]}>{t(`bookingStatus.${status}`)}</Badge>
                       {cancellable ? <CancelBookingButton centerId={booking.centerId} bookingId={booking.id} /> : null}
-                      {movedTo && classId ? (
+                      {movedTo && classId && booking.listed ? (
                         <LinkButton href={ROUTES.studentDiscoverClass(booking.centerId, classId)} variant="outline">
                           {t("bookAgain")}
                         </LinkButton>

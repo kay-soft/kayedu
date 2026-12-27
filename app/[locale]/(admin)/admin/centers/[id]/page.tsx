@@ -8,7 +8,7 @@ import {
   BranchPauseCard,
 } from "@/app/[locale]/(admin)/admin/centers/branch-tools";
 import { BranchSettingsForm } from "@/app/[locale]/(admin)/admin/centers/branch-settings-form";
-import { LifecycleTransitionForm } from "@/app/[locale]/(admin)/admin/centers/lifecycle-transition-form";
+import { BranchStateCard } from "@/app/[locale]/(admin)/admin/centers/branch-state-card";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { VisibilityWindowForm } from "@/app/[locale]/(admin)/admin/centers/visibility-window-form";
 import { SupportOpenButton } from "@/app/[locale]/(admin)/admin/centers/support-open-dialog";
@@ -27,6 +27,7 @@ import { liveBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
 import { DEFAULT_CENTER_VISIBILITY_DAYS, DEFAULT_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import {
+  currentSuspension,
   platformCenterDetailStats,
   recordSupportAccess,
   validNextLifecycleStates,
@@ -34,9 +35,11 @@ import {
   platformCenterAuditTrail,
   centerSettingsFor,
 } from "@/lib/db/platform";
-import { formatClockTime, formatDate, formatNumber } from "@/lib/format";
+import { describeAuditRows } from "@/lib/db/audit-names";
+import { formatClockTime, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { SUPPORT_SESSION_MINUTES } from "@/lib/support-mode";
 import { Button } from "@/components/ui/button";
+import { AuditLines, AuditSentence } from "@/components/shared/audit-line";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -71,22 +74,25 @@ export default async function AdminCenterDetailPage({
 
   const now = new Date();
   const deleted = center.deletedAt !== null;
-  const [stats, recentAudit, settings, livePause, deleteBlocker, liveSupport] = await Promise.all([
+  const [stats, recentAudit, settings, livePause, deleteBlocker, liveSupport, suspension] = await Promise.all([
     platformCenterDetailStats(prisma, center.id),
     platformCenterAuditTrail(prisma, center.id),
     centerSettingsFor(prisma, center.id),
     deleted ? null : liveBranchPause(prisma, center.id, now),
     deleted ? null : branchDeleteBlocker(prisma, center, now),
     getLiveSupport(),
+    currentSuspension(prisma, center),
   ]);
   const tSupport = await getTranslations("AdminSupport");
   // Y20 (D-Y20): support mode opens an accessible branch only.
   const supportable = isAccessibleCenter(center);
   const supportHere = liveSupport?.centerId === center.id ? liveSupport : null;
   // The branch's own day (not the admin's, not UTC's): the pause form's date floor and "current".
-  const today = todayInTimezone(centreTimeZone(settings), now);
+  const timeZone = centreTimeZone(settings);
+  const today = todayInTimezone(timeZone, now);
   const todayKey = dateKey(today);
   const tBranches = await getTranslations("AdminBranches");
+  const sentences = await describeAuditRows(prisma, recentAudit, { centerId: null, locale, timeZone, can: () => true }, await getTranslations());
 
   return (
     <div className="flex flex-col gap-6">
@@ -219,9 +225,22 @@ export default async function AdminCenterDetailPage({
               />
               <Card>
                 <CardContent>
-                  <LifecycleTransitionForm
+                  <BranchStateCard
                     centerId={center.id}
+                    branchName={branchName(center, locale)}
+                    state={center.lifecycleState}
                     validNext={validNextLifecycleStates(center.lifecycleState)}
+                    suspended={
+                      suspension
+                        ? {
+                            when: t(suspension.fromBilling ? "state.suspendedByBilling" : "state.suspendedBy", {
+                              date: formatDate(suspension.at, locale),
+                              name: suspension.actor ? displayName(suspension.actor, locale) : t("detail.unknownActor"),
+                            }),
+                            reason: suspension.reason,
+                          }
+                        : null
+                    }
                   />
                 </CardContent>
               </Card>
@@ -283,24 +302,25 @@ export default async function AdminCenterDetailPage({
               {recentAudit.map((entry) => (
                 <li
                   key={entry.id}
-                  className="flex flex-col gap-1 rounded-xl border border-border p-3 md:flex-row md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:last:border-0"
+                  className="flex flex-col gap-1 rounded-xl border border-border p-3 md:flex-row md:items-start md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3 md:last:border-0"
                 >
-                  <span className="w-44 shrink-0 text-xs text-text-muted" dir="ltr">
-                    {formatDate(entry.createdAt, locale)}
+                  <span className="w-44 shrink-0 text-xs text-text-muted">
+                    {formatDateTime(entry.createdAt, locale, timeZone)}
                   </span>
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium text-text-primary" dir="ltr">
-                      {entry.action}
-                    </span>
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                    <p className="min-w-0 break-words text-sm text-text-primary">
+                      <AuditSentence
+                        description={sentences.get(entry.id)!}
+                        who={entry.actor ? displayName(entry.actor, locale) : t("detail.unknownActor")}
+                      />
+                    </p>
                     {entry.actorKind === "PLATFORM_SUPPORT" ? (
                       <Badge variant="danger" className="shrink-0">
                         {tSupport("audit.supportBadge")}
                       </Badge>
                     ) : null}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
-                    {entry.actor ? displayName(entry.actor, locale) : t("detail.unknownActor")}
-                  </span>
+                    <AuditLines description={sentences.get(entry.id)!} locale={locale} />
+                  </div>
                 </li>
               ))}
             </ul>

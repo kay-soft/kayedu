@@ -353,7 +353,7 @@ Two people a branch registered who have **never signed in** — no email, no log
 | Nasr City → Settings → General → **Location** | Address **42 Abbas El-Akkad St, Nasr City, Cairo**, a Google Maps search link | The same, per branch |
 | `/explore` → Branches → Center 60 — Downtown (signed out) | The address on the card; on the page, the address and **Open in Maps** | A listed branch's location is public; the other seeded branches show none |
 | `student.downtown@…` → Discover → **Branches** | Branch cards with logo, name, address and "n open classes" | Open one: the Discover branch page (classes, teachers, location) |
-| Discover / Explore → Classes → **Branch** filter | Every accessible (Discover) or listed (Explore) branch | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
+| Discover / Explore → Classes → **Branch** filter | Every listed branch, the same on both (BUG4; Al Amal Learning Hub, still ONBOARDING, is one of them) | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
 
 - Written by `seedCentre` from `BRANCH_EXTRAS` (only while the branch has neither value), each link checked by `lib/map-url.ts` first. `seed:verify` checks both branches' values.
 
@@ -474,7 +474,7 @@ One line per role, the account in parentheses: what the sidebar or first screen 
 26. **Parent of two** (`parent.family@…`, Hanan): 3 items — My schedule · My classes · Calendar. Try: My classes for Yara (Downtown) and Ziad (Nasr City) with the child selector, no Leave, no exams. **Parent of one child at two branches** (`parent.nokhba@…`, Ashraf): Farida at Al Nokhba and Downtown.
 27. **Several experiences** (`multi.experience@…`, Rami): lands on the teacher dashboard (its default view); the switcher marks Teacher **Default** → Remove default → sign-in shows the hub with Teacher, Student and Parent.
 28. **Banned** (`user.banned@…`, Tamer): only "Your account is suspended" with the reason, whatever address you open; Sign out.
-29. **Guest** (signed out): sign-in → **Continue as guest** → `/explore`: Classes with the Branch filter, **Revisions** (both), Branches (Downtown and Nasr City with an address and Open in Maps), a class card → Hesham Mansour's public profile; the KayEdu logo in the header.
+29. **Guest** (signed out): sign-in → **Continue as guest** → `/explore`: Classes with the Branch filter, **Revisions** (both), Branches (Downtown and Nasr City with an address and Open in Maps; since BUG4 also Al Amal Learning Hub, which is still being set up), a class card → Hesham Mansour's public profile; the KayEdu logo in the header.
 
 ## Tester checklist (Z-batch)
 

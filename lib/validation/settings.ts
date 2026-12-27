@@ -172,8 +172,34 @@ function resolveSystemDefaults(value: SystemDefaultInput, ctx: z.RefinementCtx) 
   return { basePrice, defaultShareType: value.defaultShareType, defaultShareValue: typed };
 }
 
-/** A pick carries nothing else: a system's default price and cut are set on its row afterwards. */
-export const catalogSelectSchema = z.object({ ...base, kind: catalogEntryKindSchema, catalogId: recordId });
+/** The most entries one "Add" may carry — past any real catalog list. */
+const MAX_CATALOG_PICKS = 300;
+
+/**
+ * BUG4 (note 17): several entries of one list. An id that is not even an id is
+ * dropped here, so it cannot refuse the others. A pick carries nothing else: a
+ * system's default price and cut are set on its row afterwards.
+ */
+export const catalogSelectSchema = z.object({
+  ...base,
+  kind: catalogEntryKindSchema,
+  catalogIds: z
+    .array(z.string())
+    .max(MAX_CATALOG_PICKS, "pickTooMany")
+    .transform((ids) => ids.filter((id) => recordId.safeParse(id).success))
+    .refine((ids) => ids.length > 0, "pickOne"),
+});
+
+/** BUG4 (note 18): a missing entry asked for. Emptiness and length are `lib/db/catalog-requests.ts`'s call, so it can name the field. */
+export const catalogRequestSchema = z.object({
+  ...base,
+  /** Set to send one again after KayEdu asked for changes. */
+  requestId: recordId.optional().or(z.literal("").transform(() => undefined)),
+  kind: catalogEntryKindSchema,
+  nameEn: z.string().default(""),
+  nameAr: z.string().default(""),
+  reason: z.string().default(""),
+});
 
 export const catalogSelectionUpdateSchema = z
   .object({

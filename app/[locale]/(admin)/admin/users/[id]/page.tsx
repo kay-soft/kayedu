@@ -13,6 +13,7 @@ import {
   UserGradeButton,
 } from "@/app/[locale]/(admin)/admin/users/user-support";
 import { UserKindBadges } from "@/app/[locale]/(admin)/admin/users/user-kind-badges";
+import { AuditLines, AuditSentence } from "@/components/shared/audit-line";
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
@@ -26,6 +27,7 @@ import { AdminNotesSection } from "@/components/admin/admin-notes-section";
 import { TeacherWorkspacesList } from "@/components/admin/workspace-view-open";
 import { adminTeacherWorkspaces } from "@/lib/db/admin-workspaces";
 import { branchName, orgName } from "@/lib/branch-name";
+import { describeAuditRows } from "@/lib/db/audit-names";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
 import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
@@ -44,11 +46,6 @@ import { displayName } from "@/lib/person-name";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminUsers.detail");
   return { title: t("metaTitle") };
-}
-
-/** An audit action's label key: next-intl keys cannot hold a dot. */
-function auditKey(action: string): string {
-  return action.replace(/\./g, "_");
 }
 
 function kindsOf(account: AdminUserDetail): UserKind[] {
@@ -75,7 +72,6 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   const locale = await getLocale();
   const t = await getTranslations("AdminUsers.detail");
-  const tAudit = await getTranslations("AdminUsers.audit");
   const tRoles = await getTranslations("Roles");
 
   const found = await adminUserDetail(prisma, { actorUserId: admin.id, userId: id });
@@ -95,6 +91,12 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const now = new Date();
   const name = displayName(account, locale);
   const when = (value: Date) => formatDateTime(value, locale, DEFAULT_TIMEZONE);
+  const sentences = await describeAuditRows(
+    prisma,
+    account.audit,
+    { centerId: null, locale, timeZone: DEFAULT_TIMEZONE, can: () => true },
+    await getTranslations(),
+  );
   const isSelf = account.id === admin.id;
   const verifiesPhones = phoneVerificationOn();
   const staff = account.memberships.filter((membership) => membership.role !== "TEACHER" && membership.center.kind === "BRANCH");
@@ -387,10 +389,13 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             <ul className="flex flex-col divide-y divide-border">
               {account.audit.map((row) => (
                 <li key={row.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <span className="text-sm text-text-primary">{tAudit.has(auditKey(row.action)) ? tAudit(auditKey(row.action)) : row.action}</span>
-                  <span className="text-xs text-text-secondary">
-                    {t("auditBy", { name: row.actor ? displayName(row.actor, locale) : t("unknown"), date: when(row.createdAt) })}
-                  </span>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <p className="break-words text-sm text-text-primary">
+                      <AuditSentence description={sentences.get(row.id)!} who={row.actor ? displayName(row.actor, locale) : t("unknown")} />
+                    </p>
+                    <AuditLines description={sentences.get(row.id)!} locale={locale} />
+                  </div>
+                  <span className="shrink-0 text-xs text-text-secondary">{when(row.createdAt)}</span>
                 </li>
               ))}
             </ul>

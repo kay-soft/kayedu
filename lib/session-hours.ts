@@ -100,6 +100,8 @@ export type SessionHoursView = {
   live: boolean;
   /** The cut a payment would freeze now; null = this person or place cannot change it here. */
   cut: SessionCut | null;
+  /** What a student pays (piastres) — only for the example beside the cut, and only beside one. */
+  price?: number;
   /** Payments standing on the session (neither voided nor refunded). */
   activePayments: number;
   /** May void a payment: needed for "Void all payments", and for a new cut once there are payments. */

@@ -35,10 +35,12 @@ import {
   scopedFindById,
   scopedWhere,
 } from "./tenant-scope.ts";
+import { BRANCH_TRAIL_WHERE } from "../audit-categories.ts";
 import { inIdOrder, studentMatches, teacherMatches } from "./people-search.ts";
 import type { StudentSearchOptions } from "../search.ts";
 import { withoutAssistantId } from "./request-view.ts";
 import { staffInvitationFilter, staffMembershipFilter } from "./staff-filter.ts";
+import { BRANCH_INVITATION } from "./staff-invitations.ts";
 import { centreReadFloor, type VisibilitySettings } from "./visibility.ts";
 import { consecutiveAbsenceCount } from "./attendance.ts";
 import {
@@ -240,10 +242,12 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         }),
     },
 
+    // BUG4 (D-BUG4-5): never the link of a change of Owner — it is KayEdu's
+    // (`BRANCH_INVITATION`), so no branch lists, opens or changes one.
     invitations: {
       list: (where?: Prisma.InvitationWhereInput) =>
         prisma.invitation.findMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, ...BRANCH_INVITATION }),
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
 
@@ -254,17 +258,15 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
 
-      findById: (id: string) => scopedFindById(prisma.invitation, centerId, id),
-
-      requireById: (id: string) =>
-        requireScopedById(prisma.invitation, centerId, id, "Invitation"),
+      findById: (id: string) =>
+        prisma.invitation.findFirst({ where: scopedWhere(centerId, { id, ...BRANCH_INVITATION }) }),
 
       create: (data: Omit<Prisma.InvitationUncheckedCreateInput, "centerId">) =>
         prisma.invitation.create({ data: scopedData(centerId, data) }),
 
       update: (id: string, data: Prisma.InvitationUpdateManyMutationInput) =>
         prisma.invitation.updateMany({
-          where: scopedWhere(centerId, { id }),
+          where: scopedWhere(centerId, { id, ...BRANCH_INVITATION }),
           data,
         }),
 
@@ -273,7 +275,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         data: Prisma.InvitationUpdateManyMutationInput,
       ) =>
         prisma.invitation.updateMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, ...BRANCH_INVITATION }),
           data,
         }),
     },
@@ -1519,10 +1521,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     auditLogs: {
-      // Y20 (D-Y20): a branch's own reads never include KayEdu's support rows.
+      // Y20 (D-Y20), BUG4 (D-BUG4-13): a branch's own reads never show that KayEdu came in.
       list: (take = 50) =>
         prisma.auditLog.findMany({
-          where: { centerId, actorKind: "USER" },
+          where: { ...BRANCH_TRAIL_WHERE, centerId },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take,
           include: { actor: true },

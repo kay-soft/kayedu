@@ -8,11 +8,12 @@ import { personNameFields } from "./person-name.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS } from "../admin-user-filters.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
-import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
+import { ADMIN_REASON_MAX, BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
 import { AUDIT_CATEGORIES, type AuditCategory } from "../audit-categories.ts";
 import { premiumEndDayError, premiumStartDayError } from "../auth/premium.ts";
 import { SUPPORT_REASON_MAX } from "../support-mode.ts";
+import { OWNER_CHANGE_OUTCOMES, OWNER_CHANGE_ROLES } from "../owner-change.ts";
 import { visibilityWindowField } from "./settings.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
@@ -161,10 +162,42 @@ const centerLifecycleState = z.enum(["ONBOARDING", "ACTIVE", "GRACE", "SUSPENDED
   error: "invalidLifecycleState",
 });
 
+/** BUG4: a reason KayEdu types. Whether one is needed is the writer's call (`lifecycleMoveNeedsReason`). */
+const adminReason = z.string().trim().max(ADMIN_REASON_MAX, "tooLong");
+
 export const centerLifecycleTransitionSchema = z.object({
   locale: localeSchema,
   id: centerId,
   to: centerLifecycleState,
+  reason: adminReason.optional().transform((value) => value || null),
+});
+
+// ── A center's Owner (BUG4, note 20) ────────────────────────────────────────
+// Messages are keys under `AdminOrganizations.owner.errors`. Whether the
+// current Owner's questions must be answered is the writer's call: it knows, in
+// its own transaction, whether there is one (lib/db/owner-change.ts).
+
+const emptyIsNone = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
+const optionalOf = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(emptyIsNone, schema.optional()).transform((value) => value ?? null);
+
+export const ownerChangeSchema = z.object({
+  locale: localeSchema,
+  id: organizationId,
+  email: ownerEmail,
+  currentOwnerUserId: optionalOf(z.string().trim().max(64, "pickOwner")),
+  outcome: optionalOf(z.enum(OWNER_CHANGE_OUTCOMES, { error: "pickOutcome" })),
+  role: optionalOf(z.enum(OWNER_CHANGE_ROLES, { error: "pickRole" })),
+  centerIds: z.array(z.string().trim().min(1).max(64)).max(MAX_BRANCH_LIMIT, "pickBranch").default([]),
+  reason: adminReason.min(1, "reasonRequired"),
+  // The tick under "what happens": pressed on purpose, checked here too.
+  confirm: z.literal("on", { error: "confirmRequired" }),
+});
+
+export const ownerChangeIdSchema = z.object({
+  locale: localeSchema,
+  id: organizationId,
+  ownerChangeId: z.string().uuid("changeGone"),
 });
 
 // ── The global catalog (R8) ─────────────────────────────────────────────────
@@ -229,6 +262,14 @@ export const catalogEntryDeleteSchema = z.object({
   locale: localeSchema,
   kind: catalogKind,
   id: catalogEntryId,
+});
+
+/** BUG4 (note 18) — KayEdu's answer to a branch's catalog request; whether a message is needed is `lib/db/catalog-requests.ts`'s call. */
+export const catalogRequestAnswerSchema = z.object({
+  locale: localeSchema,
+  requestId: catalogEntryId,
+  answer: z.enum(["ADDED", "CHANGES_ASKED", "REJECTED"], { error: "notFound" }),
+  message: z.string().trim().default(""),
 });
 
 /**

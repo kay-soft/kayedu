@@ -508,6 +508,37 @@ export async function selectCatalogEntry(
   return { ok: true, selectionId: created.id };
 }
 
+/** What became of each entry of one "Add" (BUG4, note 17). */
+export type SelectCatalogEntriesResult = { added: number; already: number; missing: number };
+
+/**
+ * BUG4 (note 17): a branch picks several entries at once. Each stands on its
+ * own — one the platform has deactivated since, one that does not exist or one
+ * picked a moment ago by someone else is counted and the rest are still added.
+ */
+export async function selectCatalogEntries(
+  db: Db,
+  centerId: string,
+  kind: "EDUCATION_SYSTEM" | "GRADE" | "SUBJECT",
+  catalogIds: readonly string[],
+): Promise<SelectCatalogEntriesResult> {
+  const ids = [...new Set(catalogIds)];
+  const offered = { where: { id: { in: ids }, active: true }, select: { id: true } };
+  const found =
+    kind === "EDUCATION_SYSTEM"
+      ? await db.catalogEducationSystem.findMany(offered)
+      : kind === "GRADE"
+        ? await db.catalogGrade.findMany(offered)
+        : await db.catalogSubject.findMany(offered);
+  const column = kind === "EDUCATION_SYSTEM" ? "educationSystemId" : kind === "GRADE" ? "gradeId" : "subjectId";
+  // The unique key per branch decides what is already there, also against a pick made at the same moment.
+  const { count } = await db.centerCatalogSelection.createMany({
+    data: found.map(({ id }) => ({ centerId, kind: KIND[kind], [column]: id })),
+    skipDuplicates: true,
+  });
+  return { added: count, already: found.length - count, missing: ids.length - found.length };
+}
+
 /** Re-resolves a selection id inside the active centre — the tenant boundary. */
 export function findSelectionById(db: Db, centerId: string, selectionId: string) {
   return db.centerCatalogSelection.findFirst({ where: { id: selectionId, centerId } });

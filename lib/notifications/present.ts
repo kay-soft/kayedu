@@ -261,6 +261,26 @@ export async function presentNotifications(
         });
         break;
       }
+      // BUG4 (D-BUG4-3): the entry asked for, in the reader's language — the
+      // admin's names the branch too.
+      case "CATALOG_REQUEST_SENT":
+      case "CATALOG_REQUEST_ADDED":
+      case "CATALOG_REQUEST_REJECTED":
+      case "CATALOG_REQUEST_CHANGES": {
+        const entry = payload.catalogRequestId ? subjects.catalogRequests.get(payload.catalogRequestId) : undefined;
+        text = t(`kinds.${row.kind}`, { entry: entry ? isolate(catalogLabel(locale, entry)) : fallback, branch });
+        break;
+      }
+      // BUG4 (D-BUG4-6): "<name> is now the Owner of <center>".
+      case "OWNER_CHANGED": {
+        const owner = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
+        const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
+        text = t("kinds.OWNER_CHANGED", {
+          name: owner ? isolate(displayName(owner, locale)) : fallback,
+          organization: organization ? isolate(orgName(organization, locale)) : fallback,
+        });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {

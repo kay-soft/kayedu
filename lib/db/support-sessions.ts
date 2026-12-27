@@ -273,7 +273,15 @@ export type PlatformAuditRow = {
 /** Which rows a scope covers (Z10: `audit.prune`, KayEdu's own maintenance row, is a platform row). */
 function platformAuditScopeWhere(scope: "platform" | { centerId: string }): Prisma.AuditLogWhereInput {
   return scope === "platform"
-    ? { OR: [{ action: { startsWith: "platform." } }, { action: { startsWith: "audit." } }, { actorKind: "PLATFORM_SUPPORT" }] }
+    ? {
+        OR: [
+          { action: { startsWith: "platform." } },
+          { action: { startsWith: "audit." } },
+          // BUG4 (note 18): what a branch asked KayEdu to add, and the answer.
+          { action: { startsWith: "catalog.request." } },
+          { actorKind: "PLATFORM_SUPPORT" },
+        ],
+      }
     : { centerId: scope.centerId };
 }
 

@@ -13,9 +13,9 @@ import { displayName } from "../person-name.ts";
  *   themselves) — never a branch's local record of them, and never a phone or
  *   an email. The bio, the chosen photo and "shown / hidden" are the
  *   teacher's own (`TeacherPublicProfile`); only they write it.
- * - **Where it lists:** the branches the caller may show (Explore: listed;
- *   Discover: accessible) — always `BRANCH_ONLY`, never a PERSONAL workspace —
- *   where the teacher holds an active TEACHER membership. A centre listing
+ * - **Where it lists:** the branches the caller may show (Explore and, since
+ *   BUG4, Discover alike: `LISTED_BRANCH`) — always `BRANCH_ONLY`, never a
+ *   PERSONAL workspace — where the teacher holds an active TEACHER membership. A centre listing
  *   filtered by the teacher's relation, then **one scoped read per branch**
  *   (rule 1); the classes and revisions there are the callers' own reads.
  * - **The photo** is one of the teacher's branch photos (U9, a key per branch):
@@ -36,6 +36,9 @@ export type TeacherProfileSettings = {
   bio: string | null;
   photoMembershipId: string | null;
 };
+
+/** BUG4 (note 23): why only its own teacher can open a profile — they hid it, or no branch of theirs is listed on Explore. */
+export type ProfilePreviewReason = "hidden" | "notListed";
 
 export async function teacherProfileSettings(db: Db, teacherUserId: string): Promise<TeacherProfileSettings> {
   const row = await db.teacherPublicProfile.findUnique({

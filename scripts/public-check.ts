@@ -13,7 +13,7 @@
  *   3. what leaves the module carries no count — seats are a status;
  *   4. `?next=` refuses off-site values (`safeNextPath`), and a guest's Enrol
  *      goes to sign-in with the page as `next`;
- *   5. only ACTIVE/GRACE + `publicListing` branches are listed, the logo route
+ *   5. only ONBOARDING/ACTIVE/GRACE + `publicListing` branches are listed (BUG4), the logo route
  *      serves a guest only a listed branch's logo, and `noindex` is set while
  *      ALLOW_AUTO_CONFIRM_DEMO is;
  *   6. (Z14, D-Z14) `/kayedu` — What is KayEdu? — is static: no data module,
@@ -33,6 +33,7 @@ import { noIndexDemo } from "../lib/auth/auth-config.ts";
 import { appOrigin, appOriginProblem } from "../lib/app-origin.ts";
 import { ROUTES, safeNextPath } from "../lib/routes.ts";
 import { EXPLORE_BRANCH_PAGE_SIZE, EXPLORE_CLASS_PAGE_SIZE, PUBLIC_LIFECYCLE_STATES } from "../lib/db/public-catalog.ts";
+import { listingSourceCases } from "./lib/bug4-cases.ts";
 import { legalPageCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -287,7 +288,8 @@ check("login and sign-up still pass next through safeNextPath", (code("app/[loca
 // ── 5. Listing, logos, robots, shell ────────────────────────────────────────
 console.log("\nListing, logos, noindex, shell");
 
-check("only ACTIVE and GRACE are listable", [...PUBLIC_LIFECYCLE_STATES].sort().join(",") === "ACTIVE,GRACE");
+// BUG4 (note 22), OLD -> NEW 1 (given): ONBOARDING is hidden from Explore -> shown when the listing is on.
+check("only ONBOARDING, ACTIVE and GRACE are listable", [...PUBLIC_LIFECYCLE_STATES].sort().join(",") === "ACTIVE,GRACE,ONBOARDING");
 check("a listed branch also needs publicListing", /settings:\s*\{\s*is:\s*\{\s*publicListing:\s*true\s*\}\s*\}/.test(CATALOG));
 // AA1 (D-AA1): the setup checklist never holds a branch back — its state and its own switch decide, nothing else.
 check("Explore never reads the setup checklist or branch health", !/branch-health|CHECKLIST_ITEMS|setupIncomplete/.test(CATALOG));
@@ -394,6 +396,7 @@ check("teacher-photo route: a guest goes through publicTeacherPhotoKey and the k
 check("both routes cache a guest's copy only briefly", /public, max-age=300, s-maxage=300/.test(classImages) && /public, max-age=300, s-maxage=300/.test(teacherPhotos));
 
 legalPageCases(check);
+listingSourceCases(check);
 
 console.log(failures === 0 ? "\nAll public checks passed." : `\n${failures} public check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

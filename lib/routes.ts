@@ -136,6 +136,8 @@ export const ROUTES = {
   centerSettingsPaymentMethods: "/settings/payment-methods",
   centerSettingsTerms: "/settings/terms",
   centerSettingsCatalog: "/settings/catalog",
+  /** BUG4: the branch's own requests to KayEdu, on the same page. */
+  centerCatalogRequests: "/settings/catalog#requests",
   centerSettingsCard: "/settings/card",
   // F8: the branch logo.
   centerSettingsBranding: "/settings/branding",
@@ -258,6 +260,7 @@ export const ROUTES = {
   adminOrganization: (id: string) => `/admin/organizations/${id}`,
   adminPlatform: "/admin/platform",
   adminCatalog: "/admin/catalog",
+  adminCatalogRequests: "/admin/catalog?view=requests",
   // W6 (D-W35): premium for an account, found by its exact email.
   adminTeachers: "/admin/teachers",
   // Y19 (D-Y19): every account (paged, searched, filtered), one account's

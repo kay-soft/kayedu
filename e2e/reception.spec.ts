@@ -347,7 +347,7 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   const create = manager.getByRole("dialog");
   await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
   await create.getByLabel(field(msg("Workbooks.form.price"))).fill("10");
-  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  await create.locator("[id$='-shareValue']").fill("20");
   await create.getByLabel(field(msg("Workbooks.form.initialCopies"))).fill("2");
   await create.getByRole("button", { name: msg("Workbooks.form.create"), exact: true }).click();
   await expect(manager.getByText(msg("Workbooks.toasts.created"), { exact: true }).first()).toBeVisible();
@@ -403,7 +403,7 @@ test("@write AA8 code cards: a code product with its quantity received, two sold
   const create = manager.getByRole("dialog");
   await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
   await create.getByLabel(field(msg("Codes.form.price"))).fill("150");
-  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  await create.locator("[id$='-shareValue']").fill("20");
   // A codes product has no class (D-AA8-4); it takes the quantity received now (T28).
   await expect(create.getByLabel(field(msg("Workbooks.form.class")))).toHaveCount(0);
   await create.getByLabel(field(msg("Codes.form.initialCopies"))).fill("5");
@@ -516,8 +516,9 @@ test("@write AA6 overtime: the end and the branch cut change on the live session
   await payments.getByText(msg("Sessions.hours.void"), { exact: true }).click();
   await expect(dialog.getByRole("button", { name: msg("Sessions.hours.saveVoid"), exact: true })).toBeDisabled();
   await payments.getByText(msg("Sessions.hours.keep"), { exact: true }).click();
-  await choose(dialog, msg("Classes.fields.shareType"), msg("Classes.fields.fixed"));
-  await dialog.getByLabel(msg("Classes.fields.shareValueEgp"), { exact: true }).fill("60");
+  // BUG4 (note 19): one cut field everywhere — an amount or a percent, beside its value.
+  await choose(dialog, msg("Cut.type"), msg("Cut.fixed"));
+  await dialog.locator("[id$='-shareValue']").fill("60");
   await expect(dialog.getByText(tPattern(appLocale, "Sessions.hours.cutResplit"))).toBeVisible();
   await submitConfirmingConflicts(dialog, appLocale, msg("Sessions.hours.save"));
   await expect(dialog).toBeHidden();

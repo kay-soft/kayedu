@@ -391,6 +391,16 @@ enum NotificationKind {
   PHONE_RECORD_FOUND
   RECORD_UNLINKED
   STUDENT_NEW_NUMBER
+  // BUG4 (D-BUG4): a branch asked KayEdu for a catalog entry (to the platform
+  // admins), and KayEdu's answer (to the branch's OWNERs and MANAGERs, and
+  // whoever sent it).
+  CATALOG_REQUEST_SENT
+  CATALOG_REQUEST_ADDED
+  CATALOG_REQUEST_REJECTED
+  CATALOG_REQUEST_CHANGES
+  // BUG4 (D-BUG4): KayEdu changed the center's Owner and the new one accepted —
+  // to the Owner before them.
+  OWNER_CHANGED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -873,6 +883,8 @@ model Organization {
   // KayEdu's internal notes about it (never shown to it).
   announcements    PlatformAnnouncement[]
   adminNotes       AdminNote[]
+  // BUG4 — changes of Owner that KayEdu started here (never shown to it).
+  ownerChanges     OwnerChange[]
 }
 
 model Center {
@@ -998,6 +1010,11 @@ model Center {
   // GO3 (D-GO3) — answers about this branch's records (never read here), and new numbers students sent it.
   phoneAnswers            PhoneAnswer[]
   studentNewNumbers       StudentNewNumber[]
+  // BUG4 — catalog entries this branch asked KayEdu for, and why KayEdu
+  // suspended or reactivated it (KayEdu's own record, never shown to it).
+  catalogRequests         CatalogRequest[]
+  catalogRequestEntries   CatalogRequestEntry[]
+  lifecycleChanges        CenterLifecycleChange[]
 
   @@index([organizationId])
 }
@@ -1222,6 +1239,9 @@ model Invitation {
   invitedBy String
   expiresAt DateTime
   createdAt DateTime         @default(now())
+  // BUG4 (D-BUG4) — set on the link of a change of Owner. The branch never
+  // sees, supersedes or revokes such an invitation; only KayEdu does.
+  ownerChange OwnerChange?
 
   @@index([centerId])
   @@index([email])
@@ -4113,4 +4133,139 @@ model PlatformLimit {
   value       Int
   updatedById String
   updatedAt   DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// BUG4 (D-BUG4) — catalog requests, a change of Owner, why a branch was suspended
+// ─────────────────────────────────────────────────────────────
+
+// Where a catalog request stands. WAITING = KayEdu's turn, CHANGES_ASKED = the
+// branch's turn; both count toward the limit of open requests (lib/limits.ts,
+// `openCatalogRequests`). ADDED and REJECTED are final.
+enum CatalogRequestStatus {
+  WAITING
+  CHANGES_ASKED
+  ADDED
+  REJECTED
+}
+
+// One line of a request's exchange: the branch's (SENT, RESENT) or KayEdu's.
+enum CatalogRequestStep {
+  SENT
+  RESENT
+  CHANGES_ASKED
+  ADDED
+  REJECTED
+}
+
+// BUG4 (note 18) — a branch asks KayEdu for a system, grade or subject that the
+// catalog does not have. The row holds the request as it reads now; what was
+// typed each time, and every answer, is its `entries`. It adds nothing to the
+// catalog: an admin adds the entry by hand and marks the request. Written only
+// by lib/db/catalog-requests.ts. `requestedBy` is a User id, unlinked like
+// `Invitation.invitedBy`. CHECKs: names 1-80, reason 1-500.
+model CatalogRequest {
+  id          String               @id @default(uuid())
+  centerId    String
+  center      Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  kind        CatalogEntryKind
+  nameEn      String
+  nameAr      String
+  reason      String
+  status      CatalogRequestStatus @default(WAITING)
+  requestedBy String
+  createdAt   DateTime             @default(now())
+  // The last time either side wrote: the order both lists are read in.
+  lastEntryAt DateTime             @default(now())
+
+  entries CatalogRequestEntry[]
+
+  @@index([centerId, status])
+  @@index([status, lastEntryAt])
+}
+
+// BUG4 — what was said, in order. Append-only (a trigger). SENT and RESENT carry
+// the kind and both names as they were typed, with the reason as `message`;
+// CHANGES_ASKED and REJECTED carry KayEdu's message; ADDED may carry one.
+// `actorUserId` is a User id; the branch reads a KayEdu line as "KayEdu".
+model CatalogRequestEntry {
+  id          String             @id @default(uuid())
+  centerId    String
+  center      Center             @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  requestId   String
+  request     CatalogRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  step        CatalogRequestStep
+  kind        CatalogEntryKind?
+  nameEn      String?
+  nameAr      String?
+  message     String?
+  actorUserId String
+  createdAt   DateTime           @default(now())
+
+  @@index([requestId, createdAt])
+  @@index([centerId])
+}
+
+// What happens to the Owner before, once the new one accepts.
+enum OwnerChangeOutcome {
+  STAYS_OWNER
+  OTHER_ROLE
+  REMOVED
+}
+
+enum OwnerChangeStatus {
+  PENDING
+  ACCEPTED
+  CANCELLED
+}
+
+// BUG4 (note 20) — KayEdu changes a center's Owner. Nothing changes until the
+// new Owner accepts `invitation`; then, in the acceptance's own transaction,
+// they become an Owner and `outcome` is applied to `currentOwnerUserId`
+// (null = nobody had accepted yet), so the center is never without one.
+// Platform admins only, never shown to the center; the reason and the email live
+// here and never in an audit row (D-20). At most one PENDING per organization:
+// the hand-written partial unique index
+// `OwnerChange_one_pending_per_organization` (CLAUDE.md rule 7). A closed row
+// never changes (a trigger). User ids are unlinked, like `Invitation.invitedBy`.
+model OwnerChange {
+  id                 String              @id @default(uuid())
+  organizationId     String
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  newOwnerEmail      String
+  invitationId       String              @unique
+  invitation         Invitation          @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  currentOwnerUserId String?
+  outcome            OwnerChangeOutcome?
+  // OTHER_ROLE only: MANAGER, RECEPTIONIST or ACCOUNTANT, at these branches.
+  outcomeRole        Role?
+  outcomeCenterIds   String[]            @default([])
+  reason             String
+  status             OwnerChangeStatus   @default(PENDING)
+  createdBy          String
+  createdAt          DateTime            @default(now())
+  acceptedBy         String?
+  acceptedAt         DateTime?
+  cancelledBy        String?
+  cancelledAt        DateTime?
+
+  @@index([organizationId, createdAt])
+}
+
+// BUG4 (note 21) — why KayEdu suspended or reactivated a branch. Append-only (a
+// trigger), written with the state it records by lib/db/platform.ts, or by
+// Billing's Suspend (`fromBilling`, no reason typed). Platform admins only; the
+// audit row holds the two states and never the reason (D-20).
+model CenterLifecycleChange {
+  id          String               @id @default(uuid())
+  centerId    String
+  center      Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  fromState   CenterLifecycleState
+  toState     CenterLifecycleState
+  reason      String?
+  fromBilling Boolean              @default(false)
+  actorUserId String
+  createdAt   DateTime             @default(now())
+
+  @@index([centerId, createdAt])
 }

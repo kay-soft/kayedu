@@ -11,6 +11,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { CENTER_STAFF_ROLES } from "../auth/permissions.ts";
+import { BRANCH_INVITATION } from "./staff-invitations.ts";
 
 /**
  * Memberships the staff screen may list. Y2 (D-Y02): never a removed one —
@@ -23,9 +24,12 @@ export function staffMembershipFilter(
   return { ...where, role: { in: [...CENTER_STAFF_ROLES] }, removedAt: null };
 }
 
-/** Invitations the staff screen may list. A pending TEACHER invitation is not staff. */
+/**
+ * Invitations the staff screen may list. A pending TEACHER invitation is not
+ * staff, and the link of a change of Owner is KayEdu's alone (BUG4, D-BUG4-5).
+ */
 export function staffInvitationFilter(
   where?: Prisma.InvitationWhereInput,
 ): Prisma.InvitationWhereInput {
-  return { ...where, role: { in: [...CENTER_STAFF_ROLES] } };
+  return { ...where, role: { in: [...CENTER_STAFF_ROLES] }, ...BRANCH_INVITATION };
 }

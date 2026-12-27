@@ -23,7 +23,7 @@ import {
   listCatalogSubjects,
 } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
-import { listAccessibleCenters } from "@/lib/db/platform";
+import { listListedBranches } from "@/lib/db/platform";
 import { clearedStudyParams, ownStudyFilter } from "@/lib/own-study-filter";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
@@ -267,12 +267,12 @@ async function RevisionsTab({
     listCatalogEducationSystems(prisma),
     listCatalogSubjects(prisma),
     listCatalogGrades(prisma),
-    listAccessibleCenters(prisma),
+    listListedBranches(prisma),
   ]);
   // BUG3 (note 12): opened on the student's own grade and system, like the Classes tab.
   const grade = ownStudyFilter(filters.gradeId ?? rawParams.grade, accountGradeId, allGrades);
   const system = ownStudyFilter(filters.educationSystemId ?? rawParams.system, accountSystemId, allSystems);
-  // Only an accessible branch narrows the read (`loadDiscoverRevisions` reads only those).
+  // Only a listed branch narrows the read (`loadDiscoverRevisions` reads only those).
   const branchId = filters.branchId && centers.some((center) => center.id === filters.branchId) ? filters.branchId : "";
   const scopes = branchId ? await centerSubjectScopes(prisma, branchId) : null;
   const revisions = await loadDiscoverRevisions({

@@ -24,7 +24,7 @@ import { dateKey, dayMarker } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber, sumMoney } from "./money-sums.ts";
-import { ACCESSIBLE_CENTER, isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION } from "./platform.ts";
+import { ACCESSIBLE_CENTER, isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION, recordLifecycleChange } from "./platform.ts";
 import { extendPremium, grantPremium, type PremiumWriteError } from "./premium.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 
@@ -850,14 +850,14 @@ export function suspendOrganizationBranches(
           data: { lifecycleState: "SUSPENDED" },
         });
         if (count !== 1) throw new BillingAbort("stale");
-        await writeAuditRow(tx, {
+        // BUG4: the same record and audit row the branch page writes; Billing asks no reason, it is one.
+        await recordLifecycleChange(tx, {
           centerId: center.id,
-          actorUserId: input.actorUserId ?? null,
-          action: "platform.center.lifecycle.transition",
-          entityType: "Center",
-          entityId: center.id,
-          before: { lifecycleState: center.lifecycleState },
-          after: { lifecycleState: "SUSPENDED" },
+          from: center.lifecycleState,
+          to: "SUSPENDED",
+          actorUserId: input.actorUserId!,
+          reason: null,
+          fromBilling: true,
         });
         suspended += 1;
       }

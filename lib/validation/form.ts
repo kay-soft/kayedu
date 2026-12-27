@@ -33,3 +33,6 @@ export type ActionState = {
 };
 
 export const IDLE_ACTION_STATE: ActionState = {};
+
+/** BUG4 (note 17): what became of each catalog entry of one "Add". */
+export type CatalogPickState = ActionState & { picked?: { added: number; already: number; missing: number } };

@@ -1033,7 +1033,11 @@ export async function actorNames(
   if (userIds.length === 0) return new Map();
   const [users, memberships] = await Promise.all([
     db.user.findMany({
-      where: { id: { in: userIds } },
+      // BUG4 (D-BUG4-13): someone of KayEdu's with no place at this branch is not named to it.
+      where: {
+        id: { in: userIds },
+        OR: [{ isPlatformAdmin: false }, { memberships: { some: { centerId } } }, { studentProfiles: { some: { centerId } } }],
+      },
       select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({

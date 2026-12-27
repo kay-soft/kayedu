@@ -69,7 +69,7 @@ import { activeChildLinks } from "../lib/db/parents.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import {
   addBranchToOrganization,
-  listAccessibleCenters,
+  listListedBranches,
   lockOrganizationBranches,
   platformCenterList,
   platformOrganizationList,
@@ -1089,7 +1089,7 @@ async function checkDeleteAndRestore() {
       resolveCenterRelations(prisma, onlyThere.id),
       resolveCenterRelations(prisma, granted.id),
       organizationBranches(prisma, org.id),
-      listAccessibleCenters(prisma),
+      listListedBranches(prisma),
       activeChildLinks(prisma, parent.id),
       publicBranchBySlug(prisma, target.slug),
       platformCenterList(prisma, org.id),

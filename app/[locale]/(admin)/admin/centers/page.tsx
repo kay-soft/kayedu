@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { branchName, orgName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
-import { platformCenterList, platformOrganizationList } from "@/lib/db/platform";
+import { CENTER_LIFECYCLE_STATES, platformCenterList, platformOrganizationList } from "@/lib/db/platform";
 import { CHECKLIST_ITEMS, platformBranchHealth, type BranchHealth } from "@/lib/db/branch-health";
 import { formatDateTime, formatDay, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -36,8 +36,10 @@ import { cn } from "@/lib/utils";
  */
 export default async function AdminCentersPage({ searchParams }: PageProps<"/[locale]/admin/centers">) {
   const admin = await requirePlatformAdmin();
-  const { health: healthFilter } = await searchParams;
+  const { health: healthFilter, state: stateParam } = await searchParams;
   const attentionOnly = healthFilter === "attention";
+  // BUG4 (note 21): one status at a time, so a suspended branch is easy to find.
+  const stateFilter = CENTER_LIFECYCLE_STATES.find((state) => state === stateParam) ?? null;
 
   const locale = await getLocale();
   const t = await getTranslations("AdminCenters");
@@ -50,8 +52,15 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
     platformBranchHealth(prisma, { actorUserId: admin.id, signIns: lastSignInsByAuthId }),
   ]);
   const health = healthResult.ok ? healthResult.health : new Map<string, BranchHealth>();
-  const needsAttention = centers.filter((center) => (health.get(center.id)?.flags.length ?? 0) > 0).length;
-  const shown = attentionOnly ? centers.filter((center) => (health.get(center.id)?.flags.length ?? 0) > 0) : centers;
+  const inState = stateFilter ? centers.filter((center) => center.lifecycleState === stateFilter) : centers;
+  const attention = inState.filter((center) => (health.get(center.id)?.flags.length ?? 0) > 0);
+  const shown = attentionOnly ? attention : inState;
+  const filterHref = (state: string | null, onlyAttention: boolean) => {
+    const query = new URLSearchParams();
+    if (state) query.set("state", state);
+    if (onlyAttention) query.set("health", "attention");
+    return query.size > 0 ? `${ROUTES.adminCenters}?${query}` : ROUTES.adminCenters;
+  };
   const filterLink = (active: boolean) =>
     cn(
       "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-ui-fast focus-ring md:min-h-9",
@@ -89,20 +98,42 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
       />
 
       <SectionHeader title={t("listTitle")} description={tHealth("description", { days: 14 })} />
+      <nav aria-label={t("stateFilter.label")} className="flex flex-wrap gap-2">
+        {[null, ...CENTER_LIFECYCLE_STATES].map((state) => {
+          const count = formatNumber(
+            state ? centers.filter((center) => center.lifecycleState === state).length : centers.length,
+            locale,
+          );
+          return (
+            <Link
+              key={state ?? "all"}
+              href={filterHref(state, attentionOnly)}
+              className={filterLink(stateFilter === state)}
+              aria-current={stateFilter === state ? "page" : undefined}
+            >
+              {state ? t("stateFilter.one", { state: t(`lifecycle.${state}`), count }) : t("stateFilter.all", { count })}
+            </Link>
+          );
+        })}
+      </nav>
       <nav aria-label={tHealth("filterLabel")} className="flex flex-wrap gap-2">
-        <Link href={ROUTES.adminCenters} className={filterLink(!attentionOnly)} aria-current={!attentionOnly ? "page" : undefined}>
-          {tHealth("all", { count: formatNumber(centers.length, locale) })}
+        <Link href={filterHref(stateFilter, false)} className={filterLink(!attentionOnly)} aria-current={!attentionOnly ? "page" : undefined}>
+          {tHealth("all", { count: formatNumber(inState.length, locale) })}
         </Link>
         <Link
-          href={`${ROUTES.adminCenters}?health=attention`}
+          href={filterHref(stateFilter, true)}
           className={filterLink(attentionOnly)}
           aria-current={attentionOnly ? "page" : undefined}
         >
-          {tHealth("attention", { count: formatNumber(needsAttention, locale) })}
+          {tHealth("attention", { count: formatNumber(attention.length, locale) })}
         </Link>
       </nav>
       {shown.length === 0 ? (
-        <EmptyState icon={<Building2 />} tone="info" title={attentionOnly ? tHealth("noneNeedAttention") : t("empty")} />
+        <EmptyState
+          icon={<Building2 />}
+          tone="info"
+          title={attentionOnly ? tHealth("noneNeedAttention") : stateFilter ? t("stateFilter.none") : t("empty")}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {shown.map((center) => (

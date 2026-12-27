@@ -1,6 +1,7 @@
 import type { NotificationKind } from "@prisma/client";
 import {
   BadgeAlert,
+  BookPlus,
   CalendarClock,
   CalendarX2,
   CircleCheck,
@@ -9,6 +10,7 @@ import {
   Clock,
   FileQuestion,
   GraduationCap,
+  Crown,
   KeyRound,
   Link2,
   Megaphone,
@@ -89,6 +91,14 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   REQUEST_NEEDS_REVIEW: { icon: ClipboardList, tone: "bg-warning-bg text-warning-fg" },
   REQUEST_TEACHER_DECLINED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
   REQUEST_EXPIRED: { icon: Clock, tone: "bg-danger-bg text-danger-fg" },
+  // BUG4: a request for a catalog entry — it waits for KayEdu, or for the
+  // branch's changes: amber; added green, refused red.
+  CATALOG_REQUEST_SENT: { icon: BookPlus, tone: "bg-warning-bg text-warning-fg" },
+  CATALOG_REQUEST_CHANGES: { icon: BookPlus, tone: "bg-warning-bg text-warning-fg" },
+  CATALOG_REQUEST_ADDED: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
+  CATALOG_REQUEST_REJECTED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
+  // …and a center's new Owner — information, blue.
+  OWNER_CHANGED: { icon: Crown, tone: "bg-info-bg text-info-fg" },
 };
 
 /** D-BUG2-9: requests closed for now — information, blue, not a refusal. */

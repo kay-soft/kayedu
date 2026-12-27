@@ -187,7 +187,7 @@ test("the default price and cut are per education system on Settings → Catalog
   await page.goto(`/${appLocale}/settings/catalog`);
   await rowWith(page, "IGCSE").getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
   await expect(page.getByLabel(field(msg("Settings.catalog.fields.defaultPrice")))).toHaveValue(/^240/);
-  await expect(page.getByLabel(field(msg("Settings.catalog.fields.cutValuePct")))).toHaveValue("20");
+  await expect(page.locator("[id$='-shareValue']")).toHaveValue("20");
 });
 
 test("a manager is refused the owner-only permissions matrix, by nav and by URL", async ({ as, appLocale, msg }) => {

@@ -1282,9 +1282,23 @@ export async function updateClassWithSessions(
   const seatError = seatSettingsError(input, rooms.set.rooms);
   if (seatError) return { ok: false, error: seatError };
 
+  // BUG4 (note 24): every field the audit row compares, so the trail can say what each one was.
   const before = await db.classGroup.findFirstOrThrow({
     where: scopedWhere(centerId, { id: classGroupId }),
-    select: { price: true, centerShareType: true, centerShareValue: true },
+    select: {
+      price: true,
+      centerShareType: true,
+      centerShareValue: true,
+      subjectId: true,
+      gradeId: true,
+      educationSystemId: true,
+      lateThresholdMinutes: true,
+      sessionBookingMode: true,
+      overCapacityEnabled: true,
+      maxStudents: true,
+      acceptsNewStudents: true,
+      requiresConfirmation: true,
+    },
   });
   const plan: ClassSessionPlan = {
     ...current.plan,
@@ -1361,6 +1375,10 @@ export async function updateClassWithSessions(
         price: input.price,
         centerShareType: input.centerShareType,
         centerShareValue: input.centerShareValue,
+        subjectId: input.subjectId,
+        gradeId: input.gradeId,
+        educationSystemId: input.educationSystemId,
+        lateThresholdMinutes: input.lateThresholdMinutes,
         teacherId: input.teacherId,
         roomId: input.roomId,
         extraRoomIds,

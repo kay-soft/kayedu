@@ -85,6 +85,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "CatalogPicker",
     "Classes",
     "Codes",
+    "Cut",
     "Experiences",
     "MethodCorrection",
     "Nav",
@@ -285,6 +286,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Approvals",
     "CatalogPicker",
     "Classes",
+    "Cut",
     "People.errors",
     "People.fields",
     "People.match",
@@ -305,6 +307,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   centerClasses: [
     "CatalogPicker",
     "Classes",
+    "Cut",
     "Joining",
     "Media",
     "People.errors",
@@ -323,6 +326,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerCodes: [
     "Codes",
+    "Cut",
     "Workbooks",
   ],
   centerExpenses: [
@@ -333,6 +337,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   centerReception: [
     "Classes",
     "Codes",
+    "Cut",
     "Discounts",
     "People.errors",
     "People.fields",
@@ -357,6 +362,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "CatalogPicker",
     "Classes",
     "Codes",
+    "Cut",
     "Discounts",
     "Joining",
     "People.errors",
@@ -379,7 +385,9 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerSettings: [
     "Auth.fields",
+    "CatalogRequests",
     "Classes",
+    "Cut",
     "DataExport",
     "Media",
     "RoomSets",
@@ -422,6 +430,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "AccountLink",
     "CatalogPicker",
     "Classes",
+    "Cut",
     "Media",
     "People.errors",
     "People.fields",
@@ -439,6 +448,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerWorkbooks: [
     "Codes",
+    "Cut",
     "Workbooks",
   ],
   teacherApprovals: [
@@ -479,6 +489,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   teacherWorkspaces: [
     "Codes",
+    "Cut",
     "Family.branch",
     "Family.code",
     "Family.errors",
@@ -534,6 +545,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   adminCatalog: [
     "AdminCatalog",
+    "Cut",
   ],
   adminCenters: [
     "AdminBranches",
