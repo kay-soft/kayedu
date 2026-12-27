@@ -11,7 +11,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 |---|---|---|---|---|---|
 | BUG1 | 1, 6, 9 | Money that goes out keeps its payment method; Analytics, the receipt, the slip and the export show it | `20261229120000_bug1_payment_methods` | None | done |
 | BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
-| BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap only (allowed, OLD → NEW 1) | done |
+| BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
 
 ## Needs your approval
 
@@ -185,7 +185,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 
 ## BUG2 — Sessions, rooms and joining
 
-- Status: done. BUG1B was already committed (`d98aa58`) when this started, and the tree was clean.
+- Status: done. BUG1B was already committed (`d98aa58`) when this started, and the tree was clean. BUG2 is committed (`fc1bb7f`); the founder's answer on the 7-day wait came after it and is a second change, marked "(after)" below.
 - Notes:
 
 | Note | Result | Cause | What to look at |
@@ -194,11 +194,14 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | 3. Changing the joining options clears the waiting requests | Done, for a class and for a revision | The options were only read when a student asked. Nothing looked at the requests already waiting | **Edit class** → Joining; **Online booking** on a revision's page |
 | 4. A warning that stays after the problem is fixed | Done, in every form that warns | A form kept showing the last answer until the next Send, whatever was changed in between. A slow check could also replace a newer one | Any form with a clash, hours, seats or grade warning |
 | 10. Remove the two booking caps | Done | Not a bug | Edit class → Joining; New session → a revision |
+| (after) Switching an option off starts no 7-day wait | Done, for a class, a single session and a revision | The option declined each request with the same function as a person, and that function always starts the wait | A student's notifications and My requests, after an option is switched off |
+| (after) Two answers to one request at the same moment | Fixed | An answer checked that the request was waiting, and then wrote without looking again, so the second one could replace the first: a wait started on a request that was only closed, or a declined student enrolled | Nothing to see; the tests force it |
 
 - What changed:
   - **Every busy room is red before you choose one**, and again when the date, a time or the length changes. The session itself does not count, and rooms used together do.
   - **A red room says when it is free:** "Free from 3:00 PM", today with "in 2 h", or "Not free for the rest of the day". **Use this time** puts that time in the form and keeps the length.
-  - **Changing how students join answers the waiting requests**, after one confirmation: "This will approve 5 requests to join the class." Needs approval → Instant approves, the oldest first. Off declines. What cannot be approved stays waiting, and you see how many and why. Each student gets the usual notice.
+  - **Changing how students join answers the waiting requests**, after one confirmation: "This will approve 5 requests to join the class." Needs approval → Instant approves, the oldest first. Off declines. What cannot be approved stays waiting, and you see how many and why. Each student gets a notice.
+  - **(after) A request declined because an option was switched off starts no wait.** The student can ask again as soon as it is on. Their notice says that new requests are closed for now, and My requests says "Requests closed", not "Declined". When a person declines a request, the 7 days are as before, and switching an option off and on does not shorten them.
   - **A warning goes as soon as you change what it was about**, and the form checks again. An answer that comes late is ignored.
   - **"Max single-session seats per session" and "Most bookings online" are gone.** Only the seats of the room or the session count.
 - Decisions taken (the full text is in `docs/00` §5.1):
@@ -210,6 +213,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   - 6: "Accept new students" off declines only requests to join the class. A request for a session that has started is not counted. An inactive class approves nobody.
   - 7: the forms of a private workspace and a teacher's requests now also check while you type. Before, they warned only after Send. An assistant is not shown the teacher's own clashes while typing, as before.
   - 8: the two caps are marked DEPRECATED in the database. The old numbers stay there and nothing reads them.
+  - 9 (after, the founder's): only a decline by a person starts the 7-day wait. Single sessions and revisions never had a wait, so for them only the notice and the badge changed. Mine: the badge on My requests, because the notice opens that page and it said "Declined" in red; and the platform admin's Watch page no longer counts a booking closed this way as rejected.
 - Migration: none. Nothing was run on staging or dev.
 - Seed: the seed files no longer write the two caps. Not run.
 - Student pages: no query added. A student's request reads the class's option once more, only when it is about to wait.
@@ -217,13 +221,16 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass.
   - On a throwaway local database, the gates of the prompt: `check:rooms` 124, `check:one-off-sessions` 117, `check:enrollment` 109, `check:approvals` 215, `check:class-periods` 152, `check:session-lifecycle` 190, `check:student-portal` 249, `check:teacher-portal` 86, `check:notifications` 310: none failed.
   - Also, because this touches them: `check:workspaces` 555, `check:people` 255, `check:class-creation` 198, `check:assistants` 196, `check:permissions` 162, `check:reception` 129, `check:security` 96, `check:export` 96, `check:timezone` 84, `check:isolation` 68, `check:visibility` 68, `check:classes` 63, `check:audit-retention` 26, `check:gate-fixtures` 14, `check:performance` 6: none failed.
+  - **(after)** `check:enrollment` 118, `check:approvals` 218, `check:one-off-sessions` 120, `check:student-portal` 250, `check:notifications` 314, and `check:admin` 410 because of the Watch page; also `check:session-lifecycle` 190, `check:assistants` 196, `check:teacher-portal` 86 and `check:isolation` 68: none failed. The static checks and the build passed again. Eleven more rules were broken on purpose, one at a time, and a test failed each time.
   - **The new tests catch what they are for:** twelve rules were broken on purpose, one at a time (the length of the gap, closing time, the session counting as its own clash, the numbers confirmed, the approval right, the oldest first, the locks, a warning that stays, and so on). A gate failed each time.
 - Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
 - Tests written:
   - Run: `scripts/lib/bug2-cases.ts`, used by `check:rooms`, `check:one-off-sessions`, `check:enrollment` and `check:approvals`, with every case the prompt asks for: the example of note 2; rooms used together; a room free only after closing time; approve-all stops at the last seat; two staff change the option at the same moment. Also a student asking at that same moment, and each form that warns.
+  - Run (after): the three cases asked for, for a class, a single session and a revision: off then on again the next minute; a personal decline followed by off and on (the wait is the same to the second); two staff at the same moment, both switching it off, and one switching it off while the other declines or approves. Also a student withdrawing at the moment a person declines, and the notice's words in both languages. In `check:enrollment`, `check:approvals`, `check:one-off-sessions`, `check:notifications` and `check:student-portal`.
   - Written, not run: `e2e/teacher.spec.ts` and `e2e/manager.spec.ts` read the new words of a busy room and no longer look for the cap.
 - Assertions changed, old → new:
   - **OLD → NEW 1**, in `check:student-portal` and `check:one-off-sessions`: "a booking is refused when the booking cap is reached" → "only the seats limit it".
+  - **(after) Allowed by the founder's answer**, in `check:enrollment`: "every declined request starts the 7-day wait" → "only one that a person declined". The older tests of a person's decline did not change.
   - Not protected, the same meaning: `check:teacher-portal` (the room list is read through the shared live check), `check:design` ("every form reports its answer" also follows an answer a shared hook hands back), and the list of what a teacher may read about a room, which now has the free time. It still has no name and no id of a booking.
 - Docs changed: `docs/00` (§5.1), `01`, `02` (§2, §11), `03`, `04` (§11.14, §11.15, §11.25, §18.3, §18.7 and §18.8 new), `dev-accounts.md`, `CLAUDE.md` (rule 10 and the conventions), this log. The Privacy page did not change: nothing new is kept, and nobody sees more.
 - Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
@@ -236,12 +243,13 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   7. As a teacher, choose a time when you already have a session, press Send, then change the time. Expected: "You already have something at this time" is gone at once.
   8. The same with an hours warning and a seats warning in **New session** and **Edit class**. Expected: each goes when you change the time, or the room.
   9. A class that needs approval, with three waiting requests and two seats left: **Edit class** → Enrolment → Instant → Save. Expected: one question with "This will approve 3 requests". **Go back** keeps the form as it was. Save. Expected: "2 waiting requests approved", "1 request could not be approved… the class is full", and it is still in Approvals.
-  10. The same class: switch **Accept new students** off. Expected: it asks, then declines the last one. Look at that student's notifications. Expected: the usual one.
-  11. A revision with a waiting booking: **Online booking** in the header of its page → Off. Expected: the same question, and the booking is declined. After the revision starts, the button is gone.
-  12. As someone who may edit classes but not approve requests, try number 9. Expected: refused, with the number that is waiting, and nothing saved.
-  13. Edit class, and New session → a revision. Expected: no field for the most single-session seats or the most bookings.
+  10. The same class: switch **Accept new students** off. Expected: it asks, then declines the last one. The question says nothing about 7 days. Look at that student's notifications, in English and Arabic. Expected: "New requests to join … are closed for now…", with a blue clock. On **My requests**: "Requests closed".
+  11. A revision with a waiting booking: **Online booking** in the header of its page → Off. Expected: the same question, and the booking is closed. After the revision starts, the button is gone.
+  12. Switch **Accept new students** on again and, as that student, ask for the class. Expected: accepted as a new request, at once. Decline it in Approvals and ask again. Expected: refused with a date 7 days later. Switch the option off and on. Expected: the same date.
+  13. As someone who may edit classes but not approve requests, try number 9. Expected: refused, with the number that is waiting, and nothing saved.
+  14. Edit class, and New session → a revision. Expected: no field for the most single-session seats or the most bookings.
 - For review:
-  1. **A declined student waits 7 days** before asking for the same class again, as after any decline. If you switch new students off and on again the next day, those students still wait. The confirmation says it. Tell me if a decline made this way should not start the 7 days.
+  1. **The 7-day wait: answered** (decision 9). A request that the first version of BUG2 declined this way, on a developer's computer, keeps the wait it was given; that version was never on Vercel.
   2. **Closing wins over Instant.** If someone turns "Accept new students" off and chooses Instant in one save, the waiting requests are declined, not approved.
   3. **"Free from" for a class** is a time that is free on every date of that weekly row. With one busy date in the middle of a term, the time it suggests can be later than on most weeks.
   4. **A branch still on the old code on Vercel** keeps reading the two caps until the merge. The numbers were not touched.

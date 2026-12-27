@@ -240,6 +240,7 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
       id: true,
       centerId: true,
       status: true,
+      resolvedBy: true,
       cancelReason: true,
       requestedAt: true,
       sessionAttendeeId: true,

@@ -481,9 +481,9 @@ export function notificationHref(kind: NotificationKind, payload: unknown): stri
  * cancelled once and moved once (it then points at its replacement).
  */
 export const dedupeKeys = {
-  reservation: (outcome: "approved" | "declined", reservationId: string, requestedAt: Date) =>
+  reservation: (outcome: "approved" | "declined" | "closed", reservationId: string, requestedAt: Date) =>
     `enrollment-${outcome}:${reservationId}:${requestedAt.getTime()}`,
-  booking: (outcome: "approved" | "declined", bookingId: string, requestedAt: Date) =>
+  booking: (outcome: "approved" | "declined" | "closed", bookingId: string, requestedAt: Date) =>
     `booking-${outcome}:${bookingId}:${requestedAt.getTime()}`,
   sessionCancelled: (sessionId: string) => `session-cancelled:${sessionId}`,
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
@@ -540,3 +540,11 @@ export const dedupeKeys = {
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };
+
+/**
+ * D-BUG2-9: an `ENROLLMENT_DECLINED` or `BOOKING_DECLINED` notice whose request
+ * ended because staff switched the option off — it reads "closed for now", never
+ * "declined". Read from the notice's own key, which is written once: the request
+ * row is reused when the student asks again, so it cannot say what this one was.
+ */
+export const isClosedNotice = (notice: { dedupeKey: string }): boolean => /^(enrollment|booking)-closed:/.test(notice.dedupeKey);

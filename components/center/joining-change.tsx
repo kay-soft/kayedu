@@ -6,7 +6,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
-import { RESERVATION_COOLDOWN_DAYS } from "@/lib/capacity";
 import { formatNumber } from "@/lib/format";
 import { joiningToken, joiningTotal, type JoiningNumbers, type JoiningReport } from "@/lib/joining-options";
 import { ROUTES } from "@/lib/routes";
@@ -113,7 +112,6 @@ function JoiningConfirmDialog({
         </ul>
         {approves ? <p>{t("approveHint")}</p> : null}
         {declines ? <p>{t("declineHint")}</p> : null}
-        {numbers && numbers.declineEnrolments > 0 ? <p>{t("cooldownHint", { count: RESERVATION_COOLDOWN_DAYS })}</p> : null}
       </div>
     </DialogShell>
   );

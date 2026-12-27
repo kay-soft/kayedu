@@ -43,6 +43,8 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { dateKey, dayMarker, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { calendarGrid, calendarMonthRange, parseCalendarDay, parseCalendarMonth } from "../lib/calendar.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
+import { closedByOption } from "../lib/joining-options.ts";
+import { readSource } from "./lib/source.ts";
 import {
   bookedCalendarEntries,
   childBookedUpcoming,
@@ -2376,6 +2378,17 @@ async function checkSessionBookings(
   );
   const rejectedWhenOff = await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, waitingId, teacherA.id));
   check("...a pending booking can still be rejected while the class is OFF", rejectedWhenOff.ok);
+  // D-BUG2-9: My requests tells a person's decline from an option that was switched off.
+  const myRequests = readSource("app/[locale]/(student)/student/reservations/page.tsx");
+  check(
+    "BUG2: My requests says Declined for a person's answer, and Requests closed when staff switched the option off — for a booking and for a class request",
+    bookingDisplayStatus({ ...heldRow, status: "REJECTED", cancelReason: null, resolvedBy: teacherA.id }, new Date()) === "REJECTED" &&
+      bookingDisplayStatus({ ...heldRow, status: "REJECTED", cancelReason: null, resolvedBy: null }, new Date()) === "CLOSED" &&
+      closedByOption({ status: "REJECTED", resolvedBy: null }) &&
+      !closedByOption({ status: "REJECTED", resolvedBy: teacherA.id }) &&
+      !closedByOption({ status: "PENDING", resolvedBy: null }) &&
+      /closedByOption\(reservation\) \? "CLOSED" : reservation\.status/.test(myRequests),
+  );
   const standing = standingBooking.ok
     ? await prisma.sessionBooking.findUniqueOrThrow({ where: { id: standingBooking.booking.id } })
     : null;

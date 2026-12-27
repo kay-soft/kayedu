@@ -551,7 +551,7 @@ export async function platformAbuseWatch(
     db.reservation.groupBy({ by: ["studentId"], where: { rejectedAt: { gte: since } }, _count: { _all: true } }),
     db.sessionBooking.groupBy({ by: ["studentId"], where: { requestedAt: { gte: since }, createdByStaffId: null }, _count: { _all: true } }),
     db.sessionBooking.groupBy({ by: ["studentId"], where: { cancelledAt: { gte: since }, cancelReason: "STUDENT" }, _count: { _all: true } }),
-    db.sessionBooking.groupBy({ by: ["studentId"], where: { status: "REJECTED", resolvedAt: { gte: since } }, _count: { _all: true } }),
+    db.sessionBooking.groupBy({ by: ["studentId"], where: { status: "REJECTED", resolvedBy: { not: null }, resolvedAt: { gte: since } }, _count: { _all: true } }),
     db.changeRequest.groupBy({
       by: ["requestedBy"],
       where: { type: { in: ["NEW_CLASS", "NEW_SESSION"] }, createdAt: { gte: since } },

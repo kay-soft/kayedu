@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { PrismaClient, Role } from "@prisma/client";
+import type { Prisma, PrismaClient, Role } from "@prisma/client";
 
 import { saveWeeklyHours } from "../../lib/db/branch-hours.ts";
 import {
@@ -12,11 +12,12 @@ import {
   type ClassUpdateInput,
 } from "../../lib/db/class-sessions.ts";
 import { changeRevisionBooking, type JoiningAgreement } from "../../lib/db/joining-options.ts";
-import { reserveOrEnroll } from "../../lib/db/reservations.ts";
+import { cancelReservation, confirmReservation, lockClassRow, rejectReservation, reserveOrEnroll } from "../../lib/db/reservations.ts";
 import { roomAvailability, type AvailabilityRequest, type FreeAgain, type RoomAvailability } from "../../lib/db/room-availability.ts";
-import { requestBooking } from "../../lib/db/session-bookings.ts";
+import { bookingDisplayStatus, rejectBooking, requestBooking } from "../../lib/db/session-bookings.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
 import { joiningSteps, joiningToken, type JoiningNumbers, type JoiningOptions } from "../../lib/joining-options.ts";
+import { isClosedNotice } from "../../lib/notifications/kinds.ts";
 import { minutesUntil, movedEnd, nextFreeStart } from "../../lib/room-times.ts";
 import { normalizeRoomPair } from "../../lib/rooms.ts";
 import { dayMarker, zonedDateTimeToUtc } from "../../lib/scheduling.ts";
@@ -27,7 +28,8 @@ import { readSource } from "./source.ts";
 
 /**
  * **BUG2 — sessions, rooms and joining.** `check:rooms` runs `busyRoomCases`
- * (note 2), `check:one-off-sessions` `slotAnswerCases` (note 4),
+ * (note 2), `check:one-off-sessions` `slotAnswerCases` (note 4) and
+ * `revisionReopenCases` (D-BUG2-9),
  * `check:enrollment` `joiningEnrolmentCases` and `check:approvals`
  * `joiningBookingCases` (note 3).
  */
@@ -290,6 +292,31 @@ function joiningPureCases(check: Check): void {
   check("single sessions: approval to Instant approves, Off declines, Instant to approval answers nobody", steps({ sessionBookingMode: "INSTANT" }) === json([null, "approve"]) && steps({ sessionBookingMode: "OFF" }) === json([null, "decline"]) && steps({ sessionBookingMode: "APPROVAL" }, { ...was, sessionBookingMode: "INSTANT" }) === json([null, null]));
 }
 
+/**
+ * Two people at the same moment, the same way every time: `first` has written
+ * and not yet committed when `second` starts, so the second one reads the
+ * request as still waiting and then meets the first one's answer.
+ */
+async function meet<A, B>(prisma: PrismaClient, first: (tx: Prisma.TransactionClient) => Promise<A>, second: () => Promise<B>): Promise<[A, B]> {
+  let written = () => {};
+  const ready = new Promise<void>((resolve) => (written = resolve));
+  const one = prisma.$transaction(async (tx) => {
+    const result = await first(tx);
+    written();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return result;
+  });
+  await Promise.race([ready, one]);
+  const two = await second();
+  return [await one, two];
+}
+
+/** The decline notices of one request: which say "closed for now", which say it was declined. */
+async function declineNotices(prisma: PrismaClient, requestId: string) {
+  const rows = await prisma.notification.findMany({ where: { kind: { in: ["ENROLLMENT_DECLINED", "BOOKING_DECLINED"] }, dedupeKey: { contains: requestId } }, orderBy: { createdAt: "asc" } });
+  return rows.map((row) => (isClosedNotice(row) ? "closed" : "declined"));
+}
+
 /** A branch with a manager, a teacher and a room of `capacity`, and what the cases do in it. */
 async function joiningWorld(prisma: PrismaClient, tag: string, capacity: number) {
   const center = await makeCenter(prisma, tag);
@@ -376,10 +403,10 @@ export async function joiningEnrolmentCases(prisma: PrismaClient, check: Check):
 
     // ── Closed to new students ──
     const closing = await edit(classId, { requiresConfirmation: false, acceptsNewStudents: false }, agreed({ declineEnrolments: 2 }));
-    const rejected = await prisma.reservation.findMany({ where: { centerId, classGroupId: classId, status: "REJECTED" }, select: { rejectedAt: true } });
+    const rejected = await prisma.reservation.findMany({ where: { centerId, classGroupId: classId, status: "REJECTED" }, select: { id: true, rejectedAt: true, resolvedBy: true } });
     check(
-      "\"Accept new students\" off declines the waiting ones, with the notice; the students already in keep their places",
-      sameJson(left(closing), { approved: 0, declined: 2, left: {} }) && rejected.length === 2 && rejected.every((row) => row.rejectedAt !== null) && (await world.notices("ENROLLMENT_DECLINED")) === 2 && (await enrolled(classId)) === 3 && (await requests(classId)).filter((status) => status === "CONFIRMED").length === 2,
+      "\"Accept new students\" off declines the waiting ones, with the notice and no 7-day wait; the students already in keep their places",
+      sameJson(left(closing), { approved: 0, declined: 2, left: {} }) && rejected.length === 2 && rejected.every((row) => row.rejectedAt === null && row.resolvedBy === null) && (await world.notices("ENROLLMENT_DECLINED")) === 2 && (await enrolled(classId)) === 3 && (await requests(classId)).filter((status) => status === "CONFIRMED").length === 2,
       json(left(closing)),
     );
 
@@ -407,6 +434,8 @@ export async function joiningEnrolmentCases(prisma: PrismaClient, check: Check):
     }
     check("a student asking at that moment is never left waiting on a class that no longer approves", stranded === 0, String(stranded));
 
+    await reopenEnrolmentCases(prisma, check, world);
+
     // ── What does not answer anyone ──
     const quiet = await world.makeClass({}, { dayOfWeek: 0, startTime: "08:00", endTime: "09:00" });
     await ask(quiet, (await world.student()).id);
@@ -417,6 +446,113 @@ export async function joiningEnrolmentCases(prisma: PrismaClient, check: Check):
     const asleep = await edit(quiet, { requiresConfirmation: false, endDate: dayMarker("2027-03-18") }, undefined);
     check("an inactive class admits nobody: its request waits until the class is active again", asleep.ok && asleep.joining === null && sameJson(await requests(quiet), ["PENDING"]), json(asleep));
   });
+}
+
+/** D-BUG2-9: only a decline by a person starts the 7-day wait. */
+async function reopenEnrolmentCases(prisma: PrismaClient, check: Check, world: Awaited<ReturnType<typeof joiningWorld>>): Promise<void> {
+  const { centerId, edit, ask } = world;
+  const row = (classGroupId: string, studentId: string) => prisma.reservation.findUniqueOrThrow({ where: { classGroupId_studentId: { classGroupId, studentId } } });
+  const off = (classGroupId: string, waiting: number, actor = world.manager.id) => edit(classGroupId, { acceptsNewStudents: false }, agreed({ declineEnrolments: waiting }), actor);
+  const on = (classGroupId: string) => edit(classGroupId, {}, NOT_ASKED);
+  const slot = { dayOfWeek: 1, startTime: "07:00", endTime: "07:30" };
+
+  // ── Off, then on again the next minute ──
+  const classId = await world.makeClass({}, slot);
+  const waiting = await world.student();
+  await ask(classId, waiting.id);
+  const closed = await off(classId, 1);
+  const closedRow = await row(classId, waiting.id);
+  const whileOff = await ask(classId, waiting.id);
+  await on(classId);
+  const again = await ask(classId, waiting.id);
+  check(
+    "off, then on again the next minute: the student asks again at once, on the same request",
+    closed.ok && closedRow.status === "REJECTED" && closedRow.rejectedAt === null && closedRow.resolvedBy === null && !whileOff.ok && whileOff.error === "notAcceptingStudents" && again.ok && again.kind === "pending" && again.reservationId === closedRow.id,
+    json([closedRow, whileOff, again]),
+  );
+  const audit = (await world.audits("reservation.reject")).at(-1);
+  check("the audit row still says who switched it off, and that it was the option", audit?.actorUserId === world.manager.id && (audit.after as { via?: string }).via === "joiningOption", json(audit));
+
+  // ── The same request, declined by a person the second time ──
+  await rejectReservation(prisma, centerId, closedRow.id, world.manager.id);
+  const refused = await row(classId, waiting.id);
+  const cooling = await ask(classId, waiting.id);
+  check(
+    "then a person declines it: that one starts the wait, and each notice keeps its own words",
+    refused.rejectedAt !== null && refused.resolvedBy === world.manager.id && !cooling.ok && cooling.error === "coolingOff" && sameJson(await declineNotices(prisma, closedRow.id), ["closed", "declined"]),
+    json([refused, cooling]),
+  );
+
+  // ── A personal decline, followed by off and on ──
+  const other = await world.student();
+  await ask(classId, other.id);
+  await off(classId, 1);
+  const duringOff = await row(classId, waiting.id);
+  await on(classId);
+  const still = await ask(classId, waiting.id);
+  const free = await ask(classId, other.id);
+  check(
+    "a personal decline followed by off and on: the wait is the same to the second, for that student only",
+    sameJson(duringOff, refused) && sameJson(await row(classId, waiting.id), refused) && !cooling.ok && !still.ok && still.error === "coolingOff" && cooling.error === "coolingOff" && still.cooldownUntil.getTime() === cooling.cooldownUntil.getTime() && free.ok && free.kind === "pending",
+    json([still, free]),
+  );
+
+  // ── Two staff at the same moment ──
+  const both = await world.makeClass({}, slot);
+  const one = await world.student();
+  await ask(both, one.id);
+  const pair = await Promise.all([off(both, 1), off(both, 1, world.second.id)]);
+  await on(both);
+  const requestId = (await row(both, one.id)).id;
+  check(
+    "two staff switch it off at the same moment: one decline, one notice, no wait",
+    pair.every((result) => result.ok) && sameJson(pair.map((result) => (result.ok ? (result.joining?.declined ?? 0) : -1)).sort(), [0, 1]) && sameJson(await declineNotices(prisma, requestId), ["closed"]) && (await ask(both, one.id).then((result) => result.ok)),
+    json(pair.map(left)),
+  );
+
+  const [byPerson, byOption] = await meet(prisma, (tx) => rejectReservation(tx, centerId, requestId, world.second.id), () => off(both, 1));
+  const personFirst = await row(both, one.id);
+  await on(both);
+  check(
+    "one declines the request while another switches the option off: the person was first, so the wait stands, with one notice",
+    byPerson.ok && sameJson(left(byOption), { approved: 0, declined: 0, left: {} }) && personFirst.rejectedAt !== null && personFirst.resolvedBy === world.second.id && sameJson(await declineNotices(prisma, requestId), ["closed", "declined"]) && (await ask(both, one.id).then((result) => !result.ok && result.error === "coolingOff")),
+    json([left(byOption), personFirst]),
+  );
+
+  const two = await world.student();
+  await ask(both, two.id);
+  const second = (await row(both, two.id)).id;
+  const [, late] = await meet(prisma, (tx) => rejectReservation(tx, centerId, second, world.manager.id, { via: "joiningOption" }), () => rejectReservation(prisma, centerId, second, world.second.id));
+  const optionFirst = await row(both, two.id);
+  check(
+    "…and the option was first: the late press answers nothing and starts no wait",
+    !late.ok && late.error === "notPending" && optionFirst.rejectedAt === null && optionFirst.resolvedBy === null && sameJson(await declineNotices(prisma, second), ["closed"]),
+    json([late, optionFirst]),
+  );
+
+  await on(both);
+  await ask(both, two.id);
+  const [, withdrawn] = await meet(prisma, (tx) => rejectReservation(tx, centerId, second, world.second.id), () => cancelReservation(prisma, centerId, second, two.id));
+  const afterWithdraw = await row(both, two.id);
+  check("…and a student withdrawing at the moment a person declines does not escape the wait", !withdrawn.ok && withdrawn.error === "notPending" && afterWithdraw.status === "REJECTED" && afterWithdraw.rejectedAt !== null, json([withdrawn, afterWithdraw]));
+
+  const three = await world.student();
+  await ask(both, three.id);
+  const third = (await row(both, three.id)).id;
+  const seats = await world.enrolled(both);
+  const [, approved] = await meet(
+    prisma,
+    async (tx) => {
+      await lockClassRow(tx, centerId, both);
+      return rejectReservation(tx, centerId, third, world.manager.id, { via: "joiningOption" });
+    },
+    () => prisma.$transaction((tx) => confirmReservation(tx, centerId, third, world.second.id)),
+  );
+  check(
+    "one approves the request while another switches the option off: it is never both, and nobody is enrolled",
+    !approved.ok && approved.error === "notPending" && (await row(both, three.id)).status === "REJECTED" && (await world.enrolled(both)) === seats && (await prisma.notification.count({ where: { kind: "ENROLLMENT_APPROVED", dedupeKey: { contains: third } } })) === 0,
+    json(approved),
+  );
 }
 
 export async function joiningBookingCases(prisma: PrismaClient, check: Check): Promise<void> {
@@ -460,6 +596,18 @@ export async function joiningBookingCases(prisma: PrismaClient, check: Check): P
     const off = await edit(classId, { sessionBookingMode: "OFF" }, agreed({ declineBookings: 1 }));
     check("single-session attendance off declines the waiting one; accepted bookings stay accepted", sameJson(left(off), { approved: 0, declined: 1, left: {} }) && sameJson(await statuses([...first, later]), ["CONFIRMED", "CONFIRMED", "REJECTED", "CONFIRMED"]) && (await world.notices("BOOKING_DECLINED")) === 1, json(left(off)));
 
+    // D-BUG2-9: nobody refused it, so it can be asked for again as soon as the option is on.
+    await edit(classId, {}, NOT_ASKED);
+    const shown = async (id: string) => {
+      const row = await prisma.sessionBooking.findUniqueOrThrow({ where: { id }, include: { session: true } });
+      return bookingDisplayStatus(row, NOW);
+    };
+    const closedAs = await shown(first[2]!);
+    const askedAgain = await book(sessions[0]!.id, people[2]!.id);
+    check("a single session, off then on again: closed for the student, not declined, and asked for again at once", closedAs === "CLOSED" && askedAgain === first[2] && (await shown(askedAgain)) === "PENDING" && sameJson(await declineNotices(prisma, askedAgain), ["closed"]), closedAs);
+    await prisma.$transaction((tx) => rejectBooking(tx, centerId, askedAgain, world.manager.id, { now: NOW }));
+    check("…and one a person declines still reads as declined", (await shown(askedAgain)) === "REJECTED" && sameJson(await declineNotices(prisma, askedAgain), ["closed", "declined"]));
+
     // ── A revision's own booking ──
     const change = (id: string, mode: "OFF" | "INSTANT" | "APPROVAL", joining: JoiningAgreement | undefined, clock = NOW, center = centerId) =>
       changeRevisionBooking(prisma, center, id, mode, { actorUserId: world.manager.id, joining, now: clock });
@@ -474,6 +622,8 @@ export async function joiningBookingCases(prisma: PrismaClient, check: Check): P
     );
     const shut = await change(small, "OFF", agreed({ declineBookings: 1 }));
     check("off declines what waits and keeps the accepted booking", shut.ok && shut.joining?.declined === 1 && sameJson(await statuses(own), ["CONFIRMED", "REJECTED"]), json(shut));
+    const reopened = await change(small, "APPROVAL", NOT_ASKED);
+    check("a revision, off then on again: the student asks again at once", reopened.ok && (await book(small, people[1]!.id)) === own[1] && sameJson(await statuses(own), ["CONFIRMED", "PENDING"]) && sameJson(await declineNotices(prisma, own[1]!), ["closed"]), json(reopened));
     check(
       "only a revision, only before it starts, only at its own branch",
       await Promise.all([
@@ -487,5 +637,39 @@ export async function joiningBookingCases(prisma: PrismaClient, check: Check): P
     const late = await book(expiring, people[2]!.id);
     await prisma.session.update({ where: { id: expiring }, data: { date: dayMarker("2027-03-09") } });
     check("a request whose session started is not counted and not answered", await change(expiring, "OFF", NOT_ASKED).then(async (result) => !result.ok && result.error === "sessionUnavailable" && sameJson(await statuses([late]), ["PENDING"])));
+  });
+}
+
+/** D-BUG2-9 for a one-time revision, which has no class: `check:one-off-sessions`. */
+export async function revisionReopenCases(prisma: PrismaClient, check: Check): Promise<void> {
+  await withCleanup(prisma, "BUG2 (note 3): a one-time revision's booking, off and on again", async () => {
+    const world = await joiningWorld(prisma, "reopen", 5);
+    const { centerId, book } = world;
+    const made = await createOneOffSession(
+      prisma,
+      centerId,
+      { teacherId: world.teacher.id, roomId: world.room.id, extraRoomIds: [], date: dayMarker(DAY), startTime: "10:00", endTime: "11:00", title: "Revision", subjectId: null, gradeId: null, price: 0, centerShareType: "FIXED", centerShareValue: 0, revision: { seatLimit: null, bookingMode: "APPROVAL" } },
+      { confirmConflicts: true, actorUserId: world.manager.id, now: NOW },
+    );
+    if (!made.ok) throw new Error(json(made));
+    const id = made.sessionId;
+    const change = (mode: "OFF" | "APPROVAL", waiting: number, actorUserId = world.manager.id) =>
+      changeRevisionBooking(prisma, centerId, id, mode, { actorUserId, joining: agreed({ declineBookings: waiting }), now: NOW });
+    const row = (bookingId: string) => prisma.sessionBooking.findUniqueOrThrow({ where: { id: bookingId } });
+    const person = await world.student();
+
+    const asked = await book(id, person.id);
+    const shut = await change("OFF", 1);
+    const closed = await row(asked);
+    await change("APPROVAL", 0);
+    check("off, then on again the next minute: the student asks again at once", shut.ok && shut.joining?.declined === 1 && closed.status === "REJECTED" && closed.resolvedBy === null && (await book(id, person.id)) === asked && (await row(asked)).status === "PENDING", json([shut, closed]));
+
+    const both = await Promise.all([change("OFF", 1), change("OFF", 1, world.second.id)]);
+    check("two staff switch it off at the same moment: one decline, one notice for it", both.every((result) => result.ok) && sameJson(both.map((result) => (result.ok ? (result.joining?.declined ?? 0) : -1)).sort(), [0, 1]) && sameJson(await declineNotices(prisma, asked), ["closed", "closed"]), json(both));
+
+    await change("APPROVAL", 0);
+    await book(id, person.id);
+    const [declined, off] = await meet(prisma, (tx) => rejectBooking(tx, centerId, asked, world.second.id, { now: NOW }), () => change("OFF", 1));
+    check("one declines the booking while another switches it off: the person's answer stands, with one notice", declined.ok && off.ok && off.joining?.declined === 0 && (await row(asked)).resolvedBy === world.second.id && sameJson(await declineNotices(prisma, asked), ["closed", "closed", "declined"]), json(off));
   });
 }

@@ -14,6 +14,7 @@ import { bookingSeatError, bookingSeatStatus, type SeatStatus } from "../capacit
 import { classSeatLimit, effectiveCapacity, revisionSeatLimit } from "../rooms.ts";
 import { DEFAULT_TIMEZONE, centreTimeZone, earliestTodayAnywhere, hasSessionStarted, todayInTimezone } from "../scheduling.ts";
 import { LIMITS, limitValue } from "../limits.ts";
+import { closedByOption } from "../joining-options.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -685,7 +686,11 @@ export async function confirmBooking(
   return { ok: true, booking: await tx.sessionBooking.findUniqueOrThrow({ where: { id: booking.id } }) };
 }
 
-/** Rejects a PENDING booking (no cooling-off). Audited `sessionBooking.reject`. */
+/**
+ * Rejects a PENDING booking (no cooling-off). Audited `sessionBooking.reject`.
+ * Switched off by a joining option rather than declined by a person
+ * (D-BUG2-9): no `resolvedBy`, and the notice says requests are closed for now.
+ */
 export async function rejectBooking(
   tx: Prisma.TransactionClient,
   centerId: string,
@@ -697,9 +702,10 @@ export async function rejectBooking(
   if (!loaded.ok) return loaded;
   const { booking } = loaded;
 
+  const closed = options.via === "joiningOption";
   const updated = await tx.sessionBooking.updateMany({
     where: scopedWhere(centerId, { id: booking.id, status: PENDING }),
-    data: { status: "REJECTED", resolvedAt: options.now ?? new Date(), resolvedBy },
+    data: { status: "REJECTED", resolvedAt: options.now ?? new Date(), resolvedBy: closed ? null : resolvedBy },
   });
   if (updated.count === 0) return { ok: false, error: "notPending" };
 
@@ -712,7 +718,7 @@ export async function rejectBooking(
     before: { status: PENDING },
     after: { status: "REJECTED", sessionId: booking.sessionId, ...(options.via ? { via: options.via } : {}) },
   });
-  await notifyBookingResolved(tx, booking, "declined");
+  await notifyBookingResolved(tx, booking, closed ? "closed" : "declined");
   return { ok: true, booking: await tx.sessionBooking.findUniqueOrThrow({ where: { id: booking.id } }) };
 }
 
@@ -914,6 +920,7 @@ export type BookingDisplayStatus =
   | "ATTENDED"
   | "EXPIRED"
   | "REJECTED"
+  | "CLOSED"
   | "CANCELLED"
   | "CANCELLED_BY_BRANCH"
   | "MOVED";
@@ -921,6 +928,7 @@ export type BookingDisplayStatus =
 export function bookingDisplayStatus(
   booking: {
     status: SessionBookingStatus;
+    resolvedBy: string | null;
     cancelReason: SessionBookingCancelReason | null;
     sessionAttendeeId: string | null;
     session: Parameters<typeof isBookableNow>[0];
@@ -932,7 +940,7 @@ export function bookingDisplayStatus(
     if (booking.cancelReason === "SESSION_RESCHEDULED") return "MOVED";
     return booking.cancelReason === "STAFF" ? "CANCELLED_BY_BRANCH" : "CANCELLED";
   }
-  if (booking.status === "REJECTED") return "REJECTED";
+  if (booking.status === "REJECTED") return closedByOption(booking) ? "CLOSED" : "REJECTED";
   // An open booking whose session started: a pending one expired; a
   // confirmed one simply happened (a no-show writes nothing).
   if (booking.status === "PENDING" && !isBookableNow(booking.session, now)) return "EXPIRED";

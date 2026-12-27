@@ -118,11 +118,15 @@ export async function notify(tx: Prisma.TransactionClient, inputs: NotificationI
 
 // ── Producers (v1) ──────────────────────────────────────────────────────────
 
-/** A class-enrolment request approved or declined — the requester is told. */
+/**
+ * A class-enrolment request approved or declined — the requester is told.
+ * "closed" (D-BUG2-9): declined by a joining option switched off. The same kind
+ * as a decline; its key says which, and the text is another one (`isClosedNotice`).
+ */
 export function notifyReservationResolved(
   tx: Prisma.TransactionClient,
   reservation: Pick<Reservation, "id" | "centerId" | "classGroupId" | "studentId" | "requestedAt">,
-  outcome: "approved" | "declined",
+  outcome: "approved" | "declined" | "closed",
 ): Promise<number> {
   return notify(tx, [
     {
@@ -135,11 +139,11 @@ export function notifyReservationResolved(
   ]);
 }
 
-/** A single-session booking (F6) approved or declined — the requester is told. */
+/** A single-session booking (F6) approved, declined or closed — the requester is told, as above. */
 export function notifyBookingResolved(
   tx: Prisma.TransactionClient,
   booking: Pick<SessionBooking, "id" | "centerId" | "sessionId" | "studentId" | "requestedAt">,
-  outcome: "approved" | "declined",
+  outcome: "approved" | "declined" | "closed",
 ): Promise<number> {
   return notify(tx, [
     {

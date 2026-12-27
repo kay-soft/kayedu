@@ -1531,9 +1531,9 @@ Instructions: the founder's prompt, kept in the log; log: `docs/batch-BUGS-log.m
 
 #### BUG2 — Sessions, rooms and joining (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG2-1…8.
+Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG2-1…9.
 
-**Built, no migration:** every busy room is red before one is chosen, and says when it can hold the session, with a countdown today; one press uses that time; changing how students join a class, or a revision's online booking, approves or declines the requests that were waiting, after one confirmation with their number; a warning goes as soon as what it was about changes, on every form; the cap on single-session bookings is gone (both columns DEPRECATED).
+**Built, no migration:** every busy room is red before one is chosen, and says when it can hold the session, with a countdown today; one press uses that time; changing how students join a class, or a revision's online booking, approves or declines the requests that were waiting, after one confirmation with their number (a request declined this way starts no 7-day wait, D-BUG2-9); a warning goes as soon as what it was about changes, on every form; the cap on single-session bookings is gone (both columns DEPRECATED).
 
 **Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:rooms`, `check:one-off-sessions`, `check:enrollment`, `check:approvals`, `check:class-periods`, `check:session-lifecycle`, `check:student-portal`, `check:teacher-portal` and `check:notifications` pass.
 

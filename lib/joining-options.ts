@@ -11,6 +11,12 @@ import type { SessionBookingMode } from "@prisma/client";
  *   approval → Instant: they are approved. A revision's own booking is the same.
  *
  * What was already accepted never changes. Any other change answers nobody.
+ *
+ * **A request declined this way was refused by nobody (D-BUG2-9).** It starts no
+ * 7-day wait, its notice says that new requests are closed for now, and the
+ * student can ask again as soon as the option is on. The row says so itself:
+ * REJECTED with no `resolvedBy` (and, on a `Reservation`, no `rejectedAt`). Who
+ * switched the option off is in the audit row.
  */
 
 export type JoiningOptions = {
@@ -40,6 +46,10 @@ export function joiningSteps(before: JoiningOptions, after: JoiningOptions): Joi
   };
 }
 
+/** Declined because the option was switched off, not by a person (D-BUG2-9). */
+export const closedByOption = (request: { status: string; resolvedBy: string | null }): boolean =>
+  request.status === "REJECTED" && request.resolvedBy === null;
+
 /** How many waiting requests a change would answer — what the one confirmation says. */
 export type JoiningNumbers = {
   approveEnrolments: number;
@@ -55,7 +65,7 @@ export const joiningTotal = (numbers: JoiningNumbers): number =>
 export const joiningToken = (numbers: JoiningNumbers): string =>
   [numbers.approveEnrolments, numbers.approveBookings, numbers.declineEnrolments, numbers.declineBookings].join("-");
 
-/** Why a request could not be approved and still waits. One text each: `JoiningChange.reasons`. */
+/** Why a request could not be approved and still waits. One text each: `Joining.reasons`. */
 export const JOINING_LEFT_REASONS = [
   "classFull",
   "sessionFull",

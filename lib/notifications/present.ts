@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
 import { dayMarker } from "@/lib/scheduling";
-import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
@@ -25,6 +25,8 @@ export type PresentedNotification = {
    * and clamped in the bell's panel.
    */
   detail?: { text: string; lang: "ar" | "en" };
+  /** D-BUG2-9: requests were closed, nobody refused this one — not drawn as a refusal. */
+  closed?: boolean;
   /** "5 minutes ago" / a date from a week on. */
   time: string;
   /** ISO, for `<time dateTime>`. */
@@ -77,19 +79,21 @@ export async function presentNotifications(
     const branch = branchRow ? branchName(branchRow, locale) : fallback;
     let text: string;
     let detail: PresentedNotification["detail"];
+    const closed = isClosedNotice(row);
     switch (row.kind) {
       case "ENROLLMENT_APPROVED":
       case "ENROLLMENT_DECLINED": {
         const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
         const className = classGroup ? sessionDisplayName(locale, { classGroup }) : fallback;
-        text = t(`kinds.${row.kind}`, { branch, className });
+        text = closed ? t("enrolmentClosed", { branch, className }) : t(`kinds.${row.kind}`, { branch, className });
         break;
       }
       case "BOOKING_APPROVED":
       case "BOOKING_DECLINED":
       case "SESSION_CANCELLED": {
         const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
-        text = t(`kinds.${row.kind}`, { branch, className: session.name, date: session.date, time: session.time });
+        const values = { branch, className: session.name, date: session.date, time: session.time };
+        text = closed ? t("bookingClosed", values) : t(`kinds.${row.kind}`, values);
         break;
       }
       case "SESSION_RESCHEDULED": {
@@ -276,6 +280,7 @@ export async function presentNotifications(
       kind: row.kind,
       text,
       ...(detail ? { detail } : {}),
+      ...(closed ? { closed } : {}),
       time: formatRelativeTime(row.createdAt, now, locale),
       createdAt: row.createdAt.toISOString(),
       unread: row.readAt === null,

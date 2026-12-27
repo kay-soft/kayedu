@@ -33,6 +33,10 @@ import { scopedWhere } from "./tenant-scope.ts";
  * Each request goes through its normal writer — the same blocks, seats, locks,
  * notice and audit row as a press in Approvals — oldest first. One that cannot
  * be approved stays waiting, and is counted with its reason.
+ *
+ * A decline differs from a press in one thing (D-BUG2-9): no person refused it,
+ * so it starts no 7-day wait and its notice says that requests are closed for
+ * now (`via: "joiningOption"` on the writer).
  */
 
 type Tx = Prisma.TransactionClient;
@@ -162,7 +166,7 @@ async function answerOne(tx: Tx, centerId: string, request: WaitingRequest, acto
     await auditReservation(tx, centerId, request.id, actorUserId, "reservation.confirm", { status: "CONFIRMED", enrollmentId: result.enrollment?.id ?? null });
     return null;
   }
-  const result = await rejectReservation(tx, centerId, request.id, actorUserId);
+  const result = await rejectReservation(tx, centerId, request.id, actorUserId, { via: "joiningOption" });
   if (!result.ok) return result.error;
   await auditReservation(tx, centerId, request.id, actorUserId, "reservation.reject", { status: "REJECTED" });
   return null;

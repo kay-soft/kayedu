@@ -91,6 +91,9 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   REQUEST_EXPIRED: { icon: Clock, tone: "bg-danger-bg text-danger-fg" },
 };
 
+/** D-BUG2-9: requests closed for now — information, blue, not a refusal. */
+const CLOSED_ICON = { icon: Clock, tone: "bg-info-bg text-info-fg" };
+
 /**
  * One notice — in the bell's panel and on the inbox page alike (W1). The whole
  * row is one 44px+ button: it posts to `openNotificationAction`, which marks
@@ -110,7 +113,7 @@ export function NotificationRow({
   /** Y22: the inbox shows an announcement's whole body; the bell's panel clamps it to three lines. */
   fullDetail?: boolean;
 }) {
-  const { icon: Icon, tone } = KIND_ICON[item.kind];
+  const { icon: Icon, tone } = item.closed ? CLOSED_ICON : KIND_ICON[item.kind];
   return (
     <form action={openNotificationAction}>
       <input type="hidden" name="locale" value={locale} />

@@ -4333,6 +4333,7 @@
       "PENDING": "Pending",
       "CONFIRMED": "Confirmed",
       "REJECTED": "Declined",
+      "CLOSED": "Requests closed",
       "CANCELLED": "Cancelled"
     },
     "errors": {
@@ -4356,6 +4357,7 @@
       "ATTENDED": "Attended",
       "EXPIRED": "Expired",
       "REJECTED": "Declined",
+      "CLOSED": "Requests closed",
       "CANCELLED": "Cancelled",
       "CANCELLED_BY_BRANCH": "Cancelled by the branch",
       "MOVED": "Moved"
@@ -5984,6 +5986,8 @@
     "unread": "Unread",
     "fallback": "—",
     "sessionHoursChanged": "The time of {className} at {branch} on {date} has changed. It is now {time}.",
+    "enrolmentClosed": "New requests to join {className} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
+    "bookingClosed": "New requests to attend {className} on {date}, {time} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "empty": {
       "title": "No notifications yet",
       "description": "When a branch answers one of your requests or changes one of your sessions, or a teacher sets an exam or homework, you'll see it here."
@@ -10185,7 +10189,6 @@
     "declineBookings": "This will decline {count, plural, one {# single-session request} other {# single-session requests}}.",
     "approveHint": "The oldest go first, while there are seats. Any that can't be approved stay in Approvals.",
     "declineHint": "Students you already accepted keep their places.",
-    "cooldownHint": "A declined student can ask to join this class again after {count, plural, one {# day} other {# days}}.",
     "goBack": "Go back",
     "confirm": "Save",
     "notAllowed": "{count, plural, one {# request is} other {# requests are}} waiting, and this change would answer them. Ask someone who can approve requests to make it.",

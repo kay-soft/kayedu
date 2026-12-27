@@ -121,6 +121,7 @@ import {
   NOTIFICATION_KINDS,
   assessmentSoonNotice,
   dedupeKeys,
+  isClosedNotice,
   isIdsOnlyPayload,
   notificationHref,
 } from "../lib/notifications/kinds.ts";
@@ -1511,6 +1512,34 @@ async function main() {
   const bookingRejected = await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, bookingNo.id, manager.id));
   check("Declining a booking rejects it", bookingRejected.ok, JSON.stringify(bookingRejected));
   check("…and writes one BOOKING_DECLINED notice for the booker", (await rowsFor(booker.id, "BOOKING_DECLINED")).length === 1);
+
+  // ── D-BUG2-9: a joining option was switched off — closed for now, not declined ──
+  const closeMe = await prisma.reservation.create({ data: { centerId: centerA.id, classGroupId: classDeclined.id, studentId: booker.id } });
+  const closeBooking = await prisma.sessionBooking.create({ data: { centerId: centerA.id, sessionId: otherSession.id, studentId: student.id } });
+  await rejectReservation(prisma, centerA.id, closeMe.id, manager.id, { via: "joiningOption" });
+  await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, closeBooking.id, manager.id, { via: "joiningOption" }));
+  const closedRows = [...(await rowsFor(booker.id, "ENROLLMENT_DECLINED")), ...(await rowsFor(student.id, "BOOKING_DECLINED"))];
+  const declinedRows = [...(await rowsFor(student.id, "ENROLLMENT_DECLINED")), ...(await rowsFor(booker.id, "BOOKING_DECLINED"))];
+  check(
+    "A request closed by an option writes one notice, ids only, that is told apart from a decline",
+    closedRows.length === 2 && closedRows.every((row) => isClosedNotice(row) && isIdsOnlyPayload(row.kind, row.payload)) && declinedRows.length === 3 && !declinedRows.some(isClosedNotice),
+    JSON.stringify([closedRows, declinedRows].map((rows) => rows.map((row) => row.dedupeKey))),
+  );
+  for (const locale of ["en", "ar"]) {
+    const texts = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { enrolmentClosed: string; bookingClosed: string } }).Notifications;
+    const values = { className: "CLASS", branch: "BRANCH", date: "DATE", time: "TIME" };
+    const [enrolment, booking] = [texts.enrolmentClosed, texts.bookingClosed].map((text) => String(new IntlMessageFormat(text, locale).format(values)));
+    const [closedWords, refusedWords] = locale === "en" ? [/closed for now/, /declin|refus|reject|\d day/i] : [/مغلقة حاليًا/, /رفض|رُفض|مرفوض|أيام/];
+    check(
+      `…it says new requests are closed for now, names the class, branch and session, and never says it was refused (${locale})`,
+      ["CLASS", "BRANCH"].every((part) => enrolment.includes(part)) && Object.values(values).every((part) => booking.includes(part)) && [enrolment, booking].every((text) => closedWords.test(text) && !refusedWords.test(text)),
+      `${enrolment} / ${booking}`,
+    );
+  }
+  check(
+    "…and the inbox reads those words by the notice's own key",
+    /const closed = isClosedNotice\(row\);/.test(readSource(`${ROOT}/lib/notifications/present.ts`)) && /closed \? t\("enrolmentClosed"/.test(readSource(`${ROOT}/lib/notifications/present.ts`)) && /closed \? t\("bookingClosed"/.test(readSource(`${ROOT}/lib/notifications/present.ts`)),
+  );
 
   // ── Session cancelled: enrolled student + confirmed booker, nobody else ────
   const cancelled = await cancelSession(prisma, centerA.id, bookedSession.id);

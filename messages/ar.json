@@ -4333,6 +4333,7 @@
       "PENDING": "قيد الانتظار",
       "CONFIRMED": "مؤكَّد",
       "REJECTED": "مرفوض",
+      "CLOSED": "أُغلقت الطلبات",
       "CANCELLED": "ملغى"
     },
     "errors": {
@@ -4356,6 +4357,7 @@
       "ATTENDED": "حضر",
       "EXPIRED": "منتهي الصلاحية",
       "REJECTED": "مرفوض",
+      "CLOSED": "أُغلقت الطلبات",
       "CANCELLED": "ملغى",
       "CANCELLED_BY_BRANCH": "أُلغي من الفرع",
       "MOVED": "نُقلت"
@@ -5984,6 +5986,8 @@
     "unread": "غير مقروء",
     "fallback": "—",
     "sessionHoursChanged": "تغيّر وقت {className} في {branch} يوم {date}. الوقت الآن {time}.",
+    "enrolmentClosed": "طلبات الانضمام الجديدة إلى {className} في {branch} مغلقة حاليًا، لذلك لم يعد طلبك قيد الانتظار. يمكنك تقديم طلب جديد عند فتحها.",
+    "bookingClosed": "طلبات الحضور الجديدة في {className} يوم {date}، {time} في {branch} مغلقة حاليًا، لذلك لم يعد طلبك قيد الانتظار. يمكنك تقديم طلب جديد عند فتحها.",
     "empty": {
       "title": "لا توجد إشعارات بعد",
       "description": "عندما يرد فرع على أحد طلباتك أو يغيّر إحدى حصصك، أو يضيف مدرّس امتحانًا أو واجبًا، ستجد ذلك هنا."
@@ -10185,7 +10189,6 @@
     "declineBookings": "سيتم رفض {count, plural, one {طلب واحد} two {طلبين} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} لحضور حصة واحدة.",
     "approveHint": "الأقدم أولًا ما دامت هناك مقاعد. وما لا يمكن قبوله يبقى في الموافقات.",
     "declineHint": "الطلاب الذين قبلتهم من قبل يحتفظون بأماكنهم.",
-    "cooldownHint": "يمكن للطالب المرفوض أن يطلب الانضمام إلى هذه المجموعة مرة أخرى بعد {count, plural, one {يوم واحد} two {يومين} few {{count, number, arab} أيام} many {{count, number, arab} يومًا} other {{count, number, arab} يوم}}.",
     "goBack": "رجوع",
     "confirm": "حفظ",
     "notAllowed": "هناك {count, plural, one {طلب واحد} two {طلبان} few {{count, number, arab} طلبات} many {{count, number, arab} طلبًا} other {{count, number, arab} طلب}} في الانتظار، وهذا التغيير سيرد على الطلبات المنتظرة. اطلب ممن يمكنه الموافقة على الطلبات أن يقوم به.",

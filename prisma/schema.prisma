@@ -3045,6 +3045,8 @@ model Reservation {
   // this same row is reused across its lifecycle (docs/01-data-model.md
   // "Workflow layer"), so a re-request inside 7 days of this timestamp is
   // refused, with the UI stating why rather than failing silently.
+  // D-BUG2-9: only a person's decline sets it. REJECTED with no `resolvedBy` and
+  // no `rejectedAt` = a joining option was switched off; no wait starts.
   rejectedAt   DateTime?
 
   @@unique([classGroupId, studentId])
@@ -3076,6 +3078,8 @@ model SessionBooking {
   status            SessionBookingStatus        @default(PENDING)
   requestedAt       DateTime                    @default(now())
   resolvedAt        DateTime?
+  // Who answered it; null on an INSTANT booking, and on one declined because
+  // booking was switched off (REJECTED with no one here, D-BUG2-9).
   resolvedBy        String?
   // Y8 (D-Y08): the staff member who booked this one session for the student
   // from the session page ("This session only" on a future session) — a

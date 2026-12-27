@@ -58,7 +58,7 @@ import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { classDisplayName, sessionDisplayName, sessionKind, sessionLabelParts } from "../lib/session-label.ts";
 import { setSubjectScope } from "../lib/db/catalog.ts";
 import { newOneOffSessionSchema } from "../lib/validation/sessions.ts";
-import { slotAnswerCases } from "./lib/bug2-cases.ts";
+import { revisionReopenCases, slotAnswerCases } from "./lib/bug2-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -976,6 +976,7 @@ async function main() {
   check("Centre B's conflict universe holds none of Centre A's sessions", bOccupancy.every((row) => !sessionIds.has(row.sessionId ?? "")));
 
   await cleanup();
+  await revisionReopenCases(prisma, check);
   console.log(failures === 0 ? "\nAll one-off-sessions checks passed." : `\n${failures} one-off-sessions check(s) FAILED.`);
   if (failures > 0) process.exitCode = 1;
 }
