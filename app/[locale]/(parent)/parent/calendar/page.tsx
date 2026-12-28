@@ -32,7 +32,8 @@ import { dateKey, todayInTimezone } from "@/lib/scheduling";
  * can see. The child is one of `requireParentUser()`'s options (ACTIVE family
  * links, active profiles at accessible branches, F3) — the `?child=` param is
  * re-checked against that list, never trusted. No write path of any kind.
- * AA14 (A2): a session's row also shows what the child paid for it.
+ * AA14 (A2): a session's row also shows what the child paid for it. A private
+ * class's room is internal (D-W38): left out here, as on the child's calendar.
  */
 export default async function ParentCalendarPage({
   searchParams,
@@ -90,7 +91,7 @@ export default async function ParentCalendarPage({
     const payment = payments.get(row.sessionId);
     return {
       ...studentCalendarEntry(
-        row,
+        selected.workspace ? { ...row, roomName: null } : row,
         selected.centerName,
         locale,
         tCommon("none"),

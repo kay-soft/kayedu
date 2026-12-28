@@ -27,11 +27,13 @@ import { classesWithTeacher, onceEnrolledWithTeacher, studentSessionsWithTeacher
 import { findStudentsForTeacher } from "../../lib/db/teacher-students.ts";
 import { acceptOffer, answerSessionRequest } from "../../lib/db/request-offers.ts";
 import { scopedData } from "../../lib/db/tenant-scope.ts";
+import { formatMoney } from "../../lib/format.ts";
 import { LIMITS } from "../../lib/limits.ts";
 import { dateKey, zonedDateTimeToUtc } from "../../lib/scheduling.ts";
 import { classRequestPayload, sessionRequestPayload } from "../../lib/teacher-requests.ts";
 import { withStudyWorld, type StudyCatalog } from "./bug3-cases.ts";
 import { withFamilyWorld, type FamilyWorld, type Place, type StudentRecord } from "./go3b-world.ts";
+import { pageOutputs, type PageRequest } from "./page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./real-actions.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
@@ -44,7 +46,7 @@ import { readSource } from "./source.ts";
  * `check:isolation` `teacherReachIsolationCases` (notes 25, 29, 30);
  * `check:security` `teacherReachSourceCases` (note 25); `check:student-portal`
  * `studentSessionCases` (note 29) and `sessionNoteReaderCases` (note 28);
- * `check:parent` `parentSessionCases` (note 29); `check:approvals`
+ * `check:parent` `parentSessionCases` (note 29) and `parentRoomCases`; `check:approvals`
  * `requestAnswerCases` (notes 30, 31); `check:assistants` `assistantCases`
  * (notes 25, 27, 28). The adds and the removal run the page's own Server Actions.
  */
@@ -790,4 +792,111 @@ export function assistantCases(check: Check): void {
   // Overview and Earnings are the teacher's own totals, for whoever holds those rights (D-W41): not a session's price.
   const cut = files.filter((path) => /pricePerStudent|centerShare|teacherShare|branchPart|yourPart/.test(code(path)) && !/\/(earnings|overview)\//.test(path));
   check("no assistant page of a class or a session shows the cut", cut.length === 0, cut.join(", "));
+}
+
+// ── check:parent — a private class's room (28 Dec 2026, the founder's decision) ──
+
+/**
+ * A parent of a workspace student is told no room, on any page; a parent of a
+ * branch student sees it as before. The real pages run, and what is searched is
+ * the payload they send (`page-output.ts`), so a room that is only not drawn
+ * would still be found.
+ */
+export async function parentRoomCases(prisma: PrismaClient, check: Check): Promise<void> {
+  console.log("\nBUG5: a parent never sees the room of a teacher's private class\n");
+  await withFamilyWorld(prisma, "proom", async (w) => {
+    const child = await w.person("child", { first: "Lina" });
+    const parent = await w.person("mother", { intent: "PARENT" });
+    // The student's own invitation: every place the child studies at (GO3B).
+    await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
+
+    const studyAt = async (tag: string, workspace: boolean) => {
+      const at = await w.place(tag, { workspace });
+      await prisma.centerSettings.upsert({ where: { centerId: at.id }, update: { timezone: TZ }, create: { centerId: at.id, timezone: TZ } });
+      const [desk, teacher] = [await w.staff(at, "OWNER"), await w.staff(at, "TEACHER")];
+      const record = await w.studentAt(at, { userId: child.id });
+      const subjectName = `${w.run} ${tag} subject`;
+      const subject = await prisma.catalogSubject.create({ data: { nameEn: subjectName, nameAr: `${subjectName} عربي` } });
+      // Two rooms: a session takes its class's room, or has its own.
+      const [ofClass, own] = await Promise.all(["Alpha", "Beta"].map((name) => prisma.room.create({ data: scopedData(at.id, { name: `Room${name}-${w.run}-${tag}`, capacity: 0 }) })));
+      const klass = () =>
+        prisma.classGroup.create({
+          data: scopedData(at.id, {
+            startDate: dayOf(-30), endDate: dayOf(120), teacherId: teacher.id, subjectId: subject.id, price: 12_300, roomId: ofClass!.id,
+            ...(workspace ? { centerShareType: "PERCENTAGE" as const, centerShareValue: 0 } : { centerShareType: "FIXED" as const, centerShareValue: 2_500 }),
+          }),
+        });
+      const [mine, other] = [await klass(), await klass()];
+      await prisma.enrollment.create({ data: scopedData(at.id, { classGroupId: mine.id, studentProfileId: record.id, status: "ACTIVE" as const, enrolledAt: dayOf(-20), activeSince: dayOf(-20) }) });
+      const session = (classGroupId: string, offset: number, more: Partial<Prisma.SessionUncheckedCreateInput> = {}) =>
+        prisma.session.create({ data: scopedData(at.id, { classGroupId, teacherId: teacher.id, date: dayOf(offset), startTime: "16:00", endTime: "18:00", timezone: TZ, priceSnapshot: 12_300, ...more }) });
+      const [past, next, nextOwn, booked] = [await session(mine.id, -7), await session(mine.id, 2), await session(mine.id, 3, { roomId: own!.id }), await session(other.id, 4, { roomId: own!.id })];
+      await prisma.sessionBooking.create({ data: scopedData(at.id, { sessionId: booked.id, studentId: child.id, status: "CONFIRMED" as const }) });
+      const attendee = await createAttendance(
+        prisma,
+        { centerId: at.id, sessionId: past.id, studentProfileId: record.id, enrollmentId: null, isDropIn: false, recordedBy: desk.id },
+        { historicalBackfill: true, status: "PRESENT" },
+      );
+      await ensureDefaultPaymentMethods(prisma, at.id);
+      const [method] = await listActivePaymentMethods(prisma, at.id);
+      const paid = await prisma.$transaction((tx) => recordPayment(tx, at.id, attendee.id, method!.id, desk.id, { historicalBackfill: true }));
+      if (!paid.ok) throw new Error(`fixture: payment ${JSON.stringify(paid)}`);
+      return { at, record, subjectName, mine, sessions: { past, next, nextOwn, booked }, rooms: [ofClass!.name, own!.name] };
+    };
+    const [ws, branch] = [await studyAt("ws", true), await studyAt("br", false)];
+    type Study = typeof ws;
+
+    const P = "app/[locale]/(parent)/parent";
+    const pagesOf = (s: Study, locale: "en" | "ar"): (PageRequest & { name: string; shows: boolean })[] => {
+      const base = { userId: parent.id, locale };
+      const search = { child: s.record.id };
+      return [
+        { ...base, name: "schedule", file: `${P}/page.tsx`, search, shows: true },
+        // The calendar lists the sessions of the day that is open.
+        ...Object.values(s.sessions).map((row) => dateKey(row.date)).map((day) => ({ ...base, name: `calendar ${day}`, file: `${P}/calendar/page.tsx`, search: { ...search, month: day.slice(0, 7), day }, shows: true })),
+        ...Object.values(s.sessions).map((row) => ({ ...base, name: `session ${dateKey(row.date)}`, file: `${P}/sessions/[sessionId]/page.tsx`, params: { sessionId: row.id }, search, shows: true })),
+        // These say no room at a branch either.
+        { ...base, name: "classes", file: `${P}/classes/page.tsx`, search, shows: false },
+        { ...base, name: "a class", file: `${P}/classes/[classId]/page.tsx`, params: { classId: s.mine.id }, search, shows: false },
+        { ...base, name: "exams and homework", file: `${P}/assessments/page.tsx`, search, shows: false },
+        { ...base, name: "performance", file: `${P}/performance/page.tsx`, search, shows: false },
+      ];
+    };
+    const asked = (["en", "ar"] as const).flatMap((locale) => [ws, branch].flatMap((s) => pagesOf(s, locale).map((page) => ({ ...page, s, locale }))));
+    const prints = [ws, branch].flatMap((s) =>
+      ["app/[locale]/(print)/sessions/[id]/print/page.tsx", "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx"].map((file) => ({ file, userId: parent.id, params: { id: s.sessions.next.id } })),
+    );
+    const outputs = pageOutputs([...asked.map(({ file, userId, locale, params, search }) => ({ file, userId, locale, params, search })), ...prints]);
+    const opened = asked.map((page, index) => ({ ...page, ...outputs[index]! }));
+    const printed = outputs.slice(asked.length);
+    const has = (output: string, names: string[]) => names.some((name) => output.includes(name));
+    const named = (rows: { name: string }[]) => rows.map((row) => row.name).join(", ");
+    for (const locale of ["en", "ar"] as const) {
+      const [priv, open] = [ws, branch].map((s) => opened.filter((page) => page.s === s && page.locale === locale)) as [typeof opened, typeof opened];
+      const failed = [...priv, ...open].filter((page) => page.stopped.length > 0);
+      check(`[${locale}] every parent page opens, for the private class and for the branch's`, failed.length === 0, failed.map((page) => `${page.name}: ${page.stopped[0]}`).join(" | "));
+      const empty = [...priv, ...open].filter((page) => page.shows && !page.output.includes(page.s.subjectName));
+      check(`[${locale}] …and shows the child's sessions there`, empty.length === 0, named(empty));
+      const leaks = priv.filter((page) => has(page.output, ws.rooms));
+      check(`[${locale}] a parent of a workspace student gets no room name: not on a page, not in the data sent to the browser`, leaks.length === 0, named(leaks));
+      const hidden = open.filter((page) => page.shows && !has(page.output, branch.rooms));
+      const schedule = open.find((page) => page.name === "schedule")!;
+      check(
+        `[${locale}] a parent of a branch student still sees it: the class's room and a session's own, on the schedule, the calendar and each session`,
+        hidden.length === 0 && branch.rooms.every((name) => schedule.output.includes(name)),
+        named(hidden),
+      );
+      const paidText = formatMoney(12_300, locale);
+      check(`[${locale}] the child's own payment is on both schedules as before (AA14, A2)`, [priv, open].every((rows) => rows.find((page) => page.name === "schedule")!.output.includes(paidText)), paidText);
+    }
+
+    check("a session's two prints, the only ones with a room, do not open for a parent", printed.every((page) => page.stopped.some((why) => /^(redirect|notFound)/.test(why)) && !has(page.output, [...ws.rooms, ...branch.rooms])), JSON.stringify(printed.map((page) => page.stopped)));
+  });
+  const withRoom = sources("app/[locale]/(print)").filter((path) => /\brooms?(Names?)?\b/i.test(code(path)));
+  check("…and no other print reads a room", withRoom.length === 2 && withRoom.every((path) => path.endsWith("/sessions/[id]/print/page.tsx")), withRoom.join(", "));
+  const noticeTexts = ["en", "ar"].map((locale) => JSON.stringify(JSON.parse(read(`messages/${locale}.json`)).Notifications));
+  check(
+    "no notice has a room to say: not in its texts, its kinds or what is read for it",
+    noticeTexts.every((texts) => texts.length > 1_000 && !/\{room/i.test(texts)) && [...sources("lib/notifications"), "lib/db/notifications.ts"].every((path) => !/\brooms?(Names?|Ids?)?\b/i.test(code(path))),
+  );
 }

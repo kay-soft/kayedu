@@ -14,7 +14,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
 | BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
-| BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1) | done |
+| BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
 
 ## Needs your approval
 
@@ -28,10 +28,15 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - Why: a public profile now opens with no open class (note 23), and shows the teacher's photo. So a guest may load exactly that photo too, while the profile is not hidden. Any other photo still needs a listed class or revision there.
    - New name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The new rule has its own tests in `check:student-portal`.
 
-3. **BUG5, a private class's room on the parent's pages.** Nothing was changed; this is a proposal.
-   - What: a private workspace has one internal room, and its name is never shown to the student (D-W38). The parent's schedule and calendar still show it. The new session page does not.
-   - Why it needs you: the fix is three lines, but a test refuses the words it uses in the parent's page. File and test: `scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)", its last condition.
-   - Proposed: that condition becomes "the payment does not depend on the workspace"; the money rule itself stays as it is.
+3. **BUG5, a private class's room on the parent's pages. Approved and done** (28 Dec 2026): a parent sees that room nowhere now.
+   - File and test: `scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)", its last condition.
+   - What changed: the parent's schedule may ask "is this a private class?" to hide the room, and for nothing else. The money rule is as strict as before. The old and new text, and the proof, are in "BUG5 follow-up" at the end.
+   - Correction: this entry said that the student never sees that room. That is true for their own classes, not for number 4.
+
+4. **A student sees a private class's room on a single session they booked.** Nothing was changed; this is a proposal.
+   - What: on the student's own schedule and calendar, a booked single session in a private class shows the internal room's name. It is so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page hide it.
+   - Why it needs you: you asked that nothing else changes. No test forbids the fix.
+   - Proposed: hide it there too, on both pages, with a case like the parent's.
 
 ## Log template (append one section per prompt)
 
@@ -640,4 +645,46 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 - For review:
   1. **A teacher can check whether a phone number belongs to a student of their branch.** They then see the name, code, grade and system. That is what note 25 asks for, with a limit of 60 an hour and a switch for the Owner. The lawyer's paper (`docs/13`, section 7) now asks whether a phone should be allowed at all, or only a code.
   2. **A confirmed place on a one-time session now shows on the student's schedule**, whoever made it. Before, only a class's session or a revision did, and note 25 would have been invisible to the student.
-  3. The proposal under "Needs your approval", number 3.
+  3. Number 3 of "Needs your approval": approved and done, see the follow-up below.
+
+### BUG5 follow-up (28 Dec 2026) — a parent never sees a private class's room
+
+- Status: done. BUG5 itself is committed (`f33fd8b`). BUG6 was not started.
+- Asked by the founder: answer to number 3 of "Needs your approval". Decision D-BUG5-14.
+- Where a parent could see it, and now:
+
+| Place | Before | Now |
+|---|---|---|
+| Schedule | The room's name | No room |
+| Calendar, the list of a day | The room's name | No room |
+| Session page | No room (BUG5) | The same |
+| Classes and a class page | Never had a room, at a branch either | The same |
+| Notices | No text or data of a notice has a room | The same |
+| Prints | A session's two prints have a room, and do not open for a parent | The same |
+
+- The name is left out on the server, so it is not in the data sent to the browser either. A branch's rooms show as before. No question to the database was added.
+- Migration, seed, texts: none.
+- **The protected test, OLD -> NEW** (`scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)"). Its name and its three checks on real payments did not change. Only the last condition did:
+  - Old: `!/selected\.workspace/.test(read("app/[locale]/(parent)/parent/page.tsx"))`. The parent's schedule never asks whether the place is a private class.
+  - New: `!/selected\.workspace|hideRoom/.test(moneyPart)`. `moneyPart` is the same file without three exact pieces of code, the ones that hide the room: `{ hideRoom: selected.workspace }`, `{ hideRoom }: { hideRoom: boolean }`, and `roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),`. The schedule may ask it for the room alone. The question anywhere else, by the old name or the new one, still fails.
+- **Proof that it is as strict.** The money rule was broken on purpose, one way at a time, in copies of the code. Old test: on the code as it was. New test: on the code as it is.
+
+| What was broken | Old test | New test |
+|---|---|---|
+| The paid amount hidden on a private class | Fails | Fails |
+| The purchases hidden for a private class | Fails | Fails |
+| Another student's payment is read | Fails | Fails |
+| The payment is read without its branch or workspace | Fails | Fails |
+| A share goes out with the amount (caught by the test just before it) | Fails | Fails |
+| The amount hidden through the new `hideRoom`, on a session to come | Not possible before | Fails |
+| The same, on a past session | Not possible before | Fails |
+| `selected.workspace` read under another name | Not run | Fails |
+
+- **Case added:** `parentRoomCases` in `scripts/lib/bug5-cases.ts`, run by `check:parent` (13 checks, English and Arabic). It runs the real parent pages and searches **everything they send to the browser** (`scripts/lib/page-output.ts`, new). A parent of a private class's student gets no room name; a parent of a branch's student sees the class's room and a session's own; both see what the child paid. On the code before the fix it failed, and named the schedule and the calendar only. With the fix removed from the schedule or from the calendar, or with a branch's room hidden too, it fails again. The session page has two guards since BUG5: with one off nothing reaches the parent and this case still passes (`check:student-portal` fails for the reader's own), with both off it fails.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87. On a throwaway local database: `check:parent` 260, `check:workspaces` 557, `check:student-portal` 345, `check:isolation` 83, `check:notifications` 314: none failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev; nothing looked at in a browser.
+- Docs changed: `docs/00` (§4.5, D-BUG5-14), `docs/02` (§11), `docs/03`, `docs/04` (§25.4). The Privacy page and `docs/13` never said that a parent sees a room, so they stay as they are.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As a parent whose child is in a teacher's private class, choose that class's place. Schedule, then Calendar and a day with a session. Expected: teacher, time and what was paid; no room.
+  2. Choose a branch of the same child. Expected: the room shows as before.
+- For review: number 4 of "Needs your approval", found while testing this.

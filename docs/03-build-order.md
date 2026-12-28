@@ -1555,7 +1555,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG5 — Teachers and students, day to day (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG5-1…13.
+Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG5-1…14.
 
 **Built:** migration `20270102090000_bug5_teacher_adds_students` (additive), on staging and dev; a teacher adds a student to their own class or session, found by the whole code or phone or registered new, with a permission an Owner can switch off, and never with money; Remove from class, and what a student came as, on the student's page; the price, the branch's part and the teacher's part in a session's details; both notes on the branch's session page, read only; a session's own page for the student and the parent; Sessions → Requested; a notice to the teacher for every answer; the Branches page's requests in pop-ups.
 

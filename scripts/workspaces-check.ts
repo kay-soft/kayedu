@@ -1979,12 +1979,18 @@ async function workspaceMoney(fx: {
     childPaid.size === 1 && paidRow?.amount === 20_000 && paidRow.state === "PAID" && Object.keys(paidRow).sort().join() === "amount,state",
     JSON.stringify([...childPaid]),
   );
+  // BUG5 (28 Dec 2026, OLD -> NEW, the founder's): "the parent's schedule never
+  // asks whether the place is a workspace" → "…asks it for the room alone". The
+  // three places below are the whole of that question; anywhere else — so
+  // anything about the payment — still fails, by either name.
+  const ROOM_ONLY = ["{ hideRoom: selected.workspace }", "{ hideRoom }: { hideRoom: boolean }", "roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),"];
+  const moneyPart = ROOM_ONLY.reduce((text, part) => text.replace(part, ""), read("app/[locale]/(parent)/parent/page.tsx"));
   check(
     "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)",
     (await childSessionPayments(prisma, ws, s1, [freshId])).size === 0 &&
       (await childSessionPayments(prisma, branchId, s2, [freshId])).size === 0 &&
       (await childSessionPayments(prisma, otherId, s2, [freshId])).size === 0 &&
-      !/selected\.workspace/.test(read("app/[locale]/(parent)/parent/page.tsx")),
+      !/selected\.workspace|hideRoom/.test(moneyPart),
   );
 
   // ── 14r. Audit: the branches' actions, ids only ─────────────────────────

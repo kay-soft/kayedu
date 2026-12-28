@@ -89,13 +89,15 @@ type PastRow = {
  * what the child can see" true by construction: a parent never sees anything
  * this module doesn't already expose to the student themselves — except, since
  * AA14 (A2, the user's decision), the child's own paid amounts and purchases
- * (`lib/db/child-money.ts`), at a workspace too.
+ * (`lib/db/child-money.ts`), at a workspace too. A private class's room is
+ * internal (D-W38), so it is left out here, before anything is sent.
  */
 async function loadChildSchedule(
   centerId: string,
   studentProfileId: string,
   timeZone: string,
   locale: string,
+  { hideRoom }: { hideRoom: boolean },
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
   const now = new Date();
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
@@ -137,7 +139,7 @@ async function loadChildSchedule(
     startTime: row.startTime,
     endTime: row.endTime,
     ...sessionLabelParts(locale, row),
-    roomName: row.room?.name ?? row.classGroup?.room?.name ?? null,
+    roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),
     teacherName: names.get(row.teacherId) ?? "—",
     bookingStatus,
     movedFrom: row.rescheduledFrom,
@@ -270,7 +272,7 @@ export default async function ParentPage({
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
   const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
-    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale),
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace }),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
       sameChild(session.children, selected).map(async (place) => {

@@ -1740,7 +1740,7 @@ A **Classes with you** card: each class the student is in now, with the day they
 
 ### 25.4 A session, for the student and the parent (D-BUG5-10)
 
-`components/student/session-detail.tsx`, one component for both: `PageHeader` with Back and one phase badge (Upcoming info, Live success, Ended neutral; Cancelled danger; Requested warning), then two columns from `lg`: **When and where**; beside it **Your attendance** (the status badge in the fixed colours, how they came, the check-in time, the payment) and **Note for students**. The parent's page has the child's name under the title. On the schedule, the title of a session is the link (44px tall on a phone); in the calendar's list the whole row is, unless it has buttons.
+`components/student/session-detail.tsx`, one component for both: `PageHeader` with Back and one phase badge (Upcoming info, Live success, Ended neutral; Cancelled danger; Requested warning), then two columns from `lg`: **When and where**; beside it **Your attendance** (the status badge in the fixed colours, how they came, the check-in time, the payment) and **Note for students**. The parent's page has the child's name under the title. A private class shows no room on this page, nor on any other parent page (D-BUG5-14). On the schedule, the title of a session is the link (44px tall on a phone); in the calendar's list the whole row is, unless it has buttons.
 
 ### 25.5 Requests (D-BUG5-9, -11, -13)
 
