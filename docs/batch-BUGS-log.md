@@ -14,6 +14,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
 | BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
+| BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1) | done |
 
 ## Needs your approval
 
@@ -26,6 +27,11 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - File and test: `scripts/public-check.ts`, "a guest's teacher photo needs a listed class there (no probing who works where)".
    - Why: a public profile now opens with no open class (note 23), and shows the teacher's photo. So a guest may load exactly that photo too, while the profile is not hidden. Any other photo still needs a listed class or revision there.
    - New name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The new rule has its own tests in `check:student-portal`.
+
+3. **BUG5, a private class's room on the parent's pages.** Nothing was changed; this is a proposal.
+   - What: a private workspace has one internal room, and its name is never shown to the student (D-W38). The parent's schedule and calendar still show it. The new session page does not.
+   - Why it needs you: the fix is three lines, but a test refuses the words it uses in the parent's page. File and test: `scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)", its last condition.
+   - Proposed: that condition becomes "the payment does not depend on the workspace"; the money rule itself stays as it is.
 
 ## Log template (append one section per prompt)
 
@@ -523,3 +529,115 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   4. Open Explore signed out. Expected: the branch is not there.
 - For review:
   1. **Pictures, unchanged:** a signed-in person who already knows a branch's internal id can still load its logo, a class cover or a teacher's photo by its address, listed or not. It was so before BUG4 and staff pages use it. No page gives them that id.
+
+---
+
+## BUG5 — Teachers and students, day to day
+
+- Status: done. BUG4 and its follow-up were committed (`fc77b61`, `b1900d0`) and the tree was clean when this started. BUG6 was not started.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 25. A teacher adds students to their own class or session | Done | It did not exist | A class or a session as a teacher → **Add a student**; Settings → Permissions → Teacher |
+| 26. A student's page, for the teacher | Done | The page listed sessions only | Students → a student → **Classes with you** |
+| 27. The cut, in the session's details | Done | The teacher's page showed only their total | A session as its teacher; the same session as the Owner |
+| 28. Both notes, only the teacher writes | Done | The branch's page showed one note, and staff could write the other | The branch's session page → **Notes** |
+| 29. A student opens a session | Done, the parent too | A session on the schedule was not a link | My schedule, Calendar, a class → a session's title |
+| 30. Sessions tab: Requested | Done | Session requests were only among "My requests" under Classes | Sessions → **Requested** |
+| 31. Tell whoever asked | Done, five were missing | **Proven:** the writers that answer a teacher's request told nobody | The bell, after a request is accepted or declined |
+| 32. Requests in a pop-up | Done | The Branches page drew the whole form inside the card | Branches → **Request a class** |
+
+- What changed:
+  - **A teacher adds a student** by the whole code or the whole phone, or by name among the students they already teach there. Or registers a new one: both names, phone, grade and system. The branch gets a notice. The student shows as not paid.
+  - **Never money.** No payment, price or attendance can be written from these screens. A test follows every file they use.
+  - **Remove from class** ends the enrolment from now on. Past attendance and payments stay. The branch and the student get a notice.
+  - **The price, the branch's part and the teacher's part**, for each student, in a session's details: for its teacher, and for staff who may see profit.
+  - **A session has its own page** for the student and the parent: when, where, who, the note for students, the student's status, the check-in time and what was paid.
+  - **Every answer to a teacher's request sends a notice**, and pressing it opens the list with that request.
+  - Requesting a class or a session at another branch opens a pop-up. What was typed survives a language or theme switch.
+- Note 31, who was told already and who is now:
+
+| Request | Accepted | Declined |
+|---|---|---|
+| Student: join a class | Already | Already |
+| Student: a single session | Already | Already |
+| Student: a revision | Already | Already |
+| Teacher: a new class | **Added** | **Added** |
+| Teacher: a new session, a revision too | **Added** | **Added** |
+| Teacher: move a session | **Added** | **Added** |
+| Teacher: cancel a session | **Added** | **Added** |
+| Teacher: end a class | **Added** | **Added** |
+| The branch changed something (AA14) | Already, with the confirm step | Already |
+
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the permission is on for the Teacher role at every branch, and is not one of an assistant's rights.
+  - 2: finding needs a press on **Find**, not typing alone. 60 codes or numbers an hour for each teacher; 120 adds and removals an hour. Both are on `/admin/limits`. The result never shows a phone.
+  - 3: for a new student everything is required. A phone that is already on a student of that branch shows that student instead.
+  - 4: a student added to one session gets a confirmed booking. The desk checks them in and takes the money. It works until the session ends, also while it runs.
+  - 5: a clash with the student's other classes is not asked. **Staff are not asked either when they add a student,** so the rule is the same.
+  - 6: the student who is added is not told; the class is on their schedule at once. The one who is removed is told.
+  - 7: the parts are of the full price. A discount shows on the payment. A session that has ended shows what its payments froze.
+  - 8: notes that staff wrote before stay as they are.
+  - 9: a teacher who accepts the branch's changed version is not told about their own answer. A decline does not say that they were blocked.
+  - 10: a correction from Present to Late does not move the check-in time. A session the branch added after its day shows none. In a private class a student sees no money, as before.
+  - 11: requests about a class stay under Classes → My requests.
+  - 12: after a removal, the teacher keeps the student's page only while there is a class or a past session together.
+  - 13: each branch keeps its own draft.
+- Migration: `20270102090000_bug5_teacher_adds_students`: seven kinds of notice, and one permission row for each existing branch. Applied to staging and then dev; both match the schema.
+
+| Database | Branches | Rows of the new permission, before → after | All permission rows, before → after |
+|---|---|---|---|
+| Staging | 25 | 0 → 25 | 2300 → 2325 |
+| Dev | 6 | 0 → 6 | 552 → 558 |
+
+  No other row changed, and no private workspace got one. The code on Vercel ignores a permission it does not know, and no notice of a new kind exists until this code runs.
+- Seed: nothing to add. A new branch gets the permission with the others, and the seeded requests (Mona's move, Hesham's changed session) fill the new tab. `docs/dev-accounts.md` says what to try. Not run.
+- Student pages, questions to the database before → after, on a local database (two branches with 6 classes and 36 sessions each). These are the page's own, without the menu and the bell:
+
+| Page | Before | After |
+|---|---|---|
+| My schedule | 52 | 52 |
+| My schedule, one day | 52 | 52 |
+| Calendar | 41 | 41 |
+| My classes, one class | 18 | 18 |
+| A session (new) | none | 23 |
+| Parent: schedule | 41 | 41 |
+| Parent: calendar | 23 | 23 |
+| Parent: a class | 14 | 14 |
+| Parent: a session (new) | none | 20 |
+
+- Checks run:
+  - `tsc`, `eslint` (0 errors; one old warning in a file BUG5 did not change, and those of the scratch files in `tmp/ui1`, which git ignores), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:permissions` 222, `check:security` 105, `check:isolation` 83, `check:teacher-portal` 143, `check:student-portal` 345, `check:enrollment` 144, `check:approvals` 237, `check:notifications` 314, `check:parent` 247, `check:assistants` 199: none failed.
+  - Also, because this touches them: `check:workspaces` 557, `check:admin` 429, `check:people` 327, `check:reception` 129, `check:class-creation` 211, `check:session-lifecycle` 190, `check:export` 98, `check:account` 149, `check:public` 132, `check:assessments` 563, `check:one-off-sessions` 120, `check:classes` 63, `check:audit-retention` 43, `check:filters` 18, `check:gate-fixtures` 14, `check:timezone` 84, `check:visibility` 68, `check:performance` 6, `check:settlements` 128, `check:payments` 150, `check:catalog` 221, `check:branches` 68, `check:class-periods` 152, `check:phone-verification` 135, `check:phone-match` 153, `check:workbooks` 206, `check:analytics` 100, `check:ratings` 22, `check:config` 22, `check:rooms` 124, `check:card-layout` 136: none failed.
+  - **The new tests catch what they are for:** 18 rules were broken on purpose, one at a time, in copies of the code. At first two got through because a case was missing (**Find** on another teacher's session, and another student's attendance), and a third because the database rows already protect it twice. All three have a test now, and a gate fails for each of the 18.
+  - The server code of each changed page of the student, the parent, the teacher and the branch was run once on the local database, with the texts replaced by their keys: no error.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug5-cases.ts`, used by nine gates, with the three cases the prompt asks for: a teacher cannot reach a student by part of a name, another branch's code or another teacher's class; no money writer is reachable; a parent opens a session only where GO3B allows.
+  - Written, not run: `e2e/teacher.spec.ts` (the Requested tab; the two pop-ups; new: a teacher adds a student by code, and the student opens the session), `e2e/student-notes-parents.spec.ts` (the note on the session's own page).
+- Assertions changed:
+  - `scripts/student-portal-check.ts`, two about the note for students: "for everyone (the teacher and branch staff alike)" → "for the session's own teacher too", and the wrong-branch case now has a teacher. Staff no longer write it (OLD → NEW 2).
+  - `scripts/lib/bug3-cases.ts`, "every action that registers one does it once for each form": two actions → three, each by name (OLD → NEW 1).
+  - `scripts/design-check.ts`, not a protected one: a draft's name can be a prop, and a page that only redirects needs no title and no Back.
+  - "A teacher never sees the branch's part" (OLD → NEW 3) had no test. There are new ones for who sees it.
+- Docs changed: `CLAUDE.md`, `docs/00` (§3, §4.2, §4.3, §5.1), `docs/01`, `docs/02` (§2, §6, §11.2), `docs/03`, `docs/04` (§11.65, §25 new), `docs/06`, `docs/13`, `docs/dev-accounts.md`. **The Privacy page, in both languages:** what a teacher can find and register, and what a student and a parent now see. The Owner's export needs nothing new: BUG5 keeps no new kind of record.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `teacher.downtown@…`, open a class → **Add a student**. Type a student's whole code. Expected: name, code, grade and system, no phone. **Add**. Expected: "Added", and the student is in the class.
+  2. The same with one digit less. Expected: a line asks for the whole code or number. Type the name of a student Mona does not teach. Expected: "No student found".
+  3. **Register a new student**, with the phone of a student of this branch. Expected: that student is shown, and nobody is registered. Then a new phone. Expected: registered and added.
+  4. As `manager.downtown@…`, open the bell. Expected: one notice for each act above. Open the class: the student is there, not paid.
+  5. Open one of Mona's sessions → **Add a student**. As `receptionist.downtown@…`, open it at the desk. Expected: the student is under booked, not arrived. Check them in and take the payment.
+  6. As Mona, open that student → **Remove from class**. Expected: a question that says what stays; then the class is gone from the card and the past sessions are still there. Sign in as the student. Expected: a notice.
+  7. As `owner.center60@…`, Settings → Permissions: switch off **Add and remove students in own classes**. Expected: Mona has neither button.
+  8. A session as its teacher, then as the Owner, then as a receptionist. Expected: price, the branch's part, the teacher's part for the first two, nothing for the third. A session with a paid student that has ended shows the same numbers as its receipt.
+  9. As `teacher.downtown@…`, write both notes on a session to come. As the manager, open it. Expected: both notes, no field to write in.
+  10. As `student.downtown@…`, open a session to come and a past one, from the schedule, the calendar and the class. Expected: the note for students, the status, the check-in time and the payment; never the other note.
+  11. The same as `parent.family@…`. Then change the `child` in the address to another id. Expected: page not found.
+  12. As `teacher.shared@…`, Sessions → **Requested**. Expected: the session Downtown changed is first. Decline a request of Mona's as the manager. Expected: Mona gets a notice, and pressing it opens the list.
+  13. As `teacher.downtown@…`, Branches → **Request a class** at Nasr City. Expected: a pop-up. Type something and switch the language. Expected: it opens again with what was typed.
+- For review:
+  1. **A teacher can check whether a phone number belongs to a student of their branch.** They then see the name, code, grade and system. That is what note 25 asks for, with a limit of 60 an hour and a switch for the Owner. The lawyer's paper (`docs/13`, section 7) now asks whether a phone should be allowed at all, or only a code.
+  2. **A confirmed place on a one-time session now shows on the student's schedule**, whoever made it. Before, only a class's session or a revision did, and note 25 would have been invisible to the student.
+  3. The proposal under "Needs your approval", number 3.

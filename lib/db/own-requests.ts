@@ -1,4 +1,4 @@
-import type { ChangeRequestStatus, PrismaClient } from "@prisma/client";
+import type { ChangeRequestStatus, ChangeRequestType, Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:approvals` calls this module
 // directly, outside the Next.js runtime.
@@ -29,26 +29,70 @@ const AWAITING_TEACHER: ChangeRequestStatus = "AWAITING_TEACHER";
 const WAITING: ChangeRequestStatus[] = ["PENDING", AWAITING_TEACHER];
 /** More than any teacher keeps waiting at one branch; a flood never grows the page. */
 const PER_BRANCH = 100;
+/** BUG5 (note 30) — what the Sessions page's Requested tab lists; class requests stay on Classes. */
+export const SESSION_REQUEST_TYPES: ChangeRequestType[] = ["NEW_SESSION", "RESCHEDULE_SESSION", "CANCEL_SESSION"];
 
 export async function ownPendingRequests(db: PrismaClient, teacherUserId: string) {
   await expireOwnOffers(db, teacherUserId);
-  const branches = await db.center.findMany({
-    where: { ...ACCESSIBLE_CENTER, changeRequests: { some: { requestedBy: teacherUserId, status: { in: WAITING } } } },
+  return ownRequests(db, { requestedBy: teacherUserId, status: { in: WAITING } });
+}
+
+/**
+ * BUG5 (note 30, D-BUG5-11) — every session this teacher asked for, whatever
+ * became of it: a new one, a move, a cancellation; at the branches they teach at
+ * and the ones they only asked. The ones the branch changed come first, then the
+ * newest. `branchId` is the page's Place filter. The caller has moved the offers
+ * past their time (`expireOwnOffers`).
+ */
+export async function ownSessionRequests(db: PrismaClient, teacherUserId: string, branchId?: string) {
+  return ownRequests(db, { requestedBy: teacherUserId, type: { in: SESSION_REQUEST_TYPES } }, branchId);
+}
+
+/** How many of them wait for an answer — the tab's count. */
+export async function countWaitingSessionRequests(db: PrismaClient, teacherUserId: string, branchId?: string): Promise<number> {
+  const where = { requestedBy: teacherUserId, type: { in: SESSION_REQUEST_TYPES }, status: { in: WAITING } };
+  const branches = await branchesWith(db, where, branchId);
+  const counts = await Promise.all(branches.map((branch) => db.changeRequest.count({ where: scopedWhere(branch.id, where) })));
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
+/**
+ * BUG5 (note 31) — where a notice about one of this teacher's own requests goes:
+ * what kind it is and at which branch. Null for anyone else's.
+ */
+export async function ownRequestPlace(db: PrismaClient, teacherUserId: string, requestId: string) {
+  const request = await db.changeRequest.findFirst({
+    where: { id: requestId, requestedBy: teacherUserId, center: ACCESSIBLE_CENTER },
+    select: { type: true, centerId: true },
+  });
+  return request && { centerId: request.centerId, kind: SESSION_REQUEST_TYPES.includes(request.type) ? ("session" as const) : ("class" as const) };
+}
+
+/** This account's own rows only: `requestedBy` is on every filter. */
+type OwnRequestWhere = Prisma.ChangeRequestWhereInput & { requestedBy: string };
+
+function branchesWith(db: PrismaClient, where: OwnRequestWhere, branchId?: string) {
+  return db.center.findMany({
+    where: { ...ACCESSIBLE_CENTER, ...(branchId ? { id: branchId } : {}), changeRequests: { some: where } },
     select: { id: true, name: true, nameEn: true },
   });
-  const perBranch = await Promise.all(branches.map((branch) => pendingAt(db, branch, teacherUserId)));
+}
+
+async function ownRequests(db: PrismaClient, where: OwnRequestWhere, branchId?: string) {
+  const branches = await branchesWith(db, where, branchId);
+  const perBranch = await Promise.all(branches.map((branch) => requestsAt(db, branch, where)));
   const first = (row: { status: ChangeRequestStatus }) => (row.status === AWAITING_TEACHER ? 0 : 1);
   return perBranch
     .flat()
     .sort((a, b) => first(a) - first(b) || b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
 }
 
-export type OwnPendingRequest = Awaited<ReturnType<typeof ownPendingRequests>>[number];
+export type OwnRequest = Awaited<ReturnType<typeof ownRequests>>[number];
 
-async function pendingAt(db: PrismaClient, branch: { id: string; name: string; nameEn: string | null }, teacherUserId: string) {
+async function requestsAt(db: PrismaClient, branch: { id: string; name: string; nameEn: string | null }, where: OwnRequestWhere) {
   const rows = (
     await db.changeRequest.findMany({
-      where: scopedWhere(branch.id, { requestedBy: teacherUserId, status: { in: WAITING } }),
+      where: scopedWhere(branch.id, where),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: PER_BRANCH,
     })

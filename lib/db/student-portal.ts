@@ -23,7 +23,7 @@ import {
 } from "../scheduling.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE, discoverableBy } from "./platform.ts";
-import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
+import { BOOKABLE_NOW_SELECT, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import type { SessionLabelSource } from "../session-label.ts";
@@ -402,15 +402,13 @@ async function bookedUpcoming(
       ...bookingWhere,
       status: { in: SCHEDULE_BOOKING_STATUSES },
       // AA10 (D-AA10-6): a booking made through a workspace's registration
-      // link shows too — in a live workspace, where a one-time session can be
-      // booked (it is booked like a revision, `linkBookSession`).
-      OR: [
-        { center: ACCESSIBLE_CENTER, session: BOOKABLE_SESSION },
-        { center: LIVE_WORKSPACE, session: { status: "SCHEDULED" as const, closedAt: null, rescheduledToId: null } },
-      ],
+      // link shows too, in a live workspace. A one-time session counts at both:
+      // a link books one there, and a teacher adds a student to one at a branch
+      // (BUG5, D-BUG5-4). A PENDING one still answers to `isBookableNow` below.
+      OR: [{ center: ACCESSIBLE_CENTER }, { center: LIVE_WORKSPACE }],
       // Bookings across branches: a floor safe in any frozen zone; each row
       // is then judged in its own session's zone below.
-      session: { date: { gte: earliestTodayAnywhere(now) } },
+      session: { status: "SCHEDULED", closedAt: null, rescheduledToId: null, date: { gte: earliestTodayAnywhere(now) } },
     },
     orderBy: [{ session: { date: "asc" } }, { session: { startTime: "asc" } }],
     take: 100,

@@ -1366,7 +1366,7 @@ A form dialog is a full-screen sheet below `sm`; only `narrow` is a bottom sheet
 
 ### 11.65 Note for students, Now, and Performance (AA12 — D-AA12-4, D-AA12-5, D-AA12-9, D-AA12-12)
 
-- **Note for students card** (`components/shared/student-note-card.tsx`) — a Card titled "Note for students"; its description says who sees it and until when ("…until the session starts (<time>)"). Before the start: a 3-row textarea (`dir="auto"`, 500 characters, the limit under it), **Save note** at the start edge, success "Saved — the students see it on their schedule." After the start, or on a cancelled / moved / closed session: the note as text with a `MessageSquareText` icon, or "No note for students." It sits above "Note for the branch" on the teacher's page and in the side column of the branch's session page. On the assistant's class page each upcoming session row has a native disclosure "Note for students" (44px summary) holding the same form, a brand dot when one is set. AA3: the form keeps a draft (`student-note-<sessionId>`).
+- **Note for students card** (`components/shared/student-note-card.tsx`) — a Card titled "Note for students"; its description says who sees it and until when ("…until the session starts (<time>)"). Before the start: a 3-row textarea (`dir="auto"`, 500 characters, the limit under it), **Save note** at the start edge, success "Saved — the students see it on their schedule." After the start, or on a cancelled / moved / closed session: the note as text with a `MessageSquareText` icon, or "No note for students." It sits above "Note for the branch" on the teacher's page. The branch's session page shows both notes read only (BUG5, §25.3). On the assistant's class page each upcoming session row has a native disclosure "Note for students" (44px summary) holding the same form, a brand dot when one is set. AA3: the form keeps a draft (`student-note-<sessionId>`).
 - **The dot** (`components/student/session-note-detail.tsx`) — on a schedule row, a `size-2` brand dot and "Has a note" as a disclosure summary (44px below `md`); opened, the note in a bordered `surface-subtle` box. Nothing else on the row changes; no notice.
 - **Now** (`components/student/schedule-now.tsx`) — a Card at the top of the student's and parent's schedule only while a session runs: a `Radio` icon in present green, each row on a `success-bg` tint with a `success/30` border, the session's time range, and a badge — Present (green), Late (amber) or "Not checked in yet" (neutral; never red while it runs). Past rows of a running session carry a green **Live** badge; "Not marked yet" is a neutral badge.
 - **Performance** (`components/student/performance-view.tsx`) — three cards: Last 10 sessions (full width) then Last 5 exams and Last 5 homework (two columns from `xl`, stacked below). Each opens with a headline: the figure in `text-2xl` on a `surface-subtle` box and, at the end edge, an arrow and "Up/Down N points from M%" — up in success green, down in danger red, same neutral; "Nothing before to compare with yet." when there is no earlier window. Rows are the schedule's row shape (date, class, place — a workspace tagged "Private class" — and the status badge or the score, `ScoreDisplay size="sm"`). No money anywhere.
@@ -1717,3 +1717,32 @@ On `/admin/centers/[id]`, a card with the state in words and one button: **Suspe
 ### 24.7 A profile with nothing open (D-BUG4-11)
 
 The same header as always, then an `EmptyState` "No open classes yet". Its own teacher sees an amber line above it when nobody else can open the page (hidden, or no listed branch), with **Edit my profile**.
+
+## 25. Teachers and students, day to day (BUG5)
+
+### 25.1 Add a student, by the teacher (D-BUG5-2, -3)
+
+`components/teacher/add-own-student.tsx`, an outline button (`UserPlus`) in the header of the teacher's class and session pages. One dialog with two faces:
+
+- **Find** (narrow): one field, "Student code or phone", with its hint, and **Find** beside it from `sm`, under it on a phone. It never searches while typing. A result is a bordered row: the name, the code (LTR) with the grade and system in 12px muted, and **Add**; or a neutral badge (**In the class**, **In this session**, **Not active here**). Once added, a success badge stands where the button was. The question about another grade or system opens inside the row, with the row's own Continue and Cancel.
+- **Register a new student**: both names, the phone, the grade and the system, all required; **Find a student instead** goes back. A phone that is already here returns to Find, with a blue message over that student.
+
+What was typed is kept across a language or theme switch. Under the title, one sentence says that the branch is told and that only the branch takes the money.
+
+### 25.2 The student's page, for the teacher (D-BUG5-12)
+
+A **Classes with you** card: each class the student is in now, with the day they joined, and **Remove from class** (outline, `UserMinus`) behind a question that says what stays. In the sessions list, the words **Enrolled** or **One session only** stand beside the attendance badge.
+
+### 25.3 The cut and the notes in a session's details (D-BUG5-7, -8)
+
+- **For each student**: three `DetailRow`s, the price, the branch's part and the teacher's part ("Your part" on the teacher's page). The branch's page shows them to who may see profit.
+- **Notes** on the branch's session page: one card, the Note for students and the Note for the branch, each under its own label, or "No note". Text only, no field.
+
+### 25.4 A session, for the student and the parent (D-BUG5-10)
+
+`components/student/session-detail.tsx`, one component for both: `PageHeader` with Back and one phase badge (Upcoming info, Live success, Ended neutral; Cancelled danger; Requested warning), then two columns from `lg`: **When and where**; beside it **Your attendance** (the status badge in the fixed colours, how they came, the check-in time, the payment) and **Note for students**. The parent's page has the child's name under the title. On the schedule, the title of a session is the link (44px tall on a phone); in the calendar's list the whole row is, unless it has buttons.
+
+### 25.5 Requests (D-BUG5-9, -11, -13)
+
+- **Sessions → Requested**: a fourth pill with its count. A card for each request: its kind, the class, what was asked, the state badge (`REQUEST_STATUS_BADGE`: waiting warning, accepted success, declined danger, the rest neutral), then **See the changes** or **Withdraw**. A request the branch changed has an amber border.
+- **Branches**: **Request a class** and **Request a session** open the request form in a `DialogShell`; the card keeps its size.

@@ -141,6 +141,9 @@ export const LIMITS = {
   studentPhoneChangePerStudent: guard("identity", "student", HOUR, 3),
   // GO3: answering "That's me" / "Not me", undoing, sending a new number.
   phoneAnswerPerUser: guard("identity", "account", HOUR, 40),
+  // BUG5 (D-BUG5-2): how often one teacher may look a student of the branch up
+  // by exact code or phone. Codes are short, so trying them one by one is slow.
+  teacherStudentLookupPerUser: guard("identity", "account", HOUR, 60),
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
@@ -174,6 +177,8 @@ export const LIMITS = {
   teachRequestPerIp: rate("teachHere", "ip", DAY, 30),
   // AA14 (U3): which rooms are free, asked as a teacher fills in a request.
   roomAvailabilityPerUser: rate("teachHere", "account", HOUR, 120),
+  // BUG5: students a teacher adds to, registers for or takes off their own classes and sessions.
+  teacherStudentChangePerUser: rate("teachHere", "account", HOUR, 120),
   // W8b, W10, W5: a premium teacher's workspaces.
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),

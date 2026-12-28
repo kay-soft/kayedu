@@ -2,7 +2,7 @@ import type { Payment, Prisma, PrismaClient, Session, SessionCutChange } from "@
 
 // Relative imports on purpose — the gates exercise this module directly,
 // outside the Next.js runtime (like lib/db/payments.ts and lib/db/sessions.ts).
-import { centerCutError, discountedSplit, type CenterCutError } from "../money.ts";
+import { centerCutError, discountedSplit, splitShare, type CenterCutError, type ShareSplit } from "../money.ts";
 import { displayName, localPersonName, type PersonNameValues } from "../person-name.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import { CONFLICT_POLICY, dateKey, decideConflicts, findSessionConflicts } from "../scheduling.ts";
@@ -165,6 +165,41 @@ function effectiveCut(row: {
     classCenterShareType: row.classGroup?.centerShareType ?? null,
     classCenterShareValue: row.classGroup?.centerShareValue ?? null,
   });
+}
+
+/**
+ * BUG5 (note 27, D-BUG5-7) — what one student pays for this session, and the
+ * branch's and the teacher's part of it, at the full price (a discount comes off
+ * later). For the session's own teacher and for staff who may see shares; never
+ * for an assistant, a student or a parent.
+ *
+ * While the session can take a payment: the cut the next one freezes. After
+ * that, only what its payments froze (rule 2) — a class's cut of today says
+ * nothing about a session already over — and null when none stands, or when they
+ * were recorded under different cuts (the receipt then lists each).
+ */
+export function pricePerStudent(
+  session: Parameters<typeof effectiveCut>[0] & {
+    priceSnapshot: number;
+    status: string;
+    closedAt: Date | null;
+    rescheduledToId: string | null;
+    attendees: { payments: { voided: boolean; refunded: boolean; priceSnapshot: number; centerShareSnapshot: number; discountCenterPartSnapshot: number }[] }[];
+  },
+): ({ price: number } & ShareSplit) | null {
+  if (session.status !== "CANCELLED" && session.closedAt === null && session.rescheduledToId === null) {
+    const cut = effectiveCut(session);
+    return cut && session.priceSnapshot > 0
+      ? { price: session.priceSnapshot, ...splitShare(session.priceSnapshot, cut.type, cut.value) }
+      : null;
+  }
+  const frozen = session.attendees
+    .flatMap((attendee) => attendee.payments)
+    .filter((payment) => !payment.voided && !payment.refunded)
+    .map((payment) => ({ price: payment.priceSnapshot, centerShare: payment.centerShareSnapshot + payment.discountCenterPartSnapshot }));
+  const [first] = frozen;
+  if (!first || frozen.some((row) => row.price !== first.price || row.centerShare !== first.centerShare)) return null;
+  return { ...first, teacherShare: first.price - first.centerShare };
 }
 
 const STUDENT_NAME_SELECT = {

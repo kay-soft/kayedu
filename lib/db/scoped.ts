@@ -1758,7 +1758,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         prisma.sessionBooking.findMany({
           where: scopedWhere(centerId, { sessionId, status: CONFIRMED_BOOKING }),
           orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
-          select: { id: true, studentId: true, sessionAttendeeId: true },
+          select: { id: true, studentId: true, sessionAttendeeId: true, createdByStaffId: true },
         }),
     },
   };

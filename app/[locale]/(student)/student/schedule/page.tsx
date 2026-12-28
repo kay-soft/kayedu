@@ -21,6 +21,7 @@ import {
 } from "@/lib/db/student-portal";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { SessionTitleLink } from "@/components/student/session-title-link";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
@@ -293,6 +294,7 @@ export default async function StudentSchedulePage({
     .map((row) => ({
       key: row.sessionId,
       title: [row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none"),
+      href: ROUTES.studentSession(row.centerId, row.sessionId),
       details: [row.centerName, row.teacherName],
       startTime: row.startTime,
       endTime: row.endTime,
@@ -338,9 +340,9 @@ export default async function StudentSchedulePage({
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.studentSession(row.centerId, row.sessionId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.centerName}</span>
                       <span>{row.teacherName}</span>
@@ -396,9 +398,9 @@ export default async function StudentSchedulePage({
                   className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.studentSession(row.centerId, row.sessionId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.centerName}</span>
                       <span>{row.teacherName}</span>

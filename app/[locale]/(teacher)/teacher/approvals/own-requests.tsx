@@ -8,12 +8,10 @@ import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-but
 import { Badge } from "@/components/ui/badge";
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
-import { ownPendingRequests, type OwnPendingRequest } from "@/lib/db/own-requests";
-import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
+import { ownPendingRequests } from "@/lib/db/own-requests";
+import { formatDate } from "@/lib/format";
+import { ownRequestLines } from "@/lib/own-request-lines";
 import { offerViews } from "@/lib/request-offer-view";
-import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
-import { sessionDisplayName } from "@/lib/session-label";
-import { isScheduleRequestType, readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
 import { cn } from "@/lib/utils";
 
 /** Rows shown before "Show more": the page's own work — students waiting — stays near. */
@@ -25,7 +23,7 @@ const SHOWN = 3;
  * class, newest first, at **every** branch whatever the page's Branch filter
  * says, each naming its branch, tagged "Via assistant" when an assistant filed
  * it, with **Withdraw** (the Y10 action and its confirmation). Decided requests
- * stay on Classes → My requests. AA14 (U4): a request the branch changed is on
+ * stay on Classes → My requests and (BUG5) Sessions → Requested. AA14 (U4): a request the branch changed is on
  * top, "Waiting for you", with the two versions to compare and answer
  * (`OfferAnswer`); every one of them is shown, never behind "Show more".
  */
@@ -37,7 +35,12 @@ export async function OwnPendingRequests({ teacherUserId }: { teacherUserId: str
     getLocale(),
     ownPendingRequests(prisma, teacherUserId),
   ]);
-  const dayNames = tDays.raw("dayNames") as string[];
+  const text = {
+    dayNames: tDays.raw("dayNames") as string[],
+    targetGone: tRequests("targetGone"),
+    proposed: (slot: string) => tRequests("proposedLine", { slot }),
+    lastDate: (date: string) => tRequests("lastDateLine", { date }),
+  };
   const awaiting = requests.filter((request) => request.status === "AWAITING_TEACHER");
   const views = new Map(
     (
@@ -49,37 +52,6 @@ export async function OwnPendingRequests({ teacherUserId }: { teacherUserId: str
     ).flatMap((entries) => [...entries]),
   );
 
-  const lines = (request: OwnPendingRequest) => {
-    if (isScheduleRequestType(request.type)) {
-      const summary = summarizeScheduleRequest(locale, { type: request.type, payload: request.payload }, request.targets);
-      return {
-        headline: summary.target ?? tRequests("targetGone"),
-        facts: [
-          summary.current,
-          summary.proposed ? tRequests("proposedLine", { slot: summary.proposed }) : null,
-          summary.lastDate ? tRequests("lastDateLine", { date: summary.lastDate }) : null,
-        ],
-        reason: summary.reason,
-      };
-    }
-    const headline = sessionDisplayName(locale, request.proposal ?? {});
-    if (request.type === "NEW_CLASS") {
-      const { slots, note } = readClassRequest(request.payload);
-      return {
-        headline,
-        facts: slots.map((slot) => `${dayNames[slot.dayOfWeek]} ${formatTimeRange(slot.startTime, slot.endTime, locale)}`),
-        reason: note,
-      };
-    }
-    const { date, startTime, endTime, note } = readSessionRequest(request.payload);
-    const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
-    return {
-      headline,
-      facts: [valid ? `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(startTime, endTime, locale)}` : null],
-      reason: note,
-    };
-  };
-
   return (
     <section className="flex flex-col gap-3" aria-label={t("title")}>
       <SectionHeader title={t("title")} description={requests.length > 0 ? t("description") : t("empty")} />
@@ -89,7 +61,7 @@ export async function OwnPendingRequests({ teacherUserId }: { teacherUserId: str
           limit={Math.max(SHOWN, awaiting.length)}
           moreLabel={(hidden) => t("showMore", { count: hidden })}
           render={(request) => {
-            const { headline, facts, reason } = lines(request);
+            const { headline, facts, reason } = ownRequestLines(locale, request, text);
             const view = views.get(request.id);
             return (
               <article
@@ -108,7 +80,9 @@ export async function OwnPendingRequests({ teacherUserId }: { teacherUserId: str
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                     <span className="font-medium text-text-secondary">{branchName(request.branch, locale)}</span>
-                    {facts.map((fact) => (fact ? <span key={fact}>{fact}</span> : null))}
+                    {facts.map((fact) => (
+                      <span key={fact}>{fact}</span>
+                    ))}
                     <span>{t("sentOn", { date: formatDate(request.createdAt, locale) })}</span>
                   </p>
                   {view ? <p className="mt-1 text-sm text-text-primary">{t("changedLine", { deadline: view.deadline })}</p> : null}

@@ -12,6 +12,7 @@ import { QueueTabs } from "@/components/shared/queue-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { WorkspaceDot } from "@/components/shared/workspace-dot";
 import { SessionPlaceFilters } from "@/components/teacher/session-place-filters";
+import { SessionRequests } from "@/components/teacher/session-requests";
 import { Badge } from "@/components/ui/badge";
 import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
 import { getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
@@ -19,6 +20,8 @@ import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
+import { countWaitingSessionRequests, ownSessionRequests } from "@/lib/db/own-requests";
+import { expireOwnOffers } from "@/lib/db/request-offers";
 import { listOwnedWorkspaces } from "@/lib/db/workspaces";
 import { scoped } from "@/lib/db/scoped";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
@@ -90,6 +93,11 @@ const BEGINNING = new Date("2000-01-01T00:00:00.000Z");
  * teacher reaches the page too (`getTeacherWorkspaceScope`). Every filter
  * value is re-checked against what the teacher holds; workspaces never join
  * the branch scope (`inView`).
+ *
+ * BUG5 (note 30): a fourth tab, **Requested** (`?tab=requested`) — the sessions
+ * they asked for, with each one's state (`components/teacher/session-requests.tsx`),
+ * at every branch they asked, or the one the Place filter names. A workspace
+ * takes no requests. Its count is what still waits.
  */
 export default async function TeacherSessionsPage({
   searchParams,
@@ -99,6 +107,7 @@ export default async function TeacherSessionsPage({
   const scope = await getTeacherWorkspaceScope();
   const rawParams = await searchParams;
   const { tab } = teacherSessionTabSchema.parse(rawParams);
+  const requested = rawParams.tab === "requested";
   const owned = await listOwnedWorkspaces(prisma, scope.user.id);
   // `?branch=` (U7's link) still works: it is a place.
   const rawPlace = rawParams.place ?? rawParams.branch ?? "";
@@ -162,9 +171,11 @@ export default async function TeacherSessionsPage({
       const db = scoped(ctx);
       const [counts, rows] = await Promise.all([
         Promise.all(TEACHER_SESSION_TABS.map((key) => db.sessions.countListed(whereFor(key)))),
-        tab === "past"
-          ? db.sessions.searchLatest({ where: whereFor("past"), take: page * pageSize })
-          : db.sessions.search({ where: whereFor(tab) }),
+        requested
+          ? []
+          : tab === "past"
+            ? db.sessions.searchLatest({ where: whereFor("past"), take: page * pageSize })
+            : db.sessions.search({ where: whereFor(tab) }),
       ]);
       return {
         counts: Object.fromEntries(TEACHER_SESSION_TABS.map((key, index) => [key, counts[index]])) as Record<TeacherSessionTab, number>,
@@ -177,6 +188,15 @@ export default async function TeacherSessionsPage({
       };
     }),
   );
+
+  // The requests: the ones an open offer ran out on are moved first (AA14, rule 12).
+  const requestsAt = placeIsBranch ? place : undefined;
+  const takesRequests = place === "" || placeIsBranch;
+  await expireOwnOffers(prisma, scope.user.id, now);
+  const [waitingRequests, requests] = await Promise.all([
+    takesRequests ? countWaitingSessionRequests(prisma, scope.user.id, requestsAt) : 0,
+    requested && takesRequests ? ownSessionRequests(prisma, scope.user.id, requestsAt) : [],
+  ]);
 
   // "Request a session" goes to one branch (U7). Y9 (D-Y09): the branches this
   // teacher teaches at that grant `changeRequest.create` and take their
@@ -228,14 +248,16 @@ export default async function TeacherSessionsPage({
     );
   // Today and Next 30 days are read whole (bounded); Past is the merge of
   // each branch's newest page × size rows, so its total is the counted one.
-  const total = tab === "past" ? counts.past : merged.length;
-  const pageEntries = merged.slice((page - 1) * pageSize, page * pageSize);
+  const total = requested ? requests.length : tab === "past" ? counts.past : merged.length;
+  const onPage = <T,>(rows: T[]) => rows.slice((page - 1) * pageSize, page * pageSize);
+  const pageEntries = onPage(merged);
 
   const placeName = (entry: { branch: { name: string; nameEn: string | null }; workspace: { name: string } | null }) =>
     entry.workspace ? entry.workspace.name : branchName(entry.branch, locale);
   const buildHref = (targetPage: number) => {
     const params = new URLSearchParams();
-    if (tab !== "today") params.set("tab", tab);
+    if (requested) params.set("tab", "requested");
+    else if (tab !== "today") params.set("tab", tab);
     if (place) params.set("place", place);
     if (gradeId) params.set("grade", gradeId);
     if (systemId) params.set("system", systemId);
@@ -249,7 +271,7 @@ export default async function TeacherSessionsPage({
       {/* Z3 (D-Z03 item 6): a request is occasional — a header button opens the form in a dialog. */}
       <PageHeader
         title={t("title")}
-        description={t(`tabs.description.${tab}`)}
+        description={t(`tabs.description.${requested ? "requested" : tab}`)}
         action={
           requestOptions.length > 0 ? (
             // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
@@ -269,8 +291,11 @@ export default async function TeacherSessionsPage({
       />
 
       <QueueTabs
-        tabs={TEACHER_SESSION_TABS.map((key) => ({ key, label: t(`tabs.${key}`), count: counts[key] }))}
-        active={tab}
+        tabs={[
+          ...TEACHER_SESSION_TABS.map((key) => ({ key, label: t(`tabs.${key}`), count: counts[key] })),
+          { key: "requested", label: t("tabs.requested"), count: waitingRequests },
+        ]}
+        active={requested ? "requested" : tab}
         basePath={ROUTES.teacherSessions}
         label={t("tabs.label")}
         selectLabel={t("tabs.selectLabel")}
@@ -282,15 +307,17 @@ export default async function TeacherSessionsPage({
       <SessionPlaceFilters
         branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
         workspaces={owned.map((workspace) => ({ id: workspace.id, name: workspace.name, color: workspace.color }))}
-        grades={grades.map((grade) => ({ id: grade.id, name: catalogLabel(locale, grade) }))}
-        systems={systems.map((system) => ({ id: system.id, name: catalogLabel(locale, system) }))}
+        grades={requested ? [] : grades.map((grade) => ({ id: grade.id, name: catalogLabel(locale, grade) }))}
+        systems={requested ? [] : systems.map((system) => ({ id: system.id, name: catalogLabel(locale, system) }))}
         place={place}
         gradeId={gradeId ?? ""}
         systemId={systemId ?? ""}
       />
 
       <ResultsRegion className="flex flex-col gap-4">
-        {pageEntries.length === 0 ? (
+        {requested ? (
+          <SessionRequests requests={onPage(requests)} now={now} />
+        ) : pageEntries.length === 0 ? (
           <EmptyState icon={<CalendarSearch />} title={t(`tabs.empty.${tab}`)} description={t(`tabs.emptyHint.${tab}`)} />
         ) : (
           <ul className="stagger-in flex flex-col gap-3">

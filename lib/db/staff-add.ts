@@ -487,8 +487,8 @@ export async function moveThenAdd<R extends { ok: boolean }>(
 
 // ── Enrolment ───────────────────────────────────────────────────────────────
 
-/** Where a staff enrolment was made — recorded on its audit row. */
-export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy";
+/** Where an enrolment was made — recorded on its audit row. BUG5: "teacher" = by the class's own teacher (`lib/db/teacher-students.ts`). */
+export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy" | "teacher";
 
 export type EnrolError =
   | { error: "notFound" | "classInactive" | "studentBlocked" | "alreadyEnrolled" | "classFull" }

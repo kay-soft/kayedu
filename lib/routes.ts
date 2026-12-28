@@ -167,6 +167,8 @@ export const ROUTES = {
   // AA11 (D-AA11-5): the essay-marking queue of one published assessment.
   teacherAssessmentReview: (id: string) => `/teacher/assessments/${id}/review`,
   teacherApprovals: "/teacher/approvals",
+  /** BUG5 (note 31): finds the tab that lists this request of theirs, and goes there. */
+  teacherRequest: (id: string) => `/teacher/requests/${id}`,
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
   /** AA7 (T47) — the slip the branch printed, for the teacher's own settled session. */
@@ -233,6 +235,9 @@ export const ROUTES = {
   studentClasses: "/student/classes",
   studentClass: (centerId: string, classId: string) =>
     `/student/classes/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
+  // BUG5 (note 29): one of the student's own sessions, at a branch or a workspace.
+  studentSession: (centerId: string, sessionId: string) =>
+    `/student/sessions/${encodeURIComponent(centerId)}/${encodeURIComponent(sessionId)}`,
   studentAssessments: "/student/assessments",
   studentAssessment: (id: string) => `/student/assessments/${id}`,
   // AA12 (T51): the student's Performance tab.
@@ -247,6 +252,9 @@ export const ROUTES = {
   // Y17 (D-Y17 item 4): the selected child's classes, read-only (`?child=` carries the child).
   parentClasses: "/parent/classes",
   parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
+  // BUG5 (note 29): one of a child's sessions — `child` is the record it is read through.
+  parentSession: (sessionId: string, child: string) =>
+    `/parent/sessions/${encodeURIComponent(sessionId)}?child=${encodeURIComponent(child)}`,
   // AA12 (T50, T51): the selected child's homework and exams (read-only), one of them, and Performance.
   parentAssessments: "/parent/assessments",
   parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,

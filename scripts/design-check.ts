@@ -919,7 +919,10 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(center)/students/[id]/student-profile-form.tsx", /<FormDraft form="student-profile">/],
   ["app/[locale]/(center)/teachers/add-teacher-dialog.tsx", /draft="new-teacher"/],
   ["app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx", /<FormDraft form="teacher-profile">/],
-  ["components/teacher/request-dialog.tsx", /draft="request"/],
+  // BUG5: the Branches page opens one pop-up for each branch and kind, so the name is a prop ("request" by default).
+  ["components/teacher/request-dialog.tsx", /draft = "request",[\s\S]*<DialogLauncher\s+draft=\{draft\}/],
+  ["app/[locale]/(teacher)/teacher/centers/teach-at-center-card.tsx", /draft=\{`request-class-\$\{branch\.id\}`\}[\s\S]*draft=\{`request-session-\$\{branch\.id\}`\}/],
+  ["components/teacher/add-own-student.tsx", /draft="add-own-student"/],
   ["components/teacher/schedule-request-dialog.tsx", /draft=\{`\$\{target\.kind\}-/],
   ["components/workbooks/workbook-dialogs.tsx", /draft=\{initial \? `workbook-/],
   ["app/[locale]/(center)/expenses/expense-form.tsx", /<FormDraft form="expense">/],
@@ -1177,6 +1180,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(landing)/terms/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
   "app/[locale]/(landing)/privacy/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
   "app/[locale]/(student)/student/profile/page.tsx": "redirect-only (the layout renders the profile form)",
+  "app/[locale]/(teacher)/teacher/requests/[id]/page.tsx": "redirect-only (BUG5) — a notice about a request opens the list that shows it",
   "app/[locale]/(auth)/login/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/register/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/invite/[token]/page.tsx": "signed-out screen — AuthCard carries the heading",
@@ -1467,8 +1471,8 @@ const DETAIL_PAGES = [
   "app/[locale]/(center)/students/[id]/page.tsx",
 ];
 
-/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list. */
-const NO_BACK = [/\(print\)\//, /\(auth\)\//];
+/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list; a request's page only redirects (BUG5). */
+const NO_BACK = [/\(print\)\//, /\(auth\)\//, /\(teacher\)\/teacher\/requests\//];
 /** A detail page whose Back is drawn by the one view it renders. */
 const BACK_IN_VIEW = /<WorkbookDetailView\b/;
 

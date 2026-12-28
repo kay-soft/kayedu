@@ -85,6 +85,7 @@ import { generalSettingsSchema } from "../lib/validation/settings.ts";
 import { parseExploreFilters } from "../lib/validation/explore.ts";
 import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
 import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
+import { sessionNoteReaderCases, studentSessionCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -555,15 +556,14 @@ async function checkStudentNotesAndLiveSchedule(
   );
   const foreign = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: otherTeacher.id }, note: "x", now: before });
   check("Another teacher at the branch: notFound (only the session's own teacher)", !foreign.ok && foreign.error === "notFound");
-  const elsewhere = await setSessionStudentNote(prisma, { centerId: centerB.id, sessionId: later.id, actor: { kind: "STAFF", userId: teacherA.id }, note: "x", now: before });
+  const elsewhere = await setSessionStudentNote(prisma, { centerId: centerB.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "x", now: before });
   check("Another branch's id finds nothing (centerId-scoped)", !elsewhere.ok && elsewhere.error === "notFound");
   const tooLong = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "x".repeat(501), now: before });
   check("501 characters: tooLong, nothing written", !tooLong.ok && tooLong.error === "tooLong");
   const started = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "late note", now: NOW });
-  const staffStarted = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "STAFF", userId: otherTeacher.id }, note: "late note", now: NOW });
   check(
-    "Read-only after the start, for everyone (the teacher and branch staff alike): started",
-    !started.ok && started.error === "started" && !staffStarted.ok && staffStarted.error === "started" &&
+    "Read-only after the start, for the session's own teacher too: started",
+    !started.ok && started.error === "started" &&
       (await prisma.session.findUniqueOrThrow({ where: { id: live.id } })).studentNote === null,
   );
   let checkFailed = false;
@@ -2549,6 +2549,8 @@ G1 — the centre's day at 00:30 Cairo`);
   await listingCases(prisma, check);
   await ownStudentListingCases(prisma, check);
   await teacherProfileCases(prisma, check);
+  await studentSessionCases(prisma, check);
+  sessionNoteReaderCases(check);
   await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 

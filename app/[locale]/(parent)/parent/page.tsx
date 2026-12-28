@@ -12,6 +12,7 @@ import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type Sched
 import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { SessionTitleLink } from "@/components/student/session-title-link";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
@@ -303,6 +304,7 @@ export default async function ParentPage({
     .map((row) => ({
       key: row.sessionId,
       title: [row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none"),
+      href: ROUTES.parentSession(row.sessionId, selected.studentProfileId),
       details: [selected.centerName, row.teacherName],
       startTime: row.startTime,
       endTime: row.endTime,
@@ -374,9 +376,9 @@ export default async function ParentPage({
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.teacherName}</span>
                       <span>{formatDate(row.date, locale)}</span>
@@ -426,9 +428,9 @@ export default async function ParentPage({
                   className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.teacherName}</span>
                       <span>{formatDate(row.date, locale)}</span>

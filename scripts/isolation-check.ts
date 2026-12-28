@@ -52,6 +52,7 @@ import {
 } from "../lib/db/tenant-scope.ts";
 import { scopedWith } from "../lib/db/scoped.ts";
 import { readSource } from "./lib/source.ts";
+import { teacherReachIsolationCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -208,6 +209,7 @@ async function main() {
   await parentIsolationCases(prisma, check);
   await correctionIsolationCases(prisma, check);
   await auditNameIsolationCases(prisma, check);
+  await teacherReachIsolationCases(prisma, check);
   await checkGradePromotionIsolation(centerA.id, centerB.id, userA.id);
   await checkSessionBookingIsolation(centerA.id, centerB.id, userA.id, userB.id);
   await checkSupportModeIsolation(centerA.id, centerB.id, roomA.id, roomB.id);

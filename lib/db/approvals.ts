@@ -61,6 +61,7 @@ import {
 import { addTeacherMembership, type TeacherRefusal } from "./teacher-membership.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { blockTeacherRequests } from "./teacher-requests.ts";
+import { notifyRequestAnswered } from "./notifications.ts";
 
 /**
  * One page of each Approvals queue (SEC-25): a queue somebody floods must not
@@ -116,9 +117,14 @@ export async function resolveChangeRequest(
   // Y9: a class request is approved only by creating its class (`approveClassRequest`).
   if (decision === "APPROVED" && existing.type === "NEW_CLASS") return { ok: false, error: "needsClass" };
 
-  const updated = await db.changeRequest.update({
-    where: { id: changeRequestId },
-    data: { status: decision, resolvedBy, resolvedAt: new Date() },
+  const at = new Date();
+  const updated = await runInTransaction(db, async (tx) => {
+    const row = await tx.changeRequest.update({
+      where: { id: changeRequestId },
+      data: { status: decision, resolvedBy, resolvedAt: at },
+    });
+    await notifyRequestAnswered(tx, row, decision === "APPROVED" ? "approved" : "declined", at); // BUG5 (note 31)
+    return row;
   });
   return { ok: true, changeRequest: updated };
 }
@@ -192,11 +198,13 @@ export async function resolveSessionRequest(
     if (!existing) return { ok: false, error: "notFound" };
     if (existing.status !== PENDING) return { ok: false, error: "notPending" };
 
+    const at = new Date();
     if (decision === "DECLINED") {
       const updated = await tx.changeRequest.update({
         where: { id: changeRequestId },
-        data: { status: "DECLINED", resolvedBy, resolvedAt: new Date() },
+        data: { status: "DECLINED", resolvedBy, resolvedAt: at },
       });
+      await notifyRequestAnswered(tx, updated, "declined", at); // BUG5 (note 31)
       return { ok: true, changeRequest: updated, session: null, conflicts: [] };
     }
 
@@ -288,8 +296,9 @@ export async function resolveSessionRequest(
 
     const updated = await tx.changeRequest.update({
       where: { id: changeRequestId },
-      data: { status: "APPROVED", resolvedBy, resolvedAt: new Date() },
+      data: { status: "APPROVED", resolvedBy, resolvedAt: at },
     });
+    await notifyRequestAnswered(tx, updated, "approved", at); // BUG5 (note 31)
     return { ok: true, changeRequest: updated, session, conflicts };
   });
 }
@@ -398,10 +407,14 @@ async function markApproved(
   after: Prisma.InputJsonObject,
 ): Promise<void> {
   if (stage.kind === "check") throw new DryRunDone();
-  await tx.changeRequest.update({
+  const at = options.now ?? new Date();
+  const request = await tx.changeRequest.update({
     where: { id: requestId },
-    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: at },
+    select: { id: true, centerId: true, requestedBy: true },
   });
+  // BUG5 (note 31): whoever asked is told, unless they accepted the branch's version themselves.
+  if (stage.kind === "approve") await notifyRequestAnswered(tx, request, "approved", at);
   await writeAuditRow(tx, {
     centerId,
     actorUserId: options.actorUserId,
@@ -763,10 +776,13 @@ export async function declineTeacherRequest(
       await blockTeacherRequests(tx, centerId, requestedBy, options.actorUserId);
       blocked = true;
     }
+    const at = options.now ?? new Date();
     await tx.changeRequest.update({
       where: { id: requestId },
-      data: { status: "DECLINED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+      data: { status: "DECLINED", resolvedBy: options.actorUserId, resolvedAt: at },
     });
+    // BUG5 (note 31): whoever asked is told. Never that they were blocked.
+    await notifyRequestAnswered(tx, { id: requestId, centerId, requestedBy }, "declined", at);
     await writeAuditRow(tx, {
       centerId,
       actorUserId: options.actorUserId,

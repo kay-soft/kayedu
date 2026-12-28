@@ -102,6 +102,13 @@ export const PERMISSIONS = [
   // the authority (lib/db/assessments.ts); this cell is the Owner's switch.
   // Never grantable to a centre staff role (the ceiling below).
   "assessment.manage.own",
+  // BUG5 (D-BUG5-1) — "Add and remove students in own classes": from their own
+  // class or session, a teacher adds a student of the branch (by exact code or
+  // full phone, or one they already teach there), registers a new one, or takes
+  // one off the class. Never money, and never a class that is not theirs
+  // (lib/db/teacher-students.ts). On by default for the Teacher role; the
+  // Owner's switch. Above every centre staff role's ceiling.
+  "student.manage.own",
   // Trust
   "audit.view",
   // Parent access (M16, F3 — OD-6 decided): from a student's page, generate
@@ -146,7 +153,8 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
  * The teacher portal's own cells (D-W30, Y13, AA9 — T5): a teacher's own exams
  * and homework, own workbooks, own analytics ("View own analytics"), own class
  * and session requests ("Submit class/session requests") and own class
- * reservations ("Manage own class reservations"). TEACHER-only: above every
+ * reservations ("Manage own class reservations"), and the students of their own
+ * classes ("Add and remove students in own classes", BUG5). TEACHER-only: above every
  * centre staff role's ceiling, so the matrix shows them in the Teacher column
  * only and a stored row for another role never takes effect (the AA9
  * migration deleted those rows). OWNER is untouched — it holds every
@@ -158,6 +166,8 @@ export const TEACHER_ONLY_ACTIONS: readonly Permission[] = [
   "analytics.own.view",
   "changeRequest.create",
   "reservation.manage.own",
+  // BUG5: the branch's staff have `student.manage` and `class.manage` for it.
+  "student.manage.own",
 ];
 
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
@@ -365,6 +375,7 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
     "reservation.manage.own",
     "assessment.manage.own",
     "workbook.own.view",
+    "student.manage.own",
   ],
 };
 

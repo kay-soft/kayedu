@@ -372,6 +372,50 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.selectCenter,
   },
+  // BUG5 (note 31, D-BUG5-9): the branch answered a teacher's request — to the
+  // teacher who made it, never when they answered the branch's version
+  // themselves. They may not teach there (yet), so `self`. The link finds the
+  // tab that lists that request (`ownRequestPlace`).
+  REQUEST_APPROVED: {
+    ids: ["requestId"],
+    audience: "self",
+    href: (payload) => ROUTES.teacherRequest(payload.requestId),
+  },
+  REQUEST_DECLINED: {
+    ids: ["requestId"],
+    audience: "self",
+    href: (payload) => ROUTES.teacherRequest(payload.requestId),
+  },
+  // BUG5 (note 25, D-BUG5-6): what a teacher did in their own class or session,
+  // to the branch's OWNERs and MANAGERs. The names are the branch's own records,
+  // read at render. `TEACHER_REGISTERED_STUDENT` is a new student who got no
+  // place (the class was full by then): registered, and nothing more.
+  TEACHER_ADDED_TO_CLASS: {
+    ids: ["teacherUserId", "studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  TEACHER_ADDED_TO_SESSION: {
+    ids: ["teacherUserId", "studentProfileId", "sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerSession(payload.sessionId),
+  },
+  TEACHER_REMOVED_FROM_CLASS: {
+    ids: ["teacherUserId", "studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  TEACHER_REGISTERED_STUDENT: {
+    ids: ["teacherUserId", "studentProfileId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  // …and to the student the teacher took off a class (note 26). Nobody's name.
+  CLASS_REMOVED: {
+    ids: ["classGroupId"],
+    audience: "relation",
+    href: () => ROUTES.studentClasses,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -380,6 +424,17 @@ export const REQUEST_OFFER_KINDS = [
   "REQUEST_NEEDS_REVIEW",
   "REQUEST_TEACHER_DECLINED",
   "REQUEST_EXPIRED",
+] as const satisfies readonly NotificationKind[];
+
+/** BUG5: the branch's answer to a teacher's request. */
+export const REQUEST_ANSWER_KINDS = ["REQUEST_APPROVED", "REQUEST_DECLINED"] as const satisfies readonly NotificationKind[];
+
+/** BUG5: what a teacher did in their own class or session, for the branch — each names the teacher and the student. */
+export const TEACHER_STUDENT_KINDS = [
+  "TEACHER_ADDED_TO_CLASS",
+  "TEACHER_ADDED_TO_SESSION",
+  "TEACHER_REMOVED_FROM_CLASS",
+  "TEACHER_REGISTERED_STUDENT",
 ] as const satisfies readonly NotificationKind[];
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -578,6 +633,12 @@ export const dedupeKeys = {
   // BUG4: one notice per line of the exchange, and one per change of Owner.
   catalogRequest: (step: "sent" | "added" | "rejected" | "changes", requestId: string, at: Date) => `catalog-request-${step}:${requestId}:${at.getTime()}`,
   ownerChanged: (ownerChangeId: string) => `owner-changed:${ownerChangeId}`,
+  // BUG5: one notice per answer; one per add or removal (the same student can
+  // leave a class and come back).
+  requestAnswered: (outcome: "approved" | "declined", requestId: string, at: Date) => `request-${outcome}:${requestId}:${at.getTime()}`,
+  teacherStudent: (kind: (typeof TEACHER_STUDENT_KINDS)[number], studentProfileId: string, placeId: string, at: Date) =>
+    `${kind}:${studentProfileId}:${placeId}:${at.getTime()}`,
+  classRemoved: (enrollmentId: string, at: Date) => `class-removed:${enrollmentId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

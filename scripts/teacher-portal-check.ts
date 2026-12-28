@@ -42,6 +42,7 @@ import {
 import { can } from "../lib/auth/permissions.ts";
 import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
 import { addDays, startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
+import { branchesPopUpCases, sessionCutCases, teacherAddsStudentsCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -467,6 +468,9 @@ async function main() {
   checkClassesTabsAndScheduleRequests();
   checkRequestButtonAndPastDates();
   await cleanup();
+  sessionCutCases(check);
+  branchesPopUpCases(check);
+  await teacherAddsStudentsCases(prisma, check);
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry
   // (docs/03-build-order.md M12's backfill) — passed explicitly here so this

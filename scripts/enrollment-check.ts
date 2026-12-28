@@ -64,6 +64,7 @@ import {
 } from "../lib/db/staff-add.ts";
 import { gradeMismatches, isHigherGrade } from "../lib/grade-warning.ts";
 import { DEFAULT_TIMEZONE, addDays, todayInTimezone } from "../lib/scheduling.ts";
+import { teacherSeatCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -175,6 +176,7 @@ async function main() {
   await cleanup();
   await joiningEnrolmentCases(prisma, check);
   await staffStudyCases(prisma, check);
+  await teacherSeatCases(prisma, check);
 
   console.log("Pure capacity/cooldown primitives (lib/capacity.ts)");
 

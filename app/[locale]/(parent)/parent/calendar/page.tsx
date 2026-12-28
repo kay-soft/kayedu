@@ -89,7 +89,13 @@ export default async function ParentCalendarPage({
   const entries = [...rows, ...bookedCalendarEntries(booked, range, enrolledIds)].map((row) => {
     const payment = payments.get(row.sessionId);
     return {
-      ...studentCalendarEntry(row, selected.centerName, locale, tCommon("none")),
+      ...studentCalendarEntry(
+        row,
+        selected.centerName,
+        locale,
+        tCommon("none"),
+        ROUTES.parentSession(row.sessionId, selected.studentProfileId),
+      ),
       paid: payment ? childPaymentText(payment, tParent, locale) : undefined,
     };
   });

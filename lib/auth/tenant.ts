@@ -450,7 +450,8 @@ export const getStudentContexts = cache(
  * input, `studentWorkspaceProfiles`, the session- and assessment-notice
  * re-check and the "soon" notices (`lib/notifications/reach.ts`). Y17
  * (D-Y17): My classes and the join dialogs' clash check read their profiles
- * through `studentBranches` too — no new reader of this resolver.
+ * through `studentBranches` too — no new reader of this resolver. So does a
+ * session's own page (BUG5, D-BUG5-10).
  * Everything else — the hub, the switcher, staff and teacher resolution,
  * ratings, My requests, Discover and Explore — keeps
  * `getStudentContexts` / `getUserCenterRelations` and so `BRANCH_ONLY`.

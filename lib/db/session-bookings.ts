@@ -104,6 +104,7 @@ const EXISTING_ENROLLMENT_STATUSES: EnrollmentStatus[] = ["ACTIVE", "BLOCKED"];
 const SESSION_FOR_BOOKING = {
   id: true,
   ...BOOKABLE_NOW_SELECT,
+  endTime: true,
   // Y16 (D-Y16) — a revision's own teacher, settings and room set.
   teacherId: true,
   seatLimit: true,
@@ -417,6 +418,7 @@ export type StaffBookingError =
   | "alreadyBooked"
   | "sessionFull";
 
+/** Staff's booking and (BUG5) a teacher's, on their own session. */
 export type StaffBookingResult =
   | { ok: true; booking: SessionBooking }
   | { ok: false; error: StaffBookingError };
@@ -492,6 +494,84 @@ export async function staffBookSession(
     entityId: booking.id,
     before: existing ? { status: existing.status } : null,
     after: { status: CONFIRMED, sessionId },
+  });
+  return { ok: true, booking };
+}
+
+/**
+ * BUG5 (D-BUG5-4) — a teacher books a student of the branch into **their own**
+ * session ("Add a student" on the session page). The same booking as staff's —
+ * CONFIRMED at once, the same blocks and seats under the same locks, audited
+ * `sessionBooking.staffCreate` (`via: "teacher"`) — with two differences:
+ *
+ * - **Until the session ends**, not only until it starts: a student who walks in
+ *   is added while the lesson is on. Staff check walk-ins in at the desk; a
+ *   teacher records neither attendance nor money, so the booking is all there is
+ *   until the desk checks the student in.
+ * - **A one-time session too**, against its own seats (as `linkBookSession`).
+ *
+ * Nothing is paid: the student shows as booked, and only the branch takes the
+ * money, at check-in. Called by `lib/db/teacher-students.ts` only, which has
+ * checked whose session it is and which students this teacher may reach.
+ */
+export async function teacherBookSession(
+  tx: Prisma.TransactionClient,
+  params: { centerId: string; sessionId: string; studentProfileId: string; teacherUserId: string; now: Date },
+): Promise<StaffBookingResult> {
+  const { centerId, sessionId, studentProfileId, teacherUserId, now } = params;
+  const session = await loadSession(tx, centerId, sessionId, false);
+  if (!session || session.teacherId !== teacherUserId) return { ok: false, error: "notFound" };
+  if (session.classGroup && !session.classGroup.active) return { ok: false, error: "sessionUnavailable" };
+  const over =
+    session.status !== "SCHEDULED" ||
+    session.closedAt !== null ||
+    session.rescheduledToId !== null ||
+    hasSessionStarted({ date: session.date, startTime: session.endTime }, now, session.timezone ?? DEFAULT_TIMEZONE);
+  if (over) return { ok: false, error: "sessionUnavailable" };
+
+  const profile = await tx.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId }),
+    select: { id: true, userId: true, active: true },
+  });
+  if (!profile) return { ok: false, error: "notFound" };
+  if (!profile.active) return { ok: false, error: "studentBlocked" };
+  // A class session takes the class's seats; a revision or a one-time session its own.
+  const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
+  const target: BookingTarget = seatClass
+    ? { revision: false, mode: "INSTANT", classGroup: seatClass }
+    : { revision: true, mode: "INSTANT", classGroup: session.classGroup };
+  if (await isBlockedFromBooking(tx, centerId, session, target, profile.userId)) return { ok: false, error: "studentBlocked" };
+
+  // Under the seat's locks, so of two sends at the same moment the second one
+  // sees the first one's booking.
+  const seat = await lockAndCheckSeat(tx, centerId, session, target);
+  const already = await enrolledOrCheckedIn(tx, centerId, session, profile.id);
+  if (already) return { ok: false, error: already };
+  const existing = await tx.sessionBooking.findFirst({ where: scopedWhere(centerId, { sessionId, studentId: profile.userId }) });
+  if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
+  if (seat) return { ok: false, error: seat };
+
+  const fields = {
+    status: CONFIRMED,
+    requestedAt: now,
+    resolvedAt: now,
+    resolvedBy: teacherUserId,
+    createdByStaffId: teacherUserId,
+    cancelledAt: null,
+    cancelReason: null,
+    sessionAttendeeId: null,
+  };
+  const booking = existing
+    ? await tx.sessionBooking.update({ where: { id: existing.id }, data: fields })
+    : await tx.sessionBooking.create({ data: scopedData(centerId, { sessionId, studentId: profile.userId, ...fields }) });
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId: teacherUserId,
+    action: "sessionBooking.staffCreate",
+    entityType: "SessionBooking",
+    entityId: booking.id,
+    before: existing ? { status: existing.status } : null,
+    after: { status: CONFIRMED, sessionId, via: "teacher" },
   });
   return { ok: true, booking };
 }
@@ -774,7 +854,9 @@ export type StaffCancelBookingResult =
  * Gate: the caller checks `approvals.manage`, or — for a teacher —
  * `reservation.manage.own` and passes `teacherId`, which pins the booking to a
  * class that teacher teaches (another teacher's booking at the same branch is
- * "not found", exactly as on the approvals queues). A PENDING booking is
+ * "not found", exactly as on the approvals queues). BUG5: a teacher also takes
+ * back a booking **they made themselves** on their own session, with
+ * `student.manage.own`; `ownOnly` narrows it to those. A PENDING booking is
  * rejected, not cancelled; a booking already checked in, or on a closed
  * session, is history and refused. Unlike the student's own cancel there is no
  * "until the session starts" limit: a booked no-show can be cleared mid-session.
@@ -784,12 +866,20 @@ export async function cancelBookingByStaff(
   centerId: string,
   bookingId: string,
   cancelledBy: string,
-  options: { teacherId?: string; via?: "teacher"; now?: Date } = {},
+  options: { teacherId?: string; ownOnly?: boolean; via?: "teacher"; now?: Date } = {},
 ): Promise<StaffCancelBookingResult> {
+  const { teacherId } = options;
   const booking = await tx.sessionBooking.findFirst({
     where: scopedWhere(centerId, {
       id: bookingId,
-      ...(options.teacherId ? { session: taughtBy(options.teacherId) } : {}),
+      ...(teacherId
+        ? {
+            OR: [
+              { createdByStaffId: teacherId, session: { teacherId } },
+              ...(options.ownOnly ? [] : [{ session: taughtBy(teacherId) }]),
+            ],
+          }
+        : {}),
     }),
     include: { session: { select: { closedAt: true } } },
   });

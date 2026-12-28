@@ -134,6 +134,7 @@ import { readSource } from "./lib/source.ts";
 import { STATIC_PAGES, THEME_SCRIPT_HASH, contentSecurityPolicy, isStaticPage } from "../lib/csp.ts";
 import { cleanEvent, errorCode } from "../lib/monitoring/event.ts";
 import { NOTHING_COLLECTED, monitoringDsn, monitoringOptions } from "../lib/monitoring/options.ts";
+import { teacherReachSourceCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -306,6 +307,10 @@ async function makeStudent(
 async function main() {
   await cleanup();
   console.log("check:security — SEC-2a (identity & access, data exposure, platform)\n");
+  await teacherReachSourceCases(prisma, (name, passed, detail) => {
+    console.log(`  ${passed ? "PASS" : "FAIL"}  ${name}${passed || !detail ? "" : ` — ${detail}`}`);
+    if (!passed) failures += 1;
+  });
 
   const orgCenter = await makeCenter("a1");
   const siblingCenter = await makeCenter("a2", orgCenter.organizationId);

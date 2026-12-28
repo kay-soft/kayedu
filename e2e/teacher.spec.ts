@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 
+import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
 import { E2E_USER_PREFIX } from "../scripts/lib/e2e-users";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e2e-sessions";
@@ -63,7 +64,7 @@ test("one centre: every teacher page renders; a session opens with its note card
   // counts; below sm a "Show" select).
   await page.goto(`/${appLocale}/teacher/sessions`);
   await expectHealthy(page, appLocale);
-  for (const key of ["today", "upcoming", "past"]) {
+  for (const key of ["today", "upcoming", "past", "requested"]) {
     await expect(
       page
         // Below sm the tab links stay in the DOM, hidden behind the "Show" select
@@ -75,6 +76,12 @@ test("one centre: every teacher page renders; a session opens with its note card
   }
   await expect(page.locator("main").getByRole("searchbox")).toHaveCount(0);
   await expect(page.locator('main input[name="date"], main select[name="status"], main select[name="gradeId"]')).toHaveCount(0);
+  // BUG5 (note 30): Requested lists the seed's pending reschedule request (Y10), with Withdraw.
+  await page.goto(`/${appLocale}/teacher/sessions?tab=requested`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();
+  await page.goto(`/${appLocale}/teacher/sessions`);
   // The first session in Today, else Upcoming, else Past.
   let firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
   for (const tab of ["upcoming", "past"]) {
@@ -266,12 +273,14 @@ test("zero centres: the teacher lands on the centre directory, never on student 
   await expect(page).toHaveURL(new RegExp(`/${appLocale}/teacher/centers$`));
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("heading", { name: msg("TeacherCenters.title") })).toBeVisible();
-  // Y9: the full class form expands in place, with their contact (name and
-  // email read-only, a phone) — one pending request per branch (D-18).
+  // Y9: the full class form, with their contact (name and email read-only, a phone)
+  // — one pending request per branch (D-18). BUG5 (note 32) old -> new: it opens in
+  // a pop-up instead of expanding the card.
   await page.getByRole("button", { name: msg("TeacherCenters.requestClass") }).first().click();
-  await expect(page.getByRole("button", { name: msg("TeacherRequests.class.submit") })).toBeVisible();
-  await expect(page.getByText(msg("TeacherRequests.contact.title"), { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: msg("TeacherRequests.cancel") }).click();
+  const form = openDialog(page);
+  await expect(form.getByRole("button", { name: msg("TeacherRequests.class.submit") })).toBeVisible();
+  await expect(form.getByText(msg("TeacherRequests.contact.title"), { exact: true })).toBeVisible();
+  await form.getByRole("button", { name: msg("TeacherRequests.cancel") }).click();
   await expect(page.getByRole("button", { name: msg("TeacherRequests.class.submit") })).toHaveCount(0);
 });
 
@@ -294,13 +303,14 @@ test("@write a teacher with no branch requests a full class at another branch", 
   try {
     const page = await as("teacherNew");
     await page.goto(`/${appLocale}/teacher/centers`);
-    // Pinned by its heading: Playwright re-evaluates a filter on every use, and the
-    // "Request a class" button is replaced by the form once clicked.
-    const card = page
+    await page
       .locator("[data-slot='card']")
       .filter({ has: page.getByRole("heading", { name: SEED.nasrCity, exact: true }) })
-      .first();
-    await card.getByRole("button", { name: msg("TeacherCenters.requestClass") }).click();
+      .first()
+      .getByRole("button", { name: msg("TeacherCenters.requestClass") })
+      .click();
+    // BUG5 (note 32) old -> new: the form is in a pop-up, not in the card.
+    const card = openDialog(page);
     const start = card.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.start"))}`)).first();
     await start.fill("16:00");
     await start.press("Tab");
@@ -327,6 +337,57 @@ test("@write a teacher with no branch requests a full class at another branch", 
   } finally {
     try {
       await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// BUG5 (notes 25 and 29): a teacher adds a student to their own session by the whole code — a
+// part of it finds nobody — and the student opens that session: one session only, not marked, no
+// payment. Only the branch takes money, so no payment row may appear.
+test("@write a teacher adds a student to a session by code; the student opens it", async ({ as, appLocale, msg }) => {
+  const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
+  const db = new PrismaClient();
+  const startedAt = new Date();
+  let bookingIds: string[] = [];
+  try {
+    const { id: sessionId, title } = await insertOneOffSession(db, tag);
+    const { centerId } = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { centerId: true } });
+    const student = await db.studentProfile.findFirstOrThrow({
+      where: { centerId, active: true, user: { email: ACCOUNTS.studentDowntown.email } },
+      select: { studentCode: true },
+    });
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/sessions/${sessionId}`);
+    await page.getByRole("button", { name: msg("TeacherAddStudent.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    const query = dialog.getByLabel(msg("TeacherAddStudent.find.label"), { exact: true });
+    await query.fill(student.studentCode.slice(0, -1));
+    await dialog.getByRole("button", { name: msg("TeacherAddStudent.find.submit"), exact: true }).click();
+    await expect(dialog.getByText(msg("TeacherAddStudent.errors.wholeKey"), { exact: true })).toBeVisible();
+    await query.fill(student.studentCode);
+    await dialog.getByRole("button", { name: msg("TeacherAddStudent.find.submit"), exact: true }).click();
+    await expect(dialog.getByText(student.studentCode, { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: msg("TeacherAddStudent.add"), exact: true }).click();
+    await expect(dialog.getByText(msg("TeacherAddStudent.added"), { exact: true })).toBeVisible();
+    bookingIds = (await db.sessionBooking.findMany({ where: { sessionId, status: "CONFIRMED" }, select: { id: true } })).map((row) => row.id);
+    expect(bookingIds, "one confirmed booking").toHaveLength(1);
+    expect(await db.payment.count({ where: { sessionId } }), "a teacher takes no money").toBe(0);
+
+    const mine = await as("studentDowntown");
+    await mine.goto(`/${appLocale}/student/sessions/${centerId}/${sessionId}`);
+    await expectHealthy(mine, appLocale);
+    await expect(mine.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(mine.getByText(msg("StudentSession.place.ONE_SESSION"), { exact: true })).toBeAttached();
+    await expect(mine.getByText(msg("StudentSession.notMarked"), { exact: true })).toBeAttached();
+    await expect(mine.getByText(msg("StudentSession.notPaid"), { exact: true })).toBeAttached();
+  } finally {
+    try {
+      await db.notification.deleteMany({ where: { kind: "TEACHER_ADDED_TO_SESSION", createdAt: { gte: startedAt } } });
+      await deleteAuditRows(db, { entityId: { in: bookingIds }, createdAt: { gte: startedAt } });
+      // The booking goes with its session.
+      await removeE2eOneOffSessions(db, tag);
     } finally {
       await db.$disconnect();
     }

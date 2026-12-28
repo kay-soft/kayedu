@@ -69,12 +69,15 @@ export function GradeField({
   grades,
   fieldErrors,
   noneLabel,
+  required = false,
 }: {
   idPrefix: string;
   gradeId?: string;
   grades: GradeOption[];
   fieldErrors?: Record<string, string>;
   noneLabel: string;
+  /** BUG5: a student a teacher registers has a grade; staff may leave it for later. */
+  required?: boolean;
 }) {
   const t = useTranslations("Students.fields");
   const tErrors = useTranslations("People.errors");
@@ -83,7 +86,7 @@ export function GradeField({
     <Field
       id={`${idPrefix}-gradeId`}
       label={t("grade")}
-      optional
+      optional={!required}
       error={fieldErrors?.gradeId ? tErrors(fieldErrors.gradeId) : undefined}
     >
       <Select
@@ -110,12 +113,15 @@ export function EducationSystemField({
   systems,
   fieldErrors,
   noneLabel,
+  required = false,
 }: {
   idPrefix: string;
   educationSystemId?: string;
   systems: GradeOption[];
   fieldErrors?: Record<string, string>;
   noneLabel: string;
+  /** As `GradeField`'s. */
+  required?: boolean;
 }) {
   const t = useTranslations("Students.fields");
   const tErrors = useTranslations("People.errors");
@@ -124,7 +130,7 @@ export function EducationSystemField({
     <Field
       id={`${idPrefix}-educationSystemId`}
       label={t("educationSystem")}
-      optional
+      optional={!required}
       error={fieldErrors?.educationSystemId ? tErrors(fieldErrors.educationSystemId) : undefined}
     >
       <Select

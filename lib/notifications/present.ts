@@ -261,6 +261,51 @@ export async function presentNotifications(
         });
         break;
       }
+      // BUG5 (note 31): the branch's answer — which kind of request, and under
+      // it the session or class it was about, as it is now.
+      case "REQUEST_APPROVED":
+      case "REQUEST_DECLINED": {
+        const request = payload.requestId ? subjects.requests.get(payload.requestId) : undefined;
+        text = t(`kinds.${row.kind}`, { type: request?.type ?? "other", branch });
+        const slot = request?.session
+          ? { day: request.session.date, from: request.session.startTime, to: request.session.endTime }
+          : request?.asked
+            ? { day: dayMarker(request.asked.date), from: request.asked.startTime, to: request.asked.endTime }
+            : null;
+        const about = [
+          request?.session ? sessionDisplayName(locale, request.session) : request?.classGroup ? sessionDisplayName(locale, { classGroup: request.classGroup }) : null,
+          slot ? formatDay(slot.day, locale) : null,
+          slot ? formatTimeRange(slot.from, slot.to, locale) : null,
+        ].filter(Boolean);
+        if (about.length > 0) detail = { text: about.join(" · "), lang: locale === "ar" ? "ar" : "en" };
+        break;
+      }
+      // BUG5 (note 25): the teacher and the student by this branch's own records.
+      case "TEACHER_ADDED_TO_CLASS":
+      case "TEACHER_REMOVED_FROM_CLASS":
+      case "TEACHER_ADDED_TO_SESSION":
+      case "TEACHER_REGISTERED_STUDENT": {
+        const own = (records: Map<string, string>, id: string | undefined) => (row.centerId && id ? records.get(`${row.centerId}:${id}`) : undefined);
+        const teacher = own(subjects.linkedPeople, payload.teacherUserId);
+        const student = own(subjects.studentRecords, payload.studentProfileId);
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        text = t(`kinds.${row.kind}`, {
+          teacher: teacher ? isolate(teacher) : fallback,
+          student: student ? isolate(student) : fallback,
+          className: classGroup ? sessionDisplayName(locale, { classGroup }) : session.name,
+          date: session.date,
+          time: session.time,
+          branch,
+        });
+        break;
+      }
+      // BUG5 (note 26): "You are no longer in <class> at <branch>".
+      case "CLASS_REMOVED": {
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        text = t("kinds.CLASS_REMOVED", { className: classGroup ? sessionDisplayName(locale, { classGroup }) : fallback, branch });
+        break;
+      }
       // BUG4 (D-BUG4-3): the entry asked for, in the reader's language — the
       // admin's names the branch too.
       case "CATALOG_REQUEST_SENT":

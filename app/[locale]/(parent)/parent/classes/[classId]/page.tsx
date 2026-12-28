@@ -9,14 +9,13 @@ import { prisma } from "@/lib/db/client";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { myClassDetailAt } from "@/lib/my-classes";
 import { ROUTES } from "@/lib/routes";
-import { dateKey } from "@/lib/scheduling";
 
 /**
  * One of the selected child's classes (Y17, D-Y17 item 4), read-only: the
  * student's class page without Leave and without the exams and homework
  * columns — a parent sees no assessment in v1 (D-W11, backlog entry 39), so
- * this page reads none. Its next 3 sessions link to the parent's schedule on
- * that day for this child. A class the child is not ACTIVE in is a 404.
+ * this page reads none. Its next 3 sessions each open their own page for this
+ * child (BUG5, note 29). A class the child is not ACTIVE in is a 404.
  */
 export default async function ParentClassPage({
   params,
@@ -58,7 +57,7 @@ export default async function ParentClassPage({
       <MyClassOverview detail={detail} />
       <MyClassSessionsCard
         sessions={detail.upcoming}
-        sessionHref={(row) => `${ROUTES.parentHome}?child=${child}&date=${dateKey(row.date)}`}
+        sessionHref={(row) => ROUTES.parentSession(row.id, selected.studentProfileId)}
       />
     </div>
   );

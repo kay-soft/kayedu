@@ -76,7 +76,7 @@ function actionBody(path: string, name: string): string {
 const before = (text: string, first: string, then: string) => text.includes(first) && text.includes(then) && text.indexOf(first) < text.indexOf(then);
 
 /** Two grades and two systems, offered at each place, named "<run> G1"…; removed after the world. */
-async function withStudyWorld(
+export async function withStudyWorld(
   prisma: PrismaClient,
   tag: string,
   body: (w: FamilyWorld, study: StudyCatalog) => Promise<void>,
@@ -112,7 +112,7 @@ async function withStudyWorld(
     await prisma.catalogEducationSystem.deleteMany({ where: { id: { in: systems } } });
   }
 }
-type StudyCatalog = { g1: string; g2: string; goneGrade: string; american: string; ig: string; offer: (centerId: string) => Promise<void> };
+export type StudyCatalog = { g1: string; g2: string; goneGrade: string; american: string; ig: string; offer: (centerId: string) => Promise<void> };
 
 // ── check:people — notes 7, 8 and 11 ────────────────────────────────────────
 
@@ -837,7 +837,8 @@ export async function addedTogetherCases(prisma: PrismaClient, check: Check): Pr
     creators.join(", "),
   );
   const registering = sources("app").filter((path) => /writeNewStudent\(|writeStudentRecord\(/.test(code(path)));
-  check("every action that registers one does it once for each form", registering.length === 2 && registering.every((path) => (code(path).match(/writeNewStudent\(tx|writeStudentRecord\(tx/g) ?? []).length === (code(path).match(/registerStudentOnce\(prisma/g) ?? []).length), registering.join(", "));
+  // BUG5 (note 25, OLD -> NEW 1): "a teacher never creates a student at a branch" -> their own form does, by the same rule.
+  check("every action that registers one does it once for each form", sameJson(registering.map((path) => path.replaceAll("\\", "/")).sort(), ["app/[locale]/(center)/sessions/actions.ts", "app/[locale]/(center)/students/actions.ts", "app/[locale]/(teacher)/teacher/students/manage-actions.ts"]) && registering.every((path) => (code(path).match(/writeNewStudent\(tx|writeStudentRecord\(tx/g) ?? []).length === (code(path).match(/registerStudentOnce\(prisma/g) ?? []).length), registering.join(", "));
   for (const path of ["app/[locale]/(center)/students/student-form.tsx", "app/[locale]/(center)/sessions/[id]/add-attendee-panel.tsx"]) {
     check(`${path} carries its number and says "added, but not to…"`, /<MutationIdField \/>/.test(code(path)) && /<PlaceRefusal registered=\{registered !== null\}/.test(code(path)) && /tAdded\("tryAgain"\)/.test(code(path)));
   }

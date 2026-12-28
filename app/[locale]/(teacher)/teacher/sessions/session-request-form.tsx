@@ -356,13 +356,15 @@ export function SessionRequestDialog({
   title,
   description,
   cancelLabel,
+  draft,
+  trigger,
   ...form
-}: { label: string; title: string; description: string; cancelLabel: string } & Omit<
+}: { label: string; title: string; description: string; cancelLabel: string } & Pick<ComponentProps<typeof RequestDialog>, "draft" | "trigger"> & Omit<
   ComponentProps<typeof SessionRequestForm>,
   "onCancel" | "onSent"
 >) {
   return (
-    <RequestDialog label={label} title={title} description={description} cancelLabel={cancelLabel}>
+    <RequestDialog label={label} title={title} description={description} cancelLabel={cancelLabel} draft={draft} trigger={trigger}>
       {({ close, sent }) => <SessionRequestForm {...form} onCancel={close} onSent={sent} />}
     </RequestDialog>
   );

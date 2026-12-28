@@ -70,6 +70,7 @@ import { selectCatalogEntry, updateCatalogSelection } from "../lib/db/catalog.ts
 import { requestTerms } from "../lib/db/request-terms.ts";
 import { splitShare } from "../lib/money.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../lib/db/session-lifecycle.ts";
+import { requestAnswerCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -574,6 +575,7 @@ async function main() {
   await roomAvailabilityCases(prisma, check);
   await requestOfferCases(prisma, check);
   await joiningBookingCases(prisma, check);
+  await requestAnswerCases(prisma, check);
 }
 
 /**

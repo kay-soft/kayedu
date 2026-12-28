@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { ctxCan } from "@/lib/auth/tenant";
+import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
 import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { prisma } from "@/lib/db/client";
 import { confirmReservation, rejectReservation } from "@/lib/db/reservations";
@@ -174,15 +174,38 @@ export async function cancelOwnBookingAction(
 ): Promise<ApprovalsActionState> {
   const parsed = teacherApprovalIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
-  const { locale, id } = parsed.data;
-
   // U7: the row's branch, re-resolved — its own `reservation.manage.own`.
   const ctx = await teacherBranchContext(parsed.data.centerId);
   if (!ctx) return { error: "forbidden" };
   if (!ctxCan(ctx, "reservation.manage.own")) return FORBIDDEN;
+  return cancelBooking(ctx, parsed.data, { ownOnly: false });
+}
 
+/**
+ * BUG5 (D-BUG5-4) — a teacher takes back a student they added to one session
+ * themselves, before the branch checked them in. `student.manage.own`, and only
+ * a booking this teacher made on their own session.
+ */
+export async function cancelAddedStudentAction(
+  _state: ApprovalsActionState,
+  formData: FormData,
+): Promise<ApprovalsActionState> {
+  const parsed = teacherApprovalIdSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+  // U7: the row's branch, re-resolved — its own `student.manage.own`.
+  const ctx = await teacherBranchContext(parsed.data.centerId);
+  if (!ctx || !ctxCan(ctx, "student.manage.own")) return FORBIDDEN;
+  return cancelBooking(ctx, parsed.data, { ownOnly: true });
+}
+
+/** The cancel itself; its caller resolved the branch and checked the grant. */
+async function cancelBooking(
+  ctx: TenantContext,
+  { locale, id }: { locale: string; id: string },
+  { ownOnly }: { ownOnly: boolean },
+): Promise<ApprovalsActionState> {
   const result = await runInTransaction(prisma, (tx) =>
-    cancelBookingByStaff(tx, ctx.center.id, id, ctx.user.id, { teacherId: ctx.user.id, via: "teacher" }),
+    cancelBookingByStaff(tx, ctx.center.id, id, ctx.user.id, { teacherId: ctx.user.id, ownOnly, via: "teacher" }),
   );
   if (!result.ok) return { error: result.error };
 

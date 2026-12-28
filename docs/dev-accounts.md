@@ -235,6 +235,19 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 | Today's session at Downtown (`receptionist.downtown@…`) | **Overtime** and **Change hours** | The cut and **Void all** are off for a receptionist once there is a payment |
 | `/parent` as a parent with a linked child | **Paid EGP …** on each session, and **Purchases** | Refunded and voided amounts say so; no cut or share anywhere |
 
+## Teachers and students, day to day (BUG5)
+
+| Where | What | Use it to test |
+|---|---|---|
+| A class or a session at Downtown as `teacher.downtown@…` (Mona) | **Add a student** | A student's whole code (from the manager's Students page) finds them; one digit less finds nobody; a name finds only students Mona teaches. Added to a class: on the student's schedule at once, not paid. Added to a session: booked, and the desk checks them in |
+| The same, as `teacher.shared@…` (Hesham) at Nasr City | A Downtown student's code | "No student found": another branch is never mentioned |
+| `/teacher/students` → a student | **Classes with you**, **Enrolled** or **One session only** on each session | **Remove from class** → gone from the class from now on; past attendance and payments stay; the manager and the student have a notice |
+| Downtown → **Settings → Permissions** (`owner.center60@…`) | Teacher column → **Add and remove students in own classes** | Switch it off: Add a student and Remove from class are gone for the teachers there |
+| `/teacher/sessions` → **Requested** as `teacher.downtown@…` or `teacher.shared@…` | Mona's pending move; Hesham's session that Downtown changed | **Withdraw**; **See the changes** → Accept or Decline. Decline Mona's as the manager → Mona has a notice, and the row says Declined |
+| `/student/schedule` as `student.downtown@…` (Youssef), and `/parent` as `parent.family@…` | A session's title | Its own page: when, where, the note for students, the status, the check-in time, what was paid. Nothing about anyone else |
+
+No seeded row was added for BUG5: the permission comes with every new branch's defaults, and the requests above were there (Y10, AA14).
+
 ## Discounts (Y11)
 
 | Where | What | Use it to test |

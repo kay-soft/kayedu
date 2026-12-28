@@ -20,6 +20,7 @@ import {
   ASSESSMENT_SOON_KINDS,
   HIDDEN_NOTICE_KINDS,
   PLATFORM_KINDS,
+  REQUEST_ANSWER_KINDS,
   REQUESTER_KINDS,
   SELF_KINDS,
   assessmentSoonBounds,
@@ -37,6 +38,7 @@ import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { displayName, localDisplayName, type PersonNameFields } from "../person-name.ts";
+import { isScheduleRequestType, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -136,6 +138,30 @@ export function notifyReservationResolved(
       centerId: reservation.centerId,
       payload: { reservationId: reservation.id, classGroupId: reservation.classGroupId },
       dedupeKey: dedupeKeys.reservation(outcome, reservation.id, reservation.requestedAt),
+    },
+  ]);
+}
+
+/**
+ * BUG5 (note 31, D-BUG5-9) — a teacher's request (a new class or session, a
+ * reschedule, a cancellation, the end of a class) accepted or declined by the
+ * branch: whoever made it is told, on the answer's own transaction. The one
+ * place that writes the two kinds. The assistant who may have sent it is not
+ * told: the request is the teacher's.
+ */
+export function notifyRequestAnswered(
+  tx: Prisma.TransactionClient,
+  request: { id: string; centerId: string; requestedBy: string },
+  outcome: "approved" | "declined",
+  at: Date,
+): Promise<number> {
+  return notify(tx, [
+    {
+      userId: request.requestedBy,
+      kind: outcome === "approved" ? "REQUEST_APPROVED" : "REQUEST_DECLINED",
+      centerId: request.centerId,
+      payload: { requestId: request.id },
+      dedupeKey: dedupeKeys.requestAnswered(outcome, request.id, at),
     },
   ]);
 }
@@ -923,11 +949,12 @@ export type NotificationSubjects = {
   linkedPeople: Map<string, string>;
   /**
    * A notice about one student record — `<centerId>:<studentProfileId>`, that
-   * centre's own record: WORKSPACE_JOINED (AA10), STUDENT_NEW_NUMBER (GO3).
+   * centre's own record: WORKSPACE_JOINED (AA10), STUDENT_NEW_NUMBER (GO3), and
+   * the four about a teacher's own students (BUG5).
    */
   studentRecords: Map<string, string>;
   /** AA14 (U4): a request the branch changed — by its id. */
-  requests: Map<string, { id: string; type: ChangeRequestType; teacher: string; confirmBy: Date | null }>;
+  requests: Map<string, Awaited<ReturnType<typeof requestSubjects>>[number]>;
   /** BUG4: the entry a catalog request asks for now, both names — the branch's own words, or KayEdu's to answer. */
   catalogRequests: Map<string, { nameAr: string; nameEn: string }>;
 };
@@ -981,7 +1008,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string>; catalogRequestIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string>; answeredIds: Set<string>; catalogRequestIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -992,18 +1019,24 @@ export async function loadNotificationSubjects(
       linkedUserIds: new Set<string>(),
       profileIds: new Set<string>(),
       requestIds: new Set<string>(),
+      answeredIds: new Set<string>(),
       catalogRequestIds: new Set<string>(),
     };
     const payload = row.payload;
     // AA14 (U4): what was asked, and by whom (this branch's record of them).
     if (payload.requestId) entry.requestIds.add(payload.requestId);
+    // BUG5: an answered request also says which session or class it was about.
+    if (payload.requestId && (REQUEST_ANSWER_KINDS as readonly NotificationKind[]).includes(row.kind)) entry.answeredIds.add(payload.requestId);
     // BUG4: the entry a branch asked KayEdu for.
     if (payload.catalogRequestId) entry.catalogRequestIds.add(payload.catalogRequestId);
     // AA10 (T33): the workspace's own record of who joined through a link.
     // GO3: the branch's own record of the student whose number changed.
-    if ((row.kind === "WORKSPACE_JOINED" || row.kind === "STUDENT_NEW_NUMBER") && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
+    // BUG5: …and of the student a teacher added or took off. Always the row's own branch.
+    if (payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
+    // BUG5: …and the teacher who added or took off a student.
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
+    if (payload.teacherUserId) entry.linkedUserIds.add(payload.teacherUserId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
     if (payload.assessmentId) entry.assessmentIds.add(payload.assessmentId);
     for (const key of ["sessionId", "newSessionId"] as const) {
@@ -1110,7 +1143,7 @@ export async function loadNotificationSubjects(
                 select: { id: true, ...LOCAL_NAME_SELECT },
               })
             : Promise.resolve([]),
-          wanted.requestIds.size ? requestSubjects(db, centerId, [...wanted.requestIds], locale) : Promise.resolve([]),
+          wanted.requestIds.size ? requestSubjects(db, centerId, [...wanted.requestIds], wanted.answeredIds, locale) : Promise.resolve([]),
           wanted.catalogRequestIds.size
             ? db.catalogRequest.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.catalogRequestIds] } }),
@@ -1175,14 +1208,22 @@ function payloadStudentId(row: Pick<Notification, "kind" | "payload">): string |
   return isIdsOnlyPayload(row.kind, row.payload) ? (row.payload as Record<string, string>).studentUserId : undefined;
 }
 
-/** AA14 (U4): a request a notice names — its type, the teacher (this branch's record, else their account) and the deadline, as they are now. */
-async function requestSubjects(db: Db, centerId: string, ids: string[], locale: string) {
+/**
+ * AA14 (U4): a request a notice names — its type, the teacher (this branch's
+ * record, else their account) and the deadline, as they are now. BUG5: for an
+ * answered one, also the session or class it was about, and the day it asked for.
+ */
+async function requestSubjects(db: Db, centerId: string, ids: string[], answered: ReadonlySet<string>, locale: string) {
   const rows = await db.changeRequest.findMany({
     where: scopedWhere(centerId, { id: { in: ids } }),
-    select: { id: true, type: true, requestedBy: true, confirmBy: true },
+    select: { id: true, type: true, requestedBy: true, confirmBy: true, payload: true },
   });
   const userIds = [...new Set(rows.map((row) => row.requestedBy))];
-  const [members, accounts] = await Promise.all([
+  const about = new Map(rows.filter((row) => answered.has(row.id)).map((row) => [row.id, requestTarget(row)] as const));
+  const sessionIds = [...about.values()].flatMap((target) => (target.sessionId ? [target.sessionId] : []));
+  const classIds = [...about.values()].flatMap((target) => (target.classGroupId ? [target.classGroupId] : []));
+  const label = sessionLabelSelect(centerId);
+  const [members, accounts, sessions, classes] = await Promise.all([
     db.membership.findMany({
       where: scopedWhere(centerId, { userId: { in: userIds }, role: "TEACHER" as const }),
       select: { userId: true, ...LOCAL_NAME_SELECT },
@@ -1191,12 +1232,46 @@ async function requestSubjects(db: Db, centerId: string, ids: string[], locale: 
       where: { id: { in: userIds } },
       select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
+    sessionIds.length
+      ? db.session.findMany({
+          where: scopedWhere(centerId, { id: { in: sessionIds } }),
+          select: { id: true, date: true, startTime: true, endTime: true, ...label },
+        })
+      : Promise.resolve([]),
+    classIds.length
+      ? db.classGroup.findMany({ where: scopedWhere(centerId, { id: { in: classIds } }), select: { id: true, ...label.classGroup.select } })
+      : Promise.resolve([]),
   ]);
+  const sessionById = new Map(sessions.map((row) => [row.id, row]));
+  const classById = new Map(classes.map((row) => [row.id, row]));
   const names = new Map([
     ...accounts.map((user) => [user.id, displayName(user, locale)] as const),
     ...members.map((member) => [member.userId, localDisplayName(member, member.user, locale)] as const),
   ]);
-  return rows.map((row) => ({ id: row.id, type: row.type, teacher: names.get(row.requestedBy) ?? "", confirmBy: row.confirmBy }));
+  return rows.map((row) => {
+    const target = about.get(row.id);
+    return {
+      id: row.id,
+      type: row.type,
+      teacher: names.get(row.requestedBy) ?? "",
+      confirmBy: row.confirmBy,
+      session: target?.sessionId ? (sessionById.get(target.sessionId) ?? null) : null,
+      classGroup: target?.classGroupId ? (classById.get(target.classGroupId) ?? null) : null,
+      asked: target?.asked ?? null,
+    };
+  });
+}
+
+/** BUG5: what a request was about: a session that exists, a class that exists, and the day and time a new session was asked for. */
+function requestTarget(row: { type: ChangeRequestType; payload: Prisma.JsonValue }): {
+  sessionId: string | null;
+  classGroupId: string | null;
+  asked: { date: string; startTime: string; endTime: string } | null;
+} {
+  if (isScheduleRequestType(row.type)) return { ...scheduleRequestTarget(row.type, row.payload), asked: null };
+  if (row.type !== "NEW_SESSION") return { sessionId: null, classGroupId: null, asked: null };
+  const { classGroupId, date, startTime, endTime } = readSessionRequest(row.payload);
+  return { sessionId: null, classGroupId, asked: /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date, startTime, endTime } : null };
 }
 
 /** Z13: a local record's name pair, with the account's as the fallback (rule 4). */

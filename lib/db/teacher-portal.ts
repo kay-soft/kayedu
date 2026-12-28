@@ -11,6 +11,7 @@ import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { ownedWorkspaceWhere } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { studentSearchWhere } from "../search.ts";
+import { sessionLabelSelect } from "../session-label.ts";
 
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string` (matches lib/db/sessions.ts). */
 const CANCELLED_STATUS: SessionStatus = "CANCELLED";
@@ -305,6 +306,28 @@ export function enrolledWithTeacherWhere(centerId: string, teacherId: string): P
 export async function enrolledWithTeacher(db: Db, centerId: string, teacherId: string, studentProfileId: string): Promise<boolean> {
   const count = await db.studentProfile.count({
     where: scopedWhere(centerId, { id: studentProfileId, ...enrolledWithTeacherWhere(centerId, teacherId) }),
+  });
+  return count > 0;
+}
+
+/**
+ * BUG5 (note 26): the classes one student takes **with this teacher** at this
+ * branch now — ACTIVE enrolments in the teacher's own active classes. Never
+ * another teacher's class, and never how many others there are.
+ */
+export function classesWithTeacher(db: Db, centerId: string, teacherId: string, studentProfileId: string) {
+  const { subject, grade, educationSystem } = sessionLabelSelect(centerId);
+  return db.enrollment.findMany({
+    where: scopedWhere(centerId, { studentProfileId, status: "ACTIVE" as const, classGroup: scopedWhere(centerId, { teacherId, active: true }) }),
+    orderBy: [{ activeSince: "desc" }, { id: "asc" }],
+    select: { id: true, activeSince: true, classGroup: { select: { id: true, subject, grade, educationSystem } } },
+  });
+}
+
+/** Whether this student was ever enrolled with this teacher here (any state) — where a page they may no longer open leads. */
+export async function onceEnrolledWithTeacher(db: Db, centerId: string, teacherId: string, studentProfileId: string): Promise<boolean> {
+  const count = await db.enrollment.count({
+    where: scopedWhere(centerId, { studentProfileId, classGroup: scopedWhere(centerId, { teacherId }) }),
   });
   return count > 0;
 }

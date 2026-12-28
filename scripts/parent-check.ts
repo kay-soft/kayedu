@@ -111,6 +111,7 @@ import { childMoneyCases, childPaymentPureCases } from "./lib/aa14-money-cases.t
 import { parentConsentCases } from "./lib/go1-cases.ts";
 import { parentBranchCases } from "./lib/go3b-cases.ts";
 import { branchTeacherCodeCases, oneTimeWindowCases, twoParentCases } from "./lib/bug3-cases.ts";
+import { parentSessionCases } from "./lib/bug5-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -739,6 +740,7 @@ async function main() {
   await twoParentCases(prisma, check);
   oneTimeWindowCases(check);
   await branchTeacherCodeCases(prisma, check);
+  await parentSessionCases(prisma, check);
 }
 
 /**

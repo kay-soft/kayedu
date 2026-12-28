@@ -19,14 +19,12 @@ import { requireStudentUser } from "@/lib/auth/tenant";
 import { STUDENT_STATE_BADGE } from "@/lib/db/assessment-attempts";
 import { formatDateTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { dateKey } from "@/lib/scheduling";
 
 /**
  * One of the student's classes (Y17, D-Y17 item 2): its facts and attendance
  * counts, then three columns from `lg` (stacked below) — the next 3 sessions,
  * the exams still open or to come, the homework still due. Each item links to
- * its existing page: a session to the schedule on its day, an exam or homework
- * to its own page. Titles and times only — no score, no answer (rule 11).
+ * its own page: a session (BUG5, note 29), an exam or a homework. Titles and times only — no score, no answer (rule 11).
  * A class the student is not ACTIVE in (another's, another branch's, one they
  * left) is a 404.
  */
@@ -104,7 +102,7 @@ export default async function StudentClassPage({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <MyClassSessionsCard
           sessions={detail.upcoming}
-          sessionHref={(row) => `${ROUTES.studentSchedule}?date=${dateKey(row.date)}`}
+          sessionHref={(row) => ROUTES.studentSession(detail.centerId, row.id)}
         />
         {assessmentColumn(t("upcomingExams"), t("upcomingExamsHint"), exams, t("noExams"), <FileQuestion />)}
         {assessmentColumn(t("upcomingHomework"), t("upcomingHomeworkHint"), homework, t("noHomework"), <NotebookPen />)}

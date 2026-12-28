@@ -1,8 +1,5 @@
-import { saveStaffStudentNoteAction } from "@/app/[locale]/(center)/sessions/student-note-actions";
-import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { SessionNotesCard } from "@/components/center/session-notes-card";
 import { newStudentOptions } from "@/lib/new-student-prefill";
-import { studentNoteLock } from "@/lib/db/session-notes";
-import { sessionStartsAt } from "@/lib/expected-at";
 import { notFound } from "next/navigation";
 import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -44,7 +41,7 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
-import { sessionHoursView } from "@/lib/db/session-hours";
+import { pricePerStudent, sessionHoursView } from "@/lib/db/session-hours";
 import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
 import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
@@ -549,18 +546,10 @@ export default async function SessionDetailPage({
     </DetailCard>
   );
 
-  // AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts.
-  const noteCard = (
-    <StudentNoteCard
-      note={session.studentNote}
-      lock={studentNoteLock(session, timeZone, new Date())}
-      startsAt={sessionStartsAt(session, timeZone)}
-      timeZone={timeZone}
-      action={saveStaffStudentNoteAction}
-      hidden={{ centerId: ctx.center.id, sessionId: session.id }}
-      canWrite={canReschedule}
-    />
-  );
+  // BUG5 (note 28): both of the teacher's notes, to read — only the teacher writes them.
+  const noteCard = <SessionNotesCard forStudents={session.studentNote} forBranch={session.description} />;
+  // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
+  const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -855,6 +844,12 @@ export default async function SessionDetailPage({
                 />
               ) : null}
               <DetailRow stacked label={t("fields.price")} value={formatMoney(session.priceSnapshot, locale)} />
+              {perStudent ? (
+                <>
+                  <DetailRow stacked label={t("fields.branchPart")} value={formatMoney(perStudent.centerShare, locale)} />
+                  <DetailRow stacked label={t("fields.teacherPart")} value={formatMoney(perStudent.teacherShare, locale)} />
+                </>
+              ) : null}
             </DetailCard>
           </BranchWorkbookScope>
         }

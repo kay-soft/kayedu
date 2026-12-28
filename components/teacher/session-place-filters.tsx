@@ -20,7 +20,8 @@ export type CatalogFilterOption = { id: string; name: string };
  * so the tab is kept and the pager resets; the page re-checks every value
  * against what the teacher holds (a branch in view, a workspace they own), so
  * a typed id reaches nothing more. The workspace half shows only when the
- * teacher owns a workspace.
+ * teacher owns a workspace. BUG5: the Requested tab passes no grades or systems —
+ * its rows are requests — and only the Place is asked.
  */
 export function SessionPlaceFilters({
   branches,
@@ -41,6 +42,8 @@ export function SessionPlaceFilters({
 }) {
   const t = useTranslations("TeacherSessions.filters");
   const showPlace = branches.length + workspaces.length > 1;
+  const showCatalog = grades.length + systems.length > 0;
+  if (!showPlace && !showCatalog) return null;
   return (
     <UrlFilterForm className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
       {showPlace ? (
@@ -72,6 +75,8 @@ export function SessionPlaceFilters({
           />
         </div>
       ) : null}
+      {showCatalog ? (
+      <>
       <div className="flex min-w-0 flex-col gap-1.5 sm:w-48">
         <Label htmlFor="filter-grade">{t("grade")}</Label>
         <Select
@@ -92,6 +97,8 @@ export function SessionPlaceFilters({
           options={[{ value: "", label: t("allSystems") }, ...systems.map((system) => ({ value: system.id, label: system.name }))]}
         />
       </div>
+      </>
+      ) : null}
     </UrlFilterForm>
   );
 }

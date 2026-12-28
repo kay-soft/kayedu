@@ -352,8 +352,14 @@ Teacher session detail. Marked R10b but not among the four centre detail pages t
 **W2:** a **Class** row in the session's context card links to the new class page (only for the class's own teacher), and a **Homework** card under the description lists this session's assessments with **Add homework** (docs/04 §11.33).
 **Z9 (D-Z09 item 2):** the card is **Exams and homework** — the session's exams and homework with their state, **Add homework** and **Add exam for this session** (the class's own teacher only) in a wrapping row, full width below `sm`; the note card is **Session note** (docs/04 §11.55). The workspace session page carries the same card.
 
+**BUG5:** **Add a student** in the header; a card with the price, the branch's part and the teacher's part for each student (`04-design-system.md` §25).
+
+### `app/[locale]/(teacher)/teacher/requests/[id]/page.tsx` — **BUG5 (new)**
+Redirect only: a notice about a request opens the list that shows it — Sessions → Requested, Classes → My requests, or Branches. Somebody else's request → 404.
+
 ### `app/[locale]/(teacher)/teacher/students/[id]/page.tsx` — **R10b**
 Teacher view of a student. Marked R10b but not among the four centre detail pages this pass covered — not touched.
+**BUG5:** a **Classes with you** card, each class with **Remove from class** behind a question, and **Enrolled** or **One session only** on each session.
 
 ### `app/[locale]/(teacher)/teacher/assessments/page.tsx` — **W2 (new)**
 Exams & homework: `PageHeader` with **New exam**, a filter row (Type, Class, and Branch under All branches — the soft `UrlFilterForm`), and the list as stacked link cards — title (`dir="auto"`), class, branch, window or deadline in its own timezone, question count, and neutral Type / Status badges with text (Published will be `info`). One column at 375px; 44px rows.
@@ -408,6 +414,10 @@ My classes: `PageHeader` and a card grid (1 / 2 from `md` / 3 from `xl`) of the 
 
 ### `app/[locale]/(student)/student/classes/[centerId]/[classId]/page.tsx` — **Y17 (new)**
 A class of the student's: `PageHeader` with **Leave class** as the action, the schedule and period card, the attendance counts as a dense three-up `StatGrid`, then three full-height cards from `lg` (stacked below) — upcoming sessions, exams and homework — whose rows are 44px links. Titles and times only (docs/04 §11.48).
+**BUG5:** a session's row opens the session's own page.
+
+### `app/[locale]/(student)/student/sessions/[centerId]/[sessionId]/page.tsx` — **BUG5 (new)**
+One of the student's sessions: `PageHeader` with Back and the phase badge, then two columns from `lg` (stacked below) — When and where; Your attendance (status, how they came, the check-in time, the payment); Note for students. `DetailRow`s and badges only (docs/04 §25.4).
 
 ### `app/[locale]/(student)/student/discover/page.tsx`
 Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. The class card's subject-accent top border is the documented rotating subject palette (docs/04 §2), not a status colour.
@@ -513,6 +523,9 @@ The selected child's classes: the student's My classes card grid, read-only (no 
 
 ### `app/[locale]/(parent)/parent/classes/[classId]/page.tsx` — **Y17 (new)**
 One of the selected child's classes: the student's class page without Leave and without the exams and homework columns — the schedule and period, attendance counts and the upcoming sessions card in a two-column row from `lg`. Not the child's → 404.
+
+### `app/[locale]/(parent)/parent/sessions/[sessionId]/page.tsx` — **BUG5 (new)**
+The student's session page for one child, read only: the same component, with the child's name under the title. A record this parent may not see → 404.
 
 ---
 

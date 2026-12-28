@@ -1600,6 +1600,8 @@
       "time": "Time",
       "room": "Room",
       "price": "Price",
+      "branchPart": "Branch's part, per student",
+      "teacherPart": "Teacher's part, per student",
       "seats": "Seats",
       "seatsUnlimited": "No seat limit",
       "status": "Status",
@@ -2020,6 +2022,15 @@
       "description": "How students book this revision. Bookings you already accepted stay as they are.",
       "field": "Online booking",
       "saved": "Online booking changed."
+    },
+    "notes": {
+      "title": "Notes from the teacher",
+      "description": "Only the teacher writes them.",
+      "students": "Note for students",
+      "studentsHint": "The session's students and their parents see it.",
+      "branch": "Note for the branch",
+      "branchHint": "Only this branch's staff see it.",
+      "none": "No note."
     }
   },
   "Reception": {
@@ -3150,6 +3161,7 @@
         "changeRequest_create": "Submit class/session requests",
         "reservation_manage_own": "Manage own class reservations",
         "assessment_manage_own": "Manage own exams and homework",
+        "student_manage_own": "Add and remove students in own classes",
         "audit_view": "View audit log",
         "parent_link_manage": "Manage parent links",
         "session_close": "End sessions",
@@ -3464,6 +3476,8 @@
       "room": "Room",
       "grade": "Grade",
       "price": "Price",
+      "branchPart": "Branch's part, per student",
+      "yourPart": "Your part, per student",
       "class": "Class"
     },
     "receipt": {
@@ -3492,20 +3506,24 @@
       "today": "Today",
       "upcoming": "Next 30 days",
       "past": "Past",
+      "requested": "Requested",
       "description": {
         "today": "Your sessions today. A live session is highlighted.",
         "upcoming": "Your sessions from tomorrow through the next 30 days.",
-        "past": "Your past sessions, newest first, as far back as your history setting allows."
+        "past": "Your past sessions, newest first, as far back as your history setting allows.",
+        "requested": "The sessions you asked for, a move or a cancellation too, and what the branch answered."
       },
       "empty": {
         "today": "No sessions today",
         "upcoming": "No sessions in the next 30 days",
-        "past": "No past sessions"
+        "past": "No past sessions",
+        "requested": "No session requests yet"
       },
       "emptyHint": {
         "today": "Next 30 days shows what's next.",
         "upcoming": "New sessions appear here once the branch schedules them.",
-        "past": "Your history setting on Centers profile decides how far back this goes."
+        "past": "Your history setting on Centers profile decides how far back this goes.",
+        "requested": "Ask for a session with the button above, or ask to move or cancel one from its own page."
       }
     },
     "privateTag": "Private",
@@ -3944,7 +3962,7 @@
     "nextSessionsHintRequest": "Your upcoming sessions. Ask the branch to move or cancel one — it decides.",
     "noNextSessions": "No upcoming sessions",
     "rosterTitle": "Students ({count})",
-    "rosterHint": "Names only.",
+    "rosterHint": "Open a student for their sessions with you.",
     "rosterEmpty": "No students enrolled yet"
   },
   "TeacherStudents": {
@@ -3961,6 +3979,20 @@
     "searchSubmit": "Search",
     "sessionsTitle": "Sessions with you",
     "sessionsDescription": "Every session this student attended with you — not their history with other teachers.",
+    "classes": {
+      "title": "Classes with you",
+      "description": "The classes this student takes with you now.",
+      "empty": "Not in any of your classes now.",
+      "since": "In this class since {date}",
+      "remove": "Remove from class",
+      "removeTitle": "Remove this student from {class}?",
+      "removeBody": "They stop being expected from now on. Past attendance and payments stay. The branch and the student are told.",
+      "removed": "Removed from the class. The branch and the student have been told."
+    },
+    "cameAs": {
+      "enrolled": "Enrolled",
+      "oneSession": "One session only"
+    },
     "fields": {
       "grade": "Grade"
     },
@@ -6063,7 +6095,14 @@
       "CATALOG_REQUEST_ADDED": "KayEdu added {entry} to the catalog. You can add it to {branch} now.",
       "CATALOG_REQUEST_REJECTED": "KayEdu did not add {entry} to the catalog for {branch}. Open the request to see why.",
       "CATALOG_REQUEST_CHANGES": "KayEdu asks for changes to {branch}'s request for {entry}.",
-      "OWNER_CHANGED": "{name} is now an Owner of {organization}."
+      "OWNER_CHANGED": "{name} is now an Owner of {organization}.",
+      "REQUEST_APPROVED": "{type, select, NEW_CLASS {{branch} accepted your request for a new class.} NEW_SESSION {{branch} accepted your request for a session.} RESCHEDULE_SESSION {{branch} accepted your request to move a session.} CANCEL_SESSION {{branch} accepted your request to cancel a session.} END_CLASS {{branch} accepted your request to end a class.} other {{branch} accepted your request.}}",
+      "REQUEST_DECLINED": "{type, select, NEW_CLASS {{branch} declined your request for a new class.} NEW_SESSION {{branch} declined your request for a session.} RESCHEDULE_SESSION {{branch} declined your request to move a session.} CANCEL_SESSION {{branch} declined your request to cancel a session.} END_CLASS {{branch} declined your request to end a class.} other {{branch} declined your request.}}",
+      "TEACHER_ADDED_TO_CLASS": "{teacher} added {student} to their class {className} at {branch}.",
+      "TEACHER_ADDED_TO_SESSION": "{teacher} added {student} to {className} on {date}, {time} at {branch}, for this session only.",
+      "TEACHER_REMOVED_FROM_CLASS": "{teacher} removed {student} from their class {className} at {branch}.",
+      "TEACHER_REGISTERED_STUDENT": "{teacher} registered a new student at {branch}: {student}. They are not in a class yet.",
+      "CLASS_REMOVED": "You are no longer in {className} at {branch}."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6584,6 +6623,7 @@
       "teachRequestPerUser": "Teacher requests per account",
       "teachRequestPerIp": "Teacher requests per network",
       "roomAvailabilityPerUser": "Free-room checks per teacher",
+      "teacherStudentChangePerUser": "Students a teacher adds, registers or removes, per account",
       "errorReportPerIp": "Error reports per network",
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
@@ -6607,6 +6647,7 @@
       "phoneCodeTryPerIp": "Code tries per network",
       "studentPhoneChangePerStudent": "Phone changes on one student's record",
       "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account",
+      "teacherStudentLookupPerUser": "Students a teacher looks up by code or phone, per account",
       "dataExportPerUser": "Data exports per owner",
       "dataExportPerCenter": "Data exports per branch",
       "openCatalogRequests": "Open catalog requests per branch"
@@ -9297,6 +9338,41 @@
     "liveBadge": "Live",
     "notMarked": "Not marked yet"
   },
+  "StudentSession": {
+    "back": "Back to the schedule",
+    "childAt": "{child} · {place}",
+    "cancelled": "Cancelled",
+    "requested": "Requested",
+    "phase": {
+      "UPCOMING": "Upcoming",
+      "LIVE": "Live",
+      "ENDED": "Ended"
+    },
+    "privateClass": "Private class",
+    "whenAndWhere": "When and where",
+    "date": "Date",
+    "time": "Time",
+    "movedFrom": "Moved from",
+    "movedFromValue": "{date}, {time}",
+    "room": "Room",
+    "noRoom": "Not set yet",
+    "teacher": "Teacher",
+    "attendance": "Your attendance",
+    "attendanceOf": "Attendance",
+    "status": "Status",
+    "notMarked": "Not marked yet",
+    "cameAs": "Place",
+    "place": {
+      "ENROLLED": "Enrolled in the class",
+      "ONE_SESSION": "One session only",
+      "REQUESTED": "Requested, not confirmed yet"
+    },
+    "checkedInAt": "Checked in at",
+    "paid": "Payment",
+    "notPaid": "No payment recorded",
+    "note": "Note for students",
+    "noNote": "The teacher hasn't left a note."
+  },
   "ParentAssessments": {
     "title": "Exams & homework",
     "subtitle": "Your child's homework and exams, their status and, when your child can see it, the result. Read-only: only your child can start or answer them.",
@@ -9549,10 +9625,10 @@
           "blocks": [
             [
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
-              "Teachers see the students in their classes: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. In their own private workspace they see the contact details they typed.",
+              "Teachers see the students in their classes: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Parents see a child's schedule, attendance, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. They do not see other students.",
-              "Students see their own record.",
+              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. They do not see other students.",
+              "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
           ]
@@ -10935,5 +11011,63 @@
     "classGroup_sessions_resync__added": "{who} added a weekly time to the class <a>{r}</a>, and its coming sessions followed",
     "classGroup_sessions_resync__removed": "{who} removed a weekly time from the class <a>{r}</a>, and its coming sessions followed",
     "enrollment_remove__gradeMove": "{who} took {student} out of the class <a>{r}</a>, because the student moved to a new grade"
+  },
+  "TeacherAddStudent": {
+    "button": "Add a student",
+    "title": "Add a student",
+    "description": {
+      "class": "They join this class from now on and show as not paid. The branch is told, and only the branch takes the money.",
+      "session": "They are added to this session only, and show as booked and not paid. The branch is told, and only the branch takes the money."
+    },
+    "find": {
+      "label": "Student code or phone",
+      "hint": "Type the whole code or the whole number. A name finds only the students you already teach here.",
+      "submit": "Find",
+      "none": "No student found. Check the whole code or number, or register a new student.",
+      "phoneHere": "This number is already on a student of this branch. Add them here instead of registering them again."
+    },
+    "add": "Add",
+    "added": "Added",
+    "addedToast": {
+      "class": "Added to the class. The branch has been told.",
+      "session": "Added to this session. The branch has been told."
+    },
+    "created": "Registered and added. The branch has been told.",
+    "state": {
+      "inClass": "In the class",
+      "inSession": "In this session",
+      "inactive": "Not active here"
+    },
+    "registerNew": "Register a new student",
+    "new": {
+      "title": "Register a new student",
+      "description": {
+        "class": "They become a student of this branch and join this class. The branch is told, and only the branch takes the money.",
+        "session": "They become a student of this branch and are added to this session only. The branch is told, and only the branch takes the money."
+      },
+      "back": "Find a student instead",
+      "submit": "Register and add",
+      "choose": "Choose"
+    },
+    "errors": {
+      "forbidden": "You can't add students at this branch. Ask the branch owner.",
+      "notFound": "This class, session or student is no longer available.",
+      "rateLimited": "Too many tries. Wait a while and try again.",
+      "required": "Type a code, a phone number or a name.",
+      "tooLong": "This is too long.",
+      "wholeKey": "Type the whole student code or the whole phone number, or the name of a student you teach here.",
+      "studentBlocked": "This student can't be added here. Ask the branch.",
+      "classInactive": "This class is not active, so nobody can be added.",
+      "classFull": "This class is full. Ask the branch for a bigger room.",
+      "alreadyEnrolled": "This student is already in this class.",
+      "sessionFull": "This session is full. Every seat is taken.",
+      "sessionFullOn": "The session on {date} is full, so this student can't join the class yet.",
+      "alreadyBooked": "This student already has a place or a request for this session.",
+      "alreadyCheckedIn": "This student is already checked in to this session.",
+      "sessionUnavailable": "This session is over, closed, moved or cancelled.",
+      "notEnrolled": "This student is not in this class any more.",
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
+      "failed": "Something went wrong. Try again."
+    }
   }
 }

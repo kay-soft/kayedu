@@ -18,13 +18,15 @@ const TONE: Record<StudentCalendarStatus, CalendarTone> = {
 /**
  * A student-side calendar entry as `SessionCalendar` draws it (U7) — the
  * student's and the parent's calendars share it, so a child's calendar reads
- * exactly like the child's own.
+ * exactly like the child's own. `href` is the session's own page (BUG5, note 29):
+ * each portal's own route, so the row asks the database nothing more.
  */
 export function studentCalendarEntry(
   entry: StudentCalendarEntry,
   branchName: string | null,
   locale: string,
   noneLabel: string,
+  href: string,
 ): CalendarEntry {
   const { subjectName, gradeName } = sessionLabelParts(locale, entry.session);
   return {
@@ -36,5 +38,6 @@ export function studentCalendarEntry(
     title: [subjectName, gradeName].filter(Boolean).join(" · ") || noneLabel,
     branch: branchName,
     room: entry.roomName,
+    href,
   };
 }

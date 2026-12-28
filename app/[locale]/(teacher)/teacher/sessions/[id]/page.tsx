@@ -2,11 +2,12 @@ import { notFound } from "next/navigation";
 import { Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { cancelOwnBookingAction } from "@/app/[locale]/(teacher)/teacher/approvals/actions";
+import { cancelAddedStudentAction, cancelOwnBookingAction } from "@/app/[locale]/(teacher)/teacher/approvals/actions";
 import {
   fileScheduleRequestAction,
   withdrawRequestAction,
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { AddOwnStudent } from "@/components/teacher/add-own-student";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { branchName } from "@/lib/branch-name";
@@ -41,6 +42,7 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { isWithinVisibilityWindow } from "@/lib/db/visibility";
+import { pricePerStudent } from "@/lib/db/session-hours";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
@@ -51,6 +53,7 @@ import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { Link } from "@/lib/i18n/navigation";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { localDisplayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
@@ -158,22 +161,34 @@ export default async function TeacherSessionDetailPage({
         })
       : [];
   const arrivedProfileIds = new Set(session.attendees.map((attendee) => attendee.studentProfileId));
-  const bookingIdByUserId = new Map(confirmedBookings.map((booking) => [booking.studentId, booking.id]));
+  const bookingByUserId = new Map(confirmedBookings.map((booking) => [booking.studentId, booking]));
   const bookedNotArrived = bookedProfiles
     .filter((profile) => !arrivedProfileIds.has(profile.id))
     .map((profile) => ({
-      bookingId: bookingIdByUserId.get(profile.userId)!,
+      booking: bookingByUserId.get(profile.userId)!,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
     }));
   // Cancelling is the same gate as confirming (`reservation.manage.own`); the
-  // action pins the booking to a class this teacher teaches.
-  const canCancelBooking =
-    ctxCan(ctx, "reservation.manage.own") &&
-    !closed &&
-    displayStatus !== "CANCELLED" &&
-    displayStatus !== "RESCHEDULED";
+  // action pins the booking to a class this teacher teaches. BUG5: a student they
+  // added themselves is theirs to take back, with `student.manage.own`.
+  const bookingsOpen = !closed && displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED";
+  const mayAnswerBookings = bookingsOpen && ctxCan(ctx, "reservation.manage.own");
+  const mayManageStudents = ctxCan(ctx, "student.manage.own");
+  const cancelActionFor = (createdByStaffId: string | null) =>
+    mayAnswerBookings
+      ? cancelOwnBookingAction
+      : bookingsOpen && mayManageStudents && createdByStaffId === ctx.user.id
+        ? cancelAddedStudentAction
+        : null;
+  // BUG5 (note 25): one student, for this session only, until it ends.
+  const canAdd = mayManageStudents && !closed && (displayStatus === "SCHEDULED" || displayStatus === "LIVE");
+  const [grades, systems] = canAdd ? await Promise.all([db.grades.list(), db.educationSystems.list()]) : [[], []];
+  const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
+  const study = session.classGroup ?? session;
   const className = sessionDisplayName(locale, session);
+  // BUG5 (note 27): what one student pays and who gets what, under the same cell as the receipt's money (SEC-15).
+  const perStudent = ctxCan(ctx, "analytics.own.view") ? pricePerStudent(session) : null;
   // A class session's grade and system are its class's; a one-time session's are its own (R5, AA4).
   const grade = sessionLabelParts(locale, session).gradeName ?? tCommon("none");
   const absentCount = roster.filter((row) => row.status === "ABSENT").length;
@@ -225,7 +240,18 @@ export default async function TeacherSessionDetailPage({
                 {t("roster.description", { absent: absentCount })}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-4">
+              {canAdd ? (
+                <div>
+                  <AddOwnStudent
+                    centerId={ctx.center.id}
+                    place={{ kind: "session", id: session.id }}
+                    grades={newStudent.grades}
+                    systems={newStudent.systems}
+                    study={{ gradeId: study.gradeId, educationSystemId: study.educationSystemId }}
+                  />
+                </div>
+              ) : null}
               {roster.length === 0 ? (
                 <EmptyState compact icon={<Users />} title={t("roster.empty")} description={t("roster.emptyHint")} />
               ) : (
@@ -271,9 +297,11 @@ export default async function TeacherSessionDetailPage({
               </CardHeader>
               <CardContent>
                 <ul className="flex flex-col gap-2">
-                  {bookedNotArrived.map((student) => (
+                  {bookedNotArrived.map((student) => {
+                    const cancelAction = cancelActionFor(student.booking.createdByStaffId);
+                    return (
                     <li
-                      key={student.bookingId}
+                      key={student.booking.id}
                       className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex min-w-0 items-center gap-2">
@@ -285,11 +313,12 @@ export default async function TeacherSessionDetailPage({
                         </div>
                         <Badge variant="info">{tBooked("badge")}</Badge>
                       </div>
-                      {canCancelBooking ? (
-                        <CancelBookingButton id={student.bookingId} centerId={ctx.center.id} action={cancelOwnBookingAction} />
+                      {cancelAction ? (
+                        <CancelBookingButton id={student.booking.id} centerId={ctx.center.id} action={cancelAction} />
                       ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </CardContent>
             </Card>
@@ -457,6 +486,18 @@ export default async function TeacherSessionDetailPage({
                   {formatMoney(session.priceSnapshot, locale)}
                 </span>
               </div>
+              {perStudent ? (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-text-secondary">{t("fields.branchPart")}</span>
+                    <span className="font-medium tabular-nums text-text-primary">{formatMoney(perStudent.centerShare, locale)}</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-text-secondary">{t("fields.yourPart")}</span>
+                    <span className="font-medium tabular-nums text-text-primary">{formatMoney(perStudent.teacherShare, locale)}</span>
+                  </div>
+                </>
+              ) : null}
             </CardContent>
           </Card>
 

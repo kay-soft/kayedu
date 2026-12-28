@@ -46,14 +46,14 @@ export type CalendarEntry = {
   room: string | null;
   /** Parent only (AA14, A2): what the child paid for it, ready to show ("Paid EGP 100"). */
   paid?: string;
-  /** Teacher only: the session page. */
+  /** The session's own page: the teacher's, and since BUG5 (note 29) the student's and the parent's. */
   href?: string;
   /** Teacher only: present / late / absent on this session. */
   counts?: { present: number; late: number; absent: number };
   /**
    * Student only (U8): the row's own undo — "Leave class" on an enrolled
    * session, "Cancel booking" on a booked one. Never set for a parent or a
-   * teacher; a row with `href` is a link and cannot carry one.
+   * teacher. A row that has both (BUG5) is not one big link: its title is.
    */
   actions?: React.ReactNode;
   /**
@@ -358,6 +358,8 @@ function DayRow({
   openLabel: string;
 }) {
   const cancelled = entry.tone === "cancelled";
+  // A button inside a link is no button: with actions, only the title links.
+  const wholeRow = Boolean(entry.href) && !entry.actions;
   const body = (
     <>
       <div className="flex min-w-0 items-start gap-3">
@@ -371,7 +373,13 @@ function DayRow({
             dir={entry.assessment ? "auto" : undefined}
             className={cn("break-words text-sm font-semibold text-text-primary", cancelled && "text-text-secondary line-through")}
           >
-            {entry.title}
+            {entry.href && !wholeRow ? (
+              <Link href={entry.href} prefetch={false} className="inline-flex min-h-11 items-center rounded-sm focus-ring hover:underline md:min-h-0">
+                {entry.title}
+              </Link>
+            ) : (
+              entry.title
+            )}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
             {entry.assessment ? <span>{entry.assessment.className}</span> : null}
@@ -399,8 +407,8 @@ function DayRow({
         {entry.assessment ? <Badge variant={entry.assessment.state.variant}>{entry.assessment.state.label}</Badge> : null}
         {entry.privateClass ? <Badge variant="neutral">{entry.privateClass.label}</Badge> : null}
         {entry.revisionLabel ? <Badge variant="brand">{entry.revisionLabel}</Badge> : null}
-        {entry.href ? <span className="sr-only">{openLabel}</span> : null}
-        {!entry.href && entry.actions ? entry.actions : null}
+        {wholeRow ? <span className="sr-only">{openLabel}</span> : null}
+        {entry.actions ?? null}
       </div>
     </>
   );
@@ -409,7 +417,7 @@ function DayRow({
     // AA10: a workspace session's colour as a stripe on the start edge.
     entry.workspaceColor !== undefined && cn("border-s-4", workspaceStripeClass(entry.workspaceColor)),
   );
-  return entry.href ? (
+  return entry.href && wholeRow ? (
     <Link href={entry.href} className={cn(frame, "min-h-11 transition-ui focus-ring hover:border-border-strong hover:shadow-card-hover")}>
       {body}
     </Link>

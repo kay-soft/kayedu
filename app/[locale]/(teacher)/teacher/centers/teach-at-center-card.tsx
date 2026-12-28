@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import { BookOpen, CalendarPlus } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { ClassRequestForm } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
-import { SessionRequestForm } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
+import { ClassRequestDialog } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
+import { SessionRequestDialog } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import type { TermOption } from "@/components/center/class-period-fields";
 import type { RequestContact } from "@/components/teacher/request-contact-fields";
 import { RowActions } from "@/components/shared/action-bar";
@@ -37,8 +36,10 @@ export type DirectoryBranch = {
  *   made from Classes and Sessions (their own picks and classes), so the card
  *   links there — or says the branch has switched their requests off.
  * - **Any other branch open to requests** offers "Request a class" and
- *   "Request a session" — the full forms, opened in place, with the teacher's
- *   contact. Approving one makes them this branch's teacher.
+ *   "Request a session" — the full forms, each in its own pop-up (BUG5, note 32:
+ *   the card keeps its size), with the teacher's contact. What was typed
+ *   survives a language or theme switch. Approving one makes them this
+ *   branch's teacher.
  * - **A branch that takes no requests from them** (off, or blocked) says so,
  *   in one neutral sentence that does not tell the two apart.
  */
@@ -56,10 +57,10 @@ export function TeachAtCenterCard({
   contact: RequestContact;
 }) {
   const t = useTranslations("TeacherCenters");
-  const [open, setOpen] = useState<"class" | "session" | null>(null);
+  const tCommon = useTranslations("Settings.common");
 
   return (
-    <Card className={open ? "md:col-span-2 lg:col-span-3" : undefined}>
+    <Card>
       <CardHeader className="flex flex-row items-center gap-3">
         <BrandAvatar name={branch.name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="lg" />
         <div className="flex min-w-0 flex-col gap-1">
@@ -92,38 +93,42 @@ export function TeachAtCenterCard({
           )
         ) : !branch.canRequest ? (
           <p className="text-sm text-text-secondary">{t("closed")}</p>
-        ) : open === "class" ? (
-          <>
-            <p className="text-sm font-medium text-text-primary">{t("classTitle", { center: branch.name })}</p>
-            <ClassRequestForm
-              branches={[{ id: branch.id, name: branch.name, member: false, catalog, terms: branch.terms, todayIso: branch.todayIso }]}
-              defaultSubjectId={defaultSubjectId}
-              contact={contact}
-              onCancel={() => setOpen(null)}
-            />
-          </>
-        ) : open === "session" ? (
-          <>
-            <p className="text-sm font-medium text-text-primary">{t("sessionTitle", { center: branch.name })}</p>
-            <SessionRequestForm
-              branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, todayIso: branch.todayIso }]}
-              defaultSubjectId={defaultSubjectId}
-              contact={contact}
-              onCancel={() => setOpen(null)}
-            />
-          </>
         ) : (
           <>
             <p className="text-sm text-text-secondary">{t("requestHint")}</p>
             <RowActions className="sm:grid sm:grid-cols-1 @min-[16.5rem]:grid-cols-2">
-              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={() => setOpen("class")}>
-                <BookOpen className="size-4" aria-hidden />
-                {t("requestClass")}
-              </Button>
-              <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={() => setOpen("session")}>
-                <CalendarPlus className="size-4" aria-hidden />
-                {t("requestSession")}
-              </Button>
+              <ClassRequestDialog
+                draft={`request-class-${branch.id}`}
+                label={t("requestClass")}
+                title={t("classTitle", { center: branch.name })}
+                description={t("requestHint")}
+                cancelLabel={tCommon("cancel")}
+                trigger={(openDialog) => (
+                  <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={openDialog}>
+                    <BookOpen className="size-4" aria-hidden />
+                    {t("requestClass")}
+                  </Button>
+                )}
+                branches={[{ id: branch.id, name: branch.name, member: false, catalog, terms: branch.terms, todayIso: branch.todayIso }]}
+                defaultSubjectId={defaultSubjectId}
+                contact={contact}
+              />
+              <SessionRequestDialog
+                draft={`request-session-${branch.id}`}
+                label={t("requestSession")}
+                title={t("sessionTitle", { center: branch.name })}
+                description={t("requestHint")}
+                cancelLabel={tCommon("cancel")}
+                trigger={(openDialog) => (
+                  <Button type="button" variant="outline" className="h-11 w-full border-dashed px-2" onClick={openDialog}>
+                    <CalendarPlus className="size-4" aria-hidden />
+                    {t("requestSession")}
+                  </Button>
+                )}
+                branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, todayIso: branch.todayIso }]}
+                defaultSubjectId={defaultSubjectId}
+                contact={contact}
+              />
             </RowActions>
           </>
         )}
