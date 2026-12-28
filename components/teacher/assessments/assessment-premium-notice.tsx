@@ -6,7 +6,8 @@ import { DEFAULT_PREMIUM_PLAN } from "@/lib/plans";
 
 /**
  * Why a teacher without premium cannot make or change exams and homework
- * (BUG6, D-BUG6-3), what still works, and where to subscribe. Shown wherever a
+ * (BUG6, D-BUG6-3), what still works (reading, marking, more time for a published
+ * one that is open, deleting a draft), and where to subscribe. Shown wherever a
  * create button or the builder would have been. A display only: every writer
  * refuses `premiumRequired` itself (`writeGate`, lib/db/assessments.ts).
  */

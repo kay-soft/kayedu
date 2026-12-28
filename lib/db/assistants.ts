@@ -577,6 +577,29 @@ export async function findEffectiveAssistantLink(
   return toEffective(row, input.locale ?? "en");
 }
 
+/**
+ * The one link that outlives the teacher's premium (BUG6, D-BUG6-11): live, and
+ * holding Manage exams & homework. It answers with **that permission alone**,
+ * whatever else the link holds, because only two writes are left: a later
+ * closing time, and deleting a draft. Never an effective link — nothing that
+ * asks `findEffectiveAssistantLink` is opened by it.
+ */
+export async function findAssistantLinkAfterPremium(
+  db: Db,
+  input: { assistantUserId: string; teacherUserId: string; locale?: string },
+): Promise<EffectiveAssistantLink | null> {
+  const row = await db.teacherAssistant.findFirst({
+    where: {
+      assistantUserId: input.assistantUserId,
+      teacherUserId: input.teacherUserId,
+      revokedAt: null,
+      grants: { some: { permission: "assessments.manage" } },
+    },
+    include: LINK_INCLUDE,
+  });
+  return row ? { ...toEffective(row, input.locale ?? "en"), permissions: ["assessments.manage"] } : null;
+}
+
 export type TeacherAssistantsOverview = {
   assistants: {
     linkId: string;

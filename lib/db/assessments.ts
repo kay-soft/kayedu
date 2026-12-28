@@ -416,13 +416,15 @@ export async function teacherStillActive(tx: Db, teacher: AssessmentTeacher): Pr
  * teacher's `assessment.manage.own` cell on, the branch allowing assistants).
  * The teacher's own writes pass unchanged.
  */
-async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: AssessmentTeacher): Promise<boolean> {
+async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: AssessmentTeacher, now: Date, afterPremium: boolean): Promise<boolean> {
   if (actor.userId === teacher.userId) return true;
   return assistantMayAt(tx, {
     assistantUserId: actor.userId,
     teacherUserId: teacher.userId,
     centerId: teacher.centerId,
     permission: "assessments.manage",
+    // BUG6: the two writes that outlive premium are the assistant's too, and only those (D-BUG6-11).
+    ...(afterPremium ? { afterPremium: true, now } : {}),
   });
 }
 
@@ -436,8 +438,9 @@ async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: Assessment
  * is (an assistant writes as the teacher). Only teacher writes call it: no
  * student path does, so a lapse never blocks an attempt.
  *
- * `needsPremium: false` is marking's (BUG6, D-BUG6-3): what students handed in
- * can still be marked after premium ends, but never in an archived workspace.
+ * `needsPremium: false` is for what still works after premium ends, but never in
+ * an archived workspace: marking (BUG6, D-BUG6-3), a later closing time and
+ * deleting a draft (D-BUG6-9, D-BUG6-10).
  */
 export async function workspaceWriteGate(
   tx: Db,
@@ -460,17 +463,23 @@ export async function workspaceWriteGate(
  * Every writer's opening: the owning membership, the actor, then (W9) the
  * workspace gate, then — a branch too since BUG6 — the owning teacher's premium,
  * read in this transaction. The teacher's, never the assistant's.
+ *
+ * `needsPremium: false` skips the premium half only. Two writers ask that way:
+ * `extendAssessment`, and `deleteAssessment`, which asks for premium itself
+ * once it knows the row is not a draft.
  */
 async function writeGate(
   tx: Db,
   actor: AssessmentActor,
   teacher: AssessmentTeacher,
   now: Date,
+  options: { needsPremium: boolean } = { needsPremium: true },
 ): Promise<null | { ok: false; error: AssessmentWriteError }> {
   if (!(await teacherStillActive(tx, teacher))) return { ok: false, error: "forbidden" };
-  if (!(await actorMayWrite(tx, actor, teacher))) return { ok: false, error: "forbidden" };
-  const refused = await workspaceWriteGate(tx, teacher, now);
+  if (!(await actorMayWrite(tx, actor, teacher, now, !options.needsPremium))) return { ok: false, error: "forbidden" };
+  const refused = await workspaceWriteGate(tx, teacher, now, options);
   if (refused) return { ok: false, error: refused };
+  if (!options.needsPremium) return null;
   const premium = await requirePremium(tx, teacher.userId, now);
   return premium.ok ? null : { ok: false, error: premium.error };
 }
@@ -688,14 +697,20 @@ export async function deleteAssessment(
 ): Promise<AssessmentWriteResult> {
   const { centerId } = teacher;
   return db.$transaction(async (tx) => {
-    const refused = await writeGate(tx, actor, teacher, now);
+    const refused = await writeGate(tx, actor, teacher, now, { needsPremium: false });
     if (refused) return refused;
+    // The row's lock first: a publish at the same moment decides before the status is read.
+    await lockAssessment(tx, centerId, assessmentId);
     const current = await tx.assessment.findFirst({
       where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
       select: { id: true, type: true, status: true, classGroupId: true, sessionId: true, _count: { select: { questions: true } } },
     });
     if (!current) return { ok: false, error: "notFound" } as const;
-    await lockAssessment(tx, centerId, assessmentId);
+    // A draft can always be thrown away; a published one still needs premium (D-BUG6-10).
+    if (current.status !== "DRAFT") {
+      const published = await writeGate(tx, actor, teacher, now);
+      if (published) return published;
+    }
     if (await isAssessmentLocked(tx, centerId, assessmentId)) return { ok: false, error: "locked" } as const;
 
     // Its notices go with it, in this transaction (D-W32); an unpublish only hides them.
@@ -837,7 +852,7 @@ export async function extendAssessment(
 ): Promise<AssessmentWriteResult> {
   const { centerId } = teacher;
   return db.$transaction(async (tx) => {
-    const refused = await writeGate(tx, actor, teacher, now);
+    const refused = await writeGate(tx, actor, teacher, now, { needsPremium: false });
     if (refused) return refused;
     await lockAssessment(tx, centerId, assessmentId);
     const current = await tx.assessment.findFirst({

@@ -15,7 +15,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
 | BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
 | BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
-| BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3) | done |
+| BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3); then the three founder decisions in "BUG6 follow-up" | done |
 
 ## Needs your approval
 
@@ -752,7 +752,40 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   8. **Teachers**: give premium with **Yearly plan** ticked. Expected: the same badge. **Limits**: two numbers, 25 and 100.
   9. Account → Premium as any teacher. Expected: exams and homework first in the list of what premium adds.
 - For review:
-  1. **A yearly plan can be renewed only in its last month or so.** Premium cannot reach more than 400 days ahead (an old rule), so a 12-month payment is refused while more than about 35 days are left. Tell me if a teacher should be able to renew earlier.
+  1. *Decided and done, see "BUG6 follow-up".* **A yearly plan can be renewed only in its last month or so.** Premium cannot reach more than 400 days ahead (an old rule), so a 12-month payment is refused while more than about 35 days are left. Tell me if a teacher should be able to renew earlier.
   2. **The site your team uses still runs the old code** on the dev database. Until `dev` is merged, exams stay free there, and a 12-month payment recorded there is not marked yearly. Mark it after the merge, in **Teachers**.
-  3. **Deleting a draft is locked too.** Note 40 says "create, edit, publish or copy"; I counted deleting and extending the closing time as editing. The teacher sees the draft, and nothing else.
+  3. *Decided and done, see "BUG6 follow-up".* **Deleting a draft is locked too.** Note 40 says "create, edit, publish or copy"; I counted deleting and extending the closing time as editing. The teacher sees the draft, and nothing else.
   4. **A Gmail mailbox will hold names and phone numbers** of people who write to you. The lawyer's paper has the question (section 6, 10b).
+
+### BUG6 follow-up (28 Dec 2026) — early renewal, and two things that still work without premium
+
+- Status: done. BUG6 was already committed (`343915a`) when this started, so this is a commit of its own. BUG7 was not started.
+- What changed:
+  - **Any plan can be renewed early.** The new months start the day after the current ones end. With a full year left, 1, 6 or 12 more months are accepted; anything past two years from today is refused, and nothing is written.
+  - **The 100 workspaces stay to the last minute of the paid year**, also when a shorter plan was added after it. It already worked so; it now has its own tests.
+  - **Without premium a teacher can still give more time** to a published exam or homework that is open. Nothing else about it can change, and a closed one stays closed.
+  - **Without premium a teacher can delete a draft.** A published one follows the old rules.
+  - **The assistant can do the same two things**, if they may manage exams. They see only drafts and open published ones, and no other page.
+- Decisions taken (in full in `docs/00` §5.1; the three rules are the founder's, the rest is mine):
+  1. **D-BUG6-8.** 400 days became 24 months from today: a yearly plan and one more full plan exactly. The same limit holds for a date you pick by hand in Teachers.
+  2. **D-BUG6-9, D-BUG6-10.** The same single check, asked without premium by these two only. Deleting reads the status under the row's lock and asks for premium again unless it is a draft. An archived workspace still takes neither.
+  3. **D-BUG6-11.** An assistant's whole access ended with the premium, so "the same for his assistant" needed an opening. It gives the exam right alone, whatever else the assistant holds. No results, no marking, no preview. The teacher's name is in the assistant's role list only while something is left to extend or delete.
+- Migration: none. Seed: none. Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87: passed. On a throwaway local database: `check:assessments` 600, `check:assistants` 199, `check:workspaces` 572, `check:admin` 464, `check:permissions` 230; also, because the change touches them, `check:security` 105, `check:account` 153, `check:notifications` 314, `check:student-portal` 345, `check:audit-retention` 43: none failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev; no page was looked at in a browser. "By page" in the tests means the page's own Server Actions, and what the real page sends to the browser.
+- Tests written, and run (`scripts/lib/bug6-cases.ts`, `check:workspaces` §9 and §17f): a renewal on the last day and with a full year left, each with 1, 6 and 12 months; two years left and 13 months left; leap years; the billing page's own action; each of the two writes and every refused one, by the teacher and the assistant, by page and by direct call, with premium ended and with none; an assistant who can only review, who was removed, or at a branch that allows none. The rules were then broken on purpose, and the tests failed for each.
+- Written, not run: a free teacher extends and deletes in `e2e/assessments.spec.ts`.
+- Assertions changed, OLD → NEW, only the lines about these rules:
+  1. **At most 400 days → 24 months.** `check:admin` §9 and §12g: 400 allowed and 401 refused became the last day of the two years and the day after; the payment refused as too far is now one with over 13 months left.
+  2. **Extending is refused without premium → allowed while it is open.** The BUG6 cases, and `check:workspaces` §17f.
+  3. **Deleting is refused without premium → allowed for a draft.** The same two. In their place, deleting a published one is still refused.
+  4. The two source checks that counted six writers asking for premium (`check:assessments`, `check:workspaces`): four, and two without.
+  - The old checks that an assistant loses the experience when premium ends pass unchanged.
+- Docs changed: `docs/00`, `02`, `03`, `04`, `dev-accounts.md`, `CLAUDE.md` rule 6. The Privacy page stays true and did not change. On the teacher's Assistants page, the line about ended premium says what is left.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As the admin, **Billing → teacher.premium → Record premium payment**, 12 months. Expected: it is accepted and starts when her year ends. Once more. Expected: refused, "at most 2 years from today".
+  2. End that premium in **Teachers**. As `teacher.premium@…`, open a published exam that is open. Expected: the notice, **Extend**, no Unpublish. Give it more time.
+  3. Open a draft of hers. Expected: read only, with **Delete draft**. Delete it.
+  4. As `assistant.premium@…`. Expected: only **Exams & homework** in the menu, only drafts and open ones, no New exam and no Results. Extend one and delete one.
+  5. Give the premium back. Expected: everything as before, for both.
+- For review: a premium given by hand in Teachers may now also run up to two years, not 400 days.

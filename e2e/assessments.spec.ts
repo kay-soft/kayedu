@@ -383,6 +383,41 @@ test("a teacher without premium sees why exams are locked, with the way to Plans
   await expect(page.locator("[data-contact-form]")).toBeVisible();
 });
 
+// BUG6 (D-BUG6-9, D-BUG6-10): written with the founder's decisions of 28 Dec 2026.
+test("@write a teacher without premium gives an open exam more time and deletes a draft, and changes nothing else", async ({ as, appLocale, msg }) => {
+  await withFixtures(async (db, tag) => {
+    const classGroup = await db.classGroup.findFirstOrThrow({
+      where: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS.teacherDowntown.email } },
+      select: { id: true, centerId: true, teacherId: true },
+    });
+    const membership = await db.membership.findFirstOrThrow({ where: { centerId: classGroup.centerId, userId: classGroup.teacherId, role: "TEACHER" }, select: { id: true } });
+    // insertExam reads the class and the teacher only; no attempt is made here.
+    const fx = { ...(await findFixtureClass(db)), centerId: classGroup.centerId, classGroupId: classGroup.id, teacherMembershipId: membership.id, teacherUserId: classGroup.teacherId };
+    const open = await insertExam(db, fx, { suffix: "free-open", tag, endsInMs: DAY });
+    const draft = await insertExam(db, fx, { suffix: "free-draft", tag, endsInMs: DAY });
+    await db.assessment.update({ where: { id: draft.id }, data: { status: "DRAFT", publishedAt: null } });
+
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/assessments/${open.id}`);
+    await expectHealthy(page, appLocale);
+    await expect(page.locator("[data-assessment-premium]")).toBeVisible();
+    await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toHaveCount(0);
+    await pickDate(page, appLocale, msg("TeacherAssessments.extend.date"), dayFromToday(4));
+    await page.getByRole("button", { name: msg("TeacherAssessments.extend.label"), exact: true }).click();
+    await expect
+      .poll(async () => (await db.assessment.findUniqueOrThrow({ where: { id: open.id } })).windowEnd!.getTime(), { timeout: 30_000 })
+      .toBeGreaterThan(open.windowEnd.getTime());
+
+    await page.goto(`/${appLocale}/teacher/assessments/${draft.id}`);
+    await expectHealthy(page, appLocale);
+    await expect(page.locator("#assessment-title")).toHaveCount(0);
+    const remove = msg("TeacherAssessments.builder.delete.label");
+    await page.getByRole("button", { name: remove, exact: true }).click();
+    await openDialog(page).getByRole("button", { name: remove, exact: true }).click();
+    await expect.poll(async () => db.assessment.count({ where: { id: draft.id } }), { timeout: 30_000 }).toBe(0);
+  });
+});
+
 test("@write other roles cannot open a student's assessment, and a student cannot open the builder", async ({ as, appLocale, msg }) => {
   await withFixtures(async (db, tag) => {
     const fx = await findFixtureClass(db);

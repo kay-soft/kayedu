@@ -1563,9 +1563,9 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG6 — Plans, contact, premium exams, workspace limits (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG6-1…7.
+Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG6-1…11.
 
-**Built:** migration `20270103090000_bug6_premium_plan` (additive), on staging and dev; the packages in one file, a Plans section on What is KayEdu and a Contact us page whose form writes an email and stores nothing; Record premium payment for 1, 6 or 12 months with the price filled in; making an exam or homework needs premium at a center too, with everything already made kept; 25 private workspaces with premium and 100 with a yearly plan.
+**Built:** migration `20270103090000_bug6_premium_plan` (additive), on staging and dev; the packages in one file, a Plans section on What is KayEdu and a Contact us page whose form writes an email and stores nothing; Record premium payment for 1, 6 or 12 months with the price filled in; making an exam or homework needs premium at a center too, with everything already made kept, more time for an open one and deleting a draft still possible without premium; early renewal, up to 24 months ahead; 25 private workspaces with premium and 100 with a yearly plan.
 
 **Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`, and on a local database `check:assessments`, `check:assistants`, `check:workspaces`, `check:admin`, `check:permissions` and `check:security` pass.
 

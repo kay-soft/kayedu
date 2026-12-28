@@ -643,7 +643,7 @@ async function main() {
   const org = await prisma.organization.create({ data: { name: `${ORG_NAME} ${RUN}` } });
   const center = await prisma.center.create({ data: { slug: SLUG, name: `${ORG_NAME} A`, organizationId: org.id } });
 
-  /** A premium teacher (W6's grant, 400 days ahead). */
+  /** A premium teacher (W6's grant, to the latest day). */
   async function premiumTeacher(tag: string) {
     const user = await makeUser(tag);
     await member(center.id, user.id, "TEACHER");

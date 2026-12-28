@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { assistantAssessmentBranches, withinAssistantFloor, type AssistantAssessmentBranch } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/scope";
-import { assistantActionScope } from "@/lib/auth/assistant-context";
+import { assistantActionScope, assistantActionScopeAfterPremium } from "@/lib/auth/assistant-context";
 import {
   createAssessment,
   deleteAssessment,
@@ -78,6 +78,17 @@ async function findManagedRow(branches: AssistantAssessmentBranch[], assessmentI
 
 async function manageScope(teacherId: string) {
   const scope = await assistantActionScope(teacherId);
+  if (!scope) return null;
+  return { scope, branches: await assistantAssessmentBranches(scope, "assessments.manage") };
+}
+
+/**
+ * BUG6 (D-BUG6-11): the same, once the teacher's premium has ended — asked only
+ * by delete and extend. The writer decides on its own what that opens: a draft
+ * to delete, a published one that is still open to extend.
+ */
+async function manageScopeAfterPremium(teacherId: string) {
+  const scope = await assistantActionScopeAfterPremium(teacherId);
   if (!scope) return null;
   return { scope, branches: await assistantAssessmentBranches(scope, "assessments.manage") };
 }
@@ -196,7 +207,7 @@ export async function assistantDeleteAssessmentAction(
   const { teacherId } = who.data;
   const { locale, assessmentId } = parsed.data;
 
-  const managed = await manageScope(teacherId);
+  const managed = (await manageScope(teacherId)) ?? (await manageScopeAfterPremium(teacherId));
   if (!managed) return FORBIDDEN;
   const hit = await findManagedRow(managed.branches, assessmentId);
   if (!hit) return NOT_FOUND;
@@ -241,7 +252,7 @@ export async function assistantExtendAssessmentAction(
   const { teacherId } = who.data;
   const { locale, assessmentId, date, time } = parsed.data;
 
-  const managed = await manageScope(teacherId);
+  const managed = (await manageScope(teacherId)) ?? (await manageScopeAfterPremium(teacherId));
   if (!managed) return FORBIDDEN;
   const hit = await findManagedRow(managed.branches, assessmentId);
   if (!hit) return NOT_FOUND;

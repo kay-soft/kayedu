@@ -2,7 +2,9 @@
 // seed run this module directly, outside the Next.js runtime.
 import { hasPremiumPeriod, premiumEndDay } from "./auth/premium.ts";
 import { PREMIUM_PACKAGE_MONTHS } from "./plans.ts";
-import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
+import { DEFAULT_TIMEZONE, addDays, addMonthsToDay, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
+
+export { addMonthsToDay };
 
 /**
  * **KayEdu's own billing (Y21, D-Y21)** — pure rules, no database.
@@ -101,18 +103,6 @@ export function isBillingDay(day: string): boolean {
 /** `day` moved by whole days. */
 export function shiftDay(day: string, days: number): string {
   return dateKey(addDays(dayMarker(day), days));
-}
-
-/**
- * `day` moved by whole months, the day of the month kept where it exists and
- * clamped to the month's last day where it does not (31 Jan + 1 month = 28/29 Feb).
- */
-export function addMonthsToDay(day: string, months: number): string {
-  const [year, month, date] = day.split("-").map(Number);
-  const target = new Date(Date.UTC(year, month - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(date, lastDay));
-  return dateKey(target);
 }
 
 /** Whole days from `from` to `to` (negative when `to` is earlier). */

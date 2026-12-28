@@ -34,8 +34,8 @@ import { runInTransaction } from "./session-lifecycle.ts";
  * - **Grant** (no period now or ahead — never premium, or expired), **Extend**
  *   (a period that has not ended, and the new end strictly later than the
  *   current one) and **Revoke** (any stored end → both columns null). The end
- *   date follows `premiumEndDayError` (today or later, ≤ 400 days ahead,
- *   Cairo).
+ *   date follows `premiumEndDayError` (today or later, no later
+ *   than `premiumLatestEndDay`, Cairo).
  * - **The start (AA2, D-AA2)** is optional on both: a grant without one starts
  *   today; an extension without one keeps the stored start. A future start on
  *   a **running** premium is refused (`startWhileActive`): one account holds

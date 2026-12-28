@@ -36,7 +36,7 @@
  * back by its void, the refusals (no plan, overlap, future, before the start,
  * zero), the void-only trigger and the one-payer CHECK, admin-only reads and
  * writes, no lifecycle change but the Suspend shortcut, premium payments
- * extending premium through the W6 writer (grant, extend, 400 days, a void
+ * extending premium through the W6 writer (grant, extend, two years, a void
  * leaving premium alone), the month's collected total, and the statics.
  *
  * AA2 (D-AA2) gives premium a start date (§9c2, §9i2): premium = (premiumFrom
@@ -103,7 +103,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   PREMIUM_ENDING_SOON_DAYS,
-  PREMIUM_MAX_DAYS_AHEAD,
+  PREMIUM_MAX_MONTHS_AHEAD,
+  premiumLatestEndDay,
   isPremium,
   premiumEndDay,
   premiumEndDayError,
@@ -980,8 +981,10 @@ async function checkPremium(adminId: string, centerId: string) {
   const plus = (days: number) => dateKey(addDays(dayMarker(today), days));
   check("End date: today is allowed", premiumEndDayError(today, now) === null);
   check("End date: yesterday is refused (dateInPast)", premiumEndDayError(plus(-1), now) === "dateInPast");
-  check("End date: exactly 400 days ahead is allowed (the boundary)", premiumEndDayError(plus(PREMIUM_MAX_DAYS_AHEAD), now) === null && PREMIUM_MAX_DAYS_AHEAD === 400);
-  check("End date: 401 days ahead is refused (dateTooFar)", premiumEndDayError(plus(401), now) === "dateTooFar");
+  // BUG6 old → new (the founder's early renewal, D-BUG6-8): 400 days → two yearly plans, the second ending on their last day.
+  check("End date: the last day of 24 months from today is allowed (the boundary)",
+    premiumEndDayError("2028-11-06", now) === null && today === "2026-11-07" && premiumLatestEndDay(now) === "2028-11-06" && PREMIUM_MAX_MONTHS_AHEAD === 24);
+  check("End date: one day later is refused (dateTooFar)", premiumEndDayError("2028-11-07", now) === "dateTooFar");
   check(
     "End date: not a real day is refused (invalidDate)",
     premiumEndDayError("2026-02-30", now) === "invalidDate" && premiumEndDayError("31/12/2026", now) === "invalidDate",
@@ -1126,13 +1129,15 @@ async function checkPremium(adminId: string, centerId: string) {
   );
 
   // ── 9g. Grant, extend, revoke — the date rules and the state rules ────────
+  const latestDay = premiumLatestEndDay();
+  const tooFarDay = shiftDay(latestDay, 1);
   const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(-1) });
-  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: tooFarDay });
   const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
   const revokeNone = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
   const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: realPlus(10) });
   check(
-    "Grant: a past date and a date 401 days ahead are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
+    "Grant: a past date and a date past the two years are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
     !pastGrant.ok && pastGrant.error === "dateInPast" &&
       !farGrant.ok && farGrant.error === "dateTooFar" &&
       !extendNone.ok && extendNone.error === "notPremium" &&
@@ -1142,8 +1147,10 @@ async function checkPremium(adminId: string, centerId: string) {
   );
   check("…and none of them wrote anything", (await premiumOf()) === null && (await auditCount()) === auditsBefore);
   check(
-    "The grant schema refuses a past date and 401 days at the form too",
+    "The grant schema refuses a past date and one past the two years at the form too",
     !premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday(new Date(Date.now() - 2 * 86_400_000)) }).success &&
+      !premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: tooFarDay }).success &&
+      premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: latestDay }).success &&
       premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday() }).success,
   );
 
@@ -1160,17 +1167,17 @@ async function checkPremium(adminId: string, centerId: string) {
 
   const extendSame = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(30) });
   const extendEarlier = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
-  const extendFar = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const extendFar = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: tooFarDay });
   check(
-    "Extend must be later: the same day and an earlier day are notLater; 401 days is dateTooFar",
+    "Extend must be later: the same day and an earlier day are notLater; past the two years is dateTooFar",
     !extendSame.ok && extendSame.error === "notLater" &&
       !extendEarlier.ok && extendEarlier.error === "notLater" &&
       !extendFar.ok && extendFar.error === "dateTooFar",
   );
-  const extended = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(PREMIUM_MAX_DAYS_AHEAD) });
+  const extended = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: latestDay });
   check(
-    "Extend to exactly 400 days ahead succeeds",
-    extended.ok && extended.account.premiumUntil?.toISOString() === premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString(),
+    "Extend to exactly the last day of the two years succeeds",
+    extended.ok && extended.account.premiumUntil?.toISOString() === premiumUntilForDay(latestDay).toISOString(),
   );
 
   const premiumGate = await requirePremium(prisma, target.id);
@@ -1227,7 +1234,7 @@ async function checkPremium(adminId: string, centerId: string) {
   const startedToday = premiumFromForDay(realPlus(0)).toISOString();
   const expectedAfter = [
     { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(30)).toISOString() },
-    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString() },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(latestDay).toISOString() },
     { premiumUntil: null },
     { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(5)).toISOString() },
     { premiumUntil: null },
@@ -2196,9 +2203,12 @@ async function checkBilling(adminId: string) {
     extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 6), -1) &&
       (await prisma.auditLog.count({ where: { action: "platform.premium.extend", entityId: teacher.id } })) === 1);
   const paymentsBefore = await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } });
-  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: today }, now });
+  // BUG6 old → new (D-BUG6-8): a year on top of 7 months fits now. Seen 200 days earlier, the same premium has over 13 months left.
+  const earlier = new Date(now.getTime() - 200 * 86_400_000);
+  const seenOn = billingToday(earlier);
+  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: seenOn }, now: earlier });
   const afterTooFar = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
-  check("Past the W6 writer's 400 days the payment is refused (dateTooFar) and nothing is written",
+  check("Past the W6 writer's two years the payment is refused (dateTooFar) and nothing is written",
     !tooFar.ok && tooFar.error === "dateTooFar" && (await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } })) === paymentsBefore &&
       afterTooFar.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
   const voidPremium = extended.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: extended.id, reason: "Wrong teacher" }) : null;

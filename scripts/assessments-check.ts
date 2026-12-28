@@ -965,8 +965,10 @@ function checkStatics() {
   );
   check(
     "W9: every writer opens with writeGate — the membership, the actor, then the workspace's capability, premium and archive",
-    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 6 &&
-      /const refused = await workspaceWriteGate\(tx, teacher, now\);/.test(dataSource) &&
+    // BUG6 old → new (D-BUG6-9, D-BUG6-10): six → four with premium, and extend and delete without it.
+    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 4 &&
+      (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now, \{ needsPremium: false \}\);/g) ?? []).length === 2 &&
+      /const refused = await workspaceWriteGate\(tx, teacher, now, options\);/.test(dataSource) &&
       /assertWorkspaceWritable\(tx, access, now\)/.test(dataSource),
   );
   check(

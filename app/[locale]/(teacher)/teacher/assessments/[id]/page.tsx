@@ -28,7 +28,8 @@ import { sessionDisplayName } from "@/lib/session-label";
  * W9 (D-W42 items 1, 5, 7): a row in one of the teacher's PERSONAL workspaces
  * opens the same way, named and tagged Private. While the teacher is not premium
  * (at a branch too since BUG6), or the workspace is archived, it reads read-only
- * with the reason.
+ * with the reason. Without premium two things stay: Extend on a published one
+ * that is still open, and Delete on a draft (D-BUG6-9, D-BUG6-10).
  */
 export default async function EditAssessmentPage({ params }: { params: Promise<{ id: string }> }) {
   // W9 (D-W42 item 7): a workspace-only teacher reaches it too; the gate is below.
@@ -93,6 +94,7 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
         readOnly={
           readOnlyReason === "premiumRequired" ? <AssessmentPremiumNotice /> : readOnlyReason ? t(`errors.${readOnlyReason}`) : null
         }
+        withoutPremium={readOnlyReason === "premiumRequired"}
       />
     </div>
   );

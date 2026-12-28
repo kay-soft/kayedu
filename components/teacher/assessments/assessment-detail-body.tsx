@@ -30,7 +30,9 @@ import { fieldsFromInstant } from "@/lib/validation/assessments";
  * W9 (D-W42 item 5), BUG6: `readOnly` — the teacher is not premium now, or the
  * workspace is archived — shows the reason and every row read-only:
  * no builder, Publish, Extend, Unpublish or Delete (each writer refuses them
- * anyway). Preview and Results stay.
+ * anyway). Preview and Results stay. `withoutPremium` — the only thing missing is
+ * premium — keeps two of them: Extend on a published one that is still open, and
+ * Delete on a draft (D-BUG6-9, D-BUG6-10).
  */
 export async function AssessmentDetailBody({
   row,
@@ -38,6 +40,8 @@ export async function AssessmentDetailBody({
   centerId,
   surface,
   readOnly = null,
+  withoutPremium = false,
+  preview = true,
 }: {
   row: TeacherAssessment;
   /** The session's frozen timezone, else the branch's. */
@@ -47,6 +51,10 @@ export async function AssessmentDetailBody({
   surface: AssessmentSurface;
   /** Why it takes no changes now: a translated sentence, or a notice of its own; null = it does. */
   readOnly?: ReactNode;
+  /** It takes no changes only because the teacher has no premium now. */
+  withoutPremium?: boolean;
+  /** False where the reader cannot open the preview (an assistant after the teacher's premium ended). */
+  preview?: boolean;
 }) {
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
@@ -57,6 +65,17 @@ export async function AssessmentDetailBody({
   const closes = assessmentClosesAt(row);
 
   const writable = readOnly === null;
+  const deleteDraft = (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("builder.delete.sectionTitle")}</CardTitle>
+        <CardDescription>{t("builder.delete.sectionHint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <DeleteAssessment centerId={centerId} assessmentId={row.id} surface={surface} />
+      </CardContent>
+    </Card>
+  );
 
   return (
     <>
@@ -152,7 +171,7 @@ export async function AssessmentDetailBody({
           </div>
 
           <aside className="flex min-w-0 flex-col gap-6">
-            {published && writable ? (
+            {published && (writable || withoutPremium) ? (
               <Card>
                 <CardHeader>
                   <CardTitle>{t("extend.sectionTitle")}</CardTitle>
@@ -174,10 +193,13 @@ export async function AssessmentDetailBody({
                 )}
               </Card>
             ) : null}
-            <LinkButton href={routes.preview(row.id)} className="w-full">
-              <Eye className="size-4" aria-hidden />
-              {t("builder.preview")}
-            </LinkButton>
+            {preview ? (
+              <LinkButton href={routes.preview(row.id)} className="w-full">
+                <Eye className="size-4" aria-hidden />
+                {t("builder.preview")}
+              </LinkButton>
+            ) : null}
+            {!published && withoutPremium ? deleteDraft : null}
             {published && writable && attempts === 0 ? (
               <Card>
                 <CardHeader>
@@ -205,15 +227,7 @@ export async function AssessmentDetailBody({
             initial={payloadFromRow(row, zone)}
             surface={surface}
           />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("builder.delete.sectionTitle")}</CardTitle>
-              <CardDescription>{t("builder.delete.sectionHint")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DeleteAssessment centerId={centerId} assessmentId={row.id} surface={surface} />
-            </CardContent>
-          </Card>
+          {deleteDraft}
         </>
       )}
     </>

@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   DEFAULT_TIMEZONE,
   addDays,
+  addMonthsToDay,
   dateKey,
   dayMarker,
   daysBetween,
@@ -12,6 +13,7 @@ import {
   zonedClock,
   zonedDateTimeToUtc,
 } from "../scheduling.ts";
+import { YEARLY_PLAN_MONTHS } from "../plans.ts";
 
 /**
  * Premium (W6, D-W14, D-W35; AA2, D-AA2) — the one place that decides it.
@@ -31,8 +33,12 @@ import {
 
 /** The zone an end date is read in: an admin picks a day, it ends at that day's Cairo midnight. */
 export const PREMIUM_TIMEZONE = DEFAULT_TIMEZONE;
-/** The furthest end date an admin may pick, in days from today (Cairo). */
-export const PREMIUM_MAX_DAYS_AHEAD = 400;
+/**
+ * How far ahead premium may end, in months from today (Cairo): a full yearly
+ * plan and one more full plan bought on top of it (BUG6, D-BUG6-8), and not a
+ * day more. One limit, for a payment and for a date an admin picks.
+ */
+export const PREMIUM_MAX_MONTHS_AHEAD = YEARLY_PLAN_MONTHS * 2;
 /** Within this many days of the end, the Premium card says "Ends in n days". */
 export const PREMIUM_ENDING_SOON_DAYS = 14;
 
@@ -92,9 +98,9 @@ export function premiumToday(now: Date = new Date()): string {
   return dateKey(todayInTimezone(PREMIUM_TIMEZONE, now));
 }
 
-/** The latest end date an admin may pick today, "YYYY-MM-DD". */
+/** The latest day premium may end, "YYYY-MM-DD": the last day of `PREMIUM_MAX_MONTHS_AHEAD` months that start today. */
 export function premiumLatestEndDay(now: Date = new Date()): string {
-  return dateKey(addDays(todayInTimezone(PREMIUM_TIMEZONE, now), PREMIUM_MAX_DAYS_AHEAD));
+  return dateKey(addDays(dayMarker(addMonthsToDay(premiumToday(now), PREMIUM_MAX_MONTHS_AHEAD)), -1));
 }
 
 export type PremiumDateError = "invalidDate" | "dateInPast" | "dateTooFar";
@@ -107,9 +113,9 @@ function isCalendarDay(day: string): boolean {
 }
 
 /**
- * The one rule for an end date: a real day, today or later, at most
- * `PREMIUM_MAX_DAYS_AHEAD` days ahead (exactly 400 passes, 401 fails), all in
- * Cairo. `null` = valid. zod and the writer both call this.
+ * The one rule for an end date: a real day, today or later, no later than
+ * `premiumLatestEndDay` (that day passes, the next fails), all in Cairo.
+ * `null` = valid. zod and the writer both call this.
  */
 export function premiumEndDayError(day: string, now: Date = new Date()): PremiumDateError | null {
   if (!isCalendarDay(day)) return "invalidDate";
@@ -121,7 +127,7 @@ export function premiumEndDayError(day: string, now: Date = new Date()): Premium
 /**
  * The rule for a start day beside an end day (AA2): a real day, not after the
  * end day (the same day is a one-day premium). A day that has passed is
- * allowed — a premium recorded late — and the end's own 400-day limit bounds a
+ * allowed — a premium recorded late — and the end's own limit bounds a
  * future one. `null` = valid. zod and the writer both call this.
  */
 export function premiumStartDayError(startDay: string, endDay: string): PremiumStartError | null {

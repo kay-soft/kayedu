@@ -37,12 +37,15 @@ export async function AssessmentList({
   showBranch,
   showClass = true,
   surface = TEACHER_SURFACE,
+  results = true,
 }: {
   entries: AssessmentListEntry[];
   showBranch: boolean;
   showClass?: boolean;
   /** W7b: the teacher's own pages, or an assistant's for one teacher. */
   surface?: AssessmentSurface;
+  /** BUG6: false where the reader cannot open results (an assistant after the teacher's premium ended). */
+  results?: boolean;
 }) {
   const routes = assessmentRoutes(surface);
   const t = await getTranslations("TeacherAssessments");
@@ -96,7 +99,7 @@ export async function AssessmentList({
                 </Badge>
               ) : null}
               {/* UI1: on a phone the buttons are a row of their own, never at the end of the badges. */}
-              {row.status === "PUBLISHED" || (progress && progress.toGrade > 0) ? (
+              {results && (row.status === "PUBLISHED" || (progress && progress.toGrade > 0)) ? (
                 <RowActions>
                   {progress && progress.toGrade > 0 ? (
                     <LinkButton variant="default" href={routes.review(row.id)}>

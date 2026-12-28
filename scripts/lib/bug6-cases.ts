@@ -4,7 +4,9 @@ import { join } from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import { createTranslator } from "use-intl/core";
 
-import { isPremium, isYearlyPremium, premiumEndDay, premiumUntilForDay } from "../../lib/auth/premium.ts";
+import { ASSISTANT_PERMISSIONS } from "../../lib/assistant-catalog.ts";
+import { assistantExperienceSources } from "../../lib/auth/experiences.ts";
+import { isPremium, isYearlyPremium, premiumEndDay, premiumEndDayError, premiumUntilForDay } from "../../lib/auth/premium.ts";
 import { addMonthsToDay, billingToday, shiftDay } from "../../lib/billing.ts";
 import {
   CONTACT_PAYMENTS,
@@ -31,6 +33,7 @@ import {
   unpublishAssessment,
   type AssessmentTeacher,
 } from "../../lib/db/assessments.ts";
+import { assistantCan, resolveAssistantActing } from "../../lib/db/assistant-acting.ts";
 import { forbiddenAuditKey } from "../../lib/db/audit-row.ts";
 import { recordPremiumPayment } from "../../lib/db/billing.ts";
 import { extendPremium, grantPremium, revokePremium } from "../../lib/db/premium.ts";
@@ -38,6 +41,7 @@ import type { AssessmentDraft } from "../../lib/assessments.ts";
 import { CONTACT_EMAIL, LEGAL } from "../../lib/legal.ts";
 import { FREE_MONTHS, PLAN_PACKAGES, PREMIUM_WORKSPACES, premiumMonthlyValue, premiumPackagePrice } from "../../lib/plans.ts";
 import { ROUTES } from "../../lib/routes.ts";
+import { pageOutputs, type PageOutput } from "./page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./real-actions.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
@@ -118,6 +122,80 @@ export async function premiumPlanCases(prisma: PrismaClient, check: Check, input
     check("BUG6: one more month moves the premium's end and leaves the yearly part as it was",
       plusOne.ok && afterPlus.premiumUntil!.getTime() > afterTwelve.premiumUntil!.getTime() && afterPlus.premiumYearlyUntil?.getTime() === afterTwelve.premiumYearlyUntil?.getTime());
     check("BUG6: …so after the paid year it is premium and no longer yearly", isPremium(afterPlus, afterTwelve.premiumUntil!) && !isYearlyPremium(afterPlus, afterTwelve.premiumUntil!));
+
+    // Early renewal (D-BUG6-8): the new months start when the current ones end, up to one full plan on top of a full year.
+    const payments = (id: string) => prisma.platformPayment.findMany({ where: { teacherUserId: id }, orderBy: { periodFrom: "asc" }, select: { periodFrom: true, periodTo: true } });
+    const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+    const yearEnd = shiftDay(addMonthsToDay(today, 12), -1);
+    for (const months of [1, 6, 12]) {
+      const id = await account(`early-${months}`);
+      const year = await pay(id, 12);
+      const plus = await pay(id, months);
+      const [, second] = await payments(id);
+      const held = await premiumOf(id);
+      const newEnd = shiftDay(addMonthsToDay(shiftDay(yearEnd, 1), months), -1);
+      check(`BUG6: with a full year left, ${months} more month${months === 1 ? "" : "s"} can be paid, starting the day after the year ends`,
+        year.ok && plus.ok && dayOf(second.periodFrom) === shiftDay(yearEnd, 1) && dayOf(second.periodTo) === newEnd && premiumEndDay(held.premiumUntil!) === newEnd,
+        JSON.stringify({ plus, newEnd }));
+      const yearlyDay = months === 12 ? newEnd : yearEnd;
+      check(months === 12 ? "BUG6: …and a second year is yearly to its own end" : "BUG6: …and the year stays yearly to its own last day, the shorter plan after it not",
+        premiumEndDay(held.premiumYearlyUntil!) === yearlyDay && isYearlyPremium(held, new Date(premiumUntilForDay(yearEnd).getTime() - 1)) &&
+          isYearlyPremium(held, premiumUntilForDay(yearEnd)) === (months === 12) && isPremium(held, premiumUntilForDay(yearEnd)));
+      if (months !== 12) continue;
+      const refusedMore = [];
+      for (const more of [1, 6, 12]) refusedMore.push(await pay(id, more));
+      const auditCount = (await audits(id, "platform.premium.extend")).length;
+      check("BUG6: with two full years left no plan can be added (dateTooFar) and nothing is written",
+        refusedMore.every((result) => !result.ok && result.error === "dateTooFar") && (await payments(id)).length === 2 && auditCount === 1 && sameJson(await premiumOf(id), held),
+        JSON.stringify(refusedMore));
+    }
+    // A year and a month left: one more year would be 25 months.
+    const over = await account("early-over");
+    await pay(over, 12);
+    await pay(over, 1);
+    const overYear = await pay(over, 12);
+    const overHalf = await pay(over, 6);
+    check("BUG6: with 13 months left another year is refused and 6 months are not", !overYear.ok && overYear.error === "dateTooFar" && overHalf.ok, JSON.stringify({ overYear, overHalf }));
+
+    // The last day: still premium until midnight, so it is a renewal, not a new grant.
+    for (const months of [1, 6, 12]) {
+      const id = await account(`last-day-${months}`);
+      await grantPremium(prisma, { actorUserId: adminId, userId: id, endDay: today, now });
+      const renewed = await pay(id, months);
+      const tomorrow = shiftDay(today, 1);
+      const [only] = await payments(id);
+      const held = await premiumOf(id);
+      const newEnd = shiftDay(addMonthsToDay(tomorrow, months), -1);
+      check(`BUG6: a renewal on the last day (${months}) starts tomorrow, with no hour missing and none paid twice`,
+        renewed.ok && dayOf(only.periodFrom) === tomorrow && dayOf(only.periodTo) === newEnd && premiumEndDay(held.premiumUntil!) === newEnd && isPremium(held, premiumUntilForDay(today)) &&
+          (await audits(id, "platform.premium.extend")).length === 1 && isYearlyPremium(held, now) === (months === 12), JSON.stringify(renewed));
+    }
+
+    // The limit itself: any plan on top of a year bought today or earlier fits, whatever the date; one day more does not.
+    const days = ["2027-01-31", "2028-02-28", "2028-02-29", "2027-02-28", "2027-03-01", "2026-12-31", "2028-08-31"];
+    const wrong = days.filter((day) => {
+      const at = new Date(`${day}T10:00:00.000Z`);
+      const next = addMonthsToDay(day, 12);
+      const end = shiftDay(addMonthsToDay(next, 12), -1);
+      return premiumEndDayError(end, at) !== null || premiumEndDayError(shiftDay(end, 1), at) !== "dateTooFar";
+    });
+    check("BUG6: the furthest day is exactly a year and a year from today, over a leap year and a month's end too", wrong.length === 0, wrong.join(", "));
+
+    // By page: the console's own actions.
+    type AdminAction = (state: object, data: FormData) => Promise<{ status?: string; error?: string; fieldErrors?: Record<string, string> }>;
+    const console_ = await realActions<{ recordPremiumPaymentAction: AdminAction }>("app/[locale]/(admin)/admin/billing/actions.ts");
+    try {
+      signIn(adminId, "");
+      const id = await account("early-page");
+      const post = async (months: number) => {
+        const answer = await console_.recordPremiumPaymentAction({}, form({ locale: "en", userId: id, months: String(months), amount: String(premiumPackagePrice(months)! / 100), method: "CASH", reference: "", paidAt: today }));
+        return answer.error ?? answer.fieldErrors?.months ?? answer.status ?? JSON.stringify(answer);
+      };
+      const answers = [await post(12), await post(12), await post(1)];
+      check("BUG6: on the billing page a year, then a second year are recorded and one more month is refused", answers[0] === answers[1] && answers[2] === "dateTooFar" && (await payments(id)).length === 2, JSON.stringify(answers));
+    } finally {
+      await closeRealActions();
+    }
 
     // The admin's own mark.
     const marked = await account("marked");
@@ -243,12 +321,17 @@ export async function premiumExamCases(prisma: PrismaClient, check: Check, w: Pr
   must(await submitAttempt(prisma, handedIn, done.attemptId, new Date(now.getTime() - 10 * 60_000)));
   const running = must(await startAttempt(prisma, working, examId, new Date(now.getTime() - 5 * 60_000)));
 
+  // Closed: published, its window over.
+  const closedId = await make(true);
+  await prisma.assessment.update({ where: { id: closedId }, data: { windowStart: new Date(now.getTime() - 5 * HOUR), windowEnd: new Date(now.getTime() - HOUR) } });
+  const homeworkRow = must(await createAssessment(prisma, me, teacher, { type: "HOMEWORK", sessionId, draft: w.homework(new Date(now.getTime() + 2 * DAY)) }));
+  must(await publishAssessment(prisma, me, teacher, homeworkRow.id, now));
+
   const everything = async () =>
     JSON.stringify({
       rows: await prisma.assessment.findMany({ where: { centerId, classGroupId: classId }, orderBy: { id: "asc" }, include: { questions: { include: { options: true }, orderBy: { position: "asc" } } } }),
       audits: await prisma.auditLog.count({ where: { centerId, entityType: "Assessment" } }),
     });
-  const before = await everything();
 
   const payload = JSON.stringify({
     title: "By direct call", instructions: "", windowStart: { date: "2030-01-10", time: "10:00" }, windowEnd: { date: "2030-01-10", time: "12:00" }, deadline: { date: "", time: "" },
@@ -264,7 +347,6 @@ export async function premiumExamCases(prisma: PrismaClient, check: Check, w: Pr
     "save a draft": fields({ type: "EXAM", assessmentId: draftId, payload, intent: "draft" }),
     "publish a draft": fields({ type: "EXAM", assessmentId: draftId, payload, intent: "publish" }),
   };
-  const later = { assessmentId: examId, date: "2030-01-10", time: "12:00" };
   const answerOf = async (action: Action, data: FormData): Promise<string> => {
     try {
       const answer = await action({}, data);
@@ -278,50 +360,99 @@ export async function premiumExamCases(prisma: PrismaClient, check: Check, w: Pr
   const publish = await realActions<PublishActions>("app/[locale]/(teacher)/teacher/assessments/publish-actions.ts");
   const theirs = await realActions<AssistantActions>("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts");
   try {
+    let hours = 3;
+    let day = 10;
     for (const [label, until] of [["premium that has ended", new Date(now.getTime() - 60_000)], ["no premium at all", null]] as const) {
+      // One draft for each way of deleting it.
+      await setPremium(new Date(now.getTime() + 30 * DAY));
+      const thrown = { teacher: await make(false), assistant: await make(false), teacherPage: await make(false), assistantPage: await make(false) };
       await setPremium(until);
+      const before = await everything();
 
-      // The data layer: the six writers, by the teacher.
-      const direct = {
-        createExam: await createAssessment(prisma, me, teacher, { type: "EXAM", classGroupId: classId, draft: w.exam(open) }),
-        createHomework: await createAssessment(prisma, me, teacher, { type: "HOMEWORK", sessionId, draft: w.homework(new Date(now.getTime() + 2 * DAY)) }),
-        save: await saveAssessmentDraft(prisma, me, teacher, draftId, w.exam(open)),
-        publish: await publishAssessment(prisma, me, teacher, draftId, now),
-        unpublish: await unpublishAssessment(prisma, me, teacher, untouchedId),
-        extend: await extendAssessment(prisma, me, teacher, examId, new Date(now.getTime() + 9 * HOUR), now),
-        delete: await deleteAssessment(prisma, me, teacher, draftId),
+      // Still refused at the data layer: everything that makes, changes, publishes or reopens one.
+      const next = () => new Date(now.getTime() + ++hours * HOUR);
+      const refusedBy = async (actor: { userId: string }) => {
+        const results = {
+          createExam: await createAssessment(prisma, actor, teacher, { type: "EXAM", classGroupId: classId, draft: w.exam(open) }),
+          createHomework: await createAssessment(prisma, actor, teacher, { type: "HOMEWORK", sessionId, draft: w.homework(new Date(now.getTime() + 2 * DAY)) }),
+          save: await saveAssessmentDraft(prisma, actor, teacher, draftId, w.exam(open)),
+          publish: await publishAssessment(prisma, actor, teacher, draftId, now),
+          unpublish: await unpublishAssessment(prisma, actor, teacher, untouchedId),
+          deletePublished: await deleteAssessment(prisma, actor, teacher, untouchedId),
+          extendClosed: await extendAssessment(prisma, actor, teacher, closedId, next(), now),
+          extendDraft: await extendAssessment(prisma, actor, teacher, draftId, next(), now),
+          extendEarlier: await extendAssessment(prisma, actor, teacher, examId, new Date(now.getTime() + HOUR), now),
+        };
+        return Object.values(results).map((result) => (result.ok ? "ok" : result.error)).join();
       };
-      const errors = Object.fromEntries(Object.entries(direct).map(([name, result]) => [name, result.ok ? "ok" : result.error]));
-      check(`BUG6: with ${label}, create, save, publish, unpublish, extend and delete are all refused (premiumRequired)`, Object.values(errors).every((error) => error === "premiumRequired"), JSON.stringify(errors));
+      const rest = "passed,notPublished,notLater";
+      const direct = await refusedBy(me);
+      check(`BUG6: with ${label}, create, save, publish, unpublish and deleting a published one are refused (premiumRequired); a closed one cannot be reopened, a draft or an earlier time not extended`,
+        direct === `${Array(6).fill("premiumRequired").join()},${rest}`, direct);
+      const through = await refusedBy(assistant);
+      check("BUG6: …and by the teacher's assistant", through === `${Array(6).fill("forbidden").join()},${rest}`, through);
 
-      // The same through the assistant: the writers, then the assistant's own actions.
-      const through = [
-        await createAssessment(prisma, assistant, teacher, { type: "EXAM", classGroupId: classId, draft: w.exam(open) }),
-        await saveAssessmentDraft(prisma, assistant, teacher, draftId, w.exam(open)),
-        await publishAssessment(prisma, assistant, teacher, draftId, now),
-        await unpublishAssessment(prisma, assistant, teacher, untouchedId),
-        await extendAssessment(prisma, assistant, teacher, examId, new Date(now.getTime() + 9 * HOUR), now),
-        await deleteAssessment(prisma, assistant, teacher, draftId),
-      ];
-      check(`BUG6: …and by the teacher's assistant`, through.every((result) => !result.ok && (result.error === "forbidden" || result.error === "premiumRequired")), JSON.stringify(through.map((result) => (result.ok ? "ok" : result.error))));
-
+      // The same through the pages' own Server Actions.
+      const on = (assessmentId: string) => fields({ assessmentId, date: "2030-01-09", time: "12:00" });
       signIn(teacher.userId, centerId);
       const posted: Record<string, string> = {};
       for (const [name, data] of Object.entries(saves)) posted[name] = await answerOf(own.saveAssessmentAction, data);
-      posted.delete = await answerOf(own.deleteAssessmentAction, fields({ assessmentId: draftId }));
       posted.unpublish = await answerOf(publish.unpublishAssessmentAction, fields({ assessmentId: untouchedId }));
-      posted.extend = await answerOf(publish.extendAssessmentAction, fields(later));
-      check(`BUG6: with ${label}, the page's own actions refuse a direct call (premiumRequired)`, Object.values(posted).every((error) => error === "premiumRequired"), JSON.stringify(posted));
+      posted.deletePublished = await answerOf(own.deleteAssessmentAction, fields({ assessmentId: untouchedId }));
+      const reopened = [await answerOf(publish.extendAssessmentAction, on(closedId)), await answerOf(publish.extendAssessmentAction, on(draftId))].join();
+      check(`BUG6: with ${label}, the page's own actions refuse the same by direct call`, Object.values(posted).every((error) => error === "premiumRequired") && reopened === "passed,notPublished", JSON.stringify({ posted, reopened }));
 
       signIn(w.assistantUserId, centerId);
       const postedByAssistant: Record<string, string> = {};
       for (const [name, data] of Object.entries(saves)) postedByAssistant[name] = await answerOf(theirs.assistantSaveAssessmentAction, data);
-      postedByAssistant.delete = await answerOf(theirs.assistantDeleteAssessmentAction, fields({ assessmentId: draftId }));
       postedByAssistant.unpublish = await answerOf(theirs.assistantUnpublishAssessmentAction, fields({ assessmentId: untouchedId }));
-      postedByAssistant.extend = await answerOf(theirs.assistantExtendAssessmentAction, fields(later));
-      check(`BUG6: …and the assistant's own actions too`, Object.values(postedByAssistant).every((error) => error === "forbidden"), JSON.stringify(postedByAssistant));
-      check(`BUG6: with ${label}, nothing was written: every draft, published row and question is as it was, and no audit row`, (await everything()) === before);
+      postedByAssistant.deletePublished = await answerOf(theirs.assistantDeleteAssessmentAction, fields({ assessmentId: untouchedId }));
+      const reopenedByAssistant = [await answerOf(theirs.assistantExtendAssessmentAction, on(closedId)), await answerOf(theirs.assistantExtendAssessmentAction, on(draftId))].join();
+      check("BUG6: …and the assistant's own actions too", Object.values(postedByAssistant).every((error) => error === "forbidden") && reopenedByAssistant === "passed,notPublished", JSON.stringify({ postedByAssistant, reopenedByAssistant }));
+      check(`BUG6: with ${label}, none of that wrote anything: every draft, published row and question is as it was, and no audit row`, (await everything()) === before);
+
+      // More time for a published one that is still open — and nothing else about it.
+      const rowOf = (id: string) => prisma.assessment.findUniqueOrThrow({ where: { id }, include: { questions: { include: { options: true }, orderBy: { position: "asc" } } } });
+      const rest1 = (row: Awaited<ReturnType<typeof rowOf>>) => JSON.stringify({ ...row, windowEnd: null, deadline: null, updatedAt: null, updatedByUserId: null });
+      const examWas = await rowOf(examId);
+      const homeworkWas = await rowOf(homeworkRow.id);
+      const lastAudit = async (id: string) => prisma.auditLog.findFirst({ where: { entityId: id }, orderBy: { createdAt: "desc" }, select: { action: true, actorUserId: true, onBehalfOfUserId: true } });
+      const steps: [string, boolean, string][] = [];
+      for (const [who, actor] of [["teacher", me], ["assistant", assistant]] as const) {
+        const end = next();
+        const result = await extendAssessment(prisma, actor, teacher, examId, end, now);
+        const audit = await lastAudit(examId);
+        steps.push([`${who}, direct`, result.ok && (await rowOf(examId)).windowEnd?.getTime() === end.getTime() && audit?.action === "assessment.extend" && audit.actorUserId === actor.userId && audit.onBehalfOfUserId === (who === "teacher" ? null : teacher.userId), JSON.stringify(result)]);
+      }
+      const homeworkEnd = new Date(homeworkWas.deadline!.getTime() + HOUR);
+      const homeworkLater = await extendAssessment(prisma, me, teacher, homeworkRow.id, homeworkEnd, now);
+      steps.push(["a homework's deadline", homeworkLater.ok && (await rowOf(homeworkRow.id)).deadline?.getTime() === homeworkEnd.getTime(), JSON.stringify(homeworkLater)]);
+      signIn(teacher.userId, centerId);
+      const byPage = await answerOf(publish.extendAssessmentAction, fields({ assessmentId: homeworkRow.id, date: `2030-01-${++day}`, time: "12:00" }));
+      signIn(w.assistantUserId, centerId);
+      const byAssistantPage = await answerOf(theirs.assistantExtendAssessmentAction, fields({ assessmentId: homeworkRow.id, date: `2030-01-${++day}`, time: "12:00" }));
+      steps.push(["the two pages' own actions", byPage === "ok:extended" && byAssistantPage === "ok:extended", `${byPage} ${byAssistantPage}`]);
+      check(`BUG6: with ${label}, the teacher and the assistant still give an open one more time, by page and by direct call, audited with both people`, steps.every(([, passed]) => passed), steps.filter(([, passed]) => !passed).map(([name, , detail]) => `${name}: ${detail}`).join("; "));
+      check("BUG6: …and the questions, points and every other setting are as they were", rest1(await rowOf(examId)) === rest1(examWas) && rest1(await rowOf(homeworkRow.id)) === rest1(homeworkWas));
+
+      // A draft can be thrown away.
+      const gone: Record<string, string> = {};
+      const errorOf = (result: { ok: true } | { ok: false; error: string }) => (result.ok ? "ok" : result.error);
+      gone.teacher = errorOf(await deleteAssessment(prisma, me, teacher, thrown.teacher));
+      gone.assistant = errorOf(await deleteAssessment(prisma, assistant, teacher, thrown.assistant));
+      const deletedBy = await lastAudit(thrown.assistant);
+      signIn(teacher.userId, centerId);
+      gone.teacherPage = await answerOf(own.deleteAssessmentAction, fields({ assessmentId: thrown.teacherPage }));
+      signIn(w.assistantUserId, centerId);
+      gone.assistantPage = await answerOf(theirs.assistantDeleteAssessmentAction, fields({ assessmentId: thrown.assistantPage }));
+      check(`BUG6: with ${label}, the teacher and the assistant still delete a draft, by page and by direct call`,
+        Object.values(gone).every((answer) => answer.startsWith("ok")) && (await prisma.assessment.count({ where: { id: { in: Object.values(thrown) } } })) === 0 &&
+          deletedBy?.action === "assessment.delete" && deletedBy.actorUserId === assistant.userId && deletedBy.onBehalfOfUserId === teacher.userId,
+        JSON.stringify(gone));
     }
+
+    await afterPremiumAssistantCases(prisma, check, w, { draftId, examId });
+    afterPremiumPageCases(check, w, { draftId, openId: examId, closedId });
 
     // Nothing already made is lost.
     const draft = await findTeacherAssessment(prisma, teacher, draftId);
@@ -364,6 +495,112 @@ export async function premiumExamCases(prisma: PrismaClient, check: Check, w: Pr
 }
 
 /** Every write goes through the one gate that asks, and the pages explain it (check:permissions, check:assistants). */
+/**
+ * Without premium the assistant keeps two writes and no more: what the teacher
+ * gave them, where the branch allows it, and an entry in the role list only
+ * while something is left to do (D-BUG6-11).
+ */
+async function afterPremiumAssistantCases(prisma: PrismaClient, check: Check, w: PremiumExamWorld, ids: { draftId: string; examId: string }): Promise<void> {
+  const { teacher } = w;
+  const ref = { assistantUserId: w.assistantUserId, teacherUserId: teacher.userId };
+  const link = await prisma.teacherAssistant.findFirstOrThrow({ where: { ...ref, revokedAt: null } });
+  const extend = async () => {
+    const row = await prisma.assessment.findUniqueOrThrow({ where: { id: ids.examId } });
+    const result = await extendAssessment(prisma, { userId: w.assistantUserId }, teacher, ids.examId, new Date(row.windowEnd!.getTime() + 3_600_000), new Date());
+    return result.ok ? "ok" : result.error;
+  };
+  const remove = async () => {
+    const result = await deleteAssessment(prisma, { userId: w.assistantUserId }, teacher, ids.draftId);
+    return result.ok ? "ok" : result.error;
+  };
+  const listed = async () => (await assistantExperienceSources(prisma, w.assistantUserId)).some((source) => source.teacherUserId === teacher.userId);
+
+  const acting = await resolveAssistantActing(prisma, { ...ref, afterPremium: true });
+  const every = ASSISTANT_PERMISSIONS.filter((permission) => assistantCan(acting, permission, teacher.centerId));
+  check("BUG6: without the teacher's premium nothing resolves for the assistant unless the two writes ask, and then only the exam rights",
+    (await resolveAssistantActing(prisma, ref)) === null && acting?.afterPremium === true && acting.grants.join() === "assessments.manage" &&
+      every.sort().join() === "assessments.manage,assessments.review", every.join());
+  check("BUG6: …and the teacher stays in the assistant's role list while there is something to do", await listed());
+
+  await prisma.assistantPermissionGrant.deleteMany({ where: { assistantId: link.id, permission: "assessments.manage" } });
+  const reviewer = [await extend(), await remove(), await listed()].join();
+  check("BUG6: an assistant without Manage exams can do neither, and has no entry", reviewer === "forbidden,forbidden,false", reviewer);
+  await prisma.assistantPermissionGrant.create({ data: { assistantId: link.id, permission: "assessments.manage" } });
+
+  const settings = await prisma.centerSettings.findUnique({ where: { centerId: teacher.centerId }, select: { allowTeacherAssistants: true } });
+  await prisma.centerSettings.upsert({ where: { centerId: teacher.centerId }, create: { centerId: teacher.centerId, allowTeacherAssistants: false }, update: { allowTeacherAssistants: false } });
+  const noAssistants = [await extend(), await remove(), await listed()].join();
+  check("BUG6: …nor one at a branch that allows no assistants", noAssistants === "forbidden,forbidden,false", noAssistants);
+  await prisma.centerSettings.update({ where: { centerId: teacher.centerId }, data: { allowTeacherAssistants: settings?.allowTeacherAssistants ?? true } });
+
+  await prisma.teacherAssistant.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
+  const removed = [await extend(), await remove(), await listed()].join();
+  check("BUG6: …nor one the teacher removed", removed === "forbidden,forbidden,false", removed);
+  await prisma.teacherAssistant.update({ where: { id: link.id }, data: { revokedAt: null } });
+
+  // Every published one over and no draft: the name goes, as it always did when premium ended.
+  const far = new Date(Date.now() + 20 * 365 * DAY);
+  const drafts = await prisma.assessment.findMany({ where: { teacherMembershipId: teacher.membershipId, status: "DRAFT" }, select: { id: true } });
+  await prisma.assessment.updateMany({ where: { id: { in: drafts.map((row) => row.id) } }, data: { status: "PUBLISHED" } });
+  const over = (await assistantExperienceSources(prisma, w.assistantUserId, far)).some((source) => source.teacherUserId === teacher.userId);
+  await prisma.assessment.updateMany({ where: { id: { in: drafts.map((row) => row.id) } }, data: { status: "DRAFT" } });
+  check("BUG6: with nothing left to extend or delete, the teacher leaves the assistant's role list", !over && (await listed()));
+}
+
+/** What the pages offer without premium, read from what each one really sends to the browser. */
+function afterPremiumPageCases(check: Check, w: PremiumExamWorld, ids: { draftId: string; openId: string; closedId: string }): void {
+  const { userId: teacherId } = w.teacher;
+  const own = "app/[locale]/(teacher)/teacher/assessments";
+  const theirs = "app/[locale]/(assistant)/assistant/[teacherId]";
+  const page = (file: string, userId: string, params: Record<string, string> = {}, locale: "en" | "ar" = "en") => ({ file, userId, params, locale });
+  const asTeacher = (id: string, locale?: "en" | "ar") => page(`${own}/[id]/page.tsx`, teacherId, { id }, locale);
+  const asAssistant = (file: string, id?: string, locale?: "en" | "ar") => page(`${theirs}/${file}`, w.assistantUserId, { teacherId, ...(id ? { id } : {}) }, locale);
+  const requests = {
+    list: page(`${own}/page.tsx`, teacherId),
+    draft: asTeacher(ids.draftId),
+    draftAr: asTeacher(ids.draftId, "ar"),
+    open: asTeacher(ids.openId),
+    closed: asTeacher(ids.closedId),
+    aList: asAssistant("assessments/page.tsx"),
+    aListAr: asAssistant("assessments/page.tsx", undefined, "ar"),
+    aDraft: asAssistant("assessments/[id]/page.tsx", ids.draftId),
+    aOpen: asAssistant("assessments/[id]/page.tsx", ids.openId),
+    aClosed: asAssistant("assessments/[id]/page.tsx", ids.closedId),
+    aFrame: asAssistant("layout.tsx"),
+    aHome: asAssistant("page.tsx"),
+    aNew: asAssistant("assessments/new/page.tsx"),
+    aPreview: asAssistant("assessments/[id]/preview/page.tsx", ids.openId),
+    aResults: asAssistant("assessments/[id]/results/page.tsx", ids.openId),
+    aReview: asAssistant("assessments/[id]/review/page.tsx", ids.openId),
+    aClasses: asAssistant("classes/page.tsx"),
+    aEarnings: asAssistant("earnings/page.tsx"),
+    aRequests: asAssistant("requests/page.tsx"),
+    aWorkspaces: asAssistant("workspaces/page.tsx"),
+  };
+  const names = Object.keys(requests) as (keyof typeof requests)[];
+  const answers = pageOutputs(Object.values(requests));
+  const sent = Object.fromEntries(names.map((name, index) => [name, answers[index]])) as Record<keyof typeof requests, PageOutput>;
+  /** Which of the page's controls it sends. */
+  const offers = (name: keyof typeof requests) =>
+    [...["ExtendAssessment", "DeleteAssessment", "UnpublishAssessment", "AssessmentBuilder"].filter((control) => sent[name].output.includes(control)), ...sent[name].stopped].join();
+  const seen = Object.fromEntries(names.map((name) => [name, offers(name)]));
+  check("BUG6: without premium the teacher's page of a draft offers Delete and no builder; of an open published one, more time; of a closed one, neither",
+    seen.draft === "DeleteAssessment" && seen.draftAr === "DeleteAssessment" && seen.open === "ExtendAssessment" && seen.closed === "", JSON.stringify(seen));
+  check("BUG6: the assistant's pages offer the same, and a closed one does not open", seen.aDraft === "DeleteAssessment" && seen.aOpen === "ExtendAssessment" && seen.aClosed === "notFound", JSON.stringify(seen));
+  const words = (locale: "en" | "ar") => JSON.parse(read(`messages/${locale}.json`));
+  const { output: list } = sent.aList;
+  check("BUG6: the assistant's list has the draft and the open one, says why, and offers no New button, results or closed one",
+    list.includes(ids.draftId) && list.includes(ids.openId) && !list.includes(ids.closedId) && !/\/results"|\/review"|assessments\/new/.test(list) &&
+      list.includes(words("en").Assistants.work.afterPremium) && sent.aListAr.output.includes(words("ar").Assistants.work.afterPremium), JSON.stringify([sent.aList.stopped, sent.aListAr.stopped, list.match(/[^"]*(\/results"|\/review"|assessments\/new)/)?.[0]]));
+  check("BUG6: …while the teacher's own list still has its Results buttons", /\/results"/.test(sent.list.output));
+  check("BUG6: the teacher's list still has all three, and says a draft can be deleted and an open one extended",
+    [ids.draftId, ids.openId, ids.closedId].every((id) => sent.list.output.includes(id)) && sent.list.output.includes(words("en").TeacherAssessments.premium.body), JSON.stringify(sent.list.stopped));
+  const menu = [...new Set([...sent.aFrame.output.matchAll(/"href":"(\/assistant\/[^"]+)"/g)].map((match) => match[1].split("/").slice(3).join("/") || "home"))];
+  check("BUG6: the assistant's frame opens with Exams & homework alone in its menu", sent.aFrame.stopped.length === 0 && menu.join() === "assessments", JSON.stringify({ menu, stopped: sent.aFrame.stopped }));
+  check("BUG6: every other assistant page stays closed, and Home sends on to the list",
+    (["aNew", "aPreview", "aResults", "aReview", "aClasses", "aEarnings", "aRequests", "aWorkspaces"] as const).every((name) => seen[name] === "notFound") && /^redirect .*assessments/.test(seen.aHome), JSON.stringify(seen));
+}
+
 export function premiumExamSourceCases(check: Check): void {
   console.log("\nBUG6 — premium is asked in one place, and every page explains it (note 40)");
   const writers = code("lib/db/assessments.ts");
@@ -373,7 +610,14 @@ export function premiumExamSourceCases(check: Check): void {
     return start < 0 ? "" : writers.slice(start, next < 0 ? undefined : next);
   });
   check("BUG6: each of the six writers opens with writeGate", bodies.every((body) => /await writeGate\(tx, /.test(body)), String(bodies.map((body) => /writeGate\(/.test(body))));
-  check("BUG6: writeGate asks the owning teacher's premium, in the write's own transaction", /async function writeGate\([\s\S]*?const premium = await requirePremium\(tx, teacher\.userId, now\);\s*return premium\.ok \? null : \{ ok: false, error: premium\.error \};\s*\n\}/.test(writers));
+  check("BUG6: only extend and delete open without premium, and delete asks for it again unless the row is a draft",
+    bodies.map((body) => (body.match(/needsPremium: false/g) ?? []).length).join() === "0,0,0,0,1,1" &&
+      /if \(current\.status !== "DRAFT"\) \{\s*const published = await writeGate\(tx, actor, teacher, now\);\s*if \(published\) return published;/.test(bodies[5]));
+  const opened = sources("app").concat(sources("lib"), sources("components")).filter((file) => /ScopeAfterPremium\(|afterPremium: true/.test(code(file)));
+  const assistantFolder = "app/[locale]/(assistant)/assistant/[teacherId]";
+  check("BUG6: the assistant's opening after premium is asked by the shell, Home, the list, one exam's page, its actions and the two writers' gate, and nothing else",
+    sameJson(opened.sort(), ["app/[locale]/(assistant)/assistant-shell.ts", `${assistantFolder}/assessments/[id]/page.tsx`, `${assistantFolder}/assessments/actions.ts`, `${assistantFolder}/assessments/page.tsx`, `${assistantFolder}/page.tsx`, "lib/auth/assistant-context.ts", "lib/db/assessments.ts", "lib/db/assistant-after-premium.ts"].sort()), opened.join(", "));
+  check("BUG6: writeGate asks the owning teacher's premium, in the write's own transaction", /async function writeGate\([\s\S]*?if \(!options\.needsPremium\) return null;\s*const premium = await requirePremium\(tx, teacher\.userId, now\);\s*return premium\.ok \? null : \{ ok: false, error: premium\.error \};\s*\n\}/.test(writers));
   const elsewhere = sources("app").concat(sources("lib")).filter((file) => file !== "lib/db/assessments.ts" && /\bassessment\.(create|update|updateMany|delete|deleteMany|upsert)\(/.test(code(file)));
   check("BUG6: no other file writes an exam or homework", elsewhere.length === 0, elsewhere.join(", "));
   check("BUG6: no student read or write asks about premium", !/premium/i.test(code("lib/db/assessment-attempts.ts")));

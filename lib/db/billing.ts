@@ -332,7 +332,7 @@ export type PremiumPaymentInput = Omit<PaymentInput, "periodFrom" | "periodTo"> 
  * day (or today, when not premium) for `months` months, and premium is moved
  * to that period's last day **through the W6 writer** — `extendPremium` when
  * a period has not ended (running, or starting later), `grantPremium` otherwise — which re-checks the admin, the date
- * (≤ 400 days ahead: `dateTooFar`) and the state, and audits
+ * (at most a yearly plan and one more: `dateTooFar`, D-BUG6-8) and the state, and audits
  * `platform.premium.*`. A 12-month payment makes the premium a yearly plan to
  * its last day (D-BUG6-2). Then the payment and `platform.payment.record`, on the
  * same transaction: a refusal anywhere writes nothing.

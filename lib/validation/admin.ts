@@ -346,7 +346,7 @@ export const branchRestoreSchema = z.object({
 
 const premiumUserId = z.string().trim().min(1, "accountNotFound").max(64, "accountNotFound");
 
-/** An end day: a real date, today or later, at most 400 days ahead (Cairo) — `premiumEndDayError`, the writer's own rule. */
+/** An end day: a real date, today or later, no later than `premiumLatestEndDay` (Cairo) — `premiumEndDayError`, the writer's own rule. */
 const premiumEndDay = dateKeyField.superRefine((value, ctx) => {
   const error = premiumEndDayError(value, new Date());
   if (error) ctx.addIssue({ code: "custom", message: error });

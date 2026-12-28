@@ -3708,7 +3708,7 @@
       "notPublished": "Only something published can be changed here.",
       "passed": "It has already closed, so it can no longer be extended.",
       "notLater": "Choose a time later than the current one.",
-      "premiumRequired": "Creating or changing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
+      "premiumRequired": "Creating, changing or publishing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
       "workspaceArchived": "This workspace is archived. Unarchive it to make changes."
     },
     "draftErrors": {
@@ -3952,7 +3952,7 @@
     },
     "premium": {
       "title": "Making exams and homework needs premium",
-      "body": "Nothing you made is lost. What is published runs to its end for your students, and you can still read results and mark answers. Your drafts stay here, locked, until you have premium."
+      "body": "Nothing you made is lost. What is published runs to its end for your students, and you can still give it more time, read results and mark answers. You can delete your drafts, but not change or publish them until you have premium."
     }
   },
   "TeacherClass": {
@@ -6776,7 +6776,7 @@
       "description": "People who help you, with only the permissions you give them.",
       "premiumTitle": "Assistants come with premium",
       "premiumDescription": "With premium you can invite up to {max} assistants and choose exactly what each one may do.",
-      "premiumLapsedNote": "If your premium has ended, your assistants keep their place but can't open anything until it's renewed. You can still cancel an invite or remove an assistant.",
+      "premiumLapsedNote": "If your premium has ended, your assistants keep their place. Until it's renewed, one who may manage exams can only delete a draft or give an open exam more time, and nobody can open anything else. You can still cancel an invite or remove an assistant.",
       "premiumContact": "Contact KayEdu to subscribe or renew.",
       "slots": "{used} of {max} places in use",
       "slotsHint": "Assistants and unused invites both take a place.",
@@ -6882,6 +6882,7 @@
     "work": {
       "assessmentsSubtitle": "{teacher}'s exams and homework, at the branches where you may work.",
       "assessmentsEmptyHint": "The teacher's exams and homework appear here.",
+      "afterPremium": "This teacher has no premium now. You can still delete a draft, or give more time to something published that is still open. Everything else opens again when they have premium.",
       "classes": {
         "title": "Classes",
         "subtitle": "{teacher}'s classes, read-only.",
@@ -8585,7 +8586,7 @@
       "notPremium": "This account's premium just ended. Reload and try again.",
       "notLater": "Premium already runs past this period. Reload and try again.",
       "dateInPast": "Choose today or a later date.",
-      "dateTooFar": "Premium can be paid at most 400 days ahead. Choose a shorter package, or record this one closer to the end of the current period.",
+      "dateTooFar": "Premium can end at most 2 years from today: a full yearly plan and one more plan. Choose a shorter package, or record this one later.",
       "invalidMonths": "Choose 1, 6 or 12 months."
     },
     "packages": {

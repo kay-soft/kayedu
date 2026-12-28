@@ -820,6 +820,12 @@ async function main() {
   await setYearly(ownerD.id, inDays(30));
   const yearlyTwentySixth = await createWorkspace(prisma, ownerD.id, { name: "Twenty-sixth, yearly" });
   check("…and passes on a yearly plan", yearlyTwentySixth.ok);
+  // BUG6 (D-BUG6-8): a shorter plan added after the year only moves premium's end; the year's own limit runs to its last minute.
+  await setPremium(ownerD.id, inDays(60));
+  await setYearly(ownerD.id, new Date(Date.now() + 60_000));
+  const lastYearlyMinute = await createWorkspace(prisma, ownerD.id, { name: "Twenty-seventh, last yearly minute" });
+  check("…and with a shorter plan after the year, the 100 stay until the year's last minute", lastYearlyMinute.ok);
+  if (lastYearlyMinute.ok) await prisma.center.update({ where: { id: lastYearlyMinute.workspaceId }, data: { archivedAt: new Date(), archivedByUserId: ownerD.id } });
   await setYearly(ownerD.id, new Date(Date.now() - 60_000));
   const ids26 = await prisma.center.findMany({ where: { organizationId: orgD.id, archivedAt: null }, select: { id: true } });
   const overNew = await createWorkspace(prisma, ownerD.id, { name: "Twenty-seventh" });
@@ -3060,7 +3066,7 @@ async function workspaceAssessments(fx: W9Fixture) {
   );
   check("Extend only later (notLater)", errorOf(await extendAssessment(prisma, me, owner, exam.id, oldEnd, later(3 * 60_000))) === "notLater");
 
-  // ── 17f. Premium lapse: every teacher write refused, none of the student's ─
+  // ── 17f. Premium lapse: what makes or changes one refused, none of the student's ─
   const draftForLapse = await createAssessment(prisma, me, owner, { type: "EXAM", classGroupId: classId, draft: w9Draft("EXAM") });
   const publishedNoAttempt = await createAssessment(prisma, me, owner, { type: "EXAM", classGroupId: classId, draft: w9Draft("EXAM") });
   if (publishedNoAttempt.ok) await publishAssessment(prisma, me, owner, publishedNoAttempt.id, now);
@@ -3072,16 +3078,46 @@ async function workspaceAssessments(fx: W9Fixture) {
         await saveAssessmentDraft(prisma, me, owner, draftForLapse.id, w9Draft("EXAM")),
         await publishAssessment(prisma, me, owner, draftForLapse.id, now),
         await unpublishAssessment(prisma, me, owner, publishedNoAttempt.id),
-        await extendAssessment(prisma, me, owner, exam.id, new Date(oldEnd.getTime() + 2 * HOUR), later(4 * 60_000)),
-        await deleteAssessment(prisma, me, owner, draftForLapse.id),
+        await deleteAssessment(prisma, me, owner, publishedNoAttempt.id),
       ]
     : [];
   check(
-    "Premium lapsed: create, save, publish, unpublish, extend and delete are all refused (premiumRequired), nothing written",
-    lapsedWrites.length === 6 && lapsedWrites.every((result) => refusedWith(result, "premiumRequired")) &&
+    // BUG6 old → new (the founder, D-BUG6-9, D-BUG6-10): extend and deleting a draft are allowed, checked just below.
+    "Premium lapsed: create, save, publish, unpublish and deleting a published one are refused (premiumRequired), nothing written",
+    lapsedWrites.length === 5 && lapsedWrites.every((result) => refusedWith(result, "premiumRequired")) &&
       (await prisma.assessment.count({ where: { centerId: ws } })) === 4,
     JSON.stringify(lapsedWrites.map(errorOf)),
   );
+  const endOf = async (id: string) => (await prisma.assessment.findUniqueOrThrow({ where: { id }, select: { windowEnd: true } })).windowEnd!.getTime();
+  const lapsedHelper = await makeUser("w9-lapsed-helper");
+  const lapsedLink = await prisma.teacherAssistant.create({ data: { teacherUserId: teacher.id, assistantUserId: lapsedHelper.id, preset: "CO_TEACHER" } });
+  await prisma.assistantPermissionGrant.create({ data: { assistantId: lapsedLink.id, permission: "assessments.manage" } });
+  const helper = { userId: lapsedHelper.id };
+  if (draftForLapse.ok && publishedNoAttempt.ok) {
+    const openId = publishedNoAttempt.id;
+    const spare = async () =>
+      (await prisma.assessment.create({ data: { centerId: ws, classGroupId: classId, teacherMembershipId: owner.membershipId, type: "EXAM", title: "Spare", createdByUserId: teacher.id, updatedByUserId: teacher.id } })).id;
+    const [draftId, second] = [await spare(), await spare()];
+    const end = await endOf(openId);
+    // Archived: neither write, premium or not.
+    await prisma.center.update({ where: { id: ws }, data: { archivedAt: now, archivedByUserId: teacher.id } });
+    const inArchive = [me, helper].map(async (actor) => [
+      errorOf(await extendAssessment(prisma, actor, owner, openId, new Date(end + HOUR), now)),
+      errorOf(await deleteAssessment(prisma, actor, owner, draftId, now)),
+    ]);
+    const archivedAnswers = (await Promise.all(inArchive)).flat().join();
+    check("BUG6: in an archived workspace an exam is not extended and a draft not deleted, by the teacher or the assistant", archivedAnswers === "workspaceArchived,workspaceArchived,forbidden,forbidden", archivedAnswers);
+    await prisma.center.update({ where: { id: ws }, data: { archivedAt: null, archivedByUserId: null } });
+
+    const byOwner = await extendAssessment(prisma, me, owner, openId, new Date(end + HOUR), now);
+    const byHelper = await extendAssessment(prisma, helper, owner, openId, new Date(end + 2 * HOUR), now);
+    check("BUG6: premium lapsed: an open exam in a workspace still gets more time, from the teacher and the assistant", byOwner.ok && byHelper.ok && (await endOf(openId)) === end + 2 * HOUR, JSON.stringify([byOwner, byHelper]));
+    const reopened = errorOf(await extendAssessment(prisma, me, owner, openId, new Date(end + 9 * HOUR), new Date(end + 2 * HOUR)));
+    check("BUG6: …but not once it has closed", reopened === "passed", String(reopened));
+    const thrown = [await deleteAssessment(prisma, me, owner, draftId, now), await deleteAssessment(prisma, helper, owner, second, now)];
+    check("BUG6: premium lapsed: a workspace's draft can be deleted, by the teacher and by the assistant", thrown.every((result) => result.ok) && (await prisma.assessment.count({ where: { id: { in: [draftId, second] } } })) === 0, JSON.stringify(thrown));
+  }
+  await prisma.teacherAssistant.update({ where: { id: lapsedLink.id }, data: { revokedAt: now } });
   const lapsedSave = await saveAnswer(prisma, stEnrolled, started.attemptId, { questionId: questions[2].id, optionId: wrongOf(questions[2]) }, later(5 * 60_000));
   const lapsedSubmit = await submitAttempt(prisma, stEnrolled, started.attemptId, later(6 * 60_000));
   check("Premium lapsed: the student's autosave and submit still work (a lapse never blocks an attempt)", lapsedSave.ok && lapsedSubmit.ok && lapsedSubmit.finalisedBy === "STUDENT");
@@ -3327,7 +3363,9 @@ async function workspaceAssessments(fx: W9Fixture) {
   );
   check(
     "Every teacher assessment write re-runs the workspace gate inside its transaction (static)",
-    (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 6 &&
+    // BUG6 old → new (D-BUG6-9, D-BUG6-10): six → four with premium, and extend and delete without it.
+    (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 4 &&
+      (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now, \{ needsPremium: false \}\);/g) ?? []).length === 2 &&
       /workspaceCan\(\{ workspace: access \}, "workspace\.assessments\.manage"\)/.test(read("lib/db/assessments.ts")) &&
       /assertWorkspaceWritable\(tx, access, now\)/.test(read("lib/db/assessments.ts")),
   );
