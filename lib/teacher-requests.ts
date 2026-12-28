@@ -1,6 +1,8 @@
 // Relative imports on purpose: the gates read these payloads outside the
 // Next.js runtime (`check:approvals`, `check:teacher-portal`, the seed).
+import type { SessionKind } from "@prisma/client";
 import type { RequestOffer } from "./request-offers.ts";
+import { SESSION_KINDS } from "./session-kinds.ts";
 import { parseTimeToMinutes, zonedClock, type WeeklySlotRow } from "./scheduling.ts";
 
 /**
@@ -109,7 +111,11 @@ export type SessionRequestDetails = {
   gradeId: string | null;
   /** AA4 — a one-time session's education system (null on an older request, and on an extra session: its class's). */
   educationSystemId: string | null;
-  /** Piastres. AA4 (T55): required on a one-time request; null on an extra session, whose price is its class's. */
+  /**
+   * Piastres. AA4 (T55): required on a one-time request. On one of the teacher's
+   * classes it is null — the class's price — unless a revision or an exam asks
+   * for its own (BUG7).
+   */
   proposedPrice: number | null;
   /** "YYYY-MM-DD". */
   date: string;
@@ -119,11 +125,12 @@ export type SessionRequestDetails = {
   note: string | null;
   contactPhone: string | null;
   /**
-   * Y16 (D-Y16) — the teacher asks for a **revision** (optional, open to anyone
-   * to book). The branch decides its seats, booking mode and price in the New
-   * session dialog; a pre-Y16 payload reads false.
+   * Which kind of session the teacher asks for: Regular, a **revision** (Y16,
+   * D-Y16) or an **exam** (BUG7) — the last two optional, open to anyone to
+   * book. The branch decides the seats, the booking mode and the cut in the New
+   * session dialog. A payload from before BUG7 says `revision: true`, or nothing.
    */
-  revision: boolean;
+  kind: SessionKind;
 } & Pick<RequestWish, "preferredExtraRoomIds"> &
   ShownCut;
 
@@ -211,7 +218,7 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
     ...readRooms(row),
     note: text(row.note),
     contactPhone: text(row.contactPhone),
-    revision: bool(row.revision) ?? false,
+    kind: SESSION_KINDS.find((kind) => kind === row.kind) ?? (bool(row.revision) ? "REVISION" : "REGULAR"),
     shownCut: readShownCut(row),
   };
 }

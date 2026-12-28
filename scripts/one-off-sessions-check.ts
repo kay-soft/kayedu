@@ -59,6 +59,7 @@ import { classDisplayName, sessionDisplayName, sessionKind, sessionLabelParts } 
 import { setSubjectScope } from "../lib/db/catalog.ts";
 import { newOneOffSessionSchema } from "../lib/validation/sessions.ts";
 import { revisionReopenCases, slotAnswerCases } from "./lib/bug2-cases.ts";
+import { examColourCases, examKindCases } from "./lib/bug7-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -861,7 +862,8 @@ async function main() {
   });
   check(
     "BUG2: a page opened before the change still posts a booking cap — it is dropped, never refused",
-    oldForm.success && oldForm.data.revision !== undefined && !("maxBookingSeats" in oldForm.data.revision),
+    // BUG7: the same old page ticks `revision`, which still means a revision.
+    oldForm.success && oldForm.data.revision?.kind === "REVISION" && !("maxBookingSeats" in oldForm.data.revision),
     oldForm.success ? JSON.stringify(oldForm.data.revision) : JSON.stringify(oldForm.error.issues),
   );
   const regularWithSeats = await prisma.session
@@ -977,6 +979,8 @@ async function main() {
 
   await cleanup();
   await revisionReopenCases(prisma, check);
+  await examKindCases(prisma, check);
+  examColourCases(check);
   console.log(failures === 0 ? "\nAll one-off-sessions checks passed." : `\n${failures} one-off-sessions check(s) FAILED.`);
   if (failures > 0) process.exitCode = 1;
 }

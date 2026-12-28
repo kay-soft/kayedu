@@ -149,9 +149,14 @@ enum SessionBookingMode {
 // (on a class, or one-time) that anyone may book — its own seat limit, booking
 // mode and cap; enrolled students are not expected, so no Absent is written
 // at close (lib/db/session-lifecycle.ts's `materializeAbsences`).
+// EXAM (BUG7, D-BUG7-1): an exam sat at the branch. In every way a revision —
+// optional, booked, its own seats, price and cut, nobody marked Absent — under
+// its own name; what the two share is asked once, lib/session-kinds.ts. One
+// online exam may be attached to it (`Assessment.examSessionId`).
 enum SessionKind {
   REGULAR
   REVISION
+  EXAM
 }
 
 enum SessionBookingStatus {
@@ -2025,10 +2030,10 @@ model Session {
   // manual or one-time session, is never cleared, and the class-sessions
   // engine does not read it.
   scheduledStartTime String?
-  // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
-  // enum). The booking fields below apply to a revision only — a hand-written
-  // CHECK keeps them null on a REGULAR session, and a revision always has a
-  // booking mode. `seatLimit` null = the session's room set; it may exceed the
+  // Y16 (D-Y16) — REVISION, and EXAM since BUG7, mark an optional session anyone
+  // may book (see the enum). The booking fields below apply to those two only —
+  // a hand-written CHECK keeps them null on a REGULAR session, and an optional
+  // one always has a booking mode. `seatLimit` null = the session's room set; it may exceed the
   // room set (a hall). `maxBookingSeats` is DEPRECATED (BUG2, D-BUG2-8): never
   // read or written, old values stay.
   kind             SessionKind       @default(REGULAR)
@@ -2144,7 +2149,9 @@ model Session {
   // F6 — students who booked this one session online without enrolling.
   bookings          SessionBooking[]
   // W2 — homework set from this session, and exams linked to it (D-W02/D-W03).
-  assessments       Assessment[]
+  assessments       Assessment[]     @relation("AssessmentSession")
+  // BUG7 (D-BUG7-4) — the one online exam attached to this EXAM session.
+  onlineExam        Assessment?      @relation("AssessmentExamSession")
   // Y13 (D-Y13) — workbook sales linked to this session (used from Y14).
   workbookSales     WorkbookSale[]
   // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
@@ -3647,17 +3654,24 @@ enum AssessmentGradingStatus {
 // are UTC instants, shown and typed in the session's frozen timezone, else the
 // branch's. CHECKs in the migration: the type says which fields apply,
 // windowEnd > windowStart, durationMinutes 1–600, one sitting is EXAM-only.
+// Who may open it is one rule, lib/db/assessment-audience.ts.
 model Assessment {
   id                  String           @id @default(uuid())
   centerId            String
   center              Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
-  classGroupId        String
-  classGroup          ClassGroup       @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  // Null only for an exam attached to a one-time exam session (BUG7) — a CHECK.
+  classGroupId        String?
+  classGroup          ClassGroup?      @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
   // Required for HOMEWORK, optional for EXAM. Cascade stays for a centre's own
   // removal only: an assessment makes its session non-pristine, and session and
   // class deletes are refused while one exists (D-W31, closes OD-18).
   sessionId           String?
-  session             Session?         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session             Session?         @relation("AssessmentSession", fields: [sessionId], references: [id], onDelete: Cascade)
+  // BUG7 (D-BUG7-4) — set (and equal to `sessionId`, a CHECK) when this exam is
+  // attached to an EXAM session: only students checked in to that session may
+  // open it, enrolled in the class or not. One per session (unique).
+  examSessionId       String?          @unique
+  examSession         Session?         @relation("AssessmentExamSession", fields: [examSessionId], references: [id], onDelete: Cascade)
   // The owning teacher — the authority. Separate from the actor columns below,
   // so W7's on-behalf writes fit without reshaping anything (D-W18).
   teacherMembershipId String

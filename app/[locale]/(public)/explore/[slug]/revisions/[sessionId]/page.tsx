@@ -7,14 +7,14 @@ import { exploreTeacherHref, publicRevisionName, RevisionBookingLink } from "@/c
 import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionDetail } from "@/components/explore/revision-detail";
 import { PageHeader } from "@/components/shared/page-header";
-import { Badge } from "@/components/ui/badge";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { hiddenPublicProfiles, publicBranchBySlug, publicRevisionById } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
-import { sessionLabelParts } from "@/lib/session-label";
+import { optionalKind, sessionLabelParts } from "@/lib/session-label";
 
 type Params = { params: Promise<{ slug: string; sessionId: string }> };
 
@@ -59,7 +59,7 @@ export default async function ExploreRevisionPage({ params }: Params) {
         title={publicRevisionName(locale, revision)}
         description={name}
         back={{ href: ROUTES.exploreRevisions, label: t("backToRevisions") }}
-        meta={<Badge variant="brand">{t("card.revision")}</Badge>}
+        meta={<SessionKindBadge kind={optionalKind(revision)} />}
       />
       <RevisionDetail
         branch={{

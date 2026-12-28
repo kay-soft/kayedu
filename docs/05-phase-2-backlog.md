@@ -306,13 +306,13 @@
 
 ## 29. Booking a plain (non-revision) one-time session online
 
-*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. What remains is the rest.*
+*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. Narrowed again at BUG7 (D-BUG7-1): one marked **Exam** is bookable the same way. What remains is the rest.*
 
-**What it is.** Let a student book a one-time session that is **not** a revision (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
+**What it is.** Let a student book a one-time session that is **neither** a revision **nor** an exam (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
 
-**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far (a revision day, an exam session) is a revision. Making plain one-time sessions bookable too would be a second way to say the same thing.
+**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far is a revision day or an exam session, which are both bookable. Making plain one-time sessions bookable too would be a second way to say the same thing.
 
-**Depends on.** A real case of a one-time session that should be bookable and is not a revision; then whether it should simply be marked Revision.
+**Depends on.** A real case of a one-time session that should be bookable and is neither; then whether it should simply be marked Revision or Exam.
 
 ---
 

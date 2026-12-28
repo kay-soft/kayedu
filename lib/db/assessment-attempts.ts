@@ -27,7 +27,8 @@ import {
   type StudentAssessmentState,
   type StudentQuestion,
 } from "../assessments.ts";
-import { sessionLabelSelect } from "../session-label.ts";
+import { assessmentPlaceLabel, sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
+import { audienceWhere, examSessionLabelSelect, inAudience } from "./assessment-audience.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
@@ -51,6 +52,12 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * A student reads their own text always, and its mark and feedback only through
  * `readEssayAnswers`, behind `essayMarksVisible` — never `gradedBy`, never
  * another student's text.
+ *
+ * **Who may open it is one rule, on every step (BUG7, D-BUG7-4):**
+ * `./assessment-audience.ts`. An exam attached to an exam session opens only for
+ * a student checked in to it now: the reads below ask it in their `where`, and
+ * each writer again in its own transaction (`studentTouch`, `startAttempt`,
+ * `submitAttempt`). To anyone else it does not exist.
  *
  * **Time is the server's (D-W09).** Every function takes `now`, the attempt's end
  * is derived from `startedAt`, and nothing the client sends moves it.
@@ -250,9 +257,22 @@ async function lockAttempt(tx: Tx, centerId: string, attemptId: string) {
       startedAt: true,
       lastSeenAt: true,
       submittedAt: true,
-      assessment: { select: { ...TIMING_SELECT, classGroup: { select: { active: true } } } },
+      assessment: { select: { ...TIMING_SELECT, classGroupId: true, examSessionId: true, classGroup: { select: { active: true } } } },
     },
   });
+}
+
+/**
+ * BUG7 (D-BUG7-4): false when this attempt's exam is attached to an exam session
+ * the student is not checked in to now. An attempt on any other exam is never
+ * asked: it stays its owner's, enrolled or not, as before.
+ */
+async function stillOpenTo(
+  tx: Tx,
+  student: AssessmentStudent,
+  assessment: { classGroupId: string | null; examSessionId: string | null },
+): Promise<boolean> {
+  return assessment.examSessionId === null || inAudience(tx, student.centerId, assessment, student.studentProfileId);
 }
 
 /**
@@ -285,18 +305,21 @@ export async function finaliseDueAttempts(tx: Tx, centerId: string, assessmentId
 
 /**
  * One student request on one attempt: finalise it if it is due, otherwise record
- * that the student is still there. Null when the attempt is not this student's;
- * `final` when it can no longer be written to.
+ * that the student is still there. Null when the attempt is not this student's,
+ * or its exam no longer opens for them (BUG7: not checked in); `final` when it
+ * can no longer be written to.
  */
 async function studentTouch(tx: Tx, student: AssessmentStudent, attemptId: string, now: Date) {
   const attempt = await lockAttempt(tx, student.centerId, attemptId);
   if (!attempt || attempt.studentProfileId !== student.studentProfileId) return null;
-  if (attempt.submittedAt) return { attempt, final: true };
+  const open = await stillOpenTo(tx, student, attempt.assessment);
+  if (attempt.submittedAt) return open ? { attempt, final: true } : null;
   const due = finalisationDue(attempt.assessment, attempt, now);
   if (due) {
     await finaliseAttemptTx(tx, student.centerId, attemptId, due, null);
-    return { attempt, final: true };
+    return open ? { attempt, final: true } : null;
   }
+  if (!open) return null;
   await tx.assessmentAttempt.updateMany({
     where: scopedWhere(student.centerId, { id: attemptId, submittedAt: null }),
     data: { lastSeenAt: now },
@@ -328,7 +351,8 @@ export type StartAttemptResult =
 
 /**
  * Starts this student's one attempt, or resumes it. Eligibility is checked here
- * and only here: published, the class active, and an ACTIVE enrolment now.
+ * and only here: published, the class active, and in the audience now — an ACTIVE
+ * enrolment, or (BUG7) a check-in to the exam session it is attached to.
  * `FOR SHARE` holds the row against an unpublish or delete mid-start, and the
  * unique index with `ON CONFLICT DO NOTHING` makes two tabs or a double tap one
  * row. Audited `attempt.start` once, by whichever call created it.
@@ -338,10 +362,12 @@ export async function startAttempt(db: Db, student: AssessmentStudent, assessmen
   return inTransaction(db, async (tx): Promise<StartAttemptResult> => {
     await tx.$queryRaw`SELECT "id" FROM "Assessment" WHERE "id" = ${assessmentId} AND "centerId" = ${centerId} FOR SHARE`;
     const assessment = await tx.assessment.findFirst({
-      where: scopedWhere(centerId, { id: assessmentId, status: "PUBLISHED" as const, classGroup: { active: true } }),
-      select: { id: true, classGroupId: true, ...TIMING_SELECT },
+      where: scopedWhere(centerId, { id: assessmentId, status: "PUBLISHED" as const }),
+      select: { id: true, classGroupId: true, examSessionId: true, classGroup: { select: { active: true } }, ...TIMING_SELECT },
     });
-    if (!assessment) return { ok: false, error: "notFound" };
+    if (!assessment || assessment.classGroup?.active === false) return { ok: false, error: "notFound" };
+    // BUG7: to a student who is not checked in, an attached exam does not exist — enrolled or not, resumed or new.
+    if (!(await stillOpenTo(tx, student, assessment))) return { ok: false, error: "notFound" };
 
     const existing = await tx.assessmentAttempt.findFirst({
       where: scopedWhere(centerId, { assessmentId, studentProfileId }),
@@ -353,10 +379,8 @@ export async function startAttempt(db: Db, student: AssessmentStudent, assessmen
       return { ok: true, attemptId: existing.id, resumed: true };
     }
 
-    const enrolled = await tx.enrollment.findFirst({
-      where: scopedWhere(centerId, { studentProfileId, classGroupId: assessment.classGroupId, status: "ACTIVE" as const }),
-      select: { id: true },
-    });
+    // An attached exam was asked above; any other needs an ACTIVE enrolment to start.
+    const enrolled = assessment.examSessionId !== null || (await inAudience(tx, centerId, assessment, studentProfileId));
     if (!enrolled) return { ok: false, error: "notEligible" };
     // W9 (D-W42 item 3): in a PERSONAL workspace only a linked profile — one whose
     // `User` holds a login — may start. An unlinked one sits on a placeholder.
@@ -417,7 +441,7 @@ export async function saveAnswer(
     const touched = await studentTouch(tx, student, attemptId, now);
     if (!touched) return { ok: false, error: "notFound" };
     if (touched.final) return { ok: false, error: "submitted" };
-    if (!touched.attempt.assessment.classGroup.active) return { ok: false, error: "notFound" };
+    if (touched.attempt.assessment.classGroup?.active === false) return { ok: false, error: "notFound" };
 
     const question = await tx.assessmentQuestion.findFirst({
       where: scopedWhere(centerId, { id: input.questionId, assessmentId: touched.attempt.assessmentId }),
@@ -493,11 +517,14 @@ export async function submitAttempt(
     const attempt = await lockAttempt(tx, centerId, attemptId);
     if (!attempt || attempt.studentProfileId !== student.studentProfileId) return { ok: false, error: "notFound" };
     if (options.onlyOneSitting && !attempt.assessment.oneSitting) return { ok: false, error: "notOneSitting" };
+    const open = await stillOpenTo(tx, student, attempt.assessment);
     if (!attempt.submittedAt) {
       const due = finalisationDue(attempt.assessment, attempt, now);
       if (due) await finaliseAttemptTx(tx, centerId, attemptId, due, null);
+      else if (!open) return { ok: false, error: "notFound" };
       else await finaliseAttemptTx(tx, centerId, attemptId, { finalisedBy: "STUDENT", submittedAt: now }, student.userId);
     }
+    if (!open) return { ok: false, error: "notFound" };
     const final = await tx.assessmentAttempt.findFirstOrThrow({
       where: scopedWhere(centerId, { id: attemptId }),
       select: { finalisedBy: true },
@@ -513,19 +540,11 @@ const classLabelSelect = (centerId: string) => {
   return { subject: catalog, grade: catalog, educationSystem: catalog } as const;
 };
 
-type ClassLabel = Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
-
-/** What a student can see of the row: published, the class active, and enrolled or already started. */
+/** What a student can see of the row: published, the class active, and theirs (enrolled, already started, or — attached — checked in). */
 function visibleTo(student: AssessmentStudent, extra: Prisma.AssessmentWhereInput) {
-  const { studentProfileId } = student;
   return scopedWhere(student.centerId, {
-    ...extra,
     status: "PUBLISHED" as const,
-    classGroup: { active: true },
-    OR: [
-      { classGroup: { enrollments: { some: { studentProfileId, status: "ACTIVE" as const } } } },
-      { attempts: { some: { studentProfileId } } },
-    ],
+    AND: [extra, audienceWhere({ studentProfileId: student.studentProfileId }, { orStarted: true })],
   });
 }
 
@@ -542,7 +561,8 @@ export type StudentAssessmentListItem = {
   type: AssessmentTiming["type"];
   title: string;
   state: StudentAssessmentState;
-  classGroup: ClassLabel;
+  /** What it is about, for `sessionDisplayName`: its class, or (BUG7) the one-time exam session it belongs to. */
+  about: SessionLabelSource;
   windowStart: Date | null;
   windowEnd: Date | null;
   deadline: Date | null;
@@ -599,14 +619,9 @@ export async function listStudentAssessments(
       within
         ? {
             ...(classGroupId ? { classGroupId } : {}),
-            // Under AND: `visibleTo` keeps its own OR at the top level.
-            AND: [
-              {
-                OR: [
-                  { type: "EXAM" as const, windowStart: { gte: within.from, lte: within.to } },
-                  { type: "HOMEWORK" as const, deadline: { gte: within.from, lte: within.to } },
-                ],
-              },
+            OR: [
+              { type: "EXAM" as const, windowStart: { gte: within.from, lte: within.to } },
+              { type: "HOMEWORK" as const, deadline: { gte: within.from, lte: within.to } },
             ],
           }
         : classGroupId
@@ -627,6 +642,10 @@ export async function listStudentAssessments(
           enrollments: { where: { studentProfileId, status: "ACTIVE" as const }, select: { enrolledAt: true } },
         },
       },
+      // BUG7: read only for the rows that are attached to an exam session.
+      examSession: {
+        select: { ...examSessionLabelSelect(centerId), attendees: { where: { studentProfileId }, select: { recordedAt: true } } },
+      },
       attempts: { where: { studentProfileId }, select: { submittedAt: true, score: true, maxScore: true, gradingStatus: true } },
     },
     orderBy: [{ windowEnd: "asc" }, { deadline: "asc" }],
@@ -636,19 +655,15 @@ export async function listStudentAssessments(
   for (const row of rows) {
     const attempt = row.attempts[0] ?? null;
     const closes = assessmentClosesAt(row);
-    const enrolledAt = row.classGroup.enrollments[0]?.enrolledAt;
-    // Joining a class later does not make its past exams "missed".
-    if (!attempt && enrolledAt && joinedAfterClose(enrolledAt, closes)) continue;
+    const joinedAt = row.examSession ? row.examSession.attendees[0]?.recordedAt : row.classGroup?.enrollments[0]?.enrolledAt;
+    // Joining a class later does not make its past exams "missed" — nor does a check-in after the exam closed.
+    if (!attempt && joinedAt && joinedAfterClose(joinedAt, closes)) continue;
     items.push({
       id: row.id,
       type: row.type,
       title: row.title,
       state: studentAssessmentState(row, attempt, now),
-      classGroup: {
-        subject: row.classGroup.subject,
-        grade: row.classGroup.grade,
-        educationSystem: row.classGroup.educationSystem,
-      },
+      about: labelOf(row),
       windowStart: row.windowStart,
       windowEnd: row.windowEnd,
       deadline: row.deadline,
@@ -660,6 +675,13 @@ export async function listStudentAssessments(
     });
   }
   return items;
+}
+
+/** The row's own label parts only: never the enrolment or the check-in read beside them. */
+function labelOf(row: Parameters<typeof assessmentPlaceLabel>[0]): SessionLabelSource {
+  const { classGroup, ...own } = assessmentPlaceLabel(row);
+  const parts = (from: SessionLabelSource) => ({ subject: from.subject, grade: from.grade, educationSystem: from.educationSystem });
+  return classGroup ? { classGroup: parts(classGroup) } : { title: own.title, ...parts(own) };
 }
 
 // ── One assessment: the page's read ────────────────────────────────────────
@@ -681,7 +703,7 @@ export type StudentAssessmentView = {
   type: AssessmentTiming["type"];
   title: string;
   instructions: string | null;
-  classGroup: ClassLabel;
+  about: SessionLabelSource;
   windowStart: Date | null;
   windowEnd: Date | null;
   deadline: Date | null;
@@ -691,7 +713,7 @@ export type StudentAssessmentView = {
   totalPoints: number;
   timeZone: string | null;
   state: StudentAssessmentState;
-  /** Open, no attempt yet, and an ACTIVE enrolment now. */
+  /** Open, no attempt yet, and an ACTIVE enrolment now (BUG7: attached — checked in, which seeing it already says). */
   canStart: boolean;
   /** Set only while in progress. The questions are sent to nobody before that. */
   taking: StudentTaking | null;
@@ -746,6 +768,8 @@ export async function readStudentAssessment(
           enrollments: { where: { studentProfileId, status: "ACTIVE" as const }, select: { id: true } },
         },
       },
+      examSessionId: true,
+      examSession: { select: examSessionLabelSelect(centerId) },
     },
   });
   if (!row) return null;
@@ -787,11 +811,7 @@ export async function readStudentAssessment(
     type: row.type,
     title: row.title,
     instructions: row.instructions,
-    classGroup: {
-      subject: row.classGroup.subject,
-      grade: row.classGroup.grade,
-      educationSystem: row.classGroup.educationSystem,
-    },
+    about: labelOf(row),
     windowStart: row.windowStart,
     windowEnd: row.windowEnd,
     deadline: row.deadline,
@@ -801,7 +821,7 @@ export async function readStudentAssessment(
     totalPoints: totalPoints(row.questions),
     timeZone: row.session?.timezone ?? null,
     state,
-    canStart: !readOnly && !attempt && state === "OPEN" && row.classGroup.enrollments.length > 0,
+    canStart: !readOnly && !attempt && state === "OPEN" && (row.examSessionId !== null || (row.classGroup?.enrollments.length ?? 0) > 0),
     taking,
     finished:
       attempt?.submittedAt && attempt.finalisedBy
@@ -849,7 +869,7 @@ export async function readAttemptReveal(
   const { centerId, studentProfileId } = student;
   await finaliseIfDue(db, centerId, attemptId, now);
   const attempt = await db.assessmentAttempt.findFirst({
-    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: { classGroup: { active: true } } }),
+    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: audienceWhere({ studentProfileId }, { orStarted: true }) }),
     select: {
       id: true,
       submittedAt: true,
@@ -947,7 +967,7 @@ export async function readEssayAnswers(
   const { centerId, studentProfileId } = student;
   await finaliseIfDue(db, centerId, attemptId, now);
   const attempt = await db.assessmentAttempt.findFirst({
-    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: { classGroup: { active: true } } }),
+    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: audienceWhere({ studentProfileId }, { orStarted: true }) }),
     select: {
       id: true,
       submittedAt: true,

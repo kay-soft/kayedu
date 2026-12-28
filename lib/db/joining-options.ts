@@ -19,6 +19,7 @@ import { confirmBooking, rejectBooking } from "./session-bookings.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow, lockSessionRow } from "./session-seats.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 
 /**
  * BUG2 (note 3, D-BUG2-3 … -6) — the waiting requests a change of the joining
@@ -218,7 +219,7 @@ export async function changeRevisionBooking(
       where: scopedWhere(centerId, { id: sessionId }),
       select: { bookingMode: true, ...BOOKABLE_NOW_SELECT },
     });
-    if (!session || session.kind !== "REVISION") return { ok: false, error: "notFound" };
+    if (!session || !isOptionalSession(session)) return { ok: false, error: "notFound" };
     if (!isBookableNow(session, now)) return { ok: false, error: "sessionUnavailable" };
     const before = session.bookingMode ?? "OFF";
     if (before === mode) return { ok: true, joining: null };

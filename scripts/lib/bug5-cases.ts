@@ -734,7 +734,7 @@ export async function requestAnswerCases(prisma: PrismaClient, check: Check): Pr
     const newClass = await ask("NEW_CLASS", classRequestPayload({ ...about, ...settings, sessionBookingMode: null, slots, startDate: dateKey(dayOf(1)), endDate: dateKey(dayOf(30)), proposedPrice: 12_000 }) as never);
     const opened = await approveClassRequest(prisma, s.at.id, newClass.id, { ...study, ...settings, ...cut, slots, startDate: dayOf(1), endDate: dayOf(30), roomId: room.id, extraRoomIds: [], price: 12_000, acceptsNewStudents: true }, strict);
     check("NEW_CLASS: approved, the teacher is told once", opened.ok && (await told(newClass.id)) === "REQUEST_APPROVED:teacher:requestId", JSON.stringify(opened));
-    const oneTime = (day: number) => sessionRequestPayload({ ...about, classGroupId: null, title: "Extra", proposedPrice: 8_000, date: dateKey(dayOf(day)), startTime: "10:00", endTime: "11:00", preferredRoomId: null, revision: false }) as never;
+    const oneTime = (day: number) => sessionRequestPayload({ ...about, classGroupId: null, title: "Extra", proposedPrice: 8_000, date: dateKey(dayOf(day)), startTime: "10:00", endTime: "11:00", preferredRoomId: null, kind: "REGULAR" }) as never;
     const answer = (day: number, price: number) => ({ roomId: room.id, extraRoomIds: [], date: dayOf(day), startTime: "10:00", endTime: "11:00", oneOff: { title: "Extra", subjectId: null, gradeId: null, price, ...cut } });
     const newSession = await ask("NEW_SESSION", oneTime(3));
     const held = await approveSessionRequest(prisma, s.at.id, newSession.id, answer(3, 8_000), strict);

@@ -26,9 +26,10 @@ import {
   DialogShell,
   FormSection,
 } from "@/components/shared/dialog-shell";
-import { PriceAndCutFields } from "@/components/shared/cut-field";
+import { CutExample, CutField, PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { SessionKindField, type SessionKindValue } from "@/components/shared/session-kind-field";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -90,8 +91,8 @@ export type SessionRequestPrefill = {
   educationSystemId: string;
   /** EGP as typed — the teacher's proposal, "" when none. */
   price: string;
-  /** Y16 (D-Y16) — the teacher marked it a revision; staff may still change it. */
-  revision: boolean;
+  /** Regular, Revision or Exam (Y16, BUG7), as the teacher asked; staff may still change it. */
+  kind: SessionKindValue;
 };
 
 /** Errors the conflict notice already explains — never shown twice. */
@@ -129,7 +130,8 @@ type NewSessionProps = {
  * - **For a class** — an extra session on an active class, picked from a
  *   searchable list. Picking it fills the teacher (a substitute may be
  *   chosen), the room set and the time from the class's slot on that weekday;
- *   price and centre cut are the class's and are not asked for.
+ *   price and centre cut are the class's and are not asked for, except on a
+ *   revision or an exam, which may have its own.
  * - **One-time session** — no class: a title, its education system (required,
  *   AA4), an optional grade and subject, teacher, room set, price and centre
  *   cut (both filled in from the system's defaults). Everyone attending is a
@@ -223,13 +225,15 @@ export function NewSessionDialogContent({
   const { price, shareType, shareValue } = money;
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
   const [confirmZeroPrice, setConfirmZeroPrice] = useDraftState("confirmZeroPrice", false);
-  // Y16 (D-Y16): a revision — its own seats and booking mode (and, on a
-  // class, an optional price of its own).
-  const [revision, setRevision] = useDraftState("revision", request?.revision ?? false);
-  const [revisionPrice, setRevisionPrice] = useDraftState(
-    "revisionPrice",
-    request?.revision && request.mode === "class" ? request.price : "",
-  );
+  // Y16 (D-Y16), BUG7: a revision or an exam has its own seats and booking mode
+  // and, on a class, a price and a cut of its own when they are typed.
+  const [kind, setKind] = useDraftState<SessionKindValue>("sessionKind", request?.kind ?? "REGULAR");
+  const optional = kind !== "REGULAR";
+  const [revisionPrice, setRevisionPrice] = useDraftState("revisionPrice", request?.mode === "class" ? request.price : "");
+  const [revisionCut, setRevisionCut] = useDraftState<{ type: "FIXED" | "PERCENTAGE"; value: string }>("revisionCut", {
+    type: "FIXED",
+    value: "",
+  });
 
   // AA5: a date before today is allowed, after the red warning. The page may be
   // older than the day: a date the server calls past is a past date here too.
@@ -335,7 +339,7 @@ export function NewSessionDialogContent({
   const pricePiastres = mode === "oneOff" ? parseEgpToPiastres(price, MAX_PRICE_PIASTRES) : null;
   const zeroPrice = pricePiastres === 0;
   const revisionPricePiastres =
-    mode === "class" && revision && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
+    mode === "class" && optional && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
   const zeroRevisionPrice = revisionPricePiastres === 0;
 
   // The teacher belongs with the session itself (Y4, docs/04 §15: a card of one
@@ -487,26 +491,11 @@ export function NewSessionDialogContent({
             )}
           </FormSection>
 
-          <FormSection title={tSections("revision")} icon={<BookOpenCheck />} wide>
-            <label
-              htmlFor="new-session-revision"
-              className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
-            >
-              <Checkbox
-                id="new-session-revision"
-                name="revision"
-                checked={revision}
-                onCheckedChange={(checked) => setRevision(checked === true)}
-                className="mt-0.5"
-              />
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium text-text-primary">{t("revision.label")}</span>
-                <span className="text-xs text-text-muted">{t("revision.hint")}</span>
-              </span>
-            </label>
-            {revision ? (
+          <FormSection title={tSections("kind")} icon={<BookOpenCheck />} wide>
+            <SessionKindField id="new-session-kind" value={kind} onChange={setKind} />
+            {optional ? (
               <>
-                <FieldGrid cols={3}>
+                <FieldGrid>
                   <Field
                     id="new-session-seatLimit"
                     label={t("revision.seatLimit")}
@@ -533,22 +522,38 @@ export function NewSessionDialogContent({
                     </Select>
                   </Field>
                   {mode === "class" ? (
-                    <Field
-                      id="new-session-revisionPrice"
-                      label={t("revision.price")}
-                      hint={t("revision.priceHint")}
-                      error={error("revisionPrice")}
-                    >
-                      <MoneyInput
+                    <>
+                      <Field
                         id="new-session-revisionPrice"
-                        name="revisionPrice"
-                        value={revisionPrice}
-                        onChange={(event) => setRevisionPrice(event.target.value)}
-                        aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
+                        label={t("revision.price")}
+                        hint={t("revision.priceHint")}
+                        error={error("revisionPrice")}
+                      >
+                        <MoneyInput
+                          id="new-session-revisionPrice"
+                          name="revisionPrice"
+                          value={revisionPrice}
+                          onChange={(event) => setRevisionPrice(event.target.value)}
+                          aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
+                        />
+                      </Field>
+                      <CutField
+                        idPrefix="new-session-revision"
+                        typeName="revisionShareType"
+                        valueName="revisionShareValue"
+                        type={revisionCut.type}
+                        onTypeChange={(type) => setRevisionCut((cut) => ({ ...cut, type }))}
+                        value={revisionCut.value}
+                        onValueChange={(value) => setRevisionCut((cut) => ({ ...cut, value }))}
+                        hint={t("revision.cutHint")}
+                        error={error("revisionShareValue")}
                       />
-                    </Field>
+                    </>
                   ) : null}
                 </FieldGrid>
+                {mode === "class" && revisionCut.value.trim() !== "" ? (
+                  <CutExample price={revisionPrice} type={revisionCut.type} value={revisionCut.value} />
+                ) : null}
                 {zeroRevisionPrice ? (
                   <label
                     htmlFor="new-session-confirm-zero-revision-price"
@@ -566,9 +571,7 @@ export function NewSessionDialogContent({
                     </span>
                   </label>
                 ) : null}
-                <p className="text-xs text-text-muted">
-                  {mode === "class" ? t("revision.classNote") : t("revision.oneOffNote")}
-                </p>
+                {mode === "oneOff" ? <p className="text-xs text-text-muted">{t("revision.oneOffNote")}</p> : null}
               </>
             ) : null}
           </FormSection>
@@ -671,7 +674,7 @@ export function NewSessionDialogContent({
               ) : null}
               <p className="text-xs text-text-muted">{t("oneOffMoneyNote")}</p>
             </FormSection>
-          ) : (
+          ) : optional ? null : (
             <p className="text-xs text-text-muted">{t("classMoneyNote")}</p>
           )}
         </DialogSections>

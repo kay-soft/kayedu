@@ -131,7 +131,7 @@ export default async function ParentAssessmentsPage({
                             </Badge>
                           </span>
                           <span className="text-sm text-text-secondary">
-                            {tStudent(`type.${item.type}`)} · {sessionDisplayName(locale, { classGroup: item.classGroup })}
+                            {tStudent(`type.${item.type}`)} · {sessionDisplayName(locale, item.about)}
                           </span>
                           <span className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
                             <span dir="auto">{place.option.centerName}</span>

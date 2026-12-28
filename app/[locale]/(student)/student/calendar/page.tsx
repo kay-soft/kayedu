@@ -159,7 +159,7 @@ export default async function StudentCalendarPage({
           zone,
           locale,
           labels,
-          className: sessionDisplayName(locale, { classGroup: item.classGroup }),
+          className: sessionDisplayName(locale, item.about),
           branch,
           href: ROUTES.studentAssessment(item.id),
           state: { label: tAssessments(`state.${item.state}`), variant: STUDENT_STATE_BADGE[item.state] },

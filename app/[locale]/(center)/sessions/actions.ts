@@ -41,6 +41,7 @@ import { enrolAndCheckIn, enrolStudent, moveThenAdd, newStudentStudyWarning, stu
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { CONFLICT_POLICY, DEFAULT_TIMEZONE, dateKey } from "@/lib/scheduling";
+import { isOptionalSession } from "@/lib/session-kinds";
 import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
@@ -387,7 +388,7 @@ export async function addNewAttendeeAction(
   if (!today.ok && !future) return refused({ error: TODAY_REFUSAL_ERROR[today.reason] });
   // Y16 (D-Y16): nobody enrols through a revision; a future one-time revision
   // takes a staff booking like a class session.
-  const revision = session.kind === "REVISION";
+  const revision = isOptionalSession(session);
   if (joinAs === "enrol" && revision) return refused({ error: "revisionNoEnrol" });
   const enrol = joinAs === "enrol" && session.classGroupId !== null;
   if (enrol && !ctxCan(ctx, "class.manage")) return refused(FORBIDDEN);
@@ -429,7 +430,7 @@ export async function addNewAttendeeAction(
     // person shown without a name is not compared.
     if (gradeDecision !== "continue") {
       const target = session.classGroup ?? session;
-      const targetKind = session.classGroup && session.kind !== "REVISION" ? ("class" as const) : ("session" as const);
+      const targetKind = session.classGroup && !isOptionalSession(session) ? ("class" as const) : ("session" as const);
       const gradeWarning = described?.existingProfileId
         ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
         : await newStudentStudyWarning(prisma, {
@@ -634,7 +635,7 @@ export async function addToFutureSessionAction(
   const session = await db.sessions.findDetailById(sessionId);
   if (!session) return NOT_FOUND;
   // Y16 (D-Y16): a revision (a one-time one too) takes a staff booking, never an enrolment.
-  const revision = session.kind === "REVISION";
+  const revision = isOptionalSession(session);
   if (!session.classGroupId && !revision) return { error: "oneOffNotToday" };
   if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
   const enrol = joinAs === "enrol";
@@ -1390,12 +1391,15 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   invalidSeatLimit: "seatLimit",
 };
 
+/** BUG7: a revision's or an exam's cut on a class has its own field, there whichever of the two set it. */
+const CLASS_CUT_ERRORS = new Set(["fixedAbovePrice", "invalidCut"]);
+
 /**
  * "New session" on the Sessions tab (R5) — `session.manage`, the same matrix
  * action that gates reschedule and a session's rooms; no new role check.
  * Two modes (the dialog's segmented control posts `mode`): **for a class**
  * (`lib/db/class-sessions.ts`'s `createManualSession` — price and cut stay
- * the class's) or **one-time** (`createOneOffSession` — its own title,
+ * the class's, unless a revision or an exam types its own) or **one-time** (`createOneOffSession` — its own title,
  * price and cut). Both refuse a past date by the centre's clock unless the
  * form showed its red warning (`backdate`, AA5 — up to 7 days back), take the
  * R3 confirmation contract (the refusal carries the conflict list), and
@@ -1473,7 +1477,8 @@ export async function createSessionAction(
       };
     }
     if (ROOM_SET_ERRORS.has(result.error)) return roomSetFieldErrors(result.error);
-    const field = NEW_SESSION_FIELD_ERRORS[result.error];
+    const field =
+      raw.mode !== "oneOff" && CLASS_CUT_ERRORS.has(result.error) ? "revisionShareValue" : NEW_SESSION_FIELD_ERRORS[result.error];
     if (field) return { fieldErrors: { [field]: result.error } };
     return { error: result.error };
   }

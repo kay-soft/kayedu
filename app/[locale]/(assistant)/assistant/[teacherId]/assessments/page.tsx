@@ -19,7 +19,7 @@ import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("TeacherAssessments");
@@ -94,11 +94,11 @@ export default async function AssistantAssessmentsPage({
       isPrivate: entry.isPrivate,
     })),
   );
-  const classOptions = [...new Map(all.map((item) => [item.row.classGroupId, item])).values()].map((item) => ({
-    value: item.row.classGroupId,
+  const classOptions = [...new Map(all.flatMap((item) => (item.row.classGroupId ? [[item.row.classGroupId, item] as const] : []))).entries()].map(([classGroupId, item]) => ({
+    value: classGroupId,
     label: withBranch || item.isPrivate
-      ? `${sessionDisplayName(locale, { classGroup: item.row.classGroup })} · ${item.branchName}`
-      : sessionDisplayName(locale, { classGroup: item.row.classGroup }),
+      ? `${sessionDisplayName(locale, assessmentPlaceLabel(item.row))} · ${item.branchName}`
+      : sessionDisplayName(locale, assessmentPlaceLabel(item.row)),
   }));
   const classFilter = classOptions.some((option) => option.value === query.class) ? query.class! : "";
   const entries = all

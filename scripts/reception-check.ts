@@ -331,8 +331,8 @@ function staticChecks() {
   );
   check(
     "Y8: the choice is offered only to a student who isn't enrolled, on a class session (joinChoiceFor), and disabled without class.manage",
-    // Y16 old -> new (D-Y16): the session is passed whole, and a revision hides the choice too.
-    /function joinChoiceFor\([\s\S]*?if \(enrolled \|\| !session\.classGroupId \|\| session\.kind === "REVISION"\) return "hidden";[\s\S]*?ctxCan\(ctx, "class\.manage"\) \? "enabled" : "noPermission"/.test(actions),
+    // Y16 old -> new (D-Y16): the session is passed whole, and a revision hides the choice too. BUG7: and an exam.
+    /function joinChoiceFor\([\s\S]*?if \(enrolled \|\| !session\.classGroupId \|\| isOptionalSession\(session\)\) return "hidden";[\s\S]*?ctxCan\(ctx, "class\.manage"\) \? "enabled" : "noPermission"/.test(actions),
   );
   check(
     "Y8: checkInAction runs the grade step before any write, on both paths (enrol, drop-in)",

@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SoftLink } from "@/components/shared/soft-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,7 +21,7 @@ import { formatDate, formatTimeRange } from "@/lib/format";
 import { closedByOption } from "@/lib/joining-options";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { classDisplayName, type ClassLabelSource } from "@/lib/session-label";
+import { classDisplayName, optionalKind, type ClassLabelSource } from "@/lib/session-label";
 
 const STATUS_BADGE = {
   PENDING: "warning",
@@ -68,7 +69,6 @@ export default async function StudentRequestsPage({
 
   const t = await getTranslations("StudentReservations");
   const tCommon = await getTranslations("Settings.common");
-  const tKind = await getTranslations("Sessions.kind");
   const locale = await getLocale();
   const now = new Date();
 
@@ -162,11 +162,7 @@ export default async function StudentRequestsPage({
                           ? classLabel(booking.session.classGroup)
                           : (booking.session.title ?? classLabel(null))}
                       </p>
-                      {booking.session.kind === "REVISION" ? (
-                        <Badge variant="brand" className="w-fit">
-                          {tKind("revision")}
-                        </Badge>
-                      ) : null}
+                      <SessionKindBadge kind={optionalKind(booking.session)} />
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                         <span>{branchName(booking.center, locale)}</span>
                         <span>{formatDate(booking.session.date, locale)}</span>

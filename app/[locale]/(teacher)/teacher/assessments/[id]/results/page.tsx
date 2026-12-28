@@ -67,7 +67,7 @@ export default async function AssessmentResultsPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={r("title")}
-        description={[results.title, sessionDisplayName(locale, { classGroup: results.classGroup }), branchLabel].filter(Boolean).join(" · ")}
+        description={[results.title, sessionDisplayName(locale, results.about), branchLabel].filter(Boolean).join(" · ")}
         back={{ href: ROUTES.teacherAssessment(results.id), label: r("back") }}
         meta={
           <div className="flex flex-wrap gap-2">

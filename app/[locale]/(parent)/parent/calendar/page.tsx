@@ -11,6 +11,7 @@ import { studentCalendarEntry } from "@/components/shared/student-calendar-entry
 import { Card, CardContent } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
 import {
+  EXAM_SESSION_TONES,
   STUDENT_CALENDAR_TONES,
   calendarMonthRange,
   parseCalendarDay,
@@ -117,7 +118,7 @@ export default async function ParentCalendarPage({
           selectedDay={selectedDay}
           todayKey={dateKey(today)}
           entries={entries}
-          legend={STUDENT_CALENDAR_TONES}
+          legend={[...STUDENT_CALENDAR_TONES, ...EXAM_SESSION_TONES]}
           emptyMonthHint={t("parentEmpty")}
           region={false}
         />

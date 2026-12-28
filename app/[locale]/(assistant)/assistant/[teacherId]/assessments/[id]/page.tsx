@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { assistantAssessmentBranches } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/scope";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { examSessionOptions } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
 import { AssessmentDetailBody } from "@/components/teacher/assessments/assessment-detail-body";
 import { Badge } from "@/components/ui/badge";
 import { changeableWithoutPremium } from "@/lib/assessments";
@@ -14,7 +15,7 @@ import { prisma } from "@/lib/db/client";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { redirect } from "@/lib/i18n/navigation";
 import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * One of the teacher's exams or homework, for their assistant (W7b, D-W37 item
@@ -62,11 +63,15 @@ export default async function AssistantAssessmentPage({ params }: { params: Prom
 
   const t = await getTranslations("TeacherAssessments");
   const tWork = await getTranslations("Assistants.work");
-  const label = sessionDisplayName(locale, { classGroup: row.classGroup });
+  const label = sessionDisplayName(locale, assessmentPlaceLabel(row));
   const sessionLine = row.session
     ? `${formatDate(row.session.date, locale)} · ${formatTimeRange(row.session.startTime, row.session.endTime, locale)}`
     : null;
   const published = row.status === "PUBLISHED";
+  const examSessions =
+    row.type === "EXAM" && !published && !afterPremium && !entry.readOnly && !entry.isPrivate
+      ? await examSessionOptions({ teacher: entry.teacher, zone: entry.zone, floor: entry.branch.floor }, locale, new Date())
+      : [];
   const title = published
     ? t(row.type === "EXAM" ? "builder.viewExamTitle" : "builder.viewHomeworkTitle")
     : t(row.type === "EXAM" ? "builder.editExamTitle" : "builder.editHomeworkTitle");
@@ -101,6 +106,7 @@ export default async function AssistantAssessmentPage({ params }: { params: Prom
         readOnly={afterPremium ? tWork("afterPremium") : entry.readOnly ? t(`errors.${entry.readOnly}`) : null}
         withoutPremium={afterPremium}
         preview={!afterPremium}
+        examSessions={examSessions}
       />
     </div>
   );

@@ -286,6 +286,8 @@ type Spec = {
 };
 
 const amountOf = (json: AuditJson, w: AuditWords, key = "amount") => (num(json, key) === null ? null : w.money(num(json, key)!));
+/** BUG7: an online exam on an exam session is named by that session, which may have no class. */
+const onExamSession = (side: "before" | "after") => (row: AuditFacts) => (has(row[side], "examSessionId") ? "examSession" : null);
 const byTeacher = (row: AuditFacts) => (row.after?.via === "teacher" ? "teacher" : null);
 const byOption = (row: AuditFacts) => (row.after?.via === "joiningOption" ? "option" : null);
 const fromTo = (show: Shown, key: string) => (row: AuditFacts, w: AuditWords) => ({
@@ -427,7 +429,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   // Exams and homework.
   "assessment.create": {
     record: entity("assessment"),
-    names: { class: after("class", "classGroupId") },
+    names: { class: after("class", "classGroupId"), session: after("session", "examSessionId") },
+    variant: onExamSession("after"),
     values: (row, w) => ({ type: w.word(text(row.after, "type") ?? "EXAM") }),
     lines: (row, w) => holds(row.after, w, [f("questions", asNumber, "questionCount"), f("essays", asNumber, "essayCount")]),
   },
@@ -437,11 +440,24 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     lines: (row, w) => [...changes(row, w, [f("questions", asNumber, "questionCount")]), ...holds(row.after, w, ASSESSMENT_FIELDS)],
   },
   "assessment.delete": {
-    names: { class: before("class", "classGroupId") },
+    names: { class: before("class", "classGroupId"), session: before("session", "examSessionId") },
+    variant: onExamSession("before"),
     values: (row, w) => ({ type: w.word(text(row.before, "type") ?? "EXAM") }),
     lines: (row, w) => holds(row.before, w, [f("questions", asNumber, "questionCount")]),
   },
-  "assessment.publish": { record: entity("assessment"), names: { class: after("class", "classGroupId") } },
+  "assessment.publish": {
+    record: entity("assessment"),
+    names: { class: after("class", "classGroupId"), session: after("session", "examSessionId") },
+    variant: onExamSession("after"),
+  },
+  // BUG7: put on an exam session, taken with one that moved, or taken off it.
+  "assessment.attach": {
+    record: entity("assessment"),
+    names: { session: after("session", "sessionId") },
+    variant: (row) => (row.after?.moved === true ? "moved" : null),
+    lines: (row, w) => changes(row, w, [f("windowStart", asMoment), f("windowEnd", asMoment)]),
+  },
+  "assessment.detach": { record: entity("assessment"), names: { session: before("session", "sessionId") } },
   "assessment.unpublish": { record: entity("assessment") },
   "assessment.extend": {
     record: entity("assessment"),
@@ -881,7 +897,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   },
   "session.create": {
     record: entity("session"),
-    variant: (row) => (row.after?.revision === true ? "revision" : text(row.after, "mode") === "oneOff" ? "oneOff" : null),
+    variant: (row) =>
+      row.after?.revision === true ? "revision" : row.after?.exam === true ? "exam" : text(row.after, "mode") === "oneOff" ? "oneOff" : null,
     lines: (row, w) => [
       ...holds(row.after, w, [
         f("price", asMoney, "priceSnapshot"),

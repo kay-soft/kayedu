@@ -3,7 +3,7 @@ import type { CalendarTone } from "@/lib/calendar";
 import type { StudentCalendarEntry, StudentCalendarStatus } from "@/lib/db/student-portal";
 import { formatTimeRange } from "@/lib/format";
 import { dateKey } from "@/lib/scheduling";
-import { sessionLabelParts } from "@/lib/session-label";
+import { optionalKind, sessionLabelParts } from "@/lib/session-label";
 
 const TONE: Record<StudentCalendarStatus, CalendarTone> = {
   PRESENT: "present",
@@ -38,6 +38,7 @@ export function studentCalendarEntry(
     title: [subjectName, gradeName].filter(Boolean).join(" · ") || noneLabel,
     branch: branchName,
     room: entry.roomName,
+    kind: optionalKind(entry),
     href,
   };
 }

@@ -47,6 +47,7 @@ import { moneyReadOnly } from "@/lib/auth/support";
 import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
 import { singleMethod } from "@/lib/method-correction";
 import { PaidWithText } from "@/components/shared/paid-with-text";
+import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
@@ -432,7 +433,7 @@ export default async function SessionDetailPage({
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
   // BUG2 (note 3): a revision's online booking can be changed until it starts.
-  const canChangeBooking = canReschedule && session.kind === "REVISION" && displayStatus === "SCHEDULED";
+  const canChangeBooking = canReschedule && isOptionalSession(session) && displayStatus === "SCHEDULED";
   const hasActions =
     canEnd ||
     canDelete ||
@@ -577,7 +578,7 @@ export default async function SessionDetailPage({
                 {sessionRoomNames}
               </span>
             ) : null}
-            {session.kind === "REVISION" ? (
+            {isOptionalSession(session) ? (
               // Y16 (D-Y16): a revision's own seats and online booking.
               <span className="inline-flex items-center gap-1.5">
                 <Users className="size-4 text-text-muted" aria-hidden />
@@ -689,7 +690,7 @@ export default async function SessionDetailPage({
             canRecordPayment={canRecordPayment}
             bookedStudentIds={bookedProfiles.map((profile) => profile.id)}
             mode={future ? "future" : "checkIn"}
-            hasClass={session.classGroupId !== null && session.kind !== "REVISION"}
+            hasClass={session.classGroupId !== null && !isOptionalSession(session)}
             canEnrol={canEnrol}
             canBook={canBook}
             discount={discountSetup}
@@ -727,7 +728,7 @@ export default async function SessionDetailPage({
                 </p>
                 {future ? (
                   <p className="mb-3 text-xs text-text-muted">
-                    {session.kind === "REVISION"
+                    {isOptionalSession(session)
                       ? t("addAttendee.revisionFuture")
                       : session.classGroupId
                         ? t("addAttendee.futureHint")
@@ -735,7 +736,7 @@ export default async function SessionDetailPage({
                   </p>
                 ) : null}
                 {canAdd ? <AddAttendeeSearch sessionId={session.id} value={query} /> : null}
-                {future && !session.classGroupId && session.kind !== "REVISION" ? null : (
+                {future && !session.classGroupId && !isOptionalSession(session) ? null : (
                   <div className="mt-4">
                     <ResultsRegion>
                       <AddAttendeePanel
@@ -745,7 +746,7 @@ export default async function SessionDetailPage({
                         canCheckIn={canAdd}
                         future={future}
                         joinChoice={
-                          session.classGroupId && session.kind !== "REVISION"
+                          session.classGroupId && !isOptionalSession(session)
                             ? canEnrol
                               ? "enabled"
                               : "noPermission"

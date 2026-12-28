@@ -44,22 +44,29 @@ export type SessionLabelSource = {
 
 /**
  * What kind of session this is — decides the badge a list shows. Y16 (D-Y16):
- * a REVISION (on a class or one-time) reads "revision" before anything else.
+ * a REVISION (on a class or one-time) reads "revision" before anything else;
+ * BUG7: an EXAM session reads "exam" the same way.
  */
-export type SessionKind = "class" | "extra" | "oneOff" | "revision";
+export type SessionKind = "class" | "extra" | "oneOff" | "revision" | "exam";
 
 export function sessionKind(session: {
   classGroupId?: string | null;
   classGroup?: unknown;
   isManual?: boolean | null;
-  /** The `Session.kind` column (REGULAR / REVISION), when selected. */
+  /** The `Session.kind` column (REGULAR / REVISION / EXAM), when selected. */
   kind?: string | null;
 }): SessionKind {
   if (session.kind === "REVISION") return "revision";
+  if (session.kind === "EXAM") return "exam";
   const hasClass =
     session.classGroupId !== undefined ? session.classGroupId !== null : Boolean(session.classGroup);
   if (!hasClass) return "oneOff";
   return session.isManual ? "extra" : "class";
+}
+
+/** The badge of a **revision or an exam** only (BUG7) — for a list that marks nothing else. */
+export function optionalKind(session: { kind?: string | null }): "revision" | "exam" | undefined {
+  return session.kind === "REVISION" ? "revision" : session.kind === "EXAM" ? "exam" : undefined;
 }
 
 /** Subject · grade · system — the one order, for a class and for a proposal that is not one yet. */
@@ -108,6 +115,18 @@ export function sessionLabelParts(
         .join(" · ") || null,
     gradeName: gradeLine(session),
   };
+}
+
+/**
+ * What an exam or homework is about (BUG7, D-BUG7-4): its class — or, for the
+ * online exam of a **one-time** exam session, which has none, that session.
+ * Named with `sessionDisplayName`.
+ */
+export function assessmentPlaceLabel(row: {
+  classGroup: ClassLabelSource | null;
+  examSession?: SessionLabelSource | null;
+}): SessionLabelSource {
+  return row.classGroup ? { classGroup: row.classGroup } : (row.examSession ?? {});
 }
 
 /** The subject/grade catalog ids a session is about — its class's, or its own (one-time). */

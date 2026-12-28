@@ -28,6 +28,7 @@ import {
 import { can } from "../auth/permissions.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { finaliseIfDue } from "./assessment-attempts.ts";
+import { activeEnrolmentWhere, checkedInWhere, examSessionLabelSelect, type AssessmentPlace } from "./assessment-audience.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
 import { classLabelSelect, sessionZone, teacherStillActive, type AssessmentActor, type AssessmentTeacher } from "./assessments.ts";
 import { loadPermissionGrants } from "./permissions.ts";
@@ -36,6 +37,7 @@ import { assistantReadFloor, teacherHistoryFloor } from "./visibility.ts";
 import { resolveWorkspaceAccess, workspaceCan } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { localDisplayName, localPersonName, otherLanguageName } from "../person-name.ts";
+import { assessmentPlaceLabel, type SessionLabelSource } from "../session-label.ts";
 
 /**
  * The teacher's results (W4, D-W11, D-W33), one branch at a time: a page in All
@@ -136,6 +138,8 @@ async function ownedPublished(db: PrismaClient, actor: AssessmentActor, teacher:
       scoreMode: true,
       classGroupId: true,
       classGroup: { select: classLabelSelect(centerId) },
+      examSessionId: true,
+      examSession: { select: examSessionLabelSelect(centerId) },
       session: { select: { date: true, startTime: true, endTime: true, timezone: true } },
     },
   });
@@ -174,13 +178,29 @@ async function finaliseDue(db: PrismaClient, centerId: string, assessmentId: str
   }
 }
 
-/** ACTIVE enrolments of active students: a deactivated profile cannot start (D-W31). */
-function activeEnrolmentWhere(centerId: string, classGroupIds: readonly string[]) {
-  return scopedWhere(centerId, {
-    classGroupId: { in: [...classGroupIds] },
-    status: "ACTIVE" as const,
-    studentProfile: { active: true },
+/**
+ * Who the exam or homework is for now (lib/db/assessment-audience.ts), with
+ * their names: the class's ACTIVE enrolments, or — attached to an exam session
+ * (BUG7) — the students checked in to it, enrolled in the class or not.
+ */
+async function audienceRows(db: PrismaClient, centerId: string, place: AssessmentPlace) {
+  if (place.examSessionId) {
+    const rows = await db.sessionAttendee.findMany({
+      where: { ...checkedInWhere(centerId, [place.examSessionId]), studentProfile: { active: true } },
+      select: { studentProfileId: true, recordedAt: true, studentProfile: { select: NAME_SELECT } },
+    });
+    return rows.flatMap((row) =>
+      row.studentProfileId && row.studentProfile
+        ? [{ studentProfileId: row.studentProfileId, joinedAt: row.recordedAt, studentProfile: row.studentProfile }]
+        : [],
+    );
+  }
+  if (!place.classGroupId) return [];
+  const rows = await db.enrollment.findMany({
+    where: activeEnrolmentWhere(centerId, [place.classGroupId]),
+    select: { studentProfileId: true, enrolledAt: true, studentProfile: { select: NAME_SELECT } },
   });
+  return rows.map(({ enrolledAt, ...row }) => ({ ...row, joinedAt: enrolledAt }));
 }
 
 // ── The results page ───────────────────────────────────────────────────────
@@ -197,7 +217,10 @@ export type AssessmentResults = {
   /** The session's frozen timezone, else the branch's. */
   zone: string;
   closed: boolean;
-  classGroup: Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
+  /** What it is about, for `sessionDisplayName`: its class, or the one-time exam session. */
+  about: SessionLabelSource;
+  /** BUG7: attached to an exam session — its students are the ones checked in, not the class's. */
+  forCheckedIn: boolean;
   questionCount: number;
   totalPoints: number;
   /** AA11: how the result is shown, and whether any question is an essay. */
@@ -225,11 +248,8 @@ export async function readAssessmentResults(
   const { centerId } = teacher;
   await finaliseDue(db, centerId, assessmentId, row, now);
 
-  const [enrolments, attempts, questions, groups, essayMarks] = await Promise.all([
-    db.enrollment.findMany({
-      where: activeEnrolmentWhere(centerId, [row.classGroupId]),
-      select: { studentProfileId: true, enrolledAt: true, studentProfile: { select: NAME_SELECT } },
-    }),
+  const [audience, attempts, questions, groups, essayMarks] = await Promise.all([
+    audienceRows(db, centerId, row),
     db.assessmentAttempt.findMany({
       where: scopedWhere(centerId, { assessmentId }),
       select: {
@@ -275,11 +295,11 @@ export async function readAssessmentResults(
 
   const students = buildResultRows(
     row,
-    enrolments.map((enrolment) => ({
-      studentProfileId: enrolment.studentProfileId,
-      name: studentName(enrolment.studentProfile, locale),
-      altName: otherLanguageName(localPersonName(enrolment.studentProfile, enrolment.studentProfile.user), locale),
-      enrolledAt: enrolment.enrolledAt,
+    audience.map((member) => ({
+      studentProfileId: member.studentProfileId,
+      name: studentName(member.studentProfile, locale),
+      altName: otherLanguageName(localPersonName(member.studentProfile, member.studentProfile.user), locale),
+      enrolledAt: member.joinedAt,
     })),
     attempts.map((attempt) => ({
       ...attempt,
@@ -303,7 +323,8 @@ export async function readAssessmentResults(
       oneSitting: row.oneSitting,
       zone,
       closed: hasClosed(row, now),
-      classGroup: row.classGroup,
+      about: assessmentPlaceLabel(row),
+      forCheckedIn: row.examSessionId !== null,
       questionCount: questions.length,
       totalPoints: totalPoints(questions),
       scoreMode: row.scoreMode,
@@ -344,6 +365,8 @@ export type AttemptResult = {
   zone: string;
   studentName: string;
   left: boolean;
+  /** BUG7: `left` then means "no longer checked in". */
+  forCheckedIn: boolean;
   startedAt: Date;
   submittedAt: Date | null;
   finalisedBy: AssessmentFinalisedBy | null;
@@ -402,13 +425,17 @@ export async function readAttemptResult(
       studentProfile: { select: NAME_SELECT },
     },
   });
-  const enrolled = await db.enrollment.findFirst({
-    where: {
-      ...activeEnrolmentWhere(centerId, [row.classGroupId]),
-      studentProfileId: attempt.studentProfileId,
-    },
-    select: { id: true },
-  });
+  const inIt = row.examSessionId
+    ? await db.sessionAttendee.findFirst({
+        where: { ...checkedInWhere(centerId, [row.examSessionId]), studentProfileId: attempt.studentProfileId, studentProfile: { active: true } },
+        select: { id: true },
+      })
+    : row.classGroupId
+      ? await db.enrollment.findFirst({
+          where: { ...activeEnrolmentWhere(centerId, [row.classGroupId]), studentProfileId: attempt.studentProfileId },
+          select: { id: true },
+        })
+      : null;
 
   const base = {
     attemptId: attempt.id,
@@ -416,7 +443,8 @@ export async function readAttemptResult(
     title: row.title,
     zone,
     studentName: studentName(attempt.studentProfile, locale),
-    left: enrolled === null,
+    left: inIt === null,
+    forCheckedIn: row.examSessionId !== null,
     startedAt: attempt.startedAt,
     scoreMode: row.scoreMode,
   };
@@ -523,19 +551,28 @@ export async function assessmentResultProgress(
       teacherMembershipId: teacher.membershipId,
       status: "PUBLISHED" as const,
     }),
-    select: { id: true, type: true, windowStart: true, windowEnd: true, deadline: true, durationMinutes: true, oneSitting: true, classGroupId: true },
+    select: { id: true, type: true, windowStart: true, windowEnd: true, deadline: true, durationMinutes: true, oneSitting: true, classGroupId: true, examSessionId: true },
   });
   if (published.length === 0) return progress;
+  const ids = (list: (string | null)[]) => [...new Set(list.filter((id): id is string => id !== null))];
+  const classIds = ids(published.map((row) => (row.examSessionId ? null : row.classGroupId)));
+  const examSessionIds = ids(published.map((row) => row.examSessionId));
 
-  const [attempts, enrolments] = await Promise.all([
+  const [attempts, enrolments, checkedIn] = await Promise.all([
     db.assessmentAttempt.findMany({
       where: scopedWhere(centerId, { assessmentId: { in: published.map((row) => row.id) } }),
       select: { id: true, assessmentId: true, studentProfileId: true, startedAt: true, lastSeenAt: true, submittedAt: true, finalisedBy: true },
     }),
     db.enrollment.findMany({
-      where: activeEnrolmentWhere(centerId, [...new Set(published.map((row) => row.classGroupId))]),
+      where: activeEnrolmentWhere(centerId, classIds),
       select: { classGroupId: true, studentProfileId: true, enrolledAt: true },
     }),
+    examSessionIds.length > 0
+      ? db.sessionAttendee.findMany({
+          where: { ...checkedInWhere(centerId, examSessionIds), studentProfile: { active: true } },
+          select: { sessionId: true, studentProfileId: true, recordedAt: true },
+        })
+      : [],
   ]);
 
   for (const row of published) {
@@ -554,9 +591,13 @@ export async function assessmentResultProgress(
         maxScore: null,
       });
     }
-    const roster = enrolments
-      .filter((enrolment) => enrolment.classGroupId === row.classGroupId)
-      .map((enrolment) => ({ studentProfileId: enrolment.studentProfileId, name: "", enrolledAt: enrolment.enrolledAt }));
+    const roster = row.examSessionId
+      ? checkedIn
+          .filter((attendee) => attendee.sessionId === row.examSessionId)
+          .map((attendee) => ({ studentProfileId: attendee.studentProfileId!, name: "", enrolledAt: attendee.recordedAt }))
+      : enrolments
+          .filter((enrolment) => enrolment.classGroupId === row.classGroupId)
+          .map((enrolment) => ({ studentProfileId: enrolment.studentProfileId, name: "", enrolledAt: enrolment.enrolledAt }));
     const summary = summariseResults(buildResultRows(row, roster, shaped, now));
     progress.set(row.id, { submitted: summary.submitted, eligible: summary.eligible, toGrade: 0 });
   }
@@ -593,7 +634,7 @@ export type GradingQueue = {
   title: string;
   zone: string;
   closed: boolean;
-  classGroup: Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
+  about: SessionLabelSource;
   scoreMode: ScoreMode;
   essayCount: number;
   /** Waiting for a mark, the oldest submission first. */
@@ -669,7 +710,7 @@ export async function readGradingQueue(
       title: row.title,
       zone,
       closed: hasClosed(row, now),
-      classGroup: row.classGroup,
+      about: assessmentPlaceLabel(row),
       scoreMode: row.scoreMode,
       essayCount,
       pending,

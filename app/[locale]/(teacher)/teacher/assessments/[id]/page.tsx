@@ -3,6 +3,7 @@ import { BarChart3 } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
+import { examSessionOptions } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
 import { AssessmentDetailBody } from "@/components/teacher/assessments/assessment-detail-body";
 import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
 import { LinkButton } from "@/components/shared/link-button";
@@ -14,7 +15,7 @@ import { findTeacherAssessment, sessionZone } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { ROUTES, TEACHER_SURFACE } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * One exam or homework (W2, W3a; docs/04 §11.33). A draft opens in the builder
@@ -52,13 +53,17 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
 
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
-  const label = sessionDisplayName(locale, { classGroup: row.classGroup });
+  const label = sessionDisplayName(locale, assessmentPlaceLabel(row));
   const sessionLine = row.session
     ? `${formatDate(row.session.date, locale)} · ${formatTimeRange(row.session.startTime, row.session.endTime, locale)}`
     : null;
   const published = row.status === "PUBLISHED";
   const isPrivate = branch.ctx.center.kind === "PERSONAL";
   const readOnlyReason = assessmentReadOnlyReason(branch);
+  const examSessions =
+    row.type === "EXAM" && !published && !readOnlyReason && !isPrivate
+      ? await examSessionOptions({ teacher: branch.teacher, zone: branch.zone, floor: branch.history.floor }, locale, new Date())
+      : [];
   const title = published
     ? t(row.type === "EXAM" ? "builder.viewExamTitle" : "builder.viewHomeworkTitle")
     : t(row.type === "EXAM" ? "builder.editExamTitle" : "builder.editHomeworkTitle");
@@ -95,6 +100,7 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
           readOnlyReason === "premiumRequired" ? <AssessmentPremiumNotice /> : readOnlyReason ? t(`errors.${readOnlyReason}`) : null
         }
         withoutPremium={readOnlyReason === "premiumRequired"}
+        examSessions={examSessions}
       />
     </div>
   );

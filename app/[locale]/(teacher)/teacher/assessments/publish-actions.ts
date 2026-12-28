@@ -33,12 +33,12 @@ import {
  * workspace gate — `workspace.assessments.manage`, premium, not archived.
  */
 
-function revalidateRow(locale: string, row: { id: string; classGroupId: string; sessionId: string | null }, workspace = false) {
+function revalidateRow(locale: string, row: { id: string; classGroupId: string | null; sessionId: string | null }, workspace = false) {
   revalidatePath(`/${locale}${ROUTES.teacherAssessments}`);
   // W9: a workspace's class and session pages list its assessments too.
   if (workspace) revalidatePath(`/${locale}${ROUTES.teacherWorkspaces}`, "layout");
   revalidatePath(`/${locale}${ROUTES.teacherAssessment(row.id)}`);
-  revalidatePath(`/${locale}${ROUTES.teacherClass(row.classGroupId)}`);
+  if (row.classGroupId) revalidatePath(`/${locale}${ROUTES.teacherClass(row.classGroupId)}`);
   if (row.sessionId) revalidatePath(`/${locale}${ROUTES.teacherSession(row.sessionId)}`);
 }
 

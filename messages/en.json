@@ -1257,7 +1257,8 @@
         "class": "Class session",
         "extra": "Extra session",
         "oneOff": "One-time session",
-        "revision": "Revision"
+        "revision": "Revision",
+        "exam": "Exam"
       }
     },
     "roster": {
@@ -1590,7 +1591,7 @@
       "linkAsStudent": "Link this person and add to the session",
       "futureHint": "This session hasn't happened yet: book this one session for a student, or enroll them in the class.",
       "oneOffFuture": "Students are added to a one-time session on its day, at check-in.",
-      "revisionFuture": "A revision is open to anyone: before its day you can book a student into it (no money is taken); on the day, anyone can be checked in."
+      "revisionFuture": "A revision or an exam session is open to anyone: before its day you can book a student into it (no money is taken); on the day, anyone can be checked in."
     },
     "context": {
       "title": "Session"
@@ -1869,7 +1870,7 @@
         "formAlreadyUsed": "This form already sold a workbook, so nothing was recorded this time. Check the session, then open the student again.",
         "formOutdated": "This page is out of date. Reload it and try again. Nothing was recorded."
       },
-      "revisionNoEnrol": "Nobody enrolls through a revision — add them for this session only.",
+      "revisionNoEnrol": "Nobody enrolls through a revision or an exam. Add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
       "invalidBookingMode": "Pick how online booking works.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
@@ -1886,7 +1887,8 @@
       "cutDiscountExceedsShare": "With this cut, the discount of {names} would be more than the share of the side that bears it. Choose another cut, or void and record that payment again first.",
       "sessionDiscountExceedsShare": "With this cut, this session's discount would be more than the share of the side that bears it. Change the session's discount first, or choose another cut.",
       "methodRequired": "Choose a payment method.",
-      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved."
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
+      "invalidSessionKind": "Choose Regular, Revision or Exam."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1909,7 +1911,8 @@
     "kind": {
       "oneOff": "One-time",
       "extra": "Extra session",
-      "revision": "Revision"
+      "revision": "Revision",
+      "exam": "Exam"
     },
     "newSession": {
       "button": "New session",
@@ -1918,7 +1921,7 @@
       "modeLabel": "Session type",
       "modeClass": "For a class",
       "modeOneOff": "One-time session",
-      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and the branch's cut are the class's.",
+      "modeClassHint": "An extra session on an existing class. Its enrolled students are on the roster, and the price and the branch's cut are the class's. A revision or an exam can have its own.",
       "modeOneOffHint": "A session that belongs to no class. Everyone who attends is a drop-in.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
@@ -1942,7 +1945,7 @@
         "whenWhere": "Date, time & rooms",
         "rooms": "Room(s)",
         "money": "Price and the branch's part",
-        "revision": "Revision"
+        "kind": "Kind of session"
       },
       "zeroPriceConfirm": "I understand this session is free",
       "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free.",
@@ -1954,8 +1957,6 @@
         "oneOff": "One-time session"
       },
       "revision": {
-        "label": "This is a revision",
-        "hint": "An optional session anyone can book online — enrolled students aren't expected and nobody is marked absent.",
         "seatLimit": "Seats",
         "seatLimitHint": "Leave blank to use what the rooms hold. Can be more than the rooms (a hall).",
         "bookingMode": "Online booking",
@@ -1964,10 +1965,10 @@
           "APPROVAL": "Needs approval",
           "OFF": "Off"
         },
-        "price": "Price for this revision (EGP)",
+        "price": "Price for this session (EGP)",
         "priceHint": "Leave blank to charge the class's price.",
-        "classNote": "The branch's cut is the class's; change it for this session on its page after saving.",
-        "oneOffNote": "Its price and branch cut are set under Price below."
+        "oneOffNote": "Its price and branch cut are set under Price below.",
+        "cutHint": "Leave blank to use the class's own."
       },
       "dateHintBackdate": "Today or later — or up to 7 days back, for a session you forgot to add.",
       "backdateWarning": "This session is in the past. You can record attendance and payments for it; it closes when you end it, or at the end of today."
@@ -2018,8 +2019,8 @@
     },
     "revisionBooking": {
       "button": "Online booking",
-      "title": "Online booking for this revision",
-      "description": "How students book this revision. Bookings you already accepted stay as they are.",
+      "title": "Online booking for this session",
+      "description": "How students book this session. Bookings you already accepted stay as they are.",
       "field": "Online booking",
       "saved": "Online booking changed."
     },
@@ -2447,7 +2448,10 @@
       },
       "emptyHint": "When a teacher asks for an extra session on a class they already teach, it appears here.",
       "headline": "Wants an extra session",
-      "revisionMark": "Revision"
+      "kindMark": {
+        "REVISION": "Revision",
+        "EXAM": "Exam"
+      }
     },
     "reservations": {
       "title": "Class reservations",
@@ -3580,7 +3584,7 @@
     },
     "pickClass": {
       "title": "New exam",
-      "description": "Choose the class this exam is for.",
+      "description": "Choose the class this exam is for, or one of your exam sessions.",
       "empty": "You have no active classes to set an exam for."
     },
     "builder": {
@@ -3709,7 +3713,10 @@
       "passed": "It has already closed, so it can no longer be extended.",
       "notLater": "Choose a time later than the current one.",
       "premiumRequired": "Creating, changing or publishing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
-      "workspaceArchived": "This workspace is archived. Unarchive it to make changes."
+      "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
+      "examSessionTaken": "This exam session already has an online exam.",
+      "examSessionGone": "Its exam session was cancelled or moved, or is no longer yours. Choose another exam session first.",
+      "onlyForExamSession": "This exam has no class of yours to go back to. Move it to another exam session, or delete it."
     },
     "draftErrors": {
       "titleRequired": "Enter a title.",
@@ -3881,7 +3888,10 @@
         }
       },
       "awaitingMarks": "{count, plural, one {{countText} submission waits for your marks} other {{countText} submissions wait for your marks}} — the averages count marked ones only.",
-      "allMarked": "Every submission is marked."
+      "allMarked": "Every submission is marked.",
+      "notCheckedIn": "No longer checked in",
+      "studentsHintCheckedIn": "Everyone checked in to the exam session, and anyone who started and is no longer checked in.",
+      "emptyCheckedIn": "No students are checked in to this exam session yet."
     },
     "grading": {
       "title": "Review",
@@ -3953,6 +3963,30 @@
     "premium": {
       "title": "Making exams and homework needs premium",
       "body": "Nothing you made is lost. What is published runs to its end for your students, and you can still give it more time, read results and mark answers. You can delete your drafts, but not change or publish them until you have premium."
+    },
+    "examSession": {
+      "title": "Exam session",
+      "onlyCheckedIn": "Only students checked in to this exam session can open the exam.",
+      "onlyHere": "Only students checked in to this exam session can open the exam. The session has no class, so the exam can be moved to another exam session or deleted, but not taken off.",
+      "attachHint": "Now it's for the whole class. Attach it to an exam session, and only the students checked in there can open it.",
+      "paper": "This is a paper exam. You can attach one online exam, which only students checked in to this session can open.",
+      "oneOff": "A one-time session can't have homework.",
+      "takenByOther": "Another teacher has already attached an online exam to this session.",
+      "newOnline": "New online exam",
+      "orDraft": "Or attach one of your drafts",
+      "session": "Choose the exam session",
+      "moveTo": "Move it to another exam session",
+      "attach": "Attach",
+      "move": "Move",
+      "attaching": "Saving…",
+      "attached": "Attached to the exam session.",
+      "detach": "Take it off the session",
+      "detachTitle": "Take this exam off the session?",
+      "detachBody": "It becomes an exam for the whole class again, and stays a draft.",
+      "detached": "It's for the whole class again.",
+      "openTo": "Who can open it",
+      "openToValue": "Students checked in to the exam session",
+      "pickTitle": "For an exam session"
     }
   },
   "TeacherClass": {
@@ -4383,7 +4417,7 @@
     "views": {
       "classes": "Classes",
       "branches": "Branches",
-      "revisions": "Revisions"
+      "revisions": "Revisions and exams"
     },
     "branches": {
       "empty": "No branches to show yet.",
@@ -5724,7 +5758,7 @@
     "views": {
       "branches": "Branches",
       "classes": "Classes",
-      "revisions": "Revisions"
+      "revisions": "Revisions and exams"
     },
     "branchCardHint": "See classes and teachers",
     "branchesEmpty": "No branches to show yet.",
@@ -6012,7 +6046,7 @@
     "classActive": "Active",
     "public": {
       "title": "Public profile",
-      "description": "What students see when they open your profile: your name, this photo, your bio, what you teach and your open classes and revisions at each branch. Never your phone or email.",
+      "description": "What students see when they open your profile: your name, this photo, your bio, what you teach and your open classes, revisions and exam sessions at each branch. Never your phone or email.",
       "visible": "Show my public profile",
       "visibleHint": "Off: only you can open this page, and links to you open your page at each branch instead.",
       "bio": "Short bio",
@@ -6176,8 +6210,7 @@
       "previous": "Previous",
       "next": "Next",
       "review": "Review",
-      "reviewTitle": "Review your answers",
-      "reviewCounts": "You answered {answered} of {total}. Pick a number to go back to that question.",
+      "reviewTitle": "Last step: check, then submit",
       "backToQuestions": "Back to questions",
       "submit": "Submit",
       "keepGoing": "Keep going",
@@ -6187,7 +6220,15 @@
       "confirmFinal": "You can't change your answers after this.",
       "essayLabel": "Your answer to question {n}",
       "wordCount": "{count} / {limit} words",
-      "overLimit": "Over the {limit}-word limit — this isn't saved until it's shorter."
+      "overLimit": "Over the {limit}-word limit — this isn't saved until it's shorter.",
+      "notSubmitted": "You haven't submitted yet. When the time ends, your saved answers are submitted for you.",
+      "reviewPick": "Pick a question that isn't answered to go back to it.",
+      "answeredCount": "{answered} of {total} answered",
+      "progressLabel": "Questions answered",
+      "legendAnswered": "Answered",
+      "legendUnanswered": "Not answered",
+      "openList": "All questions: {answered} of {total} answered",
+      "closeList": "Back to the question"
     },
     "result": {
       "title": "Your result",
@@ -7406,10 +7447,11 @@
       "submit": "Send request",
       "submitted": "Request sent.",
       "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there.",
-      "revision": "This is a revision",
-      "revisionHint": "An optional session anyone can book. The branch decides its seats, booking and price.",
       "classPrice": "Price per session",
-      "classPriceHint": "An extra session has the class's own price."
+      "classPriceHint": "An extra session has the class's own price.",
+      "ownPrice": "Your price for this session (EGP)",
+      "ownPriceHint": "Leave blank to keep the class's price. The branch decides the seats and the booking.",
+      "classPriceHintOwn": "The class's price. A revision or an exam can have its own."
     },
     "contact": {
       "title": "Your contact details",
@@ -8031,7 +8073,7 @@
       "inactive": "Inactive",
       "attachLabel": "Attach a workbook to this session",
       "attach": "Attach",
-      "attachHint": "For a one-time or revision session, or a session chosen for a workbook sold at chosen sessions. The class's own workbooks are offered already.",
+      "attachHint": "For a one-time, revision or exam session, or a session chosen for a workbook sold at chosen sessions. The class's own workbooks are offered already.",
       "attached": "Workbook attached to this session.",
       "detached": "Workbook removed from this session.",
       "remove": "Remove",
@@ -8220,18 +8262,19 @@
     }
   },
   "Revisions": {
-    "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",
-    "empty": "No upcoming revisions match",
+    "found": "{count, plural, =0 {No sessions found} one {# session found} other {# sessions found}}",
+    "empty": "No upcoming revisions or exams match",
     "emptyHint": "Try another branch, grade or day — or clear the filters.",
     "book": "Book",
     "signInToBook": "Sign in to book",
     "bookingOffNote": "No online booking — come to the branch on the day.",
-    "backToRevisions": "Revisions",
-    "branchTitle": "Upcoming revisions",
+    "backToRevisions": "Revisions and exams",
+    "branchTitle": "Upcoming revisions and exams",
     "card": {
       "revision": "Revision",
       "teacher": "Teacher",
-      "price": "{price}"
+      "price": "{price}",
+      "exam": "Exam"
     },
     "filters": {
       "branch": "Branch",
@@ -8239,7 +8282,7 @@
       "anyDate": "Any day"
     },
     "detail": {
-      "detailsTitle": "About this revision",
+      "detailsTitle": "About this session",
       "when": "When",
       "branch": "Branch",
       "teacher": "Teacher",
@@ -8261,12 +8304,12 @@
     "teaches": "Teaches",
     "grades": "Grades",
     "classesTitle": "Open classes",
-    "revisionsTitle": "Upcoming revisions",
+    "revisionsTitle": "Upcoming revisions and exams",
     "backToExplore": "Explore",
     "backToDiscover": "Discover",
     "fullProfile": "Full profile",
     "empty": "No open classes yet",
-    "emptyHint": "When this teacher opens a class or adds a revision, it appears here.",
+    "emptyHint": "When this teacher opens a class or adds a revision or an exam session, it appears here.",
     "preview": {
       "hidden": "Only you can see this page: your public profile is hidden. Turn on “Show my public profile” to open it to everyone.",
       "notListed": "Guests can't see this page: none of your branches is listed on Explore now. Only you and those branches' own students can open it.",
@@ -8813,8 +8856,8 @@
           "body": "Book a single session, or enroll in a class and keep your seat every week."
         },
         "revisions": {
-          "title": "Revisions",
-          "body": "Book a seat at a teacher's revision before the exam."
+          "title": "Revisions and exams",
+          "body": "Book a seat at a teacher's revision, or at an exam session."
         },
         "myClasses": {
           "title": "My classes",
@@ -9421,7 +9464,15 @@
     "paid": "Payment",
     "notPaid": "No payment recorded",
     "note": "Note for students",
-    "noNote": "The teacher hasn't left a note."
+    "noNote": "The teacher hasn't left a note.",
+    "onlineExam": {
+      "title": "Online exam",
+      "closed": "This session has an online exam. It opens only for students who are checked in.",
+      "open": "You are checked in, so you can open it.",
+      "openParent": "Your child is checked in and takes it from their own account.",
+      "go": "Go to the exam",
+      "see": "See its status"
+    }
   },
   "ParentAssessments": {
     "title": "Exams & homework",
@@ -9500,7 +9551,7 @@
       "cut": "Branch's cut",
       "maxStudents": "Most students",
       "bookingMode": "Single sessions online",
-      "revision": "Revision"
+      "revision": "Kind of session"
     },
     "type": {
       "NEW_CLASS": "New class",
@@ -9519,8 +9570,6 @@
       "INSTANT": "Instant",
       "APPROVAL": "Needs approval"
     },
-    "revisionYes": "Yes",
-    "revisionNo": "No",
     "revisionSeats": "{count, plural, one {# seat} other {# seats}}",
     "moneyPrice": "Price {price}",
     "moneyBranch": "the branch takes {amount}",
@@ -9554,6 +9603,11 @@
       "noLongerFree": "The time is no longer free — the branch will look at it again.",
       "needsReview": "This can't be created as it is — the branch will look at it again.",
       "failed": "Something went wrong. Try again."
+    },
+    "kind": {
+      "REGULAR": "Regular",
+      "REVISION": "Revision",
+      "EXAM": "Exam"
     }
   },
   "BranchHours": {
@@ -9676,7 +9730,7 @@
           "blocks": [
             [
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
-              "Teachers see the students in their classes: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed.",
+              "Teachers see the students in their classes and sessions: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. They do not see other students.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
@@ -10223,7 +10277,8 @@
         "class": "Class",
         "extra": "Extra session",
         "oneOff": "One-time session",
-        "revision": "Revision"
+        "revision": "Revision",
+        "exam": "Exam"
       },
       "sessionStatus": {
         "SCHEDULED": "Scheduled",
@@ -11010,7 +11065,9 @@
       "parentName": "Parent's name",
       "parentPhone": "Parent's phone",
       "parentPhone2": "Parent's second phone",
-      "premiumYearlyUntil": "Yearly plan until"
+      "premiumYearlyUntil": "Yearly plan until",
+      "windowStart": "Opens",
+      "windowEnd": "Closes"
     },
     "inText": {
       "price": "the price",
@@ -11064,7 +11121,14 @@
     "attempt_grade__part": "{who} saved marks for <a>{r}</a> of {student}; some answers still wait",
     "classGroup_sessions_resync__added": "{who} added a weekly time to the class <a>{r}</a>, and its coming sessions followed",
     "classGroup_sessions_resync__removed": "{who} removed a weekly time from the class <a>{r}</a>, and its coming sessions followed",
-    "enrollment_remove__gradeMove": "{who} took {student} out of the class <a>{r}</a>, because the student moved to a new grade"
+    "enrollment_remove__gradeMove": "{who} took {student} out of the class <a>{r}</a>, because the student moved to a new grade",
+    "session_create__exam": "{who} added an exam session: <a>{r}</a>",
+    "assessment_create__examSession": "{who} created the online exam <a>{r}</a> for the exam session {session}",
+    "assessment_delete__examSession": "{who} deleted the online exam of the exam session {session}",
+    "assessment_publish__examSession": "{who} published <a>{r}</a> for the exam session {session}",
+    "assessment_attach": "{who} put <a>{r}</a> on the exam session {session}",
+    "assessment_attach__moved": "{who} moved an exam session, and its online exam <a>{r}</a> moved with it to {session}",
+    "assessment_detach": "{who} took <a>{r}</a> off the exam session {session}"
   },
   "TeacherAddStudent": {
     "button": "Add a student",
@@ -11214,6 +11278,19 @@
         "call": "Phone call",
         "email": "Email"
       }
+    }
+  },
+  "SessionKindField": {
+    "label": "Kind of session",
+    "kinds": {
+      "REGULAR": "Regular",
+      "REVISION": "Revision",
+      "EXAM": "Exam"
+    },
+    "hints": {
+      "REGULAR": "A normal session.",
+      "REVISION": "An optional session anyone can book. Enrolled students aren't expected, and nobody is marked absent.",
+      "EXAM": "An exam on paper that anyone can book. Enrolled students aren't expected, and nobody is marked absent. The teacher can add an online exam to it later."
     }
   }
 }

@@ -1,16 +1,18 @@
-import { MessageSquareText } from "lucide-react";
+import { ClipboardPen, MessageSquareText } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { childPaymentText } from "@/components/parent/child-payment-text";
 import { DetailRow } from "@/components/shared/field";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { branchName } from "@/lib/branch-name";
 import type { ChildPayment } from "@/lib/db/child-money";
 import type { StudentSessionDetail } from "@/lib/db/student-session";
 import { formatClockTime, formatDay, formatFullDate, formatTime, formatTimeRange } from "@/lib/format";
-import { sessionDisplayName } from "@/lib/session-label";
+import { optionalKind, sessionDisplayName } from "@/lib/session-label";
 
 const STATUS_BADGE = { PRESENT: "success", LATE: "warning", ABSENT: "danger", NOT_MARKED: "neutral" } as const;
 const PHASE_BADGE = { UPCOMING: "info", LIVE: "success", ENDED: "neutral" } as const;
@@ -27,6 +29,7 @@ export async function StudentSessionView({
   payment,
   showMoney,
   childName,
+  examHref,
   back,
 }: {
   detail: StudentSessionDetail;
@@ -36,11 +39,12 @@ export async function StudentSessionView({
   showMoney: boolean;
   /** Parent only: whose session it is. */
   childName?: string;
+  /** BUG7: this exam's page for the reader. Used only for a student who is checked in. */
+  examHref: (id: string) => string;
   back: { href: string; label: string };
 }) {
   const t = await getTranslations("StudentSession");
   const tAttendance = await getTranslations("Sessions.attendance");
-  const tKind = await getTranslations("Sessions.kind");
   const tPayment = await getTranslations("ParentPortal");
   const locale = await getLocale();
   const place = branchName(detail.center, locale);
@@ -60,7 +64,7 @@ export async function StudentSessionView({
             ) : (
               <Badge variant={PHASE_BADGE[detail.phase]}>{t(`phase.${detail.phase}`)}</Badge>
             )}
-            {detail.revision ? <Badge variant="brand">{tKind("revision")}</Badge> : null}
+            <SessionKindBadge kind={optionalKind(detail)} />
             {detail.privateClass ? <Badge variant="neutral">{t("privateClass")}</Badge> : null}
           </>
         }
@@ -110,6 +114,27 @@ export async function StudentSessionView({
               </CardContent>
             </Card>
           )}
+
+          {detail.onlineExam ? (
+            <Card data-online-exam>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ClipboardPen className="size-4 text-exam-fg" aria-hidden />
+                  {t("onlineExam.title")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col items-start gap-3">
+                <p className="text-sm text-text-secondary">
+                  {t(detail.onlineExam.id === null ? "onlineExam.closed" : childName ? "onlineExam.openParent" : "onlineExam.open")}
+                </p>
+                {detail.onlineExam.id === null ? null : (
+                  <LinkButton href={examHref(detail.onlineExam.id)} variant={childName ? "outline" : "default"} className="w-full sm:w-fit">
+                    {t(childName ? "onlineExam.see" : "onlineExam.go")}
+                  </LinkButton>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader>

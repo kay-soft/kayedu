@@ -15,6 +15,7 @@ import type {
 import { prisma as sharedClient } from "./client.ts";
 import * as catalog from "./catalog.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabel } from "../catalog.ts";
+import { OPTIONAL_SESSION } from "../session-kinds.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import {
   TEACHER_LIST_SELECT,
@@ -105,7 +106,7 @@ function pendingBookingWhere(
       OR: [
         { kind: "REGULAR", classGroup: { active: true, ...(teacherId ? { teacherId } : {}) } },
         {
-          kind: "REVISION",
+          ...OPTIONAL_SESSION,
           ...(teacherId ? { teacherId } : {}),
           OR: [{ classGroupId: null }, { classGroup: { active: true } }],
         },

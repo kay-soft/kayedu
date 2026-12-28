@@ -4,13 +4,15 @@ import type { Prisma, PrismaClient, SessionBookingMode } from "@prisma/client";
 import { CATALOG_OVERRIDE_SELECT, type CatalogWithSelection } from "../catalog.ts";
 import { bookingSeatStatus, type SeatStatus } from "../capacity.ts";
 import { centreTimeZone, todayInTimezone } from "../scheduling.ts";
+import { OPTIONAL_SESSION, type OptionalSessionKind } from "../session-kinds.ts";
 import { revisionSeatsOf } from "./session-bookings.ts";
 import { BOOKABLE_NOW_SELECT, isBookableNow, revisionsSeatUsage } from "./session-seats.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
- * Revisions on Discover and Explore (Y16, D-Y16): one branch's **upcoming**
- * revision sessions — a REVISION that is SCHEDULED, not closed, cancelled or
+ * Revisions **and exam sessions** (BUG7) on Discover and Explore (Y16, D-Y16),
+ * the two optional kinds, one rule for both ("revision" below means either, and
+ * `kind` says which): one branch's **upcoming** ones — each SCHEDULED, not closed, cancelled or
  * moved, has not started in its own timezone, and (a class revision) whose
  * class is still active. Booking mode Off is listed too (the page says to come
  * to the desk); a class's "accepts new students" does not apply.
@@ -78,6 +80,8 @@ type CatalogRef = (CatalogWithSelection & { id: string }) | null;
 export type RevisionListing = {
   /** The session id. */
   id: string;
+  /** BUG7 — a revision or an exam. */
+  kind: OptionalSessionKind;
   centerId: string;
   /** A class revision's class (for its blocks); null for a one-time revision. */
   classGroupId: string | null;
@@ -129,7 +133,7 @@ function revisionWhere(centerId: string, timeZone: string, now: Date, filters: R
     and.push({ OR: [{ classGroupId: null, educationSystemId }, { classGroup: { educationSystemId } }] });
   }
   return scopedWhere(centerId, {
-    kind: "REVISION",
+    ...OPTIONAL_SESSION,
     status: "SCHEDULED",
     closedAt: null,
     rescheduledToId: null,
@@ -148,6 +152,7 @@ function revisionWhere(centerId: string, timeZone: string, now: Date, filters: R
 function toListing(centerId: string, row: RevisionRow, seats: SeatStatus): RevisionListing {
   return {
     id: row.id,
+    kind: row.kind === "EXAM" ? "EXAM" : "REVISION",
     centerId,
     classGroupId: row.classGroup?.id ?? null,
     classTeacherId: row.classGroup?.teacherId ?? null,

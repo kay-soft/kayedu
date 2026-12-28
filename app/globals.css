@@ -110,6 +110,10 @@
   --color-warning-fg: var(--warning-fg);
   --color-danger-fg: var(--danger-fg);
   --color-info-fg: var(--info-fg);
+  /* BUG7 (D-BUG7-9): an exam — an exam session, or an online exam. */
+  --color-exam: var(--exam);
+  --color-exam-bg: var(--exam-bg);
+  --color-exam-fg: var(--exam-fg);
   /* AA10: a PERSONAL workspace's colour (lib/workspace-colors.ts). */
   --color-ws-1: var(--ws-1);
   --color-ws-2: var(--ws-2);
@@ -191,6 +195,11 @@
   --warning-fg: #b45309;
   --danger-fg: #b91c1c;
   --info-fg: #1d4ed8;
+  /* BUG7 (D-BUG7-9): exams are orange — a red-leaning one, so it is never the
+     amber of Late and Pending; the mark is a diamond and a word or icon says it. */
+  --exam: #ea580c;
+  --exam-bg: #ffedd5;
+  --exam-fg: #9a3412;
   /* AA10 (T32): the ten workspace colours — a dot or a stripe, 3:1 on the
      surface in both themes (check:design). The stored value is the light one. */
   --ws-1: #2563eb;
@@ -320,6 +329,9 @@
     --warning-fg: #fcd34d;
     --danger-fg: #fca5a5;
     --info-fg: #93c5fd;
+    --exam: #f97316;
+    --exam-bg: #45230f;
+    --exam-fg: #fdba74;
     /* AA10: the workspace colours, lighter on navy. */
     --ws-1: #60a5fa;
     --ws-2: #2dd4bf;
@@ -416,6 +428,17 @@
      stops above it too. The bar measures itself into --builder-bar. */
   html:has([data-builder-bar]) {
     scroll-padding-bottom: calc(var(--builder-bar, 4.5rem) + 1rem);
+  }
+
+  /* BUG7 (note 35; docs/04 §11.34): the exam screen's two bars. An answer
+     reached by keyboard stops below the time and above Previous and Next. */
+  html:has([data-taker-bar]) {
+    scroll-padding-block: 9rem 6rem;
+  }
+  @media (height < 31.25rem) {
+    html:has([data-taker-bar]) {
+      scroll-padding-block: 3.5rem 4.5rem;
+    }
   }
 }
 

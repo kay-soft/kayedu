@@ -1053,7 +1053,7 @@ async function main() {
         session.startTime === "18:00" &&
         session.endTime === "19:30" &&
         room?.name === "Room C" &&
-        session.revision === true &&
+        session.kind === "REVISION" &&
         session.date > dateKey(yToday),
       session ? JSON.stringify(session) : `${sessionRequests.length} request(s)`,
     );

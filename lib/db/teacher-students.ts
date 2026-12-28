@@ -15,6 +15,7 @@ import { teacherBookSession, type StaffBookingError } from "./session-bookings.t
 import { enrolStudent, type EnrolError } from "./staff-add.ts";
 import { enrolledWithTeacherWhere, taughtByTeacherWhere } from "./teacher-portal.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 
 /**
  * BUG5 (notes 25 and 26, D-BUG5-1 to -7) — **a teacher's own students at a
@@ -138,7 +139,7 @@ export async function ownPlace(db: Db, actor: TeacherActor, place: TeacherPlace)
   const study = session.classGroup ?? session;
   return {
     // An enrolled student may book a revision of their own class; a lesson they are already in.
-    classGroupId: session.kind === "REVISION" ? null : session.classGroupId,
+    classGroupId: isOptionalSession(session) ? null : session.classGroupId,
     sessionId: session.id,
     active: true,
     studyOf: session.classGroup ? "class" : "session",

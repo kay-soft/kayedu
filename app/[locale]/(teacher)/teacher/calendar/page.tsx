@@ -32,7 +32,7 @@ import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { formatNumber, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, optionalKind, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * The teacher's calendar (U7, spec §4.2 item 2a): one month of their own
@@ -72,7 +72,6 @@ export default async function TeacherCalendarPage({
   const t = await getTranslations("Calendar");
   const tAssessments = await getTranslations("TeacherAssessments");
   const tCommon = await getTranslations("Settings.common");
-  const tKind = await getTranslations("Sessions.kind");
   const locale = await getLocale();
   const now = new Date();
 
@@ -194,8 +193,8 @@ export default async function TeacherCalendarPage({
       room: row.room?.name ?? null,
       href: ROUTES.teacherSession(row.id),
       counts: counts.get(row.id),
-      // Y16 (D-Y16): revisions are marked.
-      revisionLabel: row.kind === "REVISION" ? tKind("revision") : undefined,
+      // Y16 (D-Y16), BUG7: a revision or an exam is marked.
+      kind: optionalKind(row),
     })),
     ...assessments.map(({ row, zone, placement }) => {
       const attempts = attemptCounts.get(row.id) ?? { started: 0, submitted: 0 };
@@ -205,7 +204,7 @@ export default async function TeacherCalendarPage({
         zone,
         locale,
         labels,
-        className: sessionDisplayName(locale, { classGroup: row.classGroup }) || tCommon("none"),
+        className: sessionDisplayName(locale, assessmentPlaceLabel(row)) || tCommon("none"),
         branch: withBranch ? branchName(ctx.center, locale) : null,
         href: row.status === "PUBLISHED" ? ROUTES.teacherAssessmentResults(row.id) : ROUTES.teacherAssessment(row.id),
         state: { label: tAssessments(`status.${row.status}`), variant: row.status === "DRAFT" ? "neutral" : "info" },
@@ -229,7 +228,7 @@ export default async function TeacherCalendarPage({
           zone,
           locale,
           labels,
-          className: sessionDisplayName(locale, { classGroup: row.classGroup }) || tCommon("none"),
+          className: sessionDisplayName(locale, assessmentPlaceLabel(row)) || tCommon("none"),
           branch: workspace.name,
           href: row.status === "PUBLISHED" ? ROUTES.teacherAssessmentResults(row.id) : ROUTES.teacherAssessment(row.id),
           state: { label: tAssessments(`status.${row.status}`), variant: row.status === "DRAFT" ? "neutral" : "info" },

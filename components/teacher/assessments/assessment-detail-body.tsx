@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
 import { DeleteAssessment } from "@/app/[locale]/(teacher)/teacher/assessments/delete-assessment";
 import { payloadFromRow } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
+import { AttachExamForm, DetachExam } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-form";
 import {
   ExtendAssessment,
   UnpublishAssessment,
@@ -27,6 +28,9 @@ import { fieldsFromInstant } from "@/lib/validation/assessments";
  * questions, Extend, Preview, and Unpublish and Delete while nobody has started.
  * `surface` picks the links and the actions; the page found the row first.
  *
+ * BUG7 (D-BUG7-3): an exam attached to an exam session says that only the
+ * students checked in there can open it; a draft one can be moved or taken off.
+ *
  * W9 (D-W42 item 5), BUG6: `readOnly` — the teacher is not premium now, or the
  * workspace is archived — shows the reason and every row read-only:
  * no builder, Publish, Extend, Unpublish or Delete (each writer refuses them
@@ -42,6 +46,7 @@ export async function AssessmentDetailBody({
   readOnly = null,
   withoutPremium = false,
   preview = true,
+  examSessions = [],
 }: {
   row: TeacherAssessment;
   /** The session's frozen timezone, else the branch's. */
@@ -55,6 +60,8 @@ export async function AssessmentDetailBody({
   withoutPremium?: boolean;
   /** False where the reader cannot open the preview (an assistant after the teacher's premium ended). */
   preview?: boolean;
+  /** BUG7: the teacher's exam sessions this draft exam may still be put on. */
+  examSessions?: { id: string; name: string; when: string }[];
 }) {
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
@@ -77,6 +84,34 @@ export async function AssessmentDetailBody({
     </Card>
   );
 
+  // BUG7 (D-BUG7-3): a draft exam can be put on an exam session, moved to another, or taken off.
+  const attached = row.examSessionId !== null;
+  const examSession =
+    row.type === "EXAM" && (attached || examSessions.length > 0) ? (
+      <Card data-exam-session={attached ? "attached" : "open"}>
+        <CardHeader>
+          <CardTitle>{t("examSession.title")}</CardTitle>
+          <CardDescription>
+            {t(attached ? (row.classGroupId ? "examSession.onlyCheckedIn" : "examSession.onlyHere") : "examSession.attachHint")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {examSessions.length > 0 ? (
+            <AttachExamForm
+              centerId={centerId}
+              surface={surface}
+              pick="sessionId"
+              fixed={{ assessmentId: row.id }}
+              moving={attached}
+              label={t(attached ? "examSession.moveTo" : "examSession.session")}
+              options={examSessions.map((session) => ({ value: session.id, label: `${session.name} · ${session.when}` }))}
+            />
+          ) : null}
+          {attached && row.classGroupId ? <DetachExam centerId={centerId} assessmentId={row.id} surface={surface} /> : null}
+        </CardContent>
+      </Card>
+    ) : null;
+
   return (
     <>
       {typeof readOnly === "string" ? <FormMessage tone="warning">{readOnly}</FormMessage> : readOnly}
@@ -93,6 +128,12 @@ export async function AssessmentDetailBody({
                   <p dir="auto" className="whitespace-pre-line break-words text-text-secondary">{row.instructions}</p>
                 ) : null}
                 <dl className="flex flex-col gap-2">
+                  {attached ? (
+                    <div className="flex justify-between gap-3" data-only-checked-in>
+                      <dt className="shrink-0 text-text-secondary">{t("examSession.openTo")}</dt>
+                      <dd className="text-end font-medium text-text-primary">{t("examSession.openToValue")}</dd>
+                    </div>
+                  ) : null}
                   {row.windowStart ? (
                     <div className="flex justify-between gap-3">
                       <dt className="text-text-secondary">{t("preview.opens")}</dt>
@@ -227,6 +268,7 @@ export async function AssessmentDetailBody({
             initial={payloadFromRow(row, zone)}
             surface={surface}
           />
+          {examSession}
           {deleteDraft}
         </>
       )}

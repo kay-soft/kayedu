@@ -4,14 +4,23 @@ import { assessmentDefaults } from "@/lib/assessments";
 import type { TeacherAssessment } from "@/lib/db/assessments";
 import { fieldsFromInstant, type AssessmentPayload } from "@/lib/validation/assessments";
 
-/** The builder's starting point for a new draft: the per-type defaults (D-W02–D-W06). */
-export function newPayload(type: AssessmentType, deadline: Date | null, zone: string): AssessmentPayload {
+/**
+ * The builder's starting point for a new draft: the per-type defaults
+ * (D-W02–D-W06). BUG7: an exam for an exam session starts with that session's
+ * own times, which the teacher may change.
+ */
+export function newPayload(
+  type: AssessmentType,
+  deadline: Date | null,
+  zone: string,
+  window: { start: Date; end: Date } | null = null,
+): AssessmentPayload {
   const defaults = assessmentDefaults(type);
   return {
     title: "",
     instructions: "",
-    windowStart: { date: "", time: "" },
-    windowEnd: { date: "", time: "" },
+    windowStart: fieldsFromInstant(window?.start ?? null, zone),
+    windowEnd: fieldsFromInstant(window?.end ?? null, zone),
     deadline: fieldsFromInstant(deadline, zone),
     durationMinutes: defaults.durationMinutes === null ? "" : String(defaults.durationMinutes),
     oneSitting: defaults.oneSitting,

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
  * Status pill — docs/04 §5, §14.1. Semantic colors are fixed:
  * present/paid = success, late/pending = warning, absent/void = danger,
  * upcoming/neutral = info. A role or a kind is never a status: `neutral`.
+ * `exam` (BUG7) is the one kind with a colour: an exam session or an online exam.
  *
  * DES: a pill (it had been 8px, the same as a button, so it read as something
  * to press), and the label in the status's darker `-fg` shade so a 12px "Late"
@@ -24,6 +25,7 @@ const badgeVariants = cva(
         warning: "bg-warning-bg text-warning-fg",
         danger: "bg-danger-bg text-danger-fg",
         info: "bg-info-bg text-info-fg",
+        exam: "bg-exam-bg text-exam-fg",
       },
     },
     defaultVariants: { variant: "neutral" },

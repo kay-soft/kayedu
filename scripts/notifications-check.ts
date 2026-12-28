@@ -482,9 +482,9 @@ async function checkAssessmentNotices() {
   ] as const) {
     check(`${name} gets nothing`, (await noticesOf(userId, examId)).length === 0);
   }
-  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id }, T));
+  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id, examSessionId: null }, T));
   check("The same publish twice writes one row", (await noticesOf(enrolled.user.id, examId)).length === 1);
-  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id }, T));
+  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id, examSessionId: null }, T));
 
   // ── 11. Soon, computed on read ────────────────────────────────────────────
   console.log("\n11. OPENS_SOON and DUE_SOON — computed on read, with no job");
@@ -714,7 +714,7 @@ async function checkAssessmentNotices() {
   check("An attempt the extension finalised at its old end is not", (await extendedOf(overdue.user.id)).length === 0);
   check("A student who left is not", (await extendedOf(gone.user.id)).length === 0);
   check("Its key carries the new end", (await extendedOf(fresh.user.id))[0]?.dedupeKey === `assessment:${extendId}:extended:${firstEnd.getTime()}`);
-  await prisma.$transaction((tx) => notifyAssessmentExtended(tx, { id: extendId, centerId: center.id, classGroupId: classExtend.id }, firstEnd));
+  await prisma.$transaction((tx) => notifyAssessmentExtended(tx, { id: extendId, centerId: center.id, classGroupId: classExtend.id, examSessionId: null }, firstEnd));
   check("The same extension twice writes one row", (await extendedOf(fresh.user.id)).length === 1);
   const secondEnd = at(6 * HOUR_MS);
   await extendAssessment(prisma, actor, teacher, extendId, secondEnd, T);

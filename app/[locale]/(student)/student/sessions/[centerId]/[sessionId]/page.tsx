@@ -45,6 +45,7 @@ export default async function StudentSessionPage({ params }: { params: Promise<{
       teacherName={names.get(detail.teacherId) ?? "—"}
       payment={payments?.get(detail.sessionId) ?? null}
       showMoney={showMoney}
+      examHref={ROUTES.studentAssessment}
       back={{ href: ROUTES.studentSchedule, label: t("back") }}
     />
   );

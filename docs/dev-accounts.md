@@ -379,7 +379,7 @@ Two people a branch registered who have **never signed in** — no email, no log
 | `student.downtown@…` → Discover → **Revisions** | Both revisions with date, time, subject, grade, teacher, branch, price and a seat status | Filters (branch, grade, subject, day); open a card → the revision page; a new account books the Downtown one |
 | `/explore?view=revisions` (signed out) | The same two revisions (both branches are listed) | **Sign in to book** goes through sign-in to the Discover revision page |
 | `/explore` → a class card → **Hesham Mansour** | teacher.shared's **profile**: bio, Teaches, Grades, classes at Downtown and Nasr City | `teacher.shared@…` → Centers profile → **Public profile**: hide it → the links open his page at each branch; the photo choice lists branches with a photo |
-| `teacher.nasrcity@…` → Sessions | Her pending session request is marked **Revision** | Approve it as `manager.nasrcity@…`: New session opens with Revision ticked |
+| `teacher.nasrcity@…` → Sessions | Her pending session request is marked **Revision** | Approve it as `manager.nasrcity@…`: New session opens with **Revision** chosen under Kind of session (BUG7) |
 
 - Written by `seedRevisions` / `seedTeacherProfile` (`prisma/seed.ts`) through `createManualSession` / `createOneOffSession`, `requestBooking`, `confirmBooking` and `saveTeacherPublicProfile`; resumable. No seeded teacher has an uploaded photo, so the profile shows initials until a Downtown photo is uploaded (then it is the chosen one). `seed:verify` has a Y16 section.
 

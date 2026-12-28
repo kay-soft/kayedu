@@ -1,10 +1,11 @@
-import type { AttendanceStatus, Prisma, PrismaClient, SessionBookingStatus } from "@prisma/client";
+import type { AttendanceStatus, Prisma, PrismaClient, SessionBookingStatus, SessionKind } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` and
 // `check:parent` exercise this module directly, outside the Next.js runtime.
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { expectedAt } from "../expected-at.ts";
 import { DEFAULT_TIMEZONE, todayInTimezone } from "../scheduling.ts";
 import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
+import { CHECKED_IN_STATUSES } from "./assessment-audience.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { isBookableNow } from "./session-seats.ts";
 import { scheduleStatus, sessionPhase, type ScheduleStatus, type SessionPhase } from "./student-portal.ts";
@@ -102,7 +103,8 @@ export type StudentSessionDetail = {
   center: { name: string; nameEn: string | null };
   /** A premium teacher's workspace: "Private class", its one room is internal (D-W38) and the student is shown no money (D-W40). */
   privateClass: boolean;
-  revision: boolean;
+  /** A revision or an exam session is badged (Y16, BUG7). */
+  kind: SessionKind;
   date: Date;
   startTime: string;
   endTime: string;
@@ -118,6 +120,11 @@ export type StudentSessionDetail = {
   place: "ENROLLED" | "ONE_SESSION" | "REQUESTED";
   /** Their own attendance; null on a cancelled session. */
   status: ScheduleStatus | null;
+  /**
+   * BUG7 (D-BUG7-5): the published online exam on an exam session. `id` only for
+   * a student checked in to it — to anyone else it is only said to be there.
+   */
+  onlineExam: { id: string | null } | null;
   /** Null until they arrive — and on a session the branch added after its day, where the clock says nothing. */
   checkedInAt: Date | null;
 };
@@ -150,6 +157,11 @@ export async function studentSessionAt(
 
   const cancelled = session.status === "CANCELLED";
   const privateClass = session.center.kind === "PERSONAL";
+  // Asked of an exam session only: any other costs no question more.
+  const exam =
+    session.kind === "EXAM" && !cancelled
+      ? await db.assessment.findFirst({ where: scopedWhere(centerId, { examSessionId: session.id, status: "PUBLISHED" as const }), select: { id: true } })
+      : null;
   return {
     sessionId: session.id,
     session: {
@@ -161,7 +173,7 @@ export async function studentSessionAt(
     },
     center: { name: session.center.name, nameEn: session.center.nameEn },
     privateClass,
-    revision: session.kind === "REVISION",
+    kind: session.kind,
     date: session.date,
     startTime: session.startTime,
     endTime: session.endTime,
@@ -174,6 +186,7 @@ export async function studentSessionAt(
     cancelled,
     place: row ? (row.isDropIn ? "ONE_SESSION" : "ENROLLED") : expected ? "ENROLLED" : booking?.status === "PENDING" ? "REQUESTED" : "ONE_SESSION",
     status: cancelled ? null : scheduleStatus(row, session.closedAt !== null),
+    onlineExam: exam && { id: row && CHECKED_IN_STATUSES.includes(row.attendanceStatus) ? exam.id : null },
     checkedInAt: row && !cancelled && !session.backdatedAt ? checkInTime(row, session.attendanceChanges) : null,
   };
 }

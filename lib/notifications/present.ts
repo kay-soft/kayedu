@@ -11,7 +11,7 @@ import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/no
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
@@ -128,7 +128,7 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, {
           type: assessment?.type ?? "other",
           title: assessment ? isolate(assessment.title) : fallback,
-          className: assessment ? sessionDisplayName(locale, { classGroup: assessment.classGroup }) : fallback,
+          className: assessment ? sessionDisplayName(locale, assessmentPlaceLabel(assessment)) : fallback,
           branch,
           start: when(assessment?.windowStart),
           end: when(assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline),

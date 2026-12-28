@@ -106,7 +106,7 @@ export default async function StudentAssessmentsPage() {
                               <Badge variant={STUDENT_STATE_BADGE[item.state]}>{t(`state.${item.state}`)}</Badge>
                             </span>
                             <span className="text-sm text-text-secondary">
-                              {t(`type.${item.type}`)} · {sessionDisplayName(locale, { classGroup: item.classGroup })}
+                              {t(`type.${item.type}`)} · {sessionDisplayName(locale, item.about)}
                             </span>
                             <span className="text-xs text-text-muted">{timeLine(item, group.zone)}</span>
                             {item.score ? (

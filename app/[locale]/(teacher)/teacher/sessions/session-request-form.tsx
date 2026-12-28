@@ -23,11 +23,12 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { movedEnd } from "@/lib/room-times";
+import { SessionKindField, type SessionKindValue } from "@/components/shared/session-kind-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
@@ -60,9 +61,10 @@ type Mode = "class" | "oneOff";
 const BLANK_WHEN = { date: "", startTime: "", endTime: "" };
 
 /**
- * "Request a new session" (spec §4.2 item 2; Y9, D-Y09): an extra session on
- * one of the teacher's classes at a branch where they teach (its price is the
- * class's, shown read-only), or a one-time session (title, education system,
+ * "Request a new session" (spec §4.2 item 2; Y9, D-Y09): Regular, a Revision or
+ * an Exam (BUG7); an extra session on one of the teacher's classes at a branch
+ * where they teach (its price is the class's, shown read-only; a revision or an
+ * exam may ask for its own), or a one-time session (title, education system,
  * grade and subject, a required price — AA4), with the date, the
  * time and an optional preferred room, each room marked free or busy at that
  * time (AA14, U3). The room set and the centre cut are
@@ -106,6 +108,8 @@ export function SessionRequestForm({
   const system = branch?.catalog.systems.find((option) => option.value === systemId) ?? null;
   const [classId, setClassId] = useDraftState("classId", "");
   const chosenClass = branch?.classes.find((option) => option.value === classId) ?? null;
+  // Y16, BUG7: Regular, Revision or Exam; the last two may ask for a price of their own on a class.
+  const [kind, setKind] = useDraftState<SessionKindValue>("sessionKind", "REGULAR");
   const [round, setRound] = useState(0);
   // UI1: the branch the last try was sent with — an empty one is "required", not "no longer available".
   const [sentBranchId, setSentBranchId] = useState<string | null>(null);
@@ -122,6 +126,7 @@ export function SessionRequestForm({
     setClassId("");
     setWhen(BLANK_WHEN);
     setRoom("");
+    setKind("REGULAR");
   }
 
   const send = teacherId ? assistantCreateSessionRequestAction : createSessionRequestAction;
@@ -223,6 +228,8 @@ export function SessionRequestForm({
           {mode === "class" ? t("modeClassHint") : branch && !branch.member ? t("modeOneOffTeachHereHint") : t("modeOneOffHint")}
         </p>
 
+        <SessionKindField id="session-request-kind" value={kind} onChange={setKind} />
+
         {mode === "class" ? (
           <FieldGrid>
             <Field id="session-request-class" label={t("class")} error={error("classGroupId")}>
@@ -243,8 +250,13 @@ export function SessionRequestForm({
                 <p className="flex min-h-11 md:dense:min-h-10 items-center rounded-lg bg-surface-subtle px-3 py-1 text-sm tabular-nums text-text-primary">
                   {chosenClass.price}
                 </p>
-                <p className="-mt-1 text-xs text-text-muted">{t("classPriceHint")}</p>
+                <p className="-mt-1 text-xs text-text-muted">{t(kind === "REGULAR" ? "classPriceHint" : "classPriceHintOwn")}</p>
               </div>
+            ) : null}
+            {kind !== "REGULAR" ? (
+              <Field id="session-request-ownPrice" label={t("ownPrice")} hint={t("ownPriceHint")} optional error={error("proposedPrice")}>
+                <MoneyInput id="session-request-ownPrice" name="proposedPrice" aria-invalid={error("proposedPrice") ? true : undefined} />
+              </Field>
             ) : null}
           </FieldGrid>
         ) : (
@@ -313,18 +325,6 @@ export function SessionRequestForm({
           error={error("preferredRoomId")}
           onUseTime={(_row, startTime) => setWhen((value) => ({ ...value, startTime, endTime: movedEnd(value, startTime) }))}
         />
-
-        {/* Y16 (D-Y16): a mark only — the branch sets a revision's seats, booking and price. */}
-        <label
-          htmlFor="session-request-revision"
-          className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
-        >
-          <Checkbox id="session-request-revision" name="revision" className="mt-0.5" />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-text-primary">{t("revision")}</span>
-            <span className="text-xs text-text-muted">{t("revisionHint")}</span>
-          </span>
-        </label>
 
         <Field id="session-request-note" label={t("note")} optional error={error("note")}>
           <Textarea id="session-request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />

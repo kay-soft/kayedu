@@ -22,13 +22,14 @@ import {
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { SessionTitleLink } from "@/components/student/session-title-link";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ScheduleDateFilter } from "./schedule-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
-import { sessionLabelParts } from "@/lib/session-label";
+import { optionalKind, sessionLabelParts, type SessionKind } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 
 const ATTENDANCE_BADGE = {
@@ -63,6 +64,8 @@ type UpcomingRow = {
   privateClass?: boolean;
   /** AA12 (T36): the teacher's note for students (the dot and its detail). */
   note: string | null;
+  /** BUG7 — a revision or an exam session says so. */
+  kind: SessionKind | undefined;
 };
 
 type PastRow = {
@@ -84,6 +87,7 @@ type PastRow = {
   /** AA12 (T51): running now — also shown under "Now". */
   live: boolean;
   note: string | null;
+  kind: SessionKind | undefined;
 };
 
 async function loadCenterSchedule(
@@ -123,6 +127,7 @@ async function loadCenterSchedule(
     movedFrom: row.rescheduledFrom,
     privateClass,
     note: row.studentNote,
+    kind: optionalKind(row),
   }));
 
   const past = schedule.started.map((row) => ({
@@ -143,6 +148,7 @@ async function loadCenterSchedule(
     privateClass,
     live: row.live,
     note: row.session.studentNote,
+    kind: optionalKind(row.session),
   }));
 
   return { upcoming, past };
@@ -185,6 +191,7 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
     teacherName: namesByCenter.get(centerId)?.get(row.teacherId) ?? "—",
     bookingStatus,
     note: row.studentNote,
+    kind: optionalKind(row),
   }));
 }
 
@@ -287,6 +294,7 @@ export default async function StudentSchedulePage({
         teacherName: row.teacherName,
         live: bookedRows.live.has(row.sessionId),
         note: row.note,
+        kind: row.kind,
       })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
   const nowRows: NowRow[] = past
@@ -300,7 +308,7 @@ export default async function StudentSchedulePage({
       endTime: row.endTime,
       status: row.attendanceStatus,
       note: row.note,
-      extra: row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : undefined,
+      extra: row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : <SessionKindBadge kind={row.kind} />,
     }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
@@ -362,6 +370,7 @@ export default async function StudentSchedulePage({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
+                    <SessionKindBadge kind={row.kind} />
                     <Badge variant={row.bookingStatus === "PENDING" ? "warning" : "info"}>
                       {row.bookingStatus === "CONFIRMED"
                         ? t("bookedBadge")
@@ -413,6 +422,7 @@ export default async function StudentSchedulePage({
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                     {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
+                    <SessionKindBadge kind={row.kind} />
                     {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
                       {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}

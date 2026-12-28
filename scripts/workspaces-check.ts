@@ -3364,7 +3364,8 @@ async function workspaceAssessments(fx: W9Fixture) {
   check(
     "Every teacher assessment write re-runs the workspace gate inside its transaction (static)",
     // BUG6 old → new (D-BUG6-9, D-BUG6-10): six → four with premium, and extend and delete without it.
-    (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 4 &&
+    // BUG7 old → new (D-BUG7-3): four → five — setExamSession, which needs premium.
+    (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 5 &&
       (read("lib/db/assessments.ts").match(/const refused = await writeGate\(tx, actor, teacher, now, \{ needsPremium: false \}\);/g) ?? []).length === 2 &&
       /workspaceCan\(\{ workspace: access \}, "workspace\.assessments\.manage"\)/.test(read("lib/db/assessments.ts")) &&
       /assertWorkspaceWritable\(tx, access, now\)/.test(read("lib/db/assessments.ts")),

@@ -32,6 +32,7 @@ import {
 import { queueNotificationEmails } from "../notify/email.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { sessionLabelSelect } from "../session-label.ts";
+import { CHECKED_IN_STATUSES, audienceWhere, checkedInWhere, examSessionLabelSelect, type AssessmentPlace } from "./assessment-audience.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -308,18 +309,38 @@ async function enrolledInClass(tx: Db, centerId: string, classGroupId: string) {
   });
 }
 
-type AssessmentRef = { id: string; centerId: string; classGroupId: string };
+/**
+ * Who an exam or homework is for right now (lib/db/assessment-audience.ts): the
+ * class's students as above, or — attached to an exam session (BUG7) — the ones
+ * checked in to it. A one-time exam session has no class to tell.
+ */
+async function assessmentRecipients(tx: Db, assessment: AssessmentRef): Promise<{ studentProfileId: string; userId: string }[]> {
+  if (assessment.examSessionId) {
+    const rows = await tx.sessionAttendee.findMany({
+      where: { ...checkedInWhere(assessment.centerId, [assessment.examSessionId]), studentProfile: { active: true } },
+      select: { studentProfileId: true, studentProfile: { select: { userId: true } } },
+    });
+    return rows.flatMap((row) =>
+      row.studentProfileId && row.studentProfile ? [{ studentProfileId: row.studentProfileId, userId: row.studentProfile.userId }] : [],
+    );
+  }
+  if (!assessment.classGroupId) return [];
+  const rows = await enrolledInClass(tx, assessment.centerId, assessment.classGroupId);
+  return rows.map((row) => ({ studentProfileId: row.studentProfileId, userId: row.studentProfile.userId }));
+}
 
-/** Published: every student enrolled at that moment. In the publish transaction. */
+type AssessmentRef = { id: string; centerId: string } & AssessmentPlace;
+
+/** Published: everyone it is for at that moment. In the publish transaction. */
 export async function notifyAssessmentPublished(
   tx: Prisma.TransactionClient,
   assessment: AssessmentRef,
   publishedAt: Date,
 ): Promise<number> {
-  const enrolled = await enrolledInClass(tx, assessment.centerId, assessment.classGroupId);
+  const recipients = await assessmentRecipients(tx, assessment);
   return notify(
     tx,
-    [...new Set(enrolled.map((row) => row.studentProfile.userId))].map((userId) => ({
+    [...new Set(recipients.map((row) => row.userId))].map((userId) => ({
       userId,
       kind: "ASSESSMENT_PUBLISHED" as const,
       centerId: assessment.centerId,
@@ -339,15 +360,15 @@ export async function notifyAssessmentExtended(
   assessment: AssessmentRef,
   newEnd: Date,
 ): Promise<number> {
-  const [enrolled, finished] = await Promise.all([
-    enrolledInClass(tx, assessment.centerId, assessment.classGroupId),
+  const [all, finished] = await Promise.all([
+    assessmentRecipients(tx, assessment),
     tx.assessmentAttempt.findMany({
       where: scopedWhere(assessment.centerId, { assessmentId: assessment.id, submittedAt: { not: null } }),
       select: { studentProfileId: true },
     }),
   ]);
   const done = new Set(finished.map((row) => row.studentProfileId));
-  const recipients = enrolled.filter((row) => !done.has(row.studentProfileId)).map((row) => row.studentProfile.userId);
+  const recipients = all.filter((row) => !done.has(row.studentProfileId)).map((row) => row.userId);
   return notify(
     tx,
     [...new Set(recipients)].map((userId) => ({
@@ -441,17 +462,9 @@ export async function syncAssessmentSoonNotices(
       const rows = await db.assessment.findMany({
         where: scopedWhere(centerId, {
           status: "PUBLISHED" as const,
-          classGroup: {
-            active: true,
-            // W9 (D-W42 item 6): in a PERSONAL workspace only a linked profile (its User holds a
-            // login) counts, so a placeholder is never written a "soon" notice; a branch is unchanged.
-            enrollments: {
-              some: {
-                status: ACTIVE_ENROLLMENT,
-                studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] },
-              },
-            },
-          },
+          // W9 (D-W42 item 6): in a PERSONAL workspace only a linked profile (its User holds a
+          // login) counts, so a placeholder is never written a "soon" notice; a branch is unchanged.
+          AND: [audienceWhere({ studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] } })],
           OR: [
             { type: "EXAM" as const, windowStart: { gt: now, lte: opensBy } },
             { type: "HOMEWORK" as const, deadline: { gt: now, lte: dueBy } },
@@ -531,7 +544,7 @@ export async function syncAssessmentGradedNotices(
           assessment: {
             status: "PUBLISHED" as const,
             showScore: true,
-            classGroup: { active: true },
+            AND: [audienceWhere({ studentProfile: { userId } }, { orStarted: true })],
             OR: [
               { type: "EXAM" as const, windowEnd: { gte: since, lte: now } },
               { type: "HOMEWORK" as const, deadline: { gte: since, lte: now } },
@@ -569,8 +582,10 @@ export type AssessmentNoticeSubject = Parameters<typeof finalisationDue>[0] & {
   status: "DRAFT" | "PUBLISHED";
   publishedAt: Date | null;
   classActive: boolean;
-  /** An ACTIVE enrolment in the class, on an active profile. */
+  /** An ACTIVE enrolment in the class, on an active profile — or, attached to an exam session, checked in to it. */
   enrolled: boolean;
+  /** BUG7: attached to an exam session. Then even a "marked" notice follows the check-in. */
+  attached?: boolean;
   attempt: { startedAt: Date; lastSeenAt: Date; submittedAt: Date | null } | null;
 };
 
@@ -589,7 +604,8 @@ export function assessmentNoticeHidden(
   // AA11 (D-AA11-9): a "marked" notice follows the attempt, not the enrolment —
   // a student who left after taking it still reads their own result.
   if (notice.kind === "ASSESSMENT_GRADED") {
-    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null;
+    const closedToThem = assessment.attached === true && !assessment.enrolled;
+    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null || closedToThem;
   }
   if (assessment.status !== "PUBLISHED" || !assessment.classActive || !assessment.enrolled) return true;
   if (
@@ -659,6 +675,15 @@ export async function hiddenAssessmentNoticeIds(
               },
             },
           },
+          examSession: {
+            select: {
+              attendees: {
+                where: { attendanceStatus: { in: CHECKED_IN_STATUSES }, studentProfile: { userId, active: true } },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
           attempts: {
             where: { studentProfile: { userId } },
             select: { startedAt: true, lastSeenAt: true, submittedAt: true },
@@ -681,8 +706,9 @@ export async function hiddenAssessmentNoticeIds(
         deadline: row.deadline,
         durationMinutes: row.durationMinutes,
         oneSitting: row.oneSitting,
-        classActive: row.classGroup.active,
-        enrolled: row.classGroup.enrollments.length > 0,
+        classActive: row.classGroup?.active !== false,
+        enrolled: row.examSession ? row.examSession.attendees.length > 0 : (row.classGroup?.enrollments.length ?? 0) > 0,
+        attached: row.examSession !== null,
         attempt: row.attempts[0] ?? null,
       },
     ]),
@@ -920,6 +946,7 @@ export type NotificationAssessment = Prisma.AssessmentGetPayload<{
     deadline: true;
     session: { select: { timezone: true } };
     classGroup: ReturnType<typeof sessionLabelSelect>["classGroup"];
+    examSession: { select: ReturnType<typeof examSessionLabelSelect> };
   };
 }>;
 
@@ -1121,6 +1148,7 @@ export async function loadNotificationSubjects(
                   deadline: true,
                   session: { select: { timezone: true } },
                   classGroup: label.classGroup,
+                  examSession: { select: examSessionLabelSelect(centerId) },
                 },
               })
             : Promise.resolve([]),

@@ -360,6 +360,7 @@ export default async function TeacherSessionDetailPage({
             sessionId={session.id}
             classGroupId={session.classGroupId}
             canCreate={displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED"}
+            isExam={session.kind === "EXAM"}
           />
         </div>
 

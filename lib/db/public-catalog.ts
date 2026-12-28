@@ -657,6 +657,8 @@ export async function publicFilterOptions(db: Db, branchSlug?: string) {
  */
 export type PublicRevision = {
   id: string;
+  /** BUG7 — a revision or an exam (the card's badge). */
+  kind: RevisionListing["kind"];
   date: Date;
   startTime: string;
   endTime: string;
@@ -684,6 +686,7 @@ function toPublicRevisions(rows: RevisionListing[], teachers: Map<string, Teache
     .filter((row) => teachers.has(row.teacherUserId))
     .map((row) => ({
       id: row.id,
+      kind: row.kind,
       date: row.date,
       startTime: row.startTime,
       endTime: row.endTime,

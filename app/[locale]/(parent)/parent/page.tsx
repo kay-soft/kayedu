@@ -13,6 +13,7 @@ import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { SessionTitleLink } from "@/components/student/session-title-link";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
@@ -27,7 +28,7 @@ import { ChildHeading } from "./child-heading";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
-import { sessionLabelParts } from "@/lib/session-label";
+import { optionalKind, sessionLabelParts, type SessionKind } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { LinkChildPrompt } from "@/components/family/link-child-prompt";
 import { MissingCenterHint } from "@/components/family/missing-center-hint";
@@ -59,6 +60,8 @@ type UpcomingRow = {
   movedFrom: { date: Date; startTime: string } | null;
   /** AA12 (T36): the teacher's note for students. */
   note: string | null;
+  /** BUG7 — a revision or an exam session says so. */
+  kind: SessionKind | undefined;
   /** AA14 (A2): the child's own payment for it, when they paid already. */
   payment: ChildPayment | null;
 };
@@ -79,6 +82,7 @@ type PastRow = {
   /** AA12 (T51): running now — also under "Now". */
   live: boolean;
   note: string | null;
+  kind: SessionKind | undefined;
 };
 
 /**
@@ -144,6 +148,7 @@ async function loadChildSchedule(
     bookingStatus,
     movedFrom: row.rescheduledFrom,
     note: row.studentNote,
+    kind: optionalKind(row),
     payment: payments.get(row.id) ?? null,
   });
   const upcoming = [
@@ -165,6 +170,7 @@ async function loadChildSchedule(
       teacherName: names.get(row.session.teacherId) ?? "—",
       live: row.live,
       note: row.session.studentNote,
+      kind: optionalKind(row.session),
     })),
     // AA12 (T51): a booked session that has started — "Not marked yet" until recorded.
     ...bookedStarted.map((entry): PastRow => ({
@@ -179,6 +185,7 @@ async function loadChildSchedule(
       teacherName: names.get(entry.session.teacherId) ?? "—",
       live: entry.live,
       note: entry.session.studentNote,
+      kind: optionalKind(entry.session),
     })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
 
@@ -312,7 +319,12 @@ export default async function ParentPage({
       endTime: row.endTime,
       status: row.attendanceStatus,
       note: row.note,
-      extra: homeworkLink(row.sessionId),
+      extra: (
+        <>
+          {homeworkLink(row.sessionId)}
+          <SessionKindBadge kind={row.kind} />
+        </>
+      ),
     }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
@@ -401,6 +413,7 @@ export default async function ParentPage({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {homeworkLink(row.sessionId)}
+                    <SessionKindBadge kind={row.kind} />
                     <Badge variant={row.bookingStatus === "PENDING" ? "warning" : "info"}>
                       {row.bookingStatus === "CONFIRMED"
                         ? t("bookedBadge")
@@ -444,6 +457,7 @@ export default async function ParentPage({
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                     {homeworkLink(row.sessionId)}
+                    <SessionKindBadge kind={row.kind} />
                     {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
                       {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}

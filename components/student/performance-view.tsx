@@ -40,7 +40,7 @@ export async function PerformanceView({ performance, privateLabel }: { performan
           <div className="min-w-0">
             <p dir="auto" className="break-words text-sm font-medium text-text-primary">{row.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-              <span>{sessionDisplayName(locale, { classGroup: row.classGroup })}</span>
+              <span>{sessionDisplayName(locale, row.about)}</span>
               <span>{formatDateTime(row.closesAt, locale, row.place.zone)}</span>
               {place(row)}
             </p>

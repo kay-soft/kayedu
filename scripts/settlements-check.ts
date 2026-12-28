@@ -42,6 +42,7 @@ import { can } from "../lib/auth/permissions.ts";
 import { slipCases } from "./lib/aa7-cases.ts";
 import { paidWithPureCases, payoutMethodCases } from "./lib/bug1-cases.ts";
 import { correctSettlementCases } from "./lib/bug1b-cases.ts";
+import { examCutCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -599,6 +600,7 @@ async function main() {
   paidWithPureCases(check);
   await payoutMethodCases(prisma, check);
   await correctSettlementCases(prisma, check);
+  await examCutCases(prisma, check);
 }
 
 // ── Y11 (D-Y11): a settlement claims the NET teacher share ───────────────────

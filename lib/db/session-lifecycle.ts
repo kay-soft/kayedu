@@ -27,6 +27,7 @@ import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
 import { CUT_CHANGED_REASON } from "../session-hours.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 
 /**
  * Session lifecycle (R2, docs/00-master-product-spec.md §5.1 "Session
@@ -524,7 +525,7 @@ export async function materializeAbsences(
   if (session.classGroupId === null) return 0;
   // Y16 (D-Y16): a revision is optional — enrolled students are not expected,
   // so nobody is marked Absent from one (and it never feeds an absence streak).
-  if (session.kind === "REVISION") return 0;
+  if (isOptionalSession(session)) return 0;
   const enrollments = await tx.enrollment.findMany({
     where: {
       centerId: session.centerId,

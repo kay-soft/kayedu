@@ -66,7 +66,7 @@ export default async function AttemptResultPage({
         meta={
           <div className="flex flex-wrap gap-2">
             <Badge variant={RESULT_STATUS_BADGE[status]}>{r(`status.${status}`)}</Badge>
-            {attempt.left ? <Badge variant="neutral">{r("leftClass")}</Badge> : null}
+            {attempt.left ? <Badge variant="neutral">{r(attempt.forCheckedIn ? "notCheckedIn" : "leftClass")}</Badge> : null}
           </div>
         }
       />

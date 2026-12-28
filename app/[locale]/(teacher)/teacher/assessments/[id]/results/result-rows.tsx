@@ -21,6 +21,7 @@ export async function ResultRows({
   zone,
   surface = TEACHER_SURFACE,
   scoreMode = "PERCENT",
+  forCheckedIn = false,
 }: {
   rows: ResultRow[];
   assessmentId: string;
@@ -30,6 +31,8 @@ export async function ResultRows({
   surface?: AssessmentSurface;
   /** AA11 (D-AA11-2): "78 %" or "39 / 50" first. */
   scoreMode?: ScoreMode;
+  /** BUG7: the exam of an exam session — who "left" is who is no longer checked in. */
+  forCheckedIn?: boolean;
 }) {
   const t = await getTranslations("TeacherAssessments.results");
   const g = await getTranslations("TeacherAssessments.grading");
@@ -66,7 +69,7 @@ export async function ResultRows({
     <div className="flex flex-wrap items-center gap-1.5">
       <Badge variant={RESULT_STATUS_BADGE[row.status]}>{t(`status.${row.status}`)}</Badge>
       {row.gradingStatus === "PENDING" ? <Badge variant="warning">{g("notMarked")}</Badge> : null}
-      {row.left ? <Badge variant="neutral">{t("leftClass")}</Badge> : null}
+      {row.left ? <Badge variant="neutral">{t(forCheckedIn ? "notCheckedIn" : "leftClass")}</Badge> : null}
     </div>
   );
 

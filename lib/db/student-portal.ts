@@ -4,6 +4,7 @@ import type {
   PrismaClient,
   ReservationStatus,
   SessionBookingStatus,
+  SessionKind,
   SessionStatus,
 } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` exercises this
@@ -510,6 +511,8 @@ export type StudentCalendarEntry = {
   startTime: string;
   endTime: string;
   status: StudentCalendarStatus;
+  /** BUG7 — a revision or an exam session is tagged. */
+  kind: SessionKind;
   /** The session as `sessionLabelParts` reads it. */
   session: SessionLabelSource;
   roomName: string | null;
@@ -524,6 +527,7 @@ export type StudentCalendarEntry = {
 
 type CalendarSessionRow = SessionLabelSource & {
   id: string;
+  kind: SessionKind;
   classGroupId: string | null;
   teacherId: string;
   date: Date;
@@ -568,6 +572,7 @@ export async function studentCalendarMonth(
     startTime: session.startTime,
     endTime: session.endTime,
     status,
+    kind: session.kind,
     session,
     roomName: session.room?.name ?? session.classGroup?.room?.name ?? null,
     classGroupId: session.classGroupId,
@@ -608,6 +613,7 @@ export function bookedCalendarEntries(
       startTime: entry.session.startTime,
       endTime: entry.session.endTime,
       status: entry.bookingStatus === "CONFIRMED" ? "BOOKED" : "REQUESTED",
+      kind: entry.session.kind,
       session: entry.session,
       roomName: entry.session.room?.name ?? entry.session.classGroup?.room?.name ?? null,
       classGroupId: entry.session.classGroupId,

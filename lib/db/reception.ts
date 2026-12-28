@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:reception` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
@@ -6,6 +6,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
 import { dateKey, sessionOpenDay, todayInTimezone, zonedClock } from "../scheduling.ts";
 import { effectiveCapacity, effectiveRoomIds } from "../rooms.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
 import {
@@ -60,8 +61,8 @@ export type ReceptionSessionCard = {
   /** `lib/session-label.ts` — a one-time session shows its own title. */
   label: string;
   kind: SessionKind;
-  /** Y16 (D-Y16) — a revision: badged, and never offers "Enrol in the class". */
-  revision: boolean;
+  /** Y16 (D-Y16) — a revision or (BUG7) an exam: badged, and never offers "Enrol in the class". */
+  optional: boolean;
   /** The centre-local teacher name (the TEACHER membership's own record); null if none is on file. */
   teacherName: string | null;
   startTime: string;
@@ -170,7 +171,7 @@ export async function loadReceptionSessions(
       id: row.id,
       label: sessionDisplayName(locale, row),
       kind: sessionKind(row),
-      revision: row.kind === "REVISION",
+      optional: isOptionalSession(row),
       teacherName: teacherNameByUserId.get(row.teacherId) ?? null,
       startTime: row.startTime,
       endTime: row.endTime,
@@ -247,8 +248,8 @@ export type ReceptionSessionCheck =
         endTime: string;
         teacherId: string;
         classGroupId: string | null;
-        /** Y16 — REVISION: nobody enrols through it. */
-        kind: "REGULAR" | "REVISION";
+        /** Y16 — REVISION, and EXAM (BUG7): nobody enrols through it. */
+        kind: SessionKindColumn;
         priceSnapshot: number;
         /** Y8 — the grade the grade check compares with: the class's, or a one-time session's own. */
         gradeId: string | null;

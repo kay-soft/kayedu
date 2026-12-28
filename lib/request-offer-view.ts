@@ -134,11 +134,12 @@ export async function offerViews(centerId: string, requests: readonly OfferReque
   const date = (key: string) => (isDay(key) ? formatDay(day(key), locale) : none);
   const time = (slot: { startTime: string; endTime: string }) => formatTimeRange(slot.startTime, slot.endTime, locale);
   const seats = (value: number | null) => (value === null ? t("noLimit") : formatNumber(value, locale));
-  const revisionText = (revision: OfferRevision | null) =>
+  const kindText = (details: SessionRequestDetails) => t(`kind.${details.kind}`);
+  const offeredKind = (details: SessionRequestDetails, revision: OfferRevision | null) =>
     revision === null
-      ? t("revisionNo")
+      ? kindText(details)
       : [
-          t("revisionYes"),
+          kindText(details),
           t(`booking.${revision.bookingMode}`),
           revision.seatLimit !== null ? t("revisionSeats", { count: revision.seatLimit }) : null,
         ]
@@ -185,7 +186,8 @@ export async function offerViews(centerId: string, requests: readonly OfferReque
     const offered = readSessionRequest(request.counterPayload);
     const ofClass = asked.classGroupId ? classById.get(asked.classGroupId) : undefined;
     const price = ofClass ? (offer.classRevisionPrice ?? ofClass.price) : offered.proposedPrice;
-    const cut = ofClass ? { type: ofClass.centerShareType, value: ofClass.centerShareValue } : offer.cut;
+    const classCut = ofClass ? { type: ofClass.centerShareType, value: ofClass.centerShareValue } : null;
+    const cut = classCut ? (offer.classRevisionCut ?? classCut) : offer.cut;
     return {
       lines: [
         ...(asked.classGroupId ? [] : catalogLines(asked, offered)),
@@ -193,9 +195,14 @@ export async function offerViews(centerId: string, requests: readonly OfferReque
         ["time", time(asked), time(offered)],
         ["rooms", wish(asked, ofClass), roomSet([offer.roomId, ...offer.extraRoomIds])],
         ["price", money(asked.proposedPrice ?? ofClass?.price ?? null), money(price)],
-        ofClass ? null : ["cut", cutText(asked.shownCut ?? null), cutText(offer.cut)],
-        asked.revision || offer.revision
-          ? ["revision", asked.revision ? t("revisionYes") : t("revisionNo"), revisionText(offer.revision)]
+        // On a class the cut is the class's, unless a revision or an exam got its own (BUG7).
+        classCut
+          ? offer.classRevisionCut
+            ? ["cut", cutText(classCut), cutText(cut)]
+            : null
+          : ["cut", cutText(asked.shownCut ?? null), cutText(cut)],
+        asked.kind !== "REGULAR" || offered.kind !== "REGULAR"
+          ? ["revision", kindText(asked), offeredKind(offered, offer.revision)]
           : null,
       ],
       money: split(price, cut),

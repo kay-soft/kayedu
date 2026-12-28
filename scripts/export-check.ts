@@ -284,6 +284,9 @@ async function main() {
     prisma.session.create({ data: scopedData(centerId, { classGroupId, teacherId: teacher.id, date, startTime: "16:00", endTime: "18:00", priceSnapshot: 12_345 }) });
   const [january, february, late] = [await session(a.id, classA.id, JAN_15), await session(a.id, classA.id, FEB_1), await session(a.id, classA.id, FEB_28)];
   const atB = await session(b.id, classB.id, FEB_1);
+  // BUG7: an exam session on the class, with its own cut.
+  const exam = await session(a.id, classA.id, new Date("2026-03-10"));
+  await prisma.session.update({ where: { id: exam.id }, data: { kind: "EXAM", bookingMode: "INSTANT", centerShareType: "FIXED", centerShareValue: 4_050 } });
 
   const pay = async (where: { id: string; methodId: string }, sessionId: string, studentProfileId: string, by: string, discount?: PaymentDiscountChoice) => {
     const attendee = await createAttendance(
@@ -358,6 +361,14 @@ async function main() {
   const students = table(all, "students");
   check("a student is the branch's own record: its phone, email and parent", students.rows.length === 2 && column(students, "phone")[0] === "+201000000011" && column(students, "email")[0] === "sara.aside@kayedu.test" && column(students, "parentPhone")[0] === "+201000000012");
   check("the teacher is named as this branch names them", column(table(all, "teachers"), "firstName").join() === "Tarekaside" && String(column(table(all, "sessions"), "teacher")[0]).startsWith("Tarekaside"));
+  const cells = (book: Book, locale: "en" | "ar" = "en") => {
+    const sessions = table(book, "sessions", locale);
+    const at = column(sessions, "sessionRef", locale).indexOf(exam.id);
+    return ["kind", "cutType", "cutValue"].map((key) => column(sessions, key, locale)[at]);
+  };
+  const [examRow, examRowAr] = [cells(all), cells(arabic, "ar")];
+  const { kind, cutFixed } = en.DataExportFile.values;
+  check("BUG7: an exam session says so, with its own cut; any other session's is blank, for its class's", examRow.join() === [kind.exam, cutFixed, 40.5].join() && examRowAr[0] === "امتحان" && column(table(all, "sessions"), "cutValue").filter((value) => value !== null && value !== undefined && value !== "").length === 1, JSON.stringify([examRow, examRowAr]));
   check("someone who recorded money but is not on the staff is not named", column(table(all, "payments"), "recordedBy").includes(en.DataExportFile.values.notStaff));
   const reader = readSource("lib/db/center-export.ts");
   check("it never reads an exam, a code, a photo, a signature, a consent, a parent link or whether there is a login", !/assessment|attempt|familyLink|familyCode|invitationCode|shareCode|joinToken|photoUrl|signature|guardianConsent|authId|phoneConfirmedAt|auditLog|ratingRow|teacherRating/i.test(reader.slice(reader.indexOf("type Db"))));

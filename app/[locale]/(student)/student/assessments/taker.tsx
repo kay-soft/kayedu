@@ -13,7 +13,7 @@ import {
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 // The one word counter (lib/word-count.ts) — the student files never import the assessment modules (D-W11).
@@ -32,9 +32,16 @@ type Queued = { kind: "option"; optionId: string | null } | { kind: "text"; text
 const ESSAY_SAVE_DELAY_MS = 1_200;
 
 /**
- * The taking screen (W3a, docs/04 §11.34): one question at a time, a grid of
- * every question with answered markers, a sticky header with the countdown and
- * the saved indicator, a review screen, and a confirmation before submit.
+ * The taking screen (W3a; BUG7, note 35; docs/04 §11.34): one question at a time
+ * between two bars that never move. At the top the time, the question's number,
+ * how many are answered and the saved indicator; at the **bottom of the screen**
+ * Previous, the list of questions and Next. From `lg` the list stands beside the
+ * question. The last step is its own screen: what is answered, what is not, then
+ * Submit and its confirmation.
+ *
+ * The screen is at least as tall as the window, which is what keeps the bottom bar
+ * at the bottom: it is `sticky`, so on a short question it used to stop under the
+ * question, in the middle of the screen.
  *
  * Nothing here decides anything. It receives the student shape only (rule 11).
  * The countdown is `endsAtMs − serverNowMs` from the server, run on a monotonic
@@ -79,6 +86,10 @@ export function AssessmentTaker({
   const queue = useRef(new Map<string, Queued>());
   const draining = useRef<Promise<boolean> | null>(null);
   const anchor = useRef({ leftMs: taking.clock.endsAtMs - taking.clock.serverNowMs, at: 0 });
+  // BUG7: the screen itself — the list of questions as a sheet, and the bars' places.
+  const [listOpen, setListOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
 
   /** The attempt is over (the server said so, or the submit went through): show the result. */
   const finish = useCallback(() => {
@@ -246,11 +257,42 @@ export function AssessmentTaker({
   };
   useEffect(() => () => window.clearTimeout(essayTimer.current), []);
 
+  // BUG7: a phone's keyboard does not make the page shorter, it slides it up — and
+  // the time with it. The header moves down by as much, so it stays in sight.
+  useEffect(() => {
+    const view = window.visualViewport;
+    const bar = header.current;
+    if (!view || !bar) return;
+    const follow = () => {
+      const zoomed = Math.abs(view.scale - 1) > 0.01;
+      const slid = zoomed ? 0 : Math.max(0, view.offsetTop - (Number.parseFloat(getComputedStyle(bar).top) || 0));
+      bar.style.transform = slid > 0 ? `translateY(${slid}px)` : "";
+    };
+    follow();
+    view.addEventListener("resize", follow);
+    view.addEventListener("scroll", follow);
+    return () => {
+      view.removeEventListener("resize", follow);
+      view.removeEventListener("scroll", follow);
+    };
+  }, []);
+
+  /** Another question, or the last step: shown from its top, never from where the last one was scrolled to. */
+  const go = (position: number, review = false) => {
+    setIndex(position);
+    setReviewing(review);
+    setListOpen(false);
+    if (!root.current || !header.current) return;
+    const top = root.current.getBoundingClientRect().top + window.scrollY - (Number.parseFloat(getComputedStyle(header.current).top) || 0);
+    if (window.scrollY > top) window.scrollTo({ top });
+  };
+
   const essayIds = new Set(questions.filter((question) => question.kind === "ESSAY").map((question) => question.id));
   const isAnswered = (questionId: string) =>
     essayIds.has(questionId) ? (texts[questionId] ?? "").trim() !== "" : (answers[questionId] ?? null) !== null;
   const unanswered = questions.filter((question) => !isAnswered(question.id)).length;
   const total = questions.length;
+  const answeredCount = total - unanswered;
   const current = questions[Math.min(index, total - 1)];
 
   const seconds = Math.ceil(leftMs / 1_000);
@@ -264,9 +306,10 @@ export function AssessmentTaker({
     .filter(Boolean)
     .join(" ");
 
+  const progress = t("answeredCount", { answered: formatNumber(answeredCount, locale), total: formatNumber(total, locale) });
   const grid = (
-    <nav aria-label={t("gridLabel")}>
-      <ul className="grid grid-cols-5 gap-2 sm:grid-cols-10">
+    <nav aria-label={t("gridLabel")} className="flex flex-col gap-3">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2">
         {questions.map((question, position) => {
           const answered = isAnswered(question.id);
           const here = !reviewing && position === index;
@@ -276,13 +319,10 @@ export function AssessmentTaker({
                 type="button"
                 aria-current={here ? "step" : undefined}
                 aria-label={t(answered ? "gridAnswered" : "gridUnanswered", { n: position + 1 })}
-                onClick={() => {
-                  setIndex(position);
-                  setReviewing(false);
-                }}
+                onClick={() => go(position)}
                 className={cn(
-                  "relative flex h-11 w-full items-center justify-center rounded-lg border border-border text-sm font-medium tabular-nums text-text-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
-                  answered && "border-brand bg-brand/10",
+                  "relative flex h-11 w-full items-center justify-center rounded-lg border text-sm font-medium tabular-nums text-text-primary transition-ui hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                  answered ? "border-brand bg-brand/10" : "border-dashed border-border-control",
                   here && "ring-2 ring-brand",
                 )}
               >
@@ -293,78 +333,132 @@ export function AssessmentTaker({
           );
         })}
       </ul>
+      {/* What the two looks mean, in words. */}
+      <p aria-hidden className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="flex size-4 items-center justify-center rounded border border-brand bg-brand/10">
+            <Check className="size-3 text-brand" />
+          </span>
+          {t("legendAnswered")}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-4 rounded border border-dashed border-border-control" />
+          {t("legendUnanswered")}
+        </span>
+      </p>
     </nav>
   );
 
   return (
-    <div className="flex flex-col">
-      <header className="sticky top-16 z-10 short:top-0 -mx-4 -mt-4 flex sm:-mt-6 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 shadow-card sm:-mx-6 sm:px-6">
-        <div className="flex min-w-0 flex-col">
-          <h1 dir="auto" className="truncate text-sm font-medium text-text-primary">{title}</h1>
-          <span className="flex flex-wrap items-center gap-2 text-xs text-text-secondary" aria-live="polite">
-            {save === "saving" ? t("saving") : null}
-            {save === "saved" ? t("saved") : null}
-            {save === "idle" ? t("autosaves") : null}
-            {save === "failed" ? (
-              <button
-                type="button"
-                onClick={() => void drain()}
-                className="inline-flex min-h-11 items-center gap-1 font-medium text-danger-fg underline"
-              >
-                <RefreshCw className="size-3" aria-hidden />
-                {t("saveFailed")}
-              </button>
-            ) : null}
-          </span>
+    <div
+      ref={root}
+      data-taker
+      // As tall as the window under the app bar (its 64px and its line), so the bottom bar is at the bottom.
+      className="-mx-4 -my-4 flex min-h-[calc(100dvh-4rem-1px)] flex-col sm:-mx-6 sm:-my-6"
+    >
+      <header ref={header} className="sticky top-16 z-10 border-b border-border bg-surface shadow-card short:top-0">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2 sm:px-6 short:py-1">
+          <div className="flex min-w-0 flex-col short:flex-row short:items-baseline short:gap-3">
+            <h1 dir="auto" className="truncate text-sm font-medium text-text-primary">{title}</h1>
+            <p className="shrink-0 text-xs tabular-nums text-text-secondary">
+              <span aria-live="polite">{reviewing ? t("review") : t("questionOf", { n: index + 1, total })}</span>
+              <span aria-hidden> · </span>
+              <span>{progress}</span>
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end short:flex-row-reverse short:items-center short:gap-3">
+            <div
+              role="timer"
+              aria-live="off"
+              aria-label={t(timed ? "timeLeft" : "timeUntilDeadline")}
+              className={cn(
+                "flex items-center gap-1.5 text-base font-semibold tabular-nums text-text-primary",
+                seconds <= 300 && "text-warning-fg",
+                seconds <= 60 && "text-danger-fg",
+              )}
+            >
+              <span aria-hidden className="text-xs font-normal text-text-secondary max-sm:hidden">
+                {t(timed ? "timeLeft" : "timeUntilDeadline")}
+              </span>
+              <Clock className="size-4" aria-hidden />
+              <span dir="ltr">{clock}</span>
+            </div>
+            <span className="text-xs text-text-secondary" aria-live="polite">
+              {save === "saving" ? t("saving") : null}
+              {save === "saved" ? t("saved") : null}
+            </span>
+          </div>
         </div>
+        {save === "failed" ? (
+          <button
+            type="button"
+            onClick={() => void drain()}
+            className="flex min-h-11 w-full items-center justify-center gap-2 border-t border-danger/30 bg-danger-bg px-4 text-sm font-medium text-danger-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-inset"
+          >
+            <RefreshCw className="size-4 shrink-0" aria-hidden />
+            {t("saveFailed")}
+          </button>
+        ) : null}
         <div
-          role="timer"
-          aria-live="off"
-          aria-label={t(timed ? "timeLeft" : "timeUntilDeadline")}
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums text-text-primary",
-            seconds <= 300 && "text-warning-fg",
-            seconds <= 60 && "text-danger-fg",
-          )}
+          role="progressbar"
+          aria-label={t("progressLabel")}
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={answeredCount}
+          aria-valuetext={progress}
+          className="h-1 bg-surface-subtle"
         >
-          <Clock className="size-4" aria-hidden />
-          <span dir="ltr">{clock}</span>
+          <div className="h-full bg-brand transition-ui" style={{ width: `${total > 0 ? (answeredCount / total) * 100 : 0}%` }} />
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-4">
-        {oneSitting ? (
-          <FormMessage tone="warning">
-            <span className="inline-flex items-center gap-2">
-              <TriangleAlert className="size-4 shrink-0" aria-hidden />
-              {t("oneSittingReminder")}
-            </span>
-          </FormMessage>
-        ) : null}
+      <div
+        className={cn(
+          "mx-auto w-full max-w-5xl flex-1 px-4 py-4 sm:px-6",
+          !reviewing && "lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-6",
+        )}
+      >
+        <div className={cn("mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-4", !reviewing && "lg:mx-0 lg:max-w-none")}>
+          {oneSitting ? (
+            <FormMessage tone="warning">
+              <span className="inline-flex items-center gap-2">
+                <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                {t("oneSittingReminder")}
+              </span>
+            </FormMessage>
+          ) : null}
 
-        {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
-
-        {reviewing ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("reviewTitle")}</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4 text-sm">
-              <p className="text-text-secondary">
-                {t("reviewCounts", { answered: total - unanswered, total })}
-              </p>
-              {grid}
-            </CardContent>
-          </Card>
-        ) : (
-          <>
+          {reviewing ? (
+            <Card data-taker-review>
+              <CardHeader>
+                <CardTitle>{t("reviewTitle")}</CardTitle>
+                <CardDescription>{t("notSubmitted")}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4 text-sm">
+                <dl className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-border p-3">
+                    <dt className="text-xs text-text-secondary">{t("legendAnswered")}</dt>
+                    <dd className="text-2xl font-semibold tabular-nums text-text-primary">{formatNumber(answeredCount, locale)}</dd>
+                  </div>
+                  <div className={cn("rounded-xl border border-border p-3", unanswered > 0 && "border-warning/30 bg-warning-bg")}>
+                    <dt className={cn("text-xs text-text-secondary", unanswered > 0 && "text-warning-fg")}>{t("legendUnanswered")}</dt>
+                    <dd className={cn("text-2xl font-semibold tabular-nums text-text-primary", unanswered > 0 && "text-warning-fg")}>
+                      {formatNumber(unanswered, locale)}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="text-text-secondary">{t(unanswered > 0 ? "reviewPick" : "confirmAllAnswered")}</p>
+                {grid}
+              </CardContent>
+            </Card>
+          ) : (
             <Card>
-              <CardContent className="flex flex-col gap-3">
+              <CardContent className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
                   <span>{t("questionOf", { n: index + 1, total })}</span>
                   <span>{t("pointsLabel", { count: current.points })}</span>
                 </div>
-                <p dir="auto" className="whitespace-pre-line break-words text-base font-medium text-text-primary">{current.text}</p>
+                <p dir="auto" className="whitespace-pre-line break-words text-base font-medium leading-relaxed text-text-primary sm:text-lg">{current.text}</p>
                 {current.kind === "ESSAY" ? (
                   <EssayField
                     key={current.id}
@@ -377,84 +471,128 @@ export function AssessmentTaker({
                     onBlur={flushEssay}
                   />
                 ) : (
-                <div role="radiogroup" aria-label={t("questionOf", { n: index + 1, total })} className="flex flex-col gap-2">
-                  {current.options.map((option) => (
-                    <label
-                      key={option.id}
-                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-border px-3 py-2 hover:bg-surface-hover has-[:checked]:border-brand has-[:checked]:bg-brand/5"
-                    >
-                      <input
-                        type="radio"
-                        name={`answer-${current.id}`}
-                        checked={answers[current.id] === option.id}
-                        onChange={() => choose(current.id, option.id)}
-                        className="size-5 shrink-0 accent-brand"
-                      />
-                      <span dir="auto" className="min-w-0 break-words text-sm text-text-primary">{option.text}</span>
-                    </label>
-                  ))}
-                </div>
+                  <div
+                    role="radiogroup"
+                    aria-label={t("questionOf", { n: index + 1, total })}
+                    // On a phone held sideways the answers stand two by two.
+                    className="grid grid-cols-1 gap-2.5 short:sm:grid-cols-2"
+                  >
+                    {current.options.map((option) => (
+                      <label
+                        key={option.id}
+                        className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border-control px-4 py-3 transition-ui hover:bg-surface-hover has-[:checked]:border-brand has-[:checked]:bg-brand/5 has-[:checked]:ring-1 has-[:checked]:ring-brand has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand short:min-h-11 short:py-2"
+                      >
+                        <input
+                          type="radio"
+                          name={`answer-${current.id}`}
+                          checked={answers[current.id] === option.id}
+                          onChange={() => choose(current.id, option.id)}
+                          className="size-5 shrink-0 accent-brand"
+                        />
+                        <span dir="auto" className="min-w-0 flex-1 break-words text-base text-text-primary">{option.text}</span>
+                      </label>
+                    ))}
+                  </div>
                 )}
-                {current.kind !== "ESSAY" && isAnswered(current.id) ? (
-                  <Button type="button" variant="ghost" className="self-start" onClick={() => choose(current.id, null)}>
-                    {t("clearAnswer")}
-                  </Button>
-                ) : null}
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-text-muted">{t("autosaves")}</span>
+                  {current.kind !== "ESSAY" && isAnswered(current.id) ? (
+                    <Button type="button" variant="ghost" onClick={() => choose(current.id, null)}>
+                      {t("clearAnswer")}
+                    </Button>
+                  ) : null}
+                </div>
               </CardContent>
             </Card>
+          )}
+        </div>
+
+        {reviewing ? null : (
+          <aside className="hidden lg:sticky lg:top-36 lg:block short:lg:top-20">
             <Card>
-              <CardContent>{grid}</CardContent>
+              <CardHeader>
+                <CardTitle>{t("gridLabel")}</CardTitle>
+                <CardDescription className="tabular-nums">{progress}</CardDescription>
+              </CardHeader>
+              <CardContent className="max-h-[calc(100dvh-20rem)] overflow-y-auto overscroll-contain py-1 short:max-h-none">{grid}</CardContent>
             </Card>
-          </>
+          </aside>
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-surface px-4 py-3 shadow-card short:py-1.5 sm:-mx-6 sm:px-6">
-        {reviewing ? (
-          <>
-            <Button type="button" variant="outline" onClick={() => setReviewing(false)}>
-              {t("backToQuestions")}
-            </Button>
-            <DialogShell
-              open={confirming}
-              onOpenChange={setConfirming}
-              size="narrow"
-              trigger={<Button type="button" disabled={submitting}>{t("submit")}</Button>}
-              title={t("confirmTitle")}
-              description={unanswered > 0 ? t("confirmUnanswered", { count: unanswered }) : t("confirmAllAnswered")}
-              cancelLabel={t("keepGoing")}
-              submitLabel={t("submit")}
-              submitPending={submitting}
-              formProps={{
-                onSubmit: (event) => {
-                  event.preventDefault();
-                  setConfirming(false);
-                  void submit();
-                },
-              }}
-            >
-              <p className="text-sm text-text-secondary">{t("confirmFinal")}</p>
-            </DialogShell>
-          </>
-        ) : (
-          <>
-            <Button type="button" variant="outline" disabled={index === 0} onClick={() => setIndex((value) => value - 1)}>
-              <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
-              {t("previous")}
-            </Button>
-            {index < total - 1 ? (
-              <Button type="button" variant="outline" onClick={() => setIndex((value) => value + 1)}>
-                {t("next")}
-                <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />
+      <div
+        data-taker-bar
+        className="sticky bottom-0 z-10 border-t border-border bg-surface shadow-popover"
+      >
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 short:pt-1.5 short:pb-1.5">
+          {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+          {reviewing ? (
+            <div className="flex items-center justify-between gap-2">
+              <Button type="button" variant="outline" onClick={() => go(index)}>
+                {t("backToQuestions")}
               </Button>
-            ) : (
-              <Button type="button" onClick={() => setReviewing(true)}>
-                <ListChecks className="size-4" aria-hidden />
-                {t("review")}
+              <DialogShell
+                open={confirming}
+                onOpenChange={setConfirming}
+                size="narrow"
+                trigger={<Button type="button" className="min-w-28" disabled={submitting}>{t("submit")}</Button>}
+                title={t("confirmTitle")}
+                description={unanswered > 0 ? t("confirmUnanswered", { count: unanswered }) : t("confirmAllAnswered")}
+                cancelLabel={t("keepGoing")}
+                submitLabel={t("submit")}
+                submitPending={submitting}
+                formProps={{
+                  onSubmit: (event) => {
+                    event.preventDefault();
+                    setConfirming(false);
+                    void submit();
+                  },
+                }}
+              >
+                <p className="text-sm text-text-secondary">{t("confirmFinal")}</p>
+              </DialogShell>
+            </div>
+          ) : (
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <Button type="button" variant="outline" className="justify-self-start" disabled={index === 0} onClick={() => go(index - 1)}>
+                <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
+                {t("previous")}
               </Button>
-            )}
-          </>
-        )}
+              <DialogShell
+                open={listOpen}
+                onOpenChange={setListOpen}
+                size="narrow"
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="px-3 tabular-nums lg:hidden"
+                    aria-label={t("openList", { answered: formatNumber(answeredCount, locale), total: formatNumber(total, locale) })}
+                  >
+                    <ListChecks className="size-4" aria-hidden />
+                    <span dir="ltr">{formatNumber(answeredCount, locale)} / {formatNumber(total, locale)}</span>
+                  </Button>
+                }
+                title={t("gridLabel")}
+                description={progress}
+                cancelLabel={t("closeList")}
+              >
+                <div className="p-1">{grid}</div>
+              </DialogShell>
+              {index < total - 1 ? (
+                <Button type="button" className="col-start-3 justify-self-end" onClick={() => go(index + 1)}>
+                  {t("next")}
+                  <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />
+                </Button>
+              ) : (
+                <Button type="button" className="col-start-3 justify-self-end" onClick={() => go(index, true)}>
+                  <ListChecks className="size-4" aria-hidden />
+                  {t("review")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -496,6 +634,8 @@ function EssayField({
         maxLength={ESSAY_MAX_CHARS}
         aria-describedby={`${id}-count`}
         aria-invalid={over ? true : undefined}
+        // 16px: a phone zooms into a smaller field, which would push the time off the screen.
+        className="text-base short:h-32"
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />

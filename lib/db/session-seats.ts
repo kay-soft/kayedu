@@ -4,6 +4,7 @@ import { Prisma, type AttendanceStatus, type EnrollmentStatus, type PrismaClient
 import { enrolmentOverflowsSession, type SessionSeatUsage } from "../capacity.ts";
 import { DEFAULT_TIMEZONE, earliestTodayAnywhere, hasSessionStarted } from "../scheduling.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 
 /**
  * Who holds a seat in one session (F6, docs/00 §5.1 "Single-session
@@ -60,7 +61,7 @@ export function isBookableNow(
   now: Date,
 ): boolean {
   return (
-    (session.classGroupId !== null || session.kind === "REVISION") &&
+    (session.classGroupId !== null || isOptionalSession(session)) &&
     session.status === "SCHEDULED" &&
     session.closedAt === null &&
     session.rescheduledToId === null &&

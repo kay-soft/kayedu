@@ -39,6 +39,7 @@ import {
 import { cleanAddress, safeMapUrl } from "@/lib/map-url";
 import { classSeatLimit } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
+import type { OptionalSessionKind } from "@/lib/session-kinds";
 import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { centerLogoSrc, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
 
@@ -217,6 +218,8 @@ export async function loadDiscover({
 export type DiscoverRevision = {
   /** The session id. */
   id: string;
+  /** BUG7 — a revision or an exam. */
+  kind: OptionalSessionKind;
   centerId: string;
   centerName: string;
   /** Y17: a class revision's class (null: one-time) — the clash check skips the student's own class. */
@@ -310,6 +313,7 @@ export async function loadDiscoverRevisions({
         const booking = mine.get(row.id);
         return {
           id: row.id,
+          kind: row.kind,
           centerId: center.id,
           centerName: branchName(center, locale),
           classGroupId: row.classGroupId,

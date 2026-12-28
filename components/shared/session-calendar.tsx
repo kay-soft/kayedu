@@ -5,12 +5,14 @@ import { getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { SoftLink } from "@/components/shared/soft-link";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Link } from "@/lib/i18n/navigation";
 import {
   CALENDAR_DOTS,
   calendarGrid,
+  markTone,
   monthKey,
   shiftMonth,
   type CalendarTone,
@@ -28,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { workspaceStripeClass } from "@/lib/workspace-colors";
 import { WorkspaceDot } from "@/components/shared/workspace-dot";
 
-type BadgeVariant = "success" | "warning" | "danger" | "info" | "neutral" | "brand";
+type BadgeVariant = "success" | "warning" | "danger" | "info" | "neutral" | "brand" | "exam";
 
 /** One session, exam or homework on the calendar, already labelled by the page. */
 export type CalendarEntry = {
@@ -64,8 +66,11 @@ export type CalendarEntry = {
    * workspace sessions — the "Private" tag only, no teacher name.
    */
   privateClass?: { label: string; teacher?: string };
-  /** Y16 (D-Y16): a revision session on the teacher's calendar — its "Revision" tag. */
-  revisionLabel?: string;
+  /**
+   * Y16 (D-Y16), BUG7: a revision or an exam session, on every calendar — its
+   * tag; an exam session's mark is orange while it is ahead (`markTone`).
+   */
+  kind?: "revision" | "exam";
   /**
    * AA10 (T32, D-AA10-3): the teacher's own workspace session — its stored
    * colour (lib/workspace-colors.ts). The grid's dot takes the workspace's
@@ -90,8 +95,9 @@ export type CalendarEntry = {
  * Each tone's dot — semantic tokens only (docs/04 §2, CLAUDE.md rule 8):
  * present/held green, late amber, absent red, upcoming blue; a booked single
  * session is a blue **ring**, a requested one a dashed amber ring, cancelled
- * grey, an exam a filled brand dot and a homework a brand ring. A dot is never the
- * only signal: every row below carries a text badge, and the legend names each mark.
+ * grey, a homework a brand ring. An exam (BUG7, D-BUG7-9) is orange and a
+ * **diamond**, not a dot, so its shape says it too. A mark is never the only
+ * signal: every row below carries a text badge, and the legend names each mark.
  */
 const DOT: Record<CalendarTone, string> = {
   present: "bg-success",
@@ -102,11 +108,11 @@ const DOT: Record<CalendarTone, string> = {
   booked: "border-[1.5px] border-info bg-transparent",
   requested: "border-[1.5px] border-dashed border-warning bg-transparent",
   cancelled: "bg-text-muted",
-  exam: "bg-brand",
+  exam: "rotate-45 rounded-none bg-exam",
   homework: "border-[1.5px] border-brand bg-transparent",
 };
 
-const BADGE: Record<CalendarTone, "success" | "warning" | "danger" | "info" | "neutral"> = {
+const BADGE: Record<CalendarTone, "success" | "warning" | "danger" | "info" | "neutral" | "exam"> = {
   present: "success",
   held: "success",
   late: "warning",
@@ -115,7 +121,7 @@ const BADGE: Record<CalendarTone, "success" | "warning" | "danger" | "info" | "n
   booked: "info",
   requested: "warning",
   cancelled: "neutral",
-  exam: "neutral",
+  exam: "exam",
   homework: "neutral",
 };
 
@@ -273,7 +279,7 @@ export async function SessionCalendar({
                           entry.workspaceColor !== undefined ? (
                             <WorkspaceDot key={entry.id} color={entry.workspaceColor} className="size-2" />
                           ) : (
-                            <Dot key={entry.id} tone={entry.tone} />
+                            <Dot key={entry.id} tone={markTone(entry)} />
                           ),
                         )}
                         {extra > 0 ? (
@@ -366,7 +372,7 @@ function DayRow({
         {entry.workspaceColor !== undefined ? (
           <WorkspaceDot color={entry.workspaceColor} className="mt-1.5 size-2" />
         ) : (
-          <Dot tone={entry.tone} className="mt-1.5" />
+          <Dot tone={markTone(entry)} className="mt-1.5" />
         )}
         <div className="min-w-0">
           <p
@@ -406,7 +412,7 @@ function DayRow({
         </Badge>
         {entry.assessment ? <Badge variant={entry.assessment.state.variant}>{entry.assessment.state.label}</Badge> : null}
         {entry.privateClass ? <Badge variant="neutral">{entry.privateClass.label}</Badge> : null}
-        {entry.revisionLabel ? <Badge variant="brand">{entry.revisionLabel}</Badge> : null}
+        <SessionKindBadge kind={entry.kind} />
         {wholeRow ? <span className="sr-only">{openLabel}</span> : null}
         {entry.actions ?? null}
       </div>

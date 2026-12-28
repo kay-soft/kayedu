@@ -543,7 +543,7 @@ export default async function ApprovalsPage({
                   gradeId: details.gradeId ?? "",
                   educationSystemId: details.educationSystemId ?? "",
                   price: details.proposedPrice !== null ? piastresToInputValue(details.proposedPrice) : "",
-                  revision: details.revision,
+                  kind: details.kind,
                 };
 
                 return (
@@ -556,8 +556,8 @@ export default async function ApprovalsPage({
                     headline={[
                       oneOff ? t("teacherRequests.oneOffHeadline") : t("sessionRequests.headline"),
                       headlineTarget,
-                      // Y16: the teacher asked for a revision.
-                      details.revision ? t("sessionRequests.revisionMark") : null,
+                      // Y16, BUG7: the teacher asked for a revision or an exam.
+                      details.kind !== "REGULAR" ? t(`sessionRequests.kindMark.${details.kind}`) : null,
                     ]
                       .filter(Boolean)
                       .join(" — ")}

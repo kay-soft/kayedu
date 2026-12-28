@@ -75,6 +75,7 @@ export async function DiscoverRevisionGrid({ revisions }: { revisions: DiscoverR
           <RevisionCard
             key={`${revision.centerId}:${revision.id}`}
             href={ROUTES.studentDiscoverRevision(revision.centerId, revision.id)}
+            kind={revision.kind}
             name={revision.name}
             subjectName={revision.subjectName}
             gradeName={revision.gradeName}

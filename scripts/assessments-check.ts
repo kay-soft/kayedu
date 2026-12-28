@@ -65,6 +65,7 @@ import type { Prisma, Role } from "@prisma/client";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { premiumExamCases } from "./lib/bug6-cases.ts";
+import { examAttachCases, examAudienceCases } from "./lib/bug7-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
@@ -966,7 +967,8 @@ function checkStatics() {
   check(
     "W9: every writer opens with writeGate — the membership, the actor, then the workspace's capability, premium and archive",
     // BUG6 old → new (D-BUG6-9, D-BUG6-10): six → four with premium, and extend and delete without it.
-    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 4 &&
+    // BUG7 old → new (D-BUG7-3): four → five — setExamSession, which needs premium.
+    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 5 &&
       (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now, \{ needsPremium: false \}\);/g) ?? []).length === 2 &&
       /const refused = await workspaceWriteGate\(tx, teacher, now, options\);/.test(dataSource) &&
       /assertWorkspaceWritable\(tx, access, now\)/.test(dataSource),
@@ -2867,6 +2869,9 @@ async function main() {
     // AA11 (T46): essay questions, marking, corrections and their reveal.
     await checkEssays(centerA.id);
     await checkPremiumExams(centerA.id);
+    // BUG7: an exam attached to an exam session.
+    await examAudienceCases(prisma, check);
+    await examAttachCases(prisma, check);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }

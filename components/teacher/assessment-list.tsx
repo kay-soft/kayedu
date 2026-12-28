@@ -10,7 +10,7 @@ import { sessionZone, type TeacherAssessmentListRow } from "@/lib/db/assessments
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { TEACHER_SURFACE, assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 export type AssessmentListEntry = {
   row: TeacherAssessmentListRow;
@@ -77,7 +77,7 @@ export async function AssessmentList({
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                 {showClass ? (
-                  <span className="font-medium text-text-secondary">{sessionDisplayName(locale, { classGroup: row.classGroup })}</span>
+                  <span className="font-medium text-text-secondary">{sessionDisplayName(locale, assessmentPlaceLabel(row))}</span>
                 ) : null}
                 {showBranch || isPrivate ? <span dir="auto">{branchName}</span> : null}
                 <span>{timing}</span>

@@ -332,7 +332,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "sessions",
-      ["date", "startTime", "endTime", "session", "kind", "teacher", "status", "closedAt", "price", "sessionRef", "classRef"],
+      ["date", "startTime", "endTime", "session", "kind", "teacher", "status", "closedAt", "price", "cutType", "cutValue", "sessionRef", "classRef"],
       paged(
         take,
         (last: Prisma.SessionGetPayload<{ select: typeof sessionRow }> | null) =>
@@ -352,6 +352,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           label(row.rescheduledToId ? "sessionStatus.MOVED" : `sessionStatus.${row.status}`),
           when(row.closedAt),
           money(row.priceSnapshot),
+          // The session's own cut (a one-time session, a revision or an exam with one, BUG7); blank = its class's.
+          ...(row.centerShareType !== null && row.centerShareValue !== null ? cut(row.centerShareType, row.centerShareValue) : [null, null]),
           text(row.id),
           text(row.classGroupId),
         ],
@@ -770,6 +772,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     rescheduledToId: true,
     closedAt: true,
     priceSnapshot: true,
+    centerShareType: true,
+    centerShareValue: true,
   } as const satisfies Prisma.SessionSelect;
   const attendeeRow = {
     id: true,

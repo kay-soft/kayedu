@@ -15,8 +15,10 @@ import { addDays, dateKey, zonedClock } from "./scheduling.ts";
  * shows nothing), an enrolled session ahead (Upcoming), a single session
  * booked or asked for (Booked / Requested), a cancelled one. Teacher: a
  * session held (closed), ahead, or cancelled. A moved (RESCHEDULED) original
- * is never one of them (U2) — its replacement is. Student and teacher, not
- * parent (W3b, D-W32): an exam or a homework, each with its own legend entry.
+ * is never one of them (U2) — its replacement is. An exam or a homework, each
+ * with its own legend entry: the online ones on the student's and the teacher's
+ * calendars only (W3b, D-W32), and since BUG7 (D-BUG7-9) an exam **session**
+ * on all three, whose mark takes the exam's colour while it is ahead.
  */
 export type CalendarTone =
   | "present"
@@ -40,8 +42,18 @@ export const STUDENT_CALENDAR_TONES: CalendarTone[] = [
   "cancelled",
 ];
 export const TEACHER_CALENDAR_TONES: CalendarTone[] = ["held", "upcoming", "cancelled"];
-/** Added by the student's and the teacher's pages; the parent's calendar never shows them. */
+/** Added by the student's and the teacher's pages; the parent's calendar never shows an online one. */
 export const ASSESSMENT_CALENDAR_TONES: CalendarTone[] = ["exam", "homework"];
+/** BUG7 — added by the parent's page: a child's exam **sessions**. */
+export const EXAM_SESSION_TONES: CalendarTone[] = ["exam"];
+
+/** Not happened yet: the mark of an exam session is the exam's, not the status's. What happened keeps its own colour. */
+const AHEAD: ReadonlySet<CalendarTone> = new Set(["upcoming", "booked", "requested"]);
+
+/** The tone of an entry's **mark** (its dot). The row's text badge always says the status itself. */
+export function markTone(entry: { tone: CalendarTone; kind?: "revision" | "exam" }): CalendarTone {
+  return entry.kind === "exam" && AHEAD.has(entry.tone) ? "exam" : entry.tone;
+}
 
 /** At most this many dots in a day cell; the rest read "+n". */
 export const CALENDAR_DOTS = 3;

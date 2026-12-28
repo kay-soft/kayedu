@@ -4,6 +4,7 @@ import type {
   PrismaClient,
   Role,
   SessionBookingMode,
+  SessionKind,
   SessionStatus,
   ShareType,
 } from "@prisma/client";
@@ -33,6 +34,7 @@ import {
   type ExistingSession,
   type WeeklySlotsError,
 } from "../scheduling.ts";
+import { isOptionalSession, type OptionalSessionKind } from "../session-kinds.ts";
 import { isOffered } from "./catalog.ts";
 import { resolveRoomSet, writeClassExtraRooms, writeSessionExtraRooms, type RoomSetError } from "./room-sets.ts";
 import {
@@ -1899,10 +1901,12 @@ export type ManualSessionSlot = {
 /**
  * Y16 (D-Y16) — what makes a manual session a **revision**: an optional session
  * anyone may book, with its own seats (null = the room set; it may exceed the
- * room set), booking mode and booking cap (null = none). Absent = a REGULAR
- * extra or one-time session, exactly as before.
+ * room set) and booking mode. Absent = a REGULAR extra or one-time session,
+ * exactly as before. BUG7 (D-BUG7-1): an **exam** session is the same thing
+ * under its own name — `kind` says which, a revision when left out.
  */
 export type RevisionSettings = {
+  kind?: OptionalSessionKind;
   seatLimit: number | null;
   bookingMode: SessionBookingMode;
 };
@@ -1913,12 +1917,12 @@ export const MAX_REVISION_SEATS = 10000;
 export type ManualSessionInput = ManualSessionSlot & {
   classGroupId: string;
   /**
-   * Y16 — a revision on the class. `price` (piastres) is its own, instead of
-   * the class's; null = the class's price, frozen now like any extra session.
-   * Its cut is the class's unless overridden later on the session page (the
-   * existing per-session override).
+   * Y16 — a revision or an exam on the class. `price` (piastres) is its own,
+   * instead of the class's; null = the class's price, frozen now like any extra
+   * session. BUG7 (D-BUG7-2): so is `cut`, stored as the session's own; null =
+   * the class's, inherited at payment time.
    */
-  revision?: RevisionSettings & { price: number | null };
+  revision?: RevisionSettings & { price: number | null; cut?: { type: ShareType; value: number } | null };
 };
 
 export type OneOffSessionInput = ManualSessionSlot & {
@@ -2072,21 +2076,21 @@ function revisionSettingsError(revision: RevisionSettings): ManualSessionError |
   return null;
 }
 
-/** The columns a revision writes on its session (the DB CHECK: only a REVISION carries them). */
+/** The columns a revision or an exam writes on its session (the DB CHECK: only those two carry them). */
 function revisionFields(revision: RevisionSettings | undefined) {
   if (!revision) return {};
   return {
-    kind: "REVISION" as const,
+    kind: revision.kind ?? ("REVISION" as const),
     seatLimit: revision.seatLimit,
     bookingMode: revision.bookingMode,
   };
 }
 
-/** What a revision adds to its `session.create` audit row — numbers and the mode only. */
+/** What a revision or an exam adds to its `session.create` audit row — which it is, numbers and the mode only. */
 function revisionAudit(revision: RevisionSettings | undefined): Prisma.InputJsonObject {
   if (!revision) return {};
   return {
-    revision: true,
+    ...(revision.kind === "EXAM" ? { exam: true } : { revision: true }),
     seatLimit: revision.seatLimit,
     bookingMode: revision.bookingMode,
   };
@@ -2196,7 +2200,8 @@ async function writeManualSession(
 /**
  * **For a class** — an extra session on an existing, active class of this
  * centre. Price frozen from the class now (`priceSnapshot`), cut inherited
- * from the class at payment time (no per-session cut is set). `teacherId`
+ * from the class at payment time (no per-session cut is set) — a revision or an
+ * exam may set either of its own (`input.revision`). `teacherId`
  * is the class's teacher or a substitute — either way an active teacher here.
  */
 export async function createManualSession(
@@ -2217,6 +2222,7 @@ export async function createManualSession(
       });
       if (!classGroup) return { ok: false, error: "classNotFound" };
       let price = classGroup.price;
+      const ownCut = input.revision?.cut ?? null;
       if (input.revision) {
         const settingsError = revisionSettingsError(input.revision);
         if (settingsError) return { ok: false, error: settingsError };
@@ -2226,10 +2232,11 @@ export async function createManualSession(
           if (!Number.isInteger(own) || own < 0 || own > MAX_PRICE_PIASTRES) return { ok: false, error: "invalidPrice" };
           price = own;
         }
-        // D-15: the class's cut (inherited) must still fit the revision's price.
-        if (centerCutError(price, classGroup.centerShareType, classGroup.centerShareValue) === "fixedAbovePrice") {
-          return { ok: false, error: "fixedAbovePrice" };
-        }
+        // D-15: the cut that will apply (its own, else the class's) must fit the price that will.
+        const cut = ownCut ?? { type: classGroup.centerShareType, value: classGroup.centerShareValue };
+        const cutError = centerCutError(price, cut.type, cut.value);
+        if (cutError === "fixedAbovePrice") return { ok: false, error: "fixedAbovePrice" };
+        if (cutError && ownCut) return { ok: false, error: "invalidCut" };
       }
       return {
         ok: true,
@@ -2239,6 +2246,7 @@ export async function createManualSession(
           substitute: input.teacherId !== classGroup.teacherId,
           ...revisionAudit(input.revision),
           ...(input.revision ? { ownPrice: input.revision.price !== null } : {}),
+          ...(ownCut ? { centerShareType: ownCut.type, centerShareValue: ownCut.value } : {}),
         },
         fields: {
           centerId,
@@ -2249,6 +2257,7 @@ export async function createManualSession(
           startTime: input.startTime,
           endTime: input.endTime,
           priceSnapshot: price,
+          ...(ownCut ? { centerShareType: ownCut.type, centerShareValue: ownCut.value } : {}),
           ...revisionFields(input.revision),
         },
       };
@@ -2382,12 +2391,14 @@ export type ManualSessionDeleteBlocker =
  * engine-made class session is the engine's to remove), not yet started in
  * the centre's timezone, and untouched — SCHEDULED, not closed, no
  * attendee, payment, settlement or rating, no reschedule link, and no
- * per-session cut override (on a class session; a one-time session's cut is
- * its own, not an override). Anything else can only be cancelled.
+ * per-session cut override (on a class's regular session; the cut of a one-time
+ * session, a revision or an exam is its own, not an override). Anything else
+ * can only be cancelled.
  */
 export function manualSessionDeleteBlockers(
   session: {
     classGroupId: string | null;
+    kind?: SessionKind;
     isManual: boolean;
     date: Date;
     startTime: string;
@@ -2414,7 +2425,8 @@ export function manualSessionDeleteBlockers(
   if (session._count.ratings > 0) blockers.push("ratings");
   if ((session._count.assessments ?? 0) > 0) blockers.push("assessments");
   if ((session._count.bookings ?? 0) > 0) blockers.push("bookings");
-  if (session.classGroupId !== null && (session.centerShareType !== null || session.centerShareValue !== null)) {
+  const inheritsCut = session.classGroupId !== null && !isOptionalSession(session);
+  if (inheritsCut && (session.centerShareType !== null || session.centerShareValue !== null)) {
     blockers.push("shareOverride");
   }
   if (session.rescheduledToId || session.rescheduledFrom) blockers.push("rescheduled");
@@ -2424,6 +2436,7 @@ export function manualSessionDeleteBlockers(
 const DELETE_STATE_SELECT = {
   ...SESSION_STATE_SELECT,
   classGroupId: true,
+  kind: true,
   title: true,
 } satisfies Prisma.SessionSelect;
 
@@ -2470,7 +2483,9 @@ export async function deleteManualSession(
     const pristineWhere: Prisma.SessionWhereInput =
       row.classGroupId === null
         ? { ...UNTOUCHED, classGroupId: null }
-        : { ...NO_OVERRIDE, isManual: true };
+        : isOptionalSession(row)
+          ? { ...UNTOUCHED, isManual: true }
+          : { ...NO_OVERRIDE, isManual: true };
     const deleted = await tx.session.deleteMany({ where: scopedWhere(centerId, { id: sessionId, ...pristineWhere }) });
     if (deleted.count === 0) return { ok: false, error: "sessionInUse", blockers: ["attendees"] };
     await audit(tx, {

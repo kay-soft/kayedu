@@ -20,7 +20,7 @@ import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * The teacher's exams and homework (W2, D-W30; docs/04 §11.33). Opens when any
@@ -91,11 +91,11 @@ export default async function TeacherAssessmentsPage({
       isPrivate: branch.ctx.center.kind === "PERSONAL",
     })),
   );
-  const classOptions = [...new Map(all.map((entry) => [entry.row.classGroupId, entry])).values()].map((entry) => ({
-    value: entry.row.classGroupId,
+  const classOptions = [...new Map(all.flatMap((entry) => (entry.row.classGroupId ? [[entry.row.classGroupId, entry] as const] : []))).entries()].map(([classGroupId, entry]) => ({
+    value: classGroupId,
     label: withBranch || entry.isPrivate
-      ? `${sessionDisplayName(locale, { classGroup: entry.row.classGroup })} · ${entry.branchName}`
-      : sessionDisplayName(locale, { classGroup: entry.row.classGroup }),
+      ? `${sessionDisplayName(locale, assessmentPlaceLabel(entry.row))} · ${entry.branchName}`
+      : sessionDisplayName(locale, assessmentPlaceLabel(entry.row)),
   }));
   const classFilter = classOptions.some((option) => option.value === params.class) ? params.class! : "";
   const entries = all

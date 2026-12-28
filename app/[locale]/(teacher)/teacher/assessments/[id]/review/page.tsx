@@ -57,7 +57,7 @@ export default async function AssessmentReviewPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={g("title")}
-        description={[queue.title, sessionDisplayName(locale, { classGroup: queue.classGroup }), branchName(hit.branch.ctx.center, locale)]
+        description={[queue.title, sessionDisplayName(locale, queue.about), branchName(hit.branch.ctx.center, locale)]
           .filter(Boolean)
           .join(" · ")}
         back={{ href: ROUTES.teacherAssessmentResults(queue.id), label: g("backToResults") }}

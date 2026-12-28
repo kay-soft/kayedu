@@ -7,6 +7,7 @@ import type { OwnOverlapState } from "./own-schedule.ts";
 import { localeSchema } from "./auth.ts";
 import { classPeriodError, dayMarker, isValidTime } from "../scheduling.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
+import { SESSION_KINDS } from "../session-kinds.ts";
 import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
 import type { DayHours } from "../branch-hours.ts";
@@ -320,12 +321,14 @@ export const sessionRequestSchema = z
     ...roomWish,
     note: optionalText(300),
     contactPhone: optionalPhone,
-    // Y16 (D-Y16): "This is a revision" — a mark only; the branch sets the rest.
-    revision: z
-      .string()
-      .optional()
-      .transform((value) => value === "on" || value === "true"),
+    // Y16 (D-Y16), BUG7: Regular, Revision or Exam — the branch sets its seats, booking and cut.
+    sessionKind: z.enum(SESSION_KINDS, { error: "invalid" }).default("REGULAR"),
+    /** A page opened before BUG7 ticks this instead: still a revision. */
+    revision: z.string().optional(),
   })
+  .transform((value) =>
+    value.sessionKind === "REGULAR" && value.revision === "on" ? { ...value, sessionKind: "REVISION" as const } : value,
+  )
   .refine((value) => value.startTime < value.endTime, {
     path: ["endTime"],
     message: "invalidTimeRange",
@@ -337,6 +340,10 @@ export const sessionRequestSchema = z
     if (value.mode === "oneOff") {
       if (!value.title) ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
       requirePriceAndSystem(value, ctx);
+    }
+    // BUG7: a price for a revision or an exam on a class is optional, never 0.
+    if (value.mode === "class" && value.sessionKind !== "REGULAR" && value.proposedPrice === 0) {
+      ctx.addIssue({ code: "custom", path: ["proposedPrice"], message: "invalidAmount" });
     }
   })
   .transform((value) => {
@@ -351,8 +358,8 @@ export const sessionRequestSchema = z
         subjectId: oneOff ? value.subjectId : null,
         gradeId: oneOff ? value.gradeId : null,
         educationSystemId: oneOff ? value.educationSystemId : null,
-        // An extra session is at its class's price: never proposed, whatever is posted.
-        proposedPrice: oneOff ? value.proposedPrice : null,
+        // An extra session is at its class's price: never proposed, whatever is posted — a revision or an exam may be.
+        proposedPrice: oneOff || value.sessionKind !== "REGULAR" ? value.proposedPrice : null,
         date: value.date,
         startTime: value.startTime,
         endTime: value.endTime,
@@ -360,7 +367,7 @@ export const sessionRequestSchema = z
         preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,
         contactPhone: value.contactPhone,
-        revision: value.revision,
+        kind: value.sessionKind,
       } satisfies SessionRequestDetails,
     };
   });

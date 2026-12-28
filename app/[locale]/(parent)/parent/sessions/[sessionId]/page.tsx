@@ -44,6 +44,7 @@ export default async function ParentSessionPage({
       payment={payments.get(detail.sessionId) ?? null}
       showMoney
       childName={selected.childName}
+      examHref={(id) => `${ROUTES.parentAssessment(id)}?child=${encodeURIComponent(studentProfileId)}`}
       back={{ href: `${ROUTES.parentHome}?child=${encodeURIComponent(studentProfileId)}`, label: t("back") }}
     />
   );

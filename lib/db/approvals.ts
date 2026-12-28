@@ -613,7 +613,7 @@ export type ApproveSessionRequestInput = {
   date: Date;
   startTime: string;
   endTime: string;
-  /** One-time only — ignored for a request on a class (its price and cut are the class's). */
+  /** One-time only — ignored for a request on a class (its price and cut are the class's, or `classRevision…` below). */
   oneOff?: {
     title: string;
     subjectId: string | null;
@@ -627,10 +627,12 @@ export type ApproveSessionRequestInput = {
 };
 
 export type ApproveSessionRequestInputRevision = {
-  /** Y16 (D-Y16) — the session staff save is a revision with these settings. */
+  /** Y16 (D-Y16) — the session staff save is a revision, or an exam (BUG7), with these settings. */
   revision?: RevisionSettings;
-  /** Y16 — a class revision's own price (piastres); null = the class's. */
+  /** Y16 — on a class, its own price (piastres); null = the class's. */
   classRevisionPrice?: number | null;
+  /** BUG7 — on a class, its own cut; null = the class's. */
+  classRevisionCut?: { type: ShareType; value: number } | null;
 };
 
 export type ApproveSessionRequestResult =
@@ -684,7 +686,7 @@ export async function approveSessionRequest(
     const ofClass = details.classGroupId
       ? await db.classGroup.findFirst({
           where: scopedWhere(centerId, { id: details.classGroupId }),
-          select: { roomId: true, extraRooms: { select: { roomId: true } }, price: true },
+          select: { roomId: true, extraRooms: { select: { roomId: true } }, price: true, centerShareType: true, centerShareValue: true },
         })
       : null;
     const oneOff = details.classGroupId ? null : (input.oneOff ?? null);
@@ -697,8 +699,10 @@ export async function approveSessionRequest(
         endTime: input.endTime,
         roomId: input.roomId,
         extraRoomIds: input.extraRoomIds,
+        kind: input.revision ? (input.revision.kind ?? "REVISION") : "REGULAR",
         revision: input.revision ?? null,
         classRevisionPrice: input.revision ? (input.classRevisionPrice ?? null) : null,
+        classRevisionCut: input.revision ? (input.classRevisionCut ?? null) : null,
         oneOff: oneOff
           ? {
               educationSystemId: oneOff.educationSystemId ?? null,
@@ -714,6 +718,7 @@ export async function approveSessionRequest(
             roomId: ofClass.roomId,
             extraRoomIds: ofClass.roomId ? ofClass.extraRooms.map((extra) => extra.roomId) : [],
             price: ofClass.price,
+            cut: { type: ofClass.centerShareType, value: ofClass.centerShareValue },
           }
         : null,
     );
@@ -722,7 +727,9 @@ export async function approveSessionRequest(
   try {
     let result: CreateManualSessionResult;
     if (details.classGroupId) {
-      const revision = input.revision ? { ...input.revision, price: input.classRevisionPrice ?? null } : undefined;
+      const revision = input.revision
+        ? { ...input.revision, price: input.classRevisionPrice ?? null, cut: input.classRevisionCut ?? null }
+        : undefined;
       result = await createManualSession(
         db,
         centerId,

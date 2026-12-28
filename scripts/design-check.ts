@@ -819,6 +819,9 @@ function checkTheme() {
     ["--text-placeholder", ["--bg-surface"], 4.5],
     ["--brand-text", ["--bg-canvas", "--bg-surface"], 4.5],
     ...["success", "warning", "danger", "info"].map((status): [string, string[], number] => [`--${status}-fg`, ["--bg-surface", `--${status}-bg`], 4.5]),
+    // BUG7 (note 34): exams are orange, a colour of its own.
+    ["--exam-fg", ["--bg-surface", "--bg-canvas", "--exam-bg"], 4.5],
+    ["--exam", ["--bg-surface", "--bg-canvas"], 3],
     ["--danger-on", ["--danger", "--danger-strong"], 4.5],
     ["--brand-fg", ["--brand"], 4.5],
     ["--border-control", ["--bg-surface"], 3],
@@ -836,6 +839,9 @@ function checkTheme() {
   }
   const dots = ["success", "warning", "danger", "info"].filter((status) => contrast(value(dark, `--${status}`), value(dark, "--bg-surface")) < 3);
   check("The four status colours stand out on the dark surface (3:1)", dots.length === 0, dots.join(", "));
+
+  const notItsOwn = [light, dark].flatMap((set) => ["", "-bg", "-fg"].flatMap((part) => ["success", "warning", "danger", "info"].filter((status) => value(set, `--exam${part}`).toLowerCase() === value(set, `--${status}${part}`).toLowerCase()).map((status) => `--exam${part} = --${status}${part}`)));
+  check("BUG7: the exam's orange is no status colour: not the amber of Late and Pending, in either theme", value(light, "--exam") !== "" && notItsOwn.length === 0, notItsOwn.join(" | "));
 
   // AA10 (T32, D-AA10-1): the ten workspace colours — a dot or a stripe — 3:1 on the surface in both themes,
   // and the tokens hold exactly the palette's values (the stored one is the light value).

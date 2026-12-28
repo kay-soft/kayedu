@@ -6,12 +6,13 @@ import { RevisionAction } from "@/app/[locale]/(student)/student/discover/discov
 import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionDetail } from "@/components/explore/revision-detail";
 import { PageHeader } from "@/components/shared/page-header";
-import { Badge } from "@/components/ui/badge";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { discoverCenter } from "@/lib/db/discover";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { ROUTES } from "@/lib/routes";
+import { optionalKind } from "@/lib/session-label";
 import { centerLogoSrc } from "@/lib/storage-paths";
 
 /**
@@ -44,7 +45,7 @@ export default async function StudentDiscoverRevisionPage({
         title={revision.name}
         description={revision.centerName}
         back={{ href: ROUTES.studentDiscoverRevisions, label: t("backToRevisions") }}
-        meta={<Badge variant="brand">{t("card.revision")}</Badge>}
+        meta={<SessionKindBadge kind={optionalKind(revision)} />}
       />
       <RevisionDetail
         branch={{

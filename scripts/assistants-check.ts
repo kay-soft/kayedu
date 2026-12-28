@@ -133,6 +133,7 @@ import { createWorkspace } from "../lib/db/workspaces.ts";
 import { setTeacherAssistantsAllowed } from "../lib/db/platform.ts";
 import { setSessionStudentNote } from "../lib/db/session-notes.ts";
 import { assistantCases } from "./lib/bug5-cases.ts";
+import { examAssistantCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -637,6 +638,7 @@ async function main() {
   await cleanup();
   staticChecks();
   assistantCases(check);
+  await examAssistantCases(prisma, check);
   const now = new Date();
 
   const admin = await makeUser("admin", { isPlatformAdmin: true });

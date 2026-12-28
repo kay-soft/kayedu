@@ -10,11 +10,13 @@ import {
   extendAssessment,
   findClassSessionForExam,
   findOwnClassForExam,
+  findOwnExamSession,
   findOwnSessionForHomework,
   findTeacherAssessment,
   publishAssessment,
   saveAssessmentDraft,
   sessionZone,
+  setExamSession,
   unpublishAssessment,
   type AssessmentWriteResult,
 } from "@/lib/db/assessments";
@@ -31,6 +33,7 @@ import {
   assessmentGradeSchema,
   assessmentPayloadSchema,
   draftFromPayload,
+  examSessionSchema,
   instantFromFields,
   marksFromForm,
   type AssessmentActionState,
@@ -121,6 +124,8 @@ export async function assistantSaveAssessmentAction(
   let rowType = type;
   let zone: string;
   let target: { classGroupId: string | null; sessionId: string | null };
+  // BUG7: the exam session it is attached to from the start (a session with no class posted).
+  let examSessionId: string | null = null;
   if (assessmentId) {
     const hit = await findManagedRow(managed.branches, assessmentId);
     if (!hit) return NOT_FOUND;
@@ -136,6 +141,18 @@ export async function assistantSaveAssessmentAction(
         branch = candidate;
         zone = sessionZone(session, candidate.zone);
         target = { classGroupId: session.classGroupId, sessionId: session.id };
+        break;
+      }
+    }
+    if (!branch) return NOT_FOUND;
+  } else if (!classGroupId && sessionId) {
+    for (const candidate of managed.branches) {
+      const session = await findOwnExamSession(prisma, candidate.teacher, sessionId);
+      if (session && withinAssistantFloor(candidate, session.date)) {
+        branch = candidate;
+        zone = sessionZone(session, candidate.zone);
+        target = { classGroupId: session.classGroupId, sessionId: session.id };
+        examSessionId = session.id;
         break;
       }
     }
@@ -187,7 +204,9 @@ export async function assistantSaveAssessmentAction(
   const result =
     type === "HOMEWORK"
       ? await createAssessment(prisma, actor, branch.teacher, { type, sessionId: target!.sessionId!, draft })
-      : await createAssessment(prisma, actor, branch.teacher, { type, classGroupId: target!.classGroupId!, sessionId: target!.sessionId, draft });
+      : examSessionId
+        ? await createAssessment(prisma, actor, branch.teacher, { type, examSessionId, draft })
+        : await createAssessment(prisma, actor, branch.teacher, { type, classGroupId: target!.classGroupId!, sessionId: target!.sessionId, draft });
   if (!result.ok) return refusal(result);
   if (publishing) await publishAssessment(prisma, actor, branch.teacher, result.id, new Date());
   revalidateAssistant(locale, teacherId, result.id);
@@ -238,6 +257,36 @@ export async function assistantUnpublishAssessmentAction(
   if (!result.ok) return { error: result.error };
   revalidateAssistant(locale, teacherId, assessmentId);
   return { status: "unpublished" };
+}
+
+/**
+ * BUG7 (note 33, D-BUG7-3): the teacher's `setExamSessionAction`, by their
+ * assistant. The exam is found from the row; the session must be the teacher's
+ * own at that same branch and inside the assistant's window.
+ */
+export async function assistantSetExamSessionAction(
+  _state: AssessmentActionState,
+  formData: FormData,
+): Promise<AssessmentActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  const parsed = examSessionSchema.safeParse(entries);
+  if (!who.success || !parsed.success) return NOT_FOUND;
+  const { teacherId } = who.data;
+  const { locale, assessmentId, sessionId, intent } = parsed.data;
+
+  const managed = await manageScope(teacherId);
+  if (!managed) return FORBIDDEN;
+  const hit = await findManagedRow(managed.branches, assessmentId);
+  if (!hit) return NOT_FOUND;
+  if (intent === "attach") {
+    const session = sessionId ? await findOwnExamSession(prisma, hit.branch.teacher, sessionId) : null;
+    if (!session || !withinAssistantFloor(hit.branch, session.date)) return NOT_FOUND;
+  }
+  const result = await setExamSession(prisma, { userId: managed.scope.user.id }, hit.branch.teacher, assessmentId, intent === "attach" ? sessionId : null);
+  if (!result.ok) return refusal(result);
+  revalidateAssistant(locale, teacherId, assessmentId);
+  return { status: intent === "attach" ? "attached" : "detached" };
 }
 
 /** A later closing time or deadline, typed in the session's frozen timezone, else the branch's. */

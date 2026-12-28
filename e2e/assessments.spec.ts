@@ -160,6 +160,19 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     await expect(studentPage.getByText(msg("StudentAssessments.take.saved"), { exact: true })).toBeVisible();
     const shownBefore = await studentPage.locator("main p[dir=auto]").first().innerText();
 
+    // BUG7 (note 35): the time stays at the top and Previous and Next at the
+    // bottom of the screen: a phone, held sideways, a tablet, a PC.
+    const usual = studentPage.viewportSize()!;
+    for (const [width, height] of [[375, 667], [667, 375], [768, 1024], [1366, 768]]) {
+      await studentPage.setViewportSize({ width, height });
+      const bar = (await studentPage.locator("[data-taker-bar]").boundingBox())!;
+      expect(Math.abs(bar.y + bar.height - height), `${width}x${height}: the bar is at the bottom of the screen`).toBeLessThanOrEqual(1);
+      const time = (await studentPage.getByRole("timer").boundingBox())!;
+      expect(time.y >= 0 && time.y + time.height < bar.y, `${width}x${height}: the time is above it, on the screen`).toBe(true);
+      expect(await studentPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}x${height}: nothing is wider than the screen`).toBe(true);
+    }
+    await studentPage.setViewportSize(usual);
+
     await studentPage.reload();
     await expectHealthy(studentPage, appLocale);
     await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));

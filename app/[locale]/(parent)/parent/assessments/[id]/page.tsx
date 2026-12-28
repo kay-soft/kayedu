@@ -63,7 +63,7 @@ export default async function ParentAssessmentPage({
   const tPrivate = await getTranslations("WorkspaceStudents.student");
   const locale = await getLocale();
   const zone = view.timeZone ?? place.zone;
-  const classLabel = sessionDisplayName(locale, { classGroup: view.classGroup });
+  const classLabel = sessionDisplayName(locale, view.about);
   const teacher = place.option.workspace
     ? ((await workspaceTeacherNames(prisma, [place.option.centerId], locale)).get(place.option.centerId) ?? null)
     : null;

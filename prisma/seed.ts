@@ -2541,7 +2541,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             preferredRoomId: null,
             note: "An extra hour on integration before the monthly exam.",
             contactPhone: null,
-            revision: false,
+            kind: "REGULAR",
           }) as Prisma.InputJsonObject,
         },
       });
@@ -2582,7 +2582,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             note: "Revision before the mid-term — the class asked for it.",
             contactPhone: null,
             // Y16 — marked as a revision request (the branch sets seats and booking on approval).
-            revision: true,
+            kind: "REVISION",
           }) as Prisma.InputJsonObject,
         },
       });

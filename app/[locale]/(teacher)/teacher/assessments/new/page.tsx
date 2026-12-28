@@ -3,14 +3,17 @@ import { BookOpen, CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
+import { examSessionOptions, sessionWhen } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
 import { newPayload } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
 import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources, type AssessmentBranch } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
 import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
+import { ExamSessionPicks } from "@/components/teacher/assessments/exam-session-picks";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { sessionInstant } from "@/lib/assessments";
 import { isPremium } from "@/lib/auth/premium";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
@@ -20,6 +23,7 @@ import {
   assessmentSessionChoices,
   findClassSessionForExam,
   findOwnClassForExam,
+  findOwnExamSession,
   findOwnSessionForHomework,
   homeworkDeadlineFor,
   sessionZone,
@@ -27,10 +31,10 @@ import {
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
-import { Link } from "@/lib/i18n/navigation";
+import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { addDays, dateKey, todayInTimezone } from "@/lib/scheduling";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * A new exam or homework (W2). Nothing is written until the first "Save
@@ -42,8 +46,11 @@ import { sessionDisplayName } from "@/lib/session-label";
  * - `?type=EXAM&class=…` — from a class page or this step: the teacher's own
  *   active class. Z9 (D-Z09 item 2): `&session=…` from a session page links
  *   the exam to one of that class's live sessions (D-W02: optional).
+ * - `?type=EXAM&session=…` with no class (BUG7, D-BUG7-3): the exam is attached
+ *   to that exam session — the teacher's own, on a class or one-time — and only
+ *   the students checked in to it can open it. Its times start as the session's.
  * - `?type=EXAM` alone — first choose the class (every branch in view that
- *   grants `assessment.manage.own`).
+ *   grants `assessment.manage.own`), or an exam session with no online exam yet.
  *
  * AA12 (T43, D-AA12-13): **New homework** and **New exam** on Exams & homework
  * open the two pickers here — `?type=HOMEWORK` alone lists the teacher's own
@@ -263,6 +270,59 @@ export default async function NewAssessmentPage({
     );
   }
 
+  // BUG7 (D-BUG7-3): attached to one of the teacher's own exam sessions.
+  if (params.session) {
+    const hit = await findInBranches(
+      ordered.map((branch) => branch.ctx),
+      (branchCtx) => findOwnExamSession(prisma, teacherAt(branchCtx.center.id).teacher, params.session!),
+    );
+    if (!hit) notFound();
+    const branch = teacherAt(hit!.ctx.center.id);
+    const session = hit!.found;
+    const attached = session.onlineExam;
+    if (attached && attached.teacherMembershipId === branch.teacher.membershipId) {
+      return redirect({ href: ROUTES.teacherAssessment(attached.id), locale });
+    }
+    const zone = sessionZone(session, branch.zone);
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title={t("builder.newExamTitle")}
+          description={[
+            sessionDisplayName(locale, assessmentPlaceLabel({ classGroup: session.classGroup, examSession: session })),
+            sessionWhen(session, locale),
+            placeName(branch),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          back={{ href: ROUTES.teacherSession(session.id), label: t("builder.backToSession") }}
+        />
+        {attached ? (
+          <FormMessage tone="warning">{t("examSession.takenByOther")}</FormMessage>
+        ) : (
+          readOnlyNotice(branch) ?? (
+            <>
+              <FormMessage tone="info">{t("examSession.onlyCheckedIn")}</FormMessage>
+              <AssessmentBuilder
+                mode="create"
+                centerId={branch.ctx.center.id}
+                type="EXAM"
+                sessionId={session.id}
+                zone={zone}
+                nowMs={now.getTime()}
+                todayIso={dateKey(todayInTimezone(zone, now))}
+                initial={newPayload("EXAM", null, zone, {
+                  start: sessionInstant(session, "start", zone),
+                  end: sessionInstant(session, "end", zone),
+                })}
+              />
+            </>
+          )
+        )}
+      </div>
+    );
+  }
+
   // Choose the class first — the teacher's own active classes at each granting branch.
   // W9: a read-only workspace (lapsed, archived) offers no class to start from.
   // AA12 (T43): each with its place, and its next sessions to link the exam to (optional, D-W02).
@@ -270,7 +330,18 @@ export default async function NewAssessmentPage({
     writableSources.map(async (branch) => ({
       branch,
       classes: await scoped(branch.ctx).classGroups.list({ teacherId: branch.ctx.user.id, active: true }),
-      sessions: (await sessionsAt(branch)).filter((entry) => entry.upcoming),
+      // BUG7: an exam session is offered on its own, above — an exam on one is attached to it.
+      sessions: (await sessionsAt(branch)).filter((entry) => entry.upcoming && entry.row.kind !== "EXAM"),
+      examSessions: isPrivate(branch)
+        ? []
+        : await examSessionOptions({ teacher: branch.teacher, zone: branch.zone, floor: branch.history.floor }, locale, now),
+    })),
+  );
+  const examPicks = perBranch.flatMap(({ branch, examSessions }) =>
+    examSessions.map((session) => ({
+      ...session,
+      place: placeLine(branch),
+      href: `${ROUTES.teacherAssessmentNew}?type=EXAM&branch=${encodeURIComponent(branch.ctx.center.id)}&session=${encodeURIComponent(session.id)}`,
     })),
   );
   const choices = perBranch.flatMap(({ branch, classes, sessions }) =>
@@ -286,6 +357,7 @@ export default async function NewAssessmentPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("pickClass.title")} description={t("pickClass.description")} back={back} />
+      <ExamSessionPicks picks={examPicks} />
       <Card>
         <CardContent>
           {choices.length === 0 ? (

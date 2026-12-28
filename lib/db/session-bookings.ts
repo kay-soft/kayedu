@@ -30,6 +30,7 @@ import {
   sessionsSeatUsage,
 } from "./session-seats.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
+import { OPTIONAL_SESSION, isOptionalSession } from "../session-kinds.ts";
 
 /**
  * Single-session booking (F6, docs/00-master-product-spec.md §5.1
@@ -129,7 +130,8 @@ type ClassForBooking = NonNullable<SessionForBooking["classGroup"]>;
 
 /**
  * What a booking decision follows (Y16, D-Y16): a class session's class
- * settings, or a revision's own. Null when the session is not bookable at all
+ * settings, or a revision's own ("revision" in this file means an exam session
+ * too — BUG7, `isOptionalSession`). Null when the session is not bookable at all
  * (a one-time REGULAR session, or a session of an inactive class).
  */
 type BookingTarget = {
@@ -142,7 +144,7 @@ type BookingTarget = {
 function bookingTarget(session: SessionForBooking): BookingTarget | null {
   const classGroup = session.classGroup;
   if (classGroup && !classGroup.active) return null;
-  if (session.kind === "REVISION") {
+  if (isOptionalSession(session)) {
     return {
       revision: true,
       mode: session.bookingMode ?? "OFF",
@@ -201,7 +203,7 @@ function taughtBy(teacherId: string): Prisma.SessionWhereInput {
   return {
     OR: [
       { kind: "REGULAR", classGroup: { teacherId } },
-      { kind: "REVISION", teacherId },
+      { ...OPTIONAL_SESSION, teacherId },
     ],
   };
 }
@@ -225,7 +227,7 @@ async function enrolledOrCheckedIn(
 ): Promise<"alreadyEnrolled" | "alreadyCheckedIn" | null> {
   const [enrollment, attendee] = await Promise.all([
     // Y16: an enrolled student may book a revision of their own class.
-    session.classGroupId && session.kind !== "REVISION"
+    session.classGroupId && !isOptionalSession(session)
       ? db.enrollment.findFirst({
           where: scopedWhere(centerId, {
             classGroupId: session.classGroupId,
@@ -536,7 +538,7 @@ export async function teacherBookSession(
   if (!profile) return { ok: false, error: "notFound" };
   if (!profile.active) return { ok: false, error: "studentBlocked" };
   // A class session takes the class's seats; a revision or a one-time session its own.
-  const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
+  const seatClass = !isOptionalSession(session) ? session.classGroup : null;
   const target: BookingTarget = seatClass
     ? { revision: false, mode: "INSTANT", classGroup: seatClass }
     : { revision: true, mode: "INSTANT", classGroup: session.classGroup };
@@ -627,7 +629,7 @@ export async function linkBookSession(
   if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
 
   // A class session takes the class's seats; a one-time session its own (Y16's revision rule).
-  const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
+  const seatClass = !isOptionalSession(session) ? session.classGroup : null;
   const target: BookingTarget = seatClass
     ? { revision: false, mode: "INSTANT", classGroup: seatClass }
     : { revision: true, mode: "INSTANT", classGroup: session.classGroup };

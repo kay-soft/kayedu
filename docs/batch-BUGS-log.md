@@ -16,6 +16,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
 | BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
 | BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3); then the three founder decisions in "BUG6 follow-up" | done |
+| BUG7 | 33, 34, 35 | Exam sessions beside revisions, with their own cut; an online exam only for whoever is checked in; orange exams on the calendars; an exam screen that keeps its time and its buttons in place | `20270104090000_bug7_session_kind_exam`, `20270104090100_bug7_exam_session` | A session may be an Exam; an attached exam opens by check-in, not enrolment (allowed, OLD → NEW 1, 2) | done |
 
 ## Needs your approval
 
@@ -789,3 +790,90 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   4. As `assistant.premium@…`. Expected: only **Exams & homework** in the menu, only drafts and open ones, no New exam and no Results. Extend one and delete one.
   5. Give the premium back. Expected: everything as before, for both.
 - For review: a premium given by hand in Teachers may now also run up to two years, not 400 days.
+
+## BUG7 — Exam sessions and taking an exam
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 33. Exam session | Done | A session could only be regular or a revision, and a revision on a class could not have its own cut | `/en/sessions` → New session; `/en/teacher/sessions` → an exam session; `/en/student/discover?view=revisions` |
+| 34. Calendar colours | Done | Exams had the branch's own colour, close to the blue of Upcoming | `/en/student/calendar`, `/en/teacher/calendar`, `/en/parent/calendar` |
+| 35. Taking an exam | Done | The bar with Previous and Next stopped under the question, so on a short question it was in the middle of the screen | `/en/student/assessments`, start any exam |
+
+- What changed:
+  - **A new session is Regular, Revision or Exam**, one choice, in New session, in the teacher's request and in the approval. An exam session does everything a revision does: length, seats, booking, its own price, and nobody is marked Absent.
+  - **Its own cut.** A revision or an exam on a class can have its own branch cut. Blank means the class's. Before, only a one-time session had one.
+  - **An Exam badge**, orange, with an icon, everywhere a revision has its badge. The tab on Discover and Explore is **Revisions and exams**.
+  - **One online exam can be attached** to an exam session by its teacher, or their assistant, with premium: a new one, or a draft. Only the students checked in to that session can open it, enrolled in the class or not. The server asks at every step.
+  - **Orange on the three calendars** for an exam that is ahead, as a diamond, and with the word. Upcoming stays blue. What is over keeps its status colour.
+  - **The exam screen:** the time and the progress stay at the top, Previous and Next at the bottom of the screen. Answers are larger, the list of questions shows which are answered, and the last step says what is missing before Submit.
+  - **The owner's Excel file** says "Exam", and a session's own cut.
+- Decisions taken (D-BUG7, in full in `docs/00` §5.1):
+  1. **D-BUG7-1.** One rule for a revision and an exam, so they cannot drift apart. Requests sent before this still read as what they were.
+  2. **D-BUG7-2.** The own cut is for revisions too, since note 33 says "as for a revision". If the branch approves a request with a cut of its own, the teacher confirms it first.
+  3. **D-BUG7-3.** The session's own teacher attaches, a substitute too. Only a draft is attached, moved or taken off. On a one-time session the exam has no class to go back to, so it is moved or deleted.
+  4. **D-BUG7-4.** Checked in means Present or Late. If staff take a check-in back, the exam closes for that student, also in the middle of it. What was saved stays and is graded at the end.
+  5. **D-BUG7-5.** The student's and the parent's session page says there is an online exam, before the check-in too, without its name. No notice is sent at check-in.
+  6. **D-BUG7-6.** A rescheduled session takes its exam with it, and the exam's times move by as much, unless a student has started.
+  7. **D-BUG7-7 … -9.** The orange, and the layout of the exam screen.
+- Migration: `20270104090000_bug7_session_kind_exam` (the enum value alone), then `20270104090100_bug7_exam_session` (one nullable column with a unique index, one column made nullable, two CHECKs, and one CHECK stated again for the new kind). Applied to staging and dev. No row changed:
+
+| | Sessions | Revisions | Exams and homework | Without a class |
+|---|---|---|---|---|
+| Staging, before and after | 694, 694 | 2, 2 | 9, 9 | 0, 0 |
+| Dev, before and after | 688, 688 | 3, 3 | 14, 14 | 0, 0 |
+
+- Seed: the seeded requests are written in the new shape; no exam session was added. Not run, and **no reseed is needed**.
+- Student pages: questions to the database, before → after, on a local database with one class, four sessions and one exam:
+
+| Page | No exam session | With an online exam attached |
+|---|---|---|
+| Exams & homework | 13 → 13 | 14 → 16 |
+| One exam | 14 → 14 | 14 → 14 |
+| My schedule | 28 → 28 | 28 → 28 |
+| Calendar | 26 → 26 | 27 → 29 |
+| My requests | 6 → 6 | 6 → 6 |
+| Discover (either tab) | 24 → 24 | 24 → 24 |
+| A revision or exam on Discover | 32 → 32 | 32 → 32 |
+| A session | 21 → 21 | 22 (new) |
+| Parent: schedule | 38 → 38 | 39 → 41 |
+| Parent: exams and homework | 13 → 13 | 14 → 16 |
+| Parent: calendar, a session, one exam | 21, 19, 14, unchanged | unchanged |
+
+  The two more are the exam session and the student's own check-in. They are asked once, however many exams there are, and only when one is attached.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. On a throwaway local database, the named ones: `check:one-off-sessions` 136, `check:assessments` 646, `check:assistants` 204, `check:student-portal` 359, `check:teacher-portal` 143, `check:approvals` 244, `check:public` 163, `check:settlements` 131, `check:export` 99. Also, because the change touches them: `check:parent` 260, `check:workspaces` 572, `check:notifications` 314, `check:permissions` 230, `check:session-lifecycle` 190, `check:enrollment` 144, `check:reception` 129, `check:isolation` 83, `check:security` 105, `check:class-periods` 152, `check:audit-retention` 43, `check:gate-fixtures` 14, `check:payments` 150, `check:catalog` 221, `check:analytics` 100, `check:people` 327, `check:performance` 6, `check:rooms` 124, `check:class-creation` 211, `check:timezone` 84. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser**, so the exam screen's layout is checked from its code only. Please do manual checks 6 to 9 yourself.
+- Tests written, and run (`scripts/lib/bug7-cases.ts`):
+  - An attached exam refuses a student who is enrolled and not checked in, marked Absent, checked in to another exam session, neither enrolled nor checked in, or of another branch: on the list, the page, start, save, "still here", hand in, essays and result, by the page's own actions and by direct call.
+  - A checked-in student who is not in the class takes it to the end. A check-in taken back closes it, and the attempt still ends by itself.
+  - No page and no answer says what is correct before it closes. The same search then finds it on the same page once it has closed.
+  - Two exams attached at once: one wins. The database refuses every wrong shape.
+  - An exam session with its own cut, fixed or a percentage, on a class and one-time, pays the teacher the right amount, also when the class's cut changes later.
+  - A teacher's request, an approval with its own cut, an assistant with and without the right, a reschedule, a delete.
+  - Eight rules were then broken on purpose, one at a time, in copies of the code: the tests failed for each.
+- Written, not run: `e2e/assessments.spec.ts` measures the exam screen at 375, held sideways, on a tablet and on a PC. No other spec needed a change.
+- Assertions changed, OLD → NEW:
+  1. **A session is Regular or a Revision → or an Exam** (allowed 1). `check:reception`: "Enrol in the class" is hidden for an exam too. `check:one-off-sessions`: an old page that ticks "revision" still makes a revision. The request cases (AA14, BUG5) and `seed:verify` say `kind` where they said `revision`. `check:student-portal`: the public list of what a revision's card may show gains one word, which of the two it is.
+  2. **Six writers of exams → seven.** `check:assessments` and `check:workspaces` count the writers that ask for premium: 4 → 5, the new one attaches. It is as strict as before.
+  - "An exam opens for enrolled students" (allowed 2) needed no old assertion changed: an exam that is not attached works as before, and those tests pass as they were.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04`, `05` (entry 29), `13`, `dev-accounts.md`, `CLAUDE.md` (rules 6 and 8, conventions). The Privacy page in both languages: teachers see the students in their classes **and sessions**.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). **Do them on staging or locally, not on the dev database, until `dev` is merged** (see "For review" 1):
+  1. As a manager, **Sessions → New session**, on a class. Expected: Kind of session with three choices. Choose Exam, give it 150 as a price and 60 as the branch's part. Expected: the example under the cut shows 60 and 90.
+  2. Open that session. Expected: an orange **Exam** badge. Check a student in, take the payment, end the session. Expected: nobody is Absent, and Pay teacher gives 90 for each payment.
+  3. As a student, **Discover → Revisions and exams**. Expected: the exam session with an Exam badge; book it.
+  4. As the teacher, with premium, open the session → **New online exam**. Expected: its times are filled in. Publish it. Then as a student who is enrolled and not checked in. Expected: the exam is not in Exams & homework; the session's page says it opens only for students who are checked in. Check them in at the desk. Expected: it is there, and opens.
+  5. Take the check-in back while they are in it. Expected: their next answer is refused, and the exam is gone from their list.
+  6. Take any exam on a phone, upright. Expected: the time at the top and Previous and Next at the bottom of the screen, also on a short question; the button between them opens the list of questions.
+  7. An essay question on a phone, with the keyboard open. Expected: the time is still visible, the page does not zoom, and the bar does not cover what you type.
+  8. The same phone held sideways. Expected: thinner bars, answers two across, nothing hidden.
+  9. A tablet and a PC. Expected: the question in a comfortable width; from a laptop's width the list stands beside it. Go to the last step. Expected: how many are answered and not, then Submit, then a confirmation.
+  10. The three calendars in a month with an exam session. Expected: an orange diamond ahead, "Exam" in the day's list and under the grid; a past one in green, amber or red.
+  11. As a teacher, ask a branch for an exam session with your own price. As the branch, approve it with a cut of its own. Expected: the teacher is asked to confirm.
+  12. As `assistant.premium@…`, open a draft exam of hers. Expected: the same Exam session card.
+- For review:
+  1. **Do not make an exam session on the dev database until `dev` is merged.** The site your team uses runs the old code there, and it cannot read the new kind: pages that list that session would fail. Nothing I ran created one.
+  2. **A revision can now have its own cut** (D-BUG7-2). Tell me if you want that for exams only.
+  3. **Not checked in, the student is told that an online exam exists** (D-BUG7-5), without its name or times. It can be hidden if you prefer a surprise.
+  4. **Change hours on the day does not move the exam's times** (D-BUG7-6). If a session starts late, the teacher gives the exam more time.

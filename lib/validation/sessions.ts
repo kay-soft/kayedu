@@ -23,6 +23,7 @@ import { payoutMethodField } from "./paid-with.ts";
 import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
+import { SESSION_KINDS, type OptionalSessionKind } from "../session-kinds.ts";
 
 /**
  * Session, attendance, payment and Reception Desk schemas (M5). Every Server
@@ -305,34 +306,45 @@ const optionalSeats = (message: string) =>
     });
 
 /**
- * Y16 (D-Y16) — "Revision" in New session (and on a teacher's session request
- * approval): its own seat limit (blank = the room set) and booking mode
- * (Instant by default). Unticked, nothing here is used.
+ * Which kind of session (BUG7, D-BUG7-1): Regular, Revision or Exam, only one.
+ * A post that names none is Regular. A revision and an exam (Y16, D-Y16) have
+ * their own seat limit (blank = the room set) and booking mode (Instant by
+ * default); on a Regular session nothing else here is used.
  */
+export const sessionKindField = z.enum(SESSION_KINDS, { error: "invalidSessionKind" }).default("REGULAR");
+
 const revisionFields = {
-  revision: checkbox,
+  sessionKind: sessionKindField,
+  /** A page opened before BUG7 ticks "This is a revision" instead: still a revision, never a silent Regular. */
+  revision: z.string().optional(),
   seatLimit: optionalSeats("invalidSeatLimit"),
   bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("INSTANT"),
 };
 
 export type RevisionInput = {
+  kind: OptionalSessionKind;
   seatLimit: number | null;
   bookingMode: "OFF" | "INSTANT" | "APPROVAL";
 };
 
 function revisionFrom(value: {
-  revision: boolean;
+  sessionKind: (typeof SESSION_KINDS)[number];
+  revision?: string;
   seatLimit: number | null;
   bookingMode: RevisionInput["bookingMode"];
 }): RevisionInput | undefined {
-  if (!value.revision) return undefined;
-  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode };
+  const kind = value.sessionKind === "REGULAR" && value.revision === "on" ? "REVISION" : value.sessionKind;
+  if (kind === "REGULAR") return undefined;
+  return { kind, seatLimit: value.seatLimit, bookingMode: value.bookingMode };
 }
 
 /**
  * "For a class" — price and cut are the class's, so neither is posted; a
- * **revision** on the class (Y16) may post its own `revisionPrice` (blank = the
- * class's price; 0 only with `confirmZeroPrice`, D-26).
+ * **revision** or an **exam** on the class (Y16, BUG7) may post its own
+ * `revisionPrice` (blank = the class's price; 0 only with `confirmZeroPrice`,
+ * D-26) and its own cut (`revisionShareValue`; blank = the class's). A fixed cut
+ * is measured against the price here only when both are its own; the data layer
+ * measures it against the class's price otherwise.
  */
 export const newClassSessionSchema = z
   .object({
@@ -341,6 +353,8 @@ export const newClassSessionSchema = z
     mode: z.literal("class"),
     classGroupId: z.string().trim().min(1, "classRequired").max(64, "notFound"),
     revisionPrice: z.string().trim().max(20, "invalidAmount").optional(),
+    revisionShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).default("FIXED"),
+    revisionShareValue: z.string().trim().max(20, "invalidAmount").optional(),
     confirmZeroPrice: checkbox,
   })
   .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" })
@@ -358,6 +372,13 @@ export const newClassSessionSchema = z
         return z.NEVER;
       }
     }
+    let cut: { type: "FIXED" | "PERCENTAGE"; value: number } | null = null;
+    if (revision && value.revisionShareValue) {
+      const type = value.revisionShareType;
+      const own = shareValueFor(type, value.revisionShareValue, price ?? MAX_PRICE_PIASTRES, ctx, "revisionShareValue");
+      if (own === null) return z.NEVER;
+      cut = { type, value: own };
+    }
     return {
       locale: value.locale,
       mode: value.mode,
@@ -370,7 +391,7 @@ export const newClassSessionSchema = z
       startTime: value.startTime,
       endTime: value.endTime,
       confirmConflicts: value.confirmConflicts,
-      revision: revision ? { ...revision, price } : undefined,
+      revision: revision ? { ...revision, price, cut } : undefined,
     };
   });
 
@@ -511,11 +532,12 @@ function shareValueFor(
   raw: string,
   price: number,
   ctx: z.RefinementCtx,
+  field = "shareValue",
 ): number | null {
   const value = shareType === "PERCENTAGE" ? Number(raw) : parseEgpToPiastres(raw, MAX_PRICE_PIASTRES);
   const error = value === null ? "invalidAmount" : centerCutError(price, shareType, value);
   if (error || value === null) {
-    ctx.addIssue({ code: "custom", path: ["shareValue"], message: error ?? "invalidAmount" });
+    ctx.addIssue({ code: "custom", path: [field], message: error ?? "invalidAmount" });
     return null;
   }
   return value;

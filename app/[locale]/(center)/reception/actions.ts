@@ -36,6 +36,7 @@ import {
   SessionWorkbookRefusal,
   type SessionSalesOutcome,
 } from "@/lib/db/session-workbooks";
+import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
 import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
@@ -189,8 +190,8 @@ function joinChoiceFor(
   enrolled: boolean,
   session: { classGroupId: string | null; kind: string },
 ): JoinChoice {
-  // Y16 (D-Y16): a revision is optional — nobody enrols through one.
-  if (enrolled || !session.classGroupId || session.kind === "REVISION") return "hidden";
+  // Y16 (D-Y16): a revision, or an exam (BUG7), is optional — nobody enrols through one.
+  if (enrolled || !session.classGroupId || isOptionalSession(session)) return "hidden";
   return ctxCan(ctx, "class.manage") ? "enabled" : "noPermission";
 }
 
@@ -438,7 +439,7 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
   // Y8 — "Enrol in the class": only for a student who isn't enrolled, on a
   // class session, not already checked in. Enrolment, check-in and payment in
   // one transaction (`enrolAndCheckIn`); every refusal rolls all of it back.
-  if (joinAs === "enrol" && session.kind === "REVISION") return { error: "revisionNoEnrol" };
+  if (joinAs === "enrol" && isOptionalSession(session)) return { error: "revisionNoEnrol" };
   if (joinAs === "enrol" && !enrolled && session.classGroupId && !alreadyCheckedIn) {
     if (!ctxCan(ctx, "attendance.record") || !ctxCan(ctx, "class.manage")) return FORBIDDEN;
     if (paymentMethodId && !ctxCan(ctx, "payment.record")) return FORBIDDEN;

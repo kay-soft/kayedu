@@ -9,6 +9,7 @@ import {
   deleteAssessment,
   findClassSessionForExam,
   findOwnClassForExam,
+  findOwnExamSession,
   findOwnSessionForHomework,
   findTeacherAssessment,
   publishAssessment,
@@ -93,6 +94,8 @@ export async function saveAssessmentAction(
   let zone = branchZone;
   let rowType = type;
   let target: { classGroupId: string | null; sessionId: string | null };
+  // BUG7: the exam session it is attached to from the start (a session with no class posted).
+  let examSessionId: string | null = null;
   if (assessmentId) {
     const current = await findTeacherAssessment(prisma, teacher, assessmentId);
     if (!current) return { error: "notFound" };
@@ -104,6 +107,12 @@ export async function saveAssessmentAction(
     if (!session) return { error: "notFound" };
     zone = sessionZone(session, branchZone);
     target = { classGroupId: session.classGroupId, sessionId: session.id };
+  } else if (!classGroupId && sessionId) {
+    const session = await findOwnExamSession(prisma, teacher, sessionId);
+    if (!session) return { error: "notFound" };
+    zone = sessionZone(session, branchZone);
+    target = { classGroupId: session.classGroupId, sessionId: session.id };
+    examSessionId = session.id;
   } else {
     const classGroup = classGroupId ? await findOwnClassForExam(prisma, teacher, classGroupId) : null;
     if (!classGroup) return { error: "notFound" };
@@ -144,7 +153,9 @@ export async function saveAssessmentAction(
   const result =
     type === "HOMEWORK"
       ? await createAssessment(prisma, actor, teacher, { type, sessionId: target.sessionId!, draft })
-      : await createAssessment(prisma, actor, teacher, { type, classGroupId: target.classGroupId!, sessionId: target.sessionId, draft });
+      : examSessionId
+        ? await createAssessment(prisma, actor, teacher, { type, examSessionId, draft })
+        : await createAssessment(prisma, actor, teacher, { type, classGroupId: target.classGroupId!, sessionId: target.sessionId, draft });
   if (!result.ok) return refusal(result);
   // A publish that is refused after the create leaves the saved draft; its page says what is left.
   if (publishing) await publishAssessment(prisma, actor, teacher, result.id, new Date());
