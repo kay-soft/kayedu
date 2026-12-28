@@ -488,7 +488,8 @@ export function oneTimeWindowCases(check: Check): void {
     const source = code(path);
     return [...source.matchAll(/export async function (\w+)\(/g)].map((match) => match[1]!).filter((name) => /return \{ status: "(?:issued|created)", code: result\.code/.test(actionBody(path, name)));
   });
-  check("the places that make a one-time code: the student's invitation and its New code, a branch's, a workspace's, a teacher's assistant and share codes", sameJson([...makers].sort(), ["createAssistantInviteAction", "createWorkspaceShareCodeAction", "generateParentCodeAction", "generateWorkspaceParentCodeAction", "inviteParentAction", "regenerateInvitationAction"].sort()), json(makers));
+  // BUG8: a share code is not made any more (D-BUG8-1).
+  check("the places that make a one-time code: the student's invitation and its New code, a branch's, a workspace's, a teacher's assistant codes", sameJson([...makers].sort(), ["createAssistantInviteAction", "generateParentCodeAction", "generateWorkspaceParentCodeAction", "inviteParentAction", "regenerateInvitationAction"].sort()), json(makers));
   const callers = [...sources("app"), ...sources("components")].filter((path) => path.endsWith(".tsx"));
   for (const name of makers) {
     const users = callers.filter((path) => new RegExp(`\\b${name}\\b`).test(code(path)));

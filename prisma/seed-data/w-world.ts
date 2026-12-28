@@ -672,9 +672,10 @@ async function ensureWorkspaceEnrolment(ctx: Ctx, ownerId: string, workspaceId: 
 
 /**
  * The invitation of a typed profile whose phone is a seed account's
- * User.phone. `addWorkspaceStudent` invites on its own when the account has
- * a login; a profile added while it had none (a local run) is invited again
- * once it has one. `accept` accepts it as the account (student.workspace).
+ * User.phone — the invitations of before BUG8 (note 37): since then an add
+ * invites nobody, so the seed writes one itself, once the account has a login,
+ * and a dev database keeps one waiting invitation to try. `accept` accepts it
+ * as the account (student.workspace).
  */
 async function settleInvitation(ctx: Ctx, ownerId: string, workspaceId: string, profileId: string, accountId: string, accept: boolean): Promise<string> {
   const profile = await ctx.prisma.studentProfile.findUniqueOrThrow({ where: { id: profileId }, select: { userId: true } });
@@ -687,7 +688,8 @@ async function settleInvitation(ctx: Ctx, ownerId: string, workspaceId: string, 
   if (!pending) {
     const answered = await ctx.prisma.workspaceInvitation.count({ where: { centerId: workspaceId, studentProfileId: profileId, targetUserId: accountId } });
     if (answered > 0) return "invitation already answered — left as it is";
-    const again = await inviteWorkspaceStudentAgain(ctx.prisma, ownerId, workspaceId, profileId);
+    // A day on: the record was just added, and "Invite again" waits 24 hours after that.
+    const again = await inviteWorkspaceStudentAgain(ctx.prisma, ownerId, workspaceId, profileId, new Date(ctx.now.getTime() + 25 * 3_600_000));
     if (!again.ok) return `not invited (${again.error})`;
     pending = await ctx.prisma.workspaceInvitation.findFirst({
       where: { centerId: workspaceId, studentProfileId: profileId, targetUserId: accountId, status: "PENDING" },

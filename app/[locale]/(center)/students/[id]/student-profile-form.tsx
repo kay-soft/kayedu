@@ -1,11 +1,12 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { updateStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { ContactFields, type ContactValues } from "@/components/center/contact-fields";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
+import { WhoseNumber } from "@/components/center/whose-number";
 import {
   EducationSystemField,
   GradeField,
@@ -17,7 +18,6 @@ import {
 import { FormGroup } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
-import { Radio } from "@/components/ui/radio";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { IDLE_PEOPLE_STATE, studentUpdateSchema } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -151,39 +151,6 @@ function StudentProfileFormFields({
         </SubmitButton>
       </div>
     </form>
-  );
-}
-
-/** "Whose is the new number?" — the two answers, each saying what it does. */
-function WhoseNumber() {
-  const t = useTranslations("Students.phoneChange");
-  const [choice, setChoice] = useState<"sameStudent" | "wrongPerson" | null>(null);
-
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium text-text-primary">{t("question")}</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {(["sameStudent", "wrongPerson"] as const).map((answer) => (
-          <label
-            key={answer}
-            className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface p-3 transition-ui hover:border-border-strong hover:bg-surface-hover has-checked:border-brand has-checked:bg-brand/5"
-          >
-            <Radio
-              name="phoneChange"
-              value={answer}
-              checked={choice === answer}
-              onChange={() => setChoice(answer)}
-              className="mt-0.5 size-4 shrink-0 accent-brand"
-            />
-            <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium text-text-primary">{t(answer)}</span>
-              <span className="text-xs text-text-secondary">{t(`${answer}Hint`)}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <FormMessage tone="warning">{t("pickOne")}</FormMessage>
-    </fieldset>
   );
 }
 

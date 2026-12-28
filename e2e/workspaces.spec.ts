@@ -2,7 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import type { Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
-import { acceptWorkspaceInvitation, addWorkspaceStudent, enrolWorkspaceStudent } from "@/lib/db/workspace-students";
+import { createWorkspaceShareCode } from "@/lib/db/workspace-share-codes";
+import { acceptWorkspaceInvitation, addWorkspaceStudent, enrolWorkspaceStudent, inviteWorkspaceStudentAgain } from "@/lib/db/workspace-students";
 import { createWorkspace, createWorkspaceClass, createWorkspaceSession } from "@/lib/db/workspaces";
 import { createAttendance } from "@/lib/db/attendance";
 import { recordPayment } from "@/lib/db/payments";
@@ -38,8 +39,11 @@ import { SYSTEM_NAME, choose, dayFromToday, eitherName, field, fillNamePair, ope
  * with one class set up directly, staging-guarded) adds a student by the phone
  * of a tagged student account — whose `User.phone` is set by a guarded direct
  * update, since sign-up never writes one — and enrols them; the student sees
- * the invitation on the hub, confirms, and finds the class on their calendar
- * as a "Private class"; the teacher then reads "Linked". The teardown is
+ * "Is this you?" (BUG8, note 37: the workspace, the teacher and the name on the
+ * record; the questions must be on, `SIGNUP_PHONE_AUTOLINK`, as on staging),
+ * presses That's me, and finds the class on their calendar as a "Private
+ * class"; the teacher then opens the student's page and reads "Linked", with no
+ * button on the list itself. The teardown is
  * `removeE2eUsers(db, tag)` (the workspace, its profiles, invitations and
  * enrolments go with it; an unlinked placeholder carries the tag in its
  * surname), and the run asserts nothing of it is left.
@@ -56,14 +60,15 @@ import { SYSTEM_NAME, choose, dayFromToday, eitherName, field, fillNamePair, ope
  * roster row, method, change row, session or audit row of it is left.
  * Skipped too close to midnight (the session must have started today).
  *
- * W10 (D-W43), the share-code test: a premium teacher with an unlinked,
- * enrolled workspace profile (set up directly, staging-guarded) opens Share
- * code on its card and reads the code once, with the WhatsApp link (wa.me,
- * the join link as text, no phone); a tagged self-registered student account
+ * W10 (D-W43), the share-code test. BUG8 (note 37) old -> new: no screen makes
+ * a share code any more, so this one is written as it was before, by the lib —
+ * and it still works. A premium teacher has an unlinked, enrolled workspace
+ * profile with that code; its page offers Revoke code, and the list has no
+ * Share code; a tagged self-registered student account
  * (a login, no User.phone) opens the link, the code leaves the address bar,
  * the confirmation names the teacher and the workspace, Confirm opens the
  * calendar with the private class on it, and the code then answers the one
- * invalid message; the teacher reads "Linked" with no Share code and never the
+ * invalid message; the teacher reads "Linked", no Revoke code, and never the
  * account's name or email. The same `removeE2eUsers` teardown (the codes go
  * with the workspace); the run asserts nothing of it, codes included, is left.
  *
@@ -203,6 +208,9 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     const toCancel = cards.nth(1);
     await toCancel.getByRole("button", { name: msg("Workspaces.sessions.cancelSession"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Workspaces.sessions.cancelSession"), exact: true }).click();
+    // BUG8 (note 36) old -> new: Next and Last only — a session cancelled for a later day is found by its date.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/sessions?range=next30`);
     await expect(page.getByText(msg("Sessions.status.CANCELLED"), { exact: true }).first()).toBeVisible();
 
     // Archive (confirmed): read-only, the banner; then unarchive.
@@ -226,7 +234,7 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     await expectHealthy(page, locale);
     await expect(page.getByText(msg("Workspaces.workspace.lapsedBanner"))).toBeVisible();
     await expect(page.getByRole("button", { name: msg("Workspaces.classes.new"), exact: true })).toHaveCount(0);
-    await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/sessions`);
+    await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/sessions?range=next30`);
     await expect(page.getByRole("button", { name: msg("Workspaces.sessions.reschedule"), exact: true })).toHaveCount(0);
     await expect(page.getByText(msg("Sessions.status.CANCELLED"), { exact: true }).first(), "reads continue while lapsed").toBeVisible();
   } finally {
@@ -267,7 +275,7 @@ async function studentLeftovers(db: PrismaClient, tag: string, emails: string[],
   return { users, organizations, centers, profiles, invitations, enrollments, notifications, audit };
 }
 
-test("@write workspace students: add by phone, enrol, the student confirms on the hub and sees the private class; the teacher reads Linked", async ({
+test("@write workspace students: add by phone, enrol, the student presses That's me and sees the private class; the teacher reads Linked", async ({
   page,
   browser,
   appLocale,
@@ -312,7 +320,7 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     const pupilRow = await db.user.findUniqueOrThrow({ where: { email: pupil.email } });
     userIds.push(teacherRow.id, pupilRow.id);
 
-    // Staging-guarded setup: premium, the student's User.phone (confirmed: GO2, only such a phone is invited while phone codes are on), one workspace with one class.
+    // Staging-guarded setup: premium, the student's User.phone (confirmed: GO2, only such a phone is asked about while phone codes are on), one workspace with one class.
     await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
     await db.user.update({ where: { id: pupilRow.id }, data: { phone: `+20${national.slice(1)}`, phoneConfirmedAt: new Date() } });
     const workspaceName = `Biology ${e2eTag}`;
@@ -357,6 +365,9 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     const card = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(card).toBeVisible();
     await expect(card.getByText(msg("WorkspaceStudents.row.notLinked"), { exact: true })).toBeVisible();
+    // BUG8 (note 37): a row is a link to the student's page and has no button; nobody was invited.
+    await expect(card.getByRole("button")).toHaveCount(0);
+    expect(await db.workspaceInvitation.count({ where: { centerId: workspaceId } }), "an add writes no invitation").toBe(0);
 
     // …and enrols them in the class.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/classes/${classId}`);
@@ -365,13 +376,18 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     await page.getByRole("button", { name: msg("WorkspaceStudents.roster.enrol"), exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) })).toBeVisible();
 
-    // The student finds the invitation on the hub, with the teacher's and the workspace's names, and confirms.
-    await studentPage.goto(`/${locale}/select-center`);
+    // The student is asked "Is this you?": the workspace, the teacher and the name on the record — and presses That's me.
+    await studentPage.goto(`/${locale}/your-centers`);
     await expectHealthy(studentPage, locale);
     const teacherName = `${teacher.first} ${teacher.last}`;
-    await expect(studentPage.getByText(msg("WorkspaceStudents.invitation.title", { teacher: teacherName, workspace: workspaceName }))).toBeVisible();
-    await studentPage.getByRole("button", { name: msg("WorkspaceStudents.invitation.confirm"), exact: true }).click();
-    await studentPage.waitForURL(new RegExp(`/${locale}/student/calendar`));
+    const question = studentPage.getByRole("article").filter({ hasText: workspaceName });
+    await expect(question.getByText(msg("PhoneRecords.privateWith", { teacher: teacherName }))).toBeVisible();
+    await expect(question.getByText(typedShown)).toBeVisible();
+    await expect(question.getByText(national.slice(-4))).toHaveCount(0);
+    await question.getByRole("button", { name: msg("PhoneRecords.yes"), exact: true }).click();
+    await expect
+      .poll(async () => db.studentProfile.count({ where: { centerId: workspaceId, userId: pupilRow.id } }), { message: "That's me links the record" })
+      .toBe(1);
 
     // The class is on their calendar, as a private class of that workspace.
     const day = firstSession.date.toISOString().slice(0, 10);
@@ -386,6 +402,16 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     await expectHealthy(page, locale);
     const linkedCard = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(linkedCard.getByText(msg("WorkspaceStudents.row.linked"), { exact: true })).toBeVisible();
+    await expect(page.getByText(pupil.last)).toHaveCount(0);
+    // BUG8 (note 37): the row opens the student's page: Edit, More with Parent code, and the class.
+    await linkedCard.getByRole("link").click();
+    await page.waitForURL(new RegExp(`/${locale}/teacher/workspaces/${workspaceId}/students/[0-9a-f-]{36}$`));
+    await expectHealthy(page, locale);
+    await expect(page.getByRole("heading", { level: 2, name: typedShown })).toBeVisible();
+    await expect(page.getByRole("button", { name: msg("WorkspaceStudents.edit.button"), exact: true })).toBeVisible();
+    await page.getByRole("button", { name: msg("WorkspaceStudents.more.button"), exact: true }).click();
+    await expect(page.getByRole("button", { name: msg("WorkspaceStudents.more.parentCode"), exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: msg("WorkspaceStudents.shareCode.revoke"), exact: true })).toHaveCount(0);
     await expect(page.getByText(pupil.last)).toHaveCount(0);
   } finally {
     await studentContext.close();
@@ -506,31 +532,28 @@ test("@write workspace share code: the teacher shares a code for an unlinked stu
       orderBy: [{ date: "asc" }, { startTime: "asc" }],
     });
 
-    // The teacher: Share code on the unlinked card, the code once, Copy and WhatsApp.
+    // BUG8 (note 37) old -> new: the code is one handed over before; no screen makes one, and the page can only revoke it.
+    const sent = await createWorkspaceShareCode(db, teacherRow.id, workspaceId, added.studentProfileId);
+    if (!sent.ok) throw new Error(`e2e workspace share code: ${sent.error}`);
+    const code: string = sent.code;
+    const stored = await db.workspaceShareCode.findFirstOrThrow({ where: { studentProfileId: added.studentProfileId } });
+    expect(JSON.stringify(stored).includes(code.replace(/-/g, "")), "only the sha256 is stored").toBe(false);
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/students`);
     await expectHealthy(page, locale);
     const card = page.getByRole("listitem").filter({ hasText: typed.lastName });
     await expect(card.getByText(msg("WorkspaceStudents.row.notLinked"), { exact: true })).toBeVisible();
-    await card.getByRole("button", { name: msg("WorkspaceStudents.shareCode.share"), exact: true }).click();
-    const dialog = openDialog(page);
-    await dialog.getByRole("button", { name: msg("WorkspaceStudents.shareCode.submit"), exact: true }).click();
-    await expect(dialog.getByText(msg("WorkspaceStudents.shareCode.onceWarning"))).toBeVisible();
-    const code = (await dialog.textContent())?.match(/[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}/)?.[0];
-    expect(code, "the code is shown once in the dialog").toBeTruthy();
-    const whatsApp = dialog.getByRole("link", { name: msg("WorkspaceStudents.shareCode.whatsApp") });
-    const href = (await whatsApp.getAttribute("href")) ?? "";
-    expect(href.startsWith("https://wa.me/?text="), "WhatsApp is wa.me with the text only, no phone number").toBe(true);
-    expect(decodeURIComponent(href)).toContain(`/${locale}/workspace-join#${code!.replace(/-/g, "")}`);
-    const stored = await db.workspaceShareCode.findFirstOrThrow({ where: { studentProfileId: added.studentProfileId } });
-    expect(JSON.stringify(stored).includes(code!.replace(/-/g, "")), "only the sha256 is stored").toBe(false);
-    await dialog.getByRole("button", { name: msg("WorkspaceStudents.shareCode.done"), exact: true }).first().click();
-    await expect(page.getByText(code!), "never retrievable later").toHaveCount(0);
-    await expect(card.getByRole("button", { name: msg("WorkspaceStudents.shareCode.revoke"), exact: true })).toBeVisible();
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await card.getByRole("link").click();
+    await page.waitForURL(new RegExp(`/students/${added.studentProfileId}$`));
+    await expectHealthy(page, locale);
+    await page.getByRole("button", { name: msg("WorkspaceStudents.more.button"), exact: true }).click();
+    await expect(page.getByRole("button", { name: msg("WorkspaceStudents.shareCode.revoke"), exact: true })).toBeVisible();
+    await expect(page.getByText(code), "never retrievable later").toHaveCount(0);
 
     // The student opens the shared link: the code leaves the address bar, the confirmation names the teacher and the workspace.
-    await studentPage.goto(`/${locale}/workspace-join#${code!.replace(/-/g, "")}`);
+    await studentPage.goto(`/${locale}/workspace-join#${code.replace(/-/g, "")}`);
     await expectHealthy(studentPage, locale);
-    await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code!.replace(/-/g, ""));
+    await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code.replace(/-/g, ""));
     await expect.poll(() => new URL(studentPage.url()).hash, { message: "the code is cleared from the address bar" }).toBe("");
     await studentPage.getByRole("button", { name: msg("WorkspaceJoin.continue"), exact: true }).click();
     const teacherName = `${teacher.first} ${teacher.last}`;
@@ -550,17 +573,22 @@ test("@write workspace share code: the teacher shares a code for an unlinked stu
     await expect(studentPage.getByText(workspaceName, { exact: true }).first()).toBeVisible();
 
     // The code works once. (Wait for the fragment's prefill, as above: it lands after hydration.)
-    await studentPage.goto(`/${locale}/workspace-join#${code!.replace(/-/g, "")}`);
-    await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code!.replace(/-/g, ""));
+    await studentPage.goto(`/${locale}/workspace-join#${code.replace(/-/g, "")}`);
+    await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code.replace(/-/g, ""));
     await studentPage.getByRole("button", { name: msg("WorkspaceJoin.continue"), exact: true }).click();
     await expect(studentPage.getByText(msg("WorkspaceJoin.errors.invalidCode"))).toBeVisible();
 
-    // The teacher reads "Linked" — still the typed record, never the account's own name — and no Share code.
+    // The teacher reads "Linked" — still the typed record, never the account's own name — and nothing left to revoke.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/students`);
     await expectHealthy(page, locale);
     const linkedCard = page.getByRole("listitem").filter({ hasText: typed.lastName });
     await expect(linkedCard.getByText(msg("WorkspaceStudents.row.linked"), { exact: true })).toBeVisible();
-    await expect(linkedCard.getByRole("button", { name: msg("WorkspaceStudents.shareCode.share"), exact: true })).toHaveCount(0);
+    await expect(page.getByText(pupil.last)).toHaveCount(0);
+    await expect(page.getByText(pupil.email)).toHaveCount(0);
+    await linkedCard.getByRole("link").click();
+    await page.waitForURL(new RegExp(`/students/${added.studentProfileId}$`));
+    await page.getByRole("button", { name: msg("WorkspaceStudents.more.button"), exact: true }).click();
+    await expect(page.getByRole("button", { name: msg("WorkspaceStudents.shareCode.revoke"), exact: true })).toHaveCount(0);
     await expect(page.getByText(pupil.last)).toHaveCount(0);
     await expect(page.getByText(pupil.email)).toHaveCount(0);
   } finally {
@@ -668,6 +696,8 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     if (!klass.ok) throw new Error(`e2e workspace money: ${klass.error}`);
     const added = await addWorkspaceStudent(db, teacherRow.id, workspaceId, { ...typed, phone, gradeId: null });
     if (!added.ok) throw new Error(`e2e workspace money: ${added.error}`);
+    // BUG8 (note 37): an add invites nobody; this link is made as before, by an invitation.
+    await inviteWorkspaceStudentAgain(db, teacherRow.id, workspaceId, added.studentProfileId, new Date(Date.now() + 25 * 3_600_000)); // it waits a day after the add
     const invitation = await db.workspaceInvitation.findFirstOrThrow({ where: { centerId: workspaceId, targetUserId: pupilRow.id, status: "PENDING" } });
     const accepted = await acceptWorkspaceInvitation(db, pupilRow.id, invitation.id);
     if (!accepted.ok) throw new Error(`e2e workspace money: ${accepted.error}`);
@@ -813,7 +843,8 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
 
     // Staging-guarded setup: premium, a workspace, a class, a typed enrolled student, a session 20 minutes in.
     await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
-    const created = await createWorkspace(db, teacherRow.id, { name: `Biology ${e2eTag}` });
+    const workspaceName = `Biology ${e2eTag}`;
+    const created = await createWorkspace(db, teacherRow.id, { name: workspaceName });
     if (!created.ok) throw new Error(`e2e workspace workbooks: ${created.error}`);
     const workspaceId = created.workspaceId;
     centerIds.push(workspaceId);
@@ -889,10 +920,14 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
       "one sale and one payment, both 100% the teacher's, the sale at this session to this student",
     ).toEqual([[[bookPrice, 0, bookPrice, sessionId, added.studentProfileId]], [0]]);
 
-    // Earnings: the workspace card's own workbook line.
+    // Earnings (BUG8, note 38) old -> new: the sale is in its own part, Workbooks and codes, at its own total.
     await page.goto(`/${locale}/teacher/earnings`);
     await expectHealthy(page, locale);
-    await expect(page.getByText(msg("Earnings.workbooks.workspaceTitle"), { exact: true })).toBeVisible();
+    await expect(page.locator('[data-earnings-part="workbooks"]')).toContainText(formatMoney(bookPrice, locale));
+    await page.locator('[data-earnings-part="workbooks"]').click();
+    await page.waitForURL(/[?&]part=workbooks/);
+    await expect(page.getByRole("heading", { name: msg("Earnings.workbooks.title"), exact: true })).toBeVisible();
+    await expect(page.getByText(workspaceName).first()).toBeVisible();
 
     // AA8 (T48): the teacher's global Workbooks — the workspace's card (Workspace, Settled · all yours),
     // and on the Sales tab the sale itself, the buyer named, the share the whole amount.
@@ -1042,7 +1077,9 @@ test("@write workspace earnings: the teacher opens Earnings and reads the frozen
     await expect(page.getByRole("heading", { name: msg("Earnings.title"), exact: true }).first()).toBeVisible();
 
     const tile = (label: string) => page.locator("div.rounded-xl").filter({ has: page.getByText(label, { exact: true }) }).first();
-    await expect(tile(msg("Earnings.stats.collected"))).toContainText(formatMoney(2 * price, locale));
+    // BUG8 (note 38) old -> new: the Collected tile is the parts: Private classes holds it all, so All together says the same.
+    for (const part of ["all", "private"]) await expect(page.locator(`[data-earnings-part="${part}"]`)).toContainText(formatMoney(2 * price, locale));
+    await expect(page.locator('[data-earnings-part="centers"]')).toContainText(msg("Earnings.parts.none"));
     await expect(tile(msg("Earnings.stats.refunded"))).toContainText(formatMoney(price, locale));
     await expect(tile(msg("Earnings.stats.paidSessions"))).toContainText(formatNumber(1, locale));
     await expect(tile(msg("Earnings.stats.present"))).toContainText(formatNumber(3, locale));
@@ -1175,6 +1212,8 @@ test("@write workspace assessments: the owner builds and publishes an exam for a
     if (!klass.ok) throw new Error(`e2e workspace assessments: ${klass.error}`);
     const added = await addWorkspaceStudent(db, teacherRow.id, workspaceId, { ...typed, phone, gradeId: null });
     if (!added.ok) throw new Error(`e2e workspace assessments: ${added.error}`);
+    // BUG8 (note 37): an add invites nobody; this link is made as before, by an invitation.
+    await inviteWorkspaceStudentAgain(db, teacherRow.id, workspaceId, added.studentProfileId, new Date(Date.now() + 25 * 3_600_000)); // it waits a day after the add
     const invitation = await db.workspaceInvitation.findFirstOrThrow({ where: { centerId: workspaceId, targetUserId: pupilRow.id, status: "PENDING" } });
     const accepted = await acceptWorkspaceInvitation(db, pupilRow.id, invitation.id);
     if (!accepted.ok) throw new Error(`e2e workspace assessments: ${accepted.error}`);

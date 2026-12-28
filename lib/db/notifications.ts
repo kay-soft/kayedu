@@ -38,7 +38,7 @@ import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { displayName, localDisplayName, type PersonNameFields } from "../person-name.ts";
+import { displayName, localDisplayName, localPersonName, type PersonNameFields, type PersonNameValues } from "../person-name.ts";
 import { isScheduleRequestType, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
 
 /**
@@ -998,6 +998,11 @@ export async function workspaceTeacherNames(
   /** Z12: the reader's page language — names are shown in it. */
   locale: string,
 ): Promise<Map<string, string>> {
+  return new Map([...(await workspaceTeachers(db, centerIds))].map(([centerId, name]) => [centerId, displayName(name, locale)]));
+}
+
+/** The same, both names — for a caller that has no language yet (BUG8: "Is this you?" about a workspace). */
+export async function workspaceTeachers(db: Db, centerIds: readonly string[]): Promise<Map<string, PersonNameValues>> {
   const unique = [...new Set(centerIds)];
   if (unique.length === 0) return new Map();
   const centers = await db.center.findMany({
@@ -1012,10 +1017,10 @@ export async function workspaceTeacherNames(
         where: scopedWhere(center.id, { userId: ownerUserId, role: "TEACHER" as const }),
         select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
       });
-      return membership ? ([center.id, localDisplayName(membership, membership.user, locale)] as const) : null;
+      return membership ? ([center.id, localPersonName(membership, membership.user)] as const) : null;
     }),
   );
-  return new Map(rows.filter((row): row is readonly [string, string] => row !== null));
+  return new Map(rows.filter((row): row is readonly [string, PersonNameValues] => row !== null));
 }
 
 /**

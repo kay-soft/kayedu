@@ -24,18 +24,10 @@ import { classesWithTeacher, onceEnrolledWithTeacher, studentSessionsWithTeacher
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { attendanceDisplay } from "@/lib/attendance-rules";
+import { ATTENDANCE_BADGE, attendanceDisplay } from "@/lib/attendance-rules";
 import { localDisplayName } from "@/lib/person-name";
 import { studentFacts } from "@/lib/student-facts";
 import { DetailRow } from "@/components/shared/field";
-
-const ATTENDANCE_BADGE = {
-  PRESENT: "success",
-  LATE: "warning",
-  ABSENT: "danger",
-  // T5 — an ABSENT row on today's live session is "Not arrived".
-  NOT_ARRIVED: "neutral",
-} as const;
 
 /**
  * A student's history **with this teacher only** (spec §4.2 item 3) — never

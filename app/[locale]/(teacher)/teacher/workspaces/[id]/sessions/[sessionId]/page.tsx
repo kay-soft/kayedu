@@ -253,6 +253,18 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
       <DetailLayout
         main={
           <>
+            {/* AA10 (T33, D-AA10-5): a registration link to this session. BUG8 (D-BUG8-8): above the students it brings. */}
+            {canShareLink || joinLinks.length > 0 ? (
+              <DetailCard title={t("joinLinkTitle")}>
+                <WorkspaceJoinLinkCard
+                  workspaceId={id}
+                  target={{ sessionId: session.id }}
+                  links={joinLinks.map((link) => ({ id: link.id, createdAt: link.createdAt.toISOString(), expiresAt: link.expiresAt.toISOString() }))}
+                  canShare={canShareLink}
+                  timeZone={timeZone}
+                />
+              </DetailCard>
+            ) : null}
             <DetailCard
               title={t("rosterTitle")}
               description={session.classGroupId ? t("rosterDescription") : t("oneTimeNote")}
@@ -312,18 +324,6 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                     scope: { action: TEACHER_ACTIONS.correctMethod, fields: { workspaceId: centerId } },
                     timeZone,
                   }}
-                />
-              </DetailCard>
-            ) : null}
-            {/* AA10 (T33, D-AA10-5): a registration link to this session. */}
-            {canShareLink || joinLinks.length > 0 ? (
-              <DetailCard title={t("joinLinkTitle")}>
-                <WorkspaceJoinLinkCard
-                  workspaceId={id}
-                  target={{ sessionId: session.id }}
-                  links={joinLinks.map((link) => ({ id: link.id, createdAt: link.createdAt.toISOString(), expiresAt: link.expiresAt.toISOString() }))}
-                  canShare={canShareLink}
-                  timeZone={timeZone}
                 />
               </DetailCard>
             ) : null}

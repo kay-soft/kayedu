@@ -82,6 +82,7 @@ import { join, relative } from "node:path";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { workspaceCorrectionCases } from "./lib/bug1b-cases.ts";
+import { registrationLinkLengths, sessionListCases, workspacePhoneWriterCase, workspaceStudentCases } from "./lib/bug8-cases.ts";
 import { workspaceAddTwiceCase } from "./lib/bug3-cases.ts";
 import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
@@ -981,6 +982,11 @@ async function main() {
 
   // AA10: colours, registration links, the own-schedule warning.
   await workspaceAa10({ today, branchId: branch.id, classInput, slot });
+
+  // BUG8 (notes 36, 37): Edit, the student's own page, what was already sent, and the session lists.
+  await workspaceStudentCases(prisma, check);
+  workspacePhoneWriterCase(check);
+  await sessionListCases(prisma, check);
 }
 
 // ── 13. W8b: workspace students and invitations (D-W27, D-W39) ─────────────
@@ -991,6 +997,13 @@ type FixtureUser = Awaited<ReturnType<typeof makeUser>>;
 function freshPhone(): string {
   return `+2010${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
 }
+
+/**
+ * An invitation as it was sent before BUG8 — an add wrote one then, and
+ * writes none now. The sections below check that such an invitation still works.
+ */
+const sendInvitation = (teacherUserId: string, workspaceId: string, studentProfileId: string) =>
+  inviteWorkspaceStudentAgain(prisma, teacherUserId, workspaceId, studentProfileId, new Date(Date.now() + 25 * 3_600_000));
 
 /** The typed-name stem the cleanup finds placeholders by. */
 // Z12 (D-Z12): a workspace student is typed with both names.
@@ -1059,6 +1072,7 @@ async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; 
   const viaCode = movingProfile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, movingProfile.id) : null;
   const carried = await makeUser("ws-carried-parent");
   await prisma.familyLink.create({ data: { parentUserId: carried.id, studentUserId: placeholder, source: "CENTER_CODE" } });
+  if (movingProfile) await sendInvitation(ownerA.id, wsA, movingProfile.id);
   const invite = movingProfile ? await prisma.workspaceInvitation.findFirst({ where: { studentProfileId: movingProfile.id, status: "PENDING" } }) : null;
   const accepted = invite ? await acceptWorkspaceInvitation(prisma, child.id, invite.id) : null;
   const movedLink = await prisma.familyLink.findFirst({ where: { parentUserId: carried.id } });
@@ -1169,6 +1183,20 @@ async function workspaceStudents(fx: {
     );
   }
   const pendingFor = (profileId: string) => prisma.workspaceInvitation.findMany({ where: { studentProfileId: profileId, status: "PENDING" } });
+  // BUG8 (note 37, D-BUG8-1) OLD -> NEW 1: the add invites nobody — the account holding the number is
+  // asked "Is this you?" instead (check:phone-match). An invitation already sent still works: what
+  // follows reads one written by its only writer left, Invite again, which no screen offers.
+  check(
+    "BUG8: an add writes no invitation and no notice, whether or not an account holds the number",
+    (await prisma.workspaceInvitation.count({ where: { centerId: wsA } })) === 0 &&
+      (await prisma.notification.count({ where: { userId: student.id, kind: "WORKSPACE_INVITATION" } })) === 0,
+  );
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000);
+  const [sentMatched, sentUnmatched] = [
+    await inviteWorkspaceStudentAgain(prisma, ownerA.id, wsA, p1Profile, later(25)),
+    await inviteWorkspaceStudentAgain(prisma, ownerA.id, wsA, p5Profile, later(25)),
+  ];
+  check("Setup: the invitations sent before BUG8", sentMatched.ok && sentUnmatched.ok);
   const p1Pending = await pendingFor(p1Profile);
   check("A match writes one PENDING invitation, addressed to the account", p1Pending.length === 1 && p1Pending[0].targetUserId === student.id && p1Pending[0].centerId === wsA);
   check("No match writes no invitation", (await prisma.workspaceInvitation.count({ where: { studentProfileId: p5Profile } })) === 0);
@@ -1231,7 +1259,6 @@ async function workspaceStudents(fx: {
     "Invite again within 24 hours of the add is refused the same way either way (inviteTooSoon)",
     !soonMatched.ok && soonMatched.error === "inviteTooSoon" && !soonUnmatched.ok && soonUnmatched.error === "inviteTooSoon",
   );
-  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000);
   const againMatched = await inviteWorkspaceStudentAgain(prisma, ownerA.id, wsA, p1Profile, later(25));
   const againUnmatched = await inviteWorkspaceStudentAgain(prisma, ownerA.id, wsA, p5Profile, later(25));
   check("After the window it answers { ok: true } either way", againMatched.ok && againUnmatched.ok && JSON.stringify(againMatched) === JSON.stringify(againUnmatched));
@@ -1244,7 +1271,8 @@ async function workspaceStudents(fx: {
   const inviteRows = await prisma.auditLog.findMany({ where: { centerId: wsA, action: "workspace.student.invite", entityId: { in: [p1Profile, p5Profile] } } });
   check(
     "Invite again's audit rows have one shape either way",
-    inviteRows.length === 2 && new Set(inviteRows.map((row) => JSON.stringify([row.before, row.after]))).size === 1,
+    // BUG8: + the two that stand for the ones sent before it.
+    inviteRows.length === 4 && new Set(inviteRows.map((row) => JSON.stringify([row.before, row.after]))).size === 1,
   );
   check(`The window is ${INVITE_AGAIN_WINDOW_MS / 3_600_000} hours`, INVITE_AGAIN_WINDOW_MS === 24 * 3_600_000);
 
@@ -1332,6 +1360,7 @@ async function workspaceStudents(fx: {
   if (p6.ok) {
     const p6Placeholder = (await prisma.studentProfile.findUniqueOrThrow({ where: { id: p6.studentProfileId } })).userId;
     await prisma.studentProfile.create({ data: { userId: p6Placeholder, centerId: secondA, studentCode: `${STEM}-p6-${RUN}` } });
+    await inviteWorkspaceStudentAgain(prisma, ownerA.id, wsA, p6.studentProfileId, later(25));
     const p6Invitation = (await pendingFor(p6.studentProfileId))[0];
     const p6Accepted = p6Invitation ? await acceptWorkspaceInvitation(prisma, second.id, p6Invitation.id) : null;
     check(
@@ -1509,7 +1538,8 @@ async function workspaceStudents(fx: {
   check(
     "Every W8b action takes the actor from the session, never a posted user, and consults no centre matrix (static)",
     // AA9: + the parent edit and the parent code (T49, D-AA9-9); approved at AA13 (item 25).
-    exported.length === 10 &&
+    // BUG8 (D-BUG8-2): Edit replaces the parent edit; Invite again and Cancel invitation have no action any more.
+    exported.length === 8 &&
       exported.every(([body]) => /await getCurrentUser\(\)/.test(body) && /user\.id/.test(body)) &&
       !/formData\.get\(["'](userId|actorUserId|teacherId|targetUserId)/.test(studentActions + invitationActions) &&
       !/ctxCan\(|getTenantContext\(|requireExperience\(/.test(studentActions + invitationActions),
@@ -1517,9 +1547,10 @@ async function workspaceStudents(fx: {
   );
   const studentsModule = read("lib/db/workspace-students.ts");
   check(
-    "The match reads User.phone of an account with a login, never contactPhone, in the one statement every add runs (static)",
+    "The match reads User.phone of an account with a login, never contactPhone, in the one statement Invite again runs; an add runs none (static)",
     /u\."phone" = \$\{phone\} AND u\."authId" IS NOT NULL/.test(studentsModule) && !/contactPhone/i.test(studentsModule.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")) &&
-      (studentsModule.match(/await inviteIfMatched\(/g) ?? []).length === 2,
+      (studentsModule.match(/await inviteIfMatched\(/g) ?? []).length === 1 &&
+      /export async function inviteWorkspaceStudentAgain\([\s\S]*?await inviteIfMatched\(/.test(studentsModule),
   );
   check("The placeholder writes no global contact (static)", /email: null, phone: null, altPhone: null/.test(read("lib/db/identity.ts")));
   check(
@@ -1631,6 +1662,7 @@ async function workspaceMoney(fx: {
   const s2 = await addOne("m2", freshPhone());
   const s4 = await addOne("m4", freshPhone());
   const s3 = await addOne("m3", freshPhone()); // a workspace student never enrolled
+  await sendInvitation(owner.id, ws, s1);
   const invitation = await prisma.workspaceInvitation.findFirst({ where: { centerId: ws, targetUserId: loginStudent.id, status: "PENDING" } });
   const accepted = invitation ? await acceptWorkspaceInvitation(prisma, loginStudent.id, invitation.id) : null;
   for (const profile of [s1, s2, s4]) await enrolWorkspaceStudent(prisma, owner.id, ws, classId, profile);
@@ -2083,7 +2115,7 @@ async function workspaceMoney(fx: {
   );
   const workspaceUi = [page, read("components/teacher/workspaces/workspace-session-roster.tsx"), sessionActions].join("\n");
   check(
-    "The hidden method is listed nowhere: no workspace screen or action reads or offers payment methods (static)",
+    "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)",
     !/listActivePaymentMethods|PaymentMethodSelector|paymentMethods/.test(workspaceUi),
   );
   const settlementsSource = read("lib/db/settlements.ts");
@@ -2915,6 +2947,7 @@ async function workspaceAssessments(fx: W9Fixture) {
     const phone = freshPhone();
     await prisma.user.update({ where: { id: user.id }, data: { phone, authId: `${STEM}-auth-w9-${tag}-${RUN}` } });
     const added = await addWorkspaceStudent(prisma, teacher.id, ws, { ...PLACEHOLDER(`w9${tag}`), phone, gradeId: null }, { now });
+    if (added.ok) await sendInvitation(teacher.id, ws, added.studentProfileId);
     const invitation = await prisma.workspaceInvitation.findFirst({ where: { centerId: ws, targetUserId: user.id, status: "PENDING" } });
     const accepted = invitation ? await acceptWorkspaceInvitation(prisma, user.id, invitation.id) : null;
     return { user, profileId: added.ok ? added.studentProfileId : "", linked: accepted !== null && accepted.ok };
@@ -3804,7 +3837,8 @@ async function workspaceShareCodes(fx: {
   const w10Exported = [...teacherActions.matchAll(/export async function (\w+)\([\s\S]*?\n\}/g), ...joinActions.matchAll(/export async function (\w+)\([\s\S]*?\n\}/g)];
   check(
     "Every W10 action takes the actor from the session, never a posted user, and consults no centre matrix (static)",
-    w10Exported.length === 4 &&
+    // BUG8 (D-BUG8-1): no action makes a share code any more; Revoke, and the student's preview and redeem, stay.
+    w10Exported.length === 3 && !/createWorkspaceShareCode/.test(teacherActions) &&
       w10Exported.every(([body]) => /await getCurrentUser\(\)/.test(body) && /user\.id/.test(body)) &&
       !/formData\.get\(["'](userId|actorUserId|teacherId|targetUserId|usedByUserId)/.test(teacherActions + joinActions) &&
       !/ctxCan\(|getTenantContext\(|requireExperience\(/.test(teacherActions + joinActions),
@@ -4263,7 +4297,7 @@ async function workspaceAa10(fx: {
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
     select: { id: true },
   });
-  const sessionLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { now: morning });
+  const sessionLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { duration: "7d", now: morning });
   check("AA10: Share registration link succeeds on the owner's open session", sessionLink.ok, JSON.stringify(sessionLink));
   if (!sessionLink.ok) return;
   const linkRow = await prisma.workspaceJoinLink.findUniqueOrThrow({ where: { id: sessionLink.linkId } });
@@ -4273,7 +4307,7 @@ async function workspaceAa10(fx: {
       linkRow.codeHash === sha256(sessionLink.token) && !JSON.stringify(linkRow).includes(sessionLink.token),
   );
   check(
-    "AA10: a session link works until the session starts (by default)",
+    "AA10, BUG8: a session link never works past the session's start, whatever was chosen",
     linkRow.expiresAt.getTime() === cairoAt(today, 20, 0).getTime() && linkRow.sessionId === oneOffId && linkRow.classGroupId === null,
   );
   const createRow = await prisma.auditLog.findFirst({ where: { action: WORKSPACE_JOIN_AUDIT.create, entityId: sessionLink.linkId } });
@@ -4281,9 +4315,9 @@ async function workspaceAa10(fx: {
     "AA10: workspace.joinLink.create is audited — ids and the expiry, never the token",
     createRow !== null && forbiddenAuditKey(createRow.after) === null && !JSON.stringify(createRow).includes(sessionLink.token),
   );
-  const strangerLink = await createWorkspaceJoinLink(prisma, stranger.id, ws, { sessionId: oneOffId }, { now: morning });
+  const strangerLink = await createWorkspaceJoinLink(prisma, stranger.id, ws, { sessionId: oneOffId }, { duration: "7d", now: morning });
   await setPremium(teacher.id, null);
-  const lapsedLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { now: morning });
+  const lapsedLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { sessionId: oneOffId }, { duration: "7d", now: morning });
   await setPremium(teacher.id, inDays(30));
   check(
     "AA10: another teacher gets notFound; the owner without premium gets premiumRequired",
@@ -4363,9 +4397,15 @@ async function workspaceAa10(fx: {
   check("AA10: a student neither enrolled nor registered is still refused (notEnrolled — no walk-ins)", walkInCheckIn !== null && !walkInCheckIn.ok && walkInCheckIn.error === "notEnrolled");
 
   // ── 21d. A class link: enroll, or just one session ──────────────────────
-  const classLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { now: morning });
-  check("AA10: a class link works until the end of the class's last day", classLink.ok && classLink.expiresAt.getTime() === zonedDateTimeToUtc(dateKey(addDays(fx.classInput.endDate, 1)), 0, TZ).getTime());
+  const classEnd = zonedDateTimeToUtc(dateKey(addDays(fx.classInput.endDate, 1)), 0, TZ);
+  const classLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { duration: "7d", now: morning });
+  // BUG8 (note 36, D-BUG8-8) OLD -> NEW 3: "until the end of the class's last day" -> 1 day or 7 days.
+  check(
+    "BUG8: a class link works for 7 days (1 day is checked below), not until the class ends",
+    classLink.ok && classLink.expiresAt.getTime() === Math.min(morning.getTime() + 7 * 86_400_000, classEnd.getTime()) && classEnd.getTime() > morning.getTime() + 7 * 86_400_000,
+  );
   if (!classLink.ok || classSessions.length < 2) return;
+  await registrationLinkLengths(prisma, check, { teacherId: teacher.id, joinerId: joinerA.id, ws, classId, classEnd, now: morning, preview });
   const joinerB = await selfRegistered("aa10-b");
   const classPreview = await preview(joinerB.id, classLink.token);
   check(
@@ -4417,7 +4457,7 @@ async function workspaceAa10(fx: {
   );
   const own = await preview(teacher.id, sessionLink.token);
   check("AA10: the workspace's own teacher is refused (ownWorkspace)", !own.ok && own.error === "ownWorkspace");
-  const blockLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { now: morning });
+  const blockLink = await createWorkspaceJoinLink(prisma, teacher.id, ws, { classGroupId: classId }, { duration: "7d", now: morning });
   const joinerE = await selfRegistered("aa10-e");
   await prisma.studentBlock.create({ data: { centerId: ws, scope: "TEACHER", refId: teacher.id, blockedUserId: joinerE.id } });
   if (blockLink.ok) {

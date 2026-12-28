@@ -19,15 +19,14 @@ import { notify } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/format";
 import { joinLinkUrl, whatsAppShareUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKSPACE_JOIN_LINK_STATE } from "@/lib/validation/workspace-join-links";
+import { IDLE_WORKSPACE_JOIN_LINK_STATE, JOIN_LINK_DURATIONS } from "@/lib/validation/workspace-join-links";
 
 export type JoinLinkView = { id: string; createdAt: string; expiresAt: string };
 
 /**
  * "Share registration link" on a workspace class or session (AA10, T33,
- * D-AA10-5; docs/04 §11.63). **Share** makes a new link (how long it works:
- * until the session starts / the class ends, 1 day or 7 days — never longer
- * than the default) and shows it **once**: Copy link, Share (the phone's own
+ * D-AA10-5; docs/04 §11.63). **Share** makes a new link (it works for 1 day or
+ * 7 days, BUG8 — never past the session's start or the class's end) and shows it **once**: Copy link, Share (the phone's own
  * share sheet, when it has one) and WhatsApp. Below, the links that still
  * work, each with **Revoke** (no premium needed — it only withdraws). The
  * server decides owner, premium, archive and "still open"; the token is
@@ -134,12 +133,8 @@ export function WorkspaceJoinLinkCard({
             <Select
               id={`join-duration-${workspaceId}`}
               name="duration"
-              defaultValue="default"
-              options={[
-                { value: "default", label: t(`durations.default.${kind}`) },
-                { value: "1d", label: t("durations.1d") },
-                { value: "7d", label: t("durations.7d") },
-              ]}
+              defaultValue="7d"
+              options={JOIN_LINK_DURATIONS.map((value) => ({ value, label: t(`durations.${value}`) }))}
             />
           </Field>
           <Button type="submit" disabled={pending} className="h-11 w-full px-4 sm:w-auto">

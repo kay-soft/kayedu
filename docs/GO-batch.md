@@ -190,6 +190,8 @@ On the Privacy page, and as one line under the phone field at sign-up and in Acc
 
 > When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.
 
+*(BUG8, 28 Dec 2026: private teachers ask too, so the sentence is now "KayEdu shows you the centers **and private teachers** that registered a student with it. You choose which records are yours. **They** cannot see each other's records.")*
+
 A person who picks **Parent** at sign-up does not see this line. GO3B gives her one of her own.
 
 ## OLD -> NEW assertions allowed

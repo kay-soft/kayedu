@@ -46,7 +46,7 @@ import { pricePerStudent } from "@/lib/db/session-hours";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
-import { attendanceDisplay } from "@/lib/attendance-rules";
+import { ATTENDANCE_BADGE, attendanceDisplay } from "@/lib/attendance-rules";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -62,14 +62,6 @@ const STATUS_BADGE = {
   COMPLETED: "neutral",
   CANCELLED: "danger",
   RESCHEDULED: "warning",
-} as const;
-
-const ATTENDANCE_BADGE = {
-  PRESENT: "success",
-  LATE: "warning",
-  ABSENT: "danger",
-  // T5 — a live session's ABSENT row, or a drop-in's: not an absence.
-  NOT_ARRIVED: "neutral",
 } as const;
 
 /**

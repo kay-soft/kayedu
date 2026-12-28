@@ -196,6 +196,7 @@ export const ROUTES = {
   teacherWorkspaceSessions: (id: string) => `/teacher/workspaces/${id}/sessions`,
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
+  teacherWorkspaceStudent: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
   // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
   teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,

@@ -35,6 +35,14 @@ export const EXCLUDE_DROP_IN_NO_SHOWS = {
 /** What a roster, receipt or history shows for one row. */
 export type AttendanceDisplay = AttendanceStatus | "NOT_ARRIVED";
 
+/** Semantic colours (rule 8), wherever a teacher reads one student's row. */
+export const ATTENDANCE_BADGE = {
+  PRESENT: "success",
+  LATE: "warning",
+  ABSENT: "danger",
+  NOT_ARRIVED: "neutral",
+} as const satisfies Record<AttendanceDisplay, "success" | "warning" | "danger" | "neutral">;
+
 /** Rule 2: an ABSENT row on a live session — or a drop-in's, ever — reads "Not arrived". */
 export function attendanceDisplay(
   row: { isDropIn: boolean; attendanceStatus: AttendanceStatus },

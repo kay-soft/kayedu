@@ -59,12 +59,11 @@ test("one centre: every teacher page renders; a session opens with its note card
   // The seed's pending reschedule request (Y10) is listed, with Withdraw.
   await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();
-  // Z9 (D-Z09 item 1) old -> new: Sessions has no search and no date / range /
-  // status / grade filter; it opens on Today, then Upcoming, then Past (tabs with
-  // counts; below sm a "Show" select).
+  // BUG8 (note 36) old -> new: two tabs, My sessions (the next 6 and the last 3) and Requested, with a date
+  // filter and a Class filter; still no search and no status filter.
   await page.goto(`/${appLocale}/teacher/sessions`);
   await expectHealthy(page, appLocale);
-  for (const key of ["today", "upcoming", "past", "requested"]) {
+  for (const key of ["sessions", "requested"]) {
     await expect(
       page
         // Below sm the tab links stay in the DOM, hidden behind the "Show" select
@@ -75,20 +74,22 @@ test("one centre: every teacher page renders; a session opens with its note card
     ).toBeAttached();
   }
   await expect(page.locator("main").getByRole("searchbox")).toHaveCount(0);
-  await expect(page.locator('main input[name="date"], main select[name="status"], main select[name="gradeId"]')).toHaveCount(0);
+  await expect(page.locator('main select[name="status"], main select[name="gradeId"]')).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: msg("SessionList.next"), exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: msg("SessionList.past"), exact: true })).toBeVisible();
+  expect(await page.locator('main a[href*="/teacher/sessions/"]').count(), "nine sessions at most").toBeLessThanOrEqual(9);
+  // The date filter stays in the address.
+  await page.goto(`/${appLocale}/teacher/sessions?range=next30`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("heading", { name: msg("SessionList.next"), exact: true })).toHaveCount(0);
   // BUG5 (note 30): Requested lists the seed's pending reschedule request (Y10), with Withdraw.
   await page.goto(`/${appLocale}/teacher/sessions?tab=requested`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();
   await page.goto(`/${appLocale}/teacher/sessions`);
-  // The first session in Today, else Upcoming, else Past.
-  let firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
-  for (const tab of ["upcoming", "past"]) {
-    if (await firstSession.count()) break;
-    await page.goto(`/${appLocale}/teacher/sessions?tab=${tab}`);
-    firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
-  }
+  // The first session in Next, else in Last.
+  const firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
   if (await firstSession.count()) {
     await firstSession.click();
     await expect(page).toHaveURL(/\/teacher\/sessions\/[0-9a-f-]{36}$/);
@@ -158,21 +159,18 @@ test("@write Account: a refused save keeps the history choice, and the next Save
   }
 });
 
-// AA2 (T30): the second tab is a rolling 30 days — tomorrow through today + 30.
-test("@write Sessions: Next 30 days holds day 30 and not day 31, and its count follows", async ({ as, appLocale, msg }) => {
+// AA2 (T30): Next 30 days is a rolling 30 days — tomorrow through today + 30. BUG8 (note 36) old -> new:
+// a choice of the date filter, not a tab.
+test("@write Sessions: Next 30 days holds day 30 and not day 31", async ({ as, appLocale, msg }) => {
   const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
   const db = new PrismaClient();
   try {
     const last = await insertOneOffSession(db, tag, 30);
     const beyond = await insertOneOffSession(db, tag, 31);
     const page = await as("teacherDowntown");
-    await page.goto(`/${appLocale}/teacher/sessions?tab=upcoming`);
+    await page.goto(`/${appLocale}/teacher/sessions?range=next30`);
     await expectHealthy(page, appLocale);
-    const tab = page
-      .getByRole("link", { name: new RegExp(`^${escapeRegExp(msg("TeacherSessions.tabs.upcoming"))}`), includeHidden: true })
-      .first();
-    await expect(tab).toBeAttached();
-    await expect(page.getByText(msg("TeacherSessions.tabs.description.upcoming"), { exact: true })).toBeVisible();
+    await expect(page.getByText(msg("SessionList.presets.next30"), { exact: true }).first()).toBeVisible();
     // Day 30 is the last row of the list, so it may be on a later page.
     const links = page.locator("main");
     for (let step = 0; step < 10 && !(await links.getByText(last.title).count()); step += 1) {

@@ -5,16 +5,19 @@ import { displayName } from "@/lib/person-name";
 
 /**
  * What of a question leaves the server (GO3, D-GO3-2): the branch's name and
- * the name on its record. Who holds the record now, and when the branch wrote
- * the number, stay here.
+ * the name on its record — and, for a workspace, its teacher's name (BUG8,
+ * D-BUG8-1). Who holds the record now, and when the branch wrote the number,
+ * stay here.
  */
 export function phoneQuestionViews(questions: readonly PhoneQuestion[], locale: string): { questions: PhoneQuestionView[]; oneTeacher: boolean } {
   return {
-    questions: questions.map(({ recordId, kind, branch, person, forMe, forChild, childOfMine }) => ({
+    questions: questions.map(({ recordId, kind, branch, workspace, teacher, person, forMe, forChild, childOfMine }) => ({
       recordId,
       kind,
       forMe,
       forChild,
+      workspace,
+      teacher: teacher ? displayName(teacher, locale) : null,
       branch: branchName(branch, locale),
       person: displayName(person, locale),
       childOfMine,

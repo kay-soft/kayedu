@@ -14,6 +14,7 @@ import { workspaceTeacherNames } from "./notifications.ts";
 import { claimClassSeat } from "./reservations.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { lockPhone } from "./phone-release.ts";
+import { changeStudentPhone, type PhoneChangeChoice } from "./student-phone.ts";
 import { claimStudentCode } from "./students.ts";
 import { linkParentsOfProfile } from "./family-auto-link.ts";
 import { issueBranchCode, type FamilyRefusal, type IssuedCode } from "./parents.ts";
@@ -36,16 +37,18 @@ import {
  * (rule 4) with its own code — behind a **placeholder** `User` that never
  * holds a global contact (`createPlaceholderPerson`, D-W39 item 2).
  *
- * **One answer, matched or not (D-W27).** The typed phone is matched against
- * `User.phone` **only**, of an account with a login (`authId` set) — never
- * `contactPhone`, never another tenant's profile phone. A match writes a
- * PENDING `WorkspaceInvitation` and a `WORKSPACE_INVITATION` notice in the
- * add's own transaction; no match writes nothing more. The teacher's result,
- * the audit row and the rate-limit count are the same either way, and the
- * teacher's reads say only "Linked" or "Not linked" — never a pending
- * invitation, and never the account's name, email or id.
+ * **An add matches nobody (BUG8, D-BUG8-1).** Whoever holds the number is asked
+ * "Is this you?" the next time they open KayEdu, and decides
+ * (`lib/db/phone-questions.ts`, the rules every branch follows); a parent's
+ * number links the parent to this workspace alone
+ * (`lib/db/family-auto-link.ts`). Nothing is looked up here, so the teacher's
+ * answer cannot differ (D-W27), and their reads say only "Linked" or "Not
+ * linked" — never the account's name, email or id.
  *
- * **Accepting** moves the profile from its placeholder to the account and
+ * **Invitations are what linked a student before that.** One already sent can
+ * still be accepted or declined, and is withdrawn when the record gets another
+ * number or another holder. No screen sends a new one
+ * (`inviteWorkspaceStudentAgain`). **Accepting** moves the profile from its placeholder to the account and
  * removes the placeholder when it holds nothing else, in one transaction
  * (D-W39 item 7). This replaces "the claim merge path" (since Z13 a sign-up
  * links itself to a branch's person by phone or email, `lib/db/account-link.ts`
@@ -54,7 +57,7 @@ import {
  *
  * Authority is the workspace's own: `authorizeWrite` (owner, the
  * `workspace.students.manage` capability, premium now, not archived) on every
- * add, invitation and enrolment write; cancelling an invitation reduces
+ * add, edit, invitation and enrolment write; cancelling an invitation reduces
  * access, so it needs ownership only (the D-W37 precedent).
  */
 
@@ -66,7 +69,7 @@ const PENDING: WorkspaceInvitationStatus = "PENDING";
 const ACTIVE_ENROLLMENT: EnrollmentStatus = "ACTIVE";
 const LIVE_ENROLLMENT_STATUSES: EnrollmentStatus[] = ["ACTIVE", "BLOCKED"];
 
-/** D-W39 item 6: "Invite again" at most once per profile in this window (the add counts as the first invitation). */
+/** D-W39 item 6: "Invite again" at most once per profile in this window (the add counted as the first invitation). */
 export const INVITE_AGAIN_WINDOW_MS = 24 * 60 * 60_000;
 
 /** The audit actions this module writes — ids only (D-20). */
@@ -86,8 +89,8 @@ export const WORKSPACE_STUDENT_NAME_MAX = 60;
 // ── Matching and inviting ───────────────────────────────────────────────────
 
 /**
- * Match, invite and notify — **one statement, run on every add and every
- * "Invite again", match or not** (D-W27, D-W39 item 3). The account a phone
+ * Match, invite and notify — **one statement, run on every "Invite again",
+ * match or not** (D-W27, D-W39 item 3; an add runs it no more, D-BUG8-1). The account a phone
  * addresses is `User.phone` equal to the stored E.164 form, with a login
  * (`"authId" IS NOT NULL`); the workspace's own teacher and an account
  * already holding a profile in this workspace count as no match. GO2 (D-GO2):
@@ -97,7 +100,7 @@ export const WORKSPACE_STUDENT_NAME_MAX = 60;
  * the statement inserts the PENDING invitation and its `WORKSPACE_INVITATION`
  * notice (ids only; the database's payload CHECK applies, and the dedupe key
  * is `dedupeKeys.workspaceInvitation`); otherwise it inserts nothing. Because
- * the same single round trip runs either way, the add's timing does not
+ * the same single round trip runs either way, the answer's timing does not
  * depend on whether an account exists. The email hook (`EMAIL_ENABLED`, off)
  * is told of a written notice exactly as `notify` tells it.
  */
@@ -164,28 +167,45 @@ export type WorkspaceParentInput = {
   parentAltPhone: string | null;
 };
 
+const namePart = (value: string | null | undefined) => value?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
+
 function parentData(parent: WorkspaceParentInput | undefined) {
-  const trim = (value: string | null | undefined) => value?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
   return {
-    parentFirstName: trim(parent?.parentFirstName),
-    parentLastName: trim(parent?.parentLastName),
-    parentFirstNameAr: trim(parent?.parentFirstNameAr),
-    parentLastNameAr: trim(parent?.parentLastNameAr),
+    parentFirstName: namePart(parent?.parentFirstName),
+    parentLastName: namePart(parent?.parentLastName),
+    parentFirstNameAr: namePart(parent?.parentFirstNameAr),
+    parentLastNameAr: namePart(parent?.parentLastNameAr),
     parentPhone: normalizePhone(parent?.parentPhone),
     parentAltPhone: normalizePhone(parent?.parentAltPhone),
   };
 }
 
+type StudentFieldError = "rateLimited" | "invalidPhone" | "duplicatePhone" | "gradeNotFound" | "educationSystemNotFound" | "nameRequired";
+
 export type AddWorkspaceStudentResult =
   | { ok: true; studentProfileId: string }
-  | { ok: false; error: WorkspaceAuthError | "rateLimited" | "invalidPhone" | "duplicatePhone" | "gradeNotFound" | "educationSystemNotFound" | "nameRequired" };
+  | { ok: false; error: WorkspaceAuthError | StudentFieldError };
 
 type AddOptions = { now?: Date; source?: "typed" | "copied" };
 
+type Study = { gradeId: string | null; educationSystemId: string | null };
+
+/** A grade or an education system is an active one, or the one already on the record. */
+async function studyRefusal(db: Db, chosen: Study, kept?: Study): Promise<"gradeNotFound" | "educationSystemNotFound" | null> {
+  if (chosen.gradeId && chosen.gradeId !== kept?.gradeId) {
+    const grade = await db.catalogGrade.findUnique({ where: { id: chosen.gradeId }, select: { active: true } });
+    if (!grade?.active) return "gradeNotFound";
+  }
+  if (chosen.educationSystemId && chosen.educationSystemId !== kept?.educationSystemId) {
+    const system = await db.catalogEducationSystem.findUnique({ where: { id: chosen.educationSystemId }, select: { active: true } });
+    if (!system?.active) return "educationSystemNotFound";
+  }
+  return null;
+}
+
 /**
- * Adds a student to a workspace (D-W39 item 1). The result is `{ ok, studentProfileId }`
- * whether or not an account matched; the audit row is one shape; a match adds
- * only the invitation and its notice, inside the same transaction.
+ * Adds a student to a workspace (D-W39 item 1). Nobody is looked up, invited
+ * or told: whoever holds the number is asked when they open KayEdu (D-BUG8-1).
  */
 export async function addWorkspaceStudent(
   db: PrismaClient,
@@ -201,23 +221,15 @@ export async function addWorkspaceStudent(
   if (!(await checkRateLimits([{ name: "workspaceStudentAddPerUser", key: actorUserId }]))) {
     return { ok: false, error: "rateLimited" };
   }
-  const firstName = input.firstName.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX);
-  const lastName = input.lastName.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX);
+  const [firstName, lastName] = [namePart(input.firstName), namePart(input.lastName)];
   if (!firstName || !lastName) return { ok: false, error: "nameRequired" };
   // Z12 (D-Z12): the Arabic name, required by the form (a gate may omit it).
-  const firstNameAr = input.firstNameAr?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
-  const lastNameAr = input.lastNameAr?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
+  const [firstNameAr, lastNameAr] = [namePart(input.firstNameAr), namePart(input.lastNameAr)];
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, error: "invalidPhone" };
-  if (input.gradeId) {
-    const grade = await db.catalogGrade.findUnique({ where: { id: input.gradeId }, select: { active: true } });
-    if (!grade?.active) return { ok: false, error: "gradeNotFound" };
-  }
   const educationSystemId = input.educationSystemId ?? null;
-  if (educationSystemId) {
-    const system = await db.catalogEducationSystem.findUnique({ where: { id: educationSystemId }, select: { active: true } });
-    if (!system?.active) return { ok: false, error: "educationSystemNotFound" };
-  }
+  const badStudy = await studyRefusal(db, { gradeId: input.gradeId, educationSystemId });
+  if (badStudy) return { ok: false, error: badStudy };
 
   return db.$transaction(async (tx): Promise<AddWorkspaceStudentResult> => {
     const again = await regate(tx, actorUserId, workspaceId, now);
@@ -260,23 +272,127 @@ export async function addWorkspaceStudent(
       entityId: profile.id,
       after: { gradeId: input.gradeId, source: options.source ?? "typed" },
     });
-    await inviteIfMatched(tx, access, profile.id, phone);
     // AA9 (T8, T49): a parent phone here links the account that holds it.
     await linkParentsOfProfile(tx, { centerId: access.centerId, studentProfileId: profile.id, actorUserId });
     return { ok: true, studentProfileId: profile.id };
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
+export type WorkspaceStudentEdit = WorkspaceStudentInput & {
+  parent: WorkspaceParentInput;
+  /** The answer to "Whose is the new number?", once it was asked. */
+  phoneChange?: PhoneChangeChoice | null;
+};
+
+export type UpdateWorkspaceStudentResult =
+  | { ok: true }
+  | { ok: false; error: WorkspaceAuthError | StudentFieldError | "askWhose" | "recordChanged" }
+  | { ok: false; error: "tooManyPhoneChanges"; minutes: number };
+
+/**
+ * Edit on the student's own page (BUG8, note 37): the workspace's record —
+ * names, phone, grade, education system and the parent — in one save, under
+ * the gate of an add. A changed phone follows a branch's rule
+ * (`changeStudentPhone`, D-GO3-5): *Same student* or *Wrong person* once
+ * somebody has said "That's me" or "My child", at most `perHour` times an hour
+ * for one student. It also counts as an add, because a number typed here asks
+ * whoever holds it just the same. Refused, nothing of the form is saved.
+ * Audited: `student.phone.change`, and `workspace.student.parent` when the
+ * parent changed; never a value.
+ */
+export async function updateWorkspaceStudent(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  studentProfileId: string,
+  input: WorkspaceStudentEdit,
+  /** `perHour`: the value in force of `studentPhoneChangePerStudent` (lib/limits.ts). */
+  options: { perHour: number; now?: Date },
+): Promise<UpdateWorkspaceStudentResult> {
+  const now = options.now ?? new Date();
+  const gate = await authorizeWrite(db, actorUserId, workspaceId, STUDENTS, now);
+  if (!gate.ok) return gate;
+  const [firstName, lastName] = [namePart(input.firstName), namePart(input.lastName)];
+  if (!firstName || !lastName) return { ok: false, error: "nameRequired" };
+  const phone = normalizePhone(input.phone);
+  if (!phone) return { ok: false, error: "invalidPhone" };
+  const study = { gradeId: input.gradeId, educationSystemId: input.educationSystemId ?? null };
+  const parent = parentData(input.parent);
+
+  const kept = await db.studentProfile.findFirst({
+    where: scopedWhere(gate.access.centerId, { id: studentProfileId }),
+    select: { phone: true, gradeId: true, educationSystemId: true },
+  });
+  if (!kept) return { ok: false, error: "notFound" };
+  if (phone !== (normalizePhone(kept.phone) ?? kept.phone) && !(await checkRateLimits([{ name: "workspaceStudentAddPerUser", key: actorUserId }]))) {
+    return { ok: false, error: "rateLimited" };
+  }
+  const badStudy = await studyRefusal(db, study, kept);
+  if (badStudy) return { ok: false, error: badStudy };
+
+  return db.$transaction(async (tx): Promise<UpdateWorkspaceStudentResult> => {
+    const again = await regate(tx, actorUserId, workspaceId, now);
+    if (!again.ok) return again;
+    const centerId = again.access.centerId;
+    // One student per number inside the workspace, as at an add.
+    await lockPhone(tx, phone);
+    const duplicate = await tx.studentProfile.count({ where: scopedWhere(centerId, { phone, id: { not: studentProfileId } }) });
+    if (duplicate > 0) return { ok: false, error: "duplicatePhone" };
+    // The phone first, by its own rule: refused or still to be asked about, nothing is saved.
+    const changed = await changeStudentPhone(
+      tx,
+      { centerId, studentProfileId, phone, choice: input.phoneChange ?? null, actorUserId, perHour: options.perHour },
+      now,
+    );
+    if (!changed.ok) return changed;
+    await tx.studentProfile.updateMany({
+      where: scopedWhere(centerId, { id: studentProfileId }),
+      data: { firstName, lastName, firstNameAr: namePart(input.firstNameAr), lastNameAr: namePart(input.lastNameAr), ...study },
+    });
+    await writeParent(tx, { centerId, studentProfileId, actorUserId, parent });
+    return { ok: true };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
 export type WorkspaceParentResult = { ok: true } | { ok: false; error: WorkspaceAuthError | "notFound" };
 
 /**
- * AA9 (T49, D-AA9): the teacher edits a workspace student's parent block from
- * the student's card — the workspace's own record (rule 4), under the same
- * write gate as an add (owner, `workspace.students.manage`, premium, not
- * archived). Audited `workspace.student.parent` (which fields are set, never
- * a value); a parent phone saved here links the account that holds it (T8),
- * and opens this workspace alone; one taken off closes what it opened here
- * (GO3B, D-GO3B-6) — on the same transaction.
+ * The parent block of one record, on the caller's transaction: written and
+ * audited when it changed, and then the parent's number does what it does
+ * everywhere (`linkParentsOfProfile` — also with none left, so a number taken
+ * off closes what it opened here, D-GO3B-6). False when the record is not this
+ * workspace's.
+ */
+async function writeParent(
+  tx: Tx,
+  { centerId, studentProfileId, actorUserId, parent }: { centerId: string; studentProfileId: string; actorUserId: string; parent: ReturnType<typeof parentData> },
+): Promise<boolean> {
+  const before = await tx.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId }),
+    select: { parentFirstName: true, parentLastName: true, parentFirstNameAr: true, parentLastNameAr: true, parentPhone: true, parentAltPhone: true },
+  });
+  if (!before) return false;
+  if ((Object.keys(parent) as (keyof typeof parent)[]).some((field) => parent[field] !== before[field])) {
+    await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data: parent });
+    // Which fields are set, never a value. The keys are not the contact fields' own names:
+    // those are forbidden audit keys (D-20), and writeAuditRow refuses the whole row on the key alone.
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId,
+      action: WORKSPACE_STUDENT_AUDIT.parent,
+      entityType: "StudentProfile",
+      entityId: studentProfileId,
+      after: { parentNameSet: Boolean(parent.parentFirstName), parentPhoneSet: Boolean(parent.parentPhone), parentAltPhoneSet: Boolean(parent.parentAltPhone) },
+    });
+  }
+  await linkParentsOfProfile(tx, { centerId, studentProfileId, actorUserId });
+  return true;
+}
+
+/**
+ * AA9 (T49, D-AA9): the parent block alone, under the write gate of an add.
+ * Edit on the student's page saves it with everything else
+ * (`updateWorkspaceStudent`); both write it through `writeParent`.
  */
 export async function updateWorkspaceStudentParent(
   db: PrismaClient,
@@ -291,22 +407,8 @@ export async function updateWorkspaceStudentParent(
   return db.$transaction(async (tx): Promise<WorkspaceParentResult> => {
     const again = await regate(tx, actorUserId, workspaceId, now);
     if (!again.ok) return again;
-    const centerId = again.access.centerId;
-    const data = parentData(parent);
-    const updated = await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data });
-    if (updated.count !== 1) return { ok: false, error: "notFound" };
-    // Which fields are set, never a value. The keys are not the contact fields' own names:
-    // those are forbidden audit keys (D-20), and writeAuditRow refuses the whole row on the key alone.
-    await writeAuditRow(tx, {
-      centerId,
-      actorUserId,
-      action: WORKSPACE_STUDENT_AUDIT.parent,
-      entityType: "StudentProfile",
-      entityId: studentProfileId,
-      after: { parentNameSet: Boolean(data.parentFirstName), parentPhoneSet: Boolean(data.parentPhone), parentAltPhoneSet: Boolean(data.parentAltPhone) },
-    });
-    await linkParentsOfProfile(tx, { centerId, studentProfileId, actorUserId });
-    return { ok: true };
+    const written = await writeParent(tx, { centerId: again.access.centerId, studentProfileId, actorUserId, parent: parentData(parent) });
+    return written ? { ok: true } : { ok: false, error: "notFound" };
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
@@ -366,7 +468,10 @@ export type InviteAgainResult =
   | { ok: false; error: WorkspaceAuthError | "rateLimited" | "inviteTooSoon" | "alreadyLinked" };
 
 /**
- * "Invite again" (D-W39 item 6), on an unlinked profile at most once per
+ * "Invite again" (D-W39 item 6) — **no screen offers it since BUG8**: the
+ * holder of the number is asked instead (D-BUG8-1). It is what sent the
+ * invitations still waiting, and `check:workspaces` holds their rules through
+ * it. On an unlinked profile, at most once per
  * `INVITE_AGAIN_WINDOW_MS` — measured from the profile's last add or invite
  * audit row, the only thing stored about an attempt with no match. Cancels any
  * older PENDING invitation, then matches again. One answer either way.
@@ -426,9 +531,10 @@ export type CancelInvitationResult = { ok: true } | { ok: false; error: "notFoun
 
 /**
  * The teacher withdraws whatever invitation is pending for a profile (D-W39
- * item 7). Offered on every unlinked profile and answered identically whether
- * or not one was pending, so it says nothing about a match. Reducing access,
- * so neither premium nor "not archived" is required.
+ * item 7), answered identically whether or not one was pending, so it says
+ * nothing about a match. Reducing access, so neither premium nor "not
+ * archived" is required. No screen offers it since BUG8: another number on
+ * the record withdraws the invitation.
  */
 export async function cancelWorkspaceInvitation(
   db: PrismaClient,
@@ -623,13 +729,21 @@ export async function pendingWorkspaceInvitations(
   userId: string,
   /** Z12: the reader's page language (the teacher's name). */
   locale: string = "en",
+  /**
+   * BUG8: the records "Is this you?" is asking about already — one card for each
+   * record. Asked only when an invitation waits, so nobody else pays for it.
+   */
+  askedAbout: () => Promise<readonly string[]> = async () => [],
 ): Promise<PendingWorkspaceInvitation[]> {
-  const rows = await db.workspaceInvitation.findMany({
+  const waiting = await db.workspaceInvitation.findMany({
     where: pendingForUser(userId),
     orderBy: { createdAt: "desc" },
     take: 20,
-    select: { id: true, centerId: true, createdAt: true, center: { select: { name: true } } },
+    select: { id: true, centerId: true, studentProfileId: true, createdAt: true, center: { select: { name: true } } },
   });
+  if (waiting.length === 0) return [];
+  const asked = await askedAbout();
+  const rows = waiting.filter((row) => !asked.includes(row.studentProfileId));
   const teachers = await workspaceTeacherNames(db, rows.map((row) => row.centerId), locale);
   return rows.map((row) => ({
     id: row.id,
@@ -752,6 +866,7 @@ export type WorkspaceStudentRow = {
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
+  educationSystemId: string | null;
   educationSystem: { nameAr: string; nameEn: string } | null;
   active: boolean;
   linked: boolean;
@@ -770,6 +885,7 @@ function toStudentRow(row: {
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
+  educationSystemId: string | null;
   educationSystem: { nameAr: string; nameEn: string } | null;
   active: boolean;
   user: { authId: string | null };
@@ -791,6 +907,7 @@ function toStudentRow(row: {
     phone: row.phone,
     gradeId: row.gradeId,
     grade: row.grade,
+    educationSystemId: row.educationSystemId,
     educationSystem: row.educationSystem,
     active: row.active,
     linked: row.user.authId !== null,
@@ -816,6 +933,7 @@ const STUDENT_ROW_SELECT = {
   phone: true,
   gradeId: true,
   grade: GRADE_NAME,
+  educationSystemId: true,
   educationSystem: GRADE_NAME,
   active: true,
   // Only whether a login exists — never the account's name, email or id.
@@ -829,6 +947,12 @@ const STUDENT_ROW_SELECT = {
   parentAltPhone: true,
   _count: { select: { enrollments: { where: { status: ACTIVE_ENROLLMENT, classGroup: { active: true } } } } },
 } satisfies Prisma.StudentProfileSelect;
+
+/** One of the workspace's students, by its own `centerId` — another tenant's id is not found. */
+export async function findWorkspaceStudent(db: Db, centerId: string, studentProfileId: string): Promise<WorkspaceStudentRow | null> {
+  const row = await db.studentProfile.findFirst({ where: scopedWhere(centerId, { id: studentProfileId }), select: STUDENT_ROW_SELECT });
+  return row ? toStudentRow(row) : null;
+}
 
 /** The workspace's students, by name. */
 export async function listWorkspaceStudents(db: Db, centerId: string): Promise<WorkspaceStudentRow[]> {

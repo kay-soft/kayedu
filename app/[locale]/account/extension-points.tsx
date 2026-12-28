@@ -69,7 +69,7 @@ import { catalogLabel } from "@/lib/catalog";
 export type AccountSectionProps = { user: User };
 
 /**
- * Account → "Centers with your number" (GO3, D-GO3-2/-4/-8/-9): the records this
+ * Account → "Records with your number" (GO3, D-GO3-2/-4/-8/-9): the records this
  * account is asked about, the "Not me" answers that can still be undone, "Send
  * it to your centers?", and a parent's "I also study at a center". Nothing while
  * none of the four applies.
@@ -118,6 +118,7 @@ export async function PhoneRecordsSection({ user }: AccountSectionProps) {
                 <li key={answer.answerId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <p className="text-sm font-medium break-words text-text-primary">{branchName(answer.branch, locale)}</p>
+                    {answer.teacher ? <p className="text-sm break-words text-text-secondary">{t("privateWith", { teacher: displayName(answer.teacher, locale) })}</p> : null}
                     <p className="text-sm break-words text-text-secondary">{displayName(answer.person, locale)}</p>
                     <p className="text-xs text-text-muted">{t("account.until", { date: formatDate(answer.until, locale) })}</p>
                   </div>

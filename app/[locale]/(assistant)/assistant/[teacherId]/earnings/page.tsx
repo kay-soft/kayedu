@@ -6,10 +6,17 @@ import { EarningsView } from "@/components/teacher/earnings/earnings-view";
 import { PageHeader } from "@/components/shared/page-header";
 import { getAssistantScope, scopeBranches, scopeWorkspaces } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
-import { earningsClassLabels, teacherEarnings, type EarningsSource } from "@/lib/db/teacher-earnings";
+import {
+  earningsClassLabels,
+  earningsParts,
+  partSources,
+  summarizeEarnings,
+  teacherEarnings,
+  type EarningsSource,
+} from "@/lib/db/teacher-earnings";
 import { ROUTES } from "@/lib/routes";
 import { commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
-import { parseEarningsPeriod } from "@/lib/validation/earnings";
+import { EARNINGS_PARTS, parseEarningsPart, parseEarningsPeriod } from "@/lib/validation/earnings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Earnings");
@@ -25,6 +32,8 @@ export async function generateMetadata(): Promise<Metadata> {
  * the stricter of the branch's teacher window and `teacherHistoryDays` at a
  * branch, `teacherHistoryDays` in a workspace. **No paid-out split** — an
  * assistant never sees a settlement. Without `analytics.view` anywhere, a 404.
+ * BUG8 (note 38): in the same parts, of which an assistant has only the ones they
+ * were given — never Workbooks and codes, nor the money by payment method.
  */
 export default async function AssistantEarningsPage({
   params,
@@ -40,7 +49,8 @@ export default async function AssistantEarningsPage({
   const workspaces = scopeWorkspaces(scope, "analytics.view");
   if (branches.length === 0 && workspaces.length === 0) notFound();
 
-  const choice = parseEarningsPeriod(await searchParams);
+  const query = await searchParams;
+  const choice = parseEarningsPeriod(query);
   const [t, locale] = await Promise.all([getTranslations("Earnings"), getLocale()]);
   const now = new Date();
   const sources: EarningsSource[] = [
@@ -62,7 +72,12 @@ export default async function AssistantEarningsPage({
     })),
   ];
   const result = await teacherEarnings(prisma, scope.acting.teacherUserId, sources, choice, now);
-  const classLabels = await earningsClassLabels(prisma, result.sources, locale);
+  const totals = earningsParts(result.sources, null);
+  const parts = EARNINGS_PARTS.filter((key) => totals[key] !== null);
+  const asked = parseEarningsPart(query.part);
+  const part = parts.includes(asked) ? asked : "all";
+  const shown = partSources(result.sources, part);
+  const classLabels = part === "all" ? {} : await earningsClassLabels(prisma, shown, locale);
   const todayIso = dateKey(todayInTimezone(commonTimeZone(sources.map((source) => source.timeZone)), now));
 
   return (
@@ -71,11 +86,14 @@ export default async function AssistantEarningsPage({
       <EarningsView
         audience="assistant"
         choice={choice}
-        invalid={choice.invalid}
         todayIso={todayIso}
-        resetHref={ROUTES.assistantEarnings(teacherId)}
-        sources={result.sources}
-        summary={result.summary}
+        basePath={ROUTES.assistantEarnings(teacherId)}
+        part={part}
+        parts={parts}
+        totals={totals}
+        places={result.sources}
+        sources={shown}
+        summary={summarizeEarnings(shown)}
         classLabels={classLabels}
       />
     </div>

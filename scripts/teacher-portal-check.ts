@@ -18,7 +18,8 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { classRequestPayload, readClassRequest, readSessionRequest, requestsAllowed, sessionRequestPayload } from "../lib/teacher-requests.ts";
-import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema, ALL_WORKSPACES_PLACE } from "../lib/validation/teacher.ts";
+import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, teacherSessionTabSchema, ALL_WORKSPACES_PLACE } from "../lib/validation/teacher.ts";
+import { SESSIONS_AROUND, TEACHER_UPCOMING_DAYS } from "../lib/validation/session-list.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -43,6 +44,7 @@ import { can } from "../lib/auth/permissions.ts";
 import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
 import { addDays, startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 import { branchesPopUpCases, sessionCutCases, teacherAddsStudentsCases } from "./lib/bug5-cases.ts";
+import { teacherSessionsPageCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -356,9 +358,9 @@ function checkRequestDirectoryAndForms(): void {
 }
 
 /**
- * Z9 (D-Z09) — static (no database). Old -> new (allowed by Z9): the Sessions
- * page's student search and date / range / status / grade filters are removed;
- * it opens on Today, then Next 30 days (key `upcoming`; 14 days until AA2), then Past. The session page offers
+ * Z9 (D-Z09) — static (no database). BUG8 (note 36, D-BUG8-7), old -> new: the
+ * Sessions page opens on the next 6 and the last 3 instead of the Today, Next 30
+ * days and Past tabs, and has a date filter and a class filter again. The session page offers
  * "Add exam for this session" beside "Add homework", under the same gate; the
  * nav item reads "Centers profile".
  */
@@ -367,17 +369,25 @@ function checkSessionsTabsAndSessionEntries(): void {
   const read = (path: string) => readFileSync(path, "utf8");
   const page = read("app/[locale]/(teacher)/teacher/sessions/page.tsx");
   check(
-    "Z9, AA2 (T30): the tabs are Today, Next 30 days, Past in that order; no tab (or an unknown one) is Today; the window is a rolling 30 days",
-    TEACHER_SESSION_TABS.join(",") === "today,upcoming,past" && teacherSessionTabSchema.parse({}).tab === "today" &&
-      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 30 &&
-      /upcoming: \{ from: addDays\(today, 1\), to: addDays\(today, TEACHER_UPCOMING_DAYS\) \}/.test(page),
+    "BUG8 (note 36): two tabs, My sessions and Requested; no tab (or an unknown one) is My sessions; it opens on the next 6 and the last 3; Next 30 days is a rolling 30 days",
+    TEACHER_SESSION_TABS.join(",") === "sessions,requested" && teacherSessionTabSchema.parse({}).tab === "sessions" &&
+      teacherSessionTabSchema.parse({ tab: "x" }).tab === "sessions" && TEACHER_UPCOMING_DAYS === 30 &&
+      SESSIONS_AROUND.next === 6 && SESSIONS_AROUND.past === 3 && SESSIONS_AROUND.cancelled && /size: SESSIONS_AROUND/.test(page),
   );
-  // AA10 (T32) OLD -> NEW (not protected — a UI filter): "no date, range, status
-  // or grade filter" -> "no date, range or status filter, and no student search";
-  // Grade and System came back with the Place filter (D-AA10-2).
+  // BUG8 (note 36) OLD -> NEW (not protected — a UI filter): "no date, range or
+  // status filter" -> "the shared date filter and a class filter; still no status
+  // filter and no student search" (Grade and System are AA10's, D-AA10-2).
   check(
-    "Z9, AA10: the Sessions page has no student search and no date, range or status filter (Grade and System are AA10's)",
-    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|studentQuery|name="(date|range|status)"/.test(page),
+    "BUG8: the Sessions page has the shared date filter and a Class filter, kept in the address with the others; still no student search and no status filter",
+    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|studentQuery|name="status"/.test(page) &&
+      /<SessionDateFilter dates=\{dates\}/.test(page) && /parseSessionDates\(rawParams\)/.test(page) &&
+      /const kept = \{ place, class: classId, grade: gradeId, system: systemId \}/.test(page) &&
+      /sessionListHref\(ROUTES\.teacherSessions, dates, \{ tab: requested \? "requested" : null, \.\.\.kept \}/.test(page) &&
+      /keep=\{\{ \.\.\.kept, \.\.\.sessionDatesValue\(dates\) \}\}/.test(page),
+  );
+  check(
+    "BUG8: a class in the address counts only when it is one of the classes read for this teacher at the places shown",
+    /ownClassFilterOptions\(prisma, ctx\.center\.id, ctx\.user\.id\)/.test(page) && /classes\.some\(\(row\) => row\.id === rawParams\.class\) \? rawParams\.class! : null/.test(page),
   );
   // AA10 (T32, D-AA10-2): All lists branch and workspace sessions together — a
   // union of per-place reads, each workspace under its own context.
@@ -410,8 +420,8 @@ function checkSessionsTabsAndSessionEntries(): void {
       /scoped\(ctx\)/.test(page) && !/centerId: \{ in:/.test(page),
   );
   check(
-    "Z9: Past is bounded by the teacher's own history preference (U6), newest first",
-    /teacherPortalHistoryFloor\(ctx, now\)/.test(page) && /searchLatest\(/.test(page) && /tab === "past" \? -1 : 1/.test(page),
+    "Z9, BUG8: every list is bounded by the teacher's own history preference (U6); the last sessions are read newest first",
+    /const floor = teacherPortalHistoryFloor\(ctx, now\)/.test(page) && /searchLatest\(/.test(page) && /size: SESSIONS_AROUND, floor, timeZone, now/.test(page),
   );
   const linked = read("app/[locale]/(teacher)/teacher/assessments/linked-assessments.tsx");
   check(
@@ -432,8 +442,9 @@ function checkSessionsTabsAndSessionEntries(): void {
     profileItem?.labelKey === "profile" && en.Nav.profile === "Centers profile" && ar.Nav.profile === "ملف المراكز",
   );
   check(
-    "AA2 (T30): the second tab reads Next 30 days / الثلاثون يومًا القادمة",
-    en.TeacherSessions.tabs.upcoming === "Next 30 days" && ar.TeacherSessions.tabs.upcoming === "الثلاثون يومًا القادمة",
+    // BUG8 (D-BUG8-7): a quick choice of the date filter now, with the same words.
+    "AA2 (T30), BUG8: the date filter's quick choice reads Next 30 days / الثلاثون يومًا القادمة",
+    en.SessionList.presets.next30 === "Next 30 days" && ar.SessionList.presets.next30 === "الثلاثون يومًا القادمة",
   );
   const studentsPage = read("app/[locale]/(teacher)/teacher/students/page.tsx");
   check(
@@ -471,6 +482,7 @@ async function main() {
   sessionCutCases(check);
   branchesPopUpCases(check);
   await teacherAddsStudentsCases(prisma, check);
+  await teacherSessionsPageCases(prisma, check);
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry
   // (docs/03-build-order.md M12's backfill) — passed explicitly here so this

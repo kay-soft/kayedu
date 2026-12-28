@@ -257,6 +257,25 @@ async function moveRowsOfUser(tx: Tx, { centerId, fromUserId, toUserId }: Record
 }
 
 /**
+ * BUG8 (D-BUG8-4): what a workspace once handed out for this record — an
+ * invitation still waiting, a share code not used — was meant for whoever held
+ * the record then. It ends when the record changes hands, so "Wrong person"
+ * cannot be answered with an old code. The new holder has a record here now, so
+ * an invitation to them ends too (the W8b move's own rule). A branch has neither.
+ */
+async function withdrawWorkspaceOffers(tx: Tx, { centerId, studentProfileId, toUserId }: RecordMove): Promise<void> {
+  const now = new Date();
+  await tx.workspaceInvitation.updateMany({
+    where: scopedWhere(centerId, { status: "PENDING" as const, OR: [{ studentProfileId }, { targetUserId: toUserId }] }),
+    data: { status: "CANCELLED", respondedAt: now },
+  });
+  await tx.workspaceShareCode.updateMany({
+    where: scopedWhere(centerId, { studentProfileId, usedAt: null, revokedAt: null }),
+    data: { revokedAt: now },
+  });
+}
+
+/**
  * Moves one branch's student record to another person, on the caller's
  * transaction, **only if it still sits on `fromUserId`** (a concurrent move
  * finds nothing: false, and the caller stops). Its own columns are untouched —
@@ -268,6 +287,7 @@ export async function moveStudentRecord(tx: Tx, move: RecordMove, options: { act
     data: { userId: move.toUserId },
   });
   if (moved.count !== 1) return false;
+  await withdrawWorkspaceOffers(tx, move);
   await moveRowsOfUser(tx, move);
   const left = await tx.user.findUniqueOrThrow({
     where: { id: move.fromUserId },

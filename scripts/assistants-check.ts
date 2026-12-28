@@ -580,14 +580,15 @@ function workspaceStatics(assistantSurface: string[], scopeSource: string, loade
     workspaceWriteCallers.map((file) => relative(ROOT, file)).join(", "),
   );
   const forbidden =
-    /\b(createWorkspace|createWorkspaceClass|updateWorkspaceClass|setWorkspaceClassActive|deleteWorkspaceClass|writeWorkspaceClassSlot|createWorkspaceSession|rescheduleWorkspaceSession|cancelWorkspaceSession|deleteWorkspaceSession|renameWorkspace|archiveWorkspace|unarchiveWorkspace|addWorkspaceStudent|copyWorkspaceStudent|inviteWorkspaceStudentAgain|cancelWorkspaceInvitation|enrolWorkspaceStudent|removeWorkspaceEnrollment|createSessionSettlement|createPeriodSettlement|approveSettlement|paySettlement)\(|@\/app\/\[locale\]\/\(teacher\)\/teacher\/workspaces\/(actions|student-actions|session-actions)"/;
+    /\b(createWorkspace|createWorkspaceClass|updateWorkspaceClass|setWorkspaceClassActive|deleteWorkspaceClass|writeWorkspaceClassSlot|createWorkspaceSession|rescheduleWorkspaceSession|cancelWorkspaceSession|deleteWorkspaceSession|renameWorkspace|archiveWorkspace|unarchiveWorkspace|addWorkspaceStudent|updateWorkspaceStudent|updateWorkspaceStudentParent|issueWorkspaceParentCode|workspaceStudentPage|copyWorkspaceStudent|inviteWorkspaceStudentAgain|cancelWorkspaceInvitation|enrolWorkspaceStudent|removeWorkspaceEnrollment|createSessionSettlement|createPeriodSettlement|approveSettlement|paySettlement)\(|@\/app\/\[locale\]\/\(teacher\)\/teacher\/workspaces\/(actions|student-actions|session-actions)"/;
   const reaching = assistantSurface.filter((file) => forbidden.test(stripComments(readSource(file))));
   check(
     "The assistant surface never reaches a workspace creation, class, session, student, invitation, settings or settlement writer, nor the teacher's workspace actions",
     reaching.length === 0,
     reaching.map((file) => relative(ROOT, file)).join(", "),
   );
-  const listCallers = assistantSurface.filter((file) => /<WorkspaceSessionList/.test(readSource(file)));
+  // BUG8: the list and its date filter are one component now, `WorkspaceSessions`.
+  const listCallers = assistantSurface.filter((file) => /<WorkspaceSessions\b/.test(readSource(file)));
   check(
     "The assistant's session lists are read-only (writable={false}) and link to the assistant's own session page",
     listCallers.length === 2 &&

@@ -215,8 +215,11 @@ export async function workspacesEnrolledNow(db: Db, teacherId: string, now: Date
  */
 export function teacherSessionListWhere(filters: {
   teacherId: string;
-  from: Date;
-  to: Date;
+  /** BUG8: no days = the caller's read adds its own (`sessionListAt`). */
+  from?: Date;
+  to?: Date;
+  /** BUG8 (note 36): one class — found among the teacher's own first (`ownClassFilterOptions`). */
+  classGroupId?: string | null;
   gradeId?: string | null;
   /** AA10 (T32): the education system, read like the grade. */
   educationSystemId?: string | null;
@@ -240,7 +243,8 @@ export function teacherSessionListWhere(filters: {
   }
   const where: Prisma.SessionWhereInput = {
     teacherId: filters.teacherId,
-    date: { gte: filters.from, lte: filters.to },
+    ...(filters.from || filters.to ? { date: { gte: filters.from, lte: filters.to } } : {}),
+    ...(filters.classGroupId ? { classGroupId: filters.classGroupId } : {}),
     AND: and,
   };
 
@@ -254,6 +258,20 @@ export function teacherSessionListWhere(filters: {
   }
 
   return where;
+}
+
+/**
+ * The classes a session list can be narrowed to at one place (BUG8, note 36): the
+ * teacher's own there, and any they have taught a session of — running ones
+ * first. Names only; a branch's own names win (`sessionLabelSelect`).
+ */
+export function ownClassFilterOptions(db: Db, centerId: string, teacherId: string) {
+  const { subject, grade, educationSystem } = sessionLabelSelect(centerId);
+  return db.classGroup.findMany({
+    where: scopedWhere(centerId, { OR: [{ teacherId }, { sessions: { some: { centerId, teacherId } } }] }),
+    orderBy: [{ active: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+    select: { id: true, active: true, subject, grade, educationSystem },
+  });
 }
 
 // ── Students: everyone this teacher has ever taught, at this center ────────

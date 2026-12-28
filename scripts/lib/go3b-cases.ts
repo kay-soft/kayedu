@@ -455,10 +455,14 @@ async function myChildCases(prisma: PrismaClient, check: Check) {
     const both = await w.person("both", { intent: "PARENT", phone: number });
     await prisma.user.update({ where: { id: both.id }, data: { alsoStudiesAt: new Date() } });
     const record = await w.studentAt(a, { first: "Ali", phone: number });
-    await w.studentAt(workspace, { first: "Ali", phone: number });
+    const privately = await w.studentAt(workspace, { first: "Ali", phone: number });
     const three = await w.asked(both);
     await w.notMine(both, record);
-    check("GO3B: a parent who also studies gets three answers, and Not me says no to both; a workspace is never asked about", sameJson(three, ["a/Ali:me+child"]) && (await w.asked(both)).length === 0);
+    const left = await w.asked(both);
+    await w.notMine(both, privately);
+    // BUG8 (note 37, D-BUG8-1) OLD -> NEW 2: "a workspace is never asked about" -> by the same rules, each record on its own.
+    check("GO3B, BUG8: a parent who also studies gets three answers, and Not me says no to both; a workspace asks the same, for its own record alone",
+      sameJson(three, ["a/Ali:me+child", "w/Ali:me+child"]) && sameJson(left, ["w/Ali:me+child"]) && (await w.asked(both)).length === 0);
 
     const mother = async (tag: string) => {
       const phone = await w.freePhone();

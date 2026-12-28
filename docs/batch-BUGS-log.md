@@ -17,13 +17,14 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
 | BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3); then the three founder decisions in "BUG6 follow-up" | done |
 | BUG7 | 33, 34, 35 | Exam sessions beside revisions, with their own cut; an online exam only for whoever is checked in; orange exams on the calendars; an exam screen that keeps its time and its buttons in place | `20270104090000_bug7_session_kind_exam`, `20270104090100_bug7_exam_session` | A session may be an Exam; an attached exam opens by check-in, not enrolment (allowed, OLD → NEW 1, 2) | done |
+| BUG8 | 36, 37, 38 | Short session lists with a date and a class filter; a registration link for 1 or 7 days; a private student's own page; That's me and My child ask about private classes too, with no new invitations or share codes; Earnings in parts that add up | None | A private student also joins by That's me; a workspace asks too; a link lasts 1 or 7 days (allowed, OLD → NEW 1, 2, 3); and the test BUG1B proposed was renamed | done |
 
 ## Needs your approval
 
-1. **BUG1B, a test's name that is no longer fully true.** It still passes and was not edited.
+1. **BUG1B, a test's name that is no longer fully true. Approved and done** (at BUG8, 28 Dec 2026): only the name changed, the check itself is as it was.
    - File and test: `scripts/workspaces-check.ts`, "The hidden method is listed nowhere: no workspace screen or action reads or offers payment methods (static)".
    - Why: in a teacher's private workspace, a refund from before BUG1 says "Not recorded". It can now be given its method, so the dialog there offers Cash, the workspace's one method. Recording a payment, a sale or a refund still offers none.
-   - Proposed name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
+   - New name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
 
 2. **BUG4, another name that was no longer fully true. Approved and done** (27 Dec 2026): only the name changed, the check itself is as it was.
    - File and test: `scripts/public-check.ts`, "a guest's teacher photo needs a listed class there (no probing who works where)".
@@ -39,6 +40,11 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - What: on the student's own schedule and calendar, a booked single session in a private class shows the internal room's name. It is so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page hide it.
    - Why it needs you: you asked that nothing else changes. No test forbids the fix.
    - Proposed: hide it there too, on both pages, with a case like the parent's.
+
+5. **BUG8, old code that no screen uses any more.** Nothing was removed; this is a proposal.
+   - What: the functions behind Invite again, Cancel invitation and Share code (`inviteWorkspaceStudentAgain`, `cancelWorkspaceInvitation`, `createWorkspaceShareCode`), and later the invitation card on the hub and the page `/workspace-join`.
+   - Why they are still there: codes and invitations already sent must work, and the tests use these functions to make such old ones. A share code lives 7 days; an invitation waits until it is answered.
+   - Proposed: remove the three functions in a small prompt a month after the release, and the card and the page once no invitation is waiting.
 
 ## Log template (append one section per prompt)
 
@@ -877,3 +883,86 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **A revision can now have its own cut** (D-BUG7-2). Tell me if you want that for exams only.
   3. **Not checked in, the student is told that an online exam exists** (D-BUG7-5), without its name or times. It can be hidden if you prefer a surprise.
   4. **Change hours on the day does not move the exam's times** (D-BUG7-6). If a session starts late, the teacher gives the exam more time.
+
+---
+
+## BUG8 — Private classes and the teacher's lists
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 36. Long session lists | Done | A private class listed every session of its whole period, and the teacher's Sessions had three long tabs and no date filter | `/en/teacher/sessions`; a workspace → Sessions; a workspace class |
+| 36. Registration link | Done | The link worked until the class ended, and its card was under the students | A workspace class; a workspace session |
+| 37. Workspace students | Done | Each student had up to five buttons, and linking needed an invitation or a code | A workspace → Students → any student; `/en/your-centers` as the student |
+| 38. Earnings in parts | Done | One total mixed everything a teacher earns | `/en/teacher/earnings` |
+
+- What changed:
+  - **Sessions are short.** The teacher's Sessions and a workspace's Sessions open on the next 6 and the last 3 that ended or were cancelled. A private class opens on its next 3 and its last finished one. Each has a from-to filter, and Sessions has a class filter too. The filters stay in the address.
+  - **The registration link** stands above the students, and works for 1 day or 7 days. A link already out keeps its date.
+  - **The students' list has no buttons.** A row opens the student's page: details with Edit, classes, sessions, payments, homework and exams, the parent. Parent code is in a small More menu there.
+  - **Linking is by the phone.** The student confirms the number and presses **That's me**; the parent presses **My child**. The question names the workspace and the teacher. The teacher sees **Linked** after a yes, and nothing before it.
+  - **Edit can change a student's phone now.** It asks the same question as at a branch when the student is already linked.
+  - **Earnings has four parts**, each with its total. The three add up to All together, always. Private classes also shows the money by payment method.
+- Decisions taken (D-BUG8, in full in `docs/00` §5.1):
+  1. **D-BUG8-1.** A workspace asks by the same rules, limits and switches as a branch. A teacher is never asked about their own students. An archived workspace still asks. That's me there gives the account no grade or system.
+  2. **D-BUG8-2.** Nobody is invited and no share code is made any more. An add and an edit do not even look for an account, so the answer cannot give one away.
+  3. **D-BUG8-3.** Edit follows the branch's phone rule: Same student or Wrong person, three changes an hour. A new number also counts on the add limit.
+  4. **D-BUG8-4.** What was already sent still works. A yes, or the record changing hands, ends it. A no declines the invitation.
+  5. **D-BUG8-5, -6.** What the student's page shows, and Parent code in More. The page is the teacher's alone; an assistant has none.
+  6. **D-BUG8-7.** A live session comes first. A session cancelled for a later day is not in "Last": the date filter finds it. Chosen days are listed oldest first, 25 a page. The assistant's copies follow.
+  7. **D-BUG8-8.** 7 days is the default. A link never outlives its session's start or its class's end, as before.
+  8. **D-BUG8-9.** A part with nothing to see reads None, not 0. An assistant still sees no workbooks and no payment methods.
+- Migration: none.
+- Seed: the two invitations it needs are now written as old ones, because an add no longer makes them. Not run, and **no reseed is needed**.
+- Student pages: questions to the database, before → after, for a student whose number is on a center's record, and then on a private teacher's too:
+
+| Page | A center's record only | With a private teacher's record too |
+|---|---|---|
+| Your centers | 18 → 18 | 18 → 22 |
+| After sign-in (select-center) | 10 → 10 | 10 → 10 |
+| My schedule | 29 → 29 | 29 → 33 |
+| Discover | 32 → 32 | 32 → 36 |
+| Notifications | 56 → 56 | 56 → 60 |
+| Account | 106 → 103 | 106 → 114 |
+
+  The four more read the teacher's name. They are asked only while a private teacher's record waits for an answer, and stop once it is answered. Account reads the questions more than once; I did not look into why it now asks 3 fewer in the first case.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. On a throwaway local database, the named ones: `check:workspaces` 604, `check:phone-match` 179, `check:parent` 267, `check:analytics` 107, `check:teacher-portal` 153, `check:assistants` 204, `check:isolation` 87, `check:security` 109. Also, because the change touches them: `check:people` 327, `check:student-portal` 359, `check:notifications` 314, `check:account` 153, `check:public` 163, `check:phone-verification` 135, `check:admin` 464, `check:permissions` 230, `check:approvals` 244, `check:one-off-sessions` 136, `check:class-periods` 152, `check:workbooks` 206, `check:payment-methods` 52, `check:export` 99, `check:rls`, `check:performance` 6, `check:audit-retention` 43, `check:gate-fixtures` 14, `check:filters` 36, `check:timezone` 84. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser.** The new pages were opened by the tests in English and Arabic, which proves what is on them, not how they look.
+- Tests written, and run (`scripts/lib/bug8-cases.ts`):
+  - **GO3's attacks with a private teacher as the attacker, all refused.** They type someone's number as a student's, as a parent's, then edit it: they see their own record only, that person's center is unchanged row by row, and no page of the parent portal shows it to them.
+  - **The same answer either way:** adding and editing a number with an account and one without give the same answer, page and audit rows, by the lib and by the page's own action, also after a "Not me".
+  - That's me moves one record with its class, attendance and payment as they were. My child opens the workspace alone. Two places for parents, by the question and by a code.
+  - Invitations, share codes and parent codes sent before still work; what ends them.
+  - The page: another teacher, another workspace's student and an id that does not exist all get "not found". It holds nothing of the account.
+  - The lists: 6 and 3, 3 and 1, a live one first, the filters, the pages, "how far back", nobody else's class.
+  - The link: 1 day, 7 days, nothing else; one already out works past a week.
+  - The parts add up to All, with refunds and voids; the methods add up to Private classes.
+  - **14 rules were then broken on purpose**, one or two at a time, in copies of the code. The tests failed for each: a teacher asked about their own students, old offers not withdrawn, an invitation not declined, an invitation to the old number left waiting, an add that invites, a parent link that opens everything, seven sessions, a 30-day link, a cancelled session in a class, a voided payment on the page, a total without workbooks, a student of another workspace, a share code made by an action, a colleague's class in the address.
+- Found and fixed on the way: a first version asked 17 more questions of the database on every sign-in, to hide a second card for the same record. It now asks only when an invitation is waiting.
+- Written, not run: `e2e/workspaces.spec.ts` (That's me instead of the invitation, the student's page, an old share code, the short lists, Earnings), `e2e/teacher.spec.ts` (My sessions, the date filter), `e2e/assistants.spec.ts` (Earnings).
+- Assertions changed, OLD → NEW:
+  1. **A workspace student joins by invitation or share code → also by That's me** (allowed 1). `check:workspaces`: "an add invites the account" → "an add writes no invitation and no notice, whoever holds the number"; the invitations its older sections need are sent as before BUG8. There are 8 student and invitation actions in place of 10, and 3 share-code actions in place of 4, so the counts that prove each one takes the person from the sign-in went down with them. `scripts/lib/bug3-cases.ts`: the list of places that make a one-time code has no share code.
+  2. **A workspace is never asked about → it asks too** (allowed 2): `check:phone-match` 1, `scripts/lib/go3b-cases.ts` 1 (`check:parent`), both now checking that it answers for its own record alone. The founder's sentence below, as quoted there.
+  3. **A link lasts until the class ends → 1 or 7 days** (allowed 3): `check:workspaces`.
+  4. **The test BUG1B proposed**, renamed as approved. The check is the same.
+  - Not protected, changed with the screens: `check:teacher-portal`, `check:assistants` and `check:filters` name the new tabs, list and filter. `check:assistants` also forbids the new writers and the new page to an assistant.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04`, `05` (58 delivered, 91 and 92 new), `06`, `13`, `GO-batch.md`, `dev-accounts.md`, `staging.md`, `CLAUDE.md` (rule 4, conventions). The Privacy page in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts. Workspaces: `teacher.premium@…` → **Premium Physics**.
+  1. **Sessions** in the sidebar. Expected: Next sessions (up to 6), Last sessions (up to 3), and the filters above. Choose a from-to and a class. Expected: one list, oldest first; open a session and go back: the filters are still there.
+  2. The workspace → **Sessions**, then a class. Expected: 6 and 3; then 3 and 1. The **Registration link** card is above Students, with For 1 day and For 7 days.
+  3. The workspace → **Students**. Expected: a plain list, no buttons. Open one. Expected: Edit, More, and the sections. More has Parent code.
+  4. **Edit**, change the phone of a linked student (`student.workspace@…`). Expected: Same student or Wrong person is asked, and nothing is saved until you answer.
+  5. Add a student with your own test number, then sign up with it as a student. Expected: "Is this you?" with the workspace, "With …" and Private class. Press That's me. Expected: the classes are on your schedule, and the teacher sees Linked.
+  6. Add another student with a parent's number, and sign in as that parent. Expected: only this workspace's child and classes.
+  7. As `student.invited@…`, the hub. Expected: one question or one invitation card for the record, never both.
+  8. **Earnings.** Expected: four buttons with totals; the last three add up to the first. Private classes ends with By payment method. On a phone, two buttons in a row, nothing cut.
+  9. As `assistant.premium@…`, Earnings. Expected: no Workbooks and codes, no payment methods.
+- For review:
+  1. **While "Is this you?" and "Is this your child?" are off on production, a private student cannot link by phone.** They are off until the WhatsApp keys are in (`docs/14`, `docs/16`). Until then a new private student links only through a registration link, and the Add window says so. A registration link makes a record of its own: it never joins the one the teacher typed.
+  2. **Your sentence on the phone screens changed**, because it named centers only. Now: "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it. You choose which records are yours. They cannot see each other's records."
+  3. **A session cancelled for a later day is not in the short list.** Right after cancelling, it is found with the date filter.
+  4. **By payment method is usually one line.** A workspace has one method, Cash, until a payment is corrected.
+  5. **Not built, in the backlog:** sending a student's new number to a private teacher (91), and a list of linked parents with Remove on the page (92).
+  6. Number 5 of "Needs your approval": old code to remove later.

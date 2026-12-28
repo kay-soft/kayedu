@@ -65,24 +65,17 @@ const branchRef = { centerId: recordId };
 // ── Sessions: the list's tabs (Z9), description edit ────────────────────────
 
 /**
- * Z9 (D-Z09 item 1): the teacher's Sessions page opens on their sessions with
- * nothing to set — Today, then **Next 30 days** (key `upcoming`: the next
- * `TEACHER_UPCOMING_DAYS` days, today excluded), then Past (newest first, under the U6 history
- * preference). The tab is in the URL (`?tab=`); an unknown value reads as
- * Today rather than failing the page. The old date, range, status, grade and
- * student-search filters are gone from this page.
+ * The teacher's Sessions page opens on their sessions with nothing to set (Z9):
+ * since BUG8 (note 36, D-BUG8-7) the last 3 and the next 6, with a date filter
+ * and a class filter (`./session-list.ts`) in place of Today, Next 30 days and
+ * Past. The second tab is what they asked for (BUG5). The tab is in the address
+ * (`?tab=`); an unknown value, and an old link's, reads as the sessions.
  */
-export const TEACHER_SESSION_TABS = ["today", "upcoming", "past"] as const;
+export const TEACHER_SESSION_TABS = ["sessions", "requested"] as const;
 export type TeacherSessionTab = (typeof TEACHER_SESSION_TABS)[number];
 
-/**
- * Tomorrow through today + 30, each branch's own "today" (R7b). AA2 (T30): a
- * rolling 30 days, never the end of the calendar month — it was 14.
- */
-export const TEACHER_UPCOMING_DAYS = 30;
-
 export const teacherSessionTabSchema = z.object({
-  tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),
+  tab: z.enum(TEACHER_SESSION_TABS).catch("sessions").default("sessions"),
 });
 
 /** AA10 (T32): the Sessions Place filter's "every workspace" value — never an id (ids are uuids). */

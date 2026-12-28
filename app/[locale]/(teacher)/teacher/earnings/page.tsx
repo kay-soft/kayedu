@@ -10,14 +10,18 @@ import { prisma } from "@/lib/db/client";
 import { EMPTY_TEACHER_WORKBOOK_LINE, teacherWorkbookLine, type TeacherWorkbookLine } from "@/lib/db/analytics";
 import {
   earningsClassLabels,
+  earningsParts,
   ownedWorkspaceSources,
+  partSources,
+  privateMoneyByMethod,
+  summarizeEarnings,
   teacherEarnings,
   type EarningsSource,
 } from "@/lib/db/teacher-earnings";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
-import { parseEarningsPeriod } from "@/lib/validation/earnings";
+import { EARNINGS_PARTS, parseEarningsPart, parseEarningsPeriod } from "@/lib/validation/earnings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Earnings");
@@ -34,12 +38,17 @@ export async function generateMetadata(): Promise<Metadata> {
  * window binds the teacher's portal. A workspace-only account reaches it from
  * the minimal shell; an account with neither sees the empty state.
  *
- * Z6 (D-Z06 item 7): each branch card gains the teacher's Workbooks line —
+ * BUG8 (note 38, D-BUG8-9): in four parts, each with its total and chosen in the
+ * address (`?part=`) — All together, Classes and sessions at centers, Private
+ * classes (with its money by payment method) and Workbooks and codes. The three
+ * parts add up to All (`earningsParts`).
+ *
+ * Z6 (D-Z06 item 7): the workbooks part has the teacher's line at each branch —
  * copies sold, earned and paid in the period (the same clamped range), and
  * owed now — where the teacher may see their own workbooks
  * (`workbook.own.view`). A deleted workbook keeps counting.
  *
- * Z8 (D-Z08 item 5): each workspace card gains the teacher's own workbook and
+ * Z8 (D-Z08 item 5): and at each workspace, the teacher's own workbook and
  * code sales there, over the same clamped range — copies and codes sold and
  * what they earned (all of it: the cut is 0, and nothing is paid out). A
  * workspace's products are read from its own `centerId` only.
@@ -52,6 +61,7 @@ export default async function TeacherEarningsPage({
   const session = await requireTeacherUser();
   const raw = await searchParams;
   const choice = parseEarningsPeriod(raw);
+  const part = parseEarningsPart(raw.part);
   const [t, locale] = await Promise.all([getTranslations("Earnings"), getLocale()]);
   const now = new Date();
 
@@ -71,7 +81,11 @@ export default async function TeacherEarningsPage({
   const sources = [...branchSources, ...workspaceSources];
 
   const result = await teacherEarnings(prisma, user.id, sources, choice, now);
-  const classLabels = await earningsClassLabels(prisma, result.sources, locale);
+  const shown = partSources(result.sources, part);
+  const [classLabels, methods] = await Promise.all([
+    part === "all" ? {} : earningsClassLabels(prisma, shown, locale),
+    part === "private" ? privateMoneyByMethod(prisma, user.id, shown) : null,
+  ]);
   const workbookBranches = new Set(
     (scope?.inView ?? []).filter((ctx) => ctxCan(ctx, "workbook.own.view")).map((ctx) => ctx.center.id),
   );
@@ -102,13 +116,17 @@ export default async function TeacherEarningsPage({
       <EarningsView
         audience="teacher"
         choice={choice}
-        invalid={choice.invalid}
         todayIso={todayIso}
-        resetHref={ROUTES.teacherEarnings}
-        sources={result.sources}
-        summary={result.summary}
+        basePath={ROUTES.teacherEarnings}
+        part={part}
+        parts={EARNINGS_PARTS}
+        totals={earningsParts(result.sources, workbookLines)}
+        places={result.sources}
+        sources={shown}
+        summary={summarizeEarnings(shown)}
         classLabels={classLabels}
         workbooks={workbookLines}
+        methods={methods}
       />
     </div>
   );

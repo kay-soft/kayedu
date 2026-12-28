@@ -7,8 +7,8 @@ import { optionalPhone } from "./phone-schema.ts";
 import { PERSON_NAME_MAX_LENGTH, parentNameFields, personNameFields, refineParentName } from "./person-name.ts";
 
 /**
- * W8b (D-W39) form schemas: adding a workspace student, copying one from
- * another workspace, the invitation verbs and enrolment. Messages are i18n
+ * W8b (D-W39) form schemas: adding and editing a workspace student, copying
+ * one from another workspace, a student's record and enrolment. Messages are i18n
  * keys under `WorkspaceStudents.errors` (then `Workspaces.errors`). No schema
  * carries a user id: the actor is always the session's (`check:workspaces`).
  */
@@ -41,22 +41,22 @@ export const workspaceParentFields = {
   parentAltPhone: optionalPhone,
 };
 
-export const workspaceStudentAddSchema = z
-  .object({
-    ...base,
-    // Z12 (D-Z12): English + Arabic, both required.
-    ...personNameFields,
-    phone: requiredPhone,
-    gradeId: optionalCatalogId,
-    // AA4: the student's education system, optional like the grade.
-    educationSystemId: optionalCatalogId,
-    ...workspaceParentFields,
-  })
-  .superRefine(refineParentName);
+const studentFields = {
+  ...base,
+  // Z12 (D-Z12): English + Arabic, both required.
+  ...personNameFields,
+  phone: requiredPhone,
+  gradeId: optionalCatalogId,
+  // AA4: the student's education system, optional like the grade.
+  educationSystemId: optionalCatalogId,
+  ...workspaceParentFields,
+};
 
-/** AA9 (T49): editing a workspace student's parent block from their card. */
-export const workspaceStudentParentSchema = z
-  .object({ ...base, studentProfileId: recordId, ...workspaceParentFields })
+export const workspaceStudentAddSchema = z.object(studentFields).superRefine(refineParentName);
+
+/** BUG8 (note 37): Edit on the student's own page — the add's fields, and whose a new number is once that was asked. */
+export const workspaceStudentUpdateSchema = z
+  .object({ ...studentFields, studentProfileId: recordId, phoneChange: z.enum(["sameStudent", "wrongPerson"]).optional() })
   .superRefine(refineParentName);
 
 export const workspaceStudentCopySchema = z.object({
@@ -88,7 +88,10 @@ export const workspaceInvitationResponseSchema = z.object({ locale: localeSchema
 export type WorkspaceStudentActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "added" | "invited" | "cancelled" | "enrolled" | "removed" | "accepted" | "declined" | "saved";
+  /** `askWhose`: nothing was saved; the form asks whose the new number is (D-GO3-5). */
+  status?: "added" | "enrolled" | "removed" | "accepted" | "declined" | "saved" | "askWhose";
+  /** With `tooManyPhoneChanges`: until the number may change again. */
+  minutes?: number;
 };
 
 export const IDLE_WORKSPACE_STUDENT_STATE: WorkspaceStudentActionState = {};

@@ -14,15 +14,8 @@ import { localeSchema } from "./auth.ts";
  * i18n keys under `WorkspaceJoin.errors` / `WorkspaceStudents.errors`.
  */
 
-/** The teacher's "Share code" / "Revoke code". `code` is set exactly once — on the answer that created it. */
-export type WorkspaceShareCodeActionState = {
-  error?: string;
-  status?: "created" | "revoked";
-  /** The plaintext code, 12 symbols, only on `created`. */
-  code?: string;
-  /** ISO instant the new code stops working, only on `created`. */
-  expiresAt?: string;
-};
+/** The teacher's "Revoke code" (BUG8: no new code is made). */
+export type WorkspaceShareCodeActionState = { error?: string; status?: "revoked" };
 
 export const IDLE_WORKSPACE_SHARE_CODE_STATE: WorkspaceShareCodeActionState = {};
 

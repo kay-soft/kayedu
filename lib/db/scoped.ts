@@ -1322,7 +1322,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
        * U2: a session rescheduled away (`NOT_MOVED_SESSION`) is left out
        * unless `includeMoved` — the staff Sessions list, always (AA1).
        */
-      search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean }) =>
+      search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean; take?: number }) =>
         prisma.session.findMany({
           where: scopedWhere(
             centerId,
@@ -1330,14 +1330,13 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           ),
           orderBy: [{ date: "asc" }, { startTime: "asc" }],
           select: { ...sessionListSelect(centerId), ...SESSION_MOVE_LINKS_SELECT },
-          take: 1000,
+          take: Math.min(Math.max(args.take ?? 1000, 1), 1000),
         }),
 
       /**
        * Z9 (D-Z09 item 1): the same rows newest first, at most `take` (capped
-       * at 1000) — the teacher's Past tab, which merges each branch's first
-       * `page × size` rows in memory and pages the union. Moved-away sessions
-       * are left out, as in `search`.
+       * at 1000) — the last sessions of the teacher's own list (BUG8,
+       * `sessionsAround`). Moved-away sessions are left out, as in `search`.
        */
       searchLatest: (args: { where?: Prisma.SessionWhereInput; take: number }) =>
         prisma.session.findMany({

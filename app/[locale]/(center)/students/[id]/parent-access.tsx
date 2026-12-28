@@ -30,8 +30,7 @@ import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
 
 /**
  * "Generate parent code" (or "Replace the code"): confirm, then the code once,
- * in the one-time window with Copy, WhatsApp and Print (BUG3, note 15). AA9 (T49): with `workspaceId`, a premium teacher's workspace
- * issues it for one of its students (`generateWorkspaceParentCodeAction`).
+ * in the one-time window with Copy, WhatsApp and Print (BUG3, note 15).
  */
 export function GenerateParentCodeButton({
   studentProfileId,
@@ -39,14 +38,8 @@ export function GenerateParentCodeButton({
   disabled,
   disabledReason,
   slip,
-  workspaceId,
-  quiet,
 }: {
   studentProfileId: string;
-  /** AA9 (T49): the workspace issuing the code; omitted at a branch. */
-  workspaceId?: string;
-  /** UI1: one of many in a list, where a filled button on every row drowns the page's own action. */
-  quiet?: boolean;
   /** A code from this branch is waiting — generating replaces it. */
   replacing: boolean;
   disabled: boolean;
@@ -60,7 +53,7 @@ export function GenerateParentCodeButton({
         button={(open) => (
           <Button
             type="button"
-            variant={replacing || quiet ? "outline" : "default"}
+            variant={replacing ? "outline" : "default"}
             onClick={open}
             disabled={disabled}
             aria-describedby={disabled ? "parent-code-reason" : undefined}
@@ -71,7 +64,7 @@ export function GenerateParentCodeButton({
           </Button>
         )}
         render={(dialog) => (
-          <GenerateDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} workspaceId={workspaceId} />
+          <ParentCodeDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} />
         )}
       />
       {disabled ? (
@@ -85,7 +78,13 @@ export function GenerateParentCodeButton({
   );
 }
 
-function GenerateDialog({
+/**
+ * The confirmation itself. AA9 (T49): with `workspaceId`, a premium teacher's
+ * workspace issues the code for one of its students
+ * (`generateWorkspaceParentCodeAction`) — opened from the More menu on the
+ * student's page (BUG8).
+ */
+export function ParentCodeDialog({
   open,
   onOpenChange,
   studentProfileId,
@@ -98,6 +97,7 @@ function GenerateDialog({
   studentProfileId: string;
   replacing: boolean;
   slip: ParentCodeCopy;
+  /** The workspace issuing the code; omitted at a branch. */
   workspaceId?: string;
 }) {
   const t = useTranslations("Family.branch");

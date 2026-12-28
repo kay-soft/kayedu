@@ -10,12 +10,14 @@ import { fillStudyFromRecords } from "./account-study.ts";
 import { accountIsBlank, moveLogin, personReachesBeyond } from "./account-link.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { ACCESS_COLUMNS, FAMILY_LIMITS, familyRecord, openForParent, opensRecord, recordSlotsInUse, rowOf } from "./family-access.ts";
-import { notify } from "./notifications.ts";
+import { notify, workspaceTeachers } from "./notifications.ts";
+import type { PersonNameValues } from "../person-name.ts";
 import { asksAboutChildren, lockParent, lockStudent } from "./parents.ts";
 import { lastReleaseOf, writtenSince } from "./phone-release.ts";
-import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { lockUsers, moveStudentRecord, moveTeacherRecord, removeEmptiedPerson, teacherHasNoHistory } from "./record-move.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { scopedWhere } from "./tenant-scope.ts";
 
 /**
  * **"Is this you?" (GO3, D-GO3) — one account, many centres, joined by its
@@ -24,6 +26,13 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
  * branch that wrote that number on a record is one question for that account:
  * **That's me** or **Not me**. Until "That's me" nothing opens, and nothing but
  * the branch's name and the name on its record is shown.
+ *
+ * **A teacher's workspace asks too (BUG8, D-BUG8-1)** — "branch" below means one
+ * of these as well. Its students are asked about by the same rules, limits and
+ * switches, and the question also names its teacher: a workspace is called
+ * whatever they typed. The teacher sees the record turn "Linked" once somebody
+ * answered, and until then nothing at all: whether the number has an account is
+ * never said (D-W27).
  *
  * **"Is this your child?" (GO3B, D-GO3B-10)** — centers often write the mother's
  * number as the student's own. A **parent** account is asked about the same
@@ -37,9 +46,10 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
  * 1. **What counts is the number on that branch's own record** (D-GO3-3) —
  *    `StudentProfile.phone`, or `Membership.phone` of a TEACHER — never the
  *    phone of the `User` behind it, never `parentPhone`, never a staff
- *    membership (they join by invitation), never a workspace. So a branch that
- *    types its own number on a person another branch also holds is offered its
- *    own record back, and never the other branch's.
+ *    membership (they join by invitation). So a branch that types its own
+ *    number on a person another branch also holds is offered its own record
+ *    back, and never the other branch's. A teacher is never asked about the
+ *    students of their own workspace.
  * 2. **Only a record nobody has signed in to.** One that belongs to a login is
  *    never offered to anyone else.
  * 3. At one branch an account takes one record of a kind.
@@ -67,6 +77,10 @@ export type PhoneQuestion = {
   kind: "student" | "teacher";
   centerId: string;
   branch: { name: string; nameEn: string | null };
+  /** BUG8: the record is a workspace's — a teacher's private classes. */
+  workspace: boolean;
+  /** …and whose they are. Null at a centre. */
+  teacher: PersonNameValues | null;
   /** The name on that branch's record. */
   person: { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null };
   /** "Is this you?" — **That's me** is an answer. */
@@ -92,7 +106,7 @@ const RECORD_SELECT = {
   firstNameAr: true,
   lastNameAr: true,
   user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
-  center: { select: { name: true, nameEn: true } },
+  center: { select: { name: true, nameEn: true, kind: true } },
 } as const;
 /** …and, of a student's, what says whether a parent sees it already. */
 const STUDENT_SELECT = { ...RECORD_SELECT, parentPhone: true, parentAltPhone: true } as const;
@@ -144,7 +158,7 @@ async function recordsWith(db: Db, account: Asker): Promise<{ students: StudentR
   const holds = { phone: account.phone, active: true, user: { authId: null, isPlatformAdmin: false } };
   const [students, teachers] = await Promise.all([
     db.studentProfile.findMany({
-      where: { ...holds, center: ACCESSIBLE_CENTER },
+      where: { ...holds, center: { OR: [ACCESSIBLE_CENTER, { ...LIVE_WORKSPACE, organization: { ownerUserId: { not: account.id } } }] } },
       select: STUDENT_SELECT,
       orderBy: { createdAt: "asc" },
     }),
@@ -223,7 +237,9 @@ function question(
     recordId: record.id,
     kind,
     centerId: record.centerId,
-    branch: record.center,
+    branch: { name: record.center.name, nameEn: record.center.nameEn },
+    workspace: record.center.kind === "PERSONAL",
+    teacher: null,
     person: {
       firstName: named.firstName ?? "",
       lastName: named.lastName ?? "",
@@ -297,6 +313,15 @@ async function readQuestions(db: Db, userId: string, env: Env, now: Date): Promi
     );
     if (answer) asked.undoable.push({ question: item, answer });
   }
+  return withTeachers(db, asked);
+}
+
+/** Names the teacher of each workspace asked about — one more read, and only when there is one. */
+async function withTeachers(db: Db, asked: Asked): Promise<Asked> {
+  const all = [...asked.questions, ...asked.undoable.map((entry) => entry.question)].filter((item) => item.workspace);
+  if (all.length === 0) return asked;
+  const teachers = await workspaceTeachers(db, all.map((item) => item.centerId));
+  for (const item of all) item.teacher = teachers.get(item.centerId) ?? null;
   return asked;
 }
 
@@ -321,7 +346,7 @@ export async function openPhoneQuestions(
 }
 
 /** A "Not me" or "Not mine" that can still be taken back (D-GO3-4). */
-export type UndoableAnswer = { answerId: string; until: Date } & Pick<PhoneQuestion, "kind" | "branch" | "person">;
+export type UndoableAnswer = { answerId: string; until: Date } & Pick<PhoneQuestion, "kind" | "branch" | "teacher" | "person">;
 
 /** Account's list: what is asked, and the person's own "no" answers of the last 7 days. */
 export async function phoneQuestionsForAccount(
@@ -338,6 +363,7 @@ export async function phoneQuestionsForAccount(
       until: new Date(answer.answeredAt.getTime() + PHONE_QUESTION.undoDays * 86_400_000),
       kind: item.kind,
       branch: item.branch,
+      teacher: item.teacher,
       person: item.person,
     })),
   };
@@ -408,8 +434,8 @@ export async function answerThatsMe(
     const move = { centerId: item.centerId, fromUserId: item.personId, toUserId: userId };
     if (item.kind === "student") {
       if (!(await moveStudentRecord(tx, { ...move, studentProfileId: item.recordId }, { actorUserId: userId }))) return GONE;
-      // BUG3 (note 13): the first branch answered fills the study details the account left empty.
-      await fillStudyFromRecords(tx, userId, [{ centerId: item.centerId, studentProfileId: item.recordId }]);
+      // BUG3 (note 13): the first branch answered fills the study details the account left empty. A workspace is no centre: its record gives none.
+      if (!item.workspace) await fillStudyFromRecords(tx, userId, [{ centerId: item.centerId, studentProfileId: item.recordId }]);
     } else if (item.movesLogin) {
       const [account, person] = await Promise.all([
         tx.user.findUniqueOrThrow({ where: { id: userId } }),
@@ -499,6 +525,13 @@ export async function answerNotMe(
         answeredAt: now,
       },
     });
+    // BUG8 (D-BUG8-4): an invitation to the same record, sent before workspaces asked, is answered with it.
+    if (item.workspace) {
+      await tx.workspaceInvitation.updateMany({
+        where: scopedWhere(item.centerId, { studentProfileId: item.recordId, targetUserId: params.userId, status: "PENDING" as const }),
+        data: { status: "DECLINED", respondedAt: now },
+      });
+    }
     await writeAnswerRow(tx, params.userId, "no", item);
     return { ok: true, userId: params.userId, kind: item.kind };
   });

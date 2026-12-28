@@ -55,7 +55,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Who | What they see |
 |---|---|
 | Branch staff | Their own branch only, as far as their permissions allow. The owner sets the permissions |
-| Teacher | Students in their own classes: name, code, grade, attendance, answers, marks. **Not** a student's phone number inside a branch. If the branch allows it (on by default, the owner can switch it off): any student of that branch whose **whole** code or **whole** phone number the teacher types, name, code, grade and education system only. In a private workspace, the contacts they typed |
+| Teacher | Students in their own classes: name, code, grade, attendance, answers, marks. **Not** a student's phone number inside a branch. If the branch allows it (on by default, the owner can switch it off): any student of that branch whose **whole** code or **whole** phone number the teacher types, name, code, grade and education system only. In a private workspace, everything about their own students there: the contacts they typed, attendance, payments, exams and marks. They see **Linked** once somebody said a record is theirs, and never whether a number has an account |
 | Teacher's assistant | Only what the teacher allows |
 | Parent the student invited | Their child's schedule, attendance with the check-in time, the teacher's note for students, payments, purchases, homework and visible results, at every place the child studies. Never another child's |
 | Parent linked by a branch (its printed code, the parent phone on its record, or their own "My child") | The same, **at that branch only**. The app never tells them that the child has a record somewhere else, and never tells one branch about another |
@@ -125,6 +125,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 - **The under 15 answer is the student's own word.** Staff can correct it for their branch.
 - **A teacher can check a number at a branch.** Someone who teaches there and types a full phone number learns whether it belongs to a student of that branch, and that student's name, code, grade and education system. It is limited to 60 tries an hour, answers nothing about other branches, and the owner can switch it off. Is that acceptable for children's data, or should only a code work?
 - **A new student registered by a teacher has no consent yet.** The branch is told at once, and the record says that consent is not recorded, as for any student a branch registers.
+- **A private teacher can type any number.** Whoever proves that number is then asked "Is this you?", or "Is this your child?", with the workspace's name, the teacher's name and the name on the record. Nothing is linked until they answer, and the teacher is not told whether the number has an account, nor of a "no".
 - **Accounts older than this feature were never asked.** They show as "Not known yet" until the branch says.
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.

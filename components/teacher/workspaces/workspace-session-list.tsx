@@ -1,4 +1,3 @@
-import { CalendarSearch } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import {
@@ -8,17 +7,22 @@ import {
   WorkspaceSessionHoursButton,
 } from "@/components/teacher/workspaces/workspace-session-controls";
 import { RowActions } from "@/components/shared/action-bar";
-import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar, FilterField } from "@/components/shared/filter-bar";
 import { LinkButton } from "@/components/shared/link-button";
+import { ResultsRegion } from "@/components/shared/results-region";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { SessionDateFilter, SessionListGroups } from "@/components/teacher/session-list-groups";
 import { Badge } from "@/components/ui/badge";
-import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { Select } from "@/components/ui/select";
+import type { SessionEntry } from "@/lib/db/session-overview";
+import type { WorkspaceSessionListData } from "@/lib/db/workspace-session-list";
 import type { WorkspaceSessionRow } from "@/lib/db/workspaces";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { dateKey } from "@/lib/scheduling";
 import { scheduledStart } from "@/lib/session-hours";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { sessionDatesRange, sessionListHref } from "@/lib/validation/session-list";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -29,6 +33,64 @@ const STATUS_BADGE = {
 } as const;
 
 /**
+ * A workspace's sessions with their filters (BUG8, note 36; docs/04 §11.37): the
+ * last few and the next few, a from-to date filter and — on the workspace's own
+ * Sessions — a Class filter, all in the address. The class page, the Sessions tab
+ * and the assistant's two pages draw this one block.
+ */
+export async function WorkspaceSessions({
+  list,
+  basePath,
+  classFilter,
+  floor,
+  ...rows
+}: {
+  workspaceId: string;
+  list: WorkspaceSessionListData;
+  /** The page itself: where its filters point. */
+  basePath: string;
+  /** The Sessions tab only: the classes to choose from, and the chosen one. */
+  classFilter?: { classId: string | null; options: { id: string; label: string }[] };
+  floor: Date | null;
+  todayIso: string;
+  writable: boolean;
+  sessionHref?: (sessionId: string) => string;
+}) {
+  const tList = await getTranslations("SessionList");
+  const { dates, page, pageSize } = list;
+  return (
+    <div className="flex flex-col gap-4">
+      <FilterBar>
+        {classFilter && classFilter.options.length > 0 ? (
+          <FilterField label={tList("class")} htmlFor="filter-class" className="sm:w-64">
+            <Select
+              id="filter-class"
+              name="class"
+              defaultValue={classFilter.classId ?? ""}
+              submitOnChange
+              options={[{ value: "", label: tList("allClasses") }, ...classFilter.options.map((option) => ({ value: option.id, label: option.label }))]}
+            />
+          </FilterField>
+        ) : null}
+        <SessionDateFilter dates={dates} todayIso={rows.todayIso} resetHref={basePath} />
+      </FilterBar>
+      <ResultsRegion>
+        <SessionListGroups
+          list={list}
+          dates={dates}
+          page={page}
+          pageSize={pageSize}
+          range={sessionDatesRange(dates, new Date(`${rows.todayIso}T00:00:00.000Z`), floor)}
+          buildHref={(target) => sessionListHref(basePath, dates, { class: classFilter?.classId }, target)}
+          render={(entries) => <WorkspaceSessionList {...rows} entries={entries} />}
+          heading="h3"
+        />
+      </ResultsRegion>
+    </div>
+  );
+}
+
+/**
  * A workspace's sessions as stacked cards (W8a, docs/04 §11.37) — the same
  * card the teacher's Sessions list draws, with the verbs the engine allows on
  * a session that has not started: Reschedule, Change hours and Cancel, and
@@ -37,17 +99,15 @@ const STATUS_BADGE = {
  * included. W8d (D-W41 item 10): the assistant's pages pass their own
  * `sessionHref` and `writable={false}` — they never reschedule, cancel or delete.
  */
-export async function WorkspaceSessionList({
+async function WorkspaceSessionList({
   workspaceId,
-  rows,
-  timeZone,
+  entries,
   todayIso,
   writable,
   sessionHref,
 }: {
   workspaceId: string;
-  rows: WorkspaceSessionRow[];
-  timeZone: string;
+  entries: SessionEntry<WorkspaceSessionRow>[];
   todayIso: string;
   writable: boolean;
   /** Where a row opens — the teacher's session page unless given. */
@@ -59,14 +119,9 @@ export async function WorkspaceSessionList({
     getTranslations("Sessions"),
     getLocale(),
   ]);
-  const now = new Date();
-  if (rows.length === 0) {
-    return <EmptyState icon={<CalendarSearch />} title={t("empty")} description={t("emptyHint")} />;
-  }
   return (
     <ul className="flex flex-col gap-3">
-      {rows.map((row) => {
-        const status = deriveSessionDisplayStatus(row, now, timeZone);
+      {entries.map(({ row, displayStatus: status }) => {
         const kind = sessionKind(row);
         const actionable = writable && status === "SCHEDULED";
         const hours =

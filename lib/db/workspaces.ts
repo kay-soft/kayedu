@@ -25,6 +25,7 @@ import {
 } from "./class-sessions.ts";
 import { LIVE_WORKSPACE, createPersonalWorkspace } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import type { SessionSource } from "./session-overview.ts";
 import { changeSessionHours } from "./session-hours.ts";
 import { cancelSession, rescheduleSession } from "./sessions.ts";
 
@@ -1004,20 +1005,43 @@ export async function workspaceClass(db: Db, centerId: string, classId: string, 
   return rows[0] ?? null;
 }
 
+type WorkspaceSessionFilter = {
+  /** The teacher's own window floor (`teacherPortalHistoryFloor`), when set. */
+  from: Date | null;
+  classId?: string | null;
+  /** Narrows further (BUG8) — never the workspace: `centerId` stands beside it. */
+  where?: Prisma.SessionWhereInput;
+};
+
+function workspaceSessionWhere(centerId: string, filter: WorkspaceSessionFilter): Prisma.SessionWhereInput {
+  return {
+    centerId,
+    rescheduledToId: null,
+    ...(filter.from ? { date: { gte: filter.from } } : {}),
+    ...(filter.classId ? { classGroupId: filter.classId } : {}),
+    ...(filter.where ? { AND: [filter.where] } : {}),
+  };
+}
+
+/** How many sessions `workspaceSessions` would list (BUG8 — the pager of a from-to list). */
+export function countWorkspaceSessions(db: Db, centerId: string, filter: WorkspaceSessionFilter): Promise<number> {
+  return db.session.count({ where: workspaceSessionWhere(centerId, filter) });
+}
+
 /**
- * The workspace's sessions from `from` on (the teacher's own window floor,
- * `teacherPortalHistoryFloor`, when set), oldest first, a session moved away
- * left out (U2). `classId` narrows to one class.
+ * The workspace's sessions from `from` on, oldest first unless `order` says
+ * otherwise, a session moved away left out (U2). `classId` narrows to one class.
  */
-export function workspaceSessions(db: Db, centerId: string, options: { from: Date | null; classId?: string; take?: number }) {
+export function workspaceSessions(
+  db: Db,
+  centerId: string,
+  options: WorkspaceSessionFilter & { order?: "asc" | "desc"; take?: number; skip?: number },
+) {
+  const order = options.order ?? "asc";
   return db.session.findMany({
-    where: {
-      centerId,
-      rescheduledToId: null,
-      ...(options.from ? { date: { gte: options.from } } : {}),
-      ...(options.classId ? { classGroupId: options.classId } : {}),
-    },
-    orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    where: workspaceSessionWhere(centerId, options),
+    orderBy: [{ date: order }, { startTime: order }, { id: "asc" }],
+    skip: options.skip ?? 0,
     take: options.take ?? 500,
     select: {
       id: true,
@@ -1048,3 +1072,15 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
 }
 
 export type WorkspaceSessionRow = Awaited<ReturnType<typeof workspaceSessions>>[number];
+
+/** One workspace's sessions — or one class's there — as a session list reads them (BUG8, `sessionListAt`). */
+export function workspaceSessionSource(
+  db: Db,
+  centerId: string,
+  filter: { from: Date | null; classId?: string | null },
+): SessionSource<WorkspaceSessionRow> {
+  return {
+    read: (page) => workspaceSessions(db, centerId, { ...filter, ...page }),
+    count: (where) => countWorkspaceSessions(db, centerId, { ...filter, where }),
+  };
+}
