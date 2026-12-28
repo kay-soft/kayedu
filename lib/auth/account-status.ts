@@ -49,8 +49,8 @@ export function isRestrictionExempt(path: string, restriction: AccountRestrictio
   );
 }
 
-/** Pages a person who has not agreed yet still opens: the question itself, the two texts, and the way out. */
-const TERMS_EXEMPT: readonly string[] = [ROUTES.acceptTerms, ROUTES.terms, ROUTES.privacy, ROUTES.login];
+/** Pages a person who has not agreed yet still opens: the question itself, the two texts, how to write to KayEdu, and the way out. */
+const TERMS_EXEMPT: readonly string[] = [ROUTES.acceptTerms, ROUTES.terms, ROUTES.privacy, ROUTES.contact, ROUTES.login];
 
 /**
  * GO1 (D-GO1-5): where a **page visit** goes when a new final version of the

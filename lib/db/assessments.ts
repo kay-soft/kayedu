@@ -20,6 +20,7 @@ import {
 } from "../assessments.ts";
 import { outsideTeacherHistory } from "../assessment-results.ts";
 import { canInContext, type PermissionGrants, type TenantRole } from "../auth/permissions.ts";
+import { requirePremium } from "../auth/premium.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { finaliseDueAttempts, finaliseIfDue } from "./assessment-attempts.ts";
 import { assistantMayAt, onBehalfOf } from "./assistant-acting.ts";
@@ -49,7 +50,15 @@ import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan, type Wor
  * (`workspaceCan`, never the matrix), and every write also passes
  * `assertWorkspaceWritable` (premium now, not archived) — both re-run inside the
  * write's transaction by `workspaceWriteGate`, from the ids it is given. Reads
- * never need premium. A branch row is untouched by any of it.
+ * never need premium.
+ *
+ * **Premium (BUG6, D-BUG6-3 — re-decides "assessments at centers stay free").**
+ * Every write here — create, save, publish, unpublish, extend, delete — needs
+ * the owning teacher premium now, at a branch as in a workspace, whoever acts
+ * (`writeGate`). Nothing already made is lost: a draft stays, locked; a
+ * published row runs to its end for its students, whose own writes
+ * (`./assessment-attempts.ts`) never ask about premium; the teacher still reads
+ * results and marks essays.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -419,18 +428,22 @@ async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: Assessment
 
 /**
  * W9 (D-W42 items 1, 5, 9): the PERSONAL-workspace half of every write's gate,
- * re-run inside the write's own transaction. At a branch it answers null and
- * nothing changes. In a workspace: the workspace re-resolved for the owning
+ * re-run inside the write's own transaction. At a branch it answers null
+ * (`writeGate` asks for premium there). In a workspace: the workspace re-resolved for the owning
  * teacher (an id that is not their live workspace is `forbidden`, like a stale
  * membership), the owner's `workspace.assessments.manage` (`workspaceCan`), and
  * `assertWorkspaceWritable` — premium now and not archived — whoever the actor
  * is (an assistant writes as the teacher). Only teacher writes call it: no
  * student path does, so a lapse never blocks an attempt.
+ *
+ * `needsPremium: false` is marking's (BUG6, D-BUG6-3): what students handed in
+ * can still be marked after premium ends, but never in an archived workspace.
  */
 export async function workspaceWriteGate(
   tx: Db,
   teacher: AssessmentTeacher,
   now: Date,
+  options: { needsPremium: boolean } = { needsPremium: true },
 ): Promise<null | "forbidden" | "premiumRequired" | "workspaceArchived"> {
   const centre = await tx.center.findUnique({ where: { id: teacher.centerId }, select: { kind: true } });
   if (!centre) return "forbidden";
@@ -438,11 +451,16 @@ export async function workspaceWriteGate(
   const access = await resolveWorkspaceAccess(tx, teacher.userId, teacher.centerId);
   if (!access || access.membershipId !== teacher.membershipId) return "forbidden";
   if (!workspaceCan({ workspace: access }, "workspace.assessments.manage")) return "forbidden";
+  if (!options.needsPremium) return access.archivedAt ? "workspaceArchived" : null;
   const writable = await assertWorkspaceWritable(tx, access, now);
   return writable.ok ? null : writable.error;
 }
 
-/** Every writer's opening: the owning membership, the actor, then (W9) the workspace gate. */
+/**
+ * Every writer's opening: the owning membership, the actor, then (W9) the
+ * workspace gate, then — a branch too since BUG6 — the owning teacher's premium,
+ * read in this transaction. The teacher's, never the assistant's.
+ */
 async function writeGate(
   tx: Db,
   actor: AssessmentActor,
@@ -452,7 +470,9 @@ async function writeGate(
   if (!(await teacherStillActive(tx, teacher))) return { ok: false, error: "forbidden" };
   if (!(await actorMayWrite(tx, actor, teacher))) return { ok: false, error: "forbidden" };
   const refused = await workspaceWriteGate(tx, teacher, now);
-  return refused ? { ok: false, error: refused } : null;
+  if (refused) return { ok: false, error: refused };
+  const premium = await requirePremium(tx, teacher.userId, now);
+  return premium.ok ? null : { ok: false, error: premium.error };
 }
 
 function draftColumns(draft: AssessmentDraft) {

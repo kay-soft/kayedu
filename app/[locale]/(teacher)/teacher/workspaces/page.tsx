@@ -3,19 +3,20 @@ import { BriefcaseBusiness, Lock, Sparkles } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { NewWorkspaceButton } from "@/components/teacher/workspaces/workspace-controls";
+import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { isPremium, premiumStatus } from "@/lib/auth/premium";
+import { isPremium, isYearlyPremium, premiumStatus } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
-import { listOwnedWorkspaces } from "@/lib/db/workspaces";
+import { listOwnedWorkspaces, workspaceCap } from "@/lib/db/workspaces";
+import { DEFAULT_PREMIUM_PLAN, YEARLY_PREMIUM_PLAN } from "@/lib/plans";
 import { nextWorkspaceColor, workspaceStripeClass } from "@/lib/workspace-colors";
 import { WorkspaceDot } from "@/components/shared/workspace-dot";
 import { cn } from "@/lib/utils";
-import { limitValue } from "@/lib/limits";
 import { formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -40,9 +41,13 @@ export default async function TeacherWorkspacesPage() {
   const now = new Date();
   const premium = isPremium(session.user, now);
   const status = premiumStatus(session.user, now);
-  const [rows, cap] = await Promise.all([listOwnedWorkspaces(prisma, session.user.id), limitValue("workspaceActive")]);
+  const yearly = isYearlyPremium(session.user, now);
+  const [rows, cap, yearlyCap] = await Promise.all([listOwnedWorkspaces(prisma, session.user.id), workspaceCap(yearly), workspaceCap(true)]);
   const active = rows.filter((row) => row.archivedAt === null).length;
   const full = active >= cap;
+  // Over the limit (it was higher before, or the yearly plan ended): everything
+  // stays usable, and only a new one is refused.
+  const moreWithYearly = !yearly && yearlyCap > cap;
 
   return (
     <div className="flex flex-col gap-6">
@@ -51,15 +56,21 @@ export default async function TeacherWorkspacesPage() {
       {premium ? (
         <Card>
           <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1">
               <p className="text-sm font-medium text-text-primary">
-                {t("count", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })}
+                {active > cap
+                  ? t("countOver", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })
+                  : t("count", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })}
               </p>
-              <p className="text-xs text-text-secondary">{t("countHint")}</p>
+              <p className="text-xs text-text-secondary">
+                {active > cap ? t("overHint") : t("countHint")}
+                {moreWithYearly ? <> {t("yearlyHint", { max: formatNumber(yearlyCap, locale) })}</> : null}
+              </p>
+              {full && moreWithYearly ? <ContactKayEduLink plan={YEARLY_PREMIUM_PLAN} label={t("yearlyContact")} className="mt-1" /> : null}
             </div>
             <NewWorkspaceButton
               disabled={full}
-              disabledReason={t("capReached", { max: cap })}
+              disabledReason={t("capReached", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })}
               defaultColor={nextWorkspaceColor(rows.map((row) => row.color))}
             />
           </CardContent>
@@ -72,7 +83,7 @@ export default async function TeacherWorkspacesPage() {
               <span>{t("premiumTitle")}</span>
               <PremiumStatusBadge status={status} />
             </CardTitle>
-            <CardDescription>{t("premiumDescription", { max: cap })}</CardDescription>
+            <CardDescription>{t("premiumDescription", { max: formatNumber(cap, locale), yearly: formatNumber(yearlyCap, locale) })}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             {rows.length > 0 ? (
@@ -82,6 +93,7 @@ export default async function TeacherWorkspacesPage() {
               </p>
             ) : null}
             <p className="text-sm font-medium text-text-primary">{t("premiumContact")}</p>
+            <ContactKayEduLink plan={DEFAULT_PREMIUM_PLAN} plans />
           </CardContent>
         </Card>
       )}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Check, Eye } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -26,8 +27,8 @@ import { fieldsFromInstant } from "@/lib/validation/assessments";
  * questions, Extend, Preview, and Unpublish and Delete while nobody has started.
  * `surface` picks the links and the actions; the page found the row first.
  *
- * W9 (D-W42 item 5): `readOnly` — a PERSONAL workspace whose owner is not
- * premium now, or that is archived — shows the reason and every row read-only:
+ * W9 (D-W42 item 5), BUG6: `readOnly` — the teacher is not premium now, or the
+ * workspace is archived — shows the reason and every row read-only:
  * no builder, Publish, Extend, Unpublish or Delete (each writer refuses them
  * anyway). Preview and Results stay.
  */
@@ -44,8 +45,8 @@ export async function AssessmentDetailBody({
   /** The row's branch, posted for the teacher's actions (re-resolved there); an assistant's ignore it. */
   centerId: string;
   surface: AssessmentSurface;
-  /** W9: why this workspace takes no writes now (a translated sentence), or null. */
-  readOnly?: string | null;
+  /** Why it takes no changes now: a translated sentence, or a notice of its own; null = it does. */
+  readOnly?: ReactNode;
 }) {
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
@@ -59,7 +60,7 @@ export async function AssessmentDetailBody({
 
   return (
     <>
-      {readOnly !== null ? <FormMessage tone="warning">{readOnly}</FormMessage> : null}
+      {typeof readOnly === "string" ? <FormMessage tone="warning">{readOnly}</FormMessage> : readOnly}
       {published || !writable ? (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="flex min-w-0 flex-col gap-6">

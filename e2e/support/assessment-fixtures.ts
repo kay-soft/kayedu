@@ -28,15 +28,19 @@ export type FixtureClass = {
   teacher: AccountKey;
 };
 
-/** The class the seeded student is enrolled in, taught by a seeded teacher. */
+/**
+ * The class the seeded student is enrolled in, taught by a seeded teacher with
+ * premium (BUG6, note 40: a free teacher's exams are read only). Her branch
+ * class, never her workspace's.
+ */
 export async function findFixtureClass(db: PrismaClient): Promise<FixtureClass> {
-  const teacherKeys: AccountKey[] = ["teacherDowntown", "teacherShared"];
+  const teacherKeys: AccountKey[] = ["teacherPremium"];
   for (const teacher of teacherKeys) {
     const row = await db.enrollment.findFirst({
       where: {
         status: "ACTIVE",
         studentProfile: { user: { email: ACCOUNTS.studentDowntown.email } },
-        classGroup: { active: true, teacher: { email: ACCOUNTS[teacher].email } },
+        classGroup: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS[teacher].email } },
       },
       select: { classGroupId: true, centerId: true, studentProfileId: true, classGroup: { select: { teacherId: true } } },
     });
@@ -177,12 +181,12 @@ export async function insertExam(db: PrismaClient, fx: FixtureClass, spec: ExamF
 
 export type RosterClass = FixtureClass & { roster: { studentProfileId: string; firstName: string | null; enrolledAt: Date }[] };
 
-/** A seeded teacher's active class with at least `size` active students (W4). */
+/** The premium teacher's active branch class with at least `size` active students (W4). */
 export async function findRosterClass(db: PrismaClient, size: number): Promise<RosterClass> {
-  const teacherKeys: AccountKey[] = ["teacherDowntown", "teacherShared"];
+  const teacherKeys: AccountKey[] = ["teacherPremium"];
   for (const teacher of teacherKeys) {
     const classes = await db.classGroup.findMany({
-      where: { active: true, teacher: { email: ACCOUNTS[teacher].email } },
+      where: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS[teacher].email } },
       select: {
         id: true,
         centerId: true,

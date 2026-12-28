@@ -112,10 +112,8 @@ import { banUser } from "../lib/db/admin-users.ts";
 import { publishAnnouncement } from "../lib/db/announcements.ts";
 import { addAdminNote } from "../lib/db/admin-notes.ts";
 import {
-  premiumMonthlyPrice,
   recordOrganizationPayment,
   setOrganizationBillingPlan,
-  setPremiumMonthlyPrice,
   voidPlatformPayment,
   type PaymentInput,
 } from "../lib/db/billing.ts";
@@ -2831,23 +2829,14 @@ async function seedAnnouncementsAndNotes(adminId: string) {
 
 /**
  * Y21 (D-Y21) — KayEdu billing (`DEV_Y_BILLING`), through the admin's own
- * writers (`lib/db/billing.ts`, each audited): the premium price, then each
- * organization's plan, then its payments. RESUMABLE: the price is set only
- * while unset, a plan only while the organization has none, and payments only
+ * writers (`lib/db/billing.ts`, each audited): each
+ * organization's plan, then its payments. RESUMABLE: a plan only while the organization has none, and payments only
  * while the organization has none at all (a re-run, or a payment an admin
- * recorded while testing, is left alone). Before the W world, whose
- * teacher.premium is granted by a premium payment at this price.
+ * recorded while testing, is left alone). The premium packages are not data:
+ * they are in `lib/plans.ts` (BUG6).
  */
 async function seedBilling(centres: Centre[], adminId: string) {
   line("\n■ KayEdu billing (Y21)");
-  if ((await premiumMonthlyPrice(prisma)) === null) {
-    const set = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: DEV_Y_BILLING.premiumMonthlyPrice });
-    if (!set.ok) throw new Error(`seed: premium price failed: ${set.error}`);
-    line("  premium price set");
-  } else {
-    line("  premium price already set — left as it is");
-  }
-
   const today = billingToday();
   const organizationOf = (branchKey: string) => {
     const ctx = centres.find((centre) => centre.branch.key === branchKey);

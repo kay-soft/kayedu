@@ -572,6 +572,11 @@ model User {
   // Africa/Cairo midnight. null = already started (every premium granted
   // before AA2, and an account that has none).
   premiumFrom     DateTime?
+  // BUG6 (D-BUG6-2): how far the premium is a yearly plan (100 workspaces, not
+  // 25), as the same exclusive instant. null = not yearly. Set by a 12-month
+  // payment or by an admin; read only by lib/auth/premium.ts, written only by
+  // lib/db/premium.ts.
+  premiumYearlyUntil DateTime?
   // Y2 (D-Y02): the session cut-off. A session whose sign-in time (the JWT's
   // `amr`) is earlier than this is signed out on its next request, unless its
   // `session_id` is `sessionCutoffKeepId` (the device that asked). Written only
@@ -4064,6 +4069,8 @@ model PlatformPayment {
 // "Record premium payment" (months × price, the amount editable).
 model PlatformSetting {
   id                  Int      @id @default(1)
+  // DEPRECATED since BUG6 (D-BUG6-1): the packages live in lib/plans.ts. Kept
+  // for the rows older audit entries describe; nothing reads or writes it.
   premiumMonthlyPrice Int?
   updatedById         String?
   updatedAt           DateTime @updatedAt

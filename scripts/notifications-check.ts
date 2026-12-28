@@ -170,9 +170,10 @@ function day(days: number): { date: Date; key: string } {
   return { date, key: date.toISOString().slice(0, 10) };
 }
 
-async function makeUser(tag: string) {
+/** `premium`: a teacher who makes exams or homework (BUG6, note 40). */
+async function makeUser(tag: string, premium = false) {
   return prisma.user.create({
-    data: { firstName: "N", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en" },
+    data: { firstName: "N", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en", premiumUntil: premium ? new Date(Date.now() + 60 * 86_400_000) : null },
   });
 }
 
@@ -396,7 +397,7 @@ async function checkAssessmentNotices() {
   checkSoonRulesPure();
 
   const center = await makeCenter(SLUG_W3B);
-  const teacherUser = await makeUser("w3b-teacher");
+  const teacherUser = await makeUser("w3b-teacher", true);
   const membership = await prisma.membership.create({
     data: { centerId: center.id, userId: teacherUser.id, role: "TEACHER", firstName: "T", lastName: "W3b" },
   });
@@ -833,7 +834,7 @@ async function checkYearEnd() {
   check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
 
   const center = await makeCenter(SLUG_Y18);
-  const teacher = await makeUser("y18-teacher");
+  const teacher = await makeUser("y18-teacher", true);
   const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const newcomer = await makeUser("y18-newcomer");
@@ -1449,7 +1450,7 @@ async function main() {
   const centerA = await makeCenter(SLUG_A);
   const centerB = await makeCenter(SLUG_B);
   const manager = await makeUser("manager");
-  const teacher = await makeUser("teacher");
+  const teacher = await makeUser("teacher", true);
   const student = await makeUser("student"); // the one who is notified
   const booker = await makeUser("booker"); // books a session, never enrolled
   const outsider = await makeUser("outsider"); // no relation to anything here

@@ -25,9 +25,8 @@ import {
  * future start switches itself on. It belongs to the person, never to a
  * centre, so it is valid for any account, with or without a membership.
  *
- * `requirePremium` is the guard W7 (assistants) and W8 (workspaces) call. At W6
- * it has no caller outside the gates (`check:admin` asserts it): nothing is
- * gated by premium yet.
+ * `requirePremium` is the guard of every premium-only feature: assistants (W7),
+ * workspaces (W8), and exams and homework (BUG6, D-BUG6-3).
  */
 
 /** The zone an end date is read in: an admin picks a day, it ends at that day's Cairo midnight. */
@@ -43,6 +42,8 @@ export const PREMIUM_ENDING_SOON_DAYS = 14;
  */
 export type PremiumPeriod = { premiumFrom: Date | null; premiumUntil: Date | null };
 type PremiumHolder = PremiumPeriod | null | undefined;
+/** The period, and how far it is a yearly plan (BUG6). */
+export type PremiumPlanPeriod = PremiumPeriod & { premiumYearlyUntil: Date | null };
 
 /**
  * THE predicate. `premiumFrom` equal to `now` is already premium;
@@ -51,6 +52,20 @@ type PremiumHolder = PremiumPeriod | null | undefined;
 export function isPremium(user: PremiumHolder, now: Date = new Date()): boolean {
   if (!user || !hasPremiumPeriod(user, now)) return false;
   return user.premiumFrom === null || user.premiumFrom.getTime() <= now.getTime();
+}
+
+/**
+ * A yearly plan (BUG6, D-BUG6-2): premium now, and the part that came from a
+ * 12-month payment — or that an admin marked yearly — has not ended. It decides
+ * one thing, how many active workspaces the teacher may have.
+ */
+export function isYearlyPremium(user: PremiumPlanPeriod | null | undefined, now: Date = new Date()): boolean {
+  return isPremium(user, now) && user!.premiumYearlyUntil !== null && user!.premiumYearlyUntil.getTime() > now.getTime();
+}
+
+/** `isYearlyPremium` as a database filter. */
+export function yearlyPremiumNowWhere(now: Date): Prisma.UserWhereInput {
+  return { ...premiumNowWhere(now), premiumYearlyUntil: { gt: now } };
 }
 
 /**
@@ -157,7 +172,7 @@ export function premiumStatus(user: PremiumPeriod, now: Date = new Date()): Prem
   return { kind: "active", startDay, endDay, daysLeft, endingSoon: daysLeft <= PREMIUM_ENDING_SOON_DAYS };
 }
 
-export type PremiumGate = { ok: true; premiumUntil: Date } | { ok: false; error: "premiumRequired" };
+export type PremiumGate = { ok: true; premiumUntil: Date; yearly: boolean } | { ok: false; error: "premiumRequired" };
 
 /**
  * The guard for a premium-only feature (W7, W8). It reads the account fresh —
@@ -170,7 +185,7 @@ export async function requirePremium(
   userId: string,
   now: Date = new Date(),
 ): Promise<PremiumGate> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { premiumFrom: true, premiumUntil: true } });
+  const user = await db.user.findUnique({ where: { id: userId }, select: { premiumFrom: true, premiumUntil: true, premiumYearlyUntil: true } });
   if (!user || !isPremium(user, now)) return { ok: false, error: "premiumRequired" };
-  return { ok: true, premiumUntil: user.premiumUntil! };
+  return { ok: true, premiumUntil: user.premiumUntil!, yearly: isYearlyPremium(user, now) };
 }

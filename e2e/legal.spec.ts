@@ -25,11 +25,11 @@ for (const kind of ["terms", "privacy"] as const) {
   });
 }
 
-test("both pages are linked from Explore, What is KayEdu?, sign-in and sign-up", async ({ page, path, problems }) => {
+test("Contact us and both pages are linked from Explore, What is KayEdu?, sign-in and sign-up", async ({ page, path, problems }) => {
   void problems;
   for (const route of ["/explore", "/kayedu", "/login", "/register"]) {
     await page.goto(path(route));
-    for (const kind of ["/terms", "/privacy"]) await expect(page.locator(`a[href="${path(kind)}"]`).first(), `${route} → ${kind}`).toBeVisible();
+    for (const kind of ["/terms", "/privacy", ...(route === "/explore" || route === "/kayedu" ? ["/contact"] : [])]) await expect(page.locator(`a[href="${path(kind)}"]`).first(), `${route} → ${kind}`).toBeVisible();
   }
 });
 

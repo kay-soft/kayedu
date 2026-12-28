@@ -3708,7 +3708,7 @@
       "notPublished": "Only something published can be changed here.",
       "passed": "It has already closed, so it can no longer be extended.",
       "notLater": "Choose a time later than the current one.",
-      "premiumRequired": "Read-only — renew premium to make changes in this workspace.",
+      "premiumRequired": "Creating or changing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
       "workspaceArchived": "This workspace is archived. Unarchive it to make changes."
     },
     "draftErrors": {
@@ -3932,7 +3932,7 @@
         "notFinal": "This attempt is still in progress.",
         "notNeeded": "There's no essay to mark here.",
         "invalid": "Some marks need fixing. See the messages below.",
-        "premiumRequired": "Read-only — renew premium to make changes in this workspace.",
+        "premiumRequired": "This needs premium. Contact KayEdu to subscribe or renew.",
         "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
         "network": "Couldn't reach the server. Try again."
       }
@@ -3949,6 +3949,10 @@
       "placeWorkspace": "— Workspace: {name}",
       "wholeClass": "For the whole class",
       "forSession": "Or link it to one of its next sessions:"
+    },
+    "premium": {
+      "title": "Making exams and homework needs premium",
+      "body": "Nothing you made is lost. What is published runs to its end for your students, and you can still read results and mark answers. Your drafts stay here, locked, until you have premium."
     }
   },
   "TeacherClass": {
@@ -4932,8 +4936,7 @@
       "collected": "Collected in {month}",
       "collectedHint": "Payments recorded: {count}",
       "expected": "Expected per month",
-      "expectedHint": "Active plans: {plans} · premium accounts: {premium}",
-      "expectedHintNoPrice": "Active plans: {plans} · premium accounts: {premium} (no premium price set)",
+      "expectedHint": "Active plans: {plans} · premium accounts: {premium}, of them yearly: {yearly}",
       "overdue": "Overdue",
       "overdueHint": "Centers overdue: {count}",
       "byMonth": "Collected by month",
@@ -5359,12 +5362,13 @@
       "noneNote": "You don't have premium.",
       "addsTitle": "What premium adds",
       "adds": {
+        "assessments": "Exams and homework for your classes, at every branch and in your workspaces",
         "assistants": "Assistants who work on your behalf",
-        "workspaces": "Personal workspaces for your own classes",
-        "assessments": "Exams and homework inside your workspaces"
+        "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with a yearly plan"
       },
       "contact": "Contact KayEdu to subscribe or renew.",
-      "scheduledNote": "Your premium starts on {start} and runs to the end of {end}, Cairo time."
+      "scheduledNote": "Your premium starts on {start} and runs to the end of {end}, Cairo time.",
+      "yearly": "Yearly plan"
     },
     "assistant": {
       "title": "Assistant roles",
@@ -5794,7 +5798,8 @@
       "explore": "Explore classes",
       "register": "Create an account",
       "terms": "Terms of Use",
-      "privacy": "Privacy Policy"
+      "privacy": "Privacy Policy",
+      "contact": "Contact us"
     }
   },
   "CatalogPicker": {
@@ -6249,7 +6254,10 @@
     "account": {
       "email": "Email",
       "from": "Premium from",
-      "until": "Premium until"
+      "until": "Premium until",
+      "plan": "Plan",
+      "planYearly": "Yearly, to {date}",
+      "planStandard": "Not yearly"
     },
     "grant": {
       "label": "End date",
@@ -6292,6 +6300,11 @@
     "workspaces": {
       "title": "Workspaces",
       "hint": "This teacher's private workspaces. Open one to look at it read-only, for support or abuse checks."
+    },
+    "yearly": {
+      "label": "Yearly plan",
+      "hintGrant": "Allows more workspaces until the end date (see Limits). A 12-month payment recorded on Billing marks it by itself.",
+      "hintExtend": "Makes the premium yearly until the end date above. You can keep the current end date. Leave it empty to keep the plan as it is."
     }
   },
   "AdminUsers": {
@@ -6628,7 +6641,7 @@
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
       "workspaceShareCodePerUser": "Workspace share codes and registration links made per teacher",
-      "workspaceActive": "Active workspaces per teacher",
+      "workspaceActive": "Active workspaces per teacher, with premium",
       "assessmentWritePerUser": "Exam and homework saves per student",
       "peopleImportPerUser": "Excel imports per staff member",
       "peopleImportPerCenter": "Excel imports per branch",
@@ -6650,7 +6663,8 @@
       "teacherStudentLookupPerUser": "Students a teacher looks up by code or phone, per account",
       "dataExportPerUser": "Data exports per owner",
       "dataExportPerCenter": "Data exports per branch",
-      "openCatalogRequests": "Open catalog requests per branch"
+      "openCatalogRequests": "Open catalog requests per branch",
+      "workspaceActiveYearly": "Active workspaces per teacher, with a yearly plan"
     },
     "edit": {
       "open": "Edit",
@@ -6947,16 +6961,20 @@
       "count": "{active} of {max} active",
       "countHint": "Archived workspaces don't count.",
       "new": "New workspace",
-      "capReached": "You have {max} active workspaces. Archive one to create another.",
+      "capReached": "You have {active} active workspaces, and your limit is {max}. Archive one to create another.",
       "premiumTitle": "Workspaces come with premium",
-      "premiumDescription": "With premium you can create up to {max} private workspaces and run your own classes and sessions in them.",
+      "premiumDescription": "With premium you can create up to {max} private workspaces, or {yearly} with a yearly plan, and run your own classes and sessions in them.",
       "readOnly": "Read-only — renew premium to make changes. Your workspaces and their history stay as they are.",
       "premiumContact": "Contact KayEdu to subscribe or renew.",
       "empty": "No workspaces yet",
       "emptyHint": "Create a workspace to run classes of your own.",
       "statusActive": "Active",
       "statusArchived": "Archived",
-      "activeClasses": "{count, plural, =0 {No active classes} one {# active class} other {# active classes}}"
+      "activeClasses": "{count, plural, =0 {No active classes} one {# active class} other {# active classes}}",
+      "countOver": "{active} active — your limit is {max}",
+      "overHint": "All of them keep working. You can create another one when you are under the limit.",
+      "yearlyHint": "A yearly plan allows {max}.",
+      "yearlyContact": "Ask for a yearly plan"
     },
     "create": {
       "title": "New workspace",
@@ -7089,7 +7107,8 @@
       "colorTitle": "Colour",
       "colorDescription": "The dot and stripe that mark this workspace's sessions in Sessions and on your calendar.",
       "saveColor": "Save colour",
-      "colorSaved": "Colour saved."
+      "colorSaved": "Colour saved.",
+      "unarchiveYearly": "A yearly plan allows {max}."
     },
     "errors": {
       "generic": "That didn't work. Try again.",
@@ -7097,7 +7116,7 @@
       "notFound": "Not found. It may have been removed.",
       "premiumRequired": "Read-only — renew premium to make changes.",
       "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
-      "workspaceCapReached": "You already have {active} active workspaces — the limit. Archive one first.",
+      "workspaceCapReached": "You have {active} active workspaces, and your limit is {max}. Archive one first.",
       "workspaceCutFixed": "No cut can be set in a workspace.",
       "alreadyArchived": "This workspace is already archived.",
       "notArchived": "This workspace isn't archived.",
@@ -7109,7 +7128,8 @@
       "subjectNotFound": "Choose an available subject.",
       "titleRequired": "Enter a title.",
       "systemRequired": "Choose an education system.",
-      "invalidColor": "Choose one of the colours."
+      "invalidColor": "Choose one of the colours.",
+      "workspaceCapReachedYearly": "You have {active} active workspaces, and your limit is {max}. Archive one first, or contact KayEdu for a yearly plan, which allows {yearly}."
     },
     "colors": {
       "label": "Colour",
@@ -8387,18 +8407,6 @@
       "organizations": "From centers",
       "premium": "From premium"
     },
-    "premiumPrice": {
-      "label": "Premium price per month",
-      "notSet": "No premium price set — Record premium payment asks for the amount.",
-      "value": "{price} a month",
-      "set": "Set price",
-      "edit": "Edit price",
-      "title": "Premium price per month",
-      "description": "Pre-fills Record premium payment (months × this price); the amount stays editable. Changing it changes no recorded payment.",
-      "hint": "In EGP. Leave blank to clear it.",
-      "save": "Save price",
-      "saved": "Premium price saved."
-    },
     "filters": {
       "open": "Filters",
       "title": "Filter billing",
@@ -8489,14 +8497,14 @@
     "premiumPayment": {
       "record": "Record premium payment",
       "title": "Record a premium payment from {name}",
-      "description": "{price} a month. The amount follows the months until you change it.",
-      "descriptionNoPrice": "No premium price is set — type the amount.",
-      "months": "Months",
-      "monthsOption": "{count, plural, one {# month} other {# months}}",
+      "description": "Choose the package. Its price is filled in; change it if a different amount was paid.",
+      "months": "Package",
+      "monthsOption": "{count, plural, one {# month} other {# months}} — {price}",
       "previewGrant": "Covers {from} – {to}. Premium starts now and runs to the end of {to}.",
       "previewExtend": "Covers {from} – {to}. Premium is extended to the end of {to}.",
       "submit": "Record payment",
-      "recorded": "Premium payment recorded for {name}; premium extended."
+      "recorded": "Premium payment recorded for {name}; premium extended.",
+      "previewYearly": "It is a yearly plan until that day."
     },
     "void": {
       "open": "Void",
@@ -8548,7 +8556,8 @@
       "standing": "Standing",
       "premium": "Premium",
       "openUser": "Open in Users",
-      "changeOnTeachers": "To change premium without a payment, use Teachers."
+      "changeOnTeachers": "To change premium without a payment, use Teachers.",
+      "yearly": "Yearly plan"
     },
     "errors": {
       "failed": "Something went wrong. Try again.",
@@ -8576,7 +8585,13 @@
       "notPremium": "This account's premium just ended. Reload and try again.",
       "notLater": "Premium already runs past this period. Reload and try again.",
       "dateInPast": "Choose today or a later date.",
-      "dateTooFar": "Premium can be paid at most 400 days ahead — choose fewer months."
+      "dateTooFar": "Premium can be paid at most 400 days ahead. Choose a shorter package, or record this one closer to the end of the current period.",
+      "invalidMonths": "Choose 1, 6 or 12 months."
+    },
+    "packages": {
+      "label": "Premium prices",
+      "item": "{count, plural, one {# month} other {# months}}: {price}",
+      "open": "See plans"
     }
   },
   "PersonName": {
@@ -8651,13 +8666,14 @@
       "lead": "KayEdu runs the desk, the money, the teachers and the timetable of every branch — and gives each teacher, student and parent a portal of their own. In Arabic or English, on any phone.",
       "register": "Create an account",
       "explore": "Explore classes",
-      "audiencesLabel": "Who it is for",
+      "audiencesLabel": "On this page",
       "audiences": {
         "centres": "Centers",
         "teachers": "Teachers",
         "students": "Students",
         "parents": "Parents"
-      }
+      },
+      "plans": "Plans and prices"
     },
     "subjects": {
       "physics": "Physics",
@@ -8748,18 +8764,18 @@
           "title": "Requests",
           "body": "Ask a branch to open a class or add a session, and follow its answer."
         },
-        "assessments": {
-          "title": "Exams and homework",
-          "body": "Multiple-choice exams and homework, marked for you, with results shown when you choose."
-        },
         "earnings": {
           "title": "Earnings",
           "body": "What each session paid you, per branch — from the same frozen shares the branch records."
+        },
+        "students": {
+          "title": "Your students",
+          "body": "See who is in each class, and add a student by code or phone when the branch allows it."
         }
       },
       "premium": {
         "badge": "Premium",
-        "title": "Teach on your own, too",
+        "title": "More for your teaching",
         "privateClasses": {
           "title": "Private classes",
           "body": "Your own workspace for classes outside any center — students, sessions and payments, all yours."
@@ -8767,6 +8783,10 @@
         "assistants": {
           "title": "Assistants",
           "body": "Invite assistants to take attendance or prepare exams for you, with only the rights you switch on."
+        },
+        "assessments": {
+          "title": "Exams and homework",
+          "body": "Multiple-choice questions marked for you, and essays you mark, at every branch and in your own classes."
         }
       },
       "mock": {
@@ -8888,7 +8908,7 @@
       "items": {
         "cost": {
           "q": "How much does KayEdu cost?",
-          "a": "A center pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
+          "a": "A center pays one price for the month or for six months, every feature included, and its first month is free. Students and parents use KayEdu free. Teachers do too, with Premium as a paid extra. The prices are under Plans on this page."
         },
         "online": {
           "q": "Do students pay online?",
@@ -8923,7 +8943,36 @@
     "closing": {
       "title": "Ready when your center is",
       "lead": "Create an account to look around, or explore the classes already on KayEdu.",
-      "contact": "Questions, or ready to set up your center? Contact the KayEdu team — contact details coming soon."
+      "contact": "Questions, or ready to set up your center?",
+      "contactAction": "Contact us"
+    },
+    "plans": {
+      "kicker": "Plans",
+      "title": "What KayEdu costs",
+      "lead": "One price for a whole center, and one for a teacher who wants more. Students and parents pay nothing to KayEdu.",
+      "firstMonthFree": "First month free",
+      "months": "{count, plural, one {# month} other {# months}}",
+      "buy": "Contact KayEdu to buy",
+      "buyLabel": "Contact KayEdu to buy: {plan}, {months}",
+      "howToPay": "You don't pay on this website. Write to KayEdu, and we agree on how you pay and when you start.",
+      "center": {
+        "title": "Center",
+        "lead": "For an education center.",
+        "included": {
+          "everything": "Every feature: the desk, payments, teachers' shares, the timetable and reports",
+          "people": "Accounts for your staff, teachers, students and parents",
+          "free": "The first month is free"
+        }
+      },
+      "premium": {
+        "title": "Premium teacher",
+        "lead": "For a teacher, whatever centers they work with. A free teacher account still shows sessions, students and earnings at every branch.",
+        "included": {
+          "assessments": "Exams and homework, at every branch and in your own classes",
+          "assistants": "Assistants with only the rights you switch on",
+          "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with the 12-month plan"
+        }
+      }
     }
   },
   "Signatures": {
@@ -9604,7 +9653,8 @@
               "Your role and permissions, your signature if you add one, and a log of important actions: who did what, and when.",
               "What your branch writes to KayEdu to ask for a missing subject, grade or education system, and KayEdu's answers."
             ],
-            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day."
+            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day.",
+            "If you email KayEdu: your email address and what you wrote. The Contact us page itself keeps nothing: it writes the message in your browser, and you send it from your own email."
           ]
         },
         "why": {
@@ -9663,7 +9713,8 @@
             [
               "Supabase: the database and sign-in, in Frankfurt, Germany.",
               "Vercel: runs the website, in Frankfurt, Germany, and delivers its pages from servers in other countries too.",
-              "Cloudinary: photos, logos, signatures and student cards, on its own servers outside Egypt."
+              "Cloudinary: photos, logos, signatures and student cards, on its own servers outside Egypt.",
+              "Google (Gmail): KayEdu's own mailbox. It receives the email you send us, and our answer."
             ],
             "We plan to use these later. They receive nothing today:",
             [
@@ -9682,7 +9733,8 @@
               "The log of routine actions: 30 days.",
               "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
-              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted."
+              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted.",
+              "The emails you send to KayEdu: how long is under legal review."
             ]
           ]
         },
@@ -9802,7 +9854,7 @@
           "title": "Payments",
           "blocks": [
             "**KayEdu records payments. It does not process or hold money.** A family pays the branch, or the teacher, directly. The branch then records what was paid, and KayEdu works out the branch's part and the teacher's part from the rules the branch set.",
-            "What a branch or a premium teacher pays to KayEdu itself is in their own agreement with us."
+            "What a center or a premium teacher pays to KayEdu itself is on the Plans section of “What is KayEdu”, and in their own agreement with us. Nobody pays KayEdu on this website."
           ]
         },
         "refunds": {
@@ -10956,7 +11008,8 @@
       "sales": "Sales",
       "parentName": "Parent's name",
       "parentPhone": "Parent's phone",
-      "parentPhone2": "Parent's second phone"
+      "parentPhone2": "Parent's second phone",
+      "premiumYearlyUntil": "Yearly plan until"
     },
     "inText": {
       "price": "the price",
@@ -11068,6 +11121,98 @@
       "notEnrolled": "This student is not in this class any more.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
       "failed": "Something went wrong. Try again."
+    }
+  },
+  "ContactLink": {
+    "contact": "Contact KayEdu",
+    "plans": "See plans and prices"
+  },
+  "ContactPage": {
+    "title": "Contact us",
+    "description": "Ask about a plan, or anything else about KayEdu.",
+    "address": {
+      "title": "Our email",
+      "description": "You can also write to us directly."
+    },
+    "nothingStored": "KayEdu stores nothing from this form. It writes an email for you, and you send it from your own email.",
+    "seePlans": "See plans and prices"
+  },
+  "Contact": {
+    "title": "Your details",
+    "description": "Fill in what you can. We answer the way you choose.",
+    "plan": "Package",
+    "planNone": "A question about something else",
+    "planFreeMonth": "The first month is free.",
+    "packages": {
+      "center": "Center, {months, plural, one {# month} other {# months}} — {price}",
+      "premium": "Premium teacher, {months, plural, one {# month} other {# months}} — {price}"
+    },
+    "name": "Your name",
+    "phone": "Phone",
+    "centerName": "Center name",
+    "payment": "How you want to pay",
+    "paymentHint": "You don't pay here. We agree on it together.",
+    "start": "When to start",
+    "reach": "How we reach you",
+    "email": "Email",
+    "note": "Note",
+    "errors": {
+      "nameRequired": "Enter your name.",
+      "phoneRequired": "Enter your phone number.",
+      "phoneInvalid": "Enter an Egyptian mobile number, like 010 1234 5678.",
+      "centerRequired": "Enter your center's name.",
+      "emailRequired": "Enter your email, so we can answer there.",
+      "emailInvalid": "Enter a full email address.",
+      "fix": "Some details are missing. See the messages above."
+    },
+    "send": {
+      "title": "Send it",
+      "description": "Choose one way. The message is ready to send.",
+      "preview": "Your message",
+      "app": "Open my email app",
+      "gmail": "Open in Gmail",
+      "copy": "Copy the message",
+      "answers": {
+        "app": "Your email app should open. If nothing opens, use Gmail or copy the message.",
+        "gmail": "Gmail opens in a new tab. Press Send there.",
+        "copied": "Copied. Paste it into an email to {email}.",
+        "paste": "The message is long, so we copied it. Your email app should open: paste the message there.",
+        "copyFailed": "Your browser didn't allow copying. The message above is selected: copy it, and send it to {email}."
+      }
+    },
+    "message": {
+      "to": "To",
+      "subjectLabel": "Subject",
+      "subject": "KayEdu — {package} — {name}",
+      "subjectQuestion": "KayEdu — a question from {name}",
+      "greeting": "Hello KayEdu,",
+      "buy": "I want to buy: {package}.",
+      "question": "I have a question.",
+      "pasteHere": "(Paste the copied message here.)",
+      "package": {
+        "center": "Center plan, {months, plural, one {# month} other {# months}}, {price}",
+        "premium": "Premium teacher plan, {months, plural, one {# month} other {# months}}, {price}"
+      },
+      "name": "Name",
+      "phone": "Phone",
+      "center": "Center",
+      "payment": "Pay by",
+      "start": "Start on",
+      "reach": "Reach me by",
+      "email": "Email",
+      "note": "Note",
+      "payments": {
+        "cash": "Cash",
+        "bankTransfer": "Bank transfer",
+        "instaPay": "InstaPay",
+        "wallet": "Mobile wallet",
+        "other": "Another way"
+      },
+      "reaches": {
+        "whatsapp": "WhatsApp",
+        "call": "Phone call",
+        "email": "Email"
+      }
     }
   }
 }

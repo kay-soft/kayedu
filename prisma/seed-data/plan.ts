@@ -601,13 +601,12 @@ export const DEV_Y_BAN = {
  *  - **Al Amal Learning Hub** — monthly, started 2 months ago, nothing paid →
  *    Overdue (owner.onboarding's bell says so, and the admin's). Still
  *    ONBOARDING: billing never changes a lifecycle state.
- * The premium price is EGP 500 a month; teacher.premium's premium is one
- * 12-month premium payment (`recordPremiumPayment`, which grants premium
- * through the W6 writer). teacher.expired keeps its lapsed grant, no payment.
+ * teacher.premium's premium is one 12-month payment at the price in
+ * `lib/plans.ts` (`recordPremiumPayment`, which grants premium through the W6
+ * writer and makes it a yearly plan, BUG6). teacher.expired keeps its lapsed grant, no payment.
  * Amounts in piastres.
  */
 export const DEV_Y_BILLING = {
-  premiumMonthlyPrice: 50_000,
   premiumMonths: 12,
   center60: { branch: "downtown", monthlyPrice: 400_000, cycle: "QUARTERLY", startMonthsAgo: 3, graceDays: 7 },
   nokhba: { branch: "nokhba", monthlyPrice: 150_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7, paidThroughDaysAhead: 3 },

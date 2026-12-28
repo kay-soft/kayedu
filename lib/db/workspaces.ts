@@ -60,11 +60,35 @@ type Tx = Prisma.TransactionClient;
 const TEACHER: Role = "TEACHER";
 
 /**
- * D-W21: at most this many ACTIVE (not archived) workspaces per teacher — the
- * **default** (Z11, D-Z11: registry key `workspaceActive` in `lib/limits.ts`;
- * the writers and pages read the value in force). Kept for the gates.
+ * D-W21, re-decided at BUG6 (D-BUG6-4): at most this many ACTIVE (not
+ * archived) workspaces per teacher — 25 with premium, 100 on a yearly plan.
+ * These are the **defaults** (`workspaceActive` and `workspaceActiveYearly` in
+ * `lib/limits.ts`); every writer and page asks `workspaceCap`. Kept for the gates.
  */
 export const WORKSPACE_ACTIVE_CAP = LIMITS.workspaceActive.default;
+export const WORKSPACE_ACTIVE_CAP_YEARLY = LIMITS.workspaceActiveYearly.default;
+
+/**
+ * How many active workspaces this premium allows now. A limit only stops a new
+ * one: someone above it keeps every workspace they have, usable as before.
+ */
+export async function workspaceCap(yearly: boolean): Promise<number> {
+  return yearly ? limitValue("workspaceActiveYearly") : limitValue("workspaceActive");
+}
+
+/**
+ * At the cap: how many there are, the limit in force, and — for a premium that
+ * is not yearly, when a yearly plan allows more — that limit (`yearlyMax`), so
+ * the refusal can say how to get it.
+ */
+export type WorkspaceCapRefusal = { ok: false; error: "workspaceCapReached"; active: number; max: number; yearlyMax: number | null };
+
+async function workspaceCapRefusal(tx: Tx, userId: string, yearly: boolean): Promise<WorkspaceCapRefusal | null> {
+  const [active, max] = [await countActiveWorkspaces(tx, userId), await workspaceCap(yearly)];
+  if (active < max) return null;
+  const yearlyMax = yearly ? null : await workspaceCap(true);
+  return { ok: false, error: "workspaceCapReached", active, max, yearlyMax: yearlyMax !== null && yearlyMax > max ? yearlyMax : null };
+}
 
 /** A workspace name's length, trimmed. */
 export const WORKSPACE_NAME_MAX = 80; // = WORKSPACE_NAME_MAX_LENGTH (lib/validation/workspaces.ts)
@@ -264,7 +288,7 @@ export function normalizeWorkspaceName(raw: string): string | null {
 export type CreateWorkspaceResult =
   | { ok: true; workspaceId: string }
   | { ok: false; error: "invalidName" | "invalidColor" | "notFound" | "premiumRequired" }
-  | { ok: false; error: "workspaceCapReached"; active: number };
+  | WorkspaceCapRefusal;
 
 /**
  * A premium teacher creates a workspace (D-W38 items 2, 4, 5). One
@@ -290,9 +314,10 @@ export async function createWorkspace(
   return db.$transaction(async (tx): Promise<CreateWorkspaceResult> => {
     const owner = await lockTeacher(tx, actorUserId);
     if (!owner) return { ok: false, error: "notFound" };
-    if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
-    const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
+    const premium = await requirePremium(tx, actorUserId, now);
+    if (!premium.ok) return { ok: false, error: "premiumRequired" };
+    const full = await workspaceCapRefusal(tx, actorUserId, premium.yearly);
+    if (full) return full;
     const rows = await createPersonalWorkspace(tx, { owner, name });
     const color =
       posted ??
@@ -443,7 +468,7 @@ export async function archiveWorkspace(
 export type UnarchiveWorkspaceResult =
   | { ok: true }
   | { ok: false; error: "notFound" | "forbidden" | "premiumRequired" | "notArchived" }
-  | { ok: false; error: "workspaceCapReached"; active: number };
+  | WorkspaceCapRefusal;
 
 /**
  * Unarchive (D-W28): premium now, and refused at the cap with the count —
@@ -461,10 +486,11 @@ export async function unarchiveWorkspace(
     const access = await resolveWorkspaceAccess(tx, actorUserId, workspaceId);
     if (!access) return { ok: false, error: "notFound" };
     if (!workspaceCan({ workspace: access }, "workspace.archive")) return { ok: false, error: "forbidden" };
-    if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
+    const premium = await requirePremium(tx, actorUserId, now);
+    if (!premium.ok) return { ok: false, error: "premiumRequired" };
     if (!access.archivedAt) return { ok: false, error: "notArchived" };
-    const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
+    const full = await workspaceCapRefusal(tx, actorUserId, premium.yearly);
+    if (full) return full;
     await tx.center.update({ where: { id: access.centerId }, data: { archivedAt: null, archivedByUserId: null } });
     await writeAuditRow(tx, {
       centerId: access.centerId,

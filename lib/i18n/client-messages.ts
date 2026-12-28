@@ -148,7 +148,9 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Roles",
     "Settings.common",
   ],
-  landing: [],
+  landing: [
+    "Contact",
+  ],
   parent: [
     "Experiences",
     "Family.join",
@@ -551,7 +553,6 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "AdminBilling.payment",
     "AdminBilling.plan",
     "AdminBilling.premiumPayment",
-    "AdminBilling.premiumPrice",
     "AdminBilling.status",
     "AdminBilling.suspend",
     "AdminBilling.void",

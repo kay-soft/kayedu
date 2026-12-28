@@ -45,6 +45,9 @@ export type LegalFacts = {
   company: CompanyFacts;
 };
 
+/** Where anyone writes to KayEdu (BUG6, the founder's address): the contact page and the legal pages. */
+export const CONTACT_EMAIL = "kayyalisoft@gmail.com";
+
 export const LEGAL: LegalFacts = {
   status: "draft",
   version: TERMS_VERSIONS[TERMS_VERSIONS.length - 1],
@@ -53,7 +56,7 @@ export const LEGAL: LegalFacts = {
     legalName: null,
     commercialRegistration: null,
     address: null,
-    contactEmail: null,
+    contactEmail: CONTACT_EMAIL,
     dataProtectionContact: null,
   },
 };

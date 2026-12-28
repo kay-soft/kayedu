@@ -1144,7 +1144,12 @@ function premiumDays(row: AuditFacts, w: AuditWords): Record<string, string | nu
 }
 
 function premiumStart(row: AuditFacts, w: AuditWords): AuditLine[] {
-  return holds(row.after, w, [f("premiumFrom", asDay)]);
+  // BUG6: the yearly end is stored only when it changed, as the midnight after its last day.
+  const yearly = Date.parse(text(row.after, "premiumYearlyUntil") ?? "");
+  return [
+    ...holds(row.after, w, [f("premiumFrom", asDay)]),
+    ...(Number.isNaN(yearly) ? [] : [line(w, "premiumYearlyUntil", null, w.day(new Date(yearly - 1).toISOString()))]),
+  ];
 }
 
 /** Which of the assistant's rights came and went. */

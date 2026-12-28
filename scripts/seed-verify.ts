@@ -105,6 +105,7 @@ import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
 import { accountRestriction } from "../lib/auth/account-status.ts";
 import { billingToday, premiumBilling } from "../lib/billing.ts";
+import { premiumPackagePrice } from "../lib/plans.ts";
 import { organizationStandings } from "../lib/db/billing.ts";
 import { premiumEndDay } from "../lib/auth/premium.ts";
 import {
@@ -1892,8 +1893,8 @@ async function main() {
     const notes = "Pays by bank transfer in the first week of each quarter. Contact: the Owner.";
     const now = new Date();
     const today = billingToday(now);
-    const price = await prisma.platformSetting.findUnique({ where: { id: 1 } });
-    check("The premium price is EGP 500 a month", price?.premiumMonthlyPrice === 50_000, String(price?.premiumMonthlyPrice));
+    // BUG6 (D-BUG6-1): the prices are in lib/plans.ts, not in the database.
+    check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500", [1, 6, 12].map(premiumPackagePrice).join() === "18000,80000,150000");
     const orgByName = async (name: string) => prisma.organization.findFirst({ where: { name, ownerUserId: null }, select: { id: true } });
     const [center60, nokhba, alAmal, futureSkills] = await Promise.all([
       orgByName("Center 60"),
@@ -1930,14 +1931,18 @@ async function main() {
       c60Payments.length === 3 && c60Payments.filter((row) => row.voidedAt !== null).length === 1 && c60Payments.some((row) => row.voidReason === voidReason),
     );
     check("Al Nokhba Academy has two live payments (its first month, then through today + 3); Al Amal Learning Hub none", (nokhba ? await prisma.platformPayment.count({ where: { organizationId: nokhba.id, voidedAt: null } }) : -1) === 2 && (alAmal ? await prisma.platformPayment.count({ where: { organizationId: alAmal.id } }) : -1) === 0);
-    const premiumTeacher = await prisma.user.findUnique({ where: { email: mail("teacher.premium") }, select: { id: true, premiumUntil: true } });
+    const premiumTeacher = await prisma.user.findUnique({ where: { email: mail("teacher.premium") }, select: { id: true, premiumUntil: true, premiumYearlyUntil: true } });
     const premiumPayments = premiumTeacher ? await prisma.platformPayment.findMany({ where: { teacherUserId: premiumTeacher.id, voidedAt: null } }) : [];
     check(
-      "teacher.premium has one live 12-month premium payment of EGP 6,000, and premium ends on its last day",
+      "teacher.premium has one live 12-month premium payment of EGP 1,500, and premium ends on its last day",
       premiumPayments.length === 1 &&
         premiumTeacher?.premiumUntil != null &&
-        premiumPayments[0].amount === 600_000 &&
+        premiumPayments[0].amount === 150_000 &&
         dateKey(premiumPayments[0].periodTo) === premiumEndDay(premiumTeacher.premiumUntil),
+    );
+    check(
+      "…and it is a yearly plan to that day (BUG6)",
+      premiumTeacher?.premiumYearlyUntil != null && premiumTeacher.premiumYearlyUntil.getTime() === premiumTeacher.premiumUntil?.getTime(),
     );
     const premiumGrants = premiumTeacher
       ? await prisma.auditLog.count({ where: { action: { in: ["platform.premium.grant", "platform.premium.extend"] }, entityId: premiumTeacher.id } })

@@ -374,6 +374,12 @@ export const premiumGrantSchema = z
       .optional()
       .transform((value) => value || undefined),
     endDay: premiumEndDay,
+    // BUG6: "Yearly plan" — a tick box, so absent means no.
+    yearly: z
+      .literal("on")
+      .optional()
+      .catch(undefined)
+      .transform((value) => value === "on"),
   })
   .superRefine((value, ctx) => {
     const error = value.startDay ? premiumStartDayError(value.startDay, value.endDay) : null;

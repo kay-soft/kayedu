@@ -16,6 +16,8 @@ export const ACCOUNTS = {
   ownerSuspended: { email: `owner.suspended@${SEED_DOMAIN}` },
   teacherShared: { email: `teacher.shared@${SEED_DOMAIN}` },
   teacherDowntown: { email: `teacher.downtown@${SEED_DOMAIN}` },
+  // BUG6 (note 40): exams and homework need premium, so the suite makes them as this teacher.
+  teacherPremium: { email: `teacher.premium@${SEED_DOMAIN}` },
   teacherNew: { email: `teacher.new@${SEED_DOMAIN}` },
   studentDowntown: { email: `student.downtown@${SEED_DOMAIN}` },
   studentNew: { email: `student.new@${SEED_DOMAIN}` },

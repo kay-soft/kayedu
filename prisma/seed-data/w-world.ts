@@ -50,7 +50,8 @@ import { createClassWithSessions } from "../../lib/db/class-sessions.ts";
 import { createPerson } from "../../lib/db/identity.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
-import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.ts";
+import { recordPremiumPayment } from "../../lib/db/billing.ts";
+import { premiumPackagePrice } from "../../lib/plans.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
@@ -141,7 +142,7 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
 /**
  * teacher.premium: premium comes from one recorded premium payment (Y21,
  * D-Y21) — `recordPremiumPayment` for `DEV_Y_BILLING.premiumMonths` months at
- * the seeded price, as the seeded platform admin, which grants premium to the
+ * the package's price (lib/plans.ts), a yearly plan (BUG6), as the seeded platform admin, which grants premium to the
  * period's last day **through the W6 writer** (`grantPremium`) and audits both.
  * Any stored end (a re-run, or an admin's change while testing) is left alone
  * — never re-granted, and no payment is invented for it.
@@ -151,7 +152,6 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
   if (user.premiumUntil !== null) {
     return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
-  const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
   // AA-FINAL: paid on the first day of the seeded history. Since AA2 (D-AA2-9) a grant starts
   // on its own day, so a payment recorded today left the 45 days the seed writes in this
   // teacher's name uncovered — the workspace's back-dated exams were refused (premiumRequired).
@@ -161,7 +161,7 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
     userId,
     payment: {
       months: DEV_Y_BILLING.premiumMonths,
-      amount: price * DEV_Y_BILLING.premiumMonths,
+      amount: premiumPackagePrice(DEV_Y_BILLING.premiumMonths)!,
       method: "BANK_TRANSFER",
       reference: null,
       paidAt: dateKey(paidOn),

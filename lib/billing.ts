@@ -1,6 +1,7 @@
 // Relative imports on purpose: `check:admin`, `check:notifications` and the
 // seed run this module directly, outside the Next.js runtime.
 import { hasPremiumPeriod, premiumEndDay } from "./auth/premium.ts";
+import { PREMIUM_PACKAGE_MONTHS } from "./plans.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
 
 /**
@@ -64,8 +65,6 @@ export const BILLING_LIMITS = {
   notesMax: 2000,
   referenceMax: 200,
   voidReasonMax: 500,
-  /** Months one premium payment may cover (the W6 writer's 400-day cap still applies). */
-  premiumMonthsMax: 12,
 } as const;
 
 export type BillingPlan = {
@@ -229,6 +228,11 @@ export function premiumPaymentPeriod(
   const active = hasPremiumPeriod({ premiumUntil }, now);
   const from = active ? shiftDay(premiumEndDay(premiumUntil!), 1) : today;
   return { from, to: shiftDay(addMonthsToDay(from, months), -1), extend: active };
+}
+
+/** The months a premium payment may cover (BUG6): one of the packages in `lib/plans.ts`. */
+export function isPremiumPaymentMonths(months: number): boolean {
+  return PREMIUM_PACKAGE_MONTHS.includes(months);
 }
 
 /** The Cairo month "YYYY-MM" containing `day`, and its first and last days. */

@@ -1,6 +1,7 @@
 import type { TenantRole } from "@/lib/auth/permissions";
 // Relative: the gate scripts import this file outside Next.
 import { appOrigin } from "./app-origin.ts";
+import type { PlanKey } from "./plans.ts";
 
 /**
  * Locale-less pathnames. Always navigate with the next-intl `Link`/`redirect`
@@ -70,6 +71,10 @@ export const ROUTES = {
    * an ad or a shared link. Static, no data read (`(landing)` route group).
    */
   kayedu: "/kayedu",
+  /** BUG6: its Plans section, and KayEdu's contact page — `contactAbout` opens it with a package chosen. */
+  plans: "/kayedu#plans",
+  contact: "/contact",
+  contactAbout: (plan: PlanKey) => `/contact?plan=${plan}`,
   // GO1 (D-GO1-1): the Terms of Use and the Privacy Policy — public, static, printable.
   terms: "/terms",
   privacy: "/privacy",

@@ -24,7 +24,7 @@ import { IDLE_WORKSPACE_STATE, WORKSPACE_NAME_MAX_LENGTH } from "@/lib/validatio
 /**
  * The workspace-level controls (W8a, D-W38, docs/04 §11.37): New workspace,
  * Rename, Archive and Unarchive. Each posts to `./actions.ts`; the server
- * decides ownership, premium, the archive flag and the 100 cap.
+ * decides ownership, premium, the archive flag and the cap (25, or 100 on a yearly plan).
  */
 
 /** "New workspace" — a name, then the new workspace's own page. */

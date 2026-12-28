@@ -19,7 +19,7 @@ import { THEME_SCRIPT } from "./theme.ts";
  */
 
 /** The locale-less paths Next makes ahead of time. `check:security` compares them with the pages' own setting. */
-export const STATIC_PAGES: readonly string[] = ["/kayedu", "/terms", "/privacy"];
+export const STATIC_PAGES: readonly string[] = ["/kayedu", "/contact", "/terms", "/privacy"];
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 

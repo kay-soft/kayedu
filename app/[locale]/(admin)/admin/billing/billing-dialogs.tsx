@@ -9,7 +9,6 @@ import {
   recordOrganizationPaymentAction,
   recordPremiumPaymentAction,
   setBillingPlanAction,
-  setPremiumPriceAction,
   suspendOrganizationAction,
   voidPlatformPaymentAction,
 } from "@/app/[locale]/(admin)/admin/billing/actions";
@@ -31,6 +30,7 @@ import {
 } from "@/lib/billing";
 import { formatDay, formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
+import { PREMIUM_PACKAGE_MONTHS, YEARLY_PLAN_MONTHS, premiumPackagePrice } from "@/lib/plans";
 import { dayMarker } from "@/lib/scheduling";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
@@ -70,60 +70,6 @@ function triggerClass(compact?: boolean) {
 }
 
 const day = (value: string, locale: string) => formatDay(dayMarker(value), locale);
-
-// ── The premium price ──────────────────────────────────────────────────────
-
-export function PremiumPriceButton({ price }: { price: number | null }) {
-  const t = useTranslations("AdminBilling.premiumPrice");
-  return (
-    <DialogLauncher
-      button={(openDialog) => (
-        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto md:h-10" onClick={openDialog}>
-          <Pencil className="size-4" aria-hidden />
-          {price === null ? t("set") : t("edit")}
-        </Button>
-      )}
-      render={(dialog) => <PremiumPriceDialog {...dialog} price={price} />}
-    />
-  );
-}
-
-function PremiumPriceDialog({ open, onOpenChange, price }: Dialog & { price: number | null }) {
-  const t = useTranslations("AdminBilling.premiumPrice");
-  const tShared = useTranslations("Shared");
-  const errorText = useErrorText();
-  const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(setPremiumPriceAction, IDLE_BILLING_STATE);
-  useActionFeedback(state, { success: () => t("saved") });
-  useCloseOnSuccess(state, onOpenChange);
-  return (
-    <DialogShell
-      open={open}
-      onOpenChange={onOpenChange}
-      size="narrow"
-      title={t("title")}
-      description={t("description")}
-      formProps={{ onSubmit: submitWith(formAction), noValidate: true }}
-      cancelLabel={tShared("cancel")}
-      submitLabel={t("save")}
-      submitPending={pending}
-    >
-      <input type="hidden" name="locale" value={locale} />
-      <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
-        <Field id="premium-price" label={t("label")} hint={t("hint")} error={errorText(state.fieldErrors?.price)}>
-          <Input
-            id="premium-price"
-            name="price"
-            inputMode="decimal"
-            autoComplete="off"
-            defaultValue={price === null ? "" : piastresToInputValue(price)}
-          />
-        </Field>
-      </div>
-    </DialogShell>
-  );
-}
 
 // ── An organization's plan ─────────────────────────────────────────────────
 
@@ -391,14 +337,12 @@ export function RecordPremiumPaymentButton({
   userId,
   teacherName,
   premiumUntilIso,
-  price,
   todayIso,
   compact,
 }: {
   userId: string;
   teacherName: string;
   premiumUntilIso: string | null;
-  price: number | null;
   todayIso: string;
   compact?: boolean;
 }) {
@@ -412,7 +356,7 @@ export function RecordPremiumPaymentButton({
         </Button>
       )}
       render={(dialog) => (
-        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} price={price} todayIso={todayIso} />
+        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} todayIso={todayIso} />
       )}
     />
   );
@@ -424,30 +368,30 @@ function PremiumPaymentDialog({
   userId,
   teacherName,
   premiumUntilIso,
-  price,
   todayIso,
-}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; price: number | null; todayIso: string }) {
+}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; todayIso: string }) {
   const t = useTranslations("AdminBilling.premiumPayment");
   const tShared = useTranslations("Shared");
   const errorText = useErrorText();
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(recordPremiumPaymentAction, IDLE_BILLING_STATE);
   const [months, setMonths] = useState("1");
-  const [amount, setAmount] = useState(price === null ? "" : piastresToInputValue(price));
+  // The package's price (lib/plans.ts), until the admin types what was really paid.
+  const packageAmount = (value: string) => piastresToInputValue(premiumPackagePrice(Number(value)) ?? 0);
+  const [amount, setAmount] = useState(packageAmount("1"));
   const [edited, setEdited] = useState(false);
   useActionFeedback(state, { success: () => t("recorded", { name: teacherName }) });
   useCloseOnSuccess(state, onOpenChange);
 
   // A preview only: the server works the period out again from the stored premium.
   const period = premiumPaymentPeriod(premiumUntilIso ? new Date(premiumUntilIso) : null, Number(months));
-  const choices = Array.from({ length: BILLING_LIMITS.premiumMonthsMax }, (_, index) => String(index + 1));
 
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
       title={t("title", { name: teacherName })}
-      description={price === null ? t("descriptionNoPrice") : t("description", { price: formatMoney(price, locale) })}
+      description={t("description")}
       formProps={{ onSubmit: submitWith(formAction), noValidate: true }}
       cancelLabel={tShared("cancel")}
       submitLabel={t("submit")}
@@ -465,12 +409,16 @@ function PremiumPaymentDialog({
               value={months}
               onValueChange={(value) => {
                 setMonths(value);
-                if (!edited && price !== null) setAmount(piastresToInputValue(price * Number(value)));
+                if (!edited) setAmount(packageAmount(value));
               }}
             >
-              {choices.map((value) => (
-                <option key={value} value={value}>
-                  {t("monthsOption", { count: Number(value), formatted: formatNumber(Number(value), locale) })}
+              {PREMIUM_PACKAGE_MONTHS.map((value) => (
+                <option key={value} value={String(value)}>
+                  {t("monthsOption", {
+                    count: value,
+                    formatted: formatNumber(value, locale),
+                    price: formatMoney(premiumPackagePrice(value) ?? 0, locale),
+                  })}
                 </option>
               ))}
             </Select>
@@ -488,6 +436,7 @@ function PremiumPaymentDialog({
         </div>
         <p className="rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg" aria-live="polite">
           {t(period.extend ? "previewExtend" : "previewGrant", { from: day(period.from, locale), to: day(period.to, locale) })}
+          {Number(months) === YEARLY_PLAN_MONTHS ? <> {t("previewYearly")}</> : null}
         </p>
       </div>
     </DialogShell>

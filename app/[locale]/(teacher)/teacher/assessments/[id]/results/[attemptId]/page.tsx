@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
+import { assessmentBranches, assessmentSourceArchived, requireAssessmentSources } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
 import { PageHeader } from "@/components/shared/page-header";
 import { AttemptResultBody } from "@/components/teacher/assessments/attempt-result-body";
 import { Badge } from "@/components/ui/badge";
@@ -50,8 +50,8 @@ export default async function AttemptResultPage({
   const hit = reads.find(({ read }) => read.ok);
   if (!hit?.read.ok) notFound();
   const { attempt } = hit.read;
-  // W9 (D-W42 item 5): a lapsed or archived workspace takes no mark.
-  const readOnlyKey = assessmentReadOnlyReason(hit.branch, now);
+  // An archived workspace takes no mark; without premium the teacher still finishes marking (BUG6, D-BUG6-3).
+  const archived = assessmentSourceArchived(hit.branch);
   const tErrors = await getTranslations("TeacherAssessments.errors");
 
   const r = await getTranslations("TeacherAssessments.results");
@@ -75,7 +75,7 @@ export default async function AttemptResultPage({
         attempt={attempt}
         surface={TEACHER_SURFACE}
         branchId={hit.branch.ctx.center.id}
-        readOnly={readOnlyKey ? tErrors(readOnlyKey) : null}
+        readOnly={archived ? tErrors("workspaceArchived") : null}
         graded={query.graded === "1"}
       />
     </div>

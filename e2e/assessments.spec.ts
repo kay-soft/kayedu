@@ -46,17 +46,17 @@ async function closeRatingPopup(page: Page, title: string, submit: string) {
   await rateThroughPopup(page, title, submit);
 }
 
-/** A class the seeded student is enrolled in, whose teacher is a seeded account. */
+/** A class the seeded student is enrolled in, whose teacher is the seeded premium teacher (BUG6). */
 async function findClass(): Promise<{ classGroupId: string; centerId: string; teacher: AccountKey }> {
   const db = new PrismaClient();
   try {
-    const teacherKeys: AccountKey[] = ["teacherDowntown", "teacherShared"];
+    const teacherKeys: AccountKey[] = ["teacherPremium"];
     for (const teacher of teacherKeys) {
       const row = await db.enrollment.findFirst({
         where: {
           status: "ACTIVE",
           studentProfile: { user: { email: ACCOUNTS.studentDowntown.email } },
-          classGroup: { active: true, teacher: { email: ACCOUNTS[teacher].email } },
+          classGroup: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS[teacher].email } },
         },
         select: { classGroupId: true, centerId: true },
       });
@@ -360,6 +360,27 @@ test("@write a published exam with an attempt: no question controls, an earlier 
     await page.reload();
     await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toHaveCount(0);
   });
+});
+
+// BUG6 (note 40): teacher.downtown is the seeded free teacher.
+test("a teacher without premium sees why exams are locked, with the way to Plans and to KayEdu", async ({ as, appLocale, msg }) => {
+  const page = await as("teacherDowntown");
+  await page.goto(`/${appLocale}/teacher/assessments`);
+  await expectHealthy(page, appLocale);
+  const notice = page.locator("[data-assessment-premium]");
+  await expect(notice).toContainText(msg("TeacherAssessments.premium.title"));
+  await expect(page.locator('main a[href*="/teacher/assessments/new"]')).toHaveCount(0);
+  await expect(notice.locator(`a[href="/${appLocale}/kayedu#plans"]`)).toBeVisible();
+
+  // The builder by its address: the same words, and nothing to fill in.
+  const contact = await notice.locator("[data-contact-plan]").getAttribute("href");
+  await page.goto(`/${appLocale}/teacher/assessments/new?type=EXAM`);
+  await expect(page.locator("[data-assessment-premium]").first()).toBeVisible();
+  await expect(page.locator("#assessment-title")).toHaveCount(0);
+
+  await page.goto(contact!);
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/contact\\?plan=premium-1$`));
+  await expect(page.locator("[data-contact-form]")).toBeVisible();
 });
 
 test("@write other roles cannot open a student's assessment, and a student cannot open the builder", async ({ as, appLocale, msg }) => {

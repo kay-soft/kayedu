@@ -12,6 +12,7 @@ import {
   Hero,
   HowItWorks,
   Pillars,
+  Plans,
 } from "@/components/landing/landing-sections";
 import { ROUTES } from "@/lib/routes";
 
@@ -65,6 +66,7 @@ export default async function KayEduPage({ params }: Props) {
       <ForStudents />
       <ForParents />
       <Pillars />
+      <Plans />
       <HowItWorks />
       <Faq />
       <Closing />

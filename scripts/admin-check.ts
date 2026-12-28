@@ -154,15 +154,15 @@ import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import { premiumPlanCases } from "./lib/bug6-cases.ts";
+import { plansFor } from "../lib/plans.ts";
 import {
   BILLING_AUDIT_ACTIONS,
   billingOverview,
   organizationStandings,
-  premiumMonthlyPrice,
   recordOrganizationPayment,
   recordPremiumPayment,
   setOrganizationBillingPlan,
-  setPremiumMonthlyPrice,
   suspendOrganizationBranches,
   teacherBillingDetail,
   voidPlatformPayment,
@@ -1314,9 +1314,11 @@ async function checkPremium(adminId: string, centerId: string) {
   // → "called only from the assistant invite and permission actions".
   // W8a old → new (the W8a prompt's allowed change): → "the assistants and
   // workspace actions" — lib/db/assistants.ts and lib/db/workspaces.ts.
+  // BUG6 old → new (note 40, "Assessments in center classes are free" → an exam or
+  // homework needs premium): lib/db/assessments.ts asks too.
   check(
-    "requirePremium is called only from the assistant and workspace actions (W7a, W8a)",
-    callers.length === 2 && callers.includes("lib/db/assistants.ts") && callers.includes("lib/db/workspaces.ts"),
+    "requirePremium is called only from the assistant, workspace and assessment writers (W7a, W8a, BUG6)",
+    callers.length === 3 && ["lib/db/assessments.ts", "lib/db/assistants.ts", "lib/db/workspaces.ts"].every((file) => callers.includes(file)),
     callers.join(", "),
   );
   const writers = files.filter((file) => /data:\s*\{[^}]*\bpremiumUntil\b/.test(stripComments(readSource(join(process.cwd(), file)))));
@@ -2070,7 +2072,6 @@ async function checkBilling(adminId: string) {
       await setOrganizationBillingPlan(prisma, { actorUserId, organizationId, plan: planInput }),
       await recordOrganizationPayment(prisma, { actorUserId, organizationId, payment: payment(start, shiftDay(start, 30)) }),
       await recordPremiumPayment(prisma, { actorUserId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today } }),
-      await setPremiumMonthlyPrice(prisma, { actorUserId, price: 1 }),
       await suspendOrganizationBranches(prisma, { actorUserId, organizationId }),
       await billingOverview(prisma, { actorUserId, status: null, month: today.slice(0, 7) }),
       await teacherBillingDetail(prisma, { actorUserId, userId: teacher.id }),
@@ -2177,11 +2178,9 @@ async function checkBilling(adminId: string) {
   check("The bare organization has no plan and no standing", !(await organizationStandings(prisma, [bareOrganizationId], now)).has(bareOrganizationId));
 
   // ── 12g. Premium payments extend premium through the W6 writer ────────────
-  const priceBefore = await premiumMonthlyPrice(prisma);
-  const priceSet = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: 50_000 });
-  check("The premium price is a platform setting the admin sets (audited platform.billing.plan.set on PlatformSetting)",
-    priceSet.ok && (await premiumMonthlyPrice(prisma)) === 50_000 &&
-      (priceBefore === 50_000 || (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "PlatformSetting", actorUserId: adminId } })) >= 1));
+  // BUG6 old → new (the premium price: "one price times months" → "the packages in lib/plans.ts").
+  check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500",
+    JSON.stringify(plansFor("premium").map((plan) => [plan.months, plan.price])) === "[[1,18000],[6,80000],[12,150000]]");
   const granted = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "INSTAPAY", reference: null, paidAt: today }, now });
   const afterGrant = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   const expectedTo = shiftDay(addMonthsToDay(today, 1), -1);
@@ -2190,11 +2189,11 @@ async function checkBilling(adminId: string) {
   check("…through the W6 writer: one platform.premium.grant row beside platform.payment.record",
     (await prisma.auditLog.count({ where: { action: "platform.premium.grant", entityId: teacher.id } })) === 1 &&
       granted.ok && (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: granted.id } })) === 1);
-  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 2, amount: 100_000, method: "CASH", reference: null, paidAt: today }, now });
+  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 6, amount: 80_000, method: "CASH", reference: null, paidAt: today }, now });
   const afterExtend = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   const extendFrom = shiftDay(expectedTo, 1);
   check("A second payment extends from the day after the current end (platform.premium.extend)",
-    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 2), -1) &&
+    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 6), -1) &&
       (await prisma.auditLog.count({ where: { action: "platform.premium.extend", entityId: teacher.id } })) === 1);
   const paymentsBefore = await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } });
   const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: today }, now });
@@ -2209,7 +2208,7 @@ async function checkBilling(adminId: string) {
   const detail = await teacherBillingDetail(prisma, { actorUserId: adminId, userId: teacher.id, now });
   check("The teacher's history lists both payments (one voided) and paid through = the live one's end",
     detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
-  if (priceBefore !== 50_000) await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: priceBefore });
+  await premiumPlanCases(prisma, check, { adminId, run: "admin-check-premium", now });
 
   // ── 12h. The collected total: live payments in the month, voided ones out ─
   const month = today.slice(0, 7);
@@ -2226,7 +2225,7 @@ async function checkBilling(adminId: string) {
   const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
   const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every billing action starts with requirePlatformAdmin()",
-    billingExports.length === 6 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.length === 5 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     billingExports.map(([, name]) => name).join(", "));
   for (const page of ["billing/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
@@ -2416,11 +2415,11 @@ async function checkDashboardHealthNotes(adminId: string) {
   check("The overdue total grows by what the overdue organization owes today (every started, unpaid period)",
     standing?.standing.status === "OVERDUE" && owed > 0 && a.overdue.total - b.overdue.total === owed && a.overdue.organizations - b.overdue.organizations === 1,
     JSON.stringify({ owed, before: b.overdue, after: a.overdue }));
-  const priceNow = await premiumMonthlyPrice(prisma);
-  check("Expected per month grows by the new active plan (EGP 500) and one premium account × the premium price",
+  // BUG6 old → new (the premium price): one monthly premium account counts at the 1-month package.
+  check("Expected per month grows by the new active plan (EGP 500) and one premium account × the 1-month package (EGP 180)",
     a.expectedMonthly.organizations - b.expectedMonthly.organizations === 50_000 && a.expectedMonthly.plans - b.expectedMonthly.plans === 1 &&
       a.expectedMonthly.premiumAccounts - b.expectedMonthly.premiumAccounts === 1 &&
-      a.expectedMonthly.premium - b.expectedMonthly.premium === (priceNow ?? 0),
+      a.expectedMonthly.premium - b.expectedMonthly.premium === 18_000,
     JSON.stringify({ before: b.expectedMonthly, after: a.expectedMonthly }));
   check("Organizations: +2, both ONBOARDING (a workspace's personal organization is not one)",
     a.organizations.total - b.organizations.total === 2 && a.organizations.byState.ONBOARDING - b.organizations.byState.ONBOARDING === 2,

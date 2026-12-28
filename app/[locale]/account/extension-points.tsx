@@ -21,17 +21,20 @@ import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { AlsoStudiesButton, UndoNotMeButton } from "@/components/phone-records/account-controls";
 import { PhoneQuestionsList } from "@/components/phone-records/phone-questions-list";
 import { PhoneShareForm } from "@/components/phone-records/phone-share-form";
+import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageSection } from "@/components/shared/page-section";
 import { SignatureControls } from "@/components/shared/signature-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { premiumStatus } from "@/lib/auth/premium";
+import { isYearlyPremium, premiumStatus } from "@/lib/auth/premium";
 import { branchName, orgName } from "@/lib/branch-name";
 import { hasDefaultSubject, hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
+import { workspaceCap } from "@/lib/db/workspaces";
 import { showsStudyDetails } from "@/lib/db/account-study";
 import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
 import { schoolYearLabel } from "@/lib/school-year";
@@ -46,7 +49,8 @@ import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
 import { parentCodeSlipTexts } from "@/lib/family-slip";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
+import { DEFAULT_PREMIUM_PLAN } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 import { catalogLabel } from "@/lib/catalog";
@@ -416,9 +420,10 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
  * `User.premiumUntil` on this request (`premiumStatus`), never stored.
  */
 export async function PremiumSection({ user }: AccountSectionProps) {
-  const [t, locale] = await Promise.all([getTranslations("Account.premium"), getLocale()]);
-  const status = premiumStatus(user, new Date());
-  const features = ["assistants", "workspaces", "assessments"] as const;
+  const [t, locale, cap, yearlyCap] = await Promise.all([getTranslations("Account.premium"), getLocale(), workspaceCap(false), workspaceCap(true)]);
+  const now = new Date();
+  const status = premiumStatus(user, now);
+  const features = ["assessments", "assistants", "workspaces"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (
@@ -429,6 +434,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
           <CardTitle as="h3" className="flex flex-wrap items-center gap-2">
             <span>{t("cardTitle")}</span>
             <PremiumStatusBadge status={status} />
+            {isYearlyPremium(user, now) ? <Badge variant="brand">{t("yearly")}</Badge> : null}
           </CardTitle>
           <CardDescription>
             {status.kind === "active"
@@ -447,12 +453,13 @@ export async function PremiumSection({ user }: AccountSectionProps) {
               {features.map((feature) => (
                 <li key={feature} className="flex items-start gap-2 text-sm text-text-secondary">
                   <Check className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
-                  <span>{t(`adds.${feature}`)}</span>
+                  <span>{t(`adds.${feature}`, { workspaces: formatNumber(cap, locale), yearly: formatNumber(yearlyCap, locale) })}</span>
                 </li>
               ))}
             </ul>
           </div>
           <p className="text-sm text-text-secondary">{t("contact")}</p>
+          <ContactKayEduLink plan={DEFAULT_PREMIUM_PLAN} plans />
         </CardContent>
       </Card>
       </div>

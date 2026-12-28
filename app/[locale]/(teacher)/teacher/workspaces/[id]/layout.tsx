@@ -4,11 +4,13 @@ import { Archive, Lock } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { WorkspaceTabs } from "@/components/teacher/workspaces/workspace-tabs";
+import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { isPremium } from "@/lib/auth/premium";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { branchName } from "@/lib/branch-name";
+import { DEFAULT_PREMIUM_PLAN } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -51,7 +53,10 @@ export default async function WorkspaceLayout({
       {lapsed ? (
         <div role="status" className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-bg/60 p-4 text-sm text-text-primary">
           <Lock className="mt-0.5 size-5 shrink-0 text-warning-fg" aria-hidden />
-          <p>{t("lapsedBanner")}</p>
+          <div className="flex min-w-0 flex-col gap-3">
+            <p>{t("lapsedBanner")}</p>
+            <ContactKayEduLink plan={DEFAULT_PREMIUM_PLAN} />
+          </div>
         </div>
       ) : null}
       {archived ? (

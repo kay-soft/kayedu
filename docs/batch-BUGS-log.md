@@ -15,6 +15,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
 | BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
 | BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
+| BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3) | done |
 
 ## Needs your approval
 
@@ -688,3 +689,70 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   1. As a parent whose child is in a teacher's private class, choose that class's place. Schedule, then Calendar and a day with a session. Expected: teacher, time and what was paid; no room.
   2. Choose a branch of the same child. Expected: the room shows as before.
 - For review: number 4 of "Needs your approval", found while testing this.
+
+---
+
+## BUG6 — Plans, contact, premium exams, workspace limits
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 39. Plans and contact | Done | The premium price was a number typed in Billing, and nothing in the app said how to reach KayEdu | `/en/kayedu#plans`, `/en/contact`, `/en/admin/billing` |
+| 40. Exams and homework are premium | Done | Only private workspaces asked for premium | `/en/teacher/assessments` as `teacher.downtown@…` |
+| 41. 25 workspaces, 100 with a yearly plan | Done | One limit for everybody | `/en/teacher/workspaces`, `/en/admin/limits` |
+
+- What changed:
+  - **What is KayEdu has a Plans section**: Center, EGP 1,000 for 1 month and EGP 5,000 for 6, with the first month free; Premium teacher, EGP 180, 800 and 1,500 for 1, 6 and 12 months. Each has **Contact KayEdu to buy**.
+  - **A Contact us page**, linked from the footer of every public page beside Terms and Privacy. A short form writes the message; **Open my email app**, **Open in Gmail** or **Copy the message** sends it to kayyalisoft@gmail.com. KayEdu's server receives nothing and stores nothing, and the page says so.
+  - Every place that says to contact KayEdu about premium now has a button that opens that page with the premium package chosen.
+  - **Billing:** a premium payment is 1, 6 or 12 months, with the price filled in and still editable. The old "Premium price per month" setting is gone. Payments already recorded did not change.
+  - **Making an exam or homework needs premium**, at a center too, for the teacher and for their assistant. The page explains it. Nothing is lost: published ones run to their end, a student in the middle of one finishes it, results and marking stay open to the teacher, and drafts wait, locked.
+  - **25 active workspaces with premium, 100 with a yearly plan.** Whoever is over keeps them all and cannot add more. The message says how to get 100.
+  - **A yearly plan** comes from a 12-month payment, or from a tick when an admin gives premium. It shows as a Yearly badge in Billing and Account.
+- Decisions taken (D-BUG6, in full in `docs/00` §5.1):
+  1. **D-BUG6-1.** All prices are in `lib/plans.ts`. Any number of months but 1, 6 or 12 is refused on the server. The database's price setting is left there, unused. "Expected per month" counts a yearly account at EGP 125 and any other at EGP 180.
+  2. **D-BUG6-2.** "Yearly" is a date of its own beside the premium's end, so a month added later does not end the yearly part early. A new grant starts again; a revoke ends it; voiding a payment changes nothing.
+  3. **D-BUG6-3.** One check, inside each write's own transaction, for create, save, publish, take back, extend and delete. Marking needs no premium, in a private workspace too. An assistant's access ends with the premium, as before, marking too.
+  4. **D-BUG6-4.** Opening an archived workspace counts as adding one. What is KayEdu states 25 and 100 from the code, because that page is made ahead of time: if you change the limits in the admin, change `lib/plans.ts` too.
+  5. **D-BUG6-5.** Name and phone are needed; the center's name for a center's package; the email only if they want an answer there. A message too long for an email app is copied, and the email opens with "paste it here".
+  6. **D-BUG6-6.** One address (`lib/legal.ts`) and one button. The two notices about premium ending open Account, which has the button.
+  7. **D-BUG6-7.** The Privacy page now says that emails reach a Gmail mailbox and are kept there.
+  - **There is no "copy an exam" in the app**, so the "copy" of note 40 had nothing to lock.
+- Migration: `20270103090000_bug6_premium_plan`, one nullable column, applied to staging and dev. Counts, before and after:
+
+| | Accounts | With premium | Premium payments | Yearly after |
+|---|---|---|---|---|
+| Staging | 244, 244 | 1, 1 | 1, 1 | 1 (its payment is for 12 months) |
+| Dev | 221, 221 | 3, 3 | 3, 3 | 1 (the one with a 12-month payment) |
+
+  The code now on the Vercel site does not know the column and works as before. On both databases every teacher who has an exam already has premium, and nobody has more than 25 workspaces, so nothing locks for anyone today.
+- Seed: files updated, not run. `teacher.premium`'s payment is the 12-month package, EGP 1,500. Every seeded exam was already hers, so none moved. **Staging and dev need no reseed.** Only `seed:verify` will ask for the new price until the next one.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl`, `check:messages`: passed. On a throwaway local database: `check:assessments` 581, `check:assistants` 199, `check:workspaces` 567, `check:admin` 451, `check:permissions` 228, `check:security` 105, `check:account` 153, `check:public` 163; also, because the change touches them, `check:notifications` 314, `check:audit-retention` 43, `check:student-portal` 345, `check:export` 98, `check:config` 22, `check:gate-fixtures` 14 and `check:rls`: none failed.
+- **The three contact buttons were tested in a headless browser**, on a local production build with the security policy on: English and Arabic, 1366 and 375, light and dark, 60 checks, none failed. Email app: the link is right and nothing stops it (no real email app was opened). Gmail: the new tab gets the whole message (Gmail itself was not contacted). Copy: the clipboard has it. The page sent no request with anything typed in it.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. No other page was looked at in a browser.
+- Tests written, and run: `scripts/lib/bug6-cases.ts`. The exam cases run the pages' own Server Actions, as the teacher and as the assistant, with premium ended and with none; a student in the middle of an attempt saves and hands in after it ends. The 26th and the 101st workspace are in `check:workspaces`. The rules were broken on purpose, one at a time (the premium check, the workspace limit, the yearly date, a request added to the form), and the tests failed each time.
+- Written, not run: `e2e/contact.spec.ts` (new); a free teacher's locked page in `assessments.spec.ts`; the Plans section in `kayedu.spec.ts`; Contact us in the footer in `legal.spec.ts`; the filled-in price in `admin.spec.ts`. The e2e exams are now `teacher.premium`'s (`assessments`, `assessment-essays`, `assessment-results`).
+- Assertions changed, OLD → NEW, all three allowed by the prompt:
+  1. **Exams in center classes are free → need premium.** `check:admin`, "requirePremium is called only from the assistant and workspace actions": exams join the list. The teachers of `check:assessments` and `check:notifications` are given premium; their assertions did not change. `check:assistants` and `check:permissions` needed no change of an old assertion.
+  2. **100 workspaces with premium → 25, or 100 with a yearly plan.** `check:workspaces` §9: the 100 and 101 cases now run on a yearly plan, and the 25 and 26 cases are new.
+  3. **One price times months → the packages.** `check:admin`: the price setting's own test became the packages; the second payment is 6 months, not 2; "Expected per month" is EGP 180; Billing has 5 actions, not 6; the removed price writer left the list of actions refused to others. `seed:verify`: EGP 1,500.
+  - Not an old assertion: `check:audit-retention`'s list of values already said elsewhere gained the yearly date, for the revoke row, beside the premium's own two dates.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04` (§20.1 new), `06`, `13`, `dev-accounts.md`, `staging.md`, `CLAUDE.md` (rules 6 and 10, conventions). The Privacy page in both languages. The backlog has nothing new.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. Signed out, open **What is KayEdu** and press **Plans**. Expected: two cards, five prices, "First month free" on Center only.
+  2. **Contact KayEdu to buy** on Center, 6 months. Expected: Contact us with that package chosen and a field for the center's name. Press a button with nothing filled in. Expected: it says what is missing.
+  3. Fill it in and press each of the three buttons, on a computer and on a phone. Expected: your email app, Gmail in a new tab, and a copied message, each with the subject and every detail. Send yourself one in Arabic.
+  4. As `teacher.downtown@…`, open **Exams & homework**. Expected: why it is locked, **Contact KayEdu** and **See plans**, no button to make one. Open a session of hers. Expected: the same on its exams card.
+  5. As `teacher.premium@…`, make an exam and publish it. Expected: as before.
+  6. As the admin, end that premium in **Teachers**, while a student has the exam open. Expected: the student goes on and hands in; the teacher opens Results and can mark; her draft opens but cannot be changed. Give the premium back.
+  7. **Billing → Record premium payment.** Expected: 1, 6 and 12 months; the amount follows; it can be changed. Record 12 months for a teacher without premium. Expected: a **Yearly** badge, and up to 100 workspaces on their Workspaces page.
+  8. **Teachers**: give premium with **Yearly plan** ticked. Expected: the same badge. **Limits**: two numbers, 25 and 100.
+  9. Account → Premium as any teacher. Expected: exams and homework first in the list of what premium adds.
+- For review:
+  1. **A yearly plan can be renewed only in its last month or so.** Premium cannot reach more than 400 days ahead (an old rule), so a 12-month payment is refused while more than about 35 days are left. Tell me if a teacher should be able to renew earlier.
+  2. **The site your team uses still runs the old code** on the dev database. Until `dev` is merged, exams stay free there, and a 12-month payment recorded there is not marked yearly. Mark it after the merge, in **Teachers**.
+  3. **Deleting a draft is locked too.** Note 40 says "create, edit, publish or copy"; I counted deleting and extending the closing time as editing. The teacher sees the draft, and nothing else.
+  4. **A Gmail mailbox will hold names and phone numbers** of people who write to you. The lawyer's paper has the question (section 6, 10b).

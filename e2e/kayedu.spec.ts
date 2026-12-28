@@ -3,7 +3,7 @@ import { expect, expectHealthy, test } from "./support/fixtures";
 /**
  * What is KayEdu? (Z14, D-Z14) — read-only, signed out, in every project
  * (EN and AR, 1280 and 375): `/kayedu` renders its hero and the four audience
- * bands with no error and no raw message key, its calls to action lead to
+ * bands and the plans with no error and no raw message key, its calls to action lead to
  * sign-up and Explore, an FAQ answer opens, and the page is linked from
  * sign-in, sign-up and Explore. Writes nothing.
  */
@@ -23,6 +23,11 @@ test("What is KayEdu? renders signed out and is linked from sign-in, sign-up and
   for (const band of ["centres", "teachers", "students", "parents"]) {
     await expect(page.getByRole("heading", { level: 2, name: msg(`Landing.${band}.title`) })).toBeVisible();
   }
+
+  // BUG6 (note 39): the Plans section, and a package's button opens the form with it chosen.
+  await expect(page.getByRole("heading", { level: 2, name: msg("Landing.plans.title") })).toBeVisible();
+  await expect(page.locator("#plans [data-plan]")).toHaveCount(5);
+  await expect(page.locator('#plans [data-plan="center-6"] a')).toHaveAttribute("href", path("/contact?plan=center-6"));
 
   // The hero's two calls to action (each appears again lower down: the first is the hero's).
   await expect(page.getByRole("link", { name: msg("Landing.hero.register") }).first()).toHaveAttribute("href", path("/register"));

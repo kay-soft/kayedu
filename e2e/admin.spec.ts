@@ -633,7 +633,10 @@ test("@write billing: set a plan, record a payment (paid through moves), void it
     await expect(teacherRow).toContainText(msg("AdminBilling.status.DUE_SOON"));
     await teacherRow.getByRole("button", { name: msg("AdminBilling.premiumPayment.record"), exact: true }).click();
     dialog = openDialog(admin);
-    await dialog.getByLabel(field(msg("AdminBilling.payment.amount"))).fill("500");
+    // BUG6 (note 39): the package's price is filled in, and can still be changed.
+    const amount = dialog.getByLabel(field(msg("AdminBilling.payment.amount")));
+    await expect(amount).toHaveValue("180.00");
+    await amount.fill("500");
     await dialog.getByRole("button", { name: msg("AdminBilling.premiumPayment.submit"), exact: true }).click();
     await expect(dialog).toBeHidden();
     const newEnd = shiftDay(addMonthsToDay(shiftDay(premiumEnd, 1), 1), -1);

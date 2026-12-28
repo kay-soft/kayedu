@@ -83,9 +83,12 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Vercel | Runs the website | Frankfurt, Germany; pages are delivered from servers in other countries too | Yes |
 | Cloudinary | Photos, logos, signatures, class pictures, student cards. Private files, opened by links that stop working after 10 minutes | Outside Egypt. The exact place still has to be confirmed in our account | Yes |
 | Resend | Sending emails | To be confirmed | Not yet |
+| Google (Gmail) | KayEdu's own mailbox, kayyalisoft@gmail.com. It holds the emails people send us and our answers: names, phone numbers, center names, and whatever they write | Not known to us. Outside Egypt | Yes |
 | Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
 | Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |
+
+**The contact form is not a company's, and keeps nothing.** On "Contact us", a person fills in a name, a phone number, a center's name and a note. KayEdu's website does not receive them: the page writes an email, and the person sends it from their own mailbox, or not. Only an email that is sent reaches us.
 
 **"Share on WhatsApp" is not in this table.** For a parent code, the app opens the WhatsApp of the person who pressed it, with a message ready: the student's name, the branch if a branch made the code, the link and the code. KayEdu sends nothing; the person chooses who receives it. Branch staff, and a teacher in their own private workspace, have this button too since December 2026, not only the student.
 
@@ -107,6 +110,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 8 | Consent taken back | What must happen to the data? Can a parent do it in the app? | The branch can remove a recorded consent. The parent has to ask the branch | A button for the parent |
 | 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent. A student has at most 2 parents; one who had 3 keeps them | The parent portal |
 | 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | We plan a weekly copy of the whole database, encrypted, kept for three months (`15-backup-and-restore.md`). It has not started. Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
+| 10b | Emails to KayEdu | How long may we keep an email someone sent to buy a plan or ask a question? May a Gmail mailbox be used for it? | Kept in the mailbox with no limit | The "How long" text; a mailbox on our own domain |
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
 | 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | **The owner** of a center can download each branch's records as an Excel file, after typing their password. It is written in the branch's log. Another branch's records, exam answers, pictures, and whether someone has an account are not in it. **A person** (student, parent, teacher) has no such button | A copy for one person |
 | 13 | Breach notice | Who must be told, by whom, how fast, and saying what? What must our contract with a center say? | The draft says we tell the branches concerned | A written breach plan |
@@ -131,7 +135,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 
 ## 8. When the text is approved
 
-1. Fill in the company's facts in `lib/legal.ts`: registered name, commercial registration, address, contact email, data protection contact. **They are empty today,** and the pages show "To be completed".
+1. Fill in the company's facts in `lib/legal.ts`: registered name, commercial registration, address, contact email, data protection contact. **Only the contact email is filled in today,** and the pages show "To be completed".
 2. Put the approved text in both languages in the message files, and set the date it starts.
 3. Add the new version, and change `draft` to `final`. A check refuses a final text with a missing fact.
 4. From then on, each person with an account is asked once to agree, on the next page they open.

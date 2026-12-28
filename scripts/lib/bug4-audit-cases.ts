@@ -240,6 +240,7 @@ const SILENT: Readonly<Record<string, string>> = {
   color: "a new workspace's colour; a change of it is said",
   premiumFrom: "said when it was given",
   premiumUntil: "said when it was given",
+  premiumYearlyUntil: "said when it was given (BUG6)",
   points: "answer by answer, by id; how many changed is said",
   number: "how many corrections; the money's page lists them",
   length: "how long the note is",

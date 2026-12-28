@@ -2,10 +2,12 @@ import { FileQuestion, Plus } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentList } from "@/components/teacher/assessment-list";
+import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
 import { EmptyState } from "@/components/shared/empty-state";
 import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { isPremium } from "@/lib/auth/premium";
 import type { TenantContext } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
@@ -25,7 +27,8 @@ import { centreTimeZone } from "@/lib/scheduling";
  * membership). A one-time session says why it takes neither (D-W03: no
  * enrolment). The exam entry shows only when the session's class is the
  * teacher's own active class — the builder's own rule (`findOwnClassForExam`),
- * so a per-session cover sees homework only.
+ * so a per-session cover sees homework only. Without premium the buttons give
+ * way to `AssessmentPremiumNotice` (BUG6, D-BUG6-3).
  */
 export async function LinkedAssessments(
   props: { ctx: TenantContext } & (
@@ -51,7 +54,9 @@ export async function LinkedAssessments(
   const oneOff = props.kind === "session" && props.classGroupId === null;
 
   const creates: { href: string; label: string }[] = [];
-  if (props.canCreate && !oneOff) {
+  // BUG6 (D-BUG6-3): making one needs premium; the notice stands where the buttons were.
+  const premium = isPremium(props.ctx.user, now);
+  if (props.canCreate && !oneOff && premium) {
     if (props.kind === "class") {
       creates.push({
         href: `${ROUTES.teacherAssessmentNew}?type=EXAM&${branch}&class=${encodeURIComponent(props.classGroupId)}`,
@@ -98,6 +103,7 @@ export async function LinkedAssessments(
             ))}
           </RowActions>
         ) : null}
+        {props.canCreate && !oneOff && !premium ? <AssessmentPremiumNotice /> : null}
       </CardContent>
     </Card>
   );

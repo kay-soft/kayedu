@@ -113,6 +113,7 @@ import { requestBooking } from "../lib/db/session-bookings.ts";
 import { scopedFindById } from "../lib/db/tenant-scope.ts";
 import {
   WORKSPACE_ACTIVE_CAP,
+  WORKSPACE_ACTIVE_CAP_YEARLY,
   WORKSPACE_OWNER_CAPABILITIES,
   archiveWorkspace,
   changeWorkspaceSessionHours,
@@ -218,6 +219,7 @@ import {
   resolveAssessmentTeacher,
   saveAssessmentDraft,
   unpublishAssessment,
+  workspaceWriteGate,
 } from "../lib/db/assessments.ts";
 import {
   listStudentAssessments,
@@ -356,6 +358,10 @@ async function makeUser(tag: string, extra: { premium?: boolean; isPlatformAdmin
 
 const setPremium = (userId: string, until: Date | null) =>
   prisma.user.update({ where: { id: userId }, data: { premiumUntil: until } });
+
+/** BUG6: how far the premium is a yearly plan. */
+const setYearly = (userId: string, until: Date | null) =>
+  prisma.user.update({ where: { id: userId }, data: { premiumYearlyUntil: until } });
 
 const read = (path: string) => readSource(join(ROOT, path));
 
@@ -796,28 +802,57 @@ async function main() {
     reactivated.ok && (await prisma.session.count({ where: { classGroupId: classId, date: { gte: today }, status: "SCHEDULED", rescheduledToId: null } })) > 0,
   );
 
-  // ── 9. The cap: 100 ACTIVE, under the lock, under concurrency ─────────
-  console.log("\n9. The cap: at most 100 ACTIVE workspaces, counted under the teacher's lock");
+  // ── 9. The cap, under the lock, under concurrency ─────────────────────
+  // BUG6 old → new: "100 active workspaces with premium" → "25, or 100 with a yearly plan".
+  console.log("\n9. The cap: 25 ACTIVE workspaces with premium, 100 with a yearly plan, counted under the teacher's lock");
+  check("The defaults are 25 and 100", WORKSPACE_ACTIVE_CAP === 25 && WORKSPACE_ACTIVE_CAP_YEARLY === 100);
+  const ownerD = await makeUser("teacher-cap-monthly", { premium: true });
+  const orgD = await prisma.organization.create({ data: { name: `${ORG_NAME} D ${RUN}`, ownerUserId: ownerD.id } });
+  await prisma.center.createMany({
+    data: Array.from({ length: 24 }, (_, index) => ({ slug: `${STEM}-cap25-${RUN}-${index}`, name: `Cap ${index}`, kind: "PERSONAL" as const, organizationId: orgD.id })),
+  });
+  const twentyFifth = await createWorkspace(prisma, ownerD.id, { name: "Twenty-fifth" });
+  check("With premium, the 25th passes", twentyFifth.ok && (await countActiveWorkspaces(prisma, ownerD.id)) === 25);
+  const twentySixth = await createWorkspace(prisma, ownerD.id, { name: "Twenty-sixth" });
+  check("…the 26th is refused, with the count, the limit and what a yearly plan allows",
+    !twentySixth.ok && twentySixth.error === "workspaceCapReached" && "active" in twentySixth && twentySixth.active === 25 && twentySixth.max === 25 && twentySixth.yearlyMax === 100,
+    JSON.stringify(twentySixth));
+  await setYearly(ownerD.id, inDays(30));
+  const yearlyTwentySixth = await createWorkspace(prisma, ownerD.id, { name: "Twenty-sixth, yearly" });
+  check("…and passes on a yearly plan", yearlyTwentySixth.ok);
+  await setYearly(ownerD.id, new Date(Date.now() - 60_000));
+  const ids26 = await prisma.center.findMany({ where: { organizationId: orgD.id, archivedAt: null }, select: { id: true } });
+  const overNew = await createWorkspace(prisma, ownerD.id, { name: "Twenty-seventh" });
+  check("The yearly part ended with 26 open: every workspace stays, and none can be added",
+    ids26.length === 26 && !overNew.ok && overNew.error === "workspaceCapReached" && (await countActiveWorkspaces(prisma, ownerD.id)) === 26);
+  const [mineA, mineB] = [twentyFifth, yearlyTwentySixth].map((result) => (result.ok ? result.workspaceId : ""));
+  const overRename = await renameWorkspace(prisma, ownerD.id, mineA, "Still mine");
+  check("…and each one still works (a rename passes)", overRename.ok);
+  const overArchive = await archiveWorkspace(prisma, ownerD.id, mineB);
+  const overUnarchive = await unarchiveWorkspace(prisma, ownerD.id, mineB);
+  check("…archiving one leaves 25, so opening it again is refused",
+    overArchive.ok && !overUnarchive.ok && overUnarchive.error === "workspaceCapReached");
+  await setYearly(ownerC.id, inDays(30));
   const orgC = await prisma.organization.create({ data: { name: `${ORG_NAME} C ${RUN}`, ownerUserId: ownerC.id } });
   await prisma.center.createMany({
-    data: Array.from({ length: WORKSPACE_ACTIVE_CAP - 1 }, (_, index) => ({
+    data: Array.from({ length: WORKSPACE_ACTIVE_CAP_YEARLY - 1 }, (_, index) => ({
       slug: `${STEM}-cap-${RUN}-${index}`,
       name: `Cap ${index}`,
       kind: "PERSONAL" as const,
       organizationId: orgC.id,
     })),
   });
-  check("99 inserted directly", (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP - 1);
+  check("99 inserted directly", (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP_YEARLY - 1);
   const hundredth = await createWorkspace(prisma, ownerC.id, { name: "Hundredth" });
   check("The 100th passes", hundredth.ok);
   const hundredFirst = await createWorkspace(prisma, ownerC.id, { name: "Hundred and first" });
   check(
     "The 101st is refused with the count",
-    !hundredFirst.ok && hundredFirst.error === "workspaceCapReached" && "active" in hundredFirst && hundredFirst.active === WORKSPACE_ACTIVE_CAP,
+    !hundredFirst.ok && hundredFirst.error === "workspaceCapReached" && "active" in hundredFirst && hundredFirst.active === WORKSPACE_ACTIVE_CAP_YEARLY && hundredFirst.yearlyMax === null,
   );
   if (hundredth.ok) {
     const freed = await archiveWorkspace(prisma, ownerC.id, hundredth.workspaceId);
-    check("Archiving one frees a slot", freed.ok && (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP - 1);
+    check("Archiving one frees a slot", freed.ok && (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP_YEARLY - 1);
     const race = await Promise.all([
       createWorkspace(prisma, ownerC.id, { name: "Race 1" }),
       createWorkspace(prisma, ownerC.id, { name: "Race 2" }),
@@ -826,12 +861,12 @@ async function main() {
       "Two concurrent creations at the limit create exactly one",
       race.filter((result) => result.ok).length === 1 &&
         race.some((result) => !result.ok && result.error === "workspaceCapReached") &&
-        (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP,
+        (await countActiveWorkspaces(prisma, ownerC.id)) === WORKSPACE_ACTIVE_CAP_YEARLY,
     );
     const atCap = await unarchiveWorkspace(prisma, ownerC.id, hundredth.workspaceId);
     check(
       "Unarchive at the cap is refused with the count",
-      !atCap.ok && atCap.error === "workspaceCapReached" && "active" in atCap && atCap.active === WORKSPACE_ACTIVE_CAP,
+      !atCap.ok && atCap.error === "workspaceCapReached" && "active" in atCap && atCap.active === WORKSPACE_ACTIVE_CAP_YEARLY,
     );
   }
 
@@ -3052,6 +3087,13 @@ async function workspaceAssessments(fx: W9Fixture) {
   check("Premium lapsed: the student's autosave and submit still work (a lapse never blocks an attempt)", lapsedSave.ok && lapsedSubmit.ok && lapsedSubmit.finalisedBy === "STUDENT");
   const lapsedResults = await readAssessmentResults(prisma, me, owner, exam.id, later(7 * 60_000));
   check("Premium lapsed: the owner still reads the results (reads never need premium)", lapsedResults.ok);
+  // BUG6 (note 40, D-BUG6-3): marking asks the workspace gate without premium; every other write with it.
+  const marking = (at: Date) => workspaceWriteGate(prisma, owner, at, { needsPremium: false });
+  check("Premium lapsed: marking is still allowed, every other write is not", (await marking(now)) === null && (await workspaceWriteGate(prisma, owner, now)) === "premiumRequired");
+  await prisma.center.update({ where: { id: ws }, data: { archivedAt: now, archivedByUserId: teacher.id } });
+  check("…but never in an archived workspace", (await marking(now)) === "workspaceArchived");
+  await prisma.center.update({ where: { id: ws }, data: { archivedAt: null, archivedByUserId: null } });
+  check("…and the marking writer asks it that way", /workspaceWriteGate\(tx, teacher, now, \{ needsPremium: false \}\)/.test(read("lib/db/assessment-grading.ts")));
   await setPremium(teacher.id, inDays(30));
 
   // ── 17g. Scoring frozen, results, reveal ────────────────────────────────

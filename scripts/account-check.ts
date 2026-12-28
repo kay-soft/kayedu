@@ -41,6 +41,7 @@ import {
   emailChangeMode,
   productionAuthProblems,
 } from "../lib/auth/auth-config.ts";
+import { contactLinkCases } from "./lib/bug6-cases.ts";
 import { signUpAgreementCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -674,6 +675,7 @@ console.log("\nW5 - the role switcher's list and its cookie");
 }
 
 signUpAgreementCases(check);
+contactLinkCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} account check(s) failed.`);

@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { prisma } from "./db/client.ts";
 import { logBestEffort } from "./log.ts";
+import { PREMIUM_WORKSPACES } from "./plans.ts";
 
 /**
  * **The limits registry (Z11, D-Z11)** — every rate limit and count cap in
@@ -183,7 +184,9 @@ export const LIMITS = {
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),
   workspaceShareCodePerUser: rate("workspaces", "account", DAY, 30),
-  workspaceActive: cap("workspaces", 100),
+  // BUG6 (D-BUG6-4): 25 with premium, 100 while the premium is a yearly plan.
+  workspaceActive: cap("workspaces", PREMIUM_WORKSPACES.standard),
+  workspaceActiveYearly: cap("workspaces", PREMIUM_WORKSPACES.yearly),
   // W3a: autosave and start, per account only (a class shares one Wi-Fi address).
   assessmentWritePerUser: rate("assessments", "account", MINUTE, 120),
   // BUG4 (D-BUG4-3): requests to KayEdu for a missing catalog entry that one branch has open at once.

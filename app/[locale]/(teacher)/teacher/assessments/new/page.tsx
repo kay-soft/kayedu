@@ -5,11 +5,13 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
 import { newPayload } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
 import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources, type AssessmentBranch } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
+import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { isPremium } from "@/lib/auth/premium";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
 import {
@@ -57,6 +59,9 @@ import { sessionDisplayName } from "@/lib/session-label";
  * too — their classes are offered (named, tagged Private) only while the
  * workspace takes writes; a direct link to a read-only one shows the reason
  * instead of the builder.
+ *
+ * BUG6 (D-BUG6-3): without premium every way in shows `AssessmentPremiumNotice`
+ * instead of a picker or the builder, at a branch too.
  */
 export default async function NewAssessmentPage({
   searchParams,
@@ -85,10 +90,21 @@ export default async function NewAssessmentPage({
   const placeName = (branch: AssessmentBranch) => (several || isPrivate(branch) ? branchName(branch.ctx.center, locale) : null);
   const readOnlyNotice = (branch: AssessmentBranch) => {
     const reason = assessmentReadOnlyReason(branch, now);
+    if (reason === "premiumRequired") return <AssessmentPremiumNotice />;
     return reason ? <FormMessage tone="warning">{t(`errors.${reason}`)}</FormMessage> : null;
   };
   const back = { href: ROUTES.teacherAssessments, label: t("builder.back") };
   const now = new Date();
+
+  // BUG6 (D-BUG6-3): without premium there is nothing to pick — the page says why, and where to subscribe.
+  if (!isPremium(scope.user, now) && !params.session && !params.class) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title={t(type === "HOMEWORK" ? "pick.homeworkTitle" : "pickClass.title")} back={back} />
+        <AssessmentPremiumNotice />
+      </div>
+    );
+  }
 
   // AA12 (T43): one place's sessions for the pickers — its own "today", its history floor.
   const writableSources = branches.filter((branch) => assessmentReadOnlyReason(branch, now) === null);
