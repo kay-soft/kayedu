@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { inviteParentAction } from "@/app/[locale]/account/family-actions";
-import { WhatsAppShare } from "@/app/[locale]/account/family-controls";
+import { useStudentCodeAction } from "@/app/[locale]/account/family-controls";
 import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
-import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
+import type { ParentCodeCopy } from "@/components/family/parent-code-content";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -22,7 +22,6 @@ import { ROUTES } from "@/lib/routes";
 import type { StudyPickerData } from "@/lib/student-grade-options";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
-import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
@@ -36,15 +35,17 @@ function OnboardingFlowFields({
   data,
   gradeId,
   educationSystemId,
-  canInviteParent,
-  studentName,
+  canInviteParent: placeLeft,
+  copy,
 }: {
   data: StudyPickerData;
   gradeId: string;
   educationSystemId: string;
   canInviteParent: boolean;
-  studentName: string;
+  copy: ParentCodeCopy;
 }) {
+  // BUG3: decided once — the invitation made here may take the last place, and its step must not leave with it.
+  const [canInviteParent] = useState(placeLeft);
   const t = useTranslations("Onboarding.student");
   const tErrors = useTranslations("Account.errors");
   const locale = useLocale();
@@ -65,7 +66,7 @@ function OnboardingFlowFields({
   const errorText = (key: string | undefined) =>
     key ? (tErrors.has(key) ? tErrors(key) : tErrors("failed")) : undefined;
 
-  if (step === "parent") return <ParentStep studentName={studentName} />;
+  if (step === "parent") return <ParentStep copy={copy} />;
 
   return (
     <Card>
@@ -114,13 +115,14 @@ export function OnboardingFlow(props: Parameters<typeof OnboardingFlowFields>[0]
   );
 }
 
-function ParentStep({ studentName }: { studentName: string }) {
+function ParentStep({ copy }: { copy: ParentCodeCopy }) {
   const t = useTranslations("Onboarding.student");
   const tInvite = useTranslations("Family.invite");
   const tErrors = useTranslations("Family.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(inviteParentAction, IDLE_FAMILY_STATE);
-  const issued = state.status === "issued" && state.code ? state.code : null;
+  // BUG3 (note 15): the same window as Account's, beside this page.
+  const [state, formAction] = useStudentCodeAction(inviteParentAction, copy);
+  const issued = state.status === "issued";
   useDraftSaved(issued ? state : null);
   const fieldError = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
 
@@ -128,13 +130,10 @@ function ParentStep({ studentName }: { studentName: string }) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>{tInvite("issuedTitle")}</CardTitle>
-          <CardDescription>{tInvite("issuedDescription")}</CardDescription>
+          <CardTitle>{t("parentInvitedTitle")}</CardTitle>
+          <CardDescription>{t("parentInvitedDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <FamilyCodeReveal code={issued}>
-            <WhatsAppShare code={issued} studentName={studentName} />
-          </FamilyCodeReveal>
+        <CardContent>
           <LinkButton href={ROUTES.studentDiscover} variant="default" className="w-full sm:w-fit">
             {t("toDiscover")}
           </LinkButton>

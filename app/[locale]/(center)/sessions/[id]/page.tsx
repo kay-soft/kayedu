@@ -1,7 +1,5 @@
-import { saveStaffStudentNoteAction } from "@/app/[locale]/(center)/sessions/student-note-actions";
-import { StudentNoteCard } from "@/components/shared/student-note-card";
-import { studentNoteLock } from "@/lib/db/session-notes";
-import { sessionStartsAt } from "@/lib/expected-at";
+import { SessionNotesCard } from "@/components/center/session-notes-card";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { notFound } from "next/navigation";
 import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -11,6 +9,7 @@ import { AddAttendeePanel, type AttendeeCandidate } from "@/app/[locale]/(center
 import { AddAttendeeSearch } from "@/app/[locale]/(center)/sessions/[id]/add-attendee-search";
 import { BookedNotArrived, type BookedStudent } from "@/app/[locale]/(center)/sessions/[id]/booked-not-arrived";
 import { DeleteSessionButton } from "@/app/[locale]/(center)/sessions/[id]/delete-session-button";
+import { MethodRecord } from "@/components/center/change-method";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
@@ -28,6 +27,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { RevisionBookingButton } from "@/components/center/revision-booking-button";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
 import { sessionDiscountStamp, sessionDiscountView } from "@/lib/db/discounts";
 import { Badge } from "@/components/ui/badge";
@@ -41,8 +41,13 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
-import { sessionHoursView } from "@/lib/db/session-hours";
+import { pricePerStudent, sessionHoursView } from "@/lib/db/session-hours";
+import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
+import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
+import { singleMethod } from "@/lib/method-correction";
+import { PaidWithText } from "@/components/shared/paid-with-text";
+import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
@@ -117,6 +122,7 @@ export default async function SessionDetailPage({
   const tStatus = await getTranslations("Sessions.status");
   const tCommon = await getTranslations("Settings.common");
   const tSettlement = await getTranslations("Settlements");
+  const tPaidWith = await getTranslations("PaidWith");
   const locale = await getLocale();
 
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
@@ -130,7 +136,7 @@ export default async function SessionDetailPage({
   const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
   const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
   const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session, timeZone),
@@ -156,6 +162,28 @@ export default async function SessionDetailPage({
     workbookCardShown ? offeredWorkbooks(prisma, ctx.center.id, session) : Promise.resolve([]),
     // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
     canManageWorkbooks ? db.workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
+    // BUG1B — each payment's method: what it was before, and who may change it.
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "payment",
+      session.attendees.flatMap(({ payments }) =>
+        payments.map((payment) => ({ id: payment.id, total: payment.amount, parts: singleMethod(payment), voided: payment.voided })),
+      ),
+      offersMethodChange(ctx, "payment"),
+    ),
+  ]);
+  const settledBy = settlementRow?.state === "settled" ? settlementRow.settlement : null;
+  const [saleMethods, settledMethods] = await Promise.all([
+    sessionSaleMethods(prisma, ctx.center.id, receipt.workbooks.lines, offersMethodChange(ctx, "workbookSale")),
+    rowMethodsOf(
+      prisma,
+      ctx.center.id,
+      "settlement",
+      settledBy ? [{ id: settledBy.id, total: settledBy.totalAmount, parts: settledBy.parts }] : [],
+      // A legacy period's payout is more than this session's: it is changed from Older settlements.
+      settledBy?.kind === "session" && offersMethodChange(ctx, "settlement"),
+    ),
   ]);
   // A booking names the global User; its branch profile exists from
   // confirmation on (`ensureStudentProfile`).
@@ -203,7 +231,15 @@ export default async function SessionDetailPage({
   for (const line of receipt.workbooks.lines) {
     if (line.voided || !line.studentProfileId) continue;
     const list = workbookSalesByStudent.get(line.studentProfileId) ?? [];
-    list.push({ saleId: line.saleId, title: line.title, quantity: line.quantity, amount: line.amount });
+    list.push({
+      saleId: line.saleId,
+      workbookId: line.workbookId,
+      title: line.title,
+      unitPrice: line.unitPrice,
+      quantity: line.quantity,
+      amount: line.amount,
+      method: saleMethods.get(line.saleId)!,
+    });
     workbookSalesByStudent.set(line.studentProfileId, list);
   }
 
@@ -252,6 +288,7 @@ export default async function SessionDetailPage({
             methodLabel: activePayment.methodLabelSnapshot,
             refunded: activePayment.refunded,
             discount: activePayment.discountSnapshot,
+            method: paymentMethodsOf.get(activePayment.id)!,
           }
         : null,
       consecutiveAbsences: 0,
@@ -286,7 +323,9 @@ export default async function SessionDetailPage({
   // Not offered to add: the roster, and (Z4) anyone enrolled in the class now —
   // a student who joined after this session started is enrolled, not a drop-in.
   const rosterStudentIds = new Set([...roster.map((row) => row.studentProfileId), ...activeStudentIds]);
-  const [, candidateProfiles] = await Promise.all([
+  // BUG3 — registering someone new here: the form's grade and system pickers.
+  const canRegister = !rosterReadOnly && ctxCan(ctx, "student.manage");
+  const [, candidateProfiles, newGrades, newSystems] = await Promise.all([
     streakClassId
       ? Promise.all(
           roster
@@ -313,6 +352,8 @@ export default async function SessionDetailPage({
           take: MAX_CANDIDATES,
         })
       : null,
+    canRegister ? db.grades.list() : null,
+    canRegister ? db.educationSystems.list() : null,
   ]);
   const teacherName = displayName(session.teacher, locale);
   const className = sessionDisplayName(locale, session);
@@ -391,6 +432,8 @@ export default async function SessionDetailPage({
   const canCancelSession = ctxCan(ctx, "session.cancel");
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
+  // BUG2 (note 3): a revision's online booking can be changed until it starts.
+  const canChangeBooking = canReschedule && isOptionalSession(session) && displayStatus === "SCHEDULED";
   const hasActions =
     canEnd ||
     canDelete ||
@@ -459,7 +502,21 @@ export default async function SessionDetailPage({
                   amount: formatMoney(settlementRow.figures.teacherShare, locale),
                   date: settlementRow.settlement?.paidAt ? formatDate(settlementRow.settlement.paidAt, locale) : "—",
                 })}
+                {settledBy ? (
+                  <span className="block">
+                    {tPaidWith("label")}: <PaidWithText parts={settledBy.parts} />
+                  </span>
+                ) : null}
               </p>
+              {settledBy ? (
+                <MethodRecord
+                  method={settledMethods.get(settledBy.id)!}
+                  methods={paymentMethods.map(({ id, name }) => ({ id, name }))}
+                  about={teacherName}
+                  timeZone={timeZone}
+                  buttonClassName="w-full sm:w-fit"
+                />
+              ) : null}
               <LinkButton href={ROUTES.centerSettlementSlip(session.id)} className="w-full sm:w-fit">
                 <Printer className="size-4" aria-hidden />
                 {tSettlement("printSlip")}
@@ -474,6 +531,7 @@ export default async function SessionDetailPage({
                 sessionId={session.id}
                 amount={settlementRow.figures.payable}
                 teacherName={teacherName}
+                methods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 className="w-full sm:w-fit"
               />
             </>
@@ -489,18 +547,10 @@ export default async function SessionDetailPage({
     </DetailCard>
   );
 
-  // AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts.
-  const noteCard = (
-    <StudentNoteCard
-      note={session.studentNote}
-      lock={studentNoteLock(session, timeZone, new Date())}
-      startsAt={sessionStartsAt(session, timeZone)}
-      timeZone={timeZone}
-      action={saveStaffStudentNoteAction}
-      hidden={{ centerId: ctx.center.id, sessionId: session.id }}
-      canWrite={canReschedule}
-    />
-  );
+  // BUG5 (note 28): both of the teacher's notes, to read — only the teacher writes them.
+  const noteCard = <SessionNotesCard forStudents={session.studentNote} forBranch={session.description} />;
+  // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
+  const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -528,7 +578,7 @@ export default async function SessionDetailPage({
                 {sessionRoomNames}
               </span>
             ) : null}
-            {session.kind === "REVISION" ? (
+            {isOptionalSession(session) ? (
               // Y16 (D-Y16): a revision's own seats and online booking.
               <span className="inline-flex items-center gap-1.5">
                 <Users className="size-4 text-text-muted" aria-hidden />
@@ -537,10 +587,7 @@ export default async function SessionDetailPage({
                     ? t("revisionInfo.seats", { count: session.seatLimit })
                     : t("revisionInfo.seatsRooms"),
                   t("revisionInfo.booking", { mode: t(`newSession.revision.modes.${session.bookingMode ?? "OFF"}`) }),
-                  session.maxBookingSeats !== null ? t("revisionInfo.cap", { count: session.maxBookingSeats }) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                ].join(" · ")}
               </span>
             ) : null}
             {displayStatus === "RESCHEDULED" && session.rescheduledToId ? (
@@ -585,6 +632,9 @@ export default async function SessionDetailPage({
               />
               {canSetSessionDiscount ? (
                 <SessionDiscountButton sessionId={session.id} discount={sessionDiscount} />
+              ) : null}
+              {canChangeBooking ? (
+                <RevisionBookingButton sessionId={session.id} mode={session.bookingMode ?? "OFF"} />
               ) : null}
               {canDelete ? <DeleteSessionButton sessionId={session.id} /> : null}
             </ActionBar>
@@ -640,7 +690,7 @@ export default async function SessionDetailPage({
             canRecordPayment={canRecordPayment}
             bookedStudentIds={bookedProfiles.map((profile) => profile.id)}
             mode={future ? "future" : "checkIn"}
-            hasClass={session.classGroupId !== null && session.kind !== "REVISION"}
+            hasClass={session.classGroupId !== null && !isOptionalSession(session)}
             canEnrol={canEnrol}
             canBook={canBook}
             discount={discountSetup}
@@ -662,6 +712,7 @@ export default async function SessionDetailPage({
               discount={discountSetup}
               workbookOffers={purchaseOffers}
               canVoidWorkbook={canSellWorkbooks}
+              timeZone={timeZone}
             />
 
             <BookedNotArrived
@@ -677,7 +728,7 @@ export default async function SessionDetailPage({
                 </p>
                 {future ? (
                   <p className="mb-3 text-xs text-text-muted">
-                    {session.kind === "REVISION"
+                    {isOptionalSession(session)
                       ? t("addAttendee.revisionFuture")
                       : session.classGroupId
                         ? t("addAttendee.futureHint")
@@ -685,7 +736,7 @@ export default async function SessionDetailPage({
                   </p>
                 ) : null}
                 {canAdd ? <AddAttendeeSearch sessionId={session.id} value={query} /> : null}
-                {future && !session.classGroupId && session.kind !== "REVISION" ? null : (
+                {future && !session.classGroupId && !isOptionalSession(session) ? null : (
                   <div className="mt-4">
                     <ResultsRegion>
                       <AddAttendeePanel
@@ -695,13 +746,22 @@ export default async function SessionDetailPage({
                         canCheckIn={canAdd}
                         future={future}
                         joinChoice={
-                          session.classGroupId && session.kind !== "REVISION"
+                          session.classGroupId && !isOptionalSession(session)
                             ? canEnrol
                               ? "enabled"
                               : "noPermission"
                             : "hidden"
                         }
                         canBook={canBook}
+                        query={query}
+                        newStudent={
+                          newGrades && newSystems
+                            ? {
+                                ...newStudentOptions(newGrades, newSystems, { inactive: tCommon("inactive"), none: tCommon("none") }),
+                                study: session.classGroup ?? session,
+                              }
+                            : undefined
+                        }
                       />
                     </ResultsRegion>
                   </div>
@@ -785,6 +845,12 @@ export default async function SessionDetailPage({
                 />
               ) : null}
               <DetailRow stacked label={t("fields.price")} value={formatMoney(session.priceSnapshot, locale)} />
+              {perStudent ? (
+                <>
+                  <DetailRow stacked label={t("fields.branchPart")} value={formatMoney(perStudent.centerShare, locale)} />
+                  <DetailRow stacked label={t("fields.teacherPart")} value={formatMoney(perStudent.teacherShare, locale)} />
+                </>
+              ) : null}
             </DetailCard>
           </BranchWorkbookScope>
         }

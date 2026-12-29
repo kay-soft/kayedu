@@ -16,6 +16,7 @@ import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
@@ -100,6 +101,7 @@ export function CheckInConfirmPanel({
   discount,
   workbooks = [],
   backdated = false,
+  justRegistered = false,
   onSaved,
   onCancel,
   controlRef,
@@ -128,6 +130,8 @@ export function CheckInConfirmPanel({
   workbooks?: WorkbookOffer[];
   /** AA5 — the session was added after its date: everyone is Present unless "Arrived late" is ticked. */
   backdated?: boolean;
+  /** D-BUG3-13 — the student was registered on the way here: a refusal says so first. */
+  justRegistered?: boolean;
   /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
   onSaved: (result: SessionActionState, methodId: string) => void;
   onCancel: () => void;
@@ -144,7 +148,9 @@ export function CheckInConfirmPanel({
   // After a grade answer, a retry (a refusal further on) keeps it: the step is not shown twice.
   const answered = useRef<GradeDecision | undefined>(undefined);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
-  const [error, setError] = useState<{ key: string; date?: string } | null>(null);
+  // BUG2 (note 4) — an error belongs to the choice it was sent with ("full" for the class is not "full" for today).
+  const [lastError, setError] = useState<{ key: string; date?: string; joinAs: JoinAs; notPlaced?: boolean } | null>(null);
+  const error = lastError?.joinAs === joinAs ? lastError : null;
   const [warning, setWarning] = useState<GradeWarning | null>(null);
   const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | "gradeMoveChanged" | null>(null);
   // Z4 — the classes the move's confirmation named, sent with "move" (and with a retry of it).
@@ -204,7 +210,7 @@ export function CheckInConfirmPanel({
         }
         if (result.error) {
           setWarning(null);
-          setError({ key: result.error, date: result.errorDate });
+          setError({ key: result.error, date: result.errorDate, joinAs, notPlaced: result.registeredOnly !== undefined });
           // Y11 — the session's discount changed since this page loaded: fetch
           // the current one, so the line (and its stamp) shows what applies now.
           if (result.error === "sessionDiscountChanged") router.refresh();
@@ -216,7 +222,7 @@ export function CheckInConfirmPanel({
         onSaved(result, methodId);
       } catch {
         setWarning(null);
-        setError({ key: "failed" });
+        setError({ key: "failed", joinAs });
       } finally {
         confirming.current = false;
       }
@@ -256,6 +262,7 @@ export function CheckInConfirmPanel({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="studentProfileId" value={student.id} />
+      {justRegistered && <input type="hidden" name="justRegistered" value="on" />}
       <MutationIdField />
 
       <div className={cn("flex flex-col gap-4", sheet && "flex-1 gap-3 overflow-y-auto p-4")}>
@@ -352,14 +359,12 @@ export function CheckInConfirmPanel({
 
           {gradeChanged ? <GradeChangedNote changed={gradeChanged} /> : null}
 
-          {error ? (
-            <FormMessage>
-              {error.key === "failed"
-                ? t("sessionMode.failed")
-                : error.key === "sessionFull" && error.date
-                  ? tErrors("sessionFullOn", { date: error.date })
-                  : tErrors(error.key)}
-            </FormMessage>
+          {error?.key === "failed" ? (
+            <FormMessage>{t("sessionMode.failed")}</FormMessage>
+          ) : error ? (
+            <PlaceRefusal registered={error.notPlaced === true} place="session">
+              {error.key === "sessionFull" && error.date ? tErrors("sessionFullOn", { date: error.date }) : tErrors(error.key)}
+            </PlaceRefusal>
           ) : null}
         </div>
       </div>

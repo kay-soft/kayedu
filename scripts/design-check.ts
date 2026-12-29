@@ -629,7 +629,11 @@ function checkBrand() {
   // UI1 (D-UI1-11): the files are whatever `npm run brand:import` wrote down — an SVG or a sharp PNG of any shape.
   const assets = read("lib/brand-assets.ts");
   const brandFiles = [...assets.matchAll(/\{ src: "(\/brand\/kayedu-[a-z-]+\.(?:svg|png))", width: ([\d.]+), height: ([\d.]+) \}/g)].map(([, src, width, height]) => ({ file: `public${src}`, shape: Number(width) / Number(height) }));
-  check("lib/brand-assets.ts names the full logo and the mark, and the dark one unless it is null", brandFiles.length === (/ON_DARK: BrandAsset \| null = null;/.test(assets) ? 2 : 3));
+  // BUG9 (D-BUG9-1): the background decides, so there is a file for each, and no plate.
+  check(
+    "lib/brand-assets.ts names the logo and the icon for light and for dark, and the wide one for the sidebar",
+    brandFiles.length === 5 && ["BRAND_FULL", "BRAND_FULL_ON_DARK", "BRAND_HORIZONTAL_ON_DARK", "BRAND_MARK", "BRAND_MARK_ON_DARK"].every((name) => new RegExp(`export const ${name}: BrandAsset = \\{ src: "/brand/kayedu-`).test(assets)) && !/PLATE/.test(assets),
+  );
   for (const { file, shape } of brandFiles) {
     const there = existsSync(join(ROOT, file));
     const box = there && file.endsWith(".svg") ? /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(read(file)) : null;
@@ -639,29 +643,43 @@ function checkBrand() {
   const progress = stripComments(read("components/shared/navigation-progress.tsx"));
   check("A tapped link always answers: one progress line, in the root layout, only after the pending delay (UI1)", /<NavigationProgress \/>/.test(read("app/[locale]/layout.tsx")) && /motion-appear-late/.test(progress) && /event\.defaultPrevented/.test(progress));
   check("The picture uploads, a new workspace and the premium lookup answer in the page's language, not the browser's (UI1)", ["components/shared/image-upload-form.tsx", "app/[locale]/(center)/settings/branding/logo-form.tsx", "app/[locale]/(admin)/admin/teachers/premium-console.tsx", "components/teacher/workspaces/workspace-controls.tsx"].every((file) => /\bnoValidate\b/.test(stripComments(read(file)))));
-  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
+  const APP_ICONS = [
+    ["public/brand/kayedu-icon-192.png", 192],
+    ["public/brand/kayedu-icon-512.png", 512],
+    ["public/brand/kayedu-icon-maskable-512.png", 512],
+  ] as const;
+  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => ![...brandFiles.map(({ file }) => file), ...APP_ICONS.map(([file]) => file)].some((file) => file.endsWith(`/${name}`)));
   check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
   check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));
   for (const [file, width, height] of [
-    ["app/icon.png", 512, 512],
+    ["app/icon.png", 192, 192],
     ["app/apple-icon.png", 180, 180],
     ["app/opengraph-image.png", 1200, 630],
+    ...APP_ICONS.map(([file, side]) => [file, side, side] as const),
   ] as const) {
     const size = existsSync(join(ROOT, file)) ? pngSize(file) : null;
     check(`${file} is ${width}×${height}`, size?.width === width && size?.height === height, size ? `${size.width}×${size.height}` : "missing or not a PNG");
   }
-  check("app/favicon.ico exists", existsSync(join(ROOT, "app/favicon.ico")));
+  const favicon = existsSync(join(ROOT, "app/favicon.ico")) ? readFileSync(join(ROOT, "app/favicon.ico")) : Buffer.alloc(6);
+  const faviconSizes = Array.from({ length: favicon.readUInt16LE(4) }, (_, index) => favicon.readUInt8(6 + index * 16));
+  check("app/favicon.ico holds 16, 32 and 48px", faviconSizes.join() === "16,32,48", faviconSizes.join());
+  // A PNG's colour type: 6 has transparency, 2 has none. A phone paints what is behind a transparent icon itself.
+  const colourType = (file: string) => readFileSync(join(ROOT, file))[25];
+  check("The phone icons have a solid background", colourType("app/apple-icon.png") === 2 && colourType("public/brand/kayedu-icon-maskable-512.png") === 2);
 
   const logo = stripComments(read("components/shared/kayedu-logo.tsx"));
   check(
-    "KayEduLogo takes variant (full | mark), tone (light | dark) and size, and reads its alt text from next-intl",
-    /variant\?: "full" \| "mark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
+    "KayEduLogo takes variant (full | mark, and horizontal on navy only), tone (light | dark) and size, and reads its alt text from next-intl",
+    /variant\?: "full" \| "mark"/.test(logo) && /variant: "horizontal"; tone: "dark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
   );
   check(
     "The logo's height is fixed, its width follows the artwork up to a widest width, and it is never mirrored",
     /min\(calc\(var\(--logo-h\) \* \$\{aspect/.test(logo) && (logo.match(/\[--logo-h:[\d.]+rem\] \[--logo-max:[\d.]+rem\]/g) ?? []).length === 3 && !/rtl:|scale-x|dark:invert|filter/.test(logo),
   );
-  check("With no logo for dark backgrounds, the normal one sits on the white plate", /BRAND_FULL_ON_DARK \?\? BRAND_FULL, shown, BRAND_FULL_ON_DARK === null/.test(logo) && /bg-logo-plate/.test(logo));
+  check(
+    "The background decides the file: the page's own surface switches with the theme, navy always takes the dark one, and nothing is behind it (BUG9)",
+    /if \(tone === "dark"\) return image\(onDark, "block"\);/.test(logo) && /image\(onLight, "block dark:hidden", true\)/.test(logo) && /image\(onDark, "hidden dark:block", true\)/.test(logo) && !/plate|bg-/i.test(logo),
+  );
   check("The brand files are served only through KayEduLogo (no other <img> or url() of /brand/)", FILES.every((file) => file.endsWith("kayedu-logo.tsx") || !/\/brand\/kayedu/.test(stripComments(read(file)))));
   check("ProductMark is gone", !existsSync(join(ROOT, "components/shared/product-mark.tsx")) && FILES.every((file) => !/\bProductMark\b/.test(stripComments(read(file)))));
 
@@ -679,6 +697,7 @@ function checkBrand() {
   const from = stripComments(read("components/shell/from-context.ts"));
   check("PLATFORM_BRAND is the one brand marked platform", /platform: true/.test(from) && (from.match(/platform: true/g) ?? []).length === 1);
   const appShell = stripComments(read("components/shell/app-shell.tsx"));
+  check("The sidebar with no branch has the wide logo across its top, and the icon when it is narrow (BUG9)", /<KayEduLogo variant="mark" tone="dark"[^>]*\/>[\s\S]{0,160}<KayEduLogo variant="horizontal" tone="dark"[^>]*\[--logo-max:100%\]/.test(appShell));
   check("A branch's sidebar keeps its BrandAvatar and ends with Powered by KayEdu", /brand\.platform \?/.test(appShell) && /<BrandAvatar\b/.test(appShell) && /<PoweredByKayEdu\b/.test(appShell));
   // Print: a credit in the footer of receipts and slips, never on the ID card.
   // AA7: the slip's sheet is a component now, shared with the teacher's own view of it.
@@ -819,6 +838,9 @@ function checkTheme() {
     ["--text-placeholder", ["--bg-surface"], 4.5],
     ["--brand-text", ["--bg-canvas", "--bg-surface"], 4.5],
     ...["success", "warning", "danger", "info"].map((status): [string, string[], number] => [`--${status}-fg`, ["--bg-surface", `--${status}-bg`], 4.5]),
+    // BUG7 (note 34): exams are orange, a colour of its own.
+    ["--exam-fg", ["--bg-surface", "--bg-canvas", "--exam-bg"], 4.5],
+    ["--exam", ["--bg-surface", "--bg-canvas"], 3],
     ["--danger-on", ["--danger", "--danger-strong"], 4.5],
     ["--brand-fg", ["--brand"], 4.5],
     ["--border-control", ["--bg-surface"], 3],
@@ -836,6 +858,9 @@ function checkTheme() {
   }
   const dots = ["success", "warning", "danger", "info"].filter((status) => contrast(value(dark, `--${status}`), value(dark, "--bg-surface")) < 3);
   check("The four status colours stand out on the dark surface (3:1)", dots.length === 0, dots.join(", "));
+
+  const notItsOwn = [light, dark].flatMap((set) => ["", "-bg", "-fg"].flatMap((part) => ["success", "warning", "danger", "info"].filter((status) => value(set, `--exam${part}`).toLowerCase() === value(set, `--${status}${part}`).toLowerCase()).map((status) => `--exam${part} = --${status}${part}`)));
+  check("BUG7: the exam's orange is no status colour: not the amber of Late and Pending, in either theme", value(light, "--exam") !== "" && notItsOwn.length === 0, notItsOwn.join(" | "));
 
   // AA10 (T32, D-AA10-1): the ten workspace colours — a dot or a stripe — 3:1 on the surface in both themes,
   // and the tokens hold exactly the palette's values (the stored one is the light value).
@@ -915,11 +940,14 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(center)/classes/copy-to-term-dialog.tsx", /draft="copy-to-term"/],
   ["app/[locale]/(center)/sessions/new-session-dialog.tsx", /draft="new-session"/],
   ["app/[locale]/(center)/approvals/teacher-request-actions.tsx", /draft=\{`approve-/],
-  ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft="new-student"/],
+  ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft = "new-student"[\s\S]*draft=\{draft\}/],
   ["app/[locale]/(center)/students/[id]/student-profile-form.tsx", /<FormDraft form="student-profile">/],
   ["app/[locale]/(center)/teachers/add-teacher-dialog.tsx", /draft="new-teacher"/],
   ["app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx", /<FormDraft form="teacher-profile">/],
-  ["components/teacher/request-dialog.tsx", /draft="request"/],
+  // BUG5: the Branches page opens one pop-up for each branch and kind, so the name is a prop ("request" by default).
+  ["components/teacher/request-dialog.tsx", /draft = "request",[\s\S]*<DialogLauncher\s+draft=\{draft\}/],
+  ["app/[locale]/(teacher)/teacher/centers/teach-at-center-card.tsx", /draft=\{`request-class-\$\{branch\.id\}`\}[\s\S]*draft=\{`request-session-\$\{branch\.id\}`\}/],
+  ["components/teacher/add-own-student.tsx", /draft="add-own-student"/],
   ["components/teacher/schedule-request-dialog.tsx", /draft=\{`\$\{target\.kind\}-/],
   ["components/workbooks/workbook-dialogs.tsx", /draft=\{initial \? `workbook-/],
   ["app/[locale]/(center)/expenses/expense-form.tsx", /<FormDraft form="expense">/],
@@ -1042,6 +1070,27 @@ function checkNav() {
 
 // ── 3. No native <select> ───────────────────────────────────────────────────
 
+/**
+ * BUG1 (note 9) — a price's arrows move by 1 EGP and stop at 0, and 250.50 can
+ * still be typed: `step="any"`, in one component. A number field for money
+ * anywhere else, or a step of a piastre, brings the old arrows back.
+ */
+function checkMoneyFields() {
+  const sources = FILES.filter((file) => /\.tsx?$/.test(file)).map((file) => [file, stripComments(read(file))] as const);
+  const piastreSteps = sources.filter(([, source]) => /step(?:=\{?|:\s*)["']?0?\.\d/.test(source)).map(([file]) => file);
+  check("No field's arrows move by a part of a pound", piastreSteps.length === 0, piastreSteps.join(", "));
+  // Millimetres on the ID card and seats in a room are not money.
+  const notMoney = ["components/ui/money-input.tsx", "app/[locale]/(center)/settings/card/card-style-controls.tsx", "app/[locale]/(center)/settings/rooms/rooms-manager.tsx"];
+  const decimals = sources
+    .filter(([file, source]) => !notMoney.includes(file) && [...source.matchAll(/<Input\b(?:[^>]|=>)*>/g)].some(([tag]) => /type="number"/.test(tag) && /inputMode="decimal"/.test(tag)))
+    .map(([file]) => file);
+  check("Every number field for an amount of money is MoneyInput", decimals.length === 0, decimals.join(", "));
+  check(
+    "MoneyInput and the settings' money field: arrows of 1 from 0, any amount can be typed",
+    /<Input min=\{0\} step="any" \{\.\.\.props\} type="number"/.test(read("components/ui/money-input.tsx")) && /step: "any"/.test(read("components/settings/entity-fields.tsx")),
+  );
+}
+
 function checkNativeSelect() {
   console.log("\nControls");
 
@@ -1156,6 +1205,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(landing)/terms/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
   "app/[locale]/(landing)/privacy/page.tsx": "legal page (GO1) — LegalDocument carries the one h1, in the public shell",
   "app/[locale]/(student)/student/profile/page.tsx": "redirect-only (the layout renders the profile form)",
+  "app/[locale]/(teacher)/teacher/requests/[id]/page.tsx": "redirect-only (BUG5) — a notice about a request opens the list that shows it",
   "app/[locale]/(auth)/login/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/register/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/invite/[token]/page.tsx": "signed-out screen — AuthCard carries the heading",
@@ -1174,6 +1224,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(restricted)/accept-terms/page.tsx": "restricted screen (GO1) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/students/[id]/consent/page.tsx": "print sheet — no app chrome (GO1 guardian consent form)",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
+  "app/[locale]/(print)/schedule/print/page.tsx": "print sheet — no app chrome (BUG10, the week for the wall)",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
@@ -1264,7 +1315,8 @@ function checkShellBrandName() {
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
     // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
     // UI1 old -> new: the logo may carry a className (its widest width on a phone).
-    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // BUG9 old -> new: the full logo at every width, tall as the bar (allowed 1, the logo's sizes).
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="md"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the
@@ -1446,8 +1498,8 @@ const DETAIL_PAGES = [
   "app/[locale]/(center)/students/[id]/page.tsx",
 ];
 
-/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list. */
-const NO_BACK = [/\(print\)\//, /\(auth\)\//];
+/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list; a request's page only redirects (BUG5). */
+const NO_BACK = [/\(print\)\//, /\(auth\)\//, /\(teacher\)\/teacher\/requests\//];
 /** A detail page whose Back is drawn by the one view it renders. */
 const BACK_IN_VIEW = /<WorkbookDetailView\b/;
 
@@ -1580,7 +1632,7 @@ function checkAddDialogs() {
     "Add student: the match panel is passed to ContactFields' belowPhone slot",
     /belowPhone=\{[\s\S]*<MatchPanel\b/.test(studentForm),
   );
-  check("Add student: the primary is held back while a match waits", /submitDisabled=\{match !== null\}/.test(studentForm));
+  check("Add student: the primary is held back while a match, or the grade and system question, waits", /submitDisabled=\{match !== null \|\| warning !== null\}/.test(studentForm));
   const newTeacherFields = stripComments(read("components/center/new-teacher-fields.tsx")).replace(/\n/g, " ");
   check(
     "Add teacher: the match panel is passed to ContactFields' belowPhone slot",
@@ -1685,6 +1737,11 @@ function checkActionsReport() {
       const aliases = [...source.matchAll(new RegExp(`const\\s+(\\w+)\\s*(?::[^=]+)?=[^;]*\\b${name}\\b`, "g"))].map(
         (alias) => alias[1],
       );
+      // BUG2: the state while it is still about what the form asks — the `answer` a hook
+      // hands back for it (`useSlotAnswer`, or a form's own hook around it), under its own name.
+      for (const shown of source.matchAll(new RegExp(`const\\s*\\{[^}]*\\banswer(?::\\s*(\\w+))?[^}]*\\}\\s*=\\s*use\\w+\\([^;]*\\b${name}\\b`, "g"))) {
+        aliases.push(shown[1] ?? "answer");
+      }
       if (!isReported(name) && !aliases.some(isReported)) unreported.push(`${file} (${name})`);
     }
   }
@@ -1964,6 +2021,9 @@ const BRANCH_GUARD_PAGE_ALLOWLIST: Record<string, string> = {
   // Z5 (D-Z05 item 2): Analytics' Discounts page sums the roll-up the same way.
   "app/[locale]/(center)/analytics/discounts/page.tsx":
     "sums the organization — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
+  // BUG1B (D-BUG1B-8): the list behind one line of Analytics, over the same branches.
+  "app/[locale]/(center)/analytics/method-corrections/page.tsx":
+    "lists the organization's corrections — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
 };
 
 /** Indexes of every line of `source` that calls `getTenantContext(`. */
@@ -2224,6 +2284,7 @@ function checkNativeRadios() {
 checkLocaleToggle();
 checkNav();
 checkNativeSelect();
+checkMoneyFields();
 checkNativeRadios();
 console.log("\nTokens");
 checkTokens();

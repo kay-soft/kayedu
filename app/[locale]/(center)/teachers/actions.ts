@@ -11,6 +11,7 @@ import {
   type TenantContext,
 } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
+import { resolveSubject } from "@/lib/center-catalog-choice";
 import { withAccessNotices } from "@/lib/db/access-notices";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
@@ -209,7 +210,7 @@ export async function createTeacherAction(
   const parsed = teacherCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, branchId, isTrustedTeacher } =
+  const { locale, firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, branchId, isTrustedTeacher, defaultSubjectId } =
     parsed.data;
 
   // F1: the teacher lands at the branch the form names — only where the
@@ -217,6 +218,9 @@ export async function createTeacherAction(
   const scope = branchId && branchId !== active.ctx.center.id ? await teacherScope(branchId) : active;
   if (isPickBranch(scope)) return scope;
   if (!scope) return { fieldErrors: { branchId: "branchNotAllowed" } };
+  // BUG3 (note 16): one the target branch offers.
+  const subject = await resolveSubject(scope.db, defaultSubjectId);
+  if (!subject.ok) return { fieldErrors: { defaultSubjectId: "subjectNotOffered" } };
 
   // R6: the one teacher-creation path (lib/db/teacher-membership.ts) — also
   // what the class dialog's "New teacher" runs, inside its own transaction.
@@ -233,6 +237,7 @@ export async function createTeacherAction(
       via: "teacher.add",
       refusePrivileged: false,
       isTrustedTeacher,
+      defaultSubjectId: subject.id,
     },
   );
 
@@ -274,10 +279,13 @@ export async function updateTeacherAction(
     phone,
     altPhone,
     isTrustedTeacher,
+    defaultSubjectId,
   } = parsed.data;
 
   const teacher = await scope.db.teachers.findById(membershipId);
   if (!teacher) return NOT_FOUND;
+  const subject = await resolveSubject(scope.db, defaultSubjectId, teacher.defaultSubjectId);
+  if (!subject.ok) return { fieldErrors: { defaultSubjectId: "subjectNotOffered" } };
 
   // This center's own record — name included — is always editable, with no
   // lock of any kind (docs/01 §6).
@@ -289,6 +297,8 @@ export async function updateTeacherAction(
     email,
     phone,
     altPhone,
+    // BUG3 (note 16): this branch's own; the teacher's account is never written.
+    ...(formData.has("defaultSubjectId") ? { defaultSubjectId: subject.id } : {}),
     // AA2 (T52): while the branch takes requests from any teacher the switch is
     // read-only, so nothing posted changes the stored choice.
     ...(openToTeacherRequests(scope.ctx.settings) ? {} : { isTrustedTeacher }),

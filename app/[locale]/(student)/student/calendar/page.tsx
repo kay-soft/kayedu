@@ -128,7 +128,7 @@ export default async function StudentCalendarPage({
   const entries: CalendarEntry[] = [
     ...perBranch.flatMap(({ branch, entries: rows, teachers }) =>
       rows.map((row) => {
-        const entry = studentCalendarEntry(row, branch, locale, tCommon("none"));
+        const entry = studentCalendarEntry(row, branch, locale, tCommon("none"), ROUTES.studentSession(row.centerId, row.sessionId));
         // A workspace's one room is internal (D-W38): its rows carry the teacher and the tag instead.
         const shown = teachers
           ? { ...entry, room: null, privateClass: { label: tPrivate("privateClass"), teacher: teachers.get(row.teacherId) ?? "—" } }
@@ -137,7 +137,16 @@ export default async function StudentCalendarPage({
       }),
     ),
     ...bookedCalendarEntries(booked, range, enrolledIds, now).map((row) =>
-      withActions(row, studentCalendarEntry(row, branchNames.get(row.centerId) ?? null, locale, tCommon("none"))),
+      withActions(
+        row,
+        studentCalendarEntry(
+          row,
+          branchNames.get(row.centerId) ?? null,
+          locale,
+          tCommon("none"),
+          ROUTES.studentSession(row.centerId, row.sessionId),
+        ),
+      ),
     ),
     ...assessments.flatMap(({ branch, teacher, zone: branchZone, items }) =>
       items.flatMap((item) => {
@@ -150,7 +159,7 @@ export default async function StudentCalendarPage({
           zone,
           locale,
           labels,
-          className: sessionDisplayName(locale, { classGroup: item.classGroup }),
+          className: sessionDisplayName(locale, item.about),
           branch,
           href: ROUTES.studentAssessment(item.id),
           state: { label: tAssessments(`state.${item.state}`), variant: STUDENT_STATE_BADGE[item.state] },

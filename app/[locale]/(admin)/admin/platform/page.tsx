@@ -94,11 +94,11 @@ export default async function AdminPlatformPage() {
             <StatCard
               label={t("money.expected")}
               value={money(expectedMonthly.total)}
-              hint={
-                expectedMonthly.premiumPrice === null
-                  ? t("money.expectedHintNoPrice", { plans: count(expectedMonthly.plans), premium: count(expectedMonthly.premiumAccounts) })
-                  : t("money.expectedHint", { plans: count(expectedMonthly.plans), premium: count(expectedMonthly.premiumAccounts) })
-              }
+              hint={t("money.expectedHint", {
+                plans: count(expectedMonthly.plans),
+                premium: count(expectedMonthly.premiumAccounts),
+                yearly: count(expectedMonthly.premiumYearly),
+              })}
               icon={<TrendingUp className="size-4" />}
             />
             <StatCard

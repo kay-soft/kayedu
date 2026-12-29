@@ -8,6 +8,7 @@ import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money
 import { isValidTime, weeklySlotsError, type WeeklySlotRow } from "../scheduling.ts";
 import {
   confirmConflictsField,
+  confirmJoiningField,
   extraRoomIdsField,
   type SlotConflictState,
 } from "./room-set.ts";
@@ -16,6 +17,7 @@ import { MAX_CLASS_STUDENTS } from "../rooms.ts";
 import type { MatchCandidate } from "./people.ts";
 import { gradeDecisionField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
+import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
 import type { HolidayAddPreview, HolidayRemovalPreview } from "../db/holidays.ts";
 
 /**
@@ -69,9 +71,6 @@ const moneyEgp = z
 
 export const MAX_LATE_THRESHOLD_MINUTES = 240;
 
-/** F6 — the largest per-session booking cap a class may set. */
-export const MAX_BOOKING_SEATS = 1000;
-
 /**
  * F6 — single-session attendance online: Off / Instant / Needs approval.
  * Y6 (D-Y06): a new class that posts nothing takes **Instant** (the column's
@@ -79,17 +78,6 @@ export const MAX_BOOKING_SEATS = 1000;
  */
 const bookingModeEnum = z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" });
 const sessionBookingMode = bookingModeEnum.default("INSTANT");
-
-/** F6 — optional extra cap on CONFIRMED bookings per session; blank = none. */
-const maxBookingSeats = z
-  .string()
-  .trim()
-  .optional()
-  .transform((value) => (value ? Number(value) : null))
-  .refine(
-    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_BOOKING_SEATS),
-    "invalidBookingSeats",
-  );
 
 /**
  * Y6 (D-Y06) — "Maximum students" when the class accepts more than its room
@@ -149,7 +137,6 @@ const classGroupFields = {
   acceptsNewStudents: checkbox,
   requiresConfirmation: checkbox,
   sessionBookingMode,
-  maxBookingSeats,
   overCapacityEnabled: checkbox,
   maxStudents,
   // R4 — the class's period, required on every new and edited class. A term
@@ -211,7 +198,6 @@ export const classGroupSchema = z
       acceptsNewStudents: value.acceptsNewStudents,
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
-      maxBookingSeats: value.maxBookingSeats,
       overCapacityEnabled: value.overCapacityEnabled,
       maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
@@ -222,7 +208,13 @@ export const classGroupSchema = z
   });
 
 export const classGroupUpdateSchema = z
-  .object({ ...base, ...classGroupFields, sessionBookingMode: bookingModeEnum.optional(), id: recordId })
+  .object({
+    ...base,
+    ...classGroupFields,
+    sessionBookingMode: bookingModeEnum.optional(),
+    confirmJoining: confirmJoiningField,
+    id: recordId,
+  })
   .superRefine(withPeriodRule)
   .superRefine(withSeatRule)
   .transform((value, ctx) => {
@@ -244,13 +236,13 @@ export const classGroupUpdateSchema = z
       acceptsNewStudents: value.acceptsNewStudents,
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
-      maxBookingSeats: value.maxBookingSeats,
       overCapacityEnabled: value.overCapacityEnabled,
       maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
       endDate: value.endDate,
       termId: value.termId,
       confirmConflicts: value.confirmConflicts,
+      confirmJoining: value.confirmJoining,
     };
   });
 
@@ -486,6 +478,10 @@ export type ClassActionState = SlotConflictState & {
     priceKept?: number;
   };
   blockers?: Record<string, number>;
+  /** BUG2 (note 3) — with `joiningNeedsConfirmation`/`joiningNotAllowed`: the waiting requests a joining option would answer. */
+  joining?: JoiningNumbers;
+  /** BUG2 — what the save did to them. */
+  joined?: JoiningReport;
   /**
    * R6 — which half of "create a class with a new teacher" refused. `error`
    * is then the *reason*, and the UI says "The teacher could not be created:

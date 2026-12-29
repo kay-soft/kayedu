@@ -11,6 +11,7 @@ import { studentCalendarEntry } from "@/components/shared/student-calendar-entry
 import { Card, CardContent } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
 import {
+  EXAM_SESSION_TONES,
   STUDENT_CALENDAR_TONES,
   calendarMonthRange,
   parseCalendarDay,
@@ -32,7 +33,8 @@ import { dateKey, todayInTimezone } from "@/lib/scheduling";
  * can see. The child is one of `requireParentUser()`'s options (ACTIVE family
  * links, active profiles at accessible branches, F3) — the `?child=` param is
  * re-checked against that list, never trusted. No write path of any kind.
- * AA14 (A2): a session's row also shows what the child paid for it.
+ * AA14 (A2): a session's row also shows what the child paid for it. A private
+ * class's room is internal (D-W38): left out here, as on the child's calendar.
  */
 export default async function ParentCalendarPage({
   searchParams,
@@ -89,7 +91,13 @@ export default async function ParentCalendarPage({
   const entries = [...rows, ...bookedCalendarEntries(booked, range, enrolledIds)].map((row) => {
     const payment = payments.get(row.sessionId);
     return {
-      ...studentCalendarEntry(row, selected.centerName, locale, tCommon("none")),
+      ...studentCalendarEntry(
+        selected.workspace ? { ...row, roomName: null } : row,
+        selected.centerName,
+        locale,
+        tCommon("none"),
+        ROUTES.parentSession(row.sessionId, selected.studentProfileId),
+      ),
       paid: payment ? childPaymentText(payment, tParent, locale) : undefined,
     };
   });
@@ -110,7 +118,7 @@ export default async function ParentCalendarPage({
           selectedDay={selectedDay}
           todayKey={dateKey(today)}
           entries={entries}
-          legend={STUDENT_CALENDAR_TONES}
+          legend={[...STUDENT_CALENDAR_TONES, ...EXAM_SESSION_TONES]}
           emptyMonthHint={t("parentEmpty")}
           region={false}
         />

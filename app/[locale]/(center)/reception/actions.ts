@@ -36,6 +36,7 @@ import {
   SessionWorkbookRefusal,
   type SessionSalesOutcome,
 } from "@/lib/db/session-workbooks";
+import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
 import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
@@ -189,8 +190,8 @@ function joinChoiceFor(
   enrolled: boolean,
   session: { classGroupId: string | null; kind: string },
 ): JoinChoice {
-  // Y16 (D-Y16): a revision is optional — nobody enrols through one.
-  if (enrolled || !session.classGroupId || session.kind === "REVISION") return "hidden";
+  // Y16 (D-Y16): a revision, or an exam (BUG7), is optional — nobody enrols through one.
+  if (enrolled || !session.classGroupId || isOptionalSession(session)) return "hidden";
   return ctxCan(ctx, "class.manage") ? "enabled" : "noPermission";
 }
 
@@ -314,10 +315,33 @@ export async function resolveReceptionStudentAction(
 
 // ── The check-in itself (unchanged path: attendance + payment) ──────────────
 
+/**
+ * D-BUG3-13: for a student the desk's own form has just registered
+ * (`justRegistered`), a refusal also says, with `registeredOnly`, that the
+ * student is there and only the place is not — read from the session's list
+ * after the answer, so it is never said of someone who is in the session (a
+ * payment refused after the check-in, the form pressed twice).
+ */
 export async function checkInAction(
   _state: SessionActionState,
   formData: FormData,
 ): Promise<SessionActionState> {
+  const answer = await recordCheckIn(formData);
+  if (!answer.error || answer.error === "gradeMismatch") return answer;
+  const parsed = receptionCheckInSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success || !parsed.data.justRegistered) return answer;
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx) || !ctxCan(ctx, "reception.use")) return answer;
+  const { sessionId, studentProfileId } = parsed.data;
+  const [student, row] = await Promise.all([
+    scoped(ctx).students.findById(studentProfileId),
+    findAttendee(prisma, ctx.center.id, sessionId, studentProfileId),
+  ]);
+  if (!student || (row && row.attendanceStatus !== "ABSENT")) return answer;
+  return { ...answer, registeredOnly: { studentProfileId: student.id } };
+}
+
+async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return PICK_BRANCH;
   if (!ctxCan(ctx, "reception.use")) return FORBIDDEN;
@@ -415,7 +439,7 @@ export async function checkInAction(
   // Y8 — "Enrol in the class": only for a student who isn't enrolled, on a
   // class session, not already checked in. Enrolment, check-in and payment in
   // one transaction (`enrolAndCheckIn`); every refusal rolls all of it back.
-  if (joinAs === "enrol" && session.kind === "REVISION") return { error: "revisionNoEnrol" };
+  if (joinAs === "enrol" && isOptionalSession(session)) return { error: "revisionNoEnrol" };
   if (joinAs === "enrol" && !enrolled && session.classGroupId && !alreadyCheckedIn) {
     if (!ctxCan(ctx, "attendance.record") || !ctxCan(ctx, "class.manage")) return FORBIDDEN;
     if (paymentMethodId && !ctxCan(ctx, "payment.record")) return FORBIDDEN;
@@ -427,7 +451,7 @@ export async function checkInAction(
     if (!attendee) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
-        targetGradeId: session.gradeId,
+        target: session,
         targetKind: "class",
         decision: gradeDecision,
         moveClassIds,
@@ -466,6 +490,14 @@ export async function checkInAction(
       // this one was refused. By now that one's result is there to answer with.
       const sameForm = await earlierAnswer();
       if (sameForm) return sameForm;
+      // …or it sold nothing, so it left no number to find: with no payment
+      // asked for either, being in the session is the whole of what was asked.
+      if (!paymentMethodId && (result.error === "alreadyEnrolled" || result.error === "alreadyCheckedIn")) {
+        const row = await findAttendee(prisma, centerId, sessionId, studentProfileId);
+        if (row && row.attendanceStatus !== "ABSENT") {
+          return { status: "saved", attendanceStatus: row.attendanceStatus, alreadyCheckedIn: true, ...changed };
+        }
+      }
       if (result.error === "sessionFull") {
         return { error: "sessionFull", errorDate: formatDate(result.date, locale), ...changed };
       }
@@ -516,12 +548,12 @@ export async function checkInAction(
       return { error: "studentBlocked" };
     }
     // Y8 — a student who isn't enrolled is being added to this session: the
-    // grade check runs first (an enrolled student is not "added").
+    // grade and education system check runs first (an enrolled student is not "added").
     let move: GradeStepMove | null = null;
     if (!enrolled) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
-        targetGradeId: session.gradeId,
+        target: session,
         targetKind: session.classGroupId ? "class" : "session",
         decision: gradeDecision,
         moveClassIds,

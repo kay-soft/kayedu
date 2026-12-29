@@ -10,7 +10,7 @@ import { sessionZone, type TeacherAssessmentListRow } from "@/lib/db/assessments
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { TEACHER_SURFACE, assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 export type AssessmentListEntry = {
   row: TeacherAssessmentListRow;
@@ -37,12 +37,15 @@ export async function AssessmentList({
   showBranch,
   showClass = true,
   surface = TEACHER_SURFACE,
+  results = true,
 }: {
   entries: AssessmentListEntry[];
   showBranch: boolean;
   showClass?: boolean;
   /** W7b: the teacher's own pages, or an assistant's for one teacher. */
   surface?: AssessmentSurface;
+  /** BUG6: false where the reader cannot open results (an assistant after the teacher's premium ended). */
+  results?: boolean;
 }) {
   const routes = assessmentRoutes(surface);
   const t = await getTranslations("TeacherAssessments");
@@ -74,7 +77,7 @@ export async function AssessmentList({
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                 {showClass ? (
-                  <span className="font-medium text-text-secondary">{sessionDisplayName(locale, { classGroup: row.classGroup })}</span>
+                  <span className="font-medium text-text-secondary">{sessionDisplayName(locale, assessmentPlaceLabel(row))}</span>
                 ) : null}
                 {showBranch || isPrivate ? <span dir="auto">{branchName}</span> : null}
                 <span>{timing}</span>
@@ -96,7 +99,7 @@ export async function AssessmentList({
                 </Badge>
               ) : null}
               {/* UI1: on a phone the buttons are a row of their own, never at the end of the badges. */}
-              {row.status === "PUBLISHED" || (progress && progress.toGrade > 0) ? (
+              {results && (row.status === "PUBLISHED" || (progress && progress.toGrade > 0)) ? (
                 <RowActions>
                   {progress && progress.toGrade > 0 ? (
                     <LinkButton variant="default" href={routes.review(row.id)}>

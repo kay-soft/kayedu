@@ -5,7 +5,6 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { BillingFilters } from "@/app/[locale]/(admin)/admin/billing/billing-filters";
 import {
   BillingPlanButton,
-  PremiumPriceButton,
   RecordOrganizationPaymentButton,
   RecordPremiumPaymentButton,
   SuspendOrganizationButton,
@@ -26,8 +25,9 @@ import { addMonthsToDay, billingToday, cycleMonths } from "@/lib/billing";
 import { branchName } from "@/lib/branch-name";
 import { billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
-import { formatMoney, formatMonthYear } from "@/lib/format";
+import { formatMoney, formatMonthYear, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
+import { plansFor } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { dayMarker } from "@/lib/scheduling";
 import { billingListParamsSchema } from "@/lib/validation/billing";
@@ -64,7 +64,7 @@ export default async function AdminBillingPage({
   const [locale, t, tCycle] = await Promise.all([getLocale(), getTranslations("AdminBilling"), getTranslations("AdminBilling.cycles")]);
   const result = await billingOverview(prisma, { actorUserId: admin.id, status: params.status ?? null, month, now });
   if (!result.ok) return null;
-  const { organizations, teachers, collected, premiumPrice } = result.overview;
+  const { organizations, teachers, collected } = result.overview;
 
   const href = (state: { status?: string | null; month?: string }) => {
     const query = new URLSearchParams();
@@ -137,12 +137,16 @@ export default async function AdminBillingPage({
       <Card>
         <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium text-text-primary">{t("premiumPrice.label")}</p>
+            <p className="text-sm font-medium text-text-primary">{t("packages.label")}</p>
             <p className="text-sm text-text-secondary">
-              {premiumPrice === null ? t("premiumPrice.notSet") : t("premiumPrice.value", { price: formatMoney(premiumPrice, locale) })}
+              {plansFor("premium")
+                .map((plan) => t("packages.item", { count: plan.months, formatted: formatNumber(plan.months, locale), price: formatMoney(plan.price, locale) }))
+                .join(" · ")}
             </p>
           </div>
-          <PremiumPriceButton price={premiumPrice} />
+          <LinkButton href={ROUTES.plans} className="w-full sm:w-auto md:h-10">
+            {t("packages.open")}
+          </LinkButton>
         </CardContent>
       </Card>
 
@@ -282,7 +286,6 @@ export default async function AdminBillingPage({
                             userId={row.userId}
                             teacherName={name}
                             premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
-                            price={premiumPrice}
                             todayIso={todayIso}
                             compact
                           />

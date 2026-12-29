@@ -35,6 +35,7 @@ import { HOURS_NOTE_MAX, MAX_HOURS_DATES, dayHoursError, shiftDay } from "@/lib/
 import { useDraftState } from "@/lib/client/form-draft";
 import type { SpecialDay } from "@/lib/db/branch-hours";
 import { formatDay, formatNumber } from "@/lib/format";
+import { slotQuestion } from "@/lib/slot-answer";
 import { cn } from "@/lib/utils";
 import type { HoursActionState } from "@/lib/validation/branch-hours";
 
@@ -42,10 +43,16 @@ const dayOf = (key: string) => new Date(`${key}T12:00:00.000Z`);
 
 type Outside = NonNullable<HoursActionState["outside"]>;
 
-/** Runs a save, keeps its "outside" list, and says the result — the same three steps for every button here. */
-function useHoursSave() {
+/**
+ * Runs a save, keeps its "outside" list, and says the result — the same three
+ * steps for every button here. `question` is what is being saved: an error is
+ * shown only while it is still about that (BUG2, note 4).
+ */
+function useHoursSave(question = "") {
   const t = useTranslations("Settings.hours");
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; question: string } | null>(null);
+  const error = failure?.question === question ? failure.text : null;
+  const setError = (text: string | null) => setFailure(text === null ? null : { text, question });
   const [ask, setAsk] = useState<{ outside: Outside; again: () => void } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -229,7 +236,6 @@ function SpecialDaysDialog({
 }) {
   const t = useTranslations("Settings.hours");
   const locale = useLocale();
-  const { run, error, setError, pending, dialog } = useHoursSave();
   const [pick, setPick] = useDraftState<Pick>("pick", "days");
   const [days, setDays] = useDraftState<string[]>("days", day ? [day.date] : []);
   const [range, setRange] = useDraftState<CalendarRange>("range", { from: null, to: null });
@@ -247,6 +253,7 @@ function SpecialDaysDialog({
   }, [range]);
   const dates = !day && pick === "range" ? inRange : days;
   const hoursError = dayHoursError(hoursOf(hours));
+  const { run, error, setError, pending, dialog } = useHoursSave(slotQuestion({ dates, hours: hoursOf(hours) }));
   const replaced = dates.filter((date) => marked.has(date) && date !== day?.date).length;
 
   function submit() {

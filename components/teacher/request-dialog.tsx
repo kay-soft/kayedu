@@ -21,12 +21,17 @@ export const REQUEST_DIALOG_ACTIONS =
  * `md`. The form brings its own Send and Cancel, so the shell draws no footer;
  * a sent request closes the dialog and says so in a toast (the request is then
  * in the list on the page). Each open starts fresh (`DialogLauncher`).
+ *
+ * BUG5 (note 32): the Branches page opens the same dialog from a card's own
+ * button (`trigger`), one per branch and kind, so each names its own `draft`.
  */
 export function RequestDialog({
   label,
   title,
   description,
   cancelLabel,
+  draft = "request",
+  trigger,
   children,
 }: {
   /** The page-header button's label. */
@@ -34,18 +39,22 @@ export function RequestDialog({
   title: string;
   description: string;
   cancelLabel: string;
+  /** What was typed is kept under this name across a language or theme switch; unique on the page. */
+  draft?: string;
+  /** Another opener than the page-header button. */
+  trigger?: (openDialog: () => void) => ReactNode;
   /** The form: told how to close the dialog, and how to report a sent request. */
   children: (controls: { close: () => void; sent: (message: string) => void }) => ReactNode;
 }) {
   return (
     <DialogLauncher
-      draft="request"
-      button={(openDialog) => (
+      draft={draft}
+      button={trigger ?? ((openDialog) => (
         <Button className="h-11 w-full px-4 sm:w-auto" onClick={openDialog}>
           <Send className="size-4 rtl:-scale-x-100" aria-hidden />
           {label}
         </Button>
-      )}
+      ))}
       render={({ open, onOpenChange }) => (
         <DialogShell
           open={open}

@@ -16,10 +16,13 @@ import { Button } from "@/components/ui/button";
 export function AddTeacherDialog({
   branches,
   activeBranchId,
+  subjects,
 }: {
   /** F1: where the actor may add a teacher (teacher.manage there). */
   branches: { id: string; name: string; openToRequests: boolean }[];
   activeBranchId: string;
+  /** BUG3 (note 16): the active branch's subjects, for Default subject. */
+  subjects: { value: string; label: string }[];
 }) {
   const t = useTranslations("Teachers");
 
@@ -32,7 +35,7 @@ export function AddTeacherDialog({
           {t("add")}
         </Button>
       )}
-      render={(dialog) => <TeacherForm {...dialog} branches={branches} activeBranchId={activeBranchId} />}
+      render={(dialog) => <TeacherForm {...dialog} branches={branches} activeBranchId={activeBranchId} subjects={subjects} />}
     />
   );
 }

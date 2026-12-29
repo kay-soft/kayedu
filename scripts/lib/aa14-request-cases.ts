@@ -387,6 +387,8 @@ export function branchHoursCases(prisma: PrismaClient, check: Check): Promise<vo
 // ── U3: what is free while a teacher asks ───────────────────────────────────
 
 const AVAILABILITY_KEYS = new Set([
+  // BUG2 (note 2): when a busy room is free again — a row of the teacher's own proposal and a time, nothing else.
+  "free", "row", "dayOfWeek", "from", "chosen", "nowMinutes",
   "rooms", "roomIds", "name", "capacity", "busy", "dates", "of", "taken", "takenByDay", "hours", "hoursByDay", "confirmDays", "startTime", "endTime", "tone", "closed", "opensAt", "closesAt",
 ]);
 
@@ -493,14 +495,14 @@ function offerPureCases(check: Check): void {
   const askedClass = readClassRequest(
     classRequestPayload({
       educationSystemId: "sys", subjectId: "sub", gradeId: "gra", slots: [{ dayOfWeek: 6, startTime: "17:00", endTime: "18:30" }], startDate: "2027-03-20", endDate: "2027-06-20",
-      proposedPrice: 12_000, lateThresholdMinutes: 10, requiresConfirmation: false, sessionBookingMode: "INSTANT", maxBookingSeats: null, note: null, contactPhone: null,
+      proposedPrice: 12_000, lateThresholdMinutes: 10, requiresConfirmation: false, sessionBookingMode: "INSTANT", note: null, contactPhone: null,
       preferredRoomId: "r1", preferredExtraRoomIds: [], shownCut: { type: "PERCENTAGE", value: 20 },
     }),
   );
   const cut = { type: "PERCENTAGE" as const, value: 20 };
   const sameClass: Parameters<typeof classRequestChanges>[2] = {
     educationSystemId: "sys", subjectId: "sub", gradeId: "gra", slots: [{ dayOfWeek: 6, startTime: "17:00", endTime: "18:30" }], startDate: "2027-03-20", endDate: "2027-06-20",
-    price: 12_000, cut, sessionBookingMode: "INSTANT", maxBookingSeats: null, overCapacityEnabled: false, maxStudents: null, roomId: "r1", extraRoomIds: [],
+    price: 12_000, cut, sessionBookingMode: "INSTANT", overCapacityEnabled: false, maxStudents: null, roomId: "r1", extraRoomIds: [],
   };
   const classChange = (patch: Partial<typeof sameClass>) => classRequestChanges(askedClass, cut, { ...sameClass, ...patch }).join();
   const classCases: [Partial<typeof sameClass>, string][] = [
@@ -516,7 +518,6 @@ function offerPureCases(check: Check): void {
     [{ cut: { type: "FIXED", value: 20 } }, "cut"],
     [{ overCapacityEnabled: true, maxStudents: 40 }, "maxStudents"],
     [{ sessionBookingMode: "OFF" }, "bookingMode"],
-    [{ maxBookingSeats: 5 }, "bookingSeats"],
     [{ price: 13_000, roomId: "r2", slots: [] }, "slots,rooms,price"],
   ];
   const wrong = classCases.filter(([patch, expected]) => classChange(patch) !== expected);
@@ -530,23 +531,25 @@ function offerPureCases(check: Check): void {
   const askedSession = readSessionRequest(
     sessionRequestPayload({
       classGroupId: null, title: "Extra", subjectId: null, gradeId: null, educationSystemId: null, proposedPrice: 8_000, date: "2027-03-20", startTime: "12:00", endTime: "13:00",
-      preferredRoomId: null, note: null, contactPhone: null, revision: true,
+      preferredRoomId: null, note: null, contactPhone: null, kind: "REVISION",
     }),
   );
-  const own = { seatLimit: null, bookingMode: "INSTANT" as const, maxBookingSeats: null };
+  // BUG7 old -> new: a session is Regular, a Revision or an Exam (`kind`), and on a class it may have its own cut.
+  const own = { seatLimit: null, bookingMode: "INSTANT" as const };
   const sameSession: Parameters<typeof sessionRequestChanges>[2] = {
-    date: "2027-03-20", startTime: "12:00", endTime: "13:00", roomId: "r1", extraRoomIds: [], revision: own, classRevisionPrice: null,
+    date: "2027-03-20", startTime: "12:00", endTime: "13:00", roomId: "r1", extraRoomIds: [], kind: "REVISION", revision: own, classRevisionPrice: null, classRevisionCut: null,
     oneOff: { educationSystemId: null, gradeId: null, subjectId: null, price: 8_000, cut },
   };
   const sessionChange = (patch: Partial<typeof sameSession>) => sessionRequestChanges(askedSession, null, { ...sameSession, ...patch }, null).join();
   check(
     "U4: a session's day, time, price and revision settings are changes; the branch filling in a room is not",
     sessionChange({}) === "" && sessionChange({ date: "2027-03-21" }) === "date" && sessionChange({ endTime: "13:30" }) === "time" &&
-      sessionChange({ oneOff: { ...sameSession.oneOff!, price: 9_000 } }) === "price" && sessionChange({ revision: { ...own, seatLimit: 30 } }) === "revision" && sessionChange({ revision: null }) === "revision",
+      sessionChange({ oneOff: { ...sameSession.oneOff!, price: 9_000 } }) === "price" && sessionChange({ revision: { ...own, seatLimit: 30 } }) === "revision" && sessionChange({ kind: "REGULAR", revision: null }) === "revision" &&
+      sessionChange({ kind: "EXAM" }) === "revision",
   );
-  const extra = { ...askedSession, classGroupId: "c1", proposedPrice: null, revision: false };
-  const ofClass = { roomId: "r1", extraRoomIds: [], price: 12_000 };
-  const onClass = { ...sameSession, oneOff: null, revision: null };
+  const extra = { ...askedSession, classGroupId: "c1", proposedPrice: null, kind: "REGULAR" as const };
+  const ofClass = { roomId: "r1", extraRoomIds: [], price: 12_000, cut };
+  const onClass = { ...sameSession, kind: "REGULAR" as const, oneOff: null, revision: null };
   check(
     "U4: an extra session on a class is asked for in the class's own room",
     sessionRequestChanges(extra, null, onClass, ofClass).length === 0 && sessionRequestChanges(extra, null, { ...onClass, roomId: "r2" }, ofClass).join() === "rooms",
@@ -596,7 +599,7 @@ export function requestOfferCases(prisma: PrismaClient, check: Check): Promise<v
           requestedBy,
           payload: sessionRequestPayload({
             classGroupId: null, title: "Extra", subjectId: null, gradeId: null, educationSystemId: null, proposedPrice: 8_000, date, startTime: "12:00", endTime: "13:00",
-            preferredRoomId: one.id, note: "Please", contactPhone: null, revision: false, shownCut: { type: "PERCENTAGE", value: 20 },
+            preferredRoomId: one.id, note: "Please", contactPhone: null, kind: "REGULAR", shownCut: { type: "PERCENTAGE", value: 20 },
           }) as never,
         }),
       });
@@ -789,7 +792,7 @@ export function requestOfferCases(prisma: PrismaClient, check: Check): Promise<v
         requestedBy: teacher.id,
         payload: classRequestPayload({
           educationSystemId: null, subjectId: null, gradeId: null, slots: [{ dayOfWeek: 1, startTime: "17:00", endTime: "18:00" }], startDate: "2027-04-12", endDate: "2027-05-10",
-          proposedPrice: 10_000, lateThresholdMinutes: 10, requiresConfirmation: false, sessionBookingMode: "INSTANT", maxBookingSeats: null, note: null, contactPhone: null,
+          proposedPrice: 10_000, lateThresholdMinutes: 10, requiresConfirmation: false, sessionBookingMode: "INSTANT", note: null, contactPhone: null,
         }) as never,
       }),
     });
@@ -799,7 +802,7 @@ export function requestOfferCases(prisma: PrismaClient, check: Check): Promise<v
       askedClass.id,
       {
         subjectId: null, gradeId: null, educationSystemId: null, roomId: two.id, extraRoomIds: [], price: 10_000, centerShareType: "FIXED", centerShareValue: 2_500, lateThresholdMinutes: 5, acceptsNewStudents: false,
-        requiresConfirmation: true, sessionBookingMode: "APPROVAL", maxBookingSeats: 4, startDate: dayMarker("2027-04-12"), endDate: dayMarker("2027-05-10"), slots: [{ dayOfWeek: 1, startTime: "17:00", endTime: "18:00" }],
+        requiresConfirmation: true, sessionBookingMode: "APPROVAL", startDate: dayMarker("2027-04-12"), endDate: dayMarker("2027-05-10"), slots: [{ dayOfWeek: 1, startTime: "17:00", endTime: "18:00" }],
       },
       { actorUserId: manager.id, confirmConflicts: false, can: all, now: NOW, locale: "en" },
     );
@@ -807,7 +810,7 @@ export function requestOfferCases(prisma: PrismaClient, check: Check): Promise<v
     const made = classAccepted.ok ? await prisma.classGroup.findUniqueOrThrow({ where: { id: classAccepted.createdId } }) : null;
     check(
       "U4: an accepted class is the branch's version in full — the changed booking, and what never needed confirming (cut, late limit, enrollment)",
-      classOffer.ok && "offered" in classOffer && classOffer.changed.join() === "bookingMode,bookingSeats" && made?.sessionBookingMode === "APPROVAL" && made.maxBookingSeats === 4 &&
+      classOffer.ok && "offered" in classOffer && classOffer.changed.join() === "bookingMode" && made?.sessionBookingMode === "APPROVAL" &&
         made.centerShareType === "FIXED" && made.centerShareValue === 2_500 && made.lateThresholdMinutes === 5 && made.requiresConfirmation && !made.acceptsNewStudents && made.price === 10_000,
       JSON.stringify([classOffer, classAccepted]),
     );

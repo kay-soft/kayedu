@@ -36,8 +36,8 @@ export function printParentCodeSlip() {
 }
 
 /**
- * A small printable slip for a branch-issued parent code (F3, docs/04
- * §11.22): branch, student, the code, the join link, and short Arabic and
+ * A small printable slip for a parent code (F3, docs/04
+ * §11.22; BUG3 — a student's own invitation too, without a branch): branch, student, the code, the join link, and short Arabic and
  * English instructions, ending "hand this to the parent in person". It is
  * rendered into `document.body`, invisible on screen, and exists only while
  * the code dialog is open — the code is never fetched again or stored.
@@ -51,7 +51,8 @@ export function ParentCodeSlip({
   en,
 }: {
   code: string;
-  branchName: string;
+  /** Null: the student's own invitation, which names no branch. */
+  branchName: string | null;
   studentName: string;
   /** Built in the browser; the code rides in its fragment. */
   joinUrl: string;
@@ -101,17 +102,19 @@ function SlipBlock({
 }: {
   texts: SlipTexts;
   dir: "rtl" | "ltr";
-  branchName: string;
+  branchName: string | null;
   studentName: string;
 }) {
   return (
     <div dir={dir} className="flex flex-col gap-2">
       <h2 className="text-base font-semibold">{texts.title}</h2>
       <dl className="flex flex-col gap-1 text-sm">
-        <div>
-          <dt className="text-xs text-text-secondary">{texts.branch}</dt>
-          <dd className="font-medium break-words">{branchName}</dd>
-        </div>
+        {branchName ? (
+          <div>
+            <dt className="text-xs text-text-secondary">{texts.branch}</dt>
+            <dd className="font-medium break-words">{branchName}</dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-xs text-text-secondary">{texts.student}</dt>
           <dd className="font-medium break-words">{studentName}</dd>

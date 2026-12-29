@@ -3,7 +3,9 @@ import { BarChart3 } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
+import { examSessionOptions } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
 import { AssessmentDetailBody } from "@/components/teacher/assessments/assessment-detail-body";
+import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +15,7 @@ import { findTeacherAssessment, sessionZone } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { ROUTES, TEACHER_SURFACE } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * One exam or homework (W2, W3a; docs/04 §11.33). A draft opens in the builder
@@ -25,8 +27,10 @@ import { sessionDisplayName } from "@/lib/session-label";
  * the teacher's own history window (D-W33).
  *
  * W9 (D-W42 items 1, 5, 7): a row in one of the teacher's PERSONAL workspaces
- * opens the same way, named and tagged Private; while the owner is not premium,
- * or the workspace is archived, it reads read-only with the reason.
+ * opens the same way, named and tagged Private. While the teacher is not premium
+ * (at a branch too since BUG6), or the workspace is archived, it reads read-only
+ * with the reason. Without premium two things stay: Extend on a published one
+ * that is still open, and Delete on a draft (D-BUG6-9, D-BUG6-10).
  */
 export default async function EditAssessmentPage({ params }: { params: Promise<{ id: string }> }) {
   // W9 (D-W42 item 7): a workspace-only teacher reaches it too; the gate is below.
@@ -49,13 +53,17 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
 
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
-  const label = sessionDisplayName(locale, { classGroup: row.classGroup });
+  const label = sessionDisplayName(locale, assessmentPlaceLabel(row));
   const sessionLine = row.session
     ? `${formatDate(row.session.date, locale)} · ${formatTimeRange(row.session.startTime, row.session.endTime, locale)}`
     : null;
   const published = row.status === "PUBLISHED";
   const isPrivate = branch.ctx.center.kind === "PERSONAL";
   const readOnlyReason = assessmentReadOnlyReason(branch);
+  const examSessions =
+    row.type === "EXAM" && !published && !readOnlyReason && !isPrivate
+      ? await examSessionOptions({ teacher: branch.teacher, zone: branch.zone, floor: branch.history.floor }, locale, new Date())
+      : [];
   const title = published
     ? t(row.type === "EXAM" ? "builder.viewExamTitle" : "builder.viewHomeworkTitle")
     : t(row.type === "EXAM" ? "builder.editExamTitle" : "builder.editHomeworkTitle");
@@ -88,7 +96,11 @@ export default async function EditAssessmentPage({ params }: { params: Promise<{
         zone={zone}
         centerId={branch.ctx.center.id}
         surface={TEACHER_SURFACE}
-        readOnly={readOnlyReason ? t(`errors.${readOnlyReason}`) : null}
+        readOnly={
+          readOnlyReason === "premiumRequired" ? <AssessmentPremiumNotice /> : readOnlyReason ? t(`errors.${readOnlyReason}`) : null
+        }
+        withoutPremium={readOnlyReason === "premiumRequired"}
+        examSessions={examSessions}
       />
     </div>
   );

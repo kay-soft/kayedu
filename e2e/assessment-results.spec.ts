@@ -43,7 +43,7 @@ async function expectFits(page: Page) {
   expect(overflow, "no horizontal page scroll").toBeLessThanOrEqual(0);
 }
 
-const OTHER_TEACHER: Record<string, AccountKey> = { teacherDowntown: "teacherShared", teacherShared: "teacherDowntown" };
+const OTHER_TEACHER: Record<string, AccountKey> = { teacherPremium: "teacherDowntown" };
 
 test("@write the owning teacher reads an exam's results: counts, percentages, times and each student's answers", async ({ as, appLocale, msg }) => {
   await withFixtures(async (db, tag) => {

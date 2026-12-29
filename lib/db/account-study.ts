@@ -3,6 +3,11 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose: `ensureStudentProfile` (lib/db/reservations.ts)
 // and the gates (`check:student-portal`, `check:people`) run this outside
 // Next, so what a new branch profile is seeded with is the REAL rule.
+import { CATALOG_OVERRIDE_SELECT, type CatalogWithSelection } from "../catalog.ts";
+import type { StudyPair } from "../grade-warning.ts";
+import { BRANCH_ONLY } from "./center-kind.ts";
+import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { scopedWhere } from "./tenant-scope.ts";
 import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { gradeChangeBlockers, recordSelfGradeChange, type GradeChangeBlocker } from "./school-year.ts";
@@ -84,6 +89,60 @@ export async function setAccountGrade(
     if (onChanged) await onChanged(tx, fields);
     return { ok: true, gradeId };
   });
+}
+
+/**
+ * **A linked account takes the centre's grade and system (BUG3, note 13;
+ * D-BUG3-10).** When a record becomes this account's — "That's me", a sign-up
+ * linked by its email, a link made by staff — each half of the study details
+ * the account leaves empty is copied from that record, so sign-up and
+ * onboarding do not ask for it again. Never a half that is already there:
+ * what the student chose stays, and so does what the first centre gave. Only
+ * an entry the platform still offers. The student can change both in Account.
+ *
+ * `records`: the record this link opened, or several (an email may match more
+ * than one) — the oldest first; each half comes from the first that has it.
+ * Written on the caller's transaction; a race with the student's own choice is
+ * lost by this one (`null` in the `where`).
+ */
+export async function fillStudyFromRecords(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  records: readonly { centerId: string; studentProfileId: string }[],
+): Promise<StudyField[]> {
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { gradeId: true, educationSystemId: true } });
+  if (!user || records.length === 0 || (user.gradeId && user.educationSystemId)) return [];
+  const active = { select: { id: true, active: true } } as const;
+  const filled: StudyField[] = [];
+  let { gradeId, educationSystemId } = user;
+  for (const { centerId, studentProfileId } of records) {
+    if (gradeId && educationSystemId) break;
+    const record = await tx.studentProfile.findFirst({
+      where: scopedWhere(centerId, { id: studentProfileId, userId }),
+      select: { grade: active, educationSystem: active },
+    });
+    if (!gradeId && record?.grade?.active) {
+      gradeId = record.grade.id;
+      if ((await tx.user.updateMany({ where: { id: userId, gradeId: null }, data: { gradeId } })).count === 1) filled.push("gradeId");
+    }
+    if (!educationSystemId && record?.educationSystem?.active) {
+      educationSystemId = record.educationSystem.id;
+      if ((await tx.user.updateMany({ where: { id: userId, educationSystemId: null }, data: { educationSystemId } })).count === 1) {
+        filled.push("educationSystemId");
+      }
+    }
+  }
+  return filled;
+}
+
+/** This person's records at branches, oldest first — what a link by email opened. Never a workspace's (BRANCH_ONLY). */
+export async function branchRecordsOf(tx: Prisma.TransactionClient, userId: string): Promise<{ centerId: string; studentProfileId: string }[]> {
+  const rows = await tx.studentProfile.findMany({
+    where: { userId, center: BRANCH_ONLY },
+    select: { id: true, centerId: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map(({ id, centerId }) => ({ centerId, studentProfileId: id }));
 }
 
 export type DeclaredParent = {
@@ -218,6 +277,52 @@ export async function showsStudyDetails(
 ): Promise<boolean> {
   if (user.signupIntent === "STUDENT") return true;
   return (await db.studentProfile.count({ where: { userId: user.id } })) > 0;
+}
+
+// ── The student's own question before joining (BUG3) ───────────────────────
+
+/** A class's or a session's grade and system, with the branch's own names. */
+export type StudyTarget = {
+  grade: (CatalogWithSelection & { id: string }) | null;
+  educationSystem: (CatalogWithSelection & { id: string }) | null;
+};
+
+function studyTargetSelect(centerId: string) {
+  const catalog = {
+    select: { id: true, nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } },
+  } as const;
+  return { grade: catalog, educationSystem: catalog };
+}
+
+/** What a class is for — only one a student could be looking at (an accessible branch, open to new students). */
+export function classStudyTarget(db: Db, centerId: string, classGroupId: string): Promise<StudyTarget | null> {
+  return db.classGroup.findFirst({
+    where: scopedWhere(centerId, { id: classGroupId, active: true, acceptsNewStudents: true, center: ACCESSIBLE_CENTER }),
+    select: studyTargetSelect(centerId),
+  });
+}
+
+/** What a session is for: its class's grade and system, or a one-time session's own. */
+export async function sessionStudyTarget(db: Db, centerId: string, sessionId: string): Promise<StudyTarget | null> {
+  const row = await db.session.findFirst({
+    where: scopedWhere(centerId, { id: sessionId, closedAt: null, rescheduledToId: null, center: ACCESSIBLE_CENTER }),
+    select: { ...studyTargetSelect(centerId), classGroup: { select: studyTargetSelect(centerId) } },
+  });
+  return row ? (row.classGroup ?? row) : null;
+}
+
+/** What each branch has on file for this person — their own records only. */
+export async function studyRecords(db: Db, userId: string): Promise<Map<string, StudyPair>> {
+  const rows = await db.studentProfile.findMany({
+    where: { userId },
+    select: { centerId: true, gradeId: true, educationSystemId: true },
+  });
+  return new Map(rows.map(({ centerId, ...pair }) => [centerId, pair]));
+}
+
+/** A platform education system by id, to name the student's own (BUG3). */
+export function catalogSystemById(db: Db, id: string) {
+  return db.catalogEducationSystem.findUnique({ where: { id }, select: { id: true, nameAr: true, nameEn: true, active: true } });
 }
 
 /** A platform catalog grade by id (global rows, no `centerId`) — to name the account grade beside a branch's own. */

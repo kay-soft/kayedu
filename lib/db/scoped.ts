@@ -15,6 +15,7 @@ import type {
 import { prisma as sharedClient } from "./client.ts";
 import * as catalog from "./catalog.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabel } from "../catalog.ts";
+import { OPTIONAL_SESSION } from "../session-kinds.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import {
   TEACHER_LIST_SELECT,
@@ -35,10 +36,12 @@ import {
   scopedFindById,
   scopedWhere,
 } from "./tenant-scope.ts";
+import { BRANCH_TRAIL_WHERE } from "../audit-categories.ts";
 import { inIdOrder, studentMatches, teacherMatches } from "./people-search.ts";
 import type { StudentSearchOptions } from "../search.ts";
 import { withoutAssistantId } from "./request-view.ts";
 import { staffInvitationFilter, staffMembershipFilter } from "./staff-filter.ts";
+import { BRANCH_INVITATION } from "./staff-invitations.ts";
 import { centreReadFloor, type VisibilitySettings } from "./visibility.ts";
 import { consecutiveAbsenceCount } from "./attendance.ts";
 import {
@@ -103,7 +106,7 @@ function pendingBookingWhere(
       OR: [
         { kind: "REGULAR", classGroup: { active: true, ...(teacherId ? { teacherId } : {}) } },
         {
-          kind: "REVISION",
+          ...OPTIONAL_SESSION,
           ...(teacherId ? { teacherId } : {}),
           OR: [{ classGroupId: null }, { classGroup: { active: true } }],
         },
@@ -240,10 +243,12 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         }),
     },
 
+    // BUG4 (D-BUG4-5): never the link of a change of Owner — it is KayEdu's
+    // (`BRANCH_INVITATION`), so no branch lists, opens or changes one.
     invitations: {
       list: (where?: Prisma.InvitationWhereInput) =>
         prisma.invitation.findMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, ...BRANCH_INVITATION }),
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
 
@@ -254,17 +259,15 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         }),
 
-      findById: (id: string) => scopedFindById(prisma.invitation, centerId, id),
-
-      requireById: (id: string) =>
-        requireScopedById(prisma.invitation, centerId, id, "Invitation"),
+      findById: (id: string) =>
+        prisma.invitation.findFirst({ where: scopedWhere(centerId, { id, ...BRANCH_INVITATION }) }),
 
       create: (data: Omit<Prisma.InvitationUncheckedCreateInput, "centerId">) =>
         prisma.invitation.create({ data: scopedData(centerId, data) }),
 
       update: (id: string, data: Prisma.InvitationUpdateManyMutationInput) =>
         prisma.invitation.updateMany({
-          where: scopedWhere(centerId, { id }),
+          where: scopedWhere(centerId, { id, ...BRANCH_INVITATION }),
           data,
         }),
 
@@ -273,7 +276,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         data: Prisma.InvitationUpdateManyMutationInput,
       ) =>
         prisma.invitation.updateMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, ...BRANCH_INVITATION }),
           data,
         }),
     },
@@ -909,6 +912,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: {
             session: { select: { date: true, ...sessionLabelSelect(centerId) } },
+            parts: { select: { paymentMethodId: true, methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
           },
           take: 200,
         }),
@@ -1318,7 +1322,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
        * U2: a session rescheduled away (`NOT_MOVED_SESSION`) is left out
        * unless `includeMoved` — the staff Sessions list, always (AA1).
        */
-      search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean }) =>
+      search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean; take?: number }) =>
         prisma.session.findMany({
           where: scopedWhere(
             centerId,
@@ -1326,14 +1330,13 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           ),
           orderBy: [{ date: "asc" }, { startTime: "asc" }],
           select: { ...sessionListSelect(centerId), ...SESSION_MOVE_LINKS_SELECT },
-          take: 1000,
+          take: Math.min(Math.max(args.take ?? 1000, 1), 1000),
         }),
 
       /**
        * Z9 (D-Z09 item 1): the same rows newest first, at most `take` (capped
-       * at 1000) — the teacher's Past tab, which merges each branch's first
-       * `page × size` rows in memory and pages the union. Moved-away sessions
-       * are left out, as in `search`.
+       * at 1000) — the last sessions of the teacher's own list (BUG8,
+       * `sessionsAround`). Moved-away sessions are left out, as in `search`.
        */
       searchLatest: (args: { where?: Prisma.SessionWhereInput; take: number }) =>
         prisma.session.findMany({
@@ -1518,10 +1521,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     auditLogs: {
-      // Y20 (D-Y20): a branch's own reads never include KayEdu's support rows.
+      // Y20 (D-Y20), BUG4 (D-BUG4-13): a branch's own reads never show that KayEdu came in.
       list: (take = 50) =>
         prisma.auditLog.findMany({
-          where: { centerId, actorKind: "USER" },
+          where: { ...BRANCH_TRAIL_WHERE, centerId },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take,
           include: { actor: true },
@@ -1755,7 +1758,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         prisma.sessionBooking.findMany({
           where: scopedWhere(centerId, { sessionId, status: CONFIRMED_BOOKING }),
           orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
-          select: { id: true, studentId: true, sessionAttendeeId: true },
+          select: { id: true, studentId: true, sessionAttendeeId: true, createdByStaffId: true },
         }),
     },
   };

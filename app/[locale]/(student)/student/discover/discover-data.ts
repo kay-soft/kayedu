@@ -8,6 +8,7 @@ import { isAtCapacity, type SeatStatus } from "@/lib/capacity";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
+import type { StudyTarget } from "@/lib/db/account-study";
 import { prisma } from "@/lib/db/client";
 import {
   discoverCenterLocation,
@@ -16,7 +17,7 @@ import {
   teacherPhotoKeys,
   type DiscoverClassRow,
 } from "@/lib/db/discover";
-import { ACCESSIBLE_CENTER, listAccessibleCenters } from "@/lib/db/platform";
+import { discoverableBy, listListedBranches } from "@/lib/db/platform";
 import { teacherRatingAverage, teacherRatingAverages } from "@/lib/db/ratings";
 import { branchTimeZone, revisionBlocked, upcomingRevisionsAt } from "@/lib/db/revisions";
 import { studentBookingsBySession } from "@/lib/db/session-bookings";
@@ -27,6 +28,7 @@ import {
   teacherBranchIds,
   teacherMembershipAt,
   teacherProfileSettings,
+  type ProfilePreviewReason,
 } from "@/lib/db/teacher-profiles";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import {
@@ -37,14 +39,15 @@ import {
 import { cleanAddress, safeMapUrl } from "@/lib/map-url";
 import { classSeatLimit } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
+import type { OptionalSessionKind } from "@/lib/session-kinds";
 import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { centerLogoSrc, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
 
 /**
  * Discover's one read (M8, F5; Y15 split it out so the Classes tab, the
- * Branches tab and a Discover branch page share it): every accessible branch
- * (`listAccessibleCenters` — `ACCESSIBLE_CENTER`, so `BRANCH_ONLY`, never a
- * PERSONAL workspace), each read on its own through the `centerId`-scoped
+ * Branches tab and a Discover branch page share it): every listed branch, and the
+ * student's own (`listListedBranches` — `discoverableBy`, so never a PERSONAL
+ * workspace; BUG4, D-BUG4-10), each read on its own through the `centerId`-scoped
  * helpers in lib/db/discover.ts and unioned here in memory (rule 1), with the
  * student's blocks, enrolments and requests applied. Names are each branch's
  * own (lib/catalog.ts, the active locale); filters stay on the global ids.
@@ -58,6 +61,8 @@ export type DiscoverCard = {
   gradeName: string | null;
   /** Y15, AA4 — the branch's own name for the class's education system. */
   systemName: string | null;
+  /** BUG3 — what the class is for, to ask a student of another grade or system. */
+  study: StudyTarget;
   teacherUserId: string;
   teacherName: string;
   /** Y16 — the teacher's profile, or null when they hid it. */
@@ -110,7 +115,7 @@ export async function loadDiscover({
   centerId?: string;
 }): Promise<{ cards: DiscoverCard[]; branches: DiscoverBranch[]; allBranches: { id: string; name: string }[] }> {
   const [allCenters, blockedByCenter, reservationByClass, enrolledClassIds] = await Promise.all([
-    listAccessibleCenters(prisma),
+    listListedBranches(prisma, userId),
     studentBlockedRefsByCenter(prisma, userId),
     studentReservationStatusByClass(prisma, userId),
     studentActiveEnrollmentClassIds(prisma, userId),
@@ -125,7 +130,7 @@ export async function loadDiscover({
       teacherDisplayNames(prisma, center.id, teacherIds, await getLocale()),
       teacherPhotoKeys(prisma, center.id, teacherIds),
       currentBranchPause(prisma, center.id),
-      discoverCenterLocation(prisma, center.id),
+      discoverCenterLocation(prisma, center.id, userId),
     ]);
     return { center, classes, teacherNames, photoKeys, pausedUntil: pause?.endDate ?? null, location };
   });
@@ -164,6 +169,7 @@ export async function loadDiscover({
         subjectName: catalogLabelWithSelection(locale, row.subject),
         gradeName: catalogLabelWithSelection(locale, row.grade),
         systemName: catalogLabelWithSelection(locale, row.educationSystem),
+        study: { grade: row.grade, educationSystem: row.educationSystem },
         teacherUserId: row.teacherId,
         teacherName: teacherNames.get(row.teacherId) ?? "—",
         teacherHref: hiddenProfiles.has(row.teacherId) ? null : ROUTES.studentDiscoverTeacher(row.teacherId),
@@ -212,6 +218,8 @@ export async function loadDiscover({
 export type DiscoverRevision = {
   /** The session id. */
   id: string;
+  /** BUG7 — a revision or an exam. */
+  kind: OptionalSessionKind;
   centerId: string;
   centerName: string;
   /** Y17: a class revision's class (null: one-time) — the clash check skips the student's own class. */
@@ -223,6 +231,8 @@ export type DiscoverRevision = {
   name: string;
   subjectName: string | null;
   gradeName: string | null;
+  /** BUG3 — the revision's own grade and system, or its class's. */
+  study: StudyTarget;
   teacherUserId: string;
   /** The branch's own name for the teacher (rule 4). */
   teacherName: string;
@@ -238,8 +248,8 @@ export type DiscoverRevision = {
 };
 
 /**
- * Discover's revisions (Y16): every accessible branch (`ACCESSIBLE_CENTER`, so
- * `BRANCH_ONLY`) — or one — each read on its own (`upcomingRevisionsAt`,
+ * Discover's revisions (Y16): every branch Discover shows this student
+ * (`discoverableBy`, so `BRANCH_ONLY`) — or one — each read on its own (`upcomingRevisionsAt`,
  * centre-scoped) and unioned in memory, soonest first, with the student's
  * blocks applied and their own bookings attached.
  */
@@ -266,7 +276,7 @@ export async function loadDiscoverRevisions({
 }): Promise<DiscoverRevision[]> {
   const now = new Date();
   const [allCenters, blockedByCenter] = await Promise.all([
-    listAccessibleCenters(prisma),
+    listListedBranches(prisma, userId),
     studentBlockedRefsByCenter(prisma, userId),
   ]);
   const centers = centerId ? allCenters.filter((center) => center.id === centerId) : allCenters;
@@ -303,6 +313,7 @@ export async function loadDiscoverRevisions({
         const booking = mine.get(row.id);
         return {
           id: row.id,
+          kind: row.kind,
           centerId: center.id,
           centerName: branchName(center, locale),
           classGroupId: row.classGroupId,
@@ -312,6 +323,7 @@ export async function loadDiscoverRevisions({
           name: sessionDisplayName(locale, row),
           subjectName,
           gradeName,
+          study: { grade: row.grade, educationSystem: row.educationSystem },
           teacherUserId: row.teacherUserId,
           teacherName: names.get(row.teacherUserId) ?? "—",
           teacherHref: hidden.has(row.teacherUserId) ? null : ROUTES.studentDiscoverTeacher(row.teacherUserId),
@@ -337,14 +349,18 @@ export type DiscoverTeacherProfile = {
   photoUrl: string | null;
   /** Average out of 5 — never a count. */
   rating: number | null;
+  /** Set only for the teacher themselves, while a guest cannot open the page. */
+  preview: ProfilePreviewReason | null;
   branches: { id: string; name: string; cards: DiscoverCard[]; revisions: DiscoverRevision[] }[];
 };
 
 /**
- * A teacher's profile on Discover: every accessible branch (`BRANCH_ONLY`)
- * where they teach and this student can see an open class or an upcoming
- * revision of theirs — the same cards and revisions the rest of Discover
- * shows, blocks applied. `null` when the teacher hid it or nothing is shown.
+ * A teacher's profile on Discover, under Explore's rules (BUG4, note 23): it
+ * opens while the teacher is active at a branch Discover shows this student and
+ * has not hidden it, and names the branches where this student can see an open class or an upcoming
+ * revision of theirs — the same cards and revisions the rest of Discover shows,
+ * blocks applied. With none, the page says so. Its own teacher, when nobody else
+ * can open it, gets it with `preview`: why.
  */
 export async function loadDiscoverTeacherProfile({
   userId,
@@ -356,10 +372,12 @@ export async function loadDiscoverTeacherProfile({
   teacherUserId: string;
 }): Promise<DiscoverTeacherProfile | null> {
   if (!teacherUserId || teacherUserId.length > 64) return null;
+  const own = teacherUserId === userId;
   const settings = await teacherProfileSettings(prisma, teacherUserId);
-  if (!settings.visible) return null;
-  const centerIds = await teacherBranchIds(prisma, teacherUserId, ACCESSIBLE_CENTER);
-  if (centerIds.length === 0) return null;
+  if (!settings.visible && !own) return null;
+  const centerIds = await teacherBranchIds(prisma, teacherUserId, discoverableBy(userId));
+  if (centerIds.length === 0 && (!own || (await teacherBranchIds(prisma, teacherUserId, {})).length === 0)) return null;
+  const preview: ProfilePreviewReason | null = !settings.visible ? "hidden" : centerIds.length === 0 ? "notListed" : null;
 
   const perBranch = await mapWithConcurrency(centerIds, DISCOVER_CENTER_CONCURRENCY, async (centerId) => {
     const [discover, revisions, membership] = await Promise.all([
@@ -371,14 +389,13 @@ export async function loadDiscoverTeacherProfile({
     const cards = discover.cards.filter((card) => card.teacherUserId === teacherUserId);
     return branch ? { id: branch.id, name: branch.name, cards, revisions, membership } : null;
   });
-  const branches = perBranch
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+  const listed = perBranch.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  const branches = listed
     .filter((entry) => entry.cards.length > 0 || entry.revisions.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name, locale));
-  if (branches.length === 0) return null;
 
   const photo = pickProfilePhoto(
-    branches.flatMap((entry) =>
+    listed.flatMap((entry) =>
       entry.membership
         ? [{ centerId: entry.id, membershipId: entry.membership.id, photoKey: entry.membership.photoKey }]
         : [],
@@ -396,6 +413,7 @@ export async function loadDiscoverTeacherProfile({
     bio: settings.bio,
     photoUrl: photo ? teacherPhotoSrc(photo.centerId, teacherUserId, photo.photoKey) : null,
     rating: rating.average,
+    preview,
     branches: branches.map(({ id, name: branchLabel, cards, revisions }) => ({ id, name: branchLabel, cards, revisions })),
   };
 }

@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 export type SelectOptionItem = {
   value: string;
   label: React.ReactNode;
+  /** What the closed control shows for it, when the list's label is longer than one line. */
+  selectedLabel?: React.ReactNode;
   disabled?: boolean;
 };
 
@@ -172,7 +174,7 @@ function Select({
             selected && selected.value !== "" ? undefined : "text-text-placeholder",
           )}
         >
-          {selected ? selected.label : (placeholder ?? "")}
+          {selected ? (selected.selectedLabel ?? selected.label) : (placeholder ?? "")}
         </span>
         <SelectPrimitive.Icon className="flex shrink-0 text-text-muted">
           {/* Points down, not forward — it must not mirror in RTL (docs/04 §7). */}

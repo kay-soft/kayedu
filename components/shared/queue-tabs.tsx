@@ -12,8 +12,8 @@ export type QueueTab = {
   /** The `?type=` value. The tab whose key is `allKey` is the bare URL. */
   key: string;
   label: string;
-  /** Pending requests behind the tab — a tab with none stays, muted. */
-  count: number;
+  /** Pending requests behind the tab — a tab with none stays, muted. Left out where nothing waits behind it (BUG8). */
+  count?: number;
 };
 
 /**
@@ -80,7 +80,7 @@ export function QueueTabs({
               )}
             >
               {tab.label}
-              <span className="tabular-nums">{formatNumber(tab.count, locale)}</span>
+              {tab.count === undefined ? null : <span className="tabular-nums">{formatNumber(tab.count, locale)}</span>}
             </SoftLink>
           );
         })}
@@ -93,7 +93,7 @@ export function QueueTabs({
           onValueChange={(next) => filters.update([[param, next === allKey ? "" : next]])}
           options={tabs.map((tab) => ({
             value: tab.key,
-            label: `${tab.label} (${formatNumber(tab.count, locale)})`,
+            label: tab.count === undefined ? tab.label : `${tab.label} (${formatNumber(tab.count, locale)})`,
           }))}
         />
       </div>

@@ -4,6 +4,8 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // the Next.js runtime (the lib/db/analytics.ts reasoning).
 import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.ts";
 import { expenseCategoryLabel } from "../expense-category.ts";
+import { MethodMoneyBook } from "../method-money.ts";
+import { piastresToInputValue } from "../money.ts";
 import { PERSON_NAME_SELECT, displayName, localPersonName, type PersonNameFields } from "../person-name.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { dateKey, dayMarker, zonedClock } from "../scheduling.ts";
@@ -17,8 +19,9 @@ import { workbookFigures } from "./workbooks.ts";
 /**
  * **An owner's copy of one branch's data (GO4, OD-4, D-GO4-1…6)** — one Excel
  * file: students with their parents' contacts, teachers, classes, sessions,
- * attendance, payments, expenses, workbooks and their sales, settlements, and a
- * page of totals. The rules, here and nowhere else:
+ * attendance, payments, expenses, workbooks, their sales and what their teachers
+ * were paid, settlements, the corrected payment methods, the money by payment
+ * method, and a page of totals. The rules, here and nowhere else:
  *
  * 1. **This branch's own records only (rule 1).** Every read names `centerId`.
  *    A person is the branch's record of them (`StudentProfile`, `Membership`):
@@ -32,7 +35,10 @@ import { workbookFigures } from "./workbooks.ts";
  *    The totals add up the very rows of the file, by Analytics' own rules —
  *    a payment and its refund on the session's day, an expense on its day, a
  *    workbook sale on the day it was sold — so they equal Analytics for the same
- *    period, all of it included (`check:export`).
+ *    period, all of it included (`check:export`). The same holds for the money by
+ *    payment method (BUG1): `MethodMoneyBook`, on `moneyByMethod`'s own days.
+ *    A method is the one the row has now; what it was before, who corrected it
+ *    and why is a sheet of its own (BUG1B).
  * 4. **The data window does not apply (OD-4)**: the owner's copy is the whole
  *    history, or the period they choose. That is why this module reads the
  *    tables itself and not through `scoped(ctx)`.
@@ -97,6 +103,11 @@ async function* paged<T extends { id: string }>(
   }
 }
 
+/** A day marker inside an inclusive period (either edge may be open). */
+function inPeriod(range: DateRange, value: Date | null): boolean {
+  return value !== null && (!range.from || value >= range.from) && (!range.to || value <= range.to);
+}
+
 function dayFilter(range: DateRange): Prisma.DateTimeFilter | undefined {
   if (!range.from && !range.to) return undefined;
   return { ...(range.from ? { gte: range.from } : {}), ...(range.to ? { lte: range.to } : {}) };
@@ -118,6 +129,7 @@ export type ExportTotals = {
   workbookBranchShare: number;
   workbookTeacherShare: number;
   settlementsPaid: number;
+  workbookTeacherPaid: number;
 };
 
 const TOTAL_KEYS = [
@@ -132,6 +144,7 @@ const TOTAL_KEYS = [
   "workbookBranchShare",
   "workbookTeacherShare",
   "settlementsPaid",
+  "workbookTeacherPaid",
 ] as const satisfies readonly (keyof ExportTotals)[];
 
 function emptyTotals(): ExportTotals {
@@ -172,6 +185,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
         active: true,
         removedAt: true,
         isTrustedTeacher: true,
+        defaultSubject: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
         createdAt: true,
         user: { select: personSelect },
       },
@@ -210,9 +224,30 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
   const sessionSelect = { id: true, date: true, startTime: true, teacherId: true, ...sessionLabelSelect(centerId) } as const;
 
   const totals = emptyTotals();
+  const byMethod = new MethodMoneyBook();
+  /** The method frozen on a row where money went out; a row older than BUG1 says so. */
+  const paidWith = (name: string | null): XlsxCell => text(name ?? t("values.notRecorded"));
+  /** One method by name; a split with each part's amount. */
+  const paidWithAll = (parts: readonly { methodLabelSnapshot: string; amount: number }[]): XlsxCell =>
+    parts.length > 1
+      ? text(parts.map((part) => `${part.methodLabelSnapshot} ${piastresToInputValue(part.amount)}`).join(" + "))
+      : paidWith(parts[0]?.methodLabelSnapshot ?? null);
   const sessionDays = dayFilter(range);
   const instants = rangeInstants(range, timeZone);
   const soldAt = instants.gte || instants.lt ? instants : undefined;
+  /** A session's settlement on its session's day; an old one for a period, when the two periods meet. */
+  const settledIn: Prisma.SettlementWhereInput = sessionDays
+    ? {
+        OR: [
+          { session: { date: sessionDays } },
+          {
+            sessionId: null,
+            ...(range.to ? { periodFrom: { lte: range.to } } : {}),
+            ...(range.from ? { periodTo: { gte: range.from } } : {}),
+          },
+        ],
+      }
+    : {};
 
   const sheet = (key: string, columns: readonly string[], pages: AsyncIterable<XlsxCell[][]>): XlsxSheet => ({
     name: t(`sheets.${key}`),
@@ -258,7 +293,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "teachers",
-      ["firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "trusted", "active", "addedOn"],
+      ["firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "defaultSubject", "trusted", "active", "addedOn"],
       (async function* () {
         yield members
           .filter((member) => member.role === "TEACHER")
@@ -267,6 +302,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             text(member.phone),
             text(member.altPhone),
             text(member.email),
+            text(catalogLabelWithSelection(locale, member.defaultSubject)),
             yesNo(member.isTrustedTeacher),
             yesNo(member.active && !member.removedAt),
             when(member.createdAt),
@@ -296,7 +332,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "sessions",
-      ["date", "startTime", "endTime", "session", "kind", "teacher", "status", "closedAt", "price", "sessionRef", "classRef"],
+      ["date", "startTime", "endTime", "session", "kind", "teacher", "status", "closedAt", "price", "cutType", "cutValue", "sessionRef", "classRef"],
       paged(
         take,
         (last: Prisma.SessionGetPayload<{ select: typeof sessionRow }> | null) =>
@@ -316,6 +352,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           label(row.rescheduledToId ? "sessionStatus.MOVED" : `sessionStatus.${row.status}`),
           when(row.closedAt),
           money(row.priceSnapshot),
+          // The session's own cut (a one-time session, a revision or an exam with one, BUG7); blank = its class's.
+          ...(row.centerShareType !== null && row.centerShareValue !== null ? cut(row.centerShareType, row.centerShareValue) : [null, null]),
           text(row.id),
           text(row.classGroupId),
         ],
@@ -352,7 +390,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       "payments",
       [
         "date", "session", "teacher", "studentCode", "student", "state", "price", "discount", "collected", "branchShare", "teacherShare", "method",
-        "refunded", "refundBranchShare", "refundTeacherShare", "refundedAt", "refundReason", "voidedAt", "voidReason", "discountReason",
+        "refunded", "refundBranchShare", "refundTeacherShare", "refundedAt", "refundMethod", "refundReason", "voidedAt", "voidReason", "discountReason",
         "receipt", "recordedAt", "recordedBy", "paymentRef", "sessionRef",
       ],
       paged(
@@ -374,6 +412,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             add(totals, "teacherShare", row.teacherShareSnapshot - (row.refund?.teacherShareReversed ?? 0));
             add(totals, "refunded", row.refund?.amount ?? 0);
             if (!row.refunded) add(totals, "discounts", row.discountSnapshot);
+            byMethod.add({ flow: "sessions", label: row.methodLabelSnapshot, amount: row.amount });
+            if (row.refund) byMethod.add({ flow: "refunds", label: row.refund.methodLabelSnapshot, amount: row.refund.amount });
           }
           return [
             day(row.session.date),
@@ -391,6 +431,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             row.refund ? money(row.refund.centerShareReversed) : null,
             row.refund ? money(row.refund.teacherShareReversed) : null,
             when(row.refund?.refundedAt),
+            row.refund ? paidWith(row.refund.methodLabelSnapshot) : null,
             text(row.refund?.reason),
             when(row.voidedAt),
             text(row.voidReason === "cutChanged" ? t("values.cutChanged") : row.voidReason),
@@ -407,7 +448,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "expenses",
-      ["date", "category", "amount", "state", "note", "voidedAt", "voidReason", "recordedAt", "recordedBy"],
+      ["date", "category", "amount", "paidWith", "state", "note", "voidedAt", "voidReason", "recordedAt", "recordedBy"],
       paged(
         take,
         (last: Prisma.ExpenseGetPayload<{ select: typeof expenseRow }> | null) =>
@@ -418,11 +459,15 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             select: expenseRow,
           }),
         (row) => {
-          if (!row.voided) add(totals, "expenses", row.amount);
+          if (!row.voided) {
+            add(totals, "expenses", row.amount);
+            byMethod.add({ flow: "expenses", label: row.methodLabelSnapshot, amount: row.amount });
+          }
           return [
             day(row.date),
             text(row.category ? expenseCategoryLabel(row.category, locale) : null),
             money(row.amount),
+            paidWith(row.methodLabelSnapshot),
             label(row.voided ? "money.voided" : "money.counted"),
             text(row.note),
             when(row.voidedAt),
@@ -500,6 +545,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             add(totals, "workbookSales", row.amount);
             add(totals, "workbookBranchShare", row.centerShareSnapshot);
             add(totals, "workbookTeacherShare", row.teacherShareSnapshot);
+            byMethod.add({ flow: "workbooks", label: row.methodLabelSnapshot, amount: row.amount });
           }
           const [code, name] = student(row.studentProfile);
           return [
@@ -525,32 +571,48 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       ),
     );
 
-    // A session's settlement on its session's day; an old one for a period, when the two periods meet.
+    // What the teachers were paid for their workbooks: advances, and payouts for what sold.
+    yield sheet(
+      "workbookPayments",
+      ["paidAt", "title", "product", "teacher", "paymentKind", "amount", "paidWith", "note", "paidBy", "workbookRef"],
+      paged(
+        take,
+        (last: Prisma.WorkbookTeacherPaymentGetPayload<{ select: typeof workbookPaymentRow }> | null) =>
+          db.workbookTeacherPayment.findMany({
+            where: { centerId, ...(soldAt ? { AND: [{ paidAt: soldAt }] } : {}), ...after("paidAt", last) },
+            orderBy: [{ paidAt: "asc" }, { id: "asc" }],
+            take,
+            select: workbookPaymentRow,
+          }),
+        (row) => {
+          add(totals, "workbookTeacherPaid", row.amount);
+          byMethod.add({ flow: "teachers", label: row.methodLabelSnapshot, amount: row.amount });
+          return [
+            when(row.paidAt),
+            text(row.workbook.title),
+            label(`product.${row.workbook.kind}`),
+            staff(row.teacherId),
+            label(`workbookPay.${row.kind}`),
+            money(row.amount),
+            paidWith(row.methodLabelSnapshot),
+            text(row.note),
+            staff(row.paidBy),
+            text(row.workbook.id),
+          ];
+        },
+      ),
+    );
+
     yield sheet(
       "settlements",
-      ["createdAt", "teacher", "date", "session", "periodFrom", "periodTo", "amount", "status", "paidAt", "paidBy", "settlementRef", "sessionRef"],
+      ["createdAt", "teacher", "date", "session", "periodFrom", "periodTo", "amount", "paidWith", "status", "paidAt", "paidBy", "settlementRef", "sessionRef"],
       paged(
         take,
         (last: Prisma.SettlementGetPayload<{ select: typeof settlementRow }> | null) =>
           db.settlement.findMany({
             where: {
               centerId,
-              ...(sessionDays
-                ? {
-                    AND: [
-                      {
-                        OR: [
-                          { session: { date: sessionDays } },
-                          {
-                            sessionId: null,
-                            ...(range.to ? { periodFrom: { lte: range.to } } : {}),
-                            ...(range.from ? { periodTo: { gte: range.from } } : {}),
-                          },
-                        ],
-                      },
-                    ],
-                  }
-                : {}),
+              AND: [settledIn],
               ...after("createdAt", last),
             },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -558,7 +620,13 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             select: settlementRow,
           }),
         (row) => {
+          const paid = row.status === "PAID" && row.totalAmount > 0;
           if (row.status === "PAID") add(totals, "settlementsPaid", row.totalAmount);
+          // Money by method counts an old period's settlement once, on its last day, as Analytics does.
+          if (paid && (row.session || inPeriod(range, row.periodTo))) {
+            const parts = row.parts.length > 0 ? row.parts : [{ methodLabelSnapshot: null, amount: row.totalAmount }];
+            for (const part of parts) byMethod.add({ flow: "teachers", label: part.methodLabelSnapshot, amount: part.amount });
+          }
           return [
             when(row.createdAt),
             staff(row.teacherId),
@@ -567,6 +635,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             day(row.periodFrom),
             day(row.periodTo),
             money(row.totalAmount),
+            paid ? paidWithAll(row.parts) : null,
             label(`settlement.${row.status}`),
             when(row.paidAt),
             staff(row.paidBy),
@@ -577,7 +646,91 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       ),
     );
 
-    // Last on purpose: the rows above have been added up by now.
+    // BUG1B — every corrected method of a row above: what it said, what it says, who, when and why.
+    yield sheet(
+      "methodCorrections",
+      ["correctedAt", "correctedBy", "moneyKind", "about", "date", "session", "amount", "methodBefore", "methodAfter", "correctionReason", "rowRef"],
+      paged(
+        take,
+        (last: Prisma.MethodCorrectionGetPayload<{ select: typeof correctionRow }> | null) =>
+          db.methodCorrection.findMany({
+            where: {
+              centerId,
+              ...(sessionDays
+                ? {
+                    AND: [
+                      {
+                        OR: [
+                          { payment: { session: { date: sessionDays } } },
+                          { refund: { payment: { session: { date: sessionDays } } } },
+                          { expense: { date: sessionDays } },
+                          { workbookSale: { soldAt } },
+                          { workbookTeacherPayment: { paidAt: soldAt } },
+                          { settlement: settledIn },
+                        ],
+                      },
+                    ],
+                  }
+                : {}),
+              ...after("correctedAt", last),
+            },
+            orderBy: [{ correctedAt: "asc" }, { id: "asc" }],
+            take,
+            select: correctionRow,
+          }),
+        ({ payment, workbookSale, settlement, refund, expense, workbookTeacherPayment, ...row }) => {
+          const paid = payment ?? refund?.payment;
+          const session = paid?.session ?? settlement?.session;
+          const [kind, id] = payment
+            ? ["payment", payment.id]
+            : workbookSale
+              ? ["workbookSale", workbookSale.id]
+              : settlement
+                ? ["settlement", settlement.id]
+                : refund
+                  ? ["refund", refund.payment.id]
+                  : expense
+                    ? ["expense", expense.id]
+                    : ["workbookTeacherPayment", workbookTeacherPayment!.id];
+          const before = row.parts.filter((part) => part.side === "OLD");
+          const now = row.parts.filter((part) => part.side === "NEW");
+          return [
+            when(row.correctedAt),
+            staff(row.correctedBy),
+            label(`moneyKind.${kind}`),
+            paid
+              ? student(paid.studentProfile)[1]
+              : settlement
+                ? staff(settlement.teacherId)
+                : expense
+                  ? text(expense.category ? expenseCategoryLabel(expense.category, locale) : null)
+                  : text((workbookSale ?? workbookTeacherPayment)!.workbook.title),
+            day(session?.date ?? settlement?.periodTo ?? expense?.date) ?? when(workbookSale?.soldAt ?? workbookTeacherPayment?.paidAt),
+            text(session ? sessionDisplayName(locale, session) : null),
+            money(now.reduce((sum, part) => sum + part.amount, 0)),
+            paidWithAll(before),
+            paidWithAll(now),
+            text(row.reason),
+            text(id),
+          ];
+        },
+      ),
+    );
+
+    // These two last on purpose: the rows above have been added up by now.
+    yield sheet(
+      "moneyByMethod",
+      ["method", "sessionsIn", "workbooksIn", "teachersOut", "refundsOut", "expensesOut", "left"],
+      (async function* () {
+        const { rows, total } = byMethod.result();
+        const cells = (name: string, row: typeof total): XlsxCell[] => [
+          text(name),
+          ...[row.sessions, row.workbooks, row.teachers, row.refunds, row.expenses, row.left].map(money),
+        ];
+        yield [...rows.map((row) => cells(row.label ?? t("values.notRecorded"), row)), cells(t("values.allMethods"), total)];
+      })(),
+    );
+
     yield sheet(
       "totals",
       ["total", "amount"],
@@ -619,6 +772,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     rescheduledToId: true,
     closedAt: true,
     priceSnapshot: true,
+    centerShareType: true,
+    centerShareValue: true,
   } as const satisfies Prisma.SessionSelect;
   const attendeeRow = {
     id: true,
@@ -646,7 +801,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     refunded: true,
     recordedAt: true,
     recordedBy: true,
-    refund: { select: { amount: true, centerShareReversed: true, teacherShareReversed: true, reason: true, refundedAt: true } },
+    refund: { select: { amount: true, centerShareReversed: true, teacherShareReversed: true, reason: true, refundedAt: true, methodLabelSnapshot: true } },
     studentProfile: { select: studentSelect },
     session: { select: sessionSelect },
   } as const satisfies Prisma.PaymentSelect;
@@ -660,6 +815,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     voidedAt: true,
     createdAt: true,
     recordedBy: true,
+    methodLabelSnapshot: true,
     category: { select: { name: true, nameEn: true, nameAr: true } },
   } as const satisfies Prisma.ExpenseSelect;
   const workbookRow = {
@@ -692,6 +848,17 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     studentProfile: { select: studentSelect },
     workbook: { select: { id: true, title: true, kind: true } },
   } as const satisfies Prisma.WorkbookSaleSelect;
+  const workbookPaymentRow = {
+    id: true,
+    teacherId: true,
+    kind: true,
+    amount: true,
+    note: true,
+    methodLabelSnapshot: true,
+    paidBy: true,
+    paidAt: true,
+    workbook: { select: { id: true, title: true, kind: true } },
+  } as const satisfies Prisma.WorkbookTeacherPaymentSelect;
   const settlementRow = {
     id: true,
     teacherId: true,
@@ -703,7 +870,22 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     paidAt: true,
     paidBy: true,
     session: { select: sessionSelect },
+    parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
   } as const satisfies Prisma.SettlementSelect;
+  const paidRow = { select: { id: true, studentProfile: { select: studentSelect }, session: { select: sessionSelect } } } as const;
+  const correctionRow = {
+    id: true,
+    correctedAt: true,
+    correctedBy: true,
+    reason: true,
+    parts: { select: { side: true, methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
+    payment: paidRow,
+    refund: { select: { payment: paidRow } },
+    settlement: { select: { id: true, teacherId: true, periodTo: true, session: { select: sessionSelect } } },
+    expense: { select: { id: true, date: true, category: { select: { name: true, nameEn: true, nameAr: true } } } },
+    workbookSale: { select: { id: true, soldAt: true, workbook: { select: { title: true } } } },
+    workbookTeacherPayment: { select: { id: true, paidAt: true, workbook: { select: { title: true } } } },
+  } as const satisfies Prisma.MethodCorrectionSelect;
 
   return { sheets: sheets(), totals };
 }

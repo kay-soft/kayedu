@@ -116,6 +116,13 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     return made;
   };
 
+  /** A place the app's own writer made (BUG8: `createWorkspace`): known here by its tag, and removed with the rest. */
+  const adopt = (id: string, tag: string, name: string): Place => {
+    const made = { id, tag, name };
+    places.push(made);
+    return made;
+  };
+
   /** One branch's own record of a student. `userId` = a person it attached to; without one, a new person with no login. */
   const studentAt = async (
     at: Place,
@@ -279,6 +286,20 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     if (!issued.ok) throw new Error(`fixture: invitation ${issued.error}`);
     return issued.code;
   };
+  /**
+   * A parent whom this place let in by a code, written as the rows a code
+   * leaves: a record that took its third parent before BUG3 (2 since).
+   */
+  const letInBefore = async (at: Place, record: { id: string }, parent: Person) => {
+    const { userId } = await prisma.studentProfile.findUniqueOrThrow({ where: { id: record.id }, select: { userId: true } });
+    const pair = { parentUserId: parent.id, studentUserId: userId };
+    await prisma.familyLink.upsert({
+      where: { parentUserId_studentUserId: pair },
+      update: {},
+      create: { ...pair, source: "CENTER_CODE", accessSetAt: new Date() },
+    });
+    await prisma.familyAccess.create({ data: { centerId: at.id, studentProfileId: record.id, parentUserId: parent.id, codeAt: new Date() } });
+  };
   /** What a staff save does with the record's parent phones. */
   const saveParentPhone = async (at: Place, record: { id: string }, phone: string | null, actor: Person, env: Record<string, string> = ON, alt: string | null = null) => {
     return prisma.$transaction(async (tx) => {
@@ -315,13 +336,13 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     await deleteAuditRows(prisma, { OR: [{ centerId: { in: centerIds } }, { actorUserId: { in: ids } }, { entityId: { in: ids } }] });
     await prisma.phoneRelease.deleteMany({ where: { phone: { in: [...phones] } } });
     await prisma.center.deleteMany({ where: { id: { in: centerIds } } });
-    await prisma.organization.deleteMany({ where: { name: { startsWith: run } } });
+    await prisma.organization.deleteMany({ where: { OR: [{ name: { startsWith: run } }, { ownerUserId: { in: ids } }] } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: run } } });
     await prisma.rateLimitBucket.deleteMany({ where: { OR: [{ key: { contains: run } }, ...ids.map((id) => ({ key: { endsWith: id } }))] } });
   };
 
-  return { run, place, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, consent, hasHub, cleanup };
+  return { run, place, adopt, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, letInBefore, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, consent, hasHub, cleanup };
 }
 
 export type FamilyWorld = Awaited<ReturnType<typeof familyWorld>>;

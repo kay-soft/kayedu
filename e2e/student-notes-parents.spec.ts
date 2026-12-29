@@ -14,7 +14,8 @@ import { rateThroughPopup } from "./support/ratings";
  *    session of the seeded student's class, writes a "Note for students" and
  *    saves; the database holds it (and the branch's internal note is
  *    untouched); the student's schedule, filtered to that day, shows the dot
- *    "Has a note" and, opened, the text. The teardown puts the session's note
+ *    "Has a note" and, opened, the text; so does the session's own page (BUG5).
+ *    The teardown puts the session's note
  *    back as it was and removes this run's `session.studentNote.update` rows.
  * 2. **Homework & exams for a parent**: the seeded parent opens the page — the
  *    child's assessments, read-only (no Start anywhere); an item opens its
@@ -71,6 +72,11 @@ test("@write the teacher writes a note for students; the student sees the dot an
       await expect(dot, "the session carries the dot").toBeVisible();
       await dot.locator("summary").click();
       await expect(student.getByText(text)).toBeVisible();
+      // BUG5 (note 29): the session's own page says it too, and never the branch's note.
+      await student.goto(`/${appLocale}/student/sessions/${fx.centerId}/${original.id}`);
+      await expectHealthy(student, appLocale);
+      await expect(student.getByText(text)).toBeVisible();
+      if (original.description?.trim()) await expect(student.getByText(original.description)).toHaveCount(0);
     } finally {
       await db.session.update({
         where: { id: original.id },

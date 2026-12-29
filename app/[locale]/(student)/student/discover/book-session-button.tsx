@@ -7,7 +7,7 @@ import type { SessionBookingMode } from "@prisma/client";
 import { bookSessionAction } from "@/app/[locale]/(student)/student/reservations/booking-actions";
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { JoinSummaryList, useJoinSubmitLabel } from "@/components/student/join-summary-list";
+import { JoinSummaryList, useJoinSubmitLabel, useStudyAsked } from "@/components/student/join-summary-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { JoinSummary } from "@/lib/join-summary";
@@ -28,7 +28,7 @@ export function BookSessionButton({
   centerId,
   sessionId,
   mode,
-  summary,
+  summary: planned,
   label,
 }: {
   centerId: string;
@@ -41,20 +41,25 @@ export function BookSessionButton({
   const t = useTranslations("StudentDiscover.sessions");
   const tErrors = useTranslations("StudentDiscover.sessions.errors");
   const tJoin = useTranslations("StudentActions.join");
-  const submitLabel = useJoinSubmitLabel(summary);
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useGuardedActionState(bookSessionAction, IDLE_STUDENT_STATE);
+  const { summary, asked, dismiss } = useStudyAsked(state, planned);
+  const submitLabel = useJoinSubmitLabel(summary);
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) dismiss();
+  };
 
   if (state.status === "booked") return <Badge variant="info">{t("booked")}</Badge>;
   if (state.status === "bookingPending") return <Badge variant="warning">{t("requested")}</Badge>;
 
   return (
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
-      {state.error ? <p className="text-xs text-danger-fg">{tErrors(state.error)}</p> : null}
+      {state.error && !asked ? <p className="text-xs text-danger-fg">{tErrors(state.error)}</p> : null}
       <DialogShell
-        open={open}
-        onOpenChange={setOpen}
+        open={open || asked}
+        onOpenChange={onOpenChange}
         size="narrow"
         title={tJoin("bookTitle")}
         description={mode === "APPROVAL" ? tJoin("bookApprovalOutcome") : tJoin("bookInstantOutcome")}
@@ -70,7 +75,7 @@ export function BookSessionButton({
             {label ?? t("attendOnly")}
           </Button>
         }
-        formProps={{ action: formAction, onSubmit: () => setOpen(false) }}
+        formProps={{ action: formAction, onSubmit: () => onOpenChange(false) }}
       >
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="centerId" value={centerId} />

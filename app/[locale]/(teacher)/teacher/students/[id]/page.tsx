@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { CalendarDays } from "lucide-react";
+import { BookOpen, CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { StudentBlockForm } from "@/app/[locale]/(teacher)/teacher/students/[id]/block-form";
+import { RemoveFromClass } from "@/app/[locale]/(teacher)/teacher/students/[id]/remove-from-class";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -18,23 +19,15 @@ import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teach
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { sessionDisplayName } from "@/lib/session-label";
-import { enrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
+import { classDisplayName, sessionDisplayName } from "@/lib/session-label";
+import { classesWithTeacher, onceEnrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
-import { Link } from "@/lib/i18n/navigation";
+import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { attendanceDisplay } from "@/lib/attendance-rules";
+import { ATTENDANCE_BADGE, attendanceDisplay } from "@/lib/attendance-rules";
 import { localDisplayName } from "@/lib/person-name";
 import { studentFacts } from "@/lib/student-facts";
 import { DetailRow } from "@/components/shared/field";
-
-const ATTENDANCE_BADGE = {
-  PRESENT: "success",
-  LATE: "warning",
-  ABSENT: "danger",
-  // T5 — an ABSENT row on today's live session is "Not arrived".
-  NOT_ARRIVED: "neutral",
-} as const;
 
 /**
  * A student's history **with this teacher only** (spec §4.2 item 3) — never
@@ -45,6 +38,11 @@ const ATTENDANCE_BADGE = {
  * their active classes (AA2, T39: the Class filter lists them before their
  * first session). Then the page shows the name, code and grade that list
  * already shows and no sessions; blocking still needs a student they taught.
+ *
+ * BUG5 (note 26): it also lists the classes the student takes **with this
+ * teacher**, each with Remove from class (`student.manage.own`), and says for
+ * each session whether they came as Enrolled or for One session only. Removing
+ * a student who never came closes the page, so it leads back to the list.
  *
  * U7: a student profile belongs to one branch; it is found by the same scoped
  * lookup at each branch in view, and everything below reads at that branch.
@@ -63,14 +61,20 @@ export default async function TeacherStudentDetailPage({
   const db = scoped(ctx);
 
   // U6: a student taught only before the teacher's history floor reads as not found.
-  const sessions = await studentSessionsWithTeacher(prisma, ctx.center.id, ctx.user.id, id, teacherPortalHistoryFloor(ctx));
-  if (sessions.length === 0 && !(await enrolledWithTeacher(prisma, ctx.center.id, ctx.user.id, id))) notFound();
+  const [sessions, classes, locale] = await Promise.all([
+    studentSessionsWithTeacher(prisma, ctx.center.id, ctx.user.id, id, teacherPortalHistoryFloor(ctx)),
+    classesWithTeacher(prisma, ctx.center.id, ctx.user.id, id),
+    getLocale(),
+  ]);
+  if (sessions.length === 0 && classes.length === 0) {
+    if (await onceEnrolledWithTeacher(prisma, ctx.center.id, ctx.user.id, id)) redirect({ href: ROUTES.teacherStudents, locale });
+    notFound();
+  }
 
   const t = await getTranslations("TeacherStudents");
   const tAttendance = await getTranslations("Sessions.attendance");
   const tCommon = await getTranslations("Settings.common");
   const tFacts = await getTranslations("StudentFacts");
-  const locale = await getLocale();
   // AA9 (T1, D-AA9-2): no phone in the teacher's view.
   const facts = studentFacts(locale, student, { withPhone: false });
 
@@ -127,6 +131,8 @@ export default async function TeacherStudentDetailPage({
                       {attendee.payments[0]
                         ? ` · ${formatMoney(attendee.payments[0].amount, locale)}`
                         : ""}
+                      {" · "}
+                      {t(attendee.isDropIn ? "cameAs.oneSession" : "cameAs.enrolled")}
                     </p>
                   </div>
                   <Badge variant={ATTENDANCE_BADGE[attendanceDisplay(attendee, attendee.session.closedAt !== null)]}>
@@ -139,6 +145,37 @@ export default async function TeacherStudentDetailPage({
         </Card>
 
         <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("classes.title")}</CardTitle>
+              <CardDescription>{t("classes.description")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {classes.length === 0 ? <EmptyState compact icon={<BookOpen />} title={t("classes.empty")} /> : null}
+              <ul className="flex flex-col gap-2">
+                {classes.map((enrollment) => {
+                  const name = classDisplayName(locale, enrollment.classGroup);
+                  return (
+                    <li
+                      key={enrollment.id}
+                      className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <Link href={ROUTES.teacherClass(enrollment.classGroup.id)} className="text-sm font-medium break-words text-brand hover:underline">
+                          {name}
+                        </Link>
+                        <p className="mt-1 text-xs text-text-muted">{t("classes.since", { date: formatDate(enrollment.activeSince, locale) })}</p>
+                      </div>
+                      {ctxCan(ctx, "student.manage.own") ? (
+                        <RemoveFromClass centerId={ctx.center.id} classGroupId={enrollment.classGroup.id} studentProfileId={student.id} className={name} />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+
           {/* AA9 (T1): grade, education system and whether a KayEdu account is
               behind the record — never the phone (a teacher never sees a
               student's phone, D-AA9-2). */}

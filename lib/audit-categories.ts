@@ -45,6 +45,17 @@ const FILTER_WHERE: Record<AuditCategory, Prisma.AuditLogWhereInput> = {
   pricing: { action: { in: PRICING_ACTIONS } },
 };
 
+/**
+ * What a branch reads of its own trail (Y20; BUG4, note 24, D-BUG4-13): never
+ * what KayEdu wrote in support mode, and never that KayEdu came to look. Those
+ * rows stay complete on KayEdu's own audit pages. The one place that rule
+ * lives; every branch-side read of `AuditLog` spreads it.
+ */
+export const BRANCH_TRAIL_WHERE = {
+  actorKind: "USER",
+  NOT: { OR: [{ action: { startsWith: "platform.support." } }, { action: "platform.workspace.view" }] },
+} satisfies Prisma.AuditLogWhereInput;
+
 /** One category's condition on `AuditLog`. */
 export function auditCategoryWhere(category: AuditCategory): Prisma.AuditLogWhereInput {
   return FILTER_WHERE[category];

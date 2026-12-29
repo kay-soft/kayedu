@@ -70,7 +70,7 @@ export default async function AssistantAssessmentResultsPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={r("title")}
-        description={[results.title, sessionDisplayName(locale, { classGroup: results.classGroup }), branchName].filter(Boolean).join(" · ")}
+        description={[results.title, sessionDisplayName(locale, results.about), branchName].filter(Boolean).join(" · ")}
         back={{ href: routes.list, label: r("back") }}
         meta={
           <div className="flex flex-wrap gap-2">

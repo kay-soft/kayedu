@@ -4,6 +4,7 @@ import type {
   PrismaClient,
   ReservationStatus,
   SessionBookingStatus,
+  SessionKind,
   SessionStatus,
 } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` exercises this
@@ -22,8 +23,8 @@ import {
   zonedDateTimeToUtc,
 } from "../scheduling.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
-import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
-import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE, discoverableBy } from "./platform.ts";
+import { BOOKABLE_NOW_SELECT, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import type { SessionLabelSource } from "../session-label.ts";
@@ -240,10 +241,20 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
       id: true,
       centerId: true,
       status: true,
+      resolvedBy: true,
       cancelReason: true,
       requestedAt: true,
       sessionAttendeeId: true,
-      center: { select: { id: true, name: true, nameEn: true } },
+      center: {
+        select: {
+          id: true,
+          name: true,
+          nameEn: true,
+          // BUG4 (D-BUG4-10): "Book again" opens the class in Discover, which may not
+          // show them this branch. Counted inside this read, so the page asks nothing more.
+          _count: { select: { classGroups: { where: { center: discoverableBy(studentUserId) } } } },
+        },
+      },
       session: {
         select: {
           id: true,
@@ -266,8 +277,11 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
   });
   const classes = rows.flatMap((row) => (row.session.classGroup ? [row.session.classGroup] : []));
   const labelled = new Map((await withCentreCatalogNames(db, classes)).map((row) => [row.id, row]));
-  return rows.map((row) => ({
+  return rows.map(({ center: { _count, ...center }, ...row }) => ({
     ...row,
+    center,
+    /** Its class can be opened in Discover: the branch is listed, or they are its student. */
+    listed: _count.classGroups > 0,
     session: {
       ...row.session,
       classGroup: row.session.classGroup ? labelled.get(row.session.classGroup.id)! : null,
@@ -389,15 +403,13 @@ async function bookedUpcoming(
       ...bookingWhere,
       status: { in: SCHEDULE_BOOKING_STATUSES },
       // AA10 (D-AA10-6): a booking made through a workspace's registration
-      // link shows too — in a live workspace, where a one-time session can be
-      // booked (it is booked like a revision, `linkBookSession`).
-      OR: [
-        { center: ACCESSIBLE_CENTER, session: BOOKABLE_SESSION },
-        { center: LIVE_WORKSPACE, session: { status: "SCHEDULED" as const, closedAt: null, rescheduledToId: null } },
-      ],
+      // link shows too, in a live workspace. A one-time session counts at both:
+      // a link books one there, and a teacher adds a student to one at a branch
+      // (BUG5, D-BUG5-4). A PENDING one still answers to `isBookableNow` below.
+      OR: [{ center: ACCESSIBLE_CENTER }, { center: LIVE_WORKSPACE }],
       // Bookings across branches: a floor safe in any frozen zone; each row
       // is then judged in its own session's zone below.
-      session: { date: { gte: earliestTodayAnywhere(now) } },
+      session: { status: "SCHEDULED", closedAt: null, rescheduledToId: null, date: { gte: earliestTodayAnywhere(now) } },
     },
     orderBy: [{ session: { date: "asc" } }, { session: { startTime: "asc" } }],
     take: 100,
@@ -499,6 +511,8 @@ export type StudentCalendarEntry = {
   startTime: string;
   endTime: string;
   status: StudentCalendarStatus;
+  /** BUG7 — a revision or an exam session is tagged. */
+  kind: SessionKind;
   /** The session as `sessionLabelParts` reads it. */
   session: SessionLabelSource;
   roomName: string | null;
@@ -513,6 +527,7 @@ export type StudentCalendarEntry = {
 
 type CalendarSessionRow = SessionLabelSource & {
   id: string;
+  kind: SessionKind;
   classGroupId: string | null;
   teacherId: string;
   date: Date;
@@ -557,6 +572,7 @@ export async function studentCalendarMonth(
     startTime: session.startTime,
     endTime: session.endTime,
     status,
+    kind: session.kind,
     session,
     roomName: session.room?.name ?? session.classGroup?.room?.name ?? null,
     classGroupId: session.classGroupId,
@@ -597,6 +613,7 @@ export function bookedCalendarEntries(
       startTime: entry.session.startTime,
       endTime: entry.session.endTime,
       status: entry.bookingStatus === "CONFIRMED" ? "BOOKED" : "REQUESTED",
+      kind: entry.session.kind,
       session: entry.session,
       roomName: entry.session.room?.name ?? entry.session.classGroup?.room?.name ?? null,
       classGroupId: entry.session.classGroupId,

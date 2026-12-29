@@ -1,10 +1,13 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { MethodRecord, type ChangeMethodScope } from "@/components/center/change-method";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { Badge } from "@/components/ui/badge";
 import type { OfferedWorkbook, SessionWorkbookSaleLine } from "@/lib/db/session-workbooks";
 import { formatMoney, formatNumber } from "@/lib/format";
+import type { RowMethod } from "@/lib/method-correction";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { localDisplayName } from "@/lib/person-name";
 
@@ -25,6 +28,7 @@ export async function WorkspaceSessionWorkbooks({
   canManage,
   canSell,
   canView,
+  changeMethod,
 }: {
   sessionId: string;
   offered: OfferedWorkbook[];
@@ -35,6 +39,8 @@ export async function WorkspaceSessionWorkbooks({
   canSell: boolean;
   /** A title opens the product's page (the owner). */
   canView: boolean;
+  /** BUG1B — each sale's method: what it was, and the way to change it. */
+  changeMethod: { sales: Map<string, RowMethod>; methods: PaymentMethodOption[]; scope: ChangeMethodScope; timeZone: string };
 }) {
   const [t, locale] = await Promise.all([getTranslations("WorkspaceSession.workbooks"), getLocale()]);
   return (
@@ -88,6 +94,13 @@ export async function WorkspaceSessionWorkbooks({
                       <VoidSaleButton saleId={sale.saleId} kind={sale.kind} />
                     </div>
                   ) : null}
+                  <MethodRecord
+                    method={changeMethod.sales.get(sale.saleId)!}
+                    methods={changeMethod.methods}
+                    about={buyer}
+                    timeZone={changeMethod.timeZone}
+                    scope={changeMethod.scope}
+                  />
                 </li>
               );
             })}

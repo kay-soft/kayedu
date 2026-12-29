@@ -6,7 +6,7 @@ import { ACCOUNTS } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t } from "./support/i18n";
 import { signUp, signUpProjectOnly } from "./support/signup";
-import { dayFromToday, field, firstDetailLink, openDialog } from "./support/ui";
+import { dayFromToday, field, fillNamePair, firstDetailLink, openDialog } from "./support/ui";
 
 /**
  * Journey 8 — the parent (SYS Part A, F3): the child selector and the
@@ -16,7 +16,8 @@ import { dayFromToday, field, firstDetailLink, openDialog } from "./support/ui";
  * parent links with it at /family/join (the code in the URL fragment) and
  * lands in the portal; then unlinks from Account → Family, which frees the
  * slot so the journey can run again. GO3B (D-GO3B): the code opens that branch
- * only, and the branch closes only itself.
+ * only, and the branch closes only itself. BUG3: every one-time code is shown in
+ * one window beside the page, also "New code" on an invitation that is waiting.
  */
 
 test("a linked parent switches between children in a read-only mirror", async ({ as, appLocale, msg }) => {
@@ -42,7 +43,7 @@ test("a parent whose one child studies at two branches sees both", async ({ as, 
   await page.goto(`/${appLocale}/parent`);
   await expectHealthy(page, appLocale);
   // GO3B: the same line on every page with a selector, and in Account → Family.
-  for (const path of ["parent/calendar", "parent/classes", "parent/assessments", "parent/performance", "account"]) {
+  for (const path of ["parent/calendar", "parent/classes", "parent/assessments", "parent/performance", "account?tab=family"]) {
     await page.goto(`/${appLocale}/${path}`);
     await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
     await expectHealthy(page, appLocale);
@@ -86,6 +87,44 @@ test("a parent sees what was paid for the child's sessions, and the child's purc
   }
 });
 
+// BUG3 (note 15): "New code" made a code and showed nothing, because the row that
+// held its dialog left the page with the answer. Both codes open the same window.
+test("@write a student invites a parent, then asks for a new code: each one is shown, and the old one stops working", async ({ page, appLocale, msg, e2eTag: tag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Inviter ${nameTag(tag)}`, email: e2eEmail(tag, "inviter") });
+  await expect(page).toHaveURL(/\/student\/onboarding/);
+  await page.goto(`/${appLocale}/account?from=student&tab=family`);
+  await expectHealthy(page, appLocale);
+
+  await page.getByRole("button", { name: msg("Family.student.invite"), exact: true }).click();
+  const form = openDialog(page);
+  await fillNamePair(form, { first: "Eetoo", last: "Guardian" }, { parent: true });
+  await form.locator('input[name="parentPhone"]').fill(`011${String(Date.now()).slice(-8)}`);
+  await form.getByRole("button", { name: msg("Family.invite.submit"), exact: true }).click();
+
+  const codeWindow = page.getByRole("dialog", { name: msg("Family.invite.issuedTitle"), exact: true });
+  const shownCode = async () => {
+    await expect(codeWindow).toBeVisible();
+    for (const key of ["Family.code.copy", "Family.code.print"]) await expect(codeWindow.getByRole("button", { name: msg(key), exact: true })).toBeVisible();
+    await expect(codeWindow.getByRole("link", { name: msg("Family.code.whatsapp"), exact: true })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    const text = ((await codeWindow.locator("bdi.font-mono").first().textContent()) ?? "").trim();
+    expect(text).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    return text;
+  };
+  const first = await shownCode();
+  await codeWindow.getByRole("button", { name: msg("Family.invite.done"), exact: true }).last().click();
+  await expect(codeWindow).toBeHidden();
+
+  await page.getByRole("button", { name: msg("Family.student.newCode"), exact: true }).click();
+  await openDialog(page).getByRole("button", { name: msg("Family.student.newCode"), exact: true }).click();
+  const second = await shownCode();
+  expect(second === first, "a new code, not the old one again").toBe(false);
+  await codeWindow.getByRole("button", { name: msg("Family.invite.done"), exact: true }).last().click();
+  await expect(codeWindow).toBeHidden();
+  // One invitation is waiting: the new code took the old one's place.
+  await expect(page.getByRole("button", { name: msg("Family.student.newCode"), exact: true })).toHaveCount(1);
+});
+
 test("@write a new parent sign-up links nothing; it links with the branch's printed code, then unlinks", async ({ page, as, appLocale, msg, e2eTag: tag }, testInfo) => {
   signUpProjectOnly(testInfo);
   // A seeded student's page, where the branch prints the code.
@@ -107,7 +146,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   // only skip.
   await expect(manager.getByText(msg("Family.branch.title"), { exact: true }).first()).toBeVisible();
   expect(await generate.count(), "the student page's Parent access card offers Generate / Replace the code").toBeGreaterThan(0);
-  test.skip(await generate.isDisabled(), "this student's three parent slots are in use");
+  test.skip(await generate.isDisabled(), "this student's two parent places are in use");
   await generate.click();
   const dialog = openDialog(manager);
   await dialog.getByRole("button", { name: new RegExp(`^(${msg("Family.branch.generate")}|${msg("Family.branch.regenerate")})$`) }).click();
@@ -143,7 +182,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await expectHealthy(page, appLocale);
 
   // The parent unlinks from Account → Family; reads stop.
-  await page.goto(`/${appLocale}/account?from=parent`);
+  await page.goto(`/${appLocale}/account?from=parent&tab=family`);
   await page.getByRole("button", { name: msg("Family.parent.unlink") }).first().click();
   await openDialog(page).getByRole("button", { name: msg("Family.parent.unlink") }).click();
   // Wait for the outcome (the child's row gives way to the empty card): navigating at once can

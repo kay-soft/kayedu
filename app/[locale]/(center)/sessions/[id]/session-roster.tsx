@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -15,6 +15,7 @@ import {
   ATTENDANCE_STATUS_TINT,
   type AttendanceStatusValue,
 } from "@/components/center/attendance-control";
+import { ChangeMethodDialog, hasOtherMethod } from "@/components/center/change-method";
 import {
   PaymentMethodSelector,
   type PaymentMethodOption,
@@ -31,6 +32,7 @@ import {
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
+import { MethodCorrections } from "@/components/shared/method-corrections";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +52,10 @@ import { cn } from "@/lib/utils";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { Link, useRouter } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
+import type { CorrectableRow, RowMethod } from "@/lib/method-correction";
 import { ROUTES } from "@/lib/routes";
+import { groupPurchases } from "@/lib/session-receipt";
+import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
@@ -93,10 +98,12 @@ export type RosterRowData = {
     refunded: boolean;
     /** Y11 — piastres taken off the price (0 = none); the row shows a green Discount badge. */
     discount: number;
+    /** BUG1B — what the method was before, and the way to change it. */
+    method: RowMethod;
   } | null;
   consecutiveAbsences: number;
   /** Y14 — this student's non-voided workbook sales at this session: the book badge and their Void. */
-  workbooks: { saleId: string; title: string; quantity: number; amount: number }[];
+  workbooks: { saleId: string; workbookId: string; title: string; unitPrice: number; quantity: number; amount: number; method: RowMethod }[];
 };
 
 /**
@@ -125,7 +132,9 @@ export type RosterRowData = {
  * `canRecord`/`canCorrect`/`canRecordPayment`/`canVoid`/`canRefund` only
  * hide controls; the server actions re-check every permission (docs/02 §6).
  * `readOnly` — cancelled, rescheduled (M15) or closed (R2) — renders no
- * attendance or payment control at all.
+ * attendance or payment control, but one: **Change payment method** (BUG1B,
+ * D-BUG1B), which changes no amount and stays in the row's menu for its payment
+ * and each of its workbook sales.
  *
  * Y11 (D-Y11): **Record payment** carries the discount line (the session's
  * discount pre-filled, or this student's own — `PaymentDiscountControl`), and a
@@ -161,6 +170,7 @@ export function SessionRoster({
   discount,
   workbookOffers = [],
   canVoidWorkbook = false,
+  timeZone,
 }: {
   sessionId: string;
   rows: RosterRowData[];
@@ -179,6 +189,8 @@ export function SessionRoster({
   workbookOffers?: WorkbookOffer[];
   /** Y14 — `workbook.sell` on a session that is still open: a sale's Void on its row. */
   canVoidWorkbook?: boolean;
+  /** The session's, for when a method was corrected. */
+  timeZone: string;
 }) {
   const t = useTranslations("Sessions.roster");
   const locale = useLocale();
@@ -248,6 +260,7 @@ export function SessionRoster({
               discount={discount}
               workbookOffers={workbookOffers}
               canVoidWorkbook={canVoidWorkbook && !readOnly}
+              timeZone={timeZone}
             />
           ))}
         </ul>
@@ -281,6 +294,7 @@ function AttendeeRow({
   discount,
   workbookOffers,
   canVoidWorkbook,
+  timeZone,
 }: {
   sessionId: string;
   row: RosterRowData;
@@ -294,14 +308,17 @@ function AttendeeRow({
   discount?: PaymentDiscountSetup;
   workbookOffers: WorkbookOffer[];
   canVoidWorkbook: boolean;
+  timeZone: string;
 }) {
   const t = useTranslations("Sessions.roster");
   const tDiscounts = useTranslations("Discounts");
   const tWorkbooks = useTranslations("Workbooks.checkIn");
   const workbookText = useWorkbookOutcomeText();
   const tErrors = useTranslations("Sessions.errors");
+  const tPaidWith = useTranslations("PaidWith");
   const tAttendance = useTranslations("Sessions.attendance");
   const tCommon = useTranslations("Settings.common");
+  const tMethod = useTranslations("MethodCorrection");
   const locale = useLocale();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -352,6 +369,14 @@ function AttendeeRow({
     IDLE_SESSION_STATE,
   );
 
+  // BUG1B — the row's payment and its workbook sales whose method can be changed, closed session or not.
+  const changeable = [
+    ...(row.payment ? [{ method: row.payment.method, title: null }] : []),
+    ...row.workbooks.map((sale) => ({ method: sale.method, title: sale.title })),
+  ].flatMap(({ method, title }) => (method.change && hasOtherMethod(method.change, paymentMethods) ? [{ row: method.change, title }] : []));
+  const [changing, setChanging] = useState<{ row: CorrectableRow; title: string | null } | null>(null);
+  const [changeOpen, setChangeOpen] = useState(false);
+
   const cardRef = useRef<HTMLLIElement>(null);
   const openMoneyDialog = useCallback(
     (action: MoneyRowAction) => (action === "void" ? setVoidOpen(true) : setRefundOpen(true)),
@@ -368,7 +393,8 @@ function AttendeeRow({
   // What the row's end edge holds: Check in while they have not arrived (T5: a
   // voided or refunded row is "Not arrived" again), the menu once they have, nothing on a closed roster.
   const showCheckIn = !readOnly && canRecord && (!alreadyMarked || row.notArrived);
-  const showMenu = !readOnly && alreadyMarked && !row.notArrived;
+  const showActions = !readOnly && alreadyMarked && !row.notArrived;
+  const showMenu = showActions || changeable.length > 0;
   // Z16 (D-Z16 item 2): the card pulses once the moment its student is checked in.
   const pulse = usePulseOnChange(alreadyMarked && !row.notArrived ? "in" : null);
 
@@ -424,7 +450,13 @@ function AttendeeRow({
               <Badge
                 variant="neutral"
                 aria-label={tWorkbooks("badgeLabel", {
-                  titles: row.workbooks.map((sale) => sale.title).join(tWorkbooks("listSeparator")),
+                  titles: groupPurchases(row.workbooks)
+                    .map((line) =>
+                      line.quantity > 1
+                        ? tWorkbooks("several", { title: line.title, count: formatNumber(line.quantity, locale) })
+                        : line.title,
+                    )
+                    .join(tWorkbooks("listSeparator")),
                 })}
               >
                 <BookOpen className="size-3" aria-hidden />
@@ -466,6 +498,7 @@ function AttendeeRow({
             </PopoverTrigger>
             <PopoverContent align="end" className="min-w-56">
               {/* Present / Late / Absent — the same one form with named submit buttons. */}
+              {showActions ? (
               <form action={attendanceFormAction} role="group" aria-label={tAttendance("groupLabel")} className="flex flex-col">
                 {hiddenRowFields}
                 {ATTENDANCE_STATUS_ORDER.map((status) => {
@@ -499,10 +532,11 @@ function AttendeeRow({
                   );
                 })}
               </form>
-              {payable && (row.payment ? !row.payment.refunded && (canVoid || canRefund) : canRecordPayment) ? (
+              ) : null}
+              {showActions && payable && (row.payment ? !row.payment.refunded && (canVoid || canRefund) : canRecordPayment) ? (
                 <div role="separator" className="my-1 border-t border-border-subtle" />
               ) : null}
-              {payable && !row.payment && canRecordPayment ? (
+              {showActions && payable && !row.payment && canRecordPayment ? (
                 <button
                   type="button"
                   className={popoverItemClass}
@@ -515,7 +549,7 @@ function AttendeeRow({
                   {t("recordPayment")}
                 </button>
               ) : null}
-              {payable && row.payment && !row.payment.refunded && canVoid ? (
+              {showActions && payable && row.payment && !row.payment.refunded && canVoid ? (
                 <button
                   type="button"
                   className={cn(popoverItemClass, "text-danger-fg")}
@@ -528,7 +562,7 @@ function AttendeeRow({
                   {t("void")}
                 </button>
               ) : null}
-              {payable && row.payment && !row.payment.refunded && canRefund ? (
+              {showActions && payable && row.payment && !row.payment.refunded && canRefund ? (
                 <button
                   type="button"
                   className={popoverItemClass}
@@ -541,6 +575,27 @@ function AttendeeRow({
                   {t("refund")}
                 </button>
               ) : null}
+              {showActions && changeable.length > 0 ? (
+                <div role="separator" className="my-1 border-t border-border-subtle" />
+              ) : null}
+              {/* BUG1B — a sale's says which workbook; both work on a closed session. */}
+              {changeable.map((item) => (
+                <button
+                  key={item.row.id}
+                  type="button"
+                  className={popoverItemClass}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setChanging(item);
+                    setChangeOpen(true);
+                  }}
+                >
+                  <ArrowLeftRight className="size-4 shrink-0 text-text-muted" aria-hidden />
+                  <span className="min-w-0 break-words">
+                    {item.title === null ? tMethod("action") : tMethod("actionFor", { name: item.title })}
+                  </span>
+                </button>
+              ))}
             </PopoverContent>
           </Popover>
         ) : null}
@@ -565,6 +620,7 @@ function AttendeeRow({
           <Badge variant="warning">{t("unpaid")}</Badge>
         ) : null}
       </div>
+      {row.payment ? <MethodCorrections corrections={row.payment.method.corrections} timeZone={timeZone} /> : null}
 
       {row.consecutiveAbsences >= 2 ? (
         <p className="flex items-start gap-1.5 text-xs text-warning-fg">
@@ -572,7 +628,7 @@ function AttendeeRow({
           {t("consecutiveAbsentAlert", { count: row.consecutiveAbsences })}
         </p>
       ) : null}
-      {showMenu && voidableOnAbsent && canCorrect ? (
+      {showActions && voidableOnAbsent && canCorrect ? (
         <p className="text-xs text-text-muted">{t("paidAbsentNote")}</p>
       ) : null}
       {attendanceState.error && !absentConfirmOpen ? (
@@ -601,13 +657,14 @@ function AttendeeRow({
                 </span>
               </span>
               {canVoidWorkbook ? <VoidSaleButton saleId={sale.saleId} /> : null}
+              <MethodCorrections corrections={sale.method.corrections} timeZone={timeZone} className="basis-full" />
             </li>
           ))}
         </ul>
       ) : null}
 
       {/* R2 — Absent on a paid student voids the payment: confirmed first, reason required (SEC-2b, D-13). */}
-      {showMenu && row.payment && voidableOnAbsent ? (
+      {showActions && row.payment && voidableOnAbsent ? (
         <Dialog open={absentConfirmOpen} onOpenChange={setAbsentConfirmOpen}>
           <DialogContent>
             <form action={attendanceFormAction} className="flex flex-1 flex-col">
@@ -662,7 +719,7 @@ function AttendeeRow({
       ) : null}
 
       {/* Record payment — the form the row used to carry inline, in a dialog. */}
-      {showMenu && payable && !row.payment && canRecordPayment ? (
+      {showActions && payable && !row.payment && canRecordPayment ? (
         <DialogShell
           open={recordOpen}
           onOpenChange={setRecordOpen}
@@ -691,7 +748,7 @@ function AttendeeRow({
       ) : null}
 
       {/* Void — a payment that should never have been recorded; no money goes back. */}
-      {showMenu && payable && row.payment && !row.payment.refunded && canVoid ? (
+      {showActions && payable && row.payment && !row.payment.refunded && canVoid ? (
         <DialogShell
           open={voidOpen}
           onOpenChange={setVoidOpen}
@@ -724,8 +781,8 @@ function AttendeeRow({
         </DialogShell>
       ) : null}
 
-      {/* Refund — the money went back in cash; the original row is kept. */}
-      {showMenu && payable && row.payment && !row.payment.refunded && canRefund ? (
+      {/* Refund — the money went back; the original row is kept. BUG1: it says how, starting on Cash. */}
+      {showActions && payable && row.payment && !row.payment.refunded && canRefund ? (
         <DialogShell
           open={refundOpen}
           onOpenChange={setRefundOpen}
@@ -751,9 +808,25 @@ function AttendeeRow({
               aria-label={t("refundReasonPlaceholder")}
               placeholder={t("refundReasonPlaceholder")}
             />
+            <p className="mt-1 text-xs font-medium text-text-secondary">{tPaidWith("refundLabel")}</p>
+            <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultPayoutMethodId(paymentMethods)} />
+            {refundState.fieldErrors?.paymentMethodId ? (
+              <FormMessage>{tErrors(refundState.fieldErrors.paymentMethodId)}</FormMessage>
+            ) : null}
             {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
           </div>
         </DialogShell>
+      ) : null}
+
+      {changing ? (
+        <ChangeMethodDialog
+          key={changing.row.id}
+          open={changeOpen}
+          onOpenChange={setChangeOpen}
+          row={changeable.find((item) => item.row.id === changing.row.id)?.row ?? changing.row}
+          methods={paymentMethods}
+          about={changing.title === null ? row.name : [row.name, changing.title].join(" · ")}
+        />
       ) : null}
     </li>
   );

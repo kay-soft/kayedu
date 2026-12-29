@@ -2,12 +2,16 @@ import { Printer } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
+import { MethodRecord } from "@/components/center/change-method";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { LinkButton } from "@/components/shared/link-button";
+import { PaidWithText } from "@/components/shared/paid-with-text";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import type { BoardRow, BoardState } from "@/lib/db/settlement-board";
 import { Link } from "@/lib/i18n/navigation";
 import { formatDate, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
+import type { RowMethod } from "@/lib/method-correction";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { cn } from "@/lib/utils";
@@ -35,6 +39,9 @@ export async function SettlementSessionRow({
   paidByName,
   locale,
   showBranchShare,
+  methods,
+  method,
+  timeZone,
   withDate = false,
 }: {
   row: BoardRow;
@@ -43,10 +50,16 @@ export async function SettlementSessionRow({
   locale: string;
   /** `center.profit.view` — the branch's share, as on the session receipt. */
   showBranchShare: boolean;
+  /** The branch's active payment methods, for Pay teacher and Change payment method. */
+  methods: PaymentMethodOption[];
+  /** BUG1B — a settled row's method: what it was, and the way to change it. */
+  method: RowMethod | null;
+  timeZone: string;
   /** "Not settled only" lists several days under one teacher, so each row says its day. */
   withDate?: boolean;
 }) {
   const t = await getTranslations("Settlements");
+  const tPaidWith = await getTranslations("PaidWith");
   const { session, figures, settlement, state } = row;
   const muted = state === "notClosed";
   const discounts = figures.discountBranch + figures.discountTeacher;
@@ -131,7 +144,21 @@ export async function SettlementSessionRow({
                 name: paidByName ?? t("unknownPerson"),
                 date: settlement.paidAt ? formatDate(settlement.paidAt, locale) : "—",
               })}
+              {/* BUG1: how it was paid (a legacy period's parts are the whole period's). */}
+              <span className="block">
+                {tPaidWith("label")}: <PaidWithText parts={settlement.parts} />
+              </span>
             </p>
+          ) : null}
+          {method && state === "settled" ? (
+            <MethodRecord
+              method={method}
+              methods={methods}
+              about={[teacherName, formatDate(session.date, locale)].join(" · ")}
+              timeZone={timeZone}
+              className="lg:items-end lg:text-end"
+              buttonClassName="w-full lg:w-auto lg:px-2"
+            />
           ) : null}
           {state === "olderPending" ? (
             <p className="text-xs text-text-secondary lg:text-end">{t("olderPendingHint")}</p>
@@ -139,7 +166,7 @@ export async function SettlementSessionRow({
         </div>
 
         {state === "notSettled" ? (
-          <PayTeacherButton sessionId={session.id} amount={figures.payable} teacherName={teacherName} />
+          <PayTeacherButton sessionId={session.id} amount={figures.payable} teacherName={teacherName} methods={methods} />
         ) : state === "settled" ? (
           <LinkButton href={ROUTES.centerSettlementSlip(session.id)} className="w-full lg:w-auto">
             <Printer className="size-4" aria-hidden />

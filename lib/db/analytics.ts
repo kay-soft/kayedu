@@ -7,6 +7,8 @@ import type { AttendanceStatus, PrismaClient } from "@prisma/client";
 // both call these functions with different date-range defaults, so the
 // revenue/count math lives here exactly once (docs/02-architecture.md §14).
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
+import type { MoneyRowKind } from "../method-correction.ts";
+import { MethodMoneyBook, type MethodFlow, type MethodMoney } from "../method-money.ts";
 import { addDays, dateKey, zonedDateTimeToUtc } from "../scheduling.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { sessionListSelect } from "./sessions.ts";
@@ -781,6 +783,152 @@ export async function expenseTotals(
     WHERE e."centerId" = ${centerId} AND e."voided" = false
       ${dayRangeSql(Prisma.sql`e."date"`, range)}`;
   return { total: moneyNumber(rows[0]?.total), count: rows[0]?.count ?? 0 };
+}
+
+// ── Money by payment method (BUG1, D-BUG1-6) ────────────────────────────────
+//
+// The same rows as the figures above, split by the method frozen on each, so
+// for any range: sessions − refunds = `revenueTotals().collected`, workbooks =
+// `workbookSalesTotals().total` and expenses = `expenseTotals().total`
+// (`check:analytics`). Each kind of money keeps its own day:
+//   - a payment, its refund and the teacher's pay for a session: the session's;
+//     an old settlement for a period: the period's last day;
+//   - an expense: its own date;
+//   - a workbook or codes sale, and a teacher's workbook payment: the branch's
+//     calendar day it was recorded on.
+// A voided payment, sale or expense counts nowhere, and only a PAID settlement
+// has moved money. One paid before BUG1 has no parts: its whole total is under
+// no method (null), never under a guess.
+// A corrected method (BUG1B) is already on the row, so the money is under it here
+// with nothing more to do, and no total can move.
+
+/**
+ * The rows those sums are made of, one per method: where the money went, its
+ * method, the row it is on and the day it counts on. The one definition of "money
+ * in the period", for the sums and for the corrections made to it.
+ */
+function methodMoneyRows(centerId: string, range: DateRange, timeZone: string, teacherId?: string | null): Prisma.Sql {
+  const instants = rangeInstants(range, timeZone);
+  const teacher = (column: Prisma.Sql) => (teacherId ? Prisma.sql`AND ${column} = ${teacherId}` : Prisma.empty);
+  const recorded = (column: Prisma.Sql) => Prisma.sql`
+    ${instants.gte ? Prisma.sql`AND ${column} >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND ${column} < ${instants.lt}` : Prisma.empty}`;
+  const settledOn = Prisma.sql`COALESCE(s."date", st."periodTo")`;
+  return Prisma.sql`
+      SELECT 'sessions' AS "flow", p."methodLabelSnapshot" AS "label", p."amount"::bigint AS "amount", p."id" AS "rowId", ${SESSION_DATE} AS "day"
+      FROM "Payment" p JOIN "Session" s ON s."id" = p."sessionId"
+      WHERE p."centerId" = ${centerId} AND p."voided" = false
+        ${teacher(Prisma.sql`p."teacherId"`)} ${dayRangeSql(SESSION_DATE, range)}
+      UNION ALL
+      SELECT 'workbooks', w."methodLabelSnapshot", w."amount"::bigint, w."id", w."soldAt"
+      FROM "WorkbookSale" w
+      WHERE w."centerId" = ${centerId} AND w."voided" = false
+        ${teacher(Prisma.sql`w."teacherId"`)} ${recorded(Prisma.sql`w."soldAt"`)}
+      UNION ALL
+      SELECT 'refunds', r."methodLabelSnapshot", r."amount"::bigint, r."id", ${SESSION_DATE}
+      FROM "Refund" r JOIN "Payment" p ON p."id" = r."paymentId" JOIN "Session" s ON s."id" = p."sessionId"
+      WHERE r."centerId" = ${centerId}
+        ${teacher(Prisma.sql`r."teacherId"`)} ${dayRangeSql(SESSION_DATE, range)}
+      UNION ALL
+      SELECT 'teachers', sp."methodLabelSnapshot", sp."amount"::bigint, st."id", ${settledOn}
+      FROM "SettlementPart" sp JOIN "Settlement" st ON st."id" = sp."settlementId" LEFT JOIN "Session" s ON s."id" = st."sessionId"
+      WHERE sp."centerId" = ${centerId} AND st."centerId" = ${centerId} AND st."status" = 'PAID'
+        ${teacher(Prisma.sql`st."teacherId"`)} ${dayRangeSql(settledOn, range)}
+      UNION ALL
+      SELECT 'teachers', NULL, st."totalAmount"::bigint, st."id", ${settledOn}
+      FROM "Settlement" st LEFT JOIN "Session" s ON s."id" = st."sessionId"
+      WHERE st."centerId" = ${centerId} AND st."status" = 'PAID'
+        AND NOT EXISTS (SELECT 1 FROM "SettlementPart" sp WHERE sp."settlementId" = st."id")
+        ${teacher(Prisma.sql`st."teacherId"`)} ${dayRangeSql(settledOn, range)}
+      UNION ALL
+      SELECT 'teachers', wp."methodLabelSnapshot", wp."amount"::bigint, wp."id", wp."paidAt"
+      FROM "WorkbookTeacherPayment" wp
+      WHERE wp."centerId" = ${centerId}
+        ${teacher(Prisma.sql`wp."teacherId"`)} ${recorded(Prisma.sql`wp."paidAt"`)}
+      UNION ALL
+      SELECT 'expenses', e."methodLabelSnapshot", e."amount"::bigint, e."id", e."date"
+      FROM "Expense" e
+      WHERE e."centerId" = ${centerId} AND e."voided" = false
+        ${dayRangeSql(Prisma.sql`e."date"`, range)}`;
+}
+
+/** With a teacher selected, expenses stay the whole branch's, as on the page. */
+export async function moneyByMethod(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  timeZone: string,
+  teacherId?: string | null,
+): Promise<MethodMoney> {
+  const rows = await db.$queryRaw<{ flow: MethodFlow; label: string | null; amount: bigint }[]>`
+    SELECT m."flow", m."label", SUM(m."amount")::bigint AS "amount" FROM (${methodMoneyRows(centerId, range, timeZone, teacherId)}) m
+    GROUP BY m."flow", m."label"
+    ORDER BY m."label" NULLS LAST, m."flow"`;
+  const book = new MethodMoneyBook();
+  for (const row of rows) book.add({ flow: row.flow, label: row.label, amount: moneyNumber(row.amount) });
+  return book.result();
+}
+
+// ── Corrected payment methods (BUG1B, D-BUG1B-8) ────────────────────────────
+//
+// The corrections behind the table above: those of money that counts in the
+// period, on the day that money counts, whenever the correction was made. So the
+// count under a table always explains that table. A voided row's are not in it.
+
+const CORRECTED_ROW = Prisma.sql`COALESCE(c."paymentId", c."workbookSaleId", c."settlementId", c."refundId", c."expenseId", c."workbookTeacherPaymentId")`;
+
+export async function methodCorrectionCount(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  timeZone: string,
+  teacherId?: string | null,
+): Promise<number> {
+  const rows = await db.$queryRaw<{ count: number }[]>`
+    SELECT COUNT(DISTINCT c."id")::int AS "count"
+    FROM "MethodCorrection" c JOIN (${methodMoneyRows(centerId, range, timeZone, teacherId)}) m ON m."rowId" = ${CORRECTED_ROW}
+    WHERE c."centerId" = ${centerId}`;
+  return rows[0]?.count ?? 0;
+}
+
+/** One correction of the period: whose money, its day and its (unchanged) amount. */
+export type CorrectedMoney = {
+  correctionId: string;
+  kind: MoneyRowKind;
+  rowId: string;
+  flow: MethodFlow;
+  /** A calendar day for session money and expenses; an instant for workbook money. */
+  day: Date;
+  amount: number;
+  sessionId: string | null;
+  correctedAt: Date;
+};
+
+/** The same corrections, one row each, the newest correction first. */
+export async function correctedMoneyInPeriod(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  timeZone: string,
+  teacherId?: string | null,
+): Promise<CorrectedMoney[]> {
+  const rows = await db.$queryRaw<(Omit<CorrectedMoney, "amount"> & { amount: bigint })[]>`
+    SELECT c."id" AS "correctionId",
+      CASE WHEN c."paymentId" IS NOT NULL THEN 'payment' WHEN c."workbookSaleId" IS NOT NULL THEN 'workbookSale'
+           WHEN c."settlementId" IS NOT NULL THEN 'settlement' WHEN c."refundId" IS NOT NULL THEN 'refund'
+           WHEN c."expenseId" IS NOT NULL THEN 'expense' ELSE 'workbookTeacherPayment' END AS "kind",
+      m."rowId", m."flow", m."day", m."amount", c."correctedAt",
+      (SELECT x."sessionId" FROM "Payment" x WHERE x."id" = c."paymentId"
+       UNION ALL SELECT x."sessionId" FROM "WorkbookSale" x WHERE x."id" = c."workbookSaleId"
+       UNION ALL SELECT x."sessionId" FROM "Settlement" x WHERE x."id" = c."settlementId"
+       UNION ALL SELECT p."sessionId" FROM "Refund" x JOIN "Payment" p ON p."id" = x."paymentId" WHERE x."id" = c."refundId") AS "sessionId"
+    FROM "MethodCorrection" c JOIN (
+      SELECT r."rowId", r."flow", r."day", SUM(r."amount")::bigint AS "amount"
+      FROM (${methodMoneyRows(centerId, range, timeZone, teacherId)}) r GROUP BY r."rowId", r."flow", r."day"
+    ) m ON m."rowId" = ${CORRECTED_ROW}
+    WHERE c."centerId" = ${centerId}
+    ORDER BY c."correctedAt" DESC, c."number" DESC, c."id"`;
+  return rows.map((row) => ({ ...row, amount: moneyNumber(row.amount) }));
 }
 
 // ── Users (spec §4.1 item 5 "Users: total/new students, total/active/new teachers") ─

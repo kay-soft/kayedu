@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SoftLink } from "@/components/shared/soft-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,14 +18,17 @@ import { bookingDisplayStatus, type BookingDisplayStatus } from "@/lib/db/sessio
 import { isBookableNow } from "@/lib/db/session-seats";
 import { listBookingsForStudent, listReservationsForStudent } from "@/lib/db/student-portal";
 import { formatDate, formatTimeRange } from "@/lib/format";
+import { closedByOption } from "@/lib/joining-options";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { classDisplayName, type ClassLabelSource } from "@/lib/session-label";
+import { classDisplayName, optionalKind, type ClassLabelSource } from "@/lib/session-label";
 
 const STATUS_BADGE = {
   PENDING: "warning",
   CONFIRMED: "success",
   REJECTED: "danger",
+  // D-BUG2-9: staff closed new requests; nobody refused this one.
+  CLOSED: "neutral",
   CANCELLED: "neutral",
 } as const;
 
@@ -35,6 +39,7 @@ const BOOKING_BADGE: Record<BookingDisplayStatus, "warning" | "info" | "success"
   ATTENDED: "success",
   EXPIRED: "neutral",
   REJECTED: "danger",
+  CLOSED: "neutral",
   CANCELLED: "neutral",
   CANCELLED_BY_BRANCH: "neutral",
   MOVED: "neutral",
@@ -64,7 +69,6 @@ export default async function StudentRequestsPage({
 
   const t = await getTranslations("StudentReservations");
   const tCommon = await getTranslations("Settings.common");
-  const tKind = await getTranslations("Sessions.kind");
   const locale = await getLocale();
   const now = new Date();
 
@@ -111,28 +115,31 @@ export default async function StudentRequestsPage({
               reservations.length === 0 ? (
                 <EmptyState icon={<ClipboardList />} title={t("empty")} description={t("emptyHint")} />
               ) : (
-                reservations.map((reservation) => (
-                  <div
-                    key={reservation.id}
-                    className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="break-words text-sm font-semibold text-text-primary">
-                        {classLabel(reservation.classGroup)}
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        <span>{branchName(reservation.center, locale)}</span>
-                        <span>{formatDate(reservation.requestedAt, locale)}</span>
-                      </p>
+                reservations.map((reservation) => {
+                  const status = closedByOption(reservation) ? "CLOSED" : reservation.status;
+                  return (
+                    <div
+                      key={reservation.id}
+                      className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold text-text-primary">
+                          {classLabel(reservation.classGroup)}
+                        </p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+                          <span>{branchName(reservation.center, locale)}</span>
+                          <span>{formatDate(reservation.requestedAt, locale)}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <Badge variant={STATUS_BADGE[status]}>{t(`status.${status}`)}</Badge>
+                        {status === "PENDING" ? (
+                          <CancelReservationButton centerId={reservation.centerId} reservationId={reservation.id} />
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
-                      <Badge variant={STATUS_BADGE[reservation.status]}>{t(`status.${reservation.status}`)}</Badge>
-                      {reservation.status === "PENDING" ? (
-                        <CancelReservationButton centerId={reservation.centerId} reservationId={reservation.id} />
-                      ) : null}
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )
             ) : bookings.length === 0 ? (
               <EmptyState icon={<CalendarCheck />} title={t("bookingsEmpty")} description={t("bookingsEmptyHint")} />
@@ -155,11 +162,7 @@ export default async function StudentRequestsPage({
                           ? classLabel(booking.session.classGroup)
                           : (booking.session.title ?? classLabel(null))}
                       </p>
-                      {booking.session.kind === "REVISION" ? (
-                        <Badge variant="brand" className="w-fit">
-                          {tKind("revision")}
-                        </Badge>
-                      ) : null}
+                      <SessionKindBadge kind={optionalKind(booking.session)} />
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                         <span>{branchName(booking.center, locale)}</span>
                         <span>{formatDate(booking.session.date, locale)}</span>
@@ -176,7 +179,7 @@ export default async function StudentRequestsPage({
                     <div className="flex shrink-0 flex-wrap items-center gap-3">
                       <Badge variant={BOOKING_BADGE[status]}>{t(`bookingStatus.${status}`)}</Badge>
                       {cancellable ? <CancelBookingButton centerId={booking.centerId} bookingId={booking.id} /> : null}
-                      {movedTo && classId ? (
+                      {movedTo && classId && booking.listed ? (
                         <LinkButton href={ROUTES.studentDiscoverClass(booking.centerId, classId)} variant="outline">
                           {t("bookAgain")}
                         </LinkButton>

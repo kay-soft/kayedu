@@ -42,6 +42,16 @@ export const assessmentDeleteSchema = z.object({
   assessmentId: recordId,
 });
 
+/**
+ * BUG7 (D-BUG7-3): attaching a draft exam to an exam session, moving it to
+ * another one, or taking it off. `intent` says which, so an empty choice is
+ * never read as "take it off".
+ */
+export const examSessionSchema = assessmentDeleteSchema.extend({
+  sessionId: optionalRef,
+  intent: z.enum(["attach", "detach"]),
+});
+
 /** Publish and unpublish carry the same identity as a delete. */
 export const assessmentPublishSchema = assessmentDeleteSchema;
 
@@ -167,7 +177,7 @@ export type AssessmentActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   draftErrors?: DraftError[];
-  status?: "saved" | "deleted" | "published" | "unpublished" | "extended";
+  status?: "saved" | "deleted" | "published" | "unpublished" | "extended" | "attached" | "detached";
   /** Bumped on every successful save, so the form can mark itself clean. */
   savedAt?: number;
 };

@@ -16,6 +16,8 @@ import {
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
+import { movedEnd } from "@/lib/room-times";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
@@ -133,6 +135,7 @@ function RequestForm({
   );
   const [date, setDate] = useDraftState("day", target.kind === "reschedule" ? target.date : "");
   const [room, setRoom] = useDraftState("room", "");
+  const [lastDate, setLastDate] = useDraftState("lastDay", "");
   const moves = target.kind === "reschedule";
   const availability = useRoomAvailability({
     // Only a move takes a room and a time.
@@ -143,9 +146,11 @@ function RequestForm({
       ? { kind: "session", date, startTime: times.start, endTime: times.end, ownSessionId: target.sessionId }
       : null,
   });
-  const hoursError = useBranchHoursError(state);
+  // BUG2 (note 4): the last answer, while the day, times and room are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { date, times, room, lastDate });
+  const hoursError = useBranchHoursError(answer);
   const fieldError = (name: string): string | undefined => {
-    const key = state.fieldErrors?.[name];
+    const key = answer.fieldErrors?.[name];
     if (!key) return undefined;
     return t.has(`errors.${key}`) ? t(`errors.${key}`) : t("errors.failed");
   };
@@ -188,13 +193,14 @@ function RequestForm({
         value={room}
         onChange={setRoom}
         error={fieldError("preferredRoomId")}
+        onUseTime={(_row, start) => setTimes({ start, end: movedEnd({ startTime: times.start, endTime: times.end }, start) })}
       />
       </>
     );
   } else if (target.kind === "endClass") {
     fields = (
       <Field id="schedule-request-last" label={t("endClass.lastDate")} hint={t("endClass.lastDateHint", { end: target.endDateLabel })} error={fieldError("lastDate")}>
-        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} minIso={todayIso} required aria-invalid={fieldError("lastDate") ? true : undefined} />
+        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} minIso={todayIso} required aria-invalid={fieldError("lastDate") ? true : undefined} onValueChange={setLastDate} />
       </Field>
     );
   }
@@ -214,6 +220,7 @@ function RequestForm({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="centerId" value={centerId} />
       <input type="hidden" name="kind" value={target.kind} />
+      <SlotQuestionField question={question} />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {target.kind === "endClass" ? (
         <input type="hidden" name="classGroupId" value={target.classGroupId} />
@@ -224,8 +231,8 @@ function RequestForm({
         <FormMessage tone="info">{t("branchDecides")}</FormMessage>
         {hoursError ? (
           <FormMessage>{hoursError}</FormMessage>
-        ) : state.error ? (
-          <FormMessage>{t.has(`errors.${state.error}`) ? t(`errors.${state.error}`) : t("errors.failed")}</FormMessage>
+        ) : answer.error ? (
+          <FormMessage>{t.has(`errors.${answer.error}`) ? t(`errors.${answer.error}`) : t("errors.failed")}</FormMessage>
         ) : null}
         {fields}
         <Field

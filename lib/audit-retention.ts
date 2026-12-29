@@ -41,7 +41,8 @@ export type AuditRetentionTier = "FIVE_YEARS" | "THIRTY_DAYS";
 
 /** Kept 5 years. */
 export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
-  // Money — payments, refunds, discounts, settlements, expenses (rule 2, rule 7).
+  // Money — payments, refunds, discounts, settlements, expenses (rule 2, rule 7),
+  // and a corrected payment method of any of them (`payment.method.correct`, BUG1B).
   "payment.",
   "refund.",
   "settlement.",
@@ -121,6 +122,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // AA6 (T17): the same session, new hours (the payments it voided have their own rows).
   "session.hours.change",
   "session.rooms.update",
+  // BUG2 (note 3): how students book a revision — the option and counts only.
+  "session.booking.update",
   "session.shareOverride.update",
   "session.workbook.attach",
   "session.workbook.detach",
@@ -138,6 +141,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "center.logo.remove",
   "catalog.selection.update",
   "catalog.scope.update",
+  // BUG4: a branch asks KayEdu for a missing entry, and KayEdu's answers.
+  "catalog.request.",
   "paymentMethod.",
   "expenseCategory.",
   "workbook.create",

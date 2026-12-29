@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { SessionTitleLink } from "@/components/student/session-title-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ScheduleStatus } from "@/lib/db/student-portal";
@@ -11,6 +12,8 @@ import { formatTimeRange } from "@/lib/format";
 export type NowRow = {
   key: string;
   title: string;
+  /** The session's own page (BUG5, note 29). */
+  href: string;
   /** Where (branch or workspace) and who — already in the page's language. */
   details: string[];
   startTime: string;
@@ -50,7 +53,7 @@ export async function ScheduleNow({ rows, heading }: { rows: NowRow[]; heading: 
             className="flex flex-col gap-2 rounded-xl border border-success/30 bg-success-bg p-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="break-words text-sm font-semibold text-text-primary">{row.title}</p>
+              <SessionTitleLink href={row.href}>{row.title}</SessionTitleLink>
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                 {row.details.map((detail, index) => (
                   <span key={index} dir="auto">

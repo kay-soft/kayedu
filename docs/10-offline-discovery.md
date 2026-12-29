@@ -2,7 +2,8 @@
 
 - Date: 24 Dec 2026
 - Branch: dev
-- Status: **discovery only.** Nothing in the app was changed, no package was installed, no migration was run and nothing was written to a database. Nothing here is decided until section 11 is answered.
+- Status: **not planned** (founder, 27 Dec 2026; `05-phase-2-backlog.md` entry 93). Kept as a study. The "one form, one record" table of section 5.7 stays: every sale and every new student uses it.
+- When it was written: **discovery only.** Nothing in the app was changed, no package was installed, no migration was run and nothing was written to a database. Nothing here is decided until section 11 is answered.
 
 ## The short answer
 

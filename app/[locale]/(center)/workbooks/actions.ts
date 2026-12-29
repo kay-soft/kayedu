@@ -12,8 +12,10 @@ import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
-import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
+import { parseActionArgs, searchArgs, sessionBuyersArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
+import { sessionBuyers } from "@/lib/db/session-buyers";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
+import type { SessionBuyer } from "@/lib/session-buyers";
 import {
   createWorkbook,
   deleteWorkbook,
@@ -380,18 +382,28 @@ export async function payWorkbookTeacherAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookTeacherPaySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, amount, note, mutationId } = parsed.data;
+  const { locale, workbookId, kind, amount, paymentMethodId, note, mutationId } = parsed.data;
   // One form, one payment (UI1, docs/05 entry 82): it has no void.
   if (!mutationId) return { error: "formOutdated" };
 
   const result = await runInTransaction(prisma, (tx) =>
-    payWorkbookTeacher(tx, { centerId: scope.center.id, workbookId, kind, amount, note, actorUserId: scope.user.id, mutationId }),
+    payWorkbookTeacher(tx, {
+      centerId: scope.center.id,
+      workbookId,
+      kind,
+      amount,
+      paymentMethodId,
+      note,
+      actorUserId: scope.user.id,
+      mutationId,
+    }),
   );
   if (!result.ok) {
     if (result.error === "payoutExceedsOwed") {
       return { fieldErrors: { amount: "payoutExceedsOwed" }, errorValues: { owed: result.owed ?? 0 } };
     }
     if (result.error === "invalidAmount") return { fieldErrors: { amount: "invalidAmount" } };
+    if (result.error === "invalidMethod") return { fieldErrors: { paymentMethodId: "invalidMethod" } };
     return { error: result.error };
   }
   revalidateWorkbooks(locale, workbookId);
@@ -507,4 +519,18 @@ export async function searchWorkbookBuyersAction(query: string): Promise<TypeAhe
     secondary: row.studentCode,
     href: ROUTES.centerStudent(row.id),
   }));
+}
+
+/**
+ * BUG3 (D-BUG3-13) — the students of the session a sale is made at, for the
+ * Sell dialog's list. `workbook.sell`; the session is read through the scoped
+ * helper first (this branch, inside the data window), as the sale does.
+ */
+export async function sessionWorkbookBuyersAction(sessionId: string): Promise<SessionBuyer[]> {
+  const locale = await getLocale();
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return [];
+  const args = parseActionArgs(sessionBuyersArgs, [sessionId]);
+  if (!args || !(await scoped(scope).sessions.findById(args[0]))) return [];
+  return (await sessionBuyers(prisma, scope.center.id, args[0], { locale })) ?? [];
 }

@@ -87,7 +87,7 @@ import {
 } from "../lib/db/workbooks.ts";
 import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/session-workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
-import type { DiscountInput } from "../lib/money.ts";
+import type { DiscountInput, PaidWithInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
 import { setDefaultSubject } from "../lib/db/account.ts";
 import { pickStarterGrades, setSubjectScope } from "../lib/db/catalog.ts";
@@ -112,10 +112,8 @@ import { banUser } from "../lib/db/admin-users.ts";
 import { publishAnnouncement } from "../lib/db/announcements.ts";
 import { addAdminNote } from "../lib/db/admin-notes.ts";
 import {
-  premiumMonthlyPrice,
   recordOrganizationPayment,
   setOrganizationBillingPlan,
-  setPremiumMonthlyPrice,
   voidPlatformPayment,
   type PaymentInput,
 } from "../lib/db/billing.ts";
@@ -649,6 +647,13 @@ async function seedCentre(
   // The centre's picks from the global catalog — its education systems, the
   // twelve grades and every subject, a few renamed for the centre itself.
   await pickCatalog(center.id, branch, catalog, actorId);
+  // BUG3 (note 16): a teacher's default subject at this branch, set once.
+  for (const [key, subject] of Object.entries(branch.defaultSubjects ?? {})) {
+    await prisma.membership.updateMany({
+      where: { centerId: center.id, userId: teacherIds[key], role: "TEACHER", defaultSubjectId: null },
+      data: { defaultSubjectId: catalog.subject(subject).id },
+    });
+  }
 
   return {
     branch, center, tz: DEFAULT_TIMEZONE, ownerId, managerId, receptionistId, actorId,
@@ -942,7 +947,6 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       // Seeded classes say their booking mode (OFF unless the plan says so),
       // so Y6's INSTANT default for new classes leaves the world unchanged.
       sessionBookingMode: def.sessionBookingMode ?? "OFF",
-      maxBookingSeats: def.maxBookingSeats ?? null,
       // Y6 (D-Y06): accepts more than its room holds, up to the plan's maximum.
       overCapacityEnabled: def.overCapacity !== undefined,
       maxStudents: def.overCapacity?.maxStudents ?? null,
@@ -1807,7 +1811,12 @@ async function seedWorkbooks(ctx: Centre, today: Date) {
       } else {
         if ((step.payKind === "ADVANCE" ? advances : payouts) > 0) continue;
         const result = await prisma.$transaction(
-          (tx) => payWorkbookTeacher(tx, { centerId, workbookId, kind: step.payKind, amount: step.amount, note: null, actorUserId: manager, now: at }),
+          // BUG1: an advance in cash, a payout by the branch's second method.
+          (tx) =>
+            payWorkbookTeacher(tx, {
+              centerId, workbookId, kind: step.payKind, amount: step.amount, note: null, actorUserId: manager, now: at,
+              paymentMethodId: (step.payKind === "PAYOUT" ? ctx.methods[1] : undefined)?.id ?? ctx.methods[0].id,
+            }),
           WRITE_TRANSACTION_OPTIONS,
         );
         if (!result.ok) throw new Error(`Pay ${plan.title}: ${result.error}`);
@@ -1917,7 +1926,7 @@ async function seedZ6Workbooks(ctx: Centre, today: Date) {
     const owed = (await workbookFiguresFor(prisma, centerId, outId)).position;
     if (owed > 0) {
       const paid = await run((tx) =>
-        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2) }),
+        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2), paymentMethodId: method.id }),
       );
       if (!paid.ok) throw new Error(`Pay sold-out workbook: ${paid.error}`);
     }
@@ -1966,7 +1975,7 @@ async function seedZ7Codes(ctx: Centre, today: Date) {
   const productId = product.id;
   if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: productId, kind: "ADVANCE" } })) === 0) {
     const paid = await run((tx) =>
-      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10") }),
+      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10"), paymentMethodId: method.id }),
     );
     if (!paid.ok) throw new Error(`Codes advance: ${paid.error}`);
   }
@@ -2148,6 +2157,9 @@ async function seedWorkbookCheckIns(ctx: Centre, today: Date) {
  *    manager that evening) for every closed session up to 8 days ago,
  *    leaving the last 7 days unsettled for the day view's Pay teacher and
  *    "Not settled only".
+ * BUG1: a session of the last 21 days says how its teacher was paid — cash, the
+ * branch's second method, or a split over both, in turn. An older one says
+ * "Not recorded", as a payout from before BUG1 does.
  * Through the real writers, each payout with its `settlement.pay` audit row on
  * its own transaction. RESUMABLE: a session already holding a settlement (or
  * claimed by the legacy period) is skipped; the legacy period is created once.
@@ -2199,11 +2211,21 @@ async function seedSettlements(ctx: Centre, today: Date, historyStart: Date) {
     orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
   });
   let paidCount = 0;
-  for (const session of sessions) {
+  const [firstMethod, secondMethod] = ctx.methods;
+  for (const [index, session] of sessions.entries()) {
     // Paid at hand-over, a little after the session ended, in the branch's day.
     const paidAt = zonedDateTimeToUtc(dateKey(session.date), toMinutes(session.endTime) + 10, ctx.tz);
     const paid = await prisma.$transaction(async (tx) => {
-      const result = await payTeacherForSession(tx, centerId, session.id, actor, { now: paidAt });
+      let paidWith: PaidWithInput[] | undefined;
+      if (firstMethod && session.date >= addDays(today, -21)) {
+        const { _sum } = await tx.payment.aggregate({ where: { centerId, sessionId: session.id, voided: false, refunded: false }, _sum: { teacherShareSnapshot: true } });
+        const half = Math.floor((_sum.teacherShareSnapshot ?? 0) / 200) * 100;
+        paidWith =
+          index % 3 === 2 && secondMethod && half > 0
+            ? [{ paymentMethodId: firstMethod.id, amount: half }, { paymentMethodId: secondMethod.id, amount: (_sum.teacherShareSnapshot ?? 0) - half }]
+            : [{ paymentMethodId: (index % 3 === 1 ? secondMethod : undefined)?.id ?? firstMethod.id, amount: null }];
+      }
+      const result = await payTeacherForSession(tx, centerId, session.id, actor, { now: paidAt, paidWith });
       if (result.ok) {
         await writeAuditRow(tx, {
           centerId, actorUserId: actor, action: "settlement.pay", entityType: "Settlement", entityId: result.settlement.id,
@@ -2261,8 +2283,13 @@ async function seedExpenses(ctx: Centre, today: Date) {
     // RESUMABLE: an entry already written (same category, day and note) is skipped.
     const already = await prisma.expense.count({ where: { centerId, categoryId: categories[category], date, note } });
     if (already > 0) continue;
+    // BUG1: rent and salaries by the second method, the rest in cash; last month's have none ("Not recorded").
+    const method = daysAgo > 30 ? undefined : (["Rent", "Salaries"].includes(category) ? ctx.methods[1] : undefined) ?? ctx.methods[0];
     const expense = await prisma.expense.create({
-      data: { centerId, categoryId: categories[category], amount, date, note, recordedBy: ctx.actorId },
+      data: {
+        centerId, categoryId: categories[category], amount, date, note, recordedBy: ctx.actorId,
+        ...(method ? { paymentMethodId: method.id, methodLabelSnapshot: method.name } : {}),
+      },
     });
     await audit(centerId, ctx.actorId, "expense.create", "Expense", expense.id, {
       categoryId: categories[category], amount, date: dateKey(date),
@@ -2385,7 +2412,6 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       lateThresholdMinutes: 10,
       requiresConfirmation: null,
       sessionBookingMode: null,
-      maxBookingSeats: null,
       note: "A second weekly group — the Wednesday class is full.",
       contactPhone: null,
     }) as Prisma.InputJsonObject);
@@ -2417,7 +2443,6 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       lateThresholdMinutes: 10,
       requiresConfirmation: true,
       sessionBookingMode: "APPROVAL",
-      maxBookingSeats: 4,
       note: "Ten years teaching Thanaweya Amma physics; available on Thursdays and Sundays.",
       contactPhone: normalizePhone("01011112233"),
     }) as Prisma.InputJsonObject);
@@ -2516,7 +2541,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             preferredRoomId: null,
             note: "An extra hour on integration before the monthly exam.",
             contactPhone: null,
-            revision: false,
+            kind: "REGULAR",
           }) as Prisma.InputJsonObject,
         },
       });
@@ -2557,7 +2582,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             note: "Revision before the mid-term — the class asked for it.",
             contactPhone: null,
             // Y16 — marked as a revision request (the branch sets seats and booking on approval).
-            revision: true,
+            kind: "REVISION",
           }) as Prisma.InputJsonObject,
         },
       });
@@ -2621,7 +2646,7 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
           date: day,
           startTime: "10:00",
           endTime: "13:00",
-          revision: { seatLimit: 60, bookingMode: "INSTANT", maxBookingSeats: null, price: 12_000 },
+          revision: { seatLimit: 60, bookingMode: "INSTANT", price: 12_000 },
         },
         { confirmConflicts: true, actorUserId: downtown.actorId },
       );
@@ -2666,13 +2691,13 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
           price: 10_000,
           centerShareType: "PERCENTAGE",
           centerShareValue: 15,
-          revision: { seatLimit: null, bookingMode: "APPROVAL", maxBookingSeats: 40 },
+          revision: { seatLimit: null, bookingMode: "APPROVAL" },
         },
         { confirmConflicts: true, actorUserId: nasr.actorId },
       );
       if (!created.ok) throw new Error(`Nasr City revision: ${created.error}`);
       revision = { id: created.sessionId };
-      line(`  Nasr City: one-time revision "${title}", ${dateKey(day)} 11:00–13:30, Needs approval, 40 online`);
+      line(`  Nasr City: one-time revision "${title}", ${dateKey(day)} 11:00–13:30, Needs approval`);
     }
     if (revision) {
       const locals = nasr.students
@@ -2737,7 +2762,6 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
       acceptsNewStudents: true,
       requiresConfirmation: false,
       sessionBookingMode: "OFF",
-      maxBookingSeats: null,
       overCapacityEnabled: false,
       maxStudents: null,
       startDate: addDays(today, 1),
@@ -2805,23 +2829,14 @@ async function seedAnnouncementsAndNotes(adminId: string) {
 
 /**
  * Y21 (D-Y21) — KayEdu billing (`DEV_Y_BILLING`), through the admin's own
- * writers (`lib/db/billing.ts`, each audited): the premium price, then each
- * organization's plan, then its payments. RESUMABLE: the price is set only
- * while unset, a plan only while the organization has none, and payments only
+ * writers (`lib/db/billing.ts`, each audited): each
+ * organization's plan, then its payments. RESUMABLE: a plan only while the organization has none, and payments only
  * while the organization has none at all (a re-run, or a payment an admin
- * recorded while testing, is left alone). Before the W world, whose
- * teacher.premium is granted by a premium payment at this price.
+ * recorded while testing, is left alone). The premium packages are not data:
+ * they are in `lib/plans.ts` (BUG6).
  */
 async function seedBilling(centres: Centre[], adminId: string) {
   line("\n■ KayEdu billing (Y21)");
-  if ((await premiumMonthlyPrice(prisma)) === null) {
-    const set = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: DEV_Y_BILLING.premiumMonthlyPrice });
-    if (!set.ok) throw new Error(`seed: premium price failed: ${set.error}`);
-    line("  premium price set");
-  } else {
-    line("  premium price already set — left as it is");
-  }
-
   const today = billingToday();
   const organizationOf = (branchKey: string) => {
     const ctx = centres.find((centre) => centre.branch.key === branchKey);

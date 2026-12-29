@@ -25,16 +25,16 @@ import { dayFromToday, openDialog, pickDate } from "./support/ui";
 const ESSAY_ANSWER = "Current flows round one loop only";
 const FEEDBACK = "Good start; name the open circuit.";
 
-/** A class the seeded student is enrolled in, whose teacher is a seeded account. */
+/** A class the seeded student is enrolled in, whose teacher is the seeded premium teacher (BUG6). */
 async function findClass(): Promise<{ classGroupId: string; centerId: string; teacher: AccountKey }> {
   const db = new PrismaClient();
   try {
-    for (const teacher of ["teacherDowntown", "teacherShared"] as AccountKey[]) {
+    for (const teacher of ["teacherPremium"] as AccountKey[]) {
       const row = await db.enrollment.findFirst({
         where: {
           status: "ACTIVE",
           studentProfile: { user: { email: ACCOUNTS.studentDowntown.email } },
-          classGroup: { active: true, teacher: { email: ACCOUNTS[teacher].email } },
+          classGroup: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS[teacher].email } },
         },
         select: { classGroupId: true, centerId: true },
       });

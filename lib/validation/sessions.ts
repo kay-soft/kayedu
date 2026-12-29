@@ -8,6 +8,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { normalizeEmail } from "../identity.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { mutationIdField } from "./mutation-id.ts";
 import { personNameFields } from "./person-name.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money.ts";
@@ -15,10 +16,14 @@ import {
   confirmConflictsField,
   extraRoomIdsField,
   type SlotConflictState,
+  confirmJoiningField,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { payoutMethodField } from "./paid-with.ts";
 import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
+import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
+import { SESSION_KINDS, type OptionalSessionKind } from "../session-kinds.ts";
 
 /**
  * Session, attendance, payment and Reception Desk schemas (M5). Every Server
@@ -136,9 +141,9 @@ export const setAttendanceSchema = z
 
 /**
  * A brand-new student, added directly as a drop-in (spec §4.1 item 7). Kept
- * intentionally slim — name + contact only — because this is a fast add at
- * the point of attendance; grade and parent details are filled in later from
- * the student's own profile (`lib/db/identity.ts` seeds/edits them exactly
+ * intentionally slim — name, contact, grade and education system (BUG3: they
+ * start as the session's) — because this is a fast add at the point of
+ * attendance; parent details are filled in later from the student's own profile (`lib/db/identity.ts` seeds/edits them exactly
  * like the Students screen does).
  */
 export const addNewAttendeeSchema = z.object({
@@ -147,11 +152,17 @@ export const addNewAttendeeSchema = z.object({
   ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
+  gradeId: optionalRef,
+  educationSystemId: optionalRef,
+  /** BUG3 — the answer to "the grade or system differs"; absent until it was asked. */
+  gradeDecision: gradeDecisionField,
   status: noClientStatus,
   /** Present only after the duplicate-match panel has been confirmed. */
   linkUserId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class" (a class session only). */
   joinAs: joinAsField,
+  /** D-BUG3-13 — the form's own number: sent again it adds the same student, never a second one. */
+  mutationId: mutationIdField,
 });
 
 // ── Payment ──────────────────────────────────────────────────────────────
@@ -171,11 +182,13 @@ export const voidPaymentSchema = z.object({
 // ── Refund (M14, spec §4.1 item 12) ─────────────────────────────────────────
 // Same shape as voidPaymentSchema on purpose: a refund and a void are both
 // "which payment, why" — the mechanism they trigger differs (CLAUDE.md rule
-// 7), the input shape does not.
+// 7). BUG1: a refund also says how the money was given back, which is not
+// always how it was paid.
 
 export const refundPaymentSchema = z.object({
   ...base,
   paymentId: recordId,
+  paymentMethodId: payoutMethodField,
   reason: z.string().trim().min(1, "required").max(200, "tooLong"),
 });
 
@@ -238,6 +251,14 @@ export const sessionRoomsSchema = z.object({
   confirmConflicts: confirmConflictsField,
 });
 
+/** BUG2 (note 3) — how students book a revision, changed after it was made. */
+export const revisionBookingSchema = z.object({
+  ...base,
+  sessionId: recordId,
+  bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }),
+  confirmJoining: confirmJoiningField,
+});
+
 // ── New session: an extra session on a class, or a one-time one (R5) ──────
 
 /** A manual session needs a primary room in both modes (R3 room set). */
@@ -267,7 +288,7 @@ const newSessionSlotFields = {
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
 
-/** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
+/** A revision's seat limit: blank = none, else a whole number 1–10000. */
 const optionalSeats = (message: string) =>
   z
     .string()
@@ -285,37 +306,45 @@ const optionalSeats = (message: string) =>
     });
 
 /**
- * Y16 (D-Y16) — "Revision" in New session (and on a teacher's session request
- * approval): its own seat limit (blank = the room set), booking mode (Instant
- * by default) and an optional booking cap. Unticked, nothing here is used.
+ * Which kind of session (BUG7, D-BUG7-1): Regular, Revision or Exam, only one.
+ * A post that names none is Regular. A revision and an exam (Y16, D-Y16) have
+ * their own seat limit (blank = the room set) and booking mode (Instant by
+ * default); on a Regular session nothing else here is used.
  */
+export const sessionKindField = z.enum(SESSION_KINDS, { error: "invalidSessionKind" }).default("REGULAR");
+
 const revisionFields = {
-  revision: checkbox,
+  sessionKind: sessionKindField,
+  /** A page opened before BUG7 ticks "This is a revision" instead: still a revision, never a silent Regular. */
+  revision: z.string().optional(),
   seatLimit: optionalSeats("invalidSeatLimit"),
   bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("INSTANT"),
-  maxBookingSeats: optionalSeats("invalidBookingCap"),
 };
 
 export type RevisionInput = {
+  kind: OptionalSessionKind;
   seatLimit: number | null;
   bookingMode: "OFF" | "INSTANT" | "APPROVAL";
-  maxBookingSeats: number | null;
 };
 
 function revisionFrom(value: {
-  revision: boolean;
+  sessionKind: (typeof SESSION_KINDS)[number];
+  revision?: string;
   seatLimit: number | null;
   bookingMode: RevisionInput["bookingMode"];
-  maxBookingSeats: number | null;
 }): RevisionInput | undefined {
-  if (!value.revision) return undefined;
-  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode, maxBookingSeats: value.maxBookingSeats };
+  const kind = value.sessionKind === "REGULAR" && value.revision === "on" ? "REVISION" : value.sessionKind;
+  if (kind === "REGULAR") return undefined;
+  return { kind, seatLimit: value.seatLimit, bookingMode: value.bookingMode };
 }
 
 /**
  * "For a class" — price and cut are the class's, so neither is posted; a
- * **revision** on the class (Y16) may post its own `revisionPrice` (blank = the
- * class's price; 0 only with `confirmZeroPrice`, D-26).
+ * **revision** or an **exam** on the class (Y16, BUG7) may post its own
+ * `revisionPrice` (blank = the class's price; 0 only with `confirmZeroPrice`,
+ * D-26) and its own cut (`revisionShareValue`; blank = the class's). A fixed cut
+ * is measured against the price here only when both are its own; the data layer
+ * measures it against the class's price otherwise.
  */
 export const newClassSessionSchema = z
   .object({
@@ -324,6 +353,8 @@ export const newClassSessionSchema = z
     mode: z.literal("class"),
     classGroupId: z.string().trim().min(1, "classRequired").max(64, "notFound"),
     revisionPrice: z.string().trim().max(20, "invalidAmount").optional(),
+    revisionShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).default("FIXED"),
+    revisionShareValue: z.string().trim().max(20, "invalidAmount").optional(),
     confirmZeroPrice: checkbox,
   })
   .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" })
@@ -341,6 +372,13 @@ export const newClassSessionSchema = z
         return z.NEVER;
       }
     }
+    let cut: { type: "FIXED" | "PERCENTAGE"; value: number } | null = null;
+    if (revision && value.revisionShareValue) {
+      const type = value.revisionShareType;
+      const own = shareValueFor(type, value.revisionShareValue, price ?? MAX_PRICE_PIASTRES, ctx, "revisionShareValue");
+      if (own === null) return z.NEVER;
+      cut = { type, value: own };
+    }
     return {
       locale: value.locale,
       mode: value.mode,
@@ -353,7 +391,7 @@ export const newClassSessionSchema = z
       startTime: value.startTime,
       endTime: value.endTime,
       confirmConflicts: value.confirmConflicts,
-      revision: revision ? { ...revision, price } : undefined,
+      revision: revision ? { ...revision, price, cut } : undefined,
     };
   });
 
@@ -494,11 +532,12 @@ function shareValueFor(
   raw: string,
   price: number,
   ctx: z.RefinementCtx,
+  field = "shareValue",
 ): number | null {
   const value = shareType === "PERCENTAGE" ? Number(raw) : parseEgpToPiastres(raw, MAX_PRICE_PIASTRES);
   const error = value === null ? "invalidAmount" : centerCutError(price, shareType, value);
   if (error || value === null) {
-    ctx.addIssue({ code: "custom", path: ["shareValue"], message: error ?? "invalidAmount" });
+    ctx.addIssue({ code: "custom", path: [field], message: error ?? "invalidAmount" });
     return null;
   }
   return value;
@@ -518,6 +557,8 @@ export const receptionCheckInSchema = z.object({
    * data layer ignores it on every other session.
    */
   arrivedLate: checkbox,
+  /** D-BUG3-13 — the desk has just registered this student: only words a refusal, it allows nothing. */
+  justRegistered: checkbox,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */
@@ -576,6 +617,8 @@ export type SessionActionState = SlotConflictState & {
     | "hoursChanged"
     | "roomsUpdated"
     | "closed"
+    // BUG2 (note 3) — a revision's own online booking changed.
+    | "bookingChanged"
     // Y11 (D-Y11) — the session-wide discount was set / cleared.
     | "discountSet"
     | "discountCleared"
@@ -588,6 +631,10 @@ export type SessionActionState = SlotConflictState & {
   errorNames?: string;
   /** AA6 — with `hasPayments`: who has paid, to void or refund first. */
   paidStudents?: PaidStudent[];
+  /** BUG2 (note 3) — with `joiningNeedsConfirmation`/`joiningNotAllowed`: the waiting requests the change would answer. */
+  joining?: JoiningNumbers;
+  /** BUG2 — what the change did to them. */
+  joined?: JoiningReport;
   /** The replacement session a reschedule created (M15) — for a link to it. */
   newSessionId?: string;
   /** Reception check-in (R7): the status the server stored — decided from the clock (R2), never client-sent. */
@@ -598,6 +645,8 @@ export type SessionActionState = SlotConflictState & {
   errorDate?: string;
   /** Y8 — what the add did: checked in (as before), enrolled (and checked in), or booked one session. */
   added?: "checkedIn" | "enrolled" | "enrolledCheckedIn" | "booked";
+  /** D-BUG3-13 — with `error`: this form's student IS registered, only the place was refused. */
+  registeredOnly?: { studentProfileId: string };
   /** Y8 — the grade warning step (error "gradeMismatch", or a refused change: "gradeHasClasses"). */
   gradeWarning?: GradeWarning;
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */

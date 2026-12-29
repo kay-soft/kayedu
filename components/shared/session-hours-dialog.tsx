@@ -5,6 +5,7 @@ import { CalendarClock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { CutExample, CutField } from "@/components/shared/cut-field";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -13,7 +14,6 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Radio } from "@/components/ui/radio";
-import { Select } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
 import { formatTime } from "@/lib/format";
 import { parseEgpToPiastres, piastresToInputValue } from "@/lib/money";
@@ -103,7 +103,6 @@ export function SessionHoursDialog({
 }) {
   const t = useTranslations("Sessions.hours");
   const tFields = useTranslations("Sessions.lifecycle.fields");
-  const tClasses = useTranslations("Classes.fields");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
 
@@ -238,40 +237,20 @@ export function SessionHoursDialog({
 
         {cut ? (
           <fieldset className="flex min-w-0 flex-col gap-2" disabled={cutLocked}>
-            <legend className="mb-1 text-sm font-semibold text-text-primary">{t("cutTitle")}</legend>
-            <FieldGrid>
-              <Field id={`${id}-cut-type`} label={tClasses("shareType")}>
-                <Select
-                  id={`${id}-cut-type`}
-                  name={cutChanged ? "centerShareType" : undefined}
-                  value={cutType}
-                  onValueChange={(next) => setCutType(next === "PERCENTAGE" ? "PERCENTAGE" : "FIXED")}
-                  disabled={cutLocked}
-                >
-                  <option value="FIXED">{tClasses("fixed")}</option>
-                  <option value="PERCENTAGE">{tClasses("percentage")}</option>
-                </Select>
-              </Field>
-              <Field
-                id={`${id}-cut-value`}
-                label={cutType === "FIXED" ? tClasses("shareValueEgp") : tClasses("shareValuePct")}
-                error={fieldError("shareValue")}
-              >
-                <Input
-                  id={`${id}-cut-value`}
-                  name={cutChanged ? "shareValue" : undefined}
-                  type="number"
-                  dir="ltr"
-                  inputMode="decimal"
-                  min={0}
-                  {...(cutType === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
-                  value={cutValue}
-                  onChange={(event) => setCutValue(event.target.value)}
-                  disabled={cutLocked}
-                />
-              </Field>
-            </FieldGrid>
-            <p className="text-xs text-text-secondary">{cutLocked ? t("cutNeedsVoid") : t("cutHint")}</p>
+            <legend className="sr-only">{t("cutTitle")}</legend>
+            <CutField
+              idPrefix={id}
+              typeName={cutChanged ? "centerShareType" : null}
+              valueName={cutChanged ? "shareValue" : null}
+              type={cutType}
+              onTypeChange={setCutType}
+              value={cutValue}
+              onValueChange={setCutValue}
+              hint={cutLocked ? t("cutNeedsVoid") : t("cutHint")}
+              error={fieldError("shareValue")}
+              disabled={cutLocked}
+            />
+            {cutLocked ? null : <CutExample price={session.price ? piastresToInputValue(session.price) : null} type={cutType} value={cutValue} />}
             {cutChanged && session.activePayments > 0 && !voidsAll ? (
               <FormMessage tone="info">{t("cutResplit", { count: session.activePayments })}</FormMessage>
             ) : null}

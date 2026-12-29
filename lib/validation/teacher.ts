@@ -7,10 +7,11 @@ import type { OwnOverlapState } from "./own-schedule.ts";
 import { localeSchema } from "./auth.ts";
 import { classPeriodError, dayMarker, isValidTime } from "../scheduling.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
+import { SESSION_KINDS } from "../session-kinds.ts";
 import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
 import type { DayHours } from "../branch-hours.ts";
-import { MAX_BOOKING_SEATS, MAX_WEEKLY_SLOT_ROWS, classSlotsSchema } from "./classes.ts";
+import { MAX_WEEKLY_SLOT_ROWS, classSlotsSchema } from "./classes.ts";
 import { optionalPhone } from "./phone-schema.ts";
 
 /**
@@ -64,24 +65,17 @@ const branchRef = { centerId: recordId };
 // ── Sessions: the list's tabs (Z9), description edit ────────────────────────
 
 /**
- * Z9 (D-Z09 item 1): the teacher's Sessions page opens on their sessions with
- * nothing to set — Today, then **Next 30 days** (key `upcoming`: the next
- * `TEACHER_UPCOMING_DAYS` days, today excluded), then Past (newest first, under the U6 history
- * preference). The tab is in the URL (`?tab=`); an unknown value reads as
- * Today rather than failing the page. The old date, range, status, grade and
- * student-search filters are gone from this page.
+ * The teacher's Sessions page opens on their sessions with nothing to set (Z9):
+ * since BUG8 (note 36, D-BUG8-7) the last 3 and the next 6, with a date filter
+ * and a class filter (`./session-list.ts`) in place of Today, Next 30 days and
+ * Past. The second tab is what they asked for (BUG5). The tab is in the address
+ * (`?tab=`); an unknown value, and an old link's, reads as the sessions.
  */
-export const TEACHER_SESSION_TABS = ["today", "upcoming", "past"] as const;
+export const TEACHER_SESSION_TABS = ["sessions", "requested"] as const;
 export type TeacherSessionTab = (typeof TEACHER_SESSION_TABS)[number];
 
-/**
- * Tomorrow through today + 30, each branch's own "today" (R7b). AA2 (T30): a
- * rolling 30 days, never the end of the calendar month — it was 14.
- */
-export const TEACHER_UPCOMING_DAYS = 30;
-
 export const teacherSessionTabSchema = z.object({
-  tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),
+  tab: z.enum(TEACHER_SESSION_TABS).catch("sessions").default("sessions"),
 });
 
 /** AA10 (T32): the Sessions Place filter's "every workspace" value — never an id (ids are uuids). */
@@ -226,16 +220,6 @@ const optionalYesNo = z.preprocess(
   z.enum(["true", "false"]).optional(),
 );
 
-const optionalBookingSeats = z
-  .string()
-  .trim()
-  .optional()
-  .transform((value) => (value ? Number(value) : null))
-  .refine(
-    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_BOOKING_SEATS),
-    "invalidBookingSeats",
-  );
-
 /** A pre-Y9 class-request post (one row on the form itself) becomes one weekly row. */
 function legacyWeeklyRow(input: unknown): unknown {
   if (!input || typeof input !== "object") return input;
@@ -265,7 +249,6 @@ export const classRequestSchema = z.preprocess(
       lateThresholdMinutes: wholeNumber(MAX_REQUEST_LATE_THRESHOLD_MINUTES),
       requiresConfirmation: optionalYesNo,
       sessionBookingMode: optionalBookingMode,
-      maxBookingSeats: optionalBookingSeats,
       ...roomWish,
       note: optionalText(300),
       // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
@@ -295,7 +278,6 @@ export const classRequestSchema = z.preprocess(
         lateThresholdMinutes: value.lateThresholdMinutes,
         requiresConfirmation: value.requiresConfirmation === undefined ? null : value.requiresConfirmation === "true",
         sessionBookingMode: value.sessionBookingMode ?? null,
-        maxBookingSeats: value.maxBookingSeats,
         preferredRoomId: value.preferredRoomId,
         preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,
@@ -332,12 +314,14 @@ export const sessionRequestSchema = z
     ...roomWish,
     note: optionalText(300),
     contactPhone: optionalPhone,
-    // Y16 (D-Y16): "This is a revision" — a mark only; the branch sets the rest.
-    revision: z
-      .string()
-      .optional()
-      .transform((value) => value === "on" || value === "true"),
+    // Y16 (D-Y16), BUG7: Regular, Revision or Exam — the branch sets its seats, booking and cut.
+    sessionKind: z.enum(SESSION_KINDS, { error: "invalid" }).default("REGULAR"),
+    /** A page opened before BUG7 ticks this instead: still a revision. */
+    revision: z.string().optional(),
   })
+  .transform((value) =>
+    value.sessionKind === "REGULAR" && value.revision === "on" ? { ...value, sessionKind: "REVISION" as const } : value,
+  )
   .refine((value) => value.startTime < value.endTime, {
     path: ["endTime"],
     message: "invalidTimeRange",
@@ -349,6 +333,10 @@ export const sessionRequestSchema = z
     if (value.mode === "oneOff") {
       if (!value.title) ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
       requirePriceAndSystem(value, ctx);
+    }
+    // BUG7: a price for a revision or an exam on a class is optional, never 0.
+    if (value.mode === "class" && value.sessionKind !== "REGULAR" && value.proposedPrice === 0) {
+      ctx.addIssue({ code: "custom", path: ["proposedPrice"], message: "invalidAmount" });
     }
   })
   .transform((value) => {
@@ -363,8 +351,8 @@ export const sessionRequestSchema = z
         subjectId: oneOff ? value.subjectId : null,
         gradeId: oneOff ? value.gradeId : null,
         educationSystemId: oneOff ? value.educationSystemId : null,
-        // An extra session is at its class's price: never proposed, whatever is posted.
-        proposedPrice: oneOff ? value.proposedPrice : null,
+        // An extra session is at its class's price: never proposed, whatever is posted — a revision or an exam may be.
+        proposedPrice: oneOff || value.sessionKind !== "REGULAR" ? value.proposedPrice : null,
         date: value.date,
         startTime: value.startTime,
         endTime: value.endTime,
@@ -372,7 +360,7 @@ export const sessionRequestSchema = z
         preferredExtraRoomIds: value.preferredRoomId ? value.preferredExtraRoomIds : [],
         note: value.note,
         contactPhone: value.contactPhone,
-        revision: value.revision,
+        kind: value.sessionKind,
       } satisfies SessionRequestDetails,
     };
   });

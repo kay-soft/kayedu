@@ -3,18 +3,18 @@ import type { Enrollment, Payment, Prisma, PrismaClient, SessionAttendee } from 
 // Relative imports on purpose — `check:enrollment` and `check:reception`
 // exercise this module directly, outside the Next.js runtime.
 import { catalogLabel } from "../catalog.ts";
-import { gradeMismatches, isHigherGrade, type GradeWarning } from "../grade-warning.ts";
+import { isHigherGrade, studyMismatch, type GradeWarning, type StudyDiffers, type StudyPair } from "../grade-warning.ts";
 import { sessionDisplayName } from "../session-label.ts";
 import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { centerGradeById } from "./catalog.ts";
+import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "./payments.ts";
-import { claimClassSeat, isBlockedFromClass } from "./reservations.ts";
+import { claimClassSeat, isBlockedFromClass, lockClassRow } from "./reservations.ts";
 import { runInTransaction, SessionClosedError, type SessionClosedReason } from "./session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow, SessionWorkbookRefusal, type SessionSalesOutcome } from "./session-workbooks.ts";
 import type { WorkbookPurchase } from "../validation/workbooks.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { displayFirstName, localPersonName } from "../person-name.ts";
+import { displayFirstName, localPersonName, type PersonNameInput } from "../person-name.ts";
 
 /**
  * Y8 (D-Y08) — staff adding a student who is not enrolled. Three writers and
@@ -37,51 +37,60 @@ import { displayFirstName, localPersonName } from "../person-name.ts";
  *   writes it, and refused while the student holds ACTIVE enrolments in
  *   active classes of their current grade here.
  *
- * The grade check itself is `studentGradeCheck` over the pure
- * `gradeMismatches` (`lib/grade-warning.ts`).
+ * The check itself is `studentStudyCheck` — the grade and, since BUG3, the
+ * education system — over the pure `studyMismatch` (`lib/grade-warning.ts`).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-// ── The grade check ─────────────────────────────────────────────────────────
+// ── The grade and education system check ───────────────────────────────────
 
-export type StudentGradeLayers = {
+export type StudentStudyLayers = {
+  differs: StudyDiffers;
   branchGradeId: string | null;
   accountGradeId: string | null;
+  branchSystemId: string | null;
+  accountSystemId: string | null;
   /** Z12: the student's first name as shown in the reader's language (`displayFirstName`). */
   firstName: string;
 };
 
 /**
- * The student's two grades when either differs from `targetGradeId`; null
- * when they match, when the target has no grade, or when the student is not
- * this centre's.
+ * The student's two layers — what this branch has on file and what their
+ * account says — when the grade or (BUG3) the education system of either
+ * differs from the target's; null when they match, when the target has
+ * neither, or when the student is not this centre's.
  */
-export async function studentGradeCheck(
+export async function studentStudyCheck(
   db: Db,
   centerId: string,
   studentProfileId: string,
-  targetGradeId: string | null,
+  target: StudyPair,
   /** Z12: the reader's page language — the first name in the prompt is shown in it. */
   locale: string = "en",
-): Promise<StudentGradeLayers | null> {
-  if (!targetGradeId) return null;
+): Promise<StudentStudyLayers | null> {
+  if (!target.gradeId && !target.educationSystemId) return null;
   const profile = await db.studentProfile.findFirst({
     where: scopedWhere(centerId, { id: studentProfileId }),
     select: {
       gradeId: true,
+      educationSystemId: true,
       firstName: true,
       lastName: true,
       firstNameAr: true,
       lastNameAr: true,
-      user: { select: { gradeId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+      user: { select: { gradeId: true, educationSystemId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     },
   });
   if (!profile) return null;
-  if (!gradeMismatches(targetGradeId, profile.gradeId, profile.user.gradeId)) return null;
+  const differs = studyMismatch(target, profile, profile.user);
+  if (!differs) return null;
   return {
+    differs,
     branchGradeId: profile.gradeId,
     accountGradeId: profile.user.gradeId,
+    branchSystemId: profile.educationSystemId,
+    accountSystemId: profile.user.educationSystemId,
     firstName: displayFirstName(localPersonName(profile, profile.user), locale),
   };
 }
@@ -92,6 +101,14 @@ export async function gradeLabel(db: Db, centerId: string, locale: string, grade
   if (picked) return catalogLabel(locale, picked, picked);
   const grade = await db.catalogGrade.findUnique({ where: { id: gradeId }, select: { nameAr: true, nameEn: true } });
   return grade ? catalogLabel(locale, grade) : "—";
+}
+
+/** An education system's name for this branch's viewer, by the same rule as `gradeLabel` (BUG3). */
+export async function systemLabel(db: Db, centerId: string, locale: string, systemId: string): Promise<string> {
+  const picked = await centerEducationSystemById(db, centerId, systemId);
+  if (picked) return catalogLabel(locale, picked, picked);
+  const system = await db.catalogEducationSystem.findUnique({ where: { id: systemId }, select: { nameAr: true, nameEn: true } });
+  return system ? catalogLabel(locale, system) : "—";
 }
 
 /** The class names ("Math · Grade 4") of the given classes of this centre, in the order given. */
@@ -124,9 +141,11 @@ async function classLabelPairs(
 }
 
 /**
- * The warning step's content for a mismatch `studentGradeCheck` found. Z4:
+ * The warning step's content for a mismatch `studentStudyCheck` found. Z4:
  * plus the classes of the grade here the student holds (Change is refused
- * while there are any) and, for a class of a higher grade, the move.
+ * while there are any) and, for a class of a higher grade, the move. BUG3: the
+ * education systems when they differ — named only, there is nothing to change
+ * from here.
  */
 export async function describeGradeWarning(
   db: Db,
@@ -134,40 +153,111 @@ export async function describeGradeWarning(
     centerId: string;
     locale: string;
     studentProfileId: string;
-    targetGradeId: string;
+    target: StudyPair;
     targetKind: GradeWarning["targetKind"];
-    layers: StudentGradeLayers;
+    layers: StudentStudyLayers;
     canChange: boolean;
     /** Z4 — `class.manage` and `student.promote`: the move is offered enabled. */
     canMove: boolean;
     blockingClassIds?: string[];
   },
 ): Promise<GradeWarning> {
-  const { centerId, locale, layers } = params;
-  const branchDiffers = layers.branchGradeId !== null && layers.branchGradeId !== params.targetGradeId;
-  const [branchGrade, accountGrade, targetGrade, blockingClasses, currentIds, plan] = await Promise.all([
+  const { centerId, locale, layers, target } = params;
+  const { differs } = layers;
+  // The grade's answers (Change, the move) are only for a grade that differs.
+  const targetGradeId = differs.grade ? target.gradeId : null;
+  const branchDiffers = targetGradeId !== null && layers.branchGradeId !== null && layers.branchGradeId !== targetGradeId;
+  const system = (id: string | null) => (differs.system && id ? systemLabel(db, centerId, locale, id) : null);
+  const [branchGrade, accountGrade, targetGrade, blockingClasses, currentIds, plan, branchSystem, accountSystem, targetSystem] = await Promise.all([
     layers.branchGradeId ? gradeLabel(db, centerId, locale, layers.branchGradeId) : null,
     layers.accountGradeId ? gradeLabel(db, centerId, locale, layers.accountGradeId) : null,
-    gradeLabel(db, centerId, locale, params.targetGradeId),
+    target.gradeId ? gradeLabel(db, centerId, locale, target.gradeId) : "",
     params.blockingClassIds ? classLabels(db, centerId, locale, params.blockingClassIds) : undefined,
     branchDiffers ? currentGradeClassIds(db, centerId, params.studentProfileId, layers.branchGradeId!) : [],
-    params.targetKind === "class"
-      ? planGradeMove(db, centerId, params.studentProfileId, layers.branchGradeId, params.targetGradeId)
+    params.targetKind === "class" && targetGradeId
+      ? planGradeMove(db, centerId, params.studentProfileId, layers.branchGradeId, targetGradeId)
       : null,
+    system(layers.branchSystemId),
+    system(layers.accountSystemId),
+    system(target.educationSystemId),
   ]);
   const currentClasses = await classLabelPairs(db, centerId, locale, currentIds);
   return {
     studentProfileId: params.studentProfileId,
     name: layers.firstName,
+    differs,
     branchGrade,
     accountGrade,
     targetGrade,
+    system: targetSystem ? { branch: branchSystem, account: accountSystem, target: targetSystem } : null,
     targetKind: params.targetKind,
     canChange: params.canChange,
     ...(blockingClasses ? { blockingClasses } : {}),
     ...(currentClasses.length > 0 ? { currentClasses } : {}),
     ...(plan && branchGrade ? { move: { fromGrade: branchGrade, allowed: params.canMove } } : {}),
   };
+}
+
+/**
+ * BUG3 (D-BUG3-2) — the same question before a **new** student is registered
+ * for a class or a session: the grade and system about to be put on file, and
+ * the account's own when the person is linked to one. `linkUserId` is given
+ * only for a person this branch may be shown (docs/02 §14, D-08): one described
+ * without a name is not compared, so nothing about them is said before they
+ * are linked. Null: nothing differs.
+ */
+export async function newStudentStudyWarning(
+  db: Db,
+  params: {
+    centerId: string;
+    locale: string;
+    name: PersonNameInput;
+    record: StudyPair;
+    linkUserId: string | null;
+    target: StudyPair;
+    targetKind: GradeWarning["targetKind"];
+  },
+): Promise<GradeWarning | null> {
+  const { centerId, locale, record, target, targetKind } = params;
+  const account = params.linkUserId
+    ? await db.user.findUnique({ where: { id: params.linkUserId }, select: { gradeId: true, educationSystemId: true } })
+    : null;
+  const differs = studyMismatch(target, record, account ?? { gradeId: null, educationSystemId: null });
+  if (!differs) return null;
+  return describeGradeWarning(db, {
+    centerId,
+    locale,
+    studentProfileId: "",
+    target,
+    targetKind,
+    layers: {
+      differs,
+      branchGradeId: record.gradeId,
+      accountGradeId: account?.gradeId ?? null,
+      branchSystemId: record.educationSystemId,
+      accountSystemId: account?.educationSystemId ?? null,
+      firstName: displayFirstName(params.name, locale),
+    },
+    canChange: false,
+    canMove: false,
+  });
+}
+
+/**
+ * BUG3 — the question alone, Cancel or Continue, for a student who is already
+ * here but was reached through a new-student form (their phone or email
+ * matched). Changing or moving the grade stays in the desk's confirm panel.
+ */
+export async function studyQuestion(
+  db: Db,
+  params: { centerId: string; locale: string; studentProfileId: string; target: StudyPair; targetKind: GradeWarning["targetKind"] },
+): Promise<GradeWarning | null> {
+  const layers = await studentStudyCheck(db, params.centerId, params.studentProfileId, params.target, params.locale);
+  if (!layers) return null;
+  const warning = await describeGradeWarning(db, { ...params, layers, canChange: false, canMove: false });
+  delete warning.currentClasses;
+  delete warning.move;
+  return warning;
 }
 
 // ── "Change their grade here" ───────────────────────────────────────────────
@@ -397,8 +487,8 @@ export async function moveThenAdd<R extends { ok: boolean }>(
 
 // ── Enrolment ───────────────────────────────────────────────────────────────
 
-/** Where a staff enrolment was made — recorded on its audit row. */
-export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy";
+/** Where an enrolment was made — recorded on its audit row. BUG5: "teacher" = by the class's own teacher (`lib/db/teacher-students.ts`). */
+export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy" | "teacher";
 
 export type EnrolError =
   | { error: "notFound" | "classInactive" | "studentBlocked" | "alreadyEnrolled" | "classFull" }
@@ -440,6 +530,9 @@ export async function enrolStudent(
   // Both StudentBlock scopes (M15) — no staff override.
   if (await isBlockedFromClass(tx, centerId, classGroup, profile.userId)) return { ok: false, error: "studentBlocked" };
 
+  // Read under the class's lock: of two sends at the same moment the second one
+  // sees the first one's enrolment, and writes no second audit row.
+  await lockClassRow(tx, centerId, classGroupId);
   const existing = await tx.enrollment.findFirst({
     where: scopedWhere(centerId, { classGroupId, studentProfileId }),
     select: { status: true },

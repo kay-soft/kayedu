@@ -1,4 +1,4 @@
-import { fromPiastres } from "@/lib/money";
+import { fromPiastres } from "./money.ts";
 
 /**
  * Numeral convention (docs/02 §8, docs/04 §3): Arabic-Indic digits in `ar`,
@@ -234,6 +234,43 @@ export function formatWeekdayNarrow(value: Date, locale: string): string {
     weekday: "narrow",
     timeZone: "UTC",
   }).format(value);
+}
+
+/** A weekday's full name; Sunday is 0, as the schedule stores it (4 January 2026 was a Sunday). */
+export function formatWeekday(dayOfWeek: number, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(2026, 0, 4 + dayOfWeek)));
+}
+
+/** A weekday's short name, for a tile or a narrow row: "Sun" / "الأحد" (BUG10). */
+export function formatWeekdayShort(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { weekday: "short", timeZone: "UTC" }).format(value);
+}
+
+/** A day of the week in view, with no year: "Jan 3" / "٣ يناير" (BUG10). */
+export function formatShortDay(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { day: "numeric", month: "short", timeZone: "UTC" }).format(value);
+}
+
+/** A near day as a person says it, with no year: "Sunday, January 3" / "الأحد، ٣ يناير" (BUG10). */
+export function formatLongDay(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(value);
+}
+
+/** A whole hour on a time axis: "2 PM" / "٢ م"; 24 is midnight (BUG10). */
+export function formatHour(hour: number, locale: string): string {
+  return timeSpaces(
+    new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { hour: "numeric", hour12: true, timeZone: "UTC" }).format(
+      new Date(Date.UTC(1970, 0, 1, hour % 24)),
+    ),
+  );
 }
 
 /** A bare day-of-month number for a calendar cell. */

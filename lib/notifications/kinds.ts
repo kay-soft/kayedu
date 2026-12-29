@@ -2,7 +2,8 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
-import { ROUTES, accountPath } from "../routes.ts";
+import { accountTabPath } from "../account-tabs.ts";
+import { ROUTES } from "../routes.ts";
 import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
 /** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
@@ -35,13 +36,16 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
  *    reach the branch — "you no longer have access" is exactly the notice a
  *    relation re-check would hide. It names the branch and a role, nothing else.
+ *  - `platform` (BUG4) — a branch wrote to KayEdu: visible only while the
+ *    reader is a platform admin (`NotificationReach.platformAdmin`), never
+ *    through a relation at that branch.
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation" | "self";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform";
 
 /**
  * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
@@ -143,7 +147,7 @@ export const NOTIFICATION_KINDS = {
     ids: ["systemId"],
     patterns: { yearKey: YEAR_KEY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#study-details`,
+    href: () => accountTabPath("study", { section: "study-details" }),
   },
   // Y21 (D-Y21 item 4): KayEdu billing reminders, every one computed on read
   // (`lib/db/billing-notices.ts`) and keyed by its period's `day`. No
@@ -193,13 +197,13 @@ export const NOTIFICATION_KINDS = {
     ids: [],
     patterns: { day: BILLING_DAY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#premium`,
+    href: () => accountTabPath("premium", { section: "premium" }),
   },
   PREMIUM_ENDED: {
     ids: [],
     patterns: { day: BILLING_DAY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#premium`,
+    href: () => accountTabPath("premium", { section: "premium" }),
   },
   // Y22 (D-Y22): a KayEdu announcement that reaches the reader — computed on
   // read (`lib/db/announcements.ts`), one per announcement. No centerId;
@@ -240,7 +244,7 @@ export const NOTIFICATION_KINDS = {
   FAMILY_AUTO_LINKED_STUDENT: {
     ids: ["parentUserId"],
     audience: "self",
-    href: () => accountPath("student"),
+    href: () => accountTabPath("family", { from: "student" }),
   },
   // GO3B (D-GO3B-3): one more branch opened for a parent who is already linked,
   // by the parent phone on its own record. `centerId` is that branch, and the
@@ -254,7 +258,7 @@ export const NOTIFICATION_KINDS = {
   FAMILY_BRANCH_OPENED_STUDENT: {
     ids: ["parentUserId"],
     audience: "self",
-    href: () => accountPath("student"),
+    href: () => accountTabPath("family", { from: "student" }),
   },
   // AA10 (T33, D-AA10): someone joined the teacher's workspace through a
   // registration link — to the workspace's owner, "<name> joined <workspace>
@@ -304,7 +308,7 @@ export const NOTIFICATION_KINDS = {
   PASSWORD_RESET: {
     ids: [],
     audience: "self",
-    href: () => `${ROUTES.account}#security`,
+    href: () => accountTabPath("security", { section: "security" }),
   },
   // …and the phone was taken off the reader's account: someone else confirmed
   // the number, or KayEdu released it. Never says who, nor the number.
@@ -337,6 +341,82 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
   },
+  // BUG4 (D-BUG4-3): a branch asks KayEdu for a missing catalog entry — to every
+  // KayEdu admin, each time it is sent; the entry's names are read at render.
+  CATALOG_REQUEST_SENT: {
+    ids: ["catalogRequestId"],
+    audience: "platform",
+    href: () => ROUTES.adminCatalogRequests,
+  },
+  // …and KayEdu's answer, to the branch's OWNERs, MANAGERs and whoever sent it.
+  CATALOG_REQUEST_ADDED: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  CATALOG_REQUEST_REJECTED: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  CATALOG_REQUEST_CHANGES: {
+    ids: ["catalogRequestId"],
+    audience: "relation",
+    href: () => ROUTES.centerCatalogRequests,
+  },
+  // BUG4 (D-BUG4-6): a center's new Owner accepted — to the Owner before them
+  // and every other Owner. `userId` is the new Owner; the name is read at
+  // render. About the reader's own center, so `self`: the Owner before may be
+  // gone from it. What changed for the reader is their own ACCESS_CHANGED.
+  OWNER_CHANGED: {
+    ids: ["organizationId", "userId"],
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
+  // BUG5 (note 31, D-BUG5-9): the branch answered a teacher's request — to the
+  // teacher who made it, never when they answered the branch's version
+  // themselves. They may not teach there (yet), so `self`. The link finds the
+  // tab that lists that request (`ownRequestPlace`).
+  REQUEST_APPROVED: {
+    ids: ["requestId"],
+    audience: "self",
+    href: (payload) => ROUTES.teacherRequest(payload.requestId),
+  },
+  REQUEST_DECLINED: {
+    ids: ["requestId"],
+    audience: "self",
+    href: (payload) => ROUTES.teacherRequest(payload.requestId),
+  },
+  // BUG5 (note 25, D-BUG5-6): what a teacher did in their own class or session,
+  // to the branch's OWNERs and MANAGERs. The names are the branch's own records,
+  // read at render. `TEACHER_REGISTERED_STUDENT` is a new student who got no
+  // place (the class was full by then): registered, and nothing more.
+  TEACHER_ADDED_TO_CLASS: {
+    ids: ["teacherUserId", "studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  TEACHER_ADDED_TO_SESSION: {
+    ids: ["teacherUserId", "studentProfileId", "sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerSession(payload.sessionId),
+  },
+  TEACHER_REMOVED_FROM_CLASS: {
+    ids: ["teacherUserId", "studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  TEACHER_REGISTERED_STUDENT: {
+    ids: ["teacherUserId", "studentProfileId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerStudent(payload.studentProfileId),
+  },
+  // …and to the student the teacher took off a class (note 26). Nobody's name.
+  CLASS_REMOVED: {
+    ids: ["classGroupId"],
+    audience: "relation",
+    href: () => ROUTES.studentClasses,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -345,6 +425,17 @@ export const REQUEST_OFFER_KINDS = [
   "REQUEST_NEEDS_REVIEW",
   "REQUEST_TEACHER_DECLINED",
   "REQUEST_EXPIRED",
+] as const satisfies readonly NotificationKind[];
+
+/** BUG5: the branch's answer to a teacher's request. */
+export const REQUEST_ANSWER_KINDS = ["REQUEST_APPROVED", "REQUEST_DECLINED"] as const satisfies readonly NotificationKind[];
+
+/** BUG5: what a teacher did in their own class or session, for the branch — each names the teacher and the student. */
+export const TEACHER_STUDENT_KINDS = [
+  "TEACHER_ADDED_TO_CLASS",
+  "TEACHER_ADDED_TO_SESSION",
+  "TEACHER_REMOVED_FROM_CLASS",
+  "TEACHER_REGISTERED_STUDENT",
 ] as const satisfies readonly NotificationKind[];
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -366,6 +457,17 @@ export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as Notific
  * hidden by `visibleWhere`, never deleted.
  */
 export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
+
+/** BUG4: what a branch wrote to KayEdu — a platform admin's, never a relation's. */
+export const PLATFORM_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "platform");
+
+/** BUG4: the four about a catalog request — each names the entry asked for, and its branch. */
+export const CATALOG_REQUEST_KINDS = [
+  "CATALOG_REQUEST_SENT",
+  "CATALOG_REQUEST_ADDED",
+  "CATALOG_REQUEST_REJECTED",
+  "CATALOG_REQUEST_CHANGES",
+] as const satisfies readonly NotificationKind[];
 
 /** Y2: the kinds about the reader's own access — always theirs to see. */
 export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");
@@ -481,9 +583,9 @@ export function notificationHref(kind: NotificationKind, payload: unknown): stri
  * cancelled once and moved once (it then points at its replacement).
  */
 export const dedupeKeys = {
-  reservation: (outcome: "approved" | "declined", reservationId: string, requestedAt: Date) =>
+  reservation: (outcome: "approved" | "declined" | "closed", reservationId: string, requestedAt: Date) =>
     `enrollment-${outcome}:${reservationId}:${requestedAt.getTime()}`,
-  booking: (outcome: "approved" | "declined", bookingId: string, requestedAt: Date) =>
+  booking: (outcome: "approved" | "declined" | "closed", bookingId: string, requestedAt: Date) =>
     `booking-${outcome}:${bookingId}:${requestedAt.getTime()}`,
   sessionCancelled: (sessionId: string) => `session-cancelled:${sessionId}`,
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
@@ -529,6 +631,15 @@ export const dedupeKeys = {
   // AA14 (U4): one notice per offer — a second version of the same request is a new one.
   requestOffer: (kind: (typeof REQUEST_OFFER_KINDS)[number], requestId: string, counterAt: Date) =>
     `${kind}:${requestId}:${counterAt.getTime()}`,
+  // BUG4: one notice per line of the exchange, and one per change of Owner.
+  catalogRequest: (step: "sent" | "added" | "rejected" | "changes", requestId: string, at: Date) => `catalog-request-${step}:${requestId}:${at.getTime()}`,
+  ownerChanged: (ownerChangeId: string) => `owner-changed:${ownerChangeId}`,
+  // BUG5: one notice per answer; one per add or removal (the same student can
+  // leave a class and come back).
+  requestAnswered: (outcome: "approved" | "declined", requestId: string, at: Date) => `request-${outcome}:${requestId}:${at.getTime()}`,
+  teacherStudent: (kind: (typeof TEACHER_STUDENT_KINDS)[number], studentProfileId: string, placeId: string, at: Date) =>
+    `${kind}:${studentProfileId}:${placeId}:${at.getTime()}`,
+  classRemoved: (enrollmentId: string, at: Date) => `class-removed:${enrollmentId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,
@@ -540,3 +651,11 @@ export const dedupeKeys = {
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };
+
+/**
+ * D-BUG2-9: an `ENROLLMENT_DECLINED` or `BOOKING_DECLINED` notice whose request
+ * ended because staff switched the option off — it reads "closed for now", never
+ * "declined". Read from the notice's own key, which is written once: the request
+ * row is reused when the student asks again, so it cannot say what this one was.
+ */
+export const isClosedNotice = (notice: { dedupeKey: string }): boolean => /^(enrollment|booking)-closed:/.test(notice.dedupeKey);

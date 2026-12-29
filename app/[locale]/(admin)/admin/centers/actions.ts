@@ -171,27 +171,22 @@ export async function transitionCenterLifecycleAction(
   const admin = await requirePlatformAdmin();
 
   const parsed = centerLifecycleTransitionSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id, to } = parsed.data;
+  if (!parsed.success) {
+    const fieldErrors = fieldErrorsFrom(parsed.error);
+    return fieldErrors.reason ? { fieldErrors: { reason: fieldErrors.reason } } : { error: "notFound" };
+  }
+  const { locale, id, to, reason } = parsed.data;
 
-  const before = await prisma.center.findUnique({ where: { id } });
-  if (!before) return { error: "notFound" };
-
-  const result = await transitionCenterLifecycle(prisma, id, to);
-  if (!result.ok) return { error: result.error };
-
-  await writeAuditLog({
-    centerId: id,
-    actorUserId: admin.id,
-    action: "platform.center.lifecycle.transition",
-    entityType: "Center",
-    entityId: id,
-    before: { lifecycleState: before.lifecycleState },
-    after: { lifecycleState: to },
-  });
+  // BUG4: the state, the reason and the audit row are one transaction.
+  const result = await transitionCenterLifecycle(prisma, id, to, { actorUserId: admin.id, reason });
+  if (!result.ok) {
+    return result.error === "reasonRequired" ? { fieldErrors: { reason: "required" } } : { error: result.error };
+  }
 
   revalidatePath(centersPath(locale));
   revalidatePath(centerPath(locale, id));
+  // Its people lose (or get back) the branch, and Explore shows or hides it.
+  revalidatePath(`/${locale}`, "layout");
   return { status: "saved" };
 }
 

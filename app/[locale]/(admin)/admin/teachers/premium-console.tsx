@@ -24,6 +24,7 @@ import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -155,12 +156,22 @@ function AccountCard({
           <DetailRow label={t("account.email")} value={account.email} ltr />
           {held && status.startDay ? <DetailRow label={t("account.from")} value={premiumDayLabel(status.startDay, locale)} /> : null}
           {held ? <DetailRow label={t("account.until")} value={premiumDayLabel(status.endDay, locale)} /> : null}
+          {held ? (
+            <DetailRow
+              label={t("account.plan")}
+              value={
+                account.yearlyUntilDay
+                  ? t("account.planYearly", { date: premiumDayLabel(account.yearlyUntilDay, locale) })
+                  : t("account.planStandard")
+              }
+            />
+          ) : null}
         </dl>
 
         {/* Grant or Extend: one form, a start and an end (AA2). Keyed on the
             stored period, so the pickers start again from what was saved. */}
         <form
-          key={held ? `${status.startDay}:${status.endDay}` : "grant"}
+          key={held ? `${status.startDay}:${status.endDay}:${account.yearlyUntilDay}` : "grant"}
           action={dispatch}
           className="flex flex-col gap-2"
         >
@@ -196,6 +207,17 @@ function AccountCard({
             </FilterBarAction>
           </div>
           <p className="text-xs text-text-secondary">{t("endDayHint", { max })}</p>
+          {/* BUG6 (D-BUG6-2): a yearly plan allows more workspaces. A 12-month payment on Billing marks it by itself. */}
+          <label
+            htmlFor="premium-yearly"
+            className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border px-3 py-2 text-sm text-text-primary"
+          >
+            <Checkbox id="premium-yearly" name="yearly" value="on" className="mt-0.5" />
+            <span className="flex min-w-0 flex-col">
+              <span className="font-medium">{t("yearly.label")}</span>
+              <span className="text-xs text-text-secondary">{held ? t("yearly.hintExtend") : t("yearly.hintGrant")}</span>
+            </span>
+          </label>
           {startError ? <FieldError>{t(`errors.${startError}`, { max })}</FieldError> : null}
           {endError ? <FieldError>{t(`errors.${endError}`, { max })}</FieldError> : null}
         </form>

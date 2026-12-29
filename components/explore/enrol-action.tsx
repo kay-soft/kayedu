@@ -9,6 +9,7 @@ import type { PublicClass } from "@/lib/db/public-catalog";
 import { buildJoinSummary } from "@/lib/join-summary";
 import type { SeatStatus } from "@/lib/capacity";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 import { cn } from "@/lib/utils";
 import { sessionLabelParts } from "@/lib/session-label";
 
@@ -82,12 +83,14 @@ export async function EnrolAction({
       startDate: item.startDate,
       endDate: item.endDate,
     });
+    // BUG3 (note 12): Explore asks the signed-in student the same question as Discover.
+    const study = await joinStudy(centerId, item, "class");
     return (
       <ReserveButton
         centerId={centerId}
         classGroupId={classId}
         requiresConfirmation={requiresConfirmation}
-        summary={summary}
+        summary={{ ...summary, study }}
         defaultOpen={openJoin}
       />
     );

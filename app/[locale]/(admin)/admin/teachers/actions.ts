@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import type { PremiumAccountView, PremiumActionState } from "@/app/[locale]/(admin)/admin/teachers/action-state";
-import { premiumStatus } from "@/lib/auth/premium";
+import { premiumEndDay, premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { adminTeacherWorkspaces } from "@/lib/db/admin-workspaces";
 import { prisma } from "@/lib/db/client";
@@ -36,6 +36,8 @@ async function view(adminId: string, account: PremiumAccount, now: Date, locale:
     name: displayName(account, locale),
     email: account.email,
     status: premiumStatus(account, now),
+    yearlyUntilDay:
+      account.premiumYearlyUntil && account.premiumYearlyUntil.getTime() > now.getTime() ? premiumEndDay(account.premiumYearlyUntil) : null,
     workspaces: workspaces.ok
       ? workspaces.rows.map((row) => ({
           id: row.id,
@@ -96,8 +98,8 @@ export async function grantPremiumAction(
   const admin = await requirePlatformAdmin();
   const parsed = premiumGrantSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { account: prevState.account, fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, startDay, endDay } = parsed.data;
-  const result = await grantPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay });
+  const { locale, userId, startDay, endDay, yearly } = parsed.data;
+  const result = await grantPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay, yearly });
   return answer(admin.id, userId, locale, result, "granted");
 }
 
@@ -108,8 +110,8 @@ export async function extendPremiumAction(
   const admin = await requirePlatformAdmin();
   const parsed = premiumGrantSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { account: prevState.account, fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, startDay, endDay } = parsed.data;
-  const result = await extendPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay });
+  const { locale, userId, startDay, endDay, yearly } = parsed.data;
+  const result = await extendPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay, yearly });
   return answer(admin.id, userId, locale, result, "extended");
 }
 

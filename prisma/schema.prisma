@@ -149,9 +149,14 @@ enum SessionBookingMode {
 // (on a class, or one-time) that anyone may book — its own seat limit, booking
 // mode and cap; enrolled students are not expected, so no Absent is written
 // at close (lib/db/session-lifecycle.ts's `materializeAbsences`).
+// EXAM (BUG7, D-BUG7-1): an exam sat at the branch. In every way a revision —
+// optional, booked, its own seats, price and cut, nobody marked Absent — under
+// its own name; what the two share is asked once, lib/session-kinds.ts. One
+// online exam may be attached to it (`Assessment.examSessionId`).
 enum SessionKind {
   REGULAR
   REVISION
+  EXAM
 }
 
 enum SessionBookingStatus {
@@ -391,6 +396,30 @@ enum NotificationKind {
   PHONE_RECORD_FOUND
   RECORD_UNLINKED
   STUDENT_NEW_NUMBER
+  // BUG4 (D-BUG4): a branch asked KayEdu for a catalog entry (to the platform
+  // admins), and KayEdu's answer (to the branch's OWNERs and MANAGERs, and
+  // whoever sent it).
+  CATALOG_REQUEST_SENT
+  CATALOG_REQUEST_ADDED
+  CATALOG_REQUEST_REJECTED
+  CATALOG_REQUEST_CHANGES
+  // BUG4 (D-BUG4): KayEdu changed the center's Owner and the new one accepted —
+  // to the Owner before them.
+  OWNER_CHANGED
+  // BUG5 (D-BUG5): the branch accepted or declined a teacher's request (a new
+  // class or session, a reschedule, a cancellation, the end of a class). To the
+  // teacher who made it: payload exactly {requestId}.
+  REQUEST_APPROVED
+  REQUEST_DECLINED
+  // BUG5 (D-BUG5): what a teacher did in their own class or session, to the
+  // branch's OWNERs and MANAGERs. {teacherUserId, studentProfileId} and the
+  // class or session; the last one is a new student who got no place.
+  TEACHER_ADDED_TO_CLASS
+  TEACHER_ADDED_TO_SESSION
+  TEACHER_REMOVED_FROM_CLASS
+  TEACHER_REGISTERED_STUDENT
+  // …and to the student the teacher took off a class: {classGroupId}.
+  CLASS_REMOVED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -548,6 +577,11 @@ model User {
   // Africa/Cairo midnight. null = already started (every premium granted
   // before AA2, and an account that has none).
   premiumFrom     DateTime?
+  // BUG6 (D-BUG6-2): how far the premium is a yearly plan (100 workspaces, not
+  // 25), as the same exclusive instant. null = not yearly. Set by a 12-month
+  // payment or by an admin; read only by lib/auth/premium.ts, written only by
+  // lib/db/premium.ts.
+  premiumYearlyUntil DateTime?
   // Y2 (D-Y02): the session cut-off. A session whose sign-in time (the JWT's
   // `amr`) is earlier than this is signed out on its next request, unless its
   // `session_id` is `sessionCutoffKeepId` (the device that asked). Written only
@@ -873,6 +907,8 @@ model Organization {
   // KayEdu's internal notes about it (never shown to it).
   announcements    PlatformAnnouncement[]
   adminNotes       AdminNote[]
+  // BUG4 — changes of Owner that KayEdu started here (never shown to it).
+  ownerChanges     OwnerChange[]
 }
 
 model Center {
@@ -958,6 +994,10 @@ model Center {
   refunds           Refund[]
   settlements       Settlement[]
   settlementClaims  SettlementClaim[]
+  settlementParts   SettlementPart[]
+  // BUG1B (D-BUG1B-1) — corrected payment methods, and what each changed.
+  methodCorrections     MethodCorrection[]
+  methodCorrectionParts MethodCorrectionPart[]
   parentLinks       ParentLink[]
   // F3 — parent codes this branch printed (`FamilyInvitation.issuingCenterId`).
   familyInvitations FamilyInvitation[]
@@ -994,6 +1034,11 @@ model Center {
   // GO3 (D-GO3) — answers about this branch's records (never read here), and new numbers students sent it.
   phoneAnswers            PhoneAnswer[]
   studentNewNumbers       StudentNewNumber[]
+  // BUG4 — catalog entries this branch asked KayEdu for, and why KayEdu
+  // suspended or reactivated it (KayEdu's own record, never shown to it).
+  catalogRequests         CatalogRequest[]
+  catalogRequestEntries   CatalogRequestEntry[]
+  lifecycleChanges        CenterLifecycleChange[]
 
   @@index([organizationId])
 }
@@ -1174,6 +1219,11 @@ model Membership {
   // M7/M9 behavior ("every active TEACHER membership is trusted") is
   // unchanged until a manager deliberately revokes trust for one teacher.
   isTrustedTeacher Boolean   @default(true)
+  // Teacher-only (BUG3, note 16): the subject this branch's New class and New
+  // session start with for them; null falls back to the one in their own
+  // account (`User.defaultSubjectId`). It limits nothing.
+  defaultSubjectId String?
+  defaultSubject   CatalogSubject? @relation("MembershipDefaultSubject", fields: [defaultSubjectId], references: [id], onDelete: SetNull)
   invitedAt        DateTime  @default(now())
   joinedAt         DateTime?
   // Y2 (D-Y02): an OWNER removed this (already deactivated) staff member from
@@ -1213,6 +1263,9 @@ model Invitation {
   invitedBy String
   expiresAt DateTime
   createdAt DateTime         @default(now())
+  // BUG4 (D-BUG4) — set on the link of a change of Owner. The branch never
+  // sees, supersedes or revokes such an invitation; only KayEdu does.
+  ownerChange OwnerChange?
 
   @@index([centerId])
   @@index([email])
@@ -1406,6 +1459,7 @@ model CatalogSubject {
   // default subject it is.
   scopes       CenterSubjectScope[]
   defaultUsers User[]                   @relation("UserDefaultSubject")
+  defaultMemberships Membership[]       @relation("MembershipDefaultSubject")
 }
 
 /// DEPRECATED (AA4, D-AA4-5) — U3's "this subject is taught in this grade". A
@@ -1625,8 +1679,9 @@ model ClassGroup {
   // F6 — single-session attendance online (see the enum). Y6 (D-Y06): the
   // column default is INSTANT for new classes; existing rows keep theirs.
   sessionBookingMode   SessionBookingMode      @default(INSTANT)
-  // F6 — at most this many CONFIRMED bookings per session, on top of the
-  // seat limit. Null = no extra cap.
+  // DEPRECATED (BUG2, D-BUG2-8) — the F6 cap on CONFIRMED bookings per session.
+  // Nothing reads or writes it any more: only the seat limit counts. Old values
+  // stay where they are; the column goes with the next contract migration.
   maxBookingSeats      Int?
   // Y6 (D-Y06) — "Allow more students than the room holds". Off: the seat
   // limit is the room set's capacity. On: `maxStudents` (null or 0 = no
@@ -1975,11 +2030,12 @@ model Session {
   // manual or one-time session, is never cleared, and the class-sessions
   // engine does not read it.
   scheduledStartTime String?
-  // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
-  // enum). The three booking fields below apply to a revision only — a
-  // hand-written CHECK keeps them null on a REGULAR session, and a revision
-  // always has a booking mode. `seatLimit` null = the session's room set;
-  // it may exceed the room set (a hall). `maxBookingSeats` null = no extra cap.
+  // Y16 (D-Y16) — REVISION, and EXAM since BUG7, mark an optional session anyone
+  // may book (see the enum). The booking fields below apply to those two only —
+  // a hand-written CHECK keeps them null on a REGULAR session, and an optional
+  // one always has a booking mode. `seatLimit` null = the session's room set; it may exceed the
+  // room set (a hall). `maxBookingSeats` is DEPRECATED (BUG2, D-BUG2-8): never
+  // read or written, old values stay.
   kind             SessionKind       @default(REGULAR)
   seatLimit        Int?
   bookingMode      SessionBookingMode?
@@ -2093,7 +2149,9 @@ model Session {
   // F6 — students who booked this one session online without enrolling.
   bookings          SessionBooking[]
   // W2 — homework set from this session, and exams linked to it (D-W02/D-W03).
-  assessments       Assessment[]
+  assessments       Assessment[]     @relation("AssessmentSession")
+  // BUG7 (D-BUG7-4) — the one online exam attached to this EXAM session.
+  onlineExam        Assessment?      @relation("AssessmentExamSession")
   // Y13 (D-Y13) — workbook sales linked to this session (used from Y14).
   workbookSales     WorkbookSale[]
   // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
@@ -2303,6 +2361,8 @@ model Payment {
   // At most one claim is live (not released) at a time — a partial unique
   // index in the migration.
   settlementClaims     SettlementClaim[]
+  // BUG1B (D-BUG1B-1) — each time its method was corrected.
+  methodCorrections    MethodCorrection[]
   recordedBy           String
   recordedAt           DateTime                  @default(now())
   createdAt            DateTime                  @default(now())
@@ -2345,13 +2405,23 @@ model Refund {
   centerShareReversed  Int // piastres reversed from the centre's share
   teacherShareReversed Int // piastres reversed from the teacher's share
 
+  // BUG1 (D-BUG1-1) — how the money was given back: the branch's method, and its
+  // name frozen here like `Payment.methodLabelSnapshot`. Set together (CHECK);
+  // null = "Not recorded" (every refund before BUG1), never guessed.
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
+
   reason     String
   refundedBy String
   refundedAt DateTime @default(now())
   createdAt  DateTime @default(now())
 
+  methodCorrections MethodCorrection[] // BUG1B
+
   @@index([centerId])
   @@index([centerId, teacherId])
+  @@index([paymentMethodId])
 }
 
 /**
@@ -2416,6 +2486,10 @@ model Settlement {
 
   // SEC-2b (D-05) — the payments whose teacher share this settlement counted.
   claims SettlementClaim[]
+  // BUG1 (D-BUG1-1) — how it was paid. None on a settlement not PAID yet, or paid
+  // before BUG1 ("Not recorded").
+  parts  SettlementPart[]
+  methodCorrections MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2449,6 +2523,36 @@ model SettlementClaim {
   @@index([centerId])
   @@index([settlementId])
   @@index([paymentId])
+}
+
+/**
+ * BUG1 (D-BUG1-1) — how a PAID settlement was paid: one row per payment method
+ * ("10,000 Cash + 20,000 InstaPay"), one row for a payout in one method. Written
+ * by lib/db/settlements.ts in the transaction that pays the settlement; a row is
+ * never edited (a trigger refuses UPDATE). Since BUG1B (D-BUG1B-1) the whole set
+ * can be replaced, and only by a `MethodCorrection` that keeps the old one.
+ * `methodLabelSnapshot` is the method's name frozen at that moment. The parts add
+ * up to the settlement's `totalAmount`, and belong to the same branch as it and
+ * as their method: a deferred trigger (`SettlementPart_match`) checks all of it
+ * at commit. A settlement with no part at all was paid before BUG1: "Not recorded".
+ * RESTRICT: a method in use is deactivated, never deleted.
+ */
+model SettlementPart {
+  id                  String              @id @default(uuid())
+  centerId            String
+  center              Center              @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  settlementId        String
+  settlement          Settlement          @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  paymentMethodId     String
+  paymentMethod       CenterPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String
+  amount              Int // piastres, > 0 (CHECK)
+  position            Int // the order the parts were typed in, from 0
+  createdAt           DateTime            @default(now())
+
+  @@unique([settlementId, paymentMethodId])
+  @@index([centerId])
+  @@index([paymentMethodId])
 }
 
 /**
@@ -2514,8 +2618,92 @@ model CenterPaymentMethod {
   payments Payment[]
   // Y13 (D-Y13) — workbook sales paid with this method (RESTRICT, like Payment).
   workbookSales WorkbookSale[]
+  // BUG1 (D-BUG1-1) — the money that went out with this method.
+  settlementParts         SettlementPart[]
+  refunds                 Refund[]
+  expenses                Expense[]
+  workbookTeacherPayments WorkbookTeacherPayment[]
+  // BUG1B (D-BUG1B-1) — the corrections that name it, as the old method or the new.
+  methodCorrectionParts   MethodCorrectionPart[]
 
   @@index([centerId])
+}
+
+/// Which side of a correction a part is on: what the row said, or what it says now.
+enum MethodCorrectionSide {
+  OLD
+  NEW
+}
+
+/**
+ * BUG1B (D-BUG1B-1) — one correction of how a recorded amount was paid: who, when
+ * and why, for exactly one row (a CHECK) of the six kinds of money. The row itself
+ * always carries the method it has **now**, so every list, slip, sum and export
+ * reads one place; this table keeps every method it had before. Written only by
+ * lib/db/method-corrections.ts and never changed or deleted (triggers), except
+ * with the row it is about.
+ *
+ * `number` counts a row's corrections from 1: the unique pair is what makes the
+ * second of two people correcting one row lose. `reason` is typed by a person and
+ * is never in an audit row (D-20). `formId` is the form's own number: the same
+ * form sent twice corrects once. Triggers in `20261230120000_bug1b_method_corrections`
+ * refuse a method changed without its correction, and any change of an amount.
+ */
+model MethodCorrection {
+  id                       String                  @id @default(uuid())
+  centerId                 String
+  center                   Center                  @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  paymentId                String?
+  payment                  Payment?                @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  workbookSaleId           String?
+  workbookSale             WorkbookSale?           @relation(fields: [workbookSaleId], references: [id], onDelete: Cascade)
+  settlementId             String?
+  settlement               Settlement?             @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  refundId                 String?
+  refund                   Refund?                 @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  expenseId                String?
+  expense                  Expense?                @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  workbookTeacherPaymentId String?
+  workbookTeacherPayment   WorkbookTeacherPayment? @relation(fields: [workbookTeacherPaymentId], references: [id], onDelete: Cascade)
+  number                   Int
+  reason                   String
+  correctedBy              String
+  correctedAt              DateTime                @default(now())
+  formId                   String?                 @unique
+
+  parts MethodCorrectionPart[]
+
+  @@unique([paymentId, number])
+  @@unique([workbookSaleId, number])
+  @@unique([settlementId, number])
+  @@unique([refundId, number])
+  @@unique([expenseId, number])
+  @@unique([workbookTeacherPaymentId, number])
+  @@index([centerId])
+}
+
+/**
+ * BUG1B — the methods of one correction. The OLD side is copied from the row by
+ * the database itself when the correction is written (none = the row said "Not
+ * recorded"); the NEW side is what the row says after it. A teacher's pay may have
+ * several per side, everything else has one, and each side makes the row's amount.
+ */
+model MethodCorrectionPart {
+  id                  String               @id @default(uuid())
+  centerId            String
+  center              Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  correctionId        String
+  correction          MethodCorrection     @relation(fields: [correctionId], references: [id], onDelete: Cascade)
+  side                MethodCorrectionSide
+  paymentMethodId     String
+  paymentMethod       CenterPaymentMethod  @relation(fields: [paymentMethodId], references: [id], onDelete: NoAction)
+  methodLabelSnapshot String
+  amount              Int // piastres
+  position            Int
+
+  @@unique([correctionId, side, paymentMethodId])
+  @@index([centerId])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2683,6 +2871,7 @@ model WorkbookSale {
   createdAt            DateTime            @default(now())
   // Z7 (D-Z07 item 3) — a CODE product's sale: the codes it handed out.
   codes                WorkbookCode[]
+  methodCorrections    MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([workbookId])
@@ -2818,12 +3007,19 @@ model WorkbookTeacherPayment {
   kind       WorkbookTeacherPaymentKind
   amount     Int // piastres, > 0 (CHECK)
   note       String?
+  // BUG1 (D-BUG1-1) — as on `Refund`: set together, null = "Not recorded".
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
   paidBy     String
   paidAt     DateTime                   @default(now())
+
+  methodCorrections MethodCorrection[] // BUG1B
 
   @@index([centerId])
   @@index([workbookId])
   @@index([centerId, teacherId])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2861,8 +3057,13 @@ model Expense {
   amount     Int // piastres
   date       DateTime
   note       String?
+  // BUG1 (D-BUG1-1) — as on `Refund`: set together, null = "Not recorded".
+  paymentMethodId     String?
+  paymentMethod       CenterPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot String?
   recordedBy String
   createdAt  DateTime         @default(now())
+  methodCorrections MethodCorrection[] // BUG1B
   // SEC-2b (D-24) — an expense is voided, never deleted: the row stays, with
   // who, when and why, and every total skips it (lib/db/analytics.ts).
   voided     Boolean          @default(false)
@@ -2872,6 +3073,7 @@ model Expense {
 
   @@index([centerId])
   @@index([centerId, date])
+  @@index([paymentMethodId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2895,6 +3097,8 @@ model Reservation {
   // this same row is reused across its lifecycle (docs/01-data-model.md
   // "Workflow layer"), so a re-request inside 7 days of this timestamp is
   // refused, with the UI stating why rather than failing silently.
+  // D-BUG2-9: only a person's decline sets it. REJECTED with no `resolvedBy` and
+  // no `rejectedAt` = a joining option was switched off; no wait starts.
   rejectedAt   DateTime?
 
   @@unique([classGroupId, studentId])
@@ -2926,6 +3130,8 @@ model SessionBooking {
   status            SessionBookingStatus        @default(PENDING)
   requestedAt       DateTime                    @default(now())
   resolvedAt        DateTime?
+  // Who answered it; null on an INSTANT booking, and on one declined because
+  // booking was switched off (REJECTED with no one here, D-BUG2-9).
   resolvedBy        String?
   // Y8 (D-Y08): the staff member who booked this one session for the student
   // from the session page ("This session only" on a future session) — a
@@ -3448,17 +3654,24 @@ enum AssessmentGradingStatus {
 // are UTC instants, shown and typed in the session's frozen timezone, else the
 // branch's. CHECKs in the migration: the type says which fields apply,
 // windowEnd > windowStart, durationMinutes 1–600, one sitting is EXAM-only.
+// Who may open it is one rule, lib/db/assessment-audience.ts.
 model Assessment {
   id                  String           @id @default(uuid())
   centerId            String
   center              Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
-  classGroupId        String
-  classGroup          ClassGroup       @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  // Null only for an exam attached to a one-time exam session (BUG7) — a CHECK.
+  classGroupId        String?
+  classGroup          ClassGroup?      @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
   // Required for HOMEWORK, optional for EXAM. Cascade stays for a centre's own
   // removal only: an assessment makes its session non-pristine, and session and
   // class deletes are refused while one exists (D-W31, closes OD-18).
   sessionId           String?
-  session             Session?         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session             Session?         @relation("AssessmentSession", fields: [sessionId], references: [id], onDelete: Cascade)
+  // BUG7 (D-BUG7-4) — set (and equal to `sessionId`, a CHECK) when this exam is
+  // attached to an EXAM session: only students checked in to that session may
+  // open it, enrolled in the class or not. One per session (unique).
+  examSessionId       String?          @unique
+  examSession         Session?         @relation("AssessmentExamSession", fields: [examSessionId], references: [id], onDelete: Cascade)
   // The owning teacher — the authority. Separate from the actor columns below,
   // so W7's on-behalf writes fit without reshaping anything (D-W18).
   teacherMembershipId String
@@ -3870,6 +4083,8 @@ model PlatformPayment {
 // "Record premium payment" (months × price, the amount editable).
 model PlatformSetting {
   id                  Int      @id @default(1)
+  // DEPRECATED since BUG6 (D-BUG6-1): the packages live in lib/plans.ts. Kept
+  // for the rows older audit entries describe; nothing reads or writes it.
   premiumMonthlyPrice Int?
   updatedById         String?
   updatedAt           DateTime @updatedAt
@@ -3953,4 +4168,139 @@ model PlatformLimit {
   value       Int
   updatedById String
   updatedAt   DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// BUG4 (D-BUG4) — catalog requests, a change of Owner, why a branch was suspended
+// ─────────────────────────────────────────────────────────────
+
+// Where a catalog request stands. WAITING = KayEdu's turn, CHANGES_ASKED = the
+// branch's turn; both count toward the limit of open requests (lib/limits.ts,
+// `openCatalogRequests`). ADDED and REJECTED are final.
+enum CatalogRequestStatus {
+  WAITING
+  CHANGES_ASKED
+  ADDED
+  REJECTED
+}
+
+// One line of a request's exchange: the branch's (SENT, RESENT) or KayEdu's.
+enum CatalogRequestStep {
+  SENT
+  RESENT
+  CHANGES_ASKED
+  ADDED
+  REJECTED
+}
+
+// BUG4 (note 18) — a branch asks KayEdu for a system, grade or subject that the
+// catalog does not have. The row holds the request as it reads now; what was
+// typed each time, and every answer, is its `entries`. It adds nothing to the
+// catalog: an admin adds the entry by hand and marks the request. Written only
+// by lib/db/catalog-requests.ts. `requestedBy` is a User id, unlinked like
+// `Invitation.invitedBy`. CHECKs: names 1-80, reason 1-500.
+model CatalogRequest {
+  id          String               @id @default(uuid())
+  centerId    String
+  center      Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  kind        CatalogEntryKind
+  nameEn      String
+  nameAr      String
+  reason      String
+  status      CatalogRequestStatus @default(WAITING)
+  requestedBy String
+  createdAt   DateTime             @default(now())
+  // The last time either side wrote: the order both lists are read in.
+  lastEntryAt DateTime             @default(now())
+
+  entries CatalogRequestEntry[]
+
+  @@index([centerId, status])
+  @@index([status, lastEntryAt])
+}
+
+// BUG4 — what was said, in order. Append-only (a trigger). SENT and RESENT carry
+// the kind and both names as they were typed, with the reason as `message`;
+// CHANGES_ASKED and REJECTED carry KayEdu's message; ADDED may carry one.
+// `actorUserId` is a User id; the branch reads a KayEdu line as "KayEdu".
+model CatalogRequestEntry {
+  id          String             @id @default(uuid())
+  centerId    String
+  center      Center             @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  requestId   String
+  request     CatalogRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  step        CatalogRequestStep
+  kind        CatalogEntryKind?
+  nameEn      String?
+  nameAr      String?
+  message     String?
+  actorUserId String
+  createdAt   DateTime           @default(now())
+
+  @@index([requestId, createdAt])
+  @@index([centerId])
+}
+
+// What happens to the Owner before, once the new one accepts.
+enum OwnerChangeOutcome {
+  STAYS_OWNER
+  OTHER_ROLE
+  REMOVED
+}
+
+enum OwnerChangeStatus {
+  PENDING
+  ACCEPTED
+  CANCELLED
+}
+
+// BUG4 (note 20) — KayEdu changes a center's Owner. Nothing changes until the
+// new Owner accepts `invitation`; then, in the acceptance's own transaction,
+// they become an Owner and `outcome` is applied to `currentOwnerUserId`
+// (null = nobody had accepted yet), so the center is never without one.
+// Platform admins only, never shown to the center; the reason and the email live
+// here and never in an audit row (D-20). At most one PENDING per organization:
+// the hand-written partial unique index
+// `OwnerChange_one_pending_per_organization` (CLAUDE.md rule 7). A closed row
+// never changes (a trigger). User ids are unlinked, like `Invitation.invitedBy`.
+model OwnerChange {
+  id                 String              @id @default(uuid())
+  organizationId     String
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  newOwnerEmail      String
+  invitationId       String              @unique
+  invitation         Invitation          @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  currentOwnerUserId String?
+  outcome            OwnerChangeOutcome?
+  // OTHER_ROLE only: MANAGER, RECEPTIONIST or ACCOUNTANT, at these branches.
+  outcomeRole        Role?
+  outcomeCenterIds   String[]            @default([])
+  reason             String
+  status             OwnerChangeStatus   @default(PENDING)
+  createdBy          String
+  createdAt          DateTime            @default(now())
+  acceptedBy         String?
+  acceptedAt         DateTime?
+  cancelledBy        String?
+  cancelledAt        DateTime?
+
+  @@index([organizationId, createdAt])
+}
+
+// BUG4 (note 21) — why KayEdu suspended or reactivated a branch. Append-only (a
+// trigger), written with the state it records by lib/db/platform.ts, or by
+// Billing's Suspend (`fromBilling`, no reason typed). Platform admins only; the
+// audit row holds the two states and never the reason (D-20).
+model CenterLifecycleChange {
+  id          String               @id @default(uuid())
+  centerId    String
+  center      Center               @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  fromState   CenterLifecycleState
+  toState     CenterLifecycleState
+  reason      String?
+  fromBilling Boolean              @default(false)
+  actorUserId String
+  createdAt   DateTime             @default(now())
+
+  @@index([centerId, createdAt])
 }

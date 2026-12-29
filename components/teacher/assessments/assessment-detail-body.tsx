@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { Check, Eye } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
 import { DeleteAssessment } from "@/app/[locale]/(teacher)/teacher/assessments/delete-assessment";
 import { payloadFromRow } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
+import { AttachExamForm, DetachExam } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-form";
 import {
   ExtendAssessment,
   UnpublishAssessment,
@@ -26,10 +28,15 @@ import { fieldsFromInstant } from "@/lib/validation/assessments";
  * questions, Extend, Preview, and Unpublish and Delete while nobody has started.
  * `surface` picks the links and the actions; the page found the row first.
  *
- * W9 (D-W42 item 5): `readOnly` — a PERSONAL workspace whose owner is not
- * premium now, or that is archived — shows the reason and every row read-only:
+ * BUG7 (D-BUG7-3): an exam attached to an exam session says that only the
+ * students checked in there can open it; a draft one can be moved or taken off.
+ *
+ * W9 (D-W42 item 5), BUG6: `readOnly` — the teacher is not premium now, or the
+ * workspace is archived — shows the reason and every row read-only:
  * no builder, Publish, Extend, Unpublish or Delete (each writer refuses them
- * anyway). Preview and Results stay.
+ * anyway). Preview and Results stay. `withoutPremium` — the only thing missing is
+ * premium — keeps two of them: Extend on a published one that is still open, and
+ * Delete on a draft (D-BUG6-9, D-BUG6-10).
  */
 export async function AssessmentDetailBody({
   row,
@@ -37,6 +44,9 @@ export async function AssessmentDetailBody({
   centerId,
   surface,
   readOnly = null,
+  withoutPremium = false,
+  preview = true,
+  examSessions = [],
 }: {
   row: TeacherAssessment;
   /** The session's frozen timezone, else the branch's. */
@@ -44,8 +54,14 @@ export async function AssessmentDetailBody({
   /** The row's branch, posted for the teacher's actions (re-resolved there); an assistant's ignore it. */
   centerId: string;
   surface: AssessmentSurface;
-  /** W9: why this workspace takes no writes now (a translated sentence), or null. */
-  readOnly?: string | null;
+  /** Why it takes no changes now: a translated sentence, or a notice of its own; null = it does. */
+  readOnly?: ReactNode;
+  /** It takes no changes only because the teacher has no premium now. */
+  withoutPremium?: boolean;
+  /** False where the reader cannot open the preview (an assistant after the teacher's premium ended). */
+  preview?: boolean;
+  /** BUG7: the teacher's exam sessions this draft exam may still be put on. */
+  examSessions?: { id: string; name: string; when: string }[];
 }) {
   const t = await getTranslations("TeacherAssessments");
   const locale = await getLocale();
@@ -56,10 +72,49 @@ export async function AssessmentDetailBody({
   const closes = assessmentClosesAt(row);
 
   const writable = readOnly === null;
+  const deleteDraft = (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("builder.delete.sectionTitle")}</CardTitle>
+        <CardDescription>{t("builder.delete.sectionHint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <DeleteAssessment centerId={centerId} assessmentId={row.id} surface={surface} />
+      </CardContent>
+    </Card>
+  );
+
+  // BUG7 (D-BUG7-3): a draft exam can be put on an exam session, moved to another, or taken off.
+  const attached = row.examSessionId !== null;
+  const examSession =
+    row.type === "EXAM" && (attached || examSessions.length > 0) ? (
+      <Card data-exam-session={attached ? "attached" : "open"}>
+        <CardHeader>
+          <CardTitle>{t("examSession.title")}</CardTitle>
+          <CardDescription>
+            {t(attached ? (row.classGroupId ? "examSession.onlyCheckedIn" : "examSession.onlyHere") : "examSession.attachHint")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {examSessions.length > 0 ? (
+            <AttachExamForm
+              centerId={centerId}
+              surface={surface}
+              pick="sessionId"
+              fixed={{ assessmentId: row.id }}
+              moving={attached}
+              label={t(attached ? "examSession.moveTo" : "examSession.session")}
+              options={examSessions.map((session) => ({ value: session.id, label: `${session.name} · ${session.when}` }))}
+            />
+          ) : null}
+          {attached && row.classGroupId ? <DetachExam centerId={centerId} assessmentId={row.id} surface={surface} /> : null}
+        </CardContent>
+      </Card>
+    ) : null;
 
   return (
     <>
-      {readOnly !== null ? <FormMessage tone="warning">{readOnly}</FormMessage> : null}
+      {typeof readOnly === "string" ? <FormMessage tone="warning">{readOnly}</FormMessage> : readOnly}
       {published || !writable ? (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="flex min-w-0 flex-col gap-6">
@@ -73,6 +128,12 @@ export async function AssessmentDetailBody({
                   <p dir="auto" className="whitespace-pre-line break-words text-text-secondary">{row.instructions}</p>
                 ) : null}
                 <dl className="flex flex-col gap-2">
+                  {attached ? (
+                    <div className="flex justify-between gap-3" data-only-checked-in>
+                      <dt className="shrink-0 text-text-secondary">{t("examSession.openTo")}</dt>
+                      <dd className="text-end font-medium text-text-primary">{t("examSession.openToValue")}</dd>
+                    </div>
+                  ) : null}
                   {row.windowStart ? (
                     <div className="flex justify-between gap-3">
                       <dt className="text-text-secondary">{t("preview.opens")}</dt>
@@ -151,7 +212,7 @@ export async function AssessmentDetailBody({
           </div>
 
           <aside className="flex min-w-0 flex-col gap-6">
-            {published && writable ? (
+            {published && (writable || withoutPremium) ? (
               <Card>
                 <CardHeader>
                   <CardTitle>{t("extend.sectionTitle")}</CardTitle>
@@ -173,10 +234,13 @@ export async function AssessmentDetailBody({
                 )}
               </Card>
             ) : null}
-            <LinkButton href={routes.preview(row.id)} className="w-full">
-              <Eye className="size-4" aria-hidden />
-              {t("builder.preview")}
-            </LinkButton>
+            {preview ? (
+              <LinkButton href={routes.preview(row.id)} className="w-full">
+                <Eye className="size-4" aria-hidden />
+                {t("builder.preview")}
+              </LinkButton>
+            ) : null}
+            {!published && withoutPremium ? deleteDraft : null}
             {published && writable && attempts === 0 ? (
               <Card>
                 <CardHeader>
@@ -204,15 +268,8 @@ export async function AssessmentDetailBody({
             initial={payloadFromRow(row, zone)}
             surface={surface}
           />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("builder.delete.sectionTitle")}</CardTitle>
-              <CardDescription>{t("builder.delete.sectionHint")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DeleteAssessment centerId={centerId} assessmentId={row.id} surface={surface} />
-            </CardContent>
-          </Card>
+          {examSession}
+          {deleteDraft}
         </>
       )}
     </>

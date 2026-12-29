@@ -11,7 +11,9 @@ import {
   setWorkspaceClassActiveAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
-import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
+import { SlotQuestionField } from "@/components/shared/slot-question";
+import { useWorkspaceSlot } from "@/components/teacher/workspaces/use-workspace-slot";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
@@ -50,14 +52,16 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
   const locale = useLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const [state, dispatch, pending] = useGuardedActionState(addWorkspaceSlotAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useRefusedSlotConflicts(state);
-  // AA10 (T32): the teacher's own sessions elsewhere on that weekday and time.
-  const own = useOwnOverlapConfirmation(state);
+  const [slot, setSlot] = useState({ dayOfWeek: 6, startTime: "", endTime: "" });
+  // BUG2 (note 4): the clashes and (AA10, T32) the teacher's own sessions
+  // elsewhere, for the weekday and time the form shows now.
+  const { answer, question, conflicts, own } = useWorkspaceSlot(state, workspaceId, { kind: "slot", classGroupId: classId, ...slot });
   const [formKey, setFormKey] = useState(0);
   useActionFeedback(state, {
     success: (status, current) => {
       if (status !== "created") return null;
       setFormKey((key) => key + 1);
+      setSlot({ dayOfWeek: 6, startTime: "", endTime: "" });
       return sessionsMessage(current, t("save"));
     },
   });
@@ -69,18 +73,24 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
     startTransition(() => dispatch(formData));
   }
 
-  const errors = state.fieldErrors ?? {};
+  const errors = answer.fieldErrors ?? {};
   const showBanner =
-    state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict" && state.error !== OWN_OVERLAP_ERROR;
+    answer.error && answer.error !== "conflictsNeedConfirmation" && answer.error !== "scheduleConflict" && answer.error !== OWN_OVERLAP_ERROR;
   return (
     <form key={formKey} onSubmit={submit} noValidate className="flex flex-col gap-4 rounded-xl border border-border p-3 sm:p-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="classId" value={classId} />
-      {showBanner ? <FormMessage>{message(state.error)}</FormMessage> : null}
+      <SlotQuestionField question={question} />
+      {showBanner ? <FormMessage>{message(answer.error)}</FormMessage> : null}
       <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] sm:items-start">
         <Field id="ws-slot-day" label={t("day")} error={message(errors.dayOfWeek)}>
-          <Select id="ws-slot-day" name="dayOfWeek" defaultValue="6">
+          <Select
+            id="ws-slot-day"
+            name="dayOfWeek"
+            value={String(slot.dayOfWeek)}
+            onValueChange={(day) => setSlot((current) => ({ ...current, dayOfWeek: Number(day) }))}
+          >
             {dayNames.map((day, index) => (
               <option key={day} value={String(index)}>
                 {day}
@@ -92,6 +102,9 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
           idPrefix="ws-slot"
           startLabel={t("start")}
           endLabel={t("end")}
+          start={slot.startTime}
+          end={slot.endTime}
+          onChange={({ start, end }) => setSlot((current) => ({ ...current, startTime: start, endTime: end }))}
           error={message(errors.endTime ?? errors.startTime)}
           required
         />

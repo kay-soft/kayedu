@@ -17,6 +17,8 @@
  * 6. **Who**: the Owner only, never a matrix cell, never support mode; the
  *    password, then the limits, then the audit row, then the first byte.
  * 7. **Memory**: rows are read only as fast as the file is taken.
+ * 8. **How it was paid (BUG1)**: each payout's method and parts, and the money
+ *    by method, equal to Analytics' own table.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -41,6 +43,9 @@ import { safeCellText, xlsxStream, type XlsxCell, type XlsxSheet } from "../lib/
 import { isWholeZip } from "../lib/zip-end.ts";
 import ar from "../messages/ar.json" with { type: "json" };
 import en from "../messages/en.json" with { type: "json" };
+import { exportMethodCases } from "./lib/bug1-cases.ts";
+import { correctedExportCases } from "./lib/bug1b-cases.ts";
+import { exportHidesKayEduCase } from "./lib/bug4-cases.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -279,6 +284,9 @@ async function main() {
     prisma.session.create({ data: scopedData(centerId, { classGroupId, teacherId: teacher.id, date, startTime: "16:00", endTime: "18:00", priceSnapshot: 12_345 }) });
   const [january, february, late] = [await session(a.id, classA.id, JAN_15), await session(a.id, classA.id, FEB_1), await session(a.id, classA.id, FEB_28)];
   const atB = await session(b.id, classB.id, FEB_1);
+  // BUG7: an exam session on the class, with its own cut.
+  const exam = await session(a.id, classA.id, new Date("2026-03-10"));
+  await prisma.session.update({ where: { id: exam.id }, data: { kind: "EXAM", bookingMode: "INSTANT", centerShareType: "FIXED", centerShareValue: 4_050 } });
 
   const pay = async (where: { id: string; methodId: string }, sessionId: string, studentProfileId: string, by: string, discount?: PaymentDiscountChoice) => {
     const attendee = await createAttendance(
@@ -338,7 +346,7 @@ async function main() {
 
   const [all, feb, paged, arabic] = [await exportBook(a.id, "en", ALL), await exportBook(a.id, "en", FEB), await exportBook(a.id, "en", ALL, 1), await exportBook(a.id, "ar", ALL)];
   const sheetKeys = Object.keys(en.DataExportFile.sheets);
-  check("every sheet is there, in both languages", sheetKeys.length === 11 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
+  check("every sheet is there, in both languages", sheetKeys.length === 14 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
   check("no text is missing in either language", missing.size === 0, [...missing].join(", "));
   check("the Arabic file reads from the right", arabic.rightToLeft && !all.rightToLeft);
   check("read one row at a time or five hundred, the file holds the same rows", everything(paged) === everything(all));
@@ -353,6 +361,14 @@ async function main() {
   const students = table(all, "students");
   check("a student is the branch's own record: its phone, email and parent", students.rows.length === 2 && column(students, "phone")[0] === "+201000000011" && column(students, "email")[0] === "sara.aside@kayedu.test" && column(students, "parentPhone")[0] === "+201000000012");
   check("the teacher is named as this branch names them", column(table(all, "teachers"), "firstName").join() === "Tarekaside" && String(column(table(all, "sessions"), "teacher")[0]).startsWith("Tarekaside"));
+  const cells = (book: Book, locale: "en" | "ar" = "en") => {
+    const sessions = table(book, "sessions", locale);
+    const at = column(sessions, "sessionRef", locale).indexOf(exam.id);
+    return ["kind", "cutType", "cutValue"].map((key) => column(sessions, key, locale)[at]);
+  };
+  const [examRow, examRowAr] = [cells(all), cells(arabic, "ar")];
+  const { kind, cutFixed } = en.DataExportFile.values;
+  check("BUG7: an exam session says so, with its own cut; any other session's is blank, for its class's", examRow.join() === [kind.exam, cutFixed, 40.5].join() && examRowAr[0] === "امتحان" && column(table(all, "sessions"), "cutValue").filter((value) => value !== null && value !== undefined && value !== "").length === 1, JSON.stringify([examRow, examRowAr]));
   check("someone who recorded money but is not on the staff is not named", column(table(all, "payments"), "recordedBy").includes(en.DataExportFile.values.notStaff));
   const reader = readSource("lib/db/center-export.ts");
   check("it never reads an exam, a code, a photo, a signature, a consent, a parent link or whether there is a login", !/assessment|attempt|familyLink|familyCode|invitationCode|shareCode|joinToken|photoUrl|signature|guardianConsent|authId|phoneConfirmedAt|auditLog|ratingRow|teacherRating/i.test(reader.slice(reader.indexOf("type Db"))));
@@ -387,6 +403,14 @@ async function main() {
   check("the settlement is there, paid", column(table(all, "settlements"), "status").join() === "Paid" && all.totals.settlementsPaid === settled.settlement.totalAmount);
   check("a period leaves out other days' sessions, payments and expenses, and keeps every student", table(feb, "sessions").rows.length === 2 && table(feb, "payments").rows.length === 4 && table(feb, "expenses").rows.length === 2 && table(feb, "settlements").rows.length === 0 && table(feb, "students").rows.length === 2);
   check("the data window is not applied (OD-4): it never reads the branch's window", !/clampRangeToVisibility|visibility/i.test(reader));
+
+  const exportOf = async (centerId: string, range: DateRange) => {
+    const book = await exportBook(centerId, "en", range);
+    return { column: (sheet: string, key: string) => column(table(book, sheet), key), totals: book.totals };
+  };
+  await exportMethodCases(prisma, check, exportOf);
+  await correctedExportCases(prisma, check, exportOf);
+  await exportHidesKayEduCase(prisma, check);
 
   // ── Limits and the trace ──────────────────────────────────────────────────
   console.log("\nLimits and the audit row");

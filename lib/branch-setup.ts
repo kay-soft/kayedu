@@ -47,5 +47,8 @@ export const MAX_PAUSE_DAYS = 90;
 /** The optional reason kept on a pause — never in its audit row (D-20). */
 export const BRANCH_PAUSE_REASON_MAX = 300;
 
+/** BUG4: why KayEdu suspended or reactivated a branch, or changed an Owner — kept on the record, never in its audit row (D-20). */
+export const ADMIN_REASON_MAX = 500;
+
 /** How long a deleted branch stays restorable from the admin page (U5). */
 export const RESTORE_WINDOW_DAYS = 30;

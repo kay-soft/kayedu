@@ -1,37 +1,36 @@
 "use client";
 
-import { MailPlus, Plus, UserMinus, UserPlus, UserRoundPen, Users, X } from "lucide-react";
+import { startTransition, type ReactNode } from "react";
+import { Pencil, Plus, UserMinus, UserPlus, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   addWorkspaceStudentAction,
-  cancelWorkspaceInvitationAction,
-  updateWorkspaceStudentParentAction,
   copyWorkspaceStudentAction,
   enrolWorkspaceStudentAction,
-  inviteWorkspaceStudentAgainAction,
   removeWorkspaceEnrollmentAction,
+  updateWorkspaceStudentAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
+import { WhoseNumber } from "@/components/center/whose-number";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { NamePairFields } from "@/components/shared/name-pair-fields";
-import { ParentFields } from "@/components/center/student-fields";
+import { NamePairFields, type NamePairValues } from "@/components/shared/name-pair-fields";
+import { ParentFields, type StudentValues } from "@/components/center/student-fields";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { PHONE_INPUT_MAX } from "@/lib/phone";
+import { PHONE_INPUT_MAX, formatPhone } from "@/lib/phone";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKSPACE_STUDENT_STATE } from "@/lib/validation/workspace-students";
+import { useClientValidation } from "@/lib/ui/client-validation";
+import { IDLE_WORKSPACE_STUDENT_STATE, workspaceStudentUpdateSchema } from "@/lib/validation/workspace-students";
 
 /**
- * Teacher → Workspaces → Students and a class's roster (W8b, D-W39; docs/04
- * §11.37). Add student (name, phone, optional grade), Add from my other
- * workspaces, Invite again and Cancel invitation on an unlinked profile, and
- * Enrol / Remove on a class. The add and "Invite again" answer with the same
- * words whether or not an account matched — the server returns no difference
- * to show.
+ * Teacher → Workspaces → Students, a student's own page and a class's roster
+ * (W8b, D-W39; docs/04 §11.37). Add student, Add from my other workspaces,
+ * Edit (BUG8), and Enrol / Remove on a class. The server looks nobody up by the
+ * number, so it has nothing to say about whether it has an account.
  */
 
 /** One translator: the W8b refusals first, then the workspace's, then the generic line. */
@@ -58,11 +57,14 @@ export function AddWorkspaceStudentButton({
   workspaceId,
   grades,
   systems,
+  asksOwner,
 }: {
   workspaceId: string;
   grades: GradeOption[];
   /** AA4 — every active education system (a workspace picks none). */
   systems: GradeOption[];
+  /** Whether "Is this you?" is on (`SIGNUP_PHONE_AUTOLINK`): the window promises only what happens. */
+  asksOwner: boolean;
 }) {
   const t = useTranslations("WorkspaceStudents.add");
   return (
@@ -74,7 +76,7 @@ export function AddWorkspaceStudentButton({
           {t("button")}
         </Button>
       )}
-      render={(dialog) => <AddStudentDialog {...dialog} workspaceId={workspaceId} grades={grades} systems={systems} />}
+      render={(dialog) => <AddStudentDialog {...dialog} workspaceId={workspaceId} grades={grades} systems={systems} asksOwner={asksOwner} />}
     />
   );
 }
@@ -85,15 +87,16 @@ function AddStudentDialog({
   workspaceId,
   grades,
   systems,
+  asksOwner,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   grades: GradeOption[];
   systems: GradeOption[];
+  asksOwner: boolean;
 }) {
   const t = useTranslations("WorkspaceStudents.add");
-  const tPeople = useTranslations("People.fields");
   const message = useWorkspaceStudentMessage();
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(addWorkspaceStudentAction, IDLE_WORKSPACE_STUDENT_STATE);
@@ -110,7 +113,7 @@ function AddStudentDialog({
       onOpenChange={onOpenChange}
       size="narrow"
       title={t("title")}
-      description={t("description")}
+      description={t(asksOwner ? "description" : "descriptionPlain")}
       cancelLabel={t("cancel")}
       submitLabel={t("submit")}
       submitPending={pending}
@@ -120,134 +123,172 @@ function AddStudentDialog({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
-        {/* Z12 (D-Z12): the student's name in English and in Arabic, both required. */}
-        <NamePairFields idPrefix="ws-student" error={(field) => errors[field]} translateOther={(key) => message(key) ?? ""} />
-        <FieldGrid>
-        <Field id="ws-student-phone" label={tPeople("phone")} hint={t("phoneHint")} error={message(errors.phone)}>
-          <Input id="ws-student-phone" name="phone" type="tel" inputMode="tel" dir="ltr" required maxLength={PHONE_INPUT_MAX} autoComplete="off" />
-        </Field>
-        <Field id="ws-student-grade" label={t("grade")} error={message(errors.gradeId)}>
-          <Select id="ws-student-grade" name="gradeId" defaultValue="">
-            <option value="">{t("noGrade")}</option>
-            {grades.map((grade) => (
-              <option key={grade.id} value={grade.id}>
-                {grade.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field id="ws-student-system" label={t("system")} error={message(errors.educationSystemId)}>
-          <Select id="ws-student-system" name="educationSystemId" defaultValue="">
-            <option value="">{t("noGrade")}</option>
-            {systems.map((system) => (
-              <option key={system.id} value={system.id}>
-                {system.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        </FieldGrid>
-        {/* AA9 (T49): the optional parent block — a parent phone that belongs to
-            a KayEdu account links that parent (T8). */}
-        <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <p className="text-sm font-medium text-text-primary">{t("parentTitle")}</p>
-          <p className="text-xs text-text-secondary">{t("parentHint")}</p>
-          <ParentFields idPrefix="ws-student" fieldErrors={errors} />
-        </div>
+        <StudentRecordFields idPrefix="ws-student" grades={grades} systems={systems} errors={errors} phoneHint={t("phoneHint")} />
       </div>
     </DialogShell>
   );
 }
 
-export type WorkspaceParentValues = {
-  parentFirstName: string;
-  parentLastName: string;
-  parentFirstNameAr: string;
-  parentLastNameAr: string;
-  parentPhone: string;
-  parentAltPhone: string;
-};
+/** What of a workspace student's record a form starts from. */
+export type WorkspaceStudentValues = NamePairValues & Omit<StudentValues, "studentCode"> & { phone?: string | null };
 
-/**
- * AA9 (T49, D-AA9): "Parent" on a workspace student's card — the same block
- * as Add student, prefilled, saved by `updateWorkspaceStudentParentAction`.
- */
-export function WorkspaceParentButton({
-  workspaceId,
-  studentProfileId,
-  studentName,
+/** The record's own fields, the same for Add student and for Edit. */
+function StudentRecordFields({
+  idPrefix,
   values,
+  grades,
+  systems,
+  errors,
+  phoneHint,
+  phoneError,
+  belowPhone,
 }: {
+  idPrefix: string;
+  values?: WorkspaceStudentValues;
+  grades: GradeOption[];
+  systems: GradeOption[];
+  errors: Record<string, string>;
+  phoneHint: string;
+  /** A refusal already in words: one that carries a value ("… in 24 minutes"). */
+  phoneError?: string;
+  belowPhone?: ReactNode;
+}) {
+  const t = useTranslations("WorkspaceStudents.add");
+  const tPeople = useTranslations("People.fields");
+  const message = useWorkspaceStudentMessage();
+  const choice = (field: "gradeId" | "educationSystemId", label: string, options: GradeOption[]) => (
+    <Field id={`${idPrefix}-${field}`} label={label} error={message(errors[field])}>
+      <Select id={`${idPrefix}-${field}`} name={field} defaultValue={values?.[field] ?? ""}>
+        <option value="">{t("noGrade")}</option>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+  return (
+    <>
+      {/* Z12 (D-Z12): the student's name in English and in Arabic, both required. */}
+      <NamePairFields idPrefix={idPrefix} values={values} error={(field) => errors[field]} translateOther={(key) => message(key) ?? ""} />
+      <FieldGrid>
+        <Field id={`${idPrefix}-phone`} label={tPeople("phone")} hint={phoneHint} error={phoneError ?? message(errors.phone)}>
+          <Input
+            id={`${idPrefix}-phone`}
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            dir="ltr"
+            required
+            defaultValue={formatPhone(values?.phone)}
+            maxLength={PHONE_INPUT_MAX}
+            autoComplete="off"
+            aria-invalid={phoneError || errors.phone ? true : undefined}
+          />
+        </Field>
+        {belowPhone ? <div className="col-span-full">{belowPhone}</div> : null}
+        {choice("gradeId", t("grade"), grades)}
+        {choice("educationSystemId", t("system"), systems)}
+      </FieldGrid>
+      {/* AA9 (T49): the optional parent block — a parent phone that belongs to
+          a KayEdu account links that parent, to this workspace alone (T8). */}
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
+        <p className="text-sm font-medium text-text-primary">{t("parentTitle")}</p>
+        <p className="text-xs text-text-secondary">{t("parentHint")}</p>
+        <ParentFields idPrefix={idPrefix} values={values} fieldErrors={errors} />
+      </div>
+    </>
+  );
+}
+
+type EditProps = {
   workspaceId: string;
   studentProfileId: string;
-  studentName: string;
-  values: WorkspaceParentValues;
-}) {
-  const t = useTranslations("WorkspaceStudents.parent");
+  values: WorkspaceStudentValues;
+  grades: GradeOption[];
+  systems: GradeOption[];
+};
+
+/** BUG8 (note 37): "Edit" on the student's own page. */
+export function EditWorkspaceStudentButton(props: EditProps) {
+  const t = useTranslations("WorkspaceStudents.edit");
   return (
     <DialogLauncher
+      draft="workspace-student"
       button={(open) => (
         <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
-          <UserRoundPen className="size-4" aria-hidden />
+          <Pencil className="size-4" aria-hidden />
           {t("button")}
         </Button>
       )}
-      render={(dialog) => (
-        <WorkspaceParentDialog
-          {...dialog}
-          workspaceId={workspaceId}
-          studentProfileId={studentProfileId}
-          studentName={studentName}
-          values={values}
-        />
-      )}
+      render={(dialog) => <EditStudentDialog {...dialog} {...props} />}
     />
   );
 }
 
-function WorkspaceParentDialog({
+/**
+ * Submits through `onSubmit` (docs/04 §11.15): the server may answer with a
+ * question, "Whose is the new number?", and what was typed stays in place.
+ */
+function EditStudentDialog({
   open,
   onOpenChange,
   workspaceId,
   studentProfileId,
-  studentName,
   values,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  workspaceId: string;
-  studentProfileId: string;
-  studentName: string;
-  values: WorkspaceParentValues;
-}) {
-  const t = useTranslations("WorkspaceStudents.parent");
+  grades,
+  systems,
+}: EditProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("WorkspaceStudents.edit");
+  const tPeople = useTranslations("People.errors");
+  const tPhone = useTranslations("Students.phoneChange");
   const message = useWorkspaceStudentMessage();
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(updateWorkspaceStudentParentAction, IDLE_WORKSPACE_STUDENT_STATE);
+  const [state, formAction, pending] = useGuardedActionState(updateWorkspaceStudentAction, IDLE_WORKSPACE_STUDENT_STATE);
+  const { clientErrors, check } = useClientValidation(workspaceStudentUpdateSchema);
   useActionFeedback(state, {
-    success: () => {
+    success: (status) => {
+      if (status !== "saved") return null;
       onOpenChange(false);
       return t("saved");
     },
   });
+  const errors = clientErrors ?? state.fieldErrors ?? {};
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
       size="narrow"
-      title={t("title", { student: studentName })}
+      title={t("title")}
       description={t("description")}
       cancelLabel={t("cancel")}
       submitLabel={t("submit")}
       submitPending={pending}
-      formProps={{ action: formAction, noValidate: true }}
+      formProps={{
+        noValidate: true,
+        onSubmit: (event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          if (check(event.currentTarget, formData)) startTransition(() => formAction(formData));
+        },
+      }}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
-        <ParentFields idPrefix={`ws-parent-${studentProfileId}`} values={values} fieldErrors={state.fieldErrors ?? {}} />
+        <StudentRecordFields
+          idPrefix={`ws-edit-${studentProfileId}`}
+          values={values}
+          grades={grades}
+          systems={systems}
+          errors={errors}
+          phoneHint={tPhone("hint")}
+          phoneError={errors.phone === "tooManyPhoneChanges" ? tPeople("tooManyPhoneChanges", { minutes: state.minutes ?? 60 }) : undefined}
+          belowPhone={state.status === "askWhose" ? <WhoseNumber /> : undefined}
+        />
       </div>
     </DialogShell>
   );
@@ -324,48 +365,6 @@ function CopyStudentDialog({
         </Field>
       </div>
     </DialogShell>
-  );
-}
-
-/** "Invite again" — at most once a day per profile; the same answer whether or not an account matched. */
-export function InviteAgainButton({ workspaceId, studentProfileId }: { workspaceId: string; studentProfileId: string }) {
-  const t = useTranslations("WorkspaceStudents.row");
-  const message = useWorkspaceStudentMessage();
-  const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(inviteWorkspaceStudentAgainAction, IDLE_WORKSPACE_STUDENT_STATE);
-  useActionFeedback(state, { success: t("invited"), error: (key) => message(key) ?? null });
-  return (
-    <form action={formAction}>
-      <input type="hidden" name="locale" value={locale} />
-      <input type="hidden" name="workspaceId" value={workspaceId} />
-      <input type="hidden" name="studentProfileId" value={studentProfileId} />
-      <Button type="submit" variant="outline" disabled={pending} className="h-11 w-full px-4 sm:w-fit">
-        <MailPlus className="size-4" aria-hidden />
-        {t("inviteAgain")}
-      </Button>
-    </form>
-  );
-}
-
-/** "Cancel invitation" — withdraws whatever is pending; answered the same whether or not anything was. */
-export function CancelInvitationButton({ workspaceId, studentProfileId }: { workspaceId: string; studentProfileId: string }) {
-  const t = useTranslations("WorkspaceStudents.row");
-  const message = useWorkspaceStudentMessage();
-  const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(cancelWorkspaceInvitationAction, IDLE_WORKSPACE_STUDENT_STATE);
-  useActionFeedback(state, { success: t("cancelled"), error: (key) => message(key) ?? null });
-  return (
-    <ConfirmAction
-      label={t("cancelInvitation")}
-      icon={<X className="size-4" aria-hidden />}
-      variant="outline"
-      triggerClassName="h-11 w-full px-4 sm:w-fit"
-      title={t("cancelTitle")}
-      description={t("cancelDescription")}
-      confirmLabel={t("cancelConfirm")}
-      action={formAction}
-      fields={{ locale, workspaceId, studentProfileId }}
-    />
   );
 }
 

@@ -5,6 +5,8 @@ import { Ban, Lock, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { AttendanceControl } from "@/components/center/attendance-control";
+import { MethodRecord, type ChangeMethodScope } from "@/components/center/change-method";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
@@ -28,7 +30,7 @@ import { displayName } from "@/lib/person-name";
 type SessionAction = (state: WorkspaceSessionActionState, formData: FormData) => Promise<WorkspaceSessionActionState>;
 
 /**
- * The six Server Actions the roster posts to (W8d, D-W41 item 10): the
+ * The Server Actions the roster posts to (W8d, D-W41 item 10): the
  * teacher's (`/teacher/workspaces/session-actions.ts`) or the assistant's
  * (`/assistant/[teacherId]/workspaces/actions.ts`), passed in by the page.
  * Each one re-resolves its actor on the server; nothing here is the boundary.
@@ -39,6 +41,8 @@ export type WorkspaceSessionActions = {
   record: SessionAction;
   voidPayment: SessionAction;
   refundPayment: SessionAction;
+  /** BUG1B — Change payment method. */
+  correctMethod: ChangeMethodScope["action"];
   close: SessionAction;
 };
 
@@ -83,6 +87,8 @@ export function WorkspaceSessionRoster({
   canCheckIn = true,
   canPay = true,
   offers = [],
+  methods,
+  timeZone,
 }: {
   workspaceId: string;
   sessionId: string;
@@ -98,6 +104,9 @@ export function WorkspaceSessionRoster({
   canPay?: boolean;
   /** Z8 — the workbooks this session offers ("Bought …" on Record payment). */
   offers?: WorkbookOffer[];
+  /** BUG1B — the workspace's active methods; with its one hidden Cash, only a "Not recorded" row can change. */
+  methods: PaymentMethodOption[];
+  timeZone: string;
 }) {
   const t = useTranslations("WorkspaceSession");
   if (rows.length === 0) {
@@ -118,6 +127,8 @@ export function WorkspaceSessionRoster({
           canCheckIn={canCheckIn}
           canPay={canPay}
           offers={offers}
+          methods={methods}
+          timeZone={timeZone}
         />
       ))}
     </ul>
@@ -135,6 +146,8 @@ function RosterRow({
   canCheckIn,
   canPay,
   offers,
+  methods,
+  timeZone,
 }: {
   workspaceId: string;
   sessionId: string;
@@ -146,6 +159,8 @@ function RosterRow({
   canCheckIn: boolean;
   canPay: boolean;
   offers: WorkbookOffer[];
+  methods: PaymentMethodOption[];
+  timeZone: string;
 }) {
   const t = useTranslations("WorkspaceSession");
   const tSessionErrors = useTranslations("Sessions.errors");
@@ -154,8 +169,10 @@ function RosterRow({
   const tAttendance = useTranslations("Sessions.attendance");
   const tErrors = useTranslations("WorkspaceSession.errors");
   const tCommon = useTranslations("Settings.common");
+  const tPaidWith = useTranslations("PaidWith");
   const locale = useLocale();
   const name = displayName(row, locale);
+  const changeScope: ChangeMethodScope = { action: actions.correctMethod, fields: { workspaceId, ...extraFields } };
 
   const [absentOpen, setAbsentOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
@@ -295,6 +312,15 @@ function RosterRow({
             {tRoster("paid", { amount: formatMoney(row.payment.amount, locale), method: row.payment.methodLabel })}
             {row.payment.refunded ? <Badge variant="neutral">{tRoster("refunded")}</Badge> : null}
           </p>
+          <MethodRecord method={row.payment.method} methods={methods} about={name} timeZone={timeZone} scope={changeScope} />
+          {row.payment.refund ? (
+            <>
+              <p className="text-xs text-text-secondary">
+                {tPaidWith("refundLabel")}: <bdi>{row.payment.refund.methodLabel ?? tPaidWith("notRecorded")}</bdi>
+              </p>
+              <MethodRecord method={row.payment.refund.method} methods={methods} about={name} timeZone={timeZone} scope={changeScope} />
+            </>
+          ) : null}
           {moneyLive && activePayment ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               {voidOpen ? (

@@ -9,6 +9,7 @@ import { SlotConflictNotice, useSlotConflicts } from "@/components/center/slot-c
 import { useBusyTimes } from "@/components/center/use-busy-times";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogLauncher } from "@/components/shared/dialog-shell";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import {
   initialHoursDraft,
   SessionHoursDialog,
@@ -55,13 +56,15 @@ export function BranchSessionHoursDialog({
     },
   });
 
+  // BUG2 (note 4): the last answer, while the day and times are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, draft);
   // Another date is a reschedule: its clashes are that dialog's to show.
   const checked = draft.date === session.date && !sameHours(session, draft);
   const conflicts = useSlotConflicts(
     checked
       ? { kind: "session", locale, sessionId: session.sessionId, startTime: draft.startTime, endTime: draft.endTime }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
   );
   const busy = useBusyTimes({
     kind: "date",
@@ -82,10 +85,15 @@ export function BranchSessionHoursDialog({
       onDraftChange={setDraft}
       formAction={formAction}
       pending={pending}
-      hiddenFields={<input type="hidden" name="locale" value={locale} />}
-      errorText={(key) => tErrors(key, { names: state.errorNames ?? "" })}
-      error={state.error}
-      fieldErrors={state.fieldErrors}
+      hiddenFields={
+        <>
+          <input type="hidden" name="locale" value={locale} />
+          <SlotQuestionField question={question} />
+        </>
+      }
+      errorText={(key) => tErrors(key, { names: answer.errorNames ?? "" })}
+      error={answer.error}
+      fieldErrors={answer.fieldErrors}
       busy={busy.intervals}
       conflictsBlocked={conflicts.blocked}
       conflictNotice={

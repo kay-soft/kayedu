@@ -6,7 +6,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // lib/db/workspace-attendance.ts) call this outside the Next.js runtime.
 import { isAssistantPermission, type AssistantPermission } from "../assistant-catalog.ts";
 import { can, type Permission, type PermissionGrants } from "../auth/permissions.ts";
-import { findEffectiveAssistantLink, type EffectiveAssistantLink } from "./assistants.ts";
+import { findAssistantLinkAfterPremium, findEffectiveAssistantLink, type EffectiveAssistantLink } from "./assistants.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { requestsAllowed } from "../teacher-requests.ts";
@@ -46,6 +46,12 @@ import { ownedWorkspaceWhere, workspaceCan, type WorkspaceAccess, type Workspace
  *   access); every write also runs `assertWorkspaceWritable` (premium, not
  *   archived) in the data layer. Deny by default.
  *
+ * **After the teacher's premium ends (BUG6, D-BUG6-11)** nothing resolves, except
+ * for the two writes that ask with `afterPremium: true`: a later closing time and
+ * deleting a draft. Then the link's grants are Manage exams & homework alone, so
+ * every other key is denied by the same `assistantCan`; and with no place left
+ * where it is granted, nothing resolves either.
+ *
  * An assistant gets no Membership, no PermissionGrant row, no TenantContext of
  * their own and no centre role here: `ASSISTANT` is not a `TenantRole`, and
  * this module only ever reads (rule 6, W-C3).
@@ -81,6 +87,8 @@ export type AssistantActing = {
   actorUserId: string;
   teacherUserId: string;
   linkId: string;
+  /** BUG6: the teacher has no premium now — only a later closing time and deleting a draft are left (D-BUG6-11). */
+  afterPremium: boolean;
   /** The effective link itself (the teacher's name, the preset) — read here, once. */
   link: EffectiveAssistantLink;
   /** The link's grants, catalogue names only. */
@@ -237,12 +245,13 @@ export function assistantWorkspaceFloor(
  */
 export async function resolveAssistantActing(
   db: Db,
-  input: { assistantUserId: string | null | undefined; teacherUserId: string | null | undefined; now?: Date },
+  input: { assistantUserId: string | null | undefined; teacherUserId: string | null | undefined; now?: Date; afterPremium?: boolean },
 ): Promise<AssistantActing | null> {
   const { assistantUserId, teacherUserId } = input;
   if (!assistantUserId || !teacherUserId || assistantUserId === teacherUserId) return null;
   const now = input.now ?? new Date();
-  const link = await findEffectiveAssistantLink(db, { assistantUserId, teacherUserId, now });
+  const effective = await findEffectiveAssistantLink(db, { assistantUserId, teacherUserId, now });
+  const link = effective ?? (input.afterPremium ? await findAssistantLinkAfterPremium(db, { assistantUserId, teacherUserId }) : null);
   if (!link) return null;
 
   const [teacher, memberships, workspaces] = await Promise.all([
@@ -297,10 +306,11 @@ export async function resolveAssistantActing(
     ),
   );
 
-  return {
+  const acting: AssistantActing = {
     actorUserId: assistantUserId,
     teacherUserId,
     linkId: link.linkId,
+    afterPremium: effective === null,
     link,
     grants: link.permissions,
     teacherHistoryDays: teacher.teacherHistoryDays,
@@ -322,7 +332,8 @@ export async function resolveAssistantActing(
         },
       };
     }),
-    workspaces: workspaces.map((workspace) => ({
+    // After premium an archived workspace offers neither write, so it is not a place at all.
+    workspaces: workspaces.filter((workspace) => effective !== null || workspace.archivedAt === null).map((workspace) => ({
       centerId: workspace.id,
       centerName: workspace.name,
       teacherMembershipId: workspace.memberships[0]?.id ?? null,
@@ -330,6 +341,10 @@ export async function resolveAssistantActing(
       timezone: centreTimeZone(workspace.settings),
     })),
   };
+  // Nowhere to manage exams: the teacher's page and name stay closed, as before BUG6.
+  const places = [...acting.branches, ...acting.workspaces];
+  if (acting.afterPremium && !places.some((place) => assistantCan(acting, "assessments.manage", place.centerId))) return null;
+  return acting;
 }
 
 /**
@@ -341,7 +356,7 @@ export async function resolveAssistantActing(
  */
 export async function assistantMayAt(
   db: Db,
-  input: { assistantUserId: string; teacherUserId: string; centerId: string; permission: AssistantPermission; now?: Date },
+  input: { assistantUserId: string; teacherUserId: string; centerId: string; permission: AssistantPermission; now?: Date; afterPremium?: boolean },
 ): Promise<boolean> {
   const acting = await resolveAssistantActing(db, input);
   return assistantCan(acting, input.permission, input.centerId);

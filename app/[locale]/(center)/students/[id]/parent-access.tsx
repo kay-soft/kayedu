@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useState } from "react";
-import { KeyRound, Printer, UserMinus } from "lucide-react";
+import { KeyRound, UserMinus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -10,16 +10,15 @@ import {
   revokeParentLinkAction,
 } from "@/app/[locale]/(center)/students/actions";
 import { generateWorkspaceParentCodeAction } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
-import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
-import { ParentCodeSlip, printParentCodeSlip, type SlipTexts } from "@/components/family/parent-code-slip";
+import { ParentCodeContent, type ParentCodeCopy } from "@/components/family/parent-code-content";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { familyJoinUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useOneTimeAction } from "@/lib/ui/one-time-window";
 import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
 
 /**
@@ -29,12 +28,9 @@ import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
  * active branch.
  */
 
-type SlipCopy = { branchName: string; studentName: string; ar: SlipTexts; en: SlipTexts };
-
 /**
  * "Generate parent code" (or "Replace the code"): confirm, then the code once,
- * with Print. AA9 (T49): with `workspaceId`, a premium teacher's workspace
- * issues it for one of its students (`generateWorkspaceParentCodeAction`).
+ * in the one-time window with Copy, WhatsApp and Print (BUG3, note 15).
  */
 export function GenerateParentCodeButton({
   studentProfileId,
@@ -42,19 +38,13 @@ export function GenerateParentCodeButton({
   disabled,
   disabledReason,
   slip,
-  workspaceId,
-  quiet,
 }: {
   studentProfileId: string;
-  /** AA9 (T49): the workspace issuing the code; omitted at a branch. */
-  workspaceId?: string;
-  /** UI1: one of many in a list, where a filled button on every row drowns the page's own action. */
-  quiet?: boolean;
   /** A code from this branch is waiting — generating replaces it. */
   replacing: boolean;
   disabled: boolean;
   disabledReason: string;
-  slip: SlipCopy;
+  slip: ParentCodeCopy;
 }) {
   const t = useTranslations("Family.branch");
   return (
@@ -63,7 +53,7 @@ export function GenerateParentCodeButton({
         button={(open) => (
           <Button
             type="button"
-            variant={replacing || quiet ? "outline" : "default"}
+            variant={replacing ? "outline" : "default"}
             onClick={open}
             disabled={disabled}
             aria-describedby={disabled ? "parent-code-reason" : undefined}
@@ -74,7 +64,7 @@ export function GenerateParentCodeButton({
           </Button>
         )}
         render={(dialog) => (
-          <GenerateDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} workspaceId={workspaceId} />
+          <ParentCodeDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} />
         )}
       />
       {disabled ? (
@@ -88,7 +78,13 @@ export function GenerateParentCodeButton({
   );
 }
 
-function GenerateDialog({
+/**
+ * The confirmation itself. AA9 (T49): with `workspaceId`, a premium teacher's
+ * workspace issues the code for one of its students
+ * (`generateWorkspaceParentCodeAction`) — opened from the More menu on the
+ * student's page (BUG8).
+ */
+export function ParentCodeDialog({
   open,
   onOpenChange,
   studentProfileId,
@@ -100,41 +96,31 @@ function GenerateDialog({
   onOpenChange: (open: boolean) => void;
   studentProfileId: string;
   replacing: boolean;
-  slip: SlipCopy;
+  slip: ParentCodeCopy;
+  /** The workspace issuing the code; omitted at a branch. */
   workspaceId?: string;
 }) {
   const t = useTranslations("Family.branch");
   const tErrors = useTranslations("Family.errors");
   const tShared = useTranslations("Shared");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(
+  const title = t("dialogTitle", { student: slip.studentName });
+  const [state, formAction, pending] = useOneTimeAction(
     workspaceId ? generateWorkspaceParentCodeAction : generateParentCodeAction,
     IDLE_FAMILY_STATE,
+    {
+      window: (answer) =>
+        answer.status === "issued" && answer.code
+          ? {
+              title,
+              description: t("dialogDescription"),
+              doneLabel: t("done"),
+              content: <ParentCodeContent code={answer.code} copy={slip} />,
+            }
+          : null,
+      onShown: () => onOpenChange(false),
+    },
   );
-  const issued = state.status === "issued" && state.code ? state.code : null;
-  const title = t("dialogTitle", { student: slip.studentName });
-
-  if (issued) {
-    const joinUrl = familyJoinUrl(window.location.origin, locale === "en" ? "en" : "ar", issued);
-    return (
-      <DialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        size="narrow"
-        title={title}
-        description={t("dialogDescription")}
-        cancelLabel={t("done")}
-      >
-        <FamilyCodeReveal code={issued}>
-          <Button type="button" className="w-full sm:w-auto" onClick={printParentCodeSlip}>
-            <Printer className="size-4" aria-hidden />
-            {t("print")}
-          </Button>
-        </FamilyCodeReveal>
-        <ParentCodeSlip code={issued} joinUrl={joinUrl} {...slip} />
-      </DialogShell>
-    );
-  }
 
   return (
     <DialogShell

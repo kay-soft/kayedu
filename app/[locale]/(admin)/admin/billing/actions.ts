@@ -8,7 +8,6 @@ import {
   recordOrganizationPayment,
   recordPremiumPayment,
   setOrganizationBillingPlan,
-  setPremiumMonthlyPrice,
   suspendOrganizationBranches,
   voidPlatformPayment,
   type BillingWriteError,
@@ -20,7 +19,6 @@ import {
   billingOrganizationPaymentSchema,
   billingPlanSchema,
   billingPremiumPaymentSchema,
-  billingPremiumPriceSchema,
   billingSuspendSchema,
   billingVoidSchema,
 } from "@/lib/validation/billing";
@@ -43,6 +41,7 @@ const FIELD_OF: Partial<Record<BillingWriteError, string>> = {
   periodOverlap: "periodFrom",
   invalidReason: "reason",
   dateTooFar: "months",
+  invalidMonths: "months",
 };
 
 function refused(error: BillingWriteError): BillingActionState {
@@ -53,16 +52,6 @@ function refused(error: BillingWriteError): BillingActionState {
 function refresh(locale: string, ...paths: string[]) {
   revalidatePath(`/${locale}${ROUTES.adminBilling}`);
   for (const path of paths) revalidatePath(`/${locale}${path}`);
-}
-
-export async function setPremiumPriceAction(_state: BillingActionState, formData: FormData): Promise<BillingActionState> {
-  const admin = await requirePlatformAdmin();
-  const parsed = billingPremiumPriceSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const result = await setPremiumMonthlyPrice(prisma, { actorUserId: admin.id, price: parsed.data.price });
-  if (!result.ok) return refused(result.error);
-  refresh(parsed.data.locale);
-  return { status: "saved" };
 }
 
 export async function setBillingPlanAction(_state: BillingActionState, formData: FormData): Promise<BillingActionState> {

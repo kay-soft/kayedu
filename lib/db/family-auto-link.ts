@@ -53,7 +53,7 @@ import { scopedWhere } from "./tenant-scope.ts";
  *    (`lib/auth/experiences.ts`); `signupIntent` is never changed.
  * 3. **What it never does.** Relink a REVOKED pair (a code is needed —
  *    revocation is final), open a record whose branch removed that parent, or go
- *    past the limits (3 for each record, counted at that branch alone; 10
+ *    past the limits (2 for each record, counted at that branch alone; 10
  *    children per parent — a full cap skips, `capReached`).
  *    **When the number leaves (GO3B, D-GO3B-6).** A branch that takes the number
  *    off its record closes what it opened there, at once; written there again,
@@ -151,7 +151,9 @@ export async function autoLinkDecision(
   if (link?.status === "REVOKED") return { ok: false, reason: "revokedPair" };
   if (link && opensRecord(link, record, row)) return { ok: false, reason: "alreadyLinked" };
   if ((await parentWays(db, target.parentUserId)) !== "every") return { ok: false, reason: "studentAccount" };
-  if ((await recordSlotsInUse(db, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, reason: "capReached" };
+  // One number of theirs in place of another, on this very save: they were in, and stay in, however many there are (BUG3, note 14).
+  const wasIn = link !== null && row !== undefined && row.phone !== null && row.phoneOffAt === null;
+  if (!wasIn && (await recordSlotsInUse(db, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, reason: "capReached" };
   if (link) return { ok: true, link };
   const children = await db.familyLink.count({ where: { parentUserId: target.parentUserId, status: "ACTIVE" } });
   return children >= FAMILY_LIMITS.childrenPerParent ? { ok: false, reason: "childLimit" } : { ok: true, link: null };

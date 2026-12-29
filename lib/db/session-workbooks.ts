@@ -3,10 +3,12 @@ import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind } from "@pri
 // Relative imports on purpose — `npm run check:workbooks` exercises this
 // module directly, outside the Next.js runtime (the lib/db/payments.ts rule).
 import { dateKey, sessionOpenDay, zonedClock } from "../scheduling.ts";
+import { sessionLabelSelect } from "../session-label.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { beginSale, earlierSales, recordSale, type RecordedSales, type SaleForm } from "./offline-mutations.ts";
-import { ensureSessionOpenOrAutoClose, type SessionClosedReason } from "./session-lifecycle.ts";
+import { ensureSessionOpenOrAutoClose, sessionTimeZone, type SessionClosedReason } from "./session-lifecycle.ts";
+import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { lockWorkbook, sellWorkbook, workbookFigures, type SellWorkbookError, type WorkbookBuyer } from "./workbooks.ts";
 import { MAX_SELL_AT_SESSIONS, MAX_SESSION_WORKBOOKS, type WorkbookPurchase } from "../validation/workbooks.ts";
 
@@ -268,6 +270,54 @@ export async function sellAtSessions(db: Db, centerId: string, workbookId: strin
     endTime: row.endTime,
     chosen: row.sessionWorkbooks.length > 0,
   }));
+}
+
+/**
+ * BUG3 (D-BUG3-13) — the sessions a workbook can be sold at now, for the
+ * "At a session" choice on its own page: the ones that offer it
+ * (`offeredWhere`, the same rule read from the workbook's side), open, not
+ * cancelled or moved, and **today** in the session's own timezone — what
+ * `sellSessionWorkbooksOrThrow` accepts and decides again. By start time.
+ */
+export async function sessionsSellingToday(
+  db: Db,
+  centerId: string,
+  workbook: { id: string; kind: string; classGroupId: string | null; sessionsOnly: boolean },
+  centreZone: string,
+  now: Date = new Date(),
+) {
+  if (workbook.kind === "CODE") return [];
+  const day = 24 * 60 * 60 * 1000;
+  const rows = await db.session.findMany({
+    where: {
+      centerId,
+      closedAt: null,
+      status: { not: "CANCELLED" },
+      rescheduledToId: null,
+      AND: [
+        OPEN_CLASS_SESSION,
+        {
+          OR: [
+            ...(workbook.classGroupId && !workbook.sessionsOnly ? [{ classGroupId: workbook.classGroupId }] : []),
+            { sessionWorkbooks: { some: { workbookId: workbook.id, centerId } } },
+          ],
+        },
+        // A day around now covers every timezone; `sessionOpenDay` below decides.
+        {
+          OR: [
+            { date: { gte: new Date(now.getTime() - 2 * day), lte: new Date(now.getTime() + 2 * day) } },
+            { backdatedAt: { gte: new Date(now.getTime() - 2 * day) } },
+          ],
+        },
+      ],
+    },
+    orderBy: [{ startTime: "asc" }, { id: "asc" }],
+    select: { id: true, date: true, backdatedAt: true, startTime: true, endTime: true, timezone: true, ...sessionLabelSelect(centerId) },
+  });
+  return rows.filter((row) => {
+    const zone = sessionTimeZone(row, centreZone);
+    return dateKey(sessionOpenDay(row, zone)) === zonedClock(now, zone).dayKey;
+  });
 }
 
 export type SellAtError = "notFound" | "noClass" | "codesNotAtSessions" | "sessionsRequired" | "sessionNotFound";
@@ -541,6 +591,7 @@ export type SessionWorkbookSaleLine = {
   amount: number;
   centerShare: number;
   teacherShare: number;
+  paymentMethodId: string;
   methodLabel: string;
   soldAt: Date;
   voided: boolean;
@@ -590,6 +641,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
       amount: true,
       centerShareSnapshot: true,
       teacherShareSnapshot: true,
+      paymentMethodId: true,
       methodLabelSnapshot: true,
       soldAt: true,
       voided: true,
@@ -613,6 +665,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
     amount: row.amount,
     centerShare: row.centerShareSnapshot,
     teacherShare: row.teacherShareSnapshot,
+    paymentMethodId: row.paymentMethodId,
     methodLabel: row.methodLabelSnapshot,
     soldAt: row.soldAt,
     voided: row.voided,

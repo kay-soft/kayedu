@@ -5,6 +5,7 @@ import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
 import { AuthCard } from "@/components/shared/auth-card";
 import { LinkButton } from "@/components/shared/link-button";
 import { getCurrentUser } from "@/lib/auth/session";
+import { accountTabPath } from "@/lib/account-tabs";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 
@@ -39,7 +40,7 @@ export default async function AssistantJoinPage() {
         />
         <p className="text-xs text-text-muted">{t("howToGet")}</p>
         {user ? (
-          <LinkButton href={ROUTES.account} variant="ghost" className="w-full text-text-secondary">
+          <LinkButton href={accountTabPath("assistants")} variant="ghost" className="w-full text-text-secondary">
             {t("backToAccount")}
           </LinkButton>
         ) : null}

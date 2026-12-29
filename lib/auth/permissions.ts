@@ -65,6 +65,11 @@ export const PERMISSIONS = [
   // and never set them (the ceiling below).
   "payment.discount",
   "session.discount",
+  // BUG1B (D-BUG1B-4) — "Correct a payment method": how a recorded amount was
+  // paid, never how much. On by default for OWNER, MANAGER, RECEPTIONIST and
+  // ACCOUNTANT. The right to record that kind of money is needed as well
+  // (`mayCorrectMethod`, lib/method-correction.ts). Never a teacher's (the ceiling).
+  "payment.method.correct",
   // Workbooks (Y13, D-Y13) — a teacher's workbooks the branch keeps and
   // sells. `workbook.view`: the list and a workbook's page (OWNER, MANAGER,
   // RECEPTIONIST, ACCOUNTANT in the baseline). `workbook.manage`: create,
@@ -97,6 +102,13 @@ export const PERMISSIONS = [
   // the authority (lib/db/assessments.ts); this cell is the Owner's switch.
   // Never grantable to a centre staff role (the ceiling below).
   "assessment.manage.own",
+  // BUG5 (D-BUG5-1) — "Add and remove students in own classes": from their own
+  // class or session, a teacher adds a student of the branch (by exact code or
+  // full phone, or one they already teach there), registers a new one, or takes
+  // one off the class. Never money, and never a class that is not theirs
+  // (lib/db/teacher-students.ts). On by default for the Teacher role; the
+  // Owner's switch. Above every centre staff role's ceiling.
+  "student.manage.own",
   // Trust
   "audit.view",
   // Parent access (M16, F3 — OD-6 decided): from a student's page, generate
@@ -141,7 +153,8 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
  * The teacher portal's own cells (D-W30, Y13, AA9 — T5): a teacher's own exams
  * and homework, own workbooks, own analytics ("View own analytics"), own class
  * and session requests ("Submit class/session requests") and own class
- * reservations ("Manage own class reservations"). TEACHER-only: above every
+ * reservations ("Manage own class reservations"), and the students of their own
+ * classes ("Add and remove students in own classes", BUG5). TEACHER-only: above every
  * centre staff role's ceiling, so the matrix shows them in the Teacher column
  * only and a stored row for another role never takes effect (the AA9
  * migration deleted those rows). OWNER is untouched — it holds every
@@ -153,6 +166,8 @@ export const TEACHER_ONLY_ACTIONS: readonly Permission[] = [
   "analytics.own.view",
   "changeRequest.create",
   "reservation.manage.own",
+  // BUG5: the branch's staff have `student.manage` and `class.manage` for it.
+  "student.manage.own",
 ];
 
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
@@ -165,6 +180,8 @@ const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
     "session.hours.change",
     "payment.discount",
     "session.discount",
+    // BUG1B: nor corrects how a branch's money was paid.
+    "payment.method.correct",
     "workbook.view",
     "workbook.manage",
     "workbook.sell",
@@ -323,6 +340,7 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "payment.refund",
   "payment.discount",
   "session.discount",
+  "payment.method.correct",
   "settlement.manage",
   "expense.manage",
   "analytics.center.view",
@@ -344,11 +362,12 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
     "session.close",
     "attendance.record",
     "payment.record",
+    "payment.method.correct",
     "student.manage",
     "workbook.view",
     "workbook.sell",
   ],
-  ACCOUNTANT: ["analytics.center.view", "expense.manage", "workbook.view"],
+  ACCOUNTANT: ["analytics.center.view", "expense.manage", "workbook.view", "payment.method.correct"],
   TEACHER: [
     "analytics.own.view",
     "changeRequest.create",
@@ -356,6 +375,7 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
     "reservation.manage.own",
     "assessment.manage.own",
     "workbook.own.view",
+    "student.manage.own",
   ],
 };
 

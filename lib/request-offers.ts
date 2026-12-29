@@ -44,12 +44,13 @@ export const REQUEST_CHANGE_FIELDS = [
   "cut",
   "maxStudents",
   "bookingMode",
-  "bookingSeats",
+  // Which kind of session (BUG7), and a revision's or an exam's settings.
   "revision",
 ] as const;
 export type RequestChangeField = (typeof REQUEST_CHANGE_FIELDS)[number];
 
-export type OfferRevision = { seatLimit: number | null; bookingMode: RequestBookingMode; maxBookingSeats: number | null };
+/** A revision's or an exam's settings; which of the two it is, is the offered request's own `kind`. */
+export type OfferRevision = { seatLimit: number | null; bookingMode: RequestBookingMode };
 
 /** What only the branch sets, stored beside the request's own shape in `counterPayload.offer`. */
 export type RequestOffer = {
@@ -63,8 +64,10 @@ export type RequestOffer = {
   maxStudents: number | null;
   termId: string | null;
   revision: OfferRevision | null;
-  /** A class revision's own price; null = the class's. */
+  /** On a class, a revision's or an exam's own price; null = the class's. */
   classRevisionPrice: number | null;
+  /** BUG7 — on a class, its own cut; null = the class's. */
+  classRevisionCut: RequestCut | null;
   changed: RequestChangeField[];
   /** The clashes and closed hours the branch accepted with "I understand" (`conflictKey`) — any other stops the teacher's Accept. */
   confirmed: string[];
@@ -79,21 +82,22 @@ const text = (value: unknown) => (typeof value === "string" && value.length > 0 
 const int = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : null);
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
+function readCut(value: unknown): RequestCut | null {
+  const cut = asObject(value);
+  return (cut.type === "FIXED" || cut.type === "PERCENTAGE") && int(cut.value) !== null ? { type: cut.type, value: int(cut.value)! } : null;
+}
+
 /** The one reader of `counterPayload.offer`; null when there is none. */
 export function readRequestOffer(counterPayload: unknown): RequestOffer | null {
   const stored = asObject(counterPayload).offer;
   if (stored === null || typeof stored !== "object") return null;
   const row = asObject(stored);
-  const cut = asObject(row.cut);
   const revision = row.revision === null || row.revision === undefined ? null : asObject(row.revision);
   const mode = revision ? text(revision.bookingMode) : null;
   return {
     roomId: text(row.roomId),
     extraRoomIds: strings(row.extraRoomIds),
-    cut:
-      (cut.type === "FIXED" || cut.type === "PERCENTAGE") && int(cut.value) !== null
-        ? { type: cut.type, value: int(cut.value)! }
-        : null,
+    cut: readCut(row.cut),
     acceptsNewStudents: row.acceptsNewStudents !== false,
     overCapacityEnabled: row.overCapacityEnabled === true,
     maxStudents: int(row.maxStudents),
@@ -102,10 +106,10 @@ export function readRequestOffer(counterPayload: unknown): RequestOffer | null {
       ? {
           seatLimit: int(revision.seatLimit),
           bookingMode: mode === "OFF" || mode === "APPROVAL" ? mode : "INSTANT",
-          maxBookingSeats: int(revision.maxBookingSeats),
         }
       : null,
     classRevisionPrice: int(row.classRevisionPrice),
+    classRevisionCut: readCut(row.classRevisionCut),
     changed: REQUEST_CHANGE_FIELDS.filter((field) => strings(row.changed).includes(field)),
     confirmed: strings(row.confirmed),
     member: row.member === true,
@@ -182,7 +186,6 @@ export type OfferedClass = Rooms & {
   price: number;
   cut: RequestCut;
   sessionBookingMode: RequestBookingMode | null;
-  maxBookingSeats: number | null;
   overCapacityEnabled: boolean;
   maxStudents: number | null;
 };
@@ -208,7 +211,6 @@ export function classRequestChanges(
     cut: shownCut !== null && (shownCut.type !== offered.cut.type || shownCut.value !== offered.cut.value),
     maxStudents: offered.overCapacityEnabled,
     bookingMode: asked.sessionBookingMode !== null && asked.sessionBookingMode !== offered.sessionBookingMode,
-    bookingSeats: asked.sessionBookingMode !== null && asked.maxBookingSeats !== offered.maxBookingSeats,
   });
 }
 
@@ -216,9 +218,13 @@ export type OfferedSession = Rooms & {
   date: string;
   startTime: string;
   endTime: string;
+  /** Which kind of session the branch saved (BUG7). */
+  kind: SessionRequestDetails["kind"];
   revision: OfferRevision | null;
-  /** A class revision's own price; null = the class's. */
+  /** On a class, a revision's or an exam's own price; null = the class's. */
   classRevisionPrice: number | null;
+  /** On a class, its own cut; null = the class's. */
+  classRevisionCut: RequestCut | null;
   /** A one-time session's own terms; null for an extra session on a class. */
   oneOff: {
     educationSystemId: string | null;
@@ -229,12 +235,14 @@ export type OfferedSession = Rooms & {
   } | null;
 };
 
-/** `ofClass` — the class an extra session is on: its rooms and price are what the teacher asked for when they named none. */
+const sameCut = (a: RequestCut, b: RequestCut) => a.type === b.type && a.value === b.value;
+
+/** `ofClass` — the class an extra session is on: its rooms, price and cut are what the teacher asked for when they named none. */
 export function sessionRequestChanges(
   asked: SessionRequestDetails,
   shownCut: RequestCut | null,
   offered: OfferedSession,
-  ofClass: (Rooms & { price: number }) | null,
+  ofClass: (Rooms & { price: number; cut: RequestCut }) | null,
 ): RequestChangeField[] {
   const rooms = wishOf(asked) ?? ofClass;
   const { oneOff, revision } = offered;
@@ -247,12 +255,15 @@ export function sessionRequestChanges(
     subject: oneOff !== null && asked.subjectId !== oneOff.subjectId,
     price: oneOff
       ? asked.proposedPrice !== oneOff.price
-      : offered.classRevisionPrice !== null && offered.classRevisionPrice !== (asked.proposedPrice ?? ofClass?.price ?? null),
-    cut: oneOff !== null && shownCut !== null && (shownCut.type !== oneOff.cut.type || shownCut.value !== oneOff.cut.value),
-    // A revision's settings are the branch's: the teacher sees any it moved off the dialog's own (no limit, instant booking, no cap).
+      : ofClass !== null && (offered.classRevisionPrice ?? ofClass.price) !== (asked.proposedPrice ?? ofClass.price),
+    cut: oneOff
+      ? shownCut !== null && !sameCut(shownCut, oneOff.cut)
+      : ofClass !== null && offered.classRevisionCut !== null && !sameCut(ofClass.cut, offered.classRevisionCut),
+    // Another kind of session, or a revision's or an exam's settings, which are the branch's: the teacher sees any it
+    // moved off the dialog's own (no limit, instant booking).
     revision:
-      asked.revision !== (revision !== null) ||
-      (revision !== null && (revision.seatLimit !== null || revision.bookingMode !== "INSTANT" || revision.maxBookingSeats !== null)),
+      asked.kind !== offered.kind ||
+      (revision !== null && (revision.seatLimit !== null || revision.bookingMode !== "INSTANT")),
   });
 }
 

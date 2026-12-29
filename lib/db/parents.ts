@@ -54,7 +54,7 @@ import { localPersonName, type PersonNameFields } from "../person-name.ts";
  * 4. **A link opens what it was made for (GO3B, D-GO3B-1)** — the student's own
  *    invitation every record of the child, a branch's code that branch's record
  *    alone. The rule and its rows are lib/db/family-access.ts.
- * 5. **Slots** — at most 3 per branch record (the parents who open it + the
+ * 5. **Slots** — at most 2 per branch record (the parents who open it + the
  *    codes waiting for it, D-GO3B-7) and 10 children per parent; the student
  *    is serialized by an advisory lock so parallel requests cannot race past.
  * 6. **Only explicit, audited revocation ends a link** — by the parent or a
@@ -251,7 +251,7 @@ export type FamilyRefusal = { ok: false; error: FamilyError };
 /**
  * "Invite a parent": a PENDING invitation carrying the parent the student
  * declared, and its code — returned once, never stored. Refused for a parent
- * account and a platform admin, and once the student's 3 slots are in use — at
+ * account and a platform admin, and once the student's 2 slots are in use — at
  * any of their branches, since it opens them all (`studentSlotsInUse`).
  */
 export async function issueStudentInvitation(
@@ -291,6 +291,9 @@ export async function issueStudentInvitation(
 /**
  * "New code" on one of the student's own pending invitations: the old code
  * is revoked and a new one takes the same slot and the same declared parent.
+ * It adds nobody, so it needs no free slot — only a parent place left to accept
+ * it in (BUG3, note 14: a student from before the limit of 2 may have none; the
+ * old code then stays).
  */
 export async function regenerateStudentInvitation(
   db: PrismaClient,
@@ -302,6 +305,9 @@ export async function regenerateStudentInvitation(
       where: { id: input.invitationId, studentUserId: input.studentUserId, source: "STUDENT_INVITE", status: PENDING },
     });
     if (!old) return { ok: false, error: "notFound" } as const;
+    if ((await mostParentsBeside(tx, input.studentUserId, null)) >= FAMILY_LIMITS.parentsPerStudent) {
+      return { ok: false, error: "slotsFull" } as const;
+    }
     const revoked = await tx.familyInvitation.updateMany({
       where: { id: old.id, status: PENDING },
       data: { status: "REVOKED", revokedAt: new Date() },
@@ -361,7 +367,13 @@ export async function issueBranchCode(
       data: { status: "REVOKED", revokedAt: new Date() },
     });
     const record = await familyRecord(tx, input.centerId, profile.id);
-    if (!record || (await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent) {
+    // BUG3 (note 14): a code in place of a waiting one adds nobody; it only needs a place to be accepted in.
+    const full =
+      !record ||
+      (replaced.count > 0
+        ? parentsBeside(record, null) >= FAMILY_LIMITS.parentsPerStudent
+        : (await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent);
+    if (full) {
       // Nothing is half-done: the revocation above rolls back with this refusal.
       throw new SlotsFullRollback();
     }
@@ -795,6 +807,27 @@ export type AccountFamily = {
   slotsUsed: number;
 };
 
+/** Which Family views this person has: the one rule, for the section and for its tab (BUG9). */
+function viewsFrom(person: { admin: boolean; isParent: boolean; studentAccount: boolean; ways: ParentWays; worksSomewhere: boolean }) {
+  const { admin, isParent, studentAccount, ways, worksSomewhere } = person;
+  return {
+    showStudentView: !admin && (studentAccount || (!isParent && !worksSomewhere)),
+    showParentView: !admin && (isParent || ways === "every"),
+  };
+}
+
+/** The views alone, without what they hold: whether Account has a Family tab (BUG9). */
+export async function familyViewsOf(db: Db, userId: string): Promise<Pick<AccountFamily, "showParentView" | "showStudentView">> {
+  const [user, childLinks, studentAccount, ways, membership] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true } }),
+    activeChildLinks(db, userId),
+    isStudentAccount(db, userId),
+    parentWays(db, userId),
+    db.membership.findFirst({ where: { userId, active: true }, select: { id: true } }),
+  ]);
+  return viewsFrom({ admin: user?.isPlatformAdmin ?? false, isParent: childLinks.length > 0, studentAccount, ways, worksSomewhere: membership !== null });
+}
+
 /**
  * Account → Family for the signed-in person. A platform admin gets neither
  * view. A student account gets the student view; a parent, a staff member or
@@ -824,10 +857,13 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
     studentSlotsInUse(db, userId),
   ]);
 
-  const admin = user?.isPlatformAdmin ?? false;
-  const isParent = childLinks.length > 0;
-  const showStudentView = !admin && (studentAccount || (!isParent && !membership));
-  const showParentView = !admin && (isParent || ways === "every");
+  const { showStudentView, showParentView } = viewsFrom({
+    admin: user?.isPlatformAdmin ?? false,
+    isParent: childLinks.length > 0,
+    studentAccount,
+    ways,
+    worksSomewhere: membership !== null,
+  });
   const parents = parentRows.filter(
     (link) => link.source === "STUDENT_INVITE" || records.some((record) => opensRecord(link, record, rowOf(record, link.parentUserId))),
   );

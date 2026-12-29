@@ -1,6 +1,7 @@
 import type { TenantRole } from "@/lib/auth/permissions";
 // Relative: the gate scripts import this file outside Next.
 import { appOrigin } from "./app-origin.ts";
+import type { PlanKey } from "./plans.ts";
 
 /**
  * Locale-less pathnames. Always navigate with the next-intl `Link`/`redirect`
@@ -70,6 +71,10 @@ export const ROUTES = {
    * an ad or a shared link. Static, no data read (`(landing)` route group).
    */
   kayedu: "/kayedu",
+  /** BUG6: its Plans section, and KayEdu's contact page — `contactAbout` opens it with a package chosen. */
+  plans: "/kayedu#plans",
+  contact: "/contact",
+  contactAbout: (plan: PlanKey) => `/contact?plan=${plan}`,
   // GO1 (D-GO1-1): the Terms of Use and the Privacy Policy — public, static, printable.
   terms: "/terms",
   privacy: "/privacy",
@@ -101,6 +106,9 @@ export const ROUTES = {
   centerClasses: "/classes",
   centerClass: (id: string) => `/classes/${id}`,
   // The daily loop: sessions, attendance & payments (M5).
+  // BUG10 (D-BUG10): the branch's nine days, rooms and free times — and the week on paper.
+  centerSchedule: "/schedule",
+  centerSchedulePrint: "/schedule/print",
   centerSessions: "/sessions",
   centerSession: (id: string) => `/sessions/${id}`,
   centerSessionPrint: (id: string) => `/sessions/${id}/print`,
@@ -109,6 +117,8 @@ export const ROUTES = {
   centerAnalytics: "/analytics",
   // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.
   centerAnalyticsDiscounts: "/analytics/discounts",
+  // BUG1B (D-BUG1B-8) — the corrections behind "Money by payment method".
+  centerAnalyticsMethodCorrections: "/analytics/method-corrections",
   centerExpenses: "/expenses",
   centerApprovals: "/approvals",
   centerRefunds: "/refunds",
@@ -134,6 +144,8 @@ export const ROUTES = {
   centerSettingsPaymentMethods: "/settings/payment-methods",
   centerSettingsTerms: "/settings/terms",
   centerSettingsCatalog: "/settings/catalog",
+  /** BUG4: the branch's own requests to KayEdu, on the same page. */
+  centerCatalogRequests: "/settings/catalog#requests",
   centerSettingsCard: "/settings/card",
   // F8: the branch logo.
   centerSettingsBranding: "/settings/branding",
@@ -163,6 +175,8 @@ export const ROUTES = {
   // AA11 (D-AA11-5): the essay-marking queue of one published assessment.
   teacherAssessmentReview: (id: string) => `/teacher/assessments/${id}/review`,
   teacherApprovals: "/teacher/approvals",
+  /** BUG5 (note 31): finds the tab that lists this request of theirs, and goes there. */
+  teacherRequest: (id: string) => `/teacher/requests/${id}`,
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
   /** AA7 (T47) — the slip the branch printed, for the teacher's own settled session. */
@@ -185,6 +199,7 @@ export const ROUTES = {
   teacherWorkspaceSessions: (id: string) => `/teacher/workspaces/${id}/sessions`,
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
+  teacherWorkspaceStudent: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
   // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
   teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,
@@ -229,6 +244,9 @@ export const ROUTES = {
   studentClasses: "/student/classes",
   studentClass: (centerId: string, classId: string) =>
     `/student/classes/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
+  // BUG5 (note 29): one of the student's own sessions, at a branch or a workspace.
+  studentSession: (centerId: string, sessionId: string) =>
+    `/student/sessions/${encodeURIComponent(centerId)}/${encodeURIComponent(sessionId)}`,
   studentAssessments: "/student/assessments",
   studentAssessment: (id: string) => `/student/assessments/${id}`,
   // AA12 (T51): the student's Performance tab.
@@ -243,6 +261,9 @@ export const ROUTES = {
   // Y17 (D-Y17 item 4): the selected child's classes, read-only (`?child=` carries the child).
   parentClasses: "/parent/classes",
   parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
+  // BUG5 (note 29): one of a child's sessions — `child` is the record it is read through.
+  parentSession: (sessionId: string, child: string) =>
+    `/parent/sessions/${encodeURIComponent(sessionId)}?child=${encodeURIComponent(child)}`,
   // AA12 (T50, T51): the selected child's homework and exams (read-only), one of them, and Performance.
   parentAssessments: "/parent/assessments",
   parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,
@@ -256,6 +277,7 @@ export const ROUTES = {
   adminOrganization: (id: string) => `/admin/organizations/${id}`,
   adminPlatform: "/admin/platform",
   adminCatalog: "/admin/catalog",
+  adminCatalogRequests: "/admin/catalog?view=requests",
   // W6 (D-W35): premium for an account, found by its exact email.
   adminTeachers: "/admin/teachers",
   // Y19 (D-Y19): every account (paged, searched, filtered), one account's

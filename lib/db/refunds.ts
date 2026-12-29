@@ -2,6 +2,7 @@ import type { Payment, Prisma, PrismaClient, Refund, SessionAttendanceChange } f
 // Relative imports on purpose — `npm run check:settlements` exercises this
 // module directly, outside the Next.js runtime.
 import { resetAttendanceAfterReversal } from "./attendance-change.ts";
+import { frozenMethod } from "./payment-methods.ts";
 import { lockPaymentRow } from "./payments.ts";
 import {
   ensureSessionOpenOrAutoClose,
@@ -57,7 +58,9 @@ export type RefundPaymentResult =
         | "reasonRequired"
         | "sessionClosed"
         | "sessionCancelled"
-        | "sessionRescheduled";
+        | "sessionRescheduled"
+        // BUG1: not one of this branch's active methods.
+        | "invalidMethod";
     };
 
 /**
@@ -110,6 +113,11 @@ export type RefundPaymentResult =
  * and the flag flips conditionally — a refund racing a void (or a second
  * refund) serializes here, and the loser gets `alreadyVoided`/
  * `alreadyRefunded`, never a second write and never a thrown unique error.
+ *
+ * BUG1 (D-BUG1-1): `paymentMethodId` is how the money was given back — not
+ * always how it was paid. Its name is frozen on the refund. Every screen passes
+ * one; a caller that passes none (the seed's and the gates' older fixtures)
+ * leaves the refund "Not recorded", and it is never filled in from the payment.
  */
 export async function refundPayment(
   tx: Db,
@@ -117,7 +125,7 @@ export async function refundPayment(
   paymentId: string,
   reason: string,
   refundedBy: string,
-  options: SessionWriteOptions = {},
+  options: SessionWriteOptions & { paymentMethodId?: string | null } = {},
 ): Promise<RefundPaymentResult> {
   if (reason.trim().length === 0) return { ok: false, error: "reasonRequired" };
   const located = await tx.payment.findFirst({
@@ -140,6 +148,8 @@ export async function refundPayment(
   if (!payment) return { ok: false, error: "notFound" };
   if (payment.voided) return { ok: false, error: "alreadyVoided" };
   if (payment.refunded) return { ok: false, error: "alreadyRefunded" };
+  const method = options.paymentMethodId ? await frozenMethod(tx, centerId, options.paymentMethodId) : null;
+  if (options.paymentMethodId && !method) return { ok: false, error: "invalidMethod" };
 
   const flipped = await tx.payment.updateMany({
     where: { id: payment.id, centerId, voided: false, refunded: false },
@@ -154,6 +164,7 @@ export async function refundPayment(
       amount: payment.amount,
       centerShareReversed: payment.centerShareSnapshot,
       teacherShareReversed: payment.teacherShareSnapshot,
+      ...method,
       reason: reason.trim(),
       refundedBy,
     },

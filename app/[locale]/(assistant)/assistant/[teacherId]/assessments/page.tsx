@@ -6,18 +6,20 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { assistantAssessmentBranches } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/scope";
 import { AssessmentFilters } from "@/app/[locale]/(teacher)/teacher/assessments/assessment-filters";
 import { EmptyState } from "@/components/shared/empty-state";
+import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { AssessmentList } from "@/components/teacher/assessment-list";
 import { Card, CardContent } from "@/components/ui/card";
-import { getAssistantScope } from "@/lib/auth/assistant-context";
+import { getAssistantScope, getAssistantScopeAfterPremium } from "@/lib/auth/assistant-context";
+import { changeableWithoutPremium } from "@/lib/assessments";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("TeacherAssessments");
@@ -35,6 +37,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * W9 (D-W42 items 7, 9): the teacher's PERSONAL workspaces where `assistantCan`
  * grants the key are listed too, named and tagged Private, and the Branch
  * filter becomes the Source filter (branches, then workspaces).
+ *
+ * BUG6 (D-BUG6-11): once the teacher's premium has ended it lists only what an
+ * assistant with `assessments.manage` can still change — drafts and published
+ * ones that are still open — with no New button and no results.
  */
 export default async function AssistantAssessmentsPage({
   params,
@@ -44,8 +50,9 @@ export default async function AssistantAssessmentsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { teacherId } = await params;
-  const scope = await getAssistantScope(teacherId);
+  const scope = (await getAssistantScope(teacherId)) ?? (await getAssistantScopeAfterPremium(teacherId));
   if (!scope) notFound();
+  const { afterPremium } = scope.acting;
   const query = await searchParams;
   const surface: AssessmentSurface = { kind: "assistant", teacherId };
 
@@ -69,12 +76,12 @@ export default async function AssistantAssessmentsPage({
   const perBranch = await Promise.all(
     listed.map(async (entry) => {
       const rows = (await listTeacherAssessments(prisma, entry.teacher, { type, history: entry.history })).filter(
-        (row) => row.status === "PUBLISHED" || managing.has(entry.branch.centerId),
+        (row) => (row.status === "PUBLISHED" || managing.has(entry.branch.centerId)) && (!afterPremium || changeableWithoutPremium(row, now)),
       );
       return {
         entry,
         rows,
-        progress: await assessmentResultProgress(prisma, actor, entry.teacher, rows.map((row) => row.id), now),
+        progress: afterPremium ? null : await assessmentResultProgress(prisma, actor, entry.teacher, rows.map((row) => row.id), now),
       };
     }),
   );
@@ -83,15 +90,15 @@ export default async function AssistantAssessmentsPage({
       row,
       branchName: entry.branch.centerName,
       branchZone: entry.zone,
-      progress: progress.get(row.id),
+      progress: progress?.get(row.id),
       isPrivate: entry.isPrivate,
     })),
   );
-  const classOptions = [...new Map(all.map((item) => [item.row.classGroupId, item])).values()].map((item) => ({
-    value: item.row.classGroupId,
+  const classOptions = [...new Map(all.flatMap((item) => (item.row.classGroupId ? [[item.row.classGroupId, item] as const] : []))).entries()].map(([classGroupId, item]) => ({
+    value: classGroupId,
     label: withBranch || item.isPrivate
-      ? `${sessionDisplayName(locale, { classGroup: item.row.classGroup })} · ${item.branchName}`
-      : sessionDisplayName(locale, { classGroup: item.row.classGroup }),
+      ? `${sessionDisplayName(locale, assessmentPlaceLabel(item.row))} · ${item.branchName}`
+      : sessionDisplayName(locale, assessmentPlaceLabel(item.row)),
   }));
   const classFilter = classOptions.some((option) => option.value === query.class) ? query.class! : "";
   const entries = all
@@ -105,7 +112,7 @@ export default async function AssistantAssessmentsPage({
         title={t("title")}
         description={tWork("assessmentsSubtitle", { teacher: scope.link.teacherName })}
         action={
-          managing.size > 0 ? (
+          managing.size > 0 && !afterPremium ? (
             // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
             <BottomActionBar>
               <LinkButton variant="default" href={`${assessmentRoutes(surface).newBase}?type=EXAM`}>
@@ -116,6 +123,7 @@ export default async function AssistantAssessmentsPage({
           ) : undefined
         }
       />
+      {afterPremium ? <FormMessage tone="warning">{tWork("afterPremium")}</FormMessage> : null}
       <Card>
         <CardContent className="flex flex-col gap-4">
           <AssessmentFilters
@@ -131,10 +139,10 @@ export default async function AssistantAssessmentsPage({
               <EmptyState
                 icon={<FileQuestion />}
                 title={filtered ? t("emptyFiltered") : t("empty")}
-                description={filtered ? undefined : tWork("assessmentsEmptyHint")}
+                description={filtered || afterPremium ? undefined : tWork("assessmentsEmptyHint")}
               />
             ) : (
-              <AssessmentList entries={entries} showBranch={withBranch} surface={surface} />
+              <AssessmentList entries={entries} showBranch={withBranch} surface={surface} results={!afterPremium} />
             )}
           </ResultsRegion>
         </CardContent>

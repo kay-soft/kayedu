@@ -8,6 +8,7 @@ import {
   removeEnrollmentAction,
   unblockEnrollmentAction,
 } from "@/app/[locale]/(center)/classes/actions";
+import { ROSTER_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { EnrolForm } from "@/components/center/enrol-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
@@ -18,6 +19,7 @@ import { ROUTES } from "@/lib/routes";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeepPlace } from "@/lib/ui/keep-place";
 
 /**
  * Z15 — the lists are card grids that follow the roster card's own width (a
@@ -50,9 +52,9 @@ export type EnrollCandidate = {
 
 /**
  * A class's roster (spec §5 "Reservations / enrollment", "Blocking"): who is
- * actively enrolled, who is blocked from this specific class, and the
- * search-to-enroll surface — capacity and duplicate-enrollment are enforced
- * server-side in `enrollStudentAction`, never trusted from this form. Y8: each
+ * actively enrolled and who is blocked from this specific class. Adding to it
+ * is `EnrolCandidates` below — capacity and duplicate-enrollment are enforced
+ * server-side in `enrollStudentAction`, never trusted from the form. Y8: each
  * candidate's Enrol is the shared `EnrolForm`, with the grade warning step in
  * the row itself and its own errors under it.
  */
@@ -60,14 +62,10 @@ export function ClassRoster({
   classGroupId,
   roster,
   blocked,
-  candidates,
-  query,
 }: {
   classGroupId: string;
   roster: RosterRow[];
   blocked: BlockedRow[];
-  candidates: EnrollCandidate[];
-  query: string;
 }) {
   const t = useTranslations("Classes.roster");
   const tErrors = useTranslations("Classes.errors");
@@ -91,6 +89,9 @@ export function ClassRoster({
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
   const error = removeState.error ?? blockState.error ?? unblockState.error;
+  // BUG3 (note 8): removing, blocking and unblocking keep the place in the list.
+  const rosterRef = useKeepPlace<HTMLUListElement>(roster.length, ROSTER_SEARCH_INPUT_ID);
+  const blockedRef = useKeepPlace<HTMLUListElement>(blocked.length, ROSTER_SEARCH_INPUT_ID);
 
   return (
     <div className="@container flex flex-col gap-6">
@@ -103,7 +104,7 @@ export function ClassRoster({
         {roster.length === 0 ? (
           <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />
         ) : (
-          <ul className={ROSTER_GRID}>
+          <ul ref={rosterRef} className={ROSTER_GRID}>
             {roster.map((row) => (
               <li
                 key={row.enrollmentId}
@@ -160,7 +161,7 @@ export function ClassRoster({
         {blocked.length === 0 ? (
           <EmptyState compact icon={<ShieldOff />} title={t("blockedEmpty")} description={t("blockedEmptyHint")} />
         ) : (
-          <ul className={ROSTER_GRID}>
+          <ul ref={blockedRef} className={ROSTER_GRID}>
             {blocked.map((row) => (
               <li
                 key={row.blockId}
@@ -197,43 +198,56 @@ export function ClassRoster({
           </ul>
         )}
       </div>
+    </div>
+  );
+}
 
-      {/* Candidates come from the URL search on the page — no client fetching. */}
-      {query.trim().length > 0 ? (
-        <div className="border-t border-border pt-4">
-          <p className="mb-2 text-sm font-medium text-text-primary">
-            {t("candidatesTitle")}
-          </p>
-          {candidates.length === 0 ? (
-            <p className="text-sm text-text-muted">{t("noCandidates")}</p>
-          ) : (
-            <ul className={ROSTER_GRID}>
-              {candidates.map((candidate) => (
-                <li
-                  key={candidate.studentProfileId}
-                  className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3 has-[[role=alertdialog]]:col-span-full"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] leading-5 font-medium text-text-primary" title={candidate.name}>
-                      {candidate.name}
-                    </p>
-                    <p className="text-xs text-text-muted" dir="ltr">
-                      {candidate.studentCode}
-                    </p>
-                  </div>
-                  {/* Grows to the row's full width when the grade warning opens in it. */}
-                  <EnrolForm
-                    studentProfileId={candidate.studentProfileId}
-                    classGroupId={classGroupId}
-                    source="class"
-                    className="shrink-0 has-[[role=alertdialog]]:basis-full"
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
+/**
+ * Who the roster search found, directly under the search (BUG3, note 8: they
+ * had been under the whole roster, so a pick showed nothing where the person
+ * was looking). They come from the address on the server — no client fetching.
+ */
+export function EnrolCandidates({
+  classGroupId,
+  candidates,
+  query,
+}: {
+  classGroupId: string;
+  candidates: EnrollCandidate[];
+  query: string;
+}) {
+  const t = useTranslations("Classes.roster");
+  const listRef = useKeepPlace<HTMLUListElement>(candidates.length, ROSTER_SEARCH_INPUT_ID);
+  if (query.trim().length === 0) return null;
+
+  return (
+    <div className="@container">
+      <p className="mb-2 text-sm font-medium text-text-primary">{t("candidatesTitle")}</p>
+      {candidates.length === 0 ? <p className="text-sm text-text-muted">{t("noCandidates")}</p> : null}
+      <ul ref={listRef} className={candidates.length === 0 ? "hidden" : ROSTER_GRID}>
+        {candidates.map((candidate) => (
+          <li
+            key={candidate.studentProfileId}
+            className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3 has-[[role=alertdialog]]:col-span-full"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-[13px] leading-5 font-medium text-text-primary" title={candidate.name}>
+                {candidate.name}
+              </p>
+              <p className="text-xs text-text-muted" dir="ltr">
+                {candidate.studentCode}
+              </p>
+            </div>
+            {/* Grows to the row's full width when the grade warning opens in it. */}
+            <EnrolForm
+              studentProfileId={candidate.studentProfileId}
+              classGroupId={classGroupId}
+              source="class"
+              className="shrink-0 has-[[role=alertdialog]]:basis-full"
+            />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

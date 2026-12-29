@@ -28,19 +28,22 @@ Everything below is in the database (Supabase) unless the last column says other
 | A number KayEdu took off an account | The number, the reason and when | KayEdu staff | |
 | Everyone with an account | The version of the Terms and Privacy Policy they agreed to, and when | The app | |
 | Everyone with an account | Notices inside the app | The app | |
-| Student | Grade, education system, answer to "Are you under 15?" (yes or no; no birth date) | The student | |
-| Student, at each branch | Student code, name, mobile numbers, email, parent's or guardian's name and numbers, grade | The branch, or the student | The student card, at Cloudinary |
+| Student | Grade, education system, answer to "Are you under 15?" (yes or no; no birth date) | The student. When they gave no grade or system and a center's record becomes theirs, that center's are copied to the account; they can change them, and what they chose is never replaced | |
+| Student, at each branch | Student code, name, mobile numbers, email, parent's or guardian's name and numbers, grade, education system | The branch, or the student. If the branch allows it, also a teacher there: name, mobile number, grade and education system only | The student card, at Cloudinary |
 | Student, at each branch | Whether a guardian's consent is needed; if received: how, when, and who recorded or confirmed it | The branch, the student's answer, or a linked parent | The signed paper stays at the branch |
 | Student | Classes, sessions, attendance, bookings, requests, and blocks with their reason | The branch, the teacher, the student | |
-| Student | Payments, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
-| Student | Exam and homework answers, marks, the teacher's comments, how long an exam took | The student, the teacher, an assistant | |
+| Student | Payments and how they were paid, any correction of that, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
+| Student | Exam and homework answers, marks, the teacher's comments, how long an exam took. Also for a student who is not in the teacher's class and took an online exam at one exam session | The student, the teacher, an assistant | |
 | Student | Ratings from 1 to 5. Only a teacher's average is ever shown | The student | |
 | Parent | The children they are linked to, how each link was made, when it ended and why. For each branch: whether they can see its record of the child, since when, through a code, the parent phone (which number) or "My child", and whether the branch removed them and why | The app, the branch, the parent | |
-| Teacher | Subjects, classes, requests, share of each payment, what was paid, public profile | The teacher, the branch | Photo, at Cloudinary |
+| Teacher | Subjects, the subject a branch chooses first for them, classes, requests, share of each payment, what was paid, public profile | The teacher, the branch | Photo, at Cloudinary |
 | Teacher's assistant | Which teacher, and what they are allowed to do | The teacher | |
 | Branch staff | Role, permissions, and a log of important actions | The branch | Signature picture, at Cloudinary |
 | Center and branch | Name, address, phone, logo, opening hours, prices, expenses, what they pay to KayEdu | The branch, KayEdu | Logo and class pictures, at Cloudinary |
 | Any account | KayEdu's own private notes, a suspension and its reason | KayEdu staff | |
+| Branch staff | What a branch writes to KayEdu to ask for a missing subject, grade or education system, KayEdu's answers, and which person wrote each line. The branch reads "KayEdu" and KayEdu reads the branch's name, not a person's | The branch, KayEdu staff | |
+| Owner of a center | When KayEdu changes who owns a center: the new owner's email, the owner before and what was chosen for them, the reason, who started it, and when it was accepted or cancelled | KayEdu staff | |
+| Center and branch | Why KayEdu suspended or reactivated a branch, who did it and when | KayEdu staff | |
 | Every visitor | Network (IP) address, used to stop repeated wrong attempts. Our counters are cleared after about a day | The app | The hosting companies' own logs |
 
 **Not kept:** birth dates, national ID numbers, health information, bank or card numbers, student photos, advertising or tracking cookies.
@@ -52,13 +55,13 @@ Everything below is in the database (Supabase) unless the last column says other
 | Who | What they see |
 |---|---|
 | Branch staff | Their own branch only, as far as their permissions allow. The owner sets the permissions |
-| Teacher | Students in their own classes: name, code, grade, attendance, answers, marks. **Not** a student's phone number inside a branch. In a private workspace, the contacts they typed |
+| Teacher | Students in their own classes: name, code, grade, attendance, answers, marks. **Not** a student's phone number inside a branch. If the branch allows it (on by default, the owner can switch it off): any student of that branch whose **whole** code or **whole** phone number the teacher types, name, code, grade and education system only. In a private workspace, everything about their own students there: the contacts they typed, attendance, payments, exams and marks. They see **Linked** once somebody said a record is theirs, and never whether a number has an account |
 | Teacher's assistant | Only what the teacher allows |
-| Parent the student invited | Their child's schedule, attendance, payments, purchases, homework and visible results, at every place the child studies. Never another child's |
+| Parent the student invited | Their child's schedule, attendance with the check-in time, the teacher's note for students, payments, purchases, homework and visible results, at every place the child studies. Never another child's |
 | Parent linked by a branch (its printed code, the parent phone on its record, or their own "My child") | The same, **at that branch only**. The app never tells them that the child has a record somewhere else, and never tells one branch about another |
-| Student | Their own record |
+| Student | Their own record, with the time they were checked in to a session and what they paid for it |
 | The account that confirmed a mobile number | For each record a center wrote that number on, and that no account has: the center's name and the name on the record. Nothing else until they press "That's me", or, for a parent, "My child" |
-| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. Nothing about a student |
+| Anyone, without an account | Branches and classes that chose to be listed, teachers' names, photos, short profiles and average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same only to its own students, signed in. Nothing about a student |
 | **KayEdu staff** | See section 4 |
 
 ## 4. What KayEdu's own staff can do
@@ -66,6 +69,8 @@ Everything below is in the database (Supabase) unless the last column says other
 The draft Privacy Policy says all of this. Please check that saying it is enough.
 
 - **Open a branch** ("support mode") for up to 60 minutes. They see what the owner sees and can change things, but **not money**, and not a guardian's consent. They must type a reason. What they change is recorded in KayEdu's own log. **The branch does not see that log.**
+- **Look at a branch from KayEdu's own pages**, without opening it: its numbers, its settings, and the log of what its staff did. Each visit is recorded in KayEdu's own log. **The branch is not told** (since December 2026; before that, its own log showed the visit), and the Excel file its owner downloads does not mention it.
+- **Suspend a branch, or change who owns a center.** They must type a reason. The center does not see the reason. The owners are told who the new owner is.
 - **Open a teacher's private workspace**, to give support or check abuse. Read only, with a reason. **The teacher is not told.**
 - **Look at an account:** its details and private notes. They can suspend it, sign it out, or set a temporary password. **They cannot see a password.**
 - **Release a phone number** that now belongs to someone else. They must type a reason. The account is told, and keeps everything except the number.
@@ -78,9 +83,14 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Vercel | Runs the website | Frankfurt, Germany; pages are delivered from servers in other countries too | Yes |
 | Cloudinary | Photos, logos, signatures, class pictures, student cards. Private files, opened by links that stop working after 10 minutes | Outside Egypt. The exact place still has to be confirmed in our account | Yes |
 | Resend | Sending emails | To be confirmed | Not yet |
+| Google (Gmail) | KayEdu's own mailbox, kayyalisoft@gmail.com. It holds the emails people send us and our answers: names, phone numbers, center names, and whatever they write | Not known to us. Outside Egypt | Yes |
 | Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
 | Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |
+
+**The contact form is not a company's, and keeps nothing.** On "Contact us", a person fills in a name, a phone number, a center's name and a note. KayEdu's website does not receive them: the page writes an email, and the person sends it from their own mailbox, or not. Only an email that is sent reaches us.
+
+**"Share on WhatsApp" is not in this table.** For a parent code, the app opens the WhatsApp of the person who pressed it, with a message ready: the student's name, the branch if a branch made the code, the link and the code. KayEdu sends nothing; the person chooses who receives it. Branch staff, and a teacher in their own private workspace, have this button too since December 2026, not only the student.
 
 **So the personal data of Egyptian minors is stored outside Egypt.** We have not checked the data agreement of any of these companies with a lawyer. Any new company gets added to this table and to the Privacy Policy before it is switched on.
 
@@ -98,12 +108,13 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 | 6 | From 15 to 17 | Is the student's own agreement enough, or is a guardian needed too? For which uses? | Nobody is asked, unless the branch says a consent is needed | The sign-up question; the consent form |
 | 7 | Students registered by a branch | A branch can register a student who never opened the app. What must the family be told, and when? | The branch can print the consent form | A notice at registration |
 | 8 | Consent taken back | What must happen to the data? Can a parent do it in the app? | The branch can remove a recorded consent. The parent has to ask the branch | A button for the parent |
-| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent | The parent portal |
+| 9 | Parents | On what basis may a parent see their child's marks, attendance and payments? Does that end at 18? May an older student refuse? | A linked parent sees them: everywhere if the student invited them, at one branch if that branch linked them. The student cannot remove the parent. A student has at most 2 parents; one who had 3 keeps them | The parent portal |
 | 10 | How long | How long may, or must, each kind of record be kept: students who left, attendance, payments, exams, files, logs? | We plan a weekly copy of the whole database, encrypted, kept for three months (`15-backup-and-restore.md`). It has not started. Logs: 30 days for routine actions, 5 years for money, permissions, security, consent and corrections. The rest has no limit | Automatic deletion; the 5 years; the "How long" text |
+| 10b | Emails to KayEdu | How long may we keep an email someone sent to buy a plan or ask a question? May a Gmail mailbox be used for it? | Kept in the mailbox with no limit | The "How long" text; a mailbox on our own domain |
 | 11 | Erasure | When a family asks for deletion, what must go and what may stay, such as money records? How fast? | No erase button. A record with attendance or payments cannot be deleted | An erase or anonymize tool |
 | 12 | Copies | In what form, and how fast, must a person or a center get a copy of their data? | **The owner** of a center can download each branch's records as an Excel file, after typing their password. It is written in the branch's log. Another branch's records, exam answers, pictures, and whether someone has an account are not in it. **A person** (student, parent, teacher) has no such button | A copy for one person |
 | 13 | Breach notice | Who must be told, by whom, how fast, and saying what? What must our contract with a center say? | The draft says we tell the branches concerned | A written breach plan |
-| 14 | KayEdu's access | May KayEdu staff open a branch or a private workspace as in section 4? Must the branch or the teacher be told, before or after? | They are not told. The draft policy says so openly | Support mode; a notice to the teacher |
+| 14 | KayEdu's access | May KayEdu staff open a branch or a private workspace as in section 4? Must the branch or the teacher be told, before or after? | They are not told, also when KayEdu only looks at a branch's page from its own console. The draft policy says so openly | Support mode; a notice to the teacher or the branch |
 | 15 | Agreeing at sign-up | Is one box for both texts enough? May someone under 18 accept the Terms at all? Must people who already have an account agree? | One box, never ticked for the person. A new final version asks everybody once | The sign-up form |
 | 16 | The Terms | Please write the liability section, and confirm the law, the courts, and which language counts | Marked as drafts on the page | `/terms` |
 | 17 | Marketing | Are the public teacher profiles, photos and average ratings allowed as they are? | The teacher adds the photo and profile. The rating is an average | The public pages |
@@ -112,6 +123,9 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 
 - **The parent's identity is not proven.** A parent links with a code from the child or the branch, by the phone number on the child's record as the parent's, or by saying "My child" about a record that holds their number as the student's. A child could give a code to someone who is not their parent, and that person could confirm the consent. Signed paper, handed over in person, is the stronger way. Staff see who confirmed, and can remove it.
 - **The under 15 answer is the student's own word.** Staff can correct it for their branch.
+- **A teacher can check a number at a branch.** Someone who teaches there and types a full phone number learns whether it belongs to a student of that branch, and that student's name, code, grade and education system. It is limited to 60 tries an hour, answers nothing about other branches, and the owner can switch it off. Is that acceptable for children's data, or should only a code work?
+- **A new student registered by a teacher has no consent yet.** The branch is told at once, and the record says that consent is not recorded, as for any student a branch registers.
+- **A private teacher can type any number.** Whoever proves that number is then asked "Is this you?", or "Is this your child?", with the workspace's name, the teacher's name and the name on the record. Nothing is linked until they answer, and the teacher is not told whether the number has an account, nor of a "no".
 - **Accounts older than this feature were never asked.** They show as "Not known yet" until the branch says.
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
@@ -122,7 +136,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 
 ## 8. When the text is approved
 
-1. Fill in the company's facts in `lib/legal.ts`: registered name, commercial registration, address, contact email, data protection contact. **They are empty today,** and the pages show "To be completed".
+1. Fill in the company's facts in `lib/legal.ts`: registered name, commercial registration, address, contact email, data protection contact. **Only the contact email is filled in today,** and the pages show "To be completed".
 2. Put the approved text in both languages in the message files, and set the date it starts.
 3. Add the new version, and change `draft` to `final`. A check refuses a final text with a missing fact.
 4. From then on, each person with an account is asked once to agree, on the next page they open.

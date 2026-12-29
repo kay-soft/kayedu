@@ -21,7 +21,14 @@ import {
 } from "@/lib/db/workspace-workbooks";
 import type { WorkspaceActor } from "@/lib/db/workspace-attendance";
 import { ROUTES } from "@/lib/routes";
-import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
+import { sessionBuyers } from "@/lib/db/session-buyers";
+import type { SessionBuyer } from "@/lib/session-buyers";
+import {
+  parseActionArgs,
+  workspaceSearchArgs,
+  workspaceSessionBuyersArgs,
+  workspaceWorkbookBuyerArgs,
+} from "@/lib/validation/action-args";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   SELL_AT_SESSION_FIELD,
@@ -261,4 +268,16 @@ export async function workspaceSearchWorkbookBuyersAction(workspaceId: string, q
     secondary: row.studentCode,
     href: ROUTES.teacherWorkspaceStudents(access.centerId),
   }));
+}
+
+/** BUG3 (D-BUG3-13) — the students of the session a sale is made at, in the owner's workspace. */
+export async function workspaceSessionWorkbookBuyersAction(workspaceId: string, sessionId: string): Promise<SessionBuyer[]> {
+  const locale = await getLocale();
+  const args = parseActionArgs(workspaceSessionBuyersArgs, [workspaceId, sessionId]);
+  if (!args) return [];
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const access = await resolveWorkspaceAccess(prisma, user.id, args[0]);
+  if (!access) return [];
+  return (await sessionBuyers(prisma, access.centerId, args[1], { locale, ownNamesOnly: true })) ?? [];
 }

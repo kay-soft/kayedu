@@ -7,6 +7,7 @@ import {
   blockStudentAction,
   unblockStudentAction,
 } from "@/app/[locale]/(center)/teachers/actions";
+import { BLOCK_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,7 @@ import { ROUTES } from "@/lib/routes";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeepPlace } from "@/lib/ui/keep-place";
 
 export type BlockedStudent = {
   blockId: string;
@@ -65,60 +67,20 @@ export function BlockList({
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
   const error = blockState.error ?? unblockState.error;
+  const blockedRef = useKeepPlace<HTMLUListElement>(blocked.length, BLOCK_SEARCH_INPUT_ID);
+  const candidatesRef = useKeepPlace<HTMLUListElement>(candidates.length, BLOCK_SEARCH_INPUT_ID);
 
   return (
     <div className="flex flex-col gap-4">
       {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
 
-      {blocked.length === 0 ? (
-        <EmptyState compact icon={<ShieldOff />} title={t("empty")} description={t("emptyHint")} />
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {blocked.map((student) => (
-            <li
-              key={student.blockId}
-              className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="break-words text-sm font-medium text-text-primary">
-                  {student.studentProfileId ? (
-                    <Link
-                      href={ROUTES.centerStudent(student.studentProfileId)}
-                      className="text-brand hover:underline"
-                    >
-                      {student.name}
-                    </Link>
-                  ) : (
-                    student.name
-                  )}
-                </p>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-                  {student.studentCode ? (
-                    <span dir="ltr">{student.studentCode}</span>
-                  ) : null}
-                  {student.reason ? <span>{student.reason}</span> : null}
-                </p>
-              </div>
-
-              <form action={unblockFormAction} className="shrink-0">
-                <input type="hidden" name="locale" value={locale} />
-                <input type="hidden" name="blockId" value={student.blockId} />
-                <SubmitButton variant="outline" className="w-full sm:w-auto">
-                  <UserMinus className="size-4" />
-                  {t("unblock")}
-                </SubmitButton>
-              </form>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {/* Candidates come from the URL search on the page — no client fetching. */}
+      {/* Candidates come from the URL search on the page — no client fetching.
+          BUG3 (note 8): directly under the search, not under the whole list. */}
       {query.trim().length > 0 ? (
         candidates.length === 0 ? (
           <p className="text-sm text-text-muted">{t("noCandidates")}</p>
         ) : (
-          <ul className="flex flex-col gap-2 border-t border-border pt-4">
+          <ul ref={candidatesRef} className="flex flex-col gap-2 border-b border-border pb-4">
             {candidates.map((candidate) => (
               <li
                 key={candidate.studentProfileId}
@@ -174,6 +136,49 @@ export function BlockList({
           </ul>
         )
       ) : null}
+
+      {blocked.length === 0 ? (
+        <EmptyState compact icon={<ShieldOff />} title={t("empty")} description={t("emptyHint")} />
+      ) : (
+        <ul ref={blockedRef} className="flex flex-col gap-2">
+          {blocked.map((student) => (
+            <li
+              key={student.blockId}
+              className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="break-words text-sm font-medium text-text-primary">
+                  {student.studentProfileId ? (
+                    <Link
+                      href={ROUTES.centerStudent(student.studentProfileId)}
+                      className="text-brand hover:underline"
+                    >
+                      {student.name}
+                    </Link>
+                  ) : (
+                    student.name
+                  )}
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
+                  {student.studentCode ? (
+                    <span dir="ltr">{student.studentCode}</span>
+                  ) : null}
+                  {student.reason ? <span>{student.reason}</span> : null}
+                </p>
+              </div>
+
+              <form action={unblockFormAction} className="shrink-0">
+                <input type="hidden" name="locale" value={locale} />
+                <input type="hidden" name="blockId" value={student.blockId} />
+                <SubmitButton variant="outline" className="w-full sm:w-auto">
+                  <UserMinus className="size-4" />
+                  {t("unblock")}
+                </SubmitButton>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

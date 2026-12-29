@@ -60,8 +60,6 @@ export type ClassDef = {
   acceptsNewStudents?: boolean;
   /** F6 single-session booking (U3 seeds three bookable classes); OFF when omitted. */
   sessionBookingMode?: SessionBookingMode;
-  /** F6 per-session booking cap; none when omitted. */
-  maxBookingSeats?: number;
   /** Y6 — "Allow more students than the room holds", with this maximum (0 = no limit). */
   overCapacity?: { maxStudents: number };
   /** Deactivated at the end of the seed, after its history exists. */
@@ -106,6 +104,8 @@ export type BranchDef = {
   staff: StaffDef[];
   /** Teacher keys (see TEACHERS) with a membership at this branch. */
   teachers: string[];
+  /** BUG3: a teacher's default subject at this branch (teacher key → subject). */
+  defaultSubjects?: Record<string, string>;
   rooms: { name: string; capacity: number }[];
   roomLinks: [number, number][];
   /** One extra payment method beyond Cash / InstaPay / Vodafone Cash. */
@@ -224,6 +224,8 @@ const DOWNTOWN: BranchDef = {
     },
   ],
   teachers: ["hesham", "mona", "karim", "yasser", "dina", "tamer"],
+  // BUG3: chosen first on Mona's new classes and sessions here.
+  defaultSubjects: { mona: "Arabic" },
   rooms: [
     { name: "Room 1", capacity: 18 },
     { name: "Room 2", capacity: 18 },
@@ -245,8 +247,8 @@ const DOWNTOWN: BranchDef = {
     { key: "dt-arabic-s3", system: "EG", grade: "Grade 12", subject: "Arabic", teacher: "mona", room: 1, day: 0, start: "17:00", end: "19:00", price: 16_000, share: { type: "PERCENTAGE", value: 20 }, term: "FULL", requiresConfirmation: true },
     { key: "dt-arabic-p6", system: "EG", grade: "Grade 6", subject: "Arabic", teacher: "mona", room: 0, day: 2, start: "14:00", end: "15:30", price: 9_000, share: { type: "PERCENTAGE", value: 15 }, term: "T1" },
     // U3 — the two bookable Downtown classes (single-session attendance, F6):
-    // INSTANT capped at 3 bookings per session, and INSTANT with no cap.
-    { key: "dt-english-p6", system: "EG", grade: "Grade 6", subject: "English", teacher: "karim", room: 1, day: 3, start: "16:00", end: "17:30", price: 10_000, share: { type: "FIXED", value: 3_000 }, term: "FULL", sessionBookingMode: "INSTANT", maxBookingSeats: 3 },
+    // both INSTANT (only the seats limit them — BUG2 removed the booking cap).
+    { key: "dt-english-p6", system: "EG", grade: "Grade 6", subject: "English", teacher: "karim", room: 1, day: 3, start: "16:00", end: "17:30", price: 10_000, share: { type: "FIXED", value: 3_000 }, term: "FULL", sessionBookingMode: "INSTANT" },
     { key: "dt-english-us10", system: "US", grade: "Grade 10", subject: "English", teacher: "karim", room: 0, day: 4, start: "17:00", end: "19:00", price: 20_000, share: { type: "FIXED", value: 4_000 }, term: "FULL", sessionBookingMode: "INSTANT" },
     { key: "dt-physics-s3", system: "EG", grade: "Grade 12", subject: "Physics", teacher: "yasser", room: 2, day: 6, start: "18:30", end: "20:30", price: 18_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL" },
     // Full: takes no new students.
@@ -599,13 +601,12 @@ export const DEV_Y_BAN = {
  *  - **Al Amal Learning Hub** — monthly, started 2 months ago, nothing paid →
  *    Overdue (owner.onboarding's bell says so, and the admin's). Still
  *    ONBOARDING: billing never changes a lifecycle state.
- * The premium price is EGP 500 a month; teacher.premium's premium is one
- * 12-month premium payment (`recordPremiumPayment`, which grants premium
- * through the W6 writer). teacher.expired keeps its lapsed grant, no payment.
+ * teacher.premium's premium is one 12-month payment at the price in
+ * `lib/plans.ts` (`recordPremiumPayment`, which grants premium through the W6
+ * writer and makes it a yearly plan, BUG6). teacher.expired keeps its lapsed grant, no payment.
  * Amounts in piastres.
  */
 export const DEV_Y_BILLING = {
-  premiumMonthlyPrice: 50_000,
   premiumMonths: 12,
   center60: { branch: "downtown", monthlyPrice: 400_000, cycle: "QUARTERLY", startMonthsAgo: 3, graceDays: 7 },
   nokhba: { branch: "nokhba", monthlyPrice: 150_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7, paidThroughDaysAhead: 3 },

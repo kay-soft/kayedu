@@ -10,6 +10,7 @@ import { confirmedPhoneWhere, phoneToConfirm, phoneVerificationOn } from "../aut
 import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { branchRecordsOf, fillStudyFromRecords } from "./account-study.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { bindInvitesToRecords } from "./family-access.ts";
@@ -303,6 +304,8 @@ export async function linkLoginToPerson(
   const linked = await tx.user.updateMany({ where: { id: person.id, authId: null }, data });
   if (linked.count !== 1) return null;
 
+  // BUG3 (note 13): what the branch already wrote about their studies is not asked again.
+  await fillStudyFromRecords(tx, person.id, await branchRecordsOf(tx, person.id));
   await recordAutoLink(tx, person.id, now);
   return tx.user.findUniqueOrThrow({ where: { id: person.id } });
 }
@@ -364,8 +367,9 @@ export async function moveLogin(tx: Prisma.TransactionClient, account: User, per
       ...(!person.firstNameAr && !person.lastNameAr && account.firstNameAr && account.lastNameAr
         ? { firstNameAr: account.firstNameAr, lastNameAr: account.lastNameAr }
         : {}),
-      gradeId: person.gradeId ?? account.gradeId,
-      educationSystemId: person.educationSystemId ?? account.educationSystemId,
+      // BUG3 (note 13): except the study details — what this login chose is never overwritten.
+      gradeId: account.gradeId ?? person.gradeId,
+      educationSystemId: account.educationSystemId ?? person.educationSystemId,
       defaultSubjectId: person.defaultSubjectId ?? account.defaultSubjectId,
       theme: person.theme ?? account.theme,
       // GO3 (D-GO3-8): who is asked "is this you?" goes with the login too.
@@ -812,6 +816,12 @@ export async function linkAccountByHand(
     if (await accountIsSomeone(tx, account.id)) return { ok: false, error: "accountInUse" } as const;
 
     if (!(await moveLogin(tx, account, person))) return { ok: false, error: "accountNotFound" } as const;
+    // BUG3 (note 13): this branch's record fills the study details the account left empty.
+    const record = await tx.studentProfile.findUnique({
+      where: { userId_centerId: { userId: person.id, centerId: params.centerId } },
+      select: { id: true },
+    });
+    if (record) await fillStudyFromRecords(tx, person.id, [{ centerId: params.centerId, studentProfileId: record.id }]);
 
     await writeAuditRow(tx, {
       centerId: params.centerId,

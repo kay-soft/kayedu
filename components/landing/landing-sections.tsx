@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   Lock,
   type LucideIcon,
+  Mail,
   RotateCcw,
   ScanLine,
   Search,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 
 import { ClassCardMock, DeskMock, ParentMock, PaymentMock, TeacherMock } from "@/components/landing/mockups";
+import { PlanCards } from "@/components/landing/plans-section";
 import { LinkButton } from "@/components/shared/link-button";
 import { Badge } from "@/components/ui/badge";
 import { formatNumber } from "@/lib/format";
@@ -43,7 +45,7 @@ import { cn } from "@/lib/utils";
 /**
  * The bands of the `/kayedu` page (Z14, D-Z14), top to bottom: the hero, one
  * band per audience (centres first — the page is written for a centre owner),
- * three pillars, How it works, the FAQ and a closing call to action. Static
+ * three pillars, the plans (BUG6), How it works, the FAQ and a closing call to action. Static
  * server components: no data, no session, no client script of their own (the
  * FAQ is native `<details>`, the entrance motion is CSS — `reveal-rise`,
  * `reveal-on-scroll` in globals.css, off under reduced motion).
@@ -106,6 +108,14 @@ export function Hero() {
                   </a>
                 </li>
               ))}
+              <li>
+                <a
+                  href="#plans"
+                  className="inline-flex min-h-11 items-center rounded-full border border-sidebar-border bg-sidebar-accent/60 px-4 text-sm font-medium text-text-on-dark transition-ui hover:bg-sidebar-accent focus-ring-inverse"
+                >
+                  {t("plans")}
+                </a>
+              </li>
             </ul>
           </nav>
         </div>
@@ -215,7 +225,7 @@ export function ForTeachers() {
   const features: Feature[] = [
     { key: "portal", icon: LayoutGrid },
     { key: "requests", icon: Send },
-    { key: "assessments", icon: ClipboardCheck },
+    { key: "students", icon: UserPlus },
     { key: "earnings", icon: Coins },
   ];
 
@@ -236,6 +246,7 @@ export function ForTeachers() {
             <ul className="grid gap-4 sm:grid-cols-2">
               {(
                 [
+                  { key: "assessments", icon: ClipboardCheck },
                   { key: "privateClasses", icon: Wallet },
                   { key: "assistants", icon: UsersRound },
                 ] as const
@@ -346,6 +357,22 @@ export function Pillars() {
   );
 }
 
+/** BUG6 (D-BUG6-1): what KayEdu costs. `#plans` is where the app's "See plans" links end. */
+export function Plans() {
+  const t = useTranslations("Landing.plans");
+  return (
+    <Band id="plans" labelledBy="plans-title" tone="surface">
+      <div className="flex flex-col gap-8">
+        <div className="reveal-on-scroll">
+          <SectionHeading id="plans-title" kicker={t("kicker")} title={t("title")} lead={t("lead")} />
+        </div>
+        <PlanCards />
+        <p className="text-sm leading-relaxed text-pretty text-text-secondary">{t("howToPay")}</p>
+      </div>
+    </Band>
+  );
+}
+
 export function HowItWorks() {
   const t = useTranslations("Landing.how");
   const tHero = useTranslations("Landing.hero");
@@ -353,14 +380,14 @@ export function HowItWorks() {
   const steps = ["talk", "setup", "open"] as const;
 
   return (
-    <Band labelledBy="how-title" tone="surface">
+    <Band labelledBy="how-title" tone="canvas">
       <div className="flex flex-col gap-8">
         <div className="reveal-on-scroll">
           <SectionHeading id="how-title" title={t("title")} />
         </div>
         <ol className="reveal-on-scroll grid gap-4 md:grid-cols-3">
           {steps.map((step, index) => (
-            <li key={step} className="flex flex-col gap-3 rounded-xl border border-border bg-canvas p-5">
+            <li key={step} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
               <div className="flex items-center gap-3">
                 <span
                   aria-hidden
@@ -396,7 +423,7 @@ export function Faq() {
   const items = ["cost", "online", "privacy", "branches", "language", "teachers", "parents", "install"] as const;
 
   return (
-    <Band labelledBy="faq-title" tone="canvas">
+    <Band labelledBy="faq-title" tone="surface">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:gap-16">
         <div className="reveal-on-scroll">
           <SectionHeading id="faq-title" title={t("title")} />
@@ -429,7 +456,13 @@ export function Closing() {
         </h2>
         <p className="text-base leading-relaxed text-pretty text-text-on-dark-muted">{t("lead")}</p>
         <CallsToAction className="w-full sm:w-auto" />
-        <p className="text-sm leading-relaxed text-pretty text-text-on-dark-muted">{t("contact")}</p>
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-sm leading-relaxed text-pretty text-text-on-dark-muted">{t("contact")}</p>
+          <LinkButton href={ROUTES.contact} variant="outline" className="text-text-primary">
+            <Mail aria-hidden className="size-4" />
+            {t("contactAction")}
+          </LinkButton>
+        </div>
       </div>
     </section>
   );

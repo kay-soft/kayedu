@@ -10,6 +10,7 @@ import {
   workspaceRecordStockAction,
   workspaceSearchWorkbookBuyersAction,
   workspaceSellWorkbookAction,
+  workspaceSessionWorkbookBuyersAction,
   workspaceSessionWorkbookLinkAction,
   workspaceSetSellAtAction,
   workspaceUpdateWorkbookAction,
@@ -39,6 +40,7 @@ export function WorkspaceWorkbookScope({ workspaceId, children }: { workspaceId:
       checkBuyer: (workbookId, studentProfileId, sessionId) =>
         workspaceCheckWorkbookBuyerAction(workspaceId, workbookId, studentProfileId, sessionId),
       searchBuyers: (query) => workspaceSearchWorkbookBuyersAction(workspaceId, query),
+      sessionBuyers: (sessionId) => workspaceSessionWorkbookBuyersAction(workspaceId, sessionId),
       hidden: { workspaceId },
       receiptHref: (workbookId, saleId) => ROUTES.teacherWorkspaceWorkbookReceipt(workspaceId, workbookId, saleId),
       productHref: (kind, workbookId) =>

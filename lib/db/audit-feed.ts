@@ -2,7 +2,9 @@ import type { AttendanceStatus, Prisma, PrismaClient, Role } from "@prisma/clien
 
 // Relative imports on purpose — `npm run check:security` reads the feed
 // directly, outside the Next.js runtime.
-import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
+import { auditCategoryWhere, BRANCH_TRAIL_WHERE, type AuditCategory } from "../audit-categories.ts";
+import { isKayEduAction } from "../audit-sentence.ts";
+import { methodCorrectionViews } from "./method-corrections.ts";
 import { actorNames } from "./payments.ts";
 import { englishName, localPersonName, type PersonNameValues } from "../person-name.ts";
 
@@ -70,6 +72,8 @@ export type AuditEntry = {
    * is not even looked up — and `viaAssistant` is true.
    */
   actorName: Name | null;
+  /** BUG4 (D-BUG4-13): KayEdu's own decision about the branch — never which person there. */
+  byKayEdu: boolean;
   viaAssistant: boolean;
   /** The person the row is about (the paying student; the paid teacher). */
   subjectName: Name | null;
@@ -101,11 +105,11 @@ export async function loadAuditFeed(
   options: AuditFeedOptions = {},
 ): Promise<{ entries: AuditEntry[]; total: number }> {
   // D-W11: centre staff read nothing about assessments, the trail included.
-  // Y20 (D-Y20, the founder's choice): nor KayEdu's support-mode rows — only
-  // the branch's own people's (USER). KayEdu reads those on its own pages.
+  // Y20 (D-Y20, the founder's choice), BUG4 (D-BUG4-13): nor anything that says
+  // KayEdu came in. KayEdu reads those on its own pages.
   const where: Prisma.AuditLogWhereInput = {
+    ...BRANCH_TRAIL_WHERE,
     centerId,
-    actorKind: "USER",
     entityType: { notIn: TEACHER_ONLY_ENTITIES },
     AND: [auditCategoryWhere(filter), ...feedOptionsWhere(options)],
   };
@@ -125,7 +129,13 @@ export async function loadAuditFeed(
   const workbookSaleIds = new Set<string>();
   const stockMovementIds = new Set<string>();
   const workbookTeacherIds = new Set<string>();
+  // BUG1B: a corrected method's old and new name, and why, live on the correction.
+  const correctionIds = new Set<string>();
   for (const { row, after } of parsed) {
+    if (row.action === "payment.method.correct") {
+      const correctionId = str(after?.correctionId);
+      if (correctionId) correctionIds.add(correctionId);
+    }
     if (row.entityType === "WorkbookSale") workbookSaleIds.add(row.entityId);
     if (row.entityType === "WorkbookStockMovement") stockMovementIds.add(row.entityId);
     if (row.action === "workbook.teacher.pay") {
@@ -191,6 +201,7 @@ export async function loadAuditFeed(
         })
       : [],
   ]);
+  const corrections = await methodCorrectionViews(db, centerId, [...correctionIds]);
   const workbookSaleById = new Map(workbookSales.map((sale) => [sale.id, sale]));
   const stockMovementById = new Map(stockMovements.map((movement) => [movement.id, movement]));
   const paymentById = new Map(payments.map((p) => [p.id, p]));
@@ -219,6 +230,7 @@ export async function loadAuditFeed(
     const workbookSale = row.entityType === "WorkbookSale" ? workbookSaleById.get(row.entityId) : undefined;
     const stockMovement = row.entityType === "WorkbookStockMovement" ? stockMovementById.get(row.entityId) : undefined;
     const workbookTeacherId = row.action === "workbook.teacher.pay" ? str(after?.teacherId) : null;
+    const correction = row.action === "payment.method.correct" ? corrections.get(str(after?.correctionId) ?? "") : undefined;
     let reason: string | null = null;
     if (row.action === "payment.void") reason = payment?.voidReason ?? change?.reason ?? null;
     else if (row.action === "payment.refund") reason = refundByPayment.get(row.entityId)?.reason ?? null;
@@ -229,17 +241,19 @@ export async function loadAuditFeed(
     // Y13 — a sale's void reason, and a stock adjustment's reason, live on their records.
     else if (row.action === "workbook.sale.void") reason = workbookSale?.voidReason ?? null;
     else if (stockMovement?.kind === "ADJUSTMENT") reason = stockMovement.note;
+    else if (correction) reason = correction.reason;
     const amountFrom = (value: unknown) => (typeof value === "number" ? value : null);
+    const shown = row.onBehalfOfUserId ?? row.actorUserId;
+    // An actor the branch may not be told the name of is KayEdu's (`actorNames`).
+    const byKayEdu = isKayEduAction(row.action) || (shown !== null && !people.has(shown));
     return {
       id: row.id,
       action: row.action,
       entityType: row.entityType,
       entityId: row.entityId,
       createdAt: row.createdAt,
-      actorName: (() => {
-        const shown = row.onBehalfOfUserId ?? row.actorUserId;
-        return shown ? people.get(shown) ?? null : null;
-      })(),
+      actorName: shown && !byKayEdu ? (people.get(shown) ?? null) : null,
+      byKayEdu,
       viaAssistant: row.onBehalfOfUserId !== null,
       subjectName: settlement
         ? people.get(settlement.teacherId) ?? null
@@ -252,7 +266,7 @@ export async function loadAuditFeed(
         amountFrom(after?.totalAmount) ??
         settlement?.totalAmount ??
         workbookSale?.amount ??
-        (row.action === "workbook.teacher.pay" ? amountFrom(after?.amount) : null) ??
+        (row.action === "workbook.teacher.pay" || row.action === "payment.method.correct" ? amountFrom(after?.amount) : null) ??
         amountFrom(before?.amount),
       reason,
       sessionId: payment?.sessionId ?? change?.sessionId ?? settlement?.sessionId ?? str(after?.sessionId),

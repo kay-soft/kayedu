@@ -38,6 +38,7 @@ import { hoursConflicts } from "./branch-hours.ts";
 import { resolveRoomSet, writeSessionExtraRooms, type RoomSetError } from "./room-sets.ts";
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import { cancelSessionBookings } from "./session-bookings.ts";
+import { moveOnlineExam } from "./assessments.ts";
 import { notifySessionCancelled, notifySessionRescheduled } from "./notifications.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
@@ -461,7 +462,6 @@ export async function rescheduleSession(
           kind: session.kind,
           seatLimit: session.seatLimit,
           bookingMode: session.bookingMode,
-          maxBookingSeats: session.maxBookingSeats,
         },
       });
       await writeSessionExtraRooms(tx, centerId, created.id, extraRoomIds);
@@ -469,6 +469,8 @@ export async function rescheduleSession(
         where: { id: sessionId },
         data: { rescheduledToId: created.id },
       });
+      // BUG7 (D-BUG7-6): its online exam goes with it, by as much as it moved.
+      if (session.kind === "EXAM") await moveOnlineExam(tx, centerId, session, created, centreZone, options.actorUserId ?? null);
       // W1: enrolled students and confirmed bookers are told (old and new
       // time), in this transaction — before the bookings below are cancelled.
       await notifySessionRescheduled(tx, centerId, sessionId, created.id);

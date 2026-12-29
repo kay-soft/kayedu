@@ -33,6 +33,7 @@
  *
  * It needs a reachable database and cleans up after itself.
  */
+import { catalogRequestCases } from "./lib/bug4-cases.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -1882,11 +1883,12 @@ async function main() {
     }),
   );
   const adminActions = readSource(join(root, "app", "[locale]", "(admin)", "admin", "catalog", "actions.ts"));
-  // Y7: five actions now (move a grade up/down joined the four); still one requirePlatformAdmin() each.
+  // Y7: five actions (move a grade up/down joined the four). BUG4 (note 18): six, with KayEdu's
+  // answer to a branch's request. Still one requirePlatformAdmin() each.
   const actionCount = (adminActions.match(/export async function \w+Action/g) ?? []).length;
   check(
     "Every admin catalog Server Action calls requirePlatformAdmin() before anything else",
-    actionCount === 5 && (adminActions.match(/await requirePlatformAdmin\(\)/g) ?? []).length === actionCount,
+    actionCount === 6 && (adminActions.match(/await requirePlatformAdmin\(\)/g) ?? []).length === actionCount,
   );
   // AA4 — what the migration deprecated stays unread, and the one rule stays one.
   const subjectGradeReaders = grepCode(/\bcatalogSubjectGrade\b|\bgradeLinks\b|\bsubjectLinks\b/, runtimeCode);
@@ -1979,6 +1981,7 @@ async function main() {
 }
 
 main()
+  .then(() => catalogRequestCases(prisma, check))
   .catch((error) => {
     console.error(error);
     failures += 1;

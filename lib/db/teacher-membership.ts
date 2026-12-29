@@ -95,6 +95,12 @@ export type TeacherMembershipOptions = {
    * own flag.
    */
   isTrustedTeacher?: boolean;
+  /**
+   * BUG3 (note 16): the subject this branch's new classes and sessions start
+   * with, kept on this branch's membership — never on the person's own account.
+   * The caller checked that the branch offers it.
+   */
+  defaultSubjectId?: string | null;
 };
 
 /**
@@ -117,6 +123,9 @@ async function privilegedRefusal(
 export function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002";
 }
+
+const subjectData = (options: TeacherMembershipOptions) =>
+  options.defaultSubjectId ? { defaultSubjectId: options.defaultSubjectId } : {};
 
 const trustedData = (options: TeacherMembershipOptions) =>
   options.isTrustedTeacher === undefined ? {} : { isTrustedTeacher: options.isTrustedTeacher };
@@ -183,6 +192,7 @@ export async function addTeacherMembership(
         joinedAt: new Date(),
         ...local,
         ...trustedData(options),
+        ...subjectData(options),
       }),
     });
     await writeAuditRow(tx, {
@@ -216,7 +226,7 @@ export async function addTeacherMembership(
   if (existing) {
     await tx.membership.updateMany({
       where: scopedWhere(centerId, { id: existing.id }),
-      data: { active: true, joinedAt: existing.joinedAt ?? new Date(), ...local },
+      data: { active: true, joinedAt: existing.joinedAt ?? new Date(), ...local, ...subjectData(options) },
     });
     await writeAuditRow(tx, {
       centerId,
@@ -237,6 +247,7 @@ export async function addTeacherMembership(
       joinedAt: new Date(),
       ...local,
       ...trustedData(options),
+      ...subjectData(options),
     }),
   });
   await writeAuditRow(tx, {

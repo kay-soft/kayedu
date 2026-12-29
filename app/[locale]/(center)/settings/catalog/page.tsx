@@ -1,10 +1,8 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
-import {
-  CatalogSection,
-  type CatalogPickOption,
-  type CatalogSelectionItem,
-} from "@/components/settings/catalog-section";
+import type { CatalogPickEntry } from "@/components/settings/catalog-picker";
+import { CatalogRequestsCard } from "@/components/settings/catalog-requests";
+import { CatalogSection, type CatalogSelectionItem } from "@/components/settings/catalog-section";
 import { SectionHeader } from "@/components/shared/section-header";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -15,8 +13,11 @@ import {
   listCatalogGrades,
   listCatalogSubjects,
 } from "@/lib/db/catalog";
+import { listCenterCatalogRequests } from "@/lib/db/catalog-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { limitValue } from "@/lib/limits";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 
 /**
  * The academic catalog (M13, R8; docs/00-master-product-spec.md §4.1 item 10).
@@ -24,9 +25,8 @@ import { scoped } from "@/lib/db/scoped";
  * display names (Arabic and English) for a pick, an education system's default
  * price and cut (AA4, T20), and where it teaches a subject (AA4, T11 — everywhere
  * unless limited to chosen grades and/or systems). It cannot add or
- * correct a global entry, and there is no suggestion path: a centre that needs
- * an entry contacts the platform, and a platform admin adds it at
- * `/admin/catalog`.
+ * correct a global entry: it asks KayEdu for a missing one here (BUG4,
+ * D-BUG4-3), and a platform admin adds it at `/admin/catalog`.
  */
 export default async function CatalogPage() {
   const ctx = await getTenantContext("center");
@@ -47,6 +47,8 @@ export default async function CatalogPage() {
     allSystems,
     allGrades,
     allSubjects,
+    requests,
+    requestLimit,
   ] = await Promise.all([
     db.educationSystems.list(),
     db.grades.list(),
@@ -54,7 +56,10 @@ export default async function CatalogPage() {
     listCatalogEducationSystems(prisma),
     listCatalogGrades(prisma),
     listCatalogSubjects(prisma),
+    listCenterCatalogRequests(prisma, ctx.center.id),
+    limitValue("openCatalogRequests"),
   ]);
+  const mayAsk = requests.open.length < requestLimit;
 
   const selectedSystemIds = new Set(centerSystems.map((s) => s.id));
   const selectedGradeIds = new Set(centerGrades.map((g) => g.id));
@@ -120,15 +125,9 @@ export default async function CatalogPage() {
     systems: centerSystems.map((s) => ({ value: s.id, label: s.name })),
   };
 
-  const systemPickOptions: CatalogPickOption[] = allSystems
-    .filter((s) => !selectedSystemIds.has(s.id))
-    .map((s) => ({ value: s.id, label: catalogLabel(locale, s) }));
-  const gradePickOptions: CatalogPickOption[] = allGrades
-    .filter((g) => !selectedGradeIds.has(g.id))
-    .map((g) => ({ value: g.id, label: catalogLabel(locale, g) }));
-  const subjectPickOptions: CatalogPickOption[] = allSubjects
-    .filter((s) => !selectedSubjectIds.has(s.id))
-    .map((s) => ({ value: s.id, label: catalogLabel(locale, s) }));
+  // BUG4 (note 17): the whole list, what the branch already has marked.
+  const pickEntries = (all: { id: string; nameAr: string; nameEn: string }[], picked: Set<string>): CatalogPickEntry[] =>
+    all.map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry), added: picked.has(entry.id) }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -137,12 +136,12 @@ export default async function CatalogPage() {
       <CatalogSection
         kind="EDUCATION_SYSTEM"
         items={systemItems}
-        pickOptions={systemPickOptions}
+        pickEntries={pickEntries(allSystems, selectedSystemIds)}
+        mayAsk={mayAsk}
         labels={{
           title: t("educationSystems.title"),
           description: t("educationSystems.description"),
-          pickTitle: t("pickTitle"),
-          pickPlaceholder: t("pickPlaceholder"),
+          pickTitle: t("pick.title.EDUCATION_SYSTEM"),
           empty: t("educationSystems.empty"),
         }}
       />
@@ -150,12 +149,12 @@ export default async function CatalogPage() {
       <CatalogSection
         kind="GRADE"
         items={gradeItems}
-        pickOptions={gradePickOptions}
+        pickEntries={pickEntries(allGrades, selectedGradeIds)}
+        mayAsk={mayAsk}
         labels={{
           title: t("grades.title"),
           description: t("grades.description"),
-          pickTitle: t("pickTitle"),
-          pickPlaceholder: t("pickPlaceholder"),
+          pickTitle: t("pick.title.GRADE"),
           empty: t("grades.empty"),
         }}
       />
@@ -163,16 +162,18 @@ export default async function CatalogPage() {
       <CatalogSection
         kind="SUBJECT"
         items={subjectItems}
-        pickOptions={subjectPickOptions}
+        pickEntries={pickEntries(allSubjects, selectedSubjectIds)}
+        mayAsk={mayAsk}
         scopeOptions={scopeOptions}
         labels={{
           title: t("subjects.title"),
           description: t("subjects.description"),
-          pickTitle: t("pickTitle"),
-          pickPlaceholder: t("pickPlaceholder"),
+          pickTitle: t("pick.title.SUBJECT"),
           empty: t("subjects.empty"),
         }}
       />
+
+      <CatalogRequestsCard {...requests} limit={requestLimit} timeZone={ctx.settings?.timezone ?? DEFAULT_TIMEZONE} />
     </div>
   );
 }

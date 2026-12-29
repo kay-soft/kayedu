@@ -9,6 +9,7 @@ import {
   RevokeInviteButton,
 } from "@/app/[locale]/(teacher)/teacher/assistants/assistant-controls";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
+import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
@@ -24,6 +25,7 @@ import { teacherAssistantsOverview } from "@/lib/db/assistants";
 import { prisma } from "@/lib/db/client";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { DEFAULT_PREMIUM_PLAN } from "@/lib/plans";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.teacher");
@@ -109,6 +111,7 @@ export default async function TeacherAssistantsPage() {
           <CardContent className="flex flex-col gap-2">
             <p className="text-sm text-text-secondary">{t("premiumLapsedNote")}</p>
             <p className="text-sm font-medium text-text-primary">{t("premiumContact")}</p>
+            <ContactKayEduLink plan={DEFAULT_PREMIUM_PLAN} plans />
           </CardContent>
         </Card>
       )}

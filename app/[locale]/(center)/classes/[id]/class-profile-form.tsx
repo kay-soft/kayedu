@@ -10,6 +10,7 @@ import {
   updateClassAction,
 } from "@/app/[locale]/(center)/classes/actions";
 import type { TermOption } from "@/components/center/class-period-fields";
+import { JoiningNotAllowed, JoiningReportNotice, useJoiningConfirmation } from "@/components/center/joining-change";
 import { SessionSyncNotice } from "@/components/center/session-sync-notice";
 import {
   ClassFields,
@@ -17,6 +18,8 @@ import {
   type ClassPlacementInputs,
 } from "@/components/center/class-fields";
 import type { RoomOption } from "@/components/center/room-set-picker";
+import { useRoomsFree } from "@/components/center/use-rooms-free";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import {
   SlotConflictNotice,
   useSlotConflicts,
@@ -29,7 +32,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
-import type { RoomLinkPair } from "@/lib/rooms";
+import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
+import type { WeeklySlotRow } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -48,8 +52,8 @@ const BLOCKER_KEYS = [
   "bookings",
 ] as const;
 
-/** Errors the conflict notice already explains — never shown twice. */
-const CONFLICT_ERRORS = new Set(["scheduleConflict", "conflictsNeedConfirmation"]);
+/** Errors the conflict notice, or the joining confirmation (BUG2), already explains — never shown twice. */
+const EXPLAINED_ERRORS = new Set(["scheduleConflict", "conflictsNeedConfirmation", "joiningNeedsConfirmation", "joiningNotAllowed"]);
 
 type EditClassProps = {
   classGroupId: string;
@@ -64,6 +68,8 @@ type EditClassProps = {
   noneLabel: string;
   canDelete: boolean;
   active: boolean;
+  /** BUG2 — the class's weekly times: the rooms busy at them are red. */
+  slots: WeeklySlotRow[];
 };
 
 /**
@@ -78,6 +84,9 @@ type EditClassProps = {
  * `SlotConflictNotice` as you edit, saving needs one confirmation under WARN,
  * and the notice after a save says what happened to the sessions — including
  * any kept because they already carry records or custom changes.
+ *
+ * Changing how students join answers the requests waiting under the old way
+ * (BUG2, `components/center/joining-change.tsx`), after one confirmation.
  *
  * Delete is allowed only for a class that never ran; otherwise the refusal
  * names what stops it and offers Deactivate instead.
@@ -112,6 +121,7 @@ function EditClassDialogContent({
   noneLabel,
   canDelete,
   active,
+  slots,
 }: EditClassProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("Classes");
   const tCommon = useTranslations("Settings.common");
@@ -120,6 +130,8 @@ function EditClassDialogContent({
   const locale = useLocale();
 
   const [state, formAction, pending] = useGuardedActionState(updateClassAction, IDLE_CLASS_STATE);
+  // BUG2 (note 3): a joining option that answers waiting requests is asked about once, with their number.
+  const joining = useJoiningConfirmation(state, formAction, pending);
   const [deleteState, deleteFormAction] = useGuardedActionState(deleteClassAction, IDLE_CLASS_STATE);
   const [deactivateState, deactivateFormAction] = useGuardedActionState(
     setClassActiveAction,
@@ -138,6 +150,18 @@ function EditClassDialogContent({
     startDate: values.startDate,
     endDate: values.endDate,
   };
+  // BUG2 (note 4): the last answer, while the teacher, rooms and period are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { teacherId, ...current });
+  // BUG2 (note 2): the class's own sessions never count.
+  const roomsFree = useRoomsFree(
+    slots.length > 0 && current.startDate !== "" && current.startDate <= current.endDate
+      ? {
+          rooms: effectiveRoomIds(current.roomId, current.extraRoomIds),
+          request: { kind: "class", slots, startDate: current.startDate, endDate: current.endDate },
+          classGroupId,
+        }
+      : null,
+  );
   const slotConflicts = useSlotConflicts(
     changed && teacherId
       ? {
@@ -152,11 +176,11 @@ function EditClassDialogContent({
           endDate: current.endDate || undefined,
         }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
   );
 
   const fieldError = (name: string) =>
-    state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+    answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined;
 
   return (
     <DialogShell
@@ -165,7 +189,7 @@ function EditClassDialogContent({
       size="wide"
       title={t("editTitle")}
       description={t("editDescription")}
-      formProps={{ action: formAction, noValidate: true }}
+      formProps={{ ...joining.formProps, noValidate: true }}
       cancelLabel={tCommon("cancel")}
       submitLabel={tCommon("save")}
       submitPending={pending}
@@ -180,6 +204,7 @@ function EditClassDialogContent({
                 variant="destructive"
                 formAction={deleteFormAction}
                 formNoValidate
+                data-own-action
                 className="h-11 w-full px-4 sm:w-auto"
               >
                 {tCommon("deleteYes")}
@@ -209,11 +234,13 @@ function EditClassDialogContent({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="id" value={classGroupId} />
+      <SlotQuestionField question={question} />
 
       <div className="flex flex-col gap-3">
-        {state.error && !CONFLICT_ERRORS.has(state.error) ? (
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+        {answer.error && !EXPLAINED_ERRORS.has(answer.error) ? (
+          <FormMessage>{tErrors(answer.error)}</FormMessage>
         ) : null}
+        <JoiningNotAllowed state={state} />
         {deleteState.error === "classInUse" && deleteState.blockers ? (
           <div
             className="flex flex-col gap-3 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg"
@@ -235,6 +262,7 @@ function EditClassDialogContent({
                   variant="outline"
                   formAction={deactivateFormAction}
                   formNoValidate
+                  data-own-action
                   className="h-11 w-full px-4 sm:ms-auto sm:w-auto"
                 >
                   {tCommon("deactivate")}
@@ -255,6 +283,7 @@ function EditClassDialogContent({
             <FormMessage tone="success">{tCommon("saved")}</FormMessage>
           )
         ) : null}
+        <JoiningReportNotice report={state.joined} />
 
         <ClassFields
           idPrefix={`class-${classGroupId}`}
@@ -265,8 +294,9 @@ function EditClassDialogContent({
           roomLinks={roomLinks}
           terms={terms}
           noneLabel={noneLabel}
-          fieldErrors={state.fieldErrors}
+          fieldErrors={answer.fieldErrors}
           onPlacementChange={setPlacement}
+          roomsFree={roomsFree}
           // The clash the edit would cause sits with the fields it concerns.
           placementNotice={
             <SlotConflictNotice
@@ -288,12 +318,12 @@ function EditClassDialogContent({
                 value={teacherId}
                 onValueChange={setTeacherId}
                 required
-                invalid={Boolean(state.fieldErrors?.teacherId)}
+                invalid={Boolean(answer.fieldErrors?.teacherId)}
               />
             </Field>
           }
         />
-
+        {joining.dialog}
       </div>
     </DialogShell>
   );

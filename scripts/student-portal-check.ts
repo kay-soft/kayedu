@@ -43,6 +43,10 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { dateKey, dayMarker, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { calendarGrid, calendarMonthRange, parseCalendarDay, parseCalendarMonth } from "../lib/calendar.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
+import { closedByOption } from "../lib/joining-options.ts";
+import { readSource } from "./lib/source.ts";
+import { studentStudyCases } from "./lib/bug3-cases.ts";
+import { listingCases, ownStudentListingCases, teacherProfileCases } from "./lib/bug4-cases.ts";
 import {
   bookedCalendarEntries,
   childBookedUpcoming,
@@ -81,6 +85,8 @@ import { generalSettingsSchema } from "../lib/validation/settings.ts";
 import { parseExploreFilters } from "../lib/validation/explore.ts";
 import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
 import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
+import { sessionNoteReaderCases, studentSessionCases } from "./lib/bug5-cases.ts";
+import { examScreenCases, examStudentPageCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -551,15 +557,14 @@ async function checkStudentNotesAndLiveSchedule(
   );
   const foreign = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: otherTeacher.id }, note: "x", now: before });
   check("Another teacher at the branch: notFound (only the session's own teacher)", !foreign.ok && foreign.error === "notFound");
-  const elsewhere = await setSessionStudentNote(prisma, { centerId: centerB.id, sessionId: later.id, actor: { kind: "STAFF", userId: teacherA.id }, note: "x", now: before });
+  const elsewhere = await setSessionStudentNote(prisma, { centerId: centerB.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "x", now: before });
   check("Another branch's id finds nothing (centerId-scoped)", !elsewhere.ok && elsewhere.error === "notFound");
   const tooLong = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "x".repeat(501), now: before });
   check("501 characters: tooLong, nothing written", !tooLong.ok && tooLong.error === "tooLong");
   const started = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "late note", now: NOW });
-  const staffStarted = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "STAFF", userId: otherTeacher.id }, note: "late note", now: NOW });
   check(
-    "Read-only after the start, for everyone (the teacher and branch staff alike): started",
-    !started.ok && started.error === "started" && !staffStarted.ok && staffStarted.error === "started" &&
+    "Read-only after the start, for the session's own teacher too: started",
+    !started.ok && started.error === "started" &&
       (await prisma.session.findUniqueOrThrow({ where: { id: live.id } })).studentNote === null,
   );
   let checkFailed = false;
@@ -1221,8 +1226,8 @@ async function checkCalendar(
 }
 
 /**
- * F5 — the public catalog (lib/db/public-catalog.ts) lists only ACTIVE/GRACE
- * branches with `publicListing`, only active, accepting, not-ended classes,
+ * F5 — the public catalog (lib/db/public-catalog.ts) lists only ONBOARDING,
+ * ACTIVE or GRACE branches (BUG4) with `publicListing`, only active, accepting, not-ended classes,
  * keeps every read branch-scoped, and lets no count leave: seats are a
  * status, and a teacher page is a name, an average and classes.
  */
@@ -1252,12 +1257,13 @@ async function checkPublicCatalog() {
   const suspended = await makeBranch(PUBLIC_SLUGS.suspended, "SUSPENDED");
   const archived = await makeBranch(PUBLIC_SLUGS.archived, "ARCHIVED");
 
-  // Branches: listed and GRACE resolve; everything else is null (a 404).
+  // Branches: listed, GRACE and ONBOARDING resolve; everything else is null (a 404).
   check("a listed ACTIVE branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed)) !== null);
   check("a listed GRACE branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.grace)) !== null);
+  // BUG4 (note 22), OLD -> NEW 1 (given): ONBOARDING is hidden from Explore -> shown when the listing is on.
+  check("a listed ONBOARDING branch resolves by slug", (await publicBranchBySlug(prisma, PUBLIC_SLUGS.onboarding)) !== null);
   const hiddenCases: [string, string][] = [
     ["an unlisted (publicListing off)", PUBLIC_SLUGS.unlisted],
-    ["an ONBOARDING", PUBLIC_SLUGS.onboarding],
     ["a SUSPENDED", PUBLIC_SLUGS.suspended],
     ["an ARCHIVED", PUBLIC_SLUGS.archived],
   ];
@@ -1272,17 +1278,17 @@ async function checkPublicCatalog() {
     if (page * EXPLORE_BRANCH_PAGE_SIZE >= total) break;
   }
   check(
-    "the branch list shows listed and GRACE, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    "the branch list shows listed, GRACE and ONBOARDING, never unlisted / SUSPENDED / ARCHIVED",
     listedSlugs.has(PUBLIC_SLUGS.listed) &&
       listedSlugs.has(PUBLIC_SLUGS.grace) &&
-      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) =>
+      listedSlugs.has(PUBLIC_SLUGS.onboarding) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) =>
         listedSlugs.has(slug),
       ),
   );
   check(
-    "a guest gets no logo key for an unlisted, ONBOARDING, SUSPENDED or ARCHIVED branch",
+    "a guest gets no logo key for an unlisted, SUSPENDED or ARCHIVED branch",
     (await publicBranchLogo(prisma, unlisted.id)) === null &&
-      (await publicBranchLogo(prisma, onboarding.id)) === null &&
       (await publicBranchLogo(prisma, suspended.id)) === null &&
       (await publicBranchLogo(prisma, archived.id)) === null,
   );
@@ -1459,10 +1465,11 @@ async function checkPublicCatalog() {
   );
   const y15Options = new Set((await publicBranchOptions(prisma)).map((option) => option.slug));
   check(
-    "Y15: the Branch filter lists the listed and GRACE branches, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    "Y15: the Branch filter lists the listed, GRACE and ONBOARDING branches, never unlisted / SUSPENDED / ARCHIVED",
     y15Options.has(PUBLIC_SLUGS.listed) &&
       y15Options.has(PUBLIC_SLUGS.grace) &&
-      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
+      y15Options.has(PUBLIC_SLUGS.onboarding) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
   );
   check(
     "Y15: the Explore branch param accepts a slug and drops anything else",
@@ -1471,12 +1478,15 @@ async function checkPublicCatalog() {
       parseExploreFilters({ branch: "" }).branch === undefined,
   );
 
-  // Discover's branch page: any accessible branch (listed or not), never an archived one.
-  const y15Discover = await discoverCenter(prisma, unlisted.id);
+  // BUG4 (note 22: "one rule for both"), OLD -> NEW: Discover read any accessible branch, listed
+  // or not -> it reads the branches Explore shows, no others.
+  const y15Discover = await discoverCenter(prisma, listed.id);
   check(
-    "Y15: Discover's branch page reads an accessible branch's location, listed on Explore or not",
-    y15Discover?.settings?.address === "Unlisted street" &&
-      (await discoverCenterLocation(prisma, unlisted.id)).address === "Unlisted street",
+    "Y15: Discover's branch page reads a listed branch's location, and nothing of an unlisted one",
+    y15Discover?.settings?.address === Y15_ADDRESS &&
+      (await discoverCenterLocation(prisma, listed.id)).address === Y15_ADDRESS &&
+      (await discoverCenter(prisma, unlisted.id)) === null &&
+      (await discoverCenterLocation(prisma, unlisted.id)).address === null,
   );
   check(
     "Y15: Discover's branch page is null for an ARCHIVED or SUSPENDED branch",
@@ -1577,7 +1587,8 @@ async function checkPublicCatalog() {
     y16Ids.has(listedRevision.id) && !y16Ids.has(unlistedRevision.id) && !y16Ids.has(personalRevision.id),
   );
   const ALLOWED_REVISION_KEYS = [
-    "bookingMode", "date", "educationSystem", "endTime", "grade", "id", "price", "seats", "startTime", "subject", "teacherName",
+    // BUG7 (note 33): and which it is, a revision or an exam ("kind").
+    "bookingMode", "date", "educationSystem", "endTime", "grade", "id", "kind", "price", "seats", "startTime", "subject", "teacherName",
     "teacherUserId", "title",
   ].join(",");
   const y16Listed = y16Search.find((item) => item.id === listedRevision.id);
@@ -1798,8 +1809,8 @@ async function checkAccountSeeding(
  * F6 — single-session booking, through the REAL `lib/db/session-bookings.ts`:
  * OFF refuses; INSTANT confirms at once (and only then makes the profile);
  * APPROVAL waits and confirm makes the profile; the last seat cannot be taken
- * twice by two concurrent requests; `maxBookingSeats` caps confirmed
- * bookings; both blocks refuse at request and at confirm; the per-account
+ * twice by two concurrent requests; an old `maxBookingSeats` limits nothing
+ * (BUG2); both blocks refuse at request and at confirm; the per-account
  * cap of 10 open bookings; a started session takes no booking and a pending
  * one expires (nothing written); a student cancels only until start; seats
  * leave as a status; and another branch cannot resolve this branch's booking.
@@ -1968,14 +1979,16 @@ async function checkSessionBookings(
     JSON.stringify(y15Upcoming.map((row) => row.date)),
   );
 
-  // maxBookingSeats caps CONFIRMED bookings under a roomy seat limit.
-  const capped = await bookingClass("INSTANT", { capacity: 10, maxBookingSeats: 1 });
+  // BUG2 (D-BUG2-8), OLD -> NEW (listed): "a booking is refused when the booking
+  // cap is reached" -> "only the seats limit it". The old cap is still stored.
+  const capped = await bookingClass("INSTANT", { capacity: 2, maxBookingSeats: 1 });
   const cappedSession = await session(capped.id);
   const c1 = await book(cappedSession.id, (await makeStudentUser("f6-cap-1")).id);
   const c2 = await book(cappedSession.id, (await makeStudentUser("f6-cap-2")).id);
+  const c3 = await book(cappedSession.id, (await makeStudentUser("f6-cap-3")).id);
   check(
-    "maxBookingSeats: the first booking fits, the next is bookingSeatsFull",
-    c1.ok && !c2.ok && c2.error === "bookingSeatsFull",
+    "BUG2: a class's old booking cap of 1 is not read — both of its 2 seats book, and only the seats refuse the third (sessionFull)",
+    c1.ok && c2.ok && !c3.ok && c3.error === "sessionFull",
   );
 
   // Both blocks, at request and at confirm.
@@ -2101,7 +2114,7 @@ async function checkSessionBookings(
   );
 
   // ── Y16 (D-Y16) — a revision books with its own settings ─────────────────
-  const revisionSession = (seatLimit: number | null, bookingMode: "OFF" | "INSTANT" | "APPROVAL", maxBookingSeats: number | null = null, classGroupId: string | null = null) =>
+  const revisionSession = (seatLimit: number | null, bookingMode: "OFF" | "INSTANT" | "APPROVAL", classGroupId: string | null = null) =>
     prisma.session.create({
       data: scopedData(centerA.id, {
         classGroupId,
@@ -2117,7 +2130,6 @@ async function checkSessionBookings(
         isManual: true,
         seatLimit,
         bookingMode,
-        maxBookingSeats,
       }),
     });
   const y16LastSeat = await revisionSession(1, "INSTANT");
@@ -2133,7 +2145,7 @@ async function checkSessionBookings(
   );
   // A class revision of a class that does not accept new students, with 60 seats over a 1-seat room.
   const y16Closed = await makeClass(centerA.id, teacherA.id, { capacity: 1, acceptsNewStudents: false });
-  const y16Hall = await revisionSession(60, "INSTANT", null, y16Closed.id);
+  const y16Hall = await revisionSession(60, "INSTANT", y16Closed.id);
   const y16Enrolled = await makeStudentUser("y16-enrolled");
   await prisma.classGroup.update({ where: { id: y16Closed.id }, data: { acceptsNewStudents: true } });
   check(
@@ -2375,6 +2387,17 @@ async function checkSessionBookings(
   );
   const rejectedWhenOff = await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, waitingId, teacherA.id));
   check("...a pending booking can still be rejected while the class is OFF", rejectedWhenOff.ok);
+  // D-BUG2-9: My requests tells a person's decline from an option that was switched off.
+  const myRequests = readSource("app/[locale]/(student)/student/reservations/page.tsx");
+  check(
+    "BUG2: My requests says Declined for a person's answer, and Requests closed when staff switched the option off — for a booking and for a class request",
+    bookingDisplayStatus({ ...heldRow, status: "REJECTED", cancelReason: null, resolvedBy: teacherA.id }, new Date()) === "REJECTED" &&
+      bookingDisplayStatus({ ...heldRow, status: "REJECTED", cancelReason: null, resolvedBy: null }, new Date()) === "CLOSED" &&
+      closedByOption({ status: "REJECTED", resolvedBy: null }) &&
+      !closedByOption({ status: "REJECTED", resolvedBy: teacherA.id }) &&
+      !closedByOption({ status: "PENDING", resolvedBy: null }) &&
+      /closedByOption\(reservation\) \? "CLOSED" : reservation\.status/.test(myRequests),
+  );
   const standing = standingBooking.ok
     ? await prisma.sessionBooking.findUniqueOrThrow({ where: { id: standingBooking.booking.id } })
     : null;
@@ -2441,13 +2464,14 @@ Y8 — a staff-made booking: seats, no money, any booking mode, staff cancel`);
     y8SecondSeat.ok && !y8NoSeat.ok && y8NoSeat.error === "sessionFull",
     JSON.stringify(y8NoSeat),
   );
-  const y8Capped = await bookingClass("INSTANT", { maxBookingSeats: 1 });
+  const y8Capped = await bookingClass("INSTANT", { capacity: 2, maxBookingSeats: 1 });
   const y8CappedSession = await session(y8Capped.id, 5);
   await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-1")).profile.id);
-  const y8CapRefused = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  const y8CapPassed = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  const y8Third = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-3")).profile.id);
   check(
-    "Y8: …and the class's single-session seat cap (bookingSeatsFull)",
-    !y8CapRefused.ok && y8CapRefused.error === "bookingSeatsFull",
+    "Y8, BUG2: …and an old booking cap of 1 limits staff no more — only the 2 seats do (sessionFull)",
+    y8CapPassed.ok && !y8Third.ok && y8Third.error === "sessionFull",
   );
 
   // Staff cancel (T7) frees the seat.
@@ -2523,6 +2547,14 @@ G1 — the centre's day at 00:30 Cairo`);
     JSON.stringify({ upcoming: g1Upcoming.length, booked: g1Booked.ok || g1Booked.error, schedule: g1Schedule.length }),
   );
 
+  await studentStudyCases(prisma, check);
+  await listingCases(prisma, check);
+  await ownStudentListingCases(prisma, check);
+  await teacherProfileCases(prisma, check);
+  await studentSessionCases(prisma, check);
+  sessionNoteReaderCases(check);
+  await examStudentPageCases(prisma, check);
+  examScreenCases(check);
   await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 

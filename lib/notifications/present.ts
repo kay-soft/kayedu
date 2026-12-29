@@ -7,11 +7,11 @@ import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
 import { dayMarker } from "@/lib/scheduling";
-import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
@@ -25,6 +25,8 @@ export type PresentedNotification = {
    * and clamped in the bell's panel.
    */
   detail?: { text: string; lang: "ar" | "en" };
+  /** D-BUG2-9: requests were closed, nobody refused this one — not drawn as a refusal. */
+  closed?: boolean;
   /** "5 minutes ago" / a date from a week on. */
   time: string;
   /** ISO, for `<time dateTime>`. */
@@ -77,19 +79,21 @@ export async function presentNotifications(
     const branch = branchRow ? branchName(branchRow, locale) : fallback;
     let text: string;
     let detail: PresentedNotification["detail"];
+    const closed = isClosedNotice(row);
     switch (row.kind) {
       case "ENROLLMENT_APPROVED":
       case "ENROLLMENT_DECLINED": {
         const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
         const className = classGroup ? sessionDisplayName(locale, { classGroup }) : fallback;
-        text = t(`kinds.${row.kind}`, { branch, className });
+        text = closed ? t("enrolmentClosed", { branch, className }) : t(`kinds.${row.kind}`, { branch, className });
         break;
       }
       case "BOOKING_APPROVED":
       case "BOOKING_DECLINED":
       case "SESSION_CANCELLED": {
         const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
-        text = t(`kinds.${row.kind}`, { branch, className: session.name, date: session.date, time: session.time });
+        const values = { branch, className: session.name, date: session.date, time: session.time };
+        text = closed ? t("bookingClosed", values) : t(`kinds.${row.kind}`, values);
         break;
       }
       case "SESSION_RESCHEDULED": {
@@ -124,7 +128,7 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, {
           type: assessment?.type ?? "other",
           title: assessment ? isolate(assessment.title) : fallback,
-          className: assessment ? sessionDisplayName(locale, { classGroup: assessment.classGroup }) : fallback,
+          className: assessment ? sessionDisplayName(locale, assessmentPlaceLabel(assessment)) : fallback,
           branch,
           start: when(assessment?.windowStart),
           end: when(assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline),
@@ -257,6 +261,71 @@ export async function presentNotifications(
         });
         break;
       }
+      // BUG5 (note 31): the branch's answer — which kind of request, and under
+      // it the session or class it was about, as it is now.
+      case "REQUEST_APPROVED":
+      case "REQUEST_DECLINED": {
+        const request = payload.requestId ? subjects.requests.get(payload.requestId) : undefined;
+        text = t(`kinds.${row.kind}`, { type: request?.type ?? "other", branch });
+        const slot = request?.session
+          ? { day: request.session.date, from: request.session.startTime, to: request.session.endTime }
+          : request?.asked
+            ? { day: dayMarker(request.asked.date), from: request.asked.startTime, to: request.asked.endTime }
+            : null;
+        const about = [
+          request?.session ? sessionDisplayName(locale, request.session) : request?.classGroup ? sessionDisplayName(locale, { classGroup: request.classGroup }) : null,
+          slot ? formatDay(slot.day, locale) : null,
+          slot ? formatTimeRange(slot.from, slot.to, locale) : null,
+        ].filter(Boolean);
+        if (about.length > 0) detail = { text: about.join(" · "), lang: locale === "ar" ? "ar" : "en" };
+        break;
+      }
+      // BUG5 (note 25): the teacher and the student by this branch's own records.
+      case "TEACHER_ADDED_TO_CLASS":
+      case "TEACHER_REMOVED_FROM_CLASS":
+      case "TEACHER_ADDED_TO_SESSION":
+      case "TEACHER_REGISTERED_STUDENT": {
+        const own = (records: Map<string, string>, id: string | undefined) => (row.centerId && id ? records.get(`${row.centerId}:${id}`) : undefined);
+        const teacher = own(subjects.linkedPeople, payload.teacherUserId);
+        const student = own(subjects.studentRecords, payload.studentProfileId);
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        text = t(`kinds.${row.kind}`, {
+          teacher: teacher ? isolate(teacher) : fallback,
+          student: student ? isolate(student) : fallback,
+          className: classGroup ? sessionDisplayName(locale, { classGroup }) : session.name,
+          date: session.date,
+          time: session.time,
+          branch,
+        });
+        break;
+      }
+      // BUG5 (note 26): "You are no longer in <class> at <branch>".
+      case "CLASS_REMOVED": {
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        text = t("kinds.CLASS_REMOVED", { className: classGroup ? sessionDisplayName(locale, { classGroup }) : fallback, branch });
+        break;
+      }
+      // BUG4 (D-BUG4-3): the entry asked for, in the reader's language — the
+      // admin's names the branch too.
+      case "CATALOG_REQUEST_SENT":
+      case "CATALOG_REQUEST_ADDED":
+      case "CATALOG_REQUEST_REJECTED":
+      case "CATALOG_REQUEST_CHANGES": {
+        const entry = payload.catalogRequestId ? subjects.catalogRequests.get(payload.catalogRequestId) : undefined;
+        text = t(`kinds.${row.kind}`, { entry: entry ? isolate(catalogLabel(locale, entry)) : fallback, branch });
+        break;
+      }
+      // BUG4 (D-BUG4-6): "<name> is now the Owner of <center>".
+      case "OWNER_CHANGED": {
+        const owner = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
+        const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
+        text = t("kinds.OWNER_CHANGED", {
+          name: owner ? isolate(displayName(owner, locale)) : fallback,
+          organization: organization ? isolate(orgName(organization, locale)) : fallback,
+        });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {
@@ -276,6 +345,7 @@ export async function presentNotifications(
       kind: row.kind,
       text,
       ...(detail ? { detail } : {}),
+      ...(closed ? { closed } : {}),
       time: formatRelativeTime(row.createdAt, now, locale),
       createdAt: row.createdAt.toISOString(),
       unread: row.readAt === null,

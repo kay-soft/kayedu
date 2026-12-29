@@ -4,6 +4,7 @@ import { Prisma, type AttendanceStatus, type EnrollmentStatus, type PrismaClient
 import { enrolmentOverflowsSession, type SessionSeatUsage } from "../capacity.ts";
 import { DEFAULT_TIMEZONE, earliestTodayAnywhere, hasSessionStarted } from "../scheduling.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { isOptionalSession } from "../session-kinds.ts";
 
 /**
  * Who holds a seat in one session (F6, docs/00 §5.1 "Single-session
@@ -60,7 +61,7 @@ export function isBookableNow(
   now: Date,
 ): boolean {
   return (
-    (session.classGroupId !== null || session.kind === "REVISION") &&
+    (session.classGroupId !== null || isOptionalSession(session)) &&
     session.status === "SCHEDULED" &&
     session.closedAt === null &&
     session.rescheduledToId === null &&
@@ -110,6 +111,15 @@ function walkInWhere(centerId: string, sessionIds: string[]): Prisma.SessionAtte
   });
 }
 
+/** Everyone checked in to a revision or an exam session without a booking. */
+function arrivedWhere(centerId: string, sessionIds: string[]): Prisma.SessionAttendeeWhereInput {
+  return scopedWhere(centerId, {
+    sessionId: { in: sessionIds },
+    attendanceStatus: { in: PRESENT_OR_LATE },
+    booking: { is: null },
+  });
+}
+
 /**
  * Y16 (D-Y16) — a revision's seat usage. Enrolment takes no seat in a revision
  * (enrolled students are not expected), so used = CONFIRMED bookings + everyone
@@ -137,11 +147,7 @@ export async function revisionsSeatUsage(
     }),
     db.sessionAttendee.groupBy({
       by: ["sessionId"],
-      where: scopedWhere(centerId, {
-        sessionId: { in: sessionIds },
-        attendanceStatus: { in: PRESENT_OR_LATE },
-        booking: { is: null },
-      }),
+      where: arrivedWhere(centerId, sessionIds),
       _count: { _all: true },
     }),
   ]);
@@ -197,6 +203,53 @@ export async function sessionsSeatUsage(
     sessionIds.map((id) => [
       id,
       { activeEnrollments, confirmedBookings: bookingsBy.get(id) ?? 0, walkIns: walkInsBy.get(id) ?? 0 },
+    ]),
+  );
+}
+
+/**
+ * BUG10 (D-BUG10-7) — the seat usage of a mixed list of sessions (the Schedule's
+ * nine days): each by its own rule above — a class session as
+ * `sessionsSeatUsage`, a revision or an exam as `revisionsSeatUsage`, a
+ * one-time session by its bookings and who came. Four grouped counts whatever
+ * the number of sessions, classes or days.
+ */
+export async function seatUsageOfSessions(
+  db: Db,
+  centerId: string,
+  sessions: readonly { id: string; classGroupId: string | null; kind: string }[],
+): Promise<Map<string, SessionSeatUsage>> {
+  const ids = sessions.map((session) => session.id);
+  const optionalIds = sessions.filter(isOptionalSession).map((session) => session.id);
+  const regularIds = sessions.filter((session) => !isOptionalSession(session)).map((session) => session.id);
+  const classIds = [
+    ...new Set(sessions.flatMap((session) => (session.classGroupId && !isOptionalSession(session) ? [session.classGroupId] : []))),
+  ];
+  const [enrolled, booked, walkIns, arrived] = await Promise.all([
+    db.enrollment.groupBy({
+      by: ["classGroupId"],
+      where: scopedWhere(centerId, { classGroupId: { in: classIds }, status: ACTIVE }),
+      _count: { _all: true },
+    }),
+    db.sessionBooking.groupBy({
+      by: ["sessionId"],
+      where: scopedWhere(centerId, { sessionId: { in: ids }, status: CONFIRMED }),
+      _count: { _all: true },
+    }),
+    db.sessionAttendee.groupBy({ by: ["sessionId"], where: walkInWhere(centerId, regularIds), _count: { _all: true } }),
+    db.sessionAttendee.groupBy({ by: ["sessionId"], where: arrivedWhere(centerId, optionalIds), _count: { _all: true } }),
+  ]);
+  const enrolledBy = new Map(enrolled.map((row) => [row.classGroupId, row._count._all]));
+  const bookedBy = new Map(booked.map((row) => [row.sessionId, row._count._all]));
+  const cameBy = new Map([...walkIns, ...arrived].map((row) => [row.sessionId, row._count._all]));
+  return new Map(
+    sessions.map((session) => [
+      session.id,
+      {
+        activeEnrollments: session.classGroupId && !isOptionalSession(session) ? (enrolledBy.get(session.classGroupId) ?? 0) : 0,
+        confirmedBookings: bookedBy.get(session.id) ?? 0,
+        walkIns: cameBy.get(session.id) ?? 0,
+      },
     ]),
   );
 }

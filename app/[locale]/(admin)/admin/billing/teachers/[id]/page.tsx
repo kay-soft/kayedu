@@ -10,13 +10,13 @@ import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { premiumStatus } from "@/lib/auth/premium";
+import { isYearlyPremium, premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { billingToday } from "@/lib/billing";
-import { premiumMonthlyPrice, teacherBillingDetail } from "@/lib/db/billing";
+import { teacherBillingDetail } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
-import { formatMoney } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 
@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * One account's premium billing (Y21, D-Y21): premium today, paid through,
- * Record premium payment (months × the premium price, which extends premium
+ * Record premium payment (a package of lib/plans.ts, which extends premium
  * through the W6 writer), and every premium payment — voided ones kept and
  * marked. Platform admin only.
  */
@@ -36,10 +36,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
   const { id } = await params;
   const now = new Date();
   const todayIso = billingToday(now);
-  const [result, price] = await Promise.all([
-    teacherBillingDetail(prisma, { actorUserId: admin.id, userId: id, now }),
-    premiumMonthlyPrice(prisma),
-  ]);
+  const result = await teacherBillingDetail(prisma, { actorUserId: admin.id, userId: id, now });
   if (!result.ok || !result.detail) notFound();
   const { row, payments } = result.detail;
   const [locale, t] = await Promise.all([getLocale(), getTranslations("AdminBilling")]);
@@ -64,7 +61,6 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
               userId={row.userId}
               teacherName={name}
               premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
-              price={price}
               todayIso={todayIso}
             />
             <LinkButton href={ROUTES.adminUser(row.userId)} className="w-full sm:w-auto">
@@ -85,8 +81,9 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
           <dl className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1">
               <dt className="text-xs text-text-secondary">{t("teacherPage.premium")}</dt>
-              <dd>
+              <dd className="flex flex-wrap items-center gap-2">
                 <PremiumStatusBadge status={premiumStatus(row, now)} />
+                {isYearlyPremium(row, now) ? <Badge variant="brand">{t("teacherPage.yearly")}</Badge> : null}
               </dd>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -107,9 +104,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
               <dd className="text-sm font-medium text-text-primary">{row.paidThrough ? billingDayLabel(row.paidThrough, locale) : t("teachers.noPayment")}</dd>
             </div>
           </dl>
-          <p className="text-xs text-text-muted">
-            {price === null ? t("premiumPrice.notSet") : t("premiumPrice.value", { price: formatMoney(price, locale) })} · {t("teacherPage.changeOnTeachers")}
-          </p>
+          <p className="text-xs text-text-muted">{t("teacherPage.changeOnTeachers")}</p>
         </CardContent>
       </Card>
 

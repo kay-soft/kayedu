@@ -47,7 +47,7 @@ test("@write AA7: one printed page for ten students with both shares, the payer'
   test.skip(process.env.MEDIA_UPLOADS_ENABLED !== "true", "signatures need picture uploads switched on");
   const db = new PrismaClient();
   const payer = appLocale === "en" ? ("manager" as const) : ("receptionist" as const);
-  const signaturePage = appLocale === "en" ? "/settings/staff" : "/account";
+  const signaturePage = appLocale === "en" ? "/settings/staff" : "/account?tab=signature";
   const fixture = await insertPaidSession(db, uniqueTag(E2E_USER_PREFIX).toLowerCase(), ACCOUNTS[payer].email);
   try {
     const staff = await as(payer);
@@ -88,6 +88,8 @@ test("@write AA7: one printed page for ten students with both shares, the payer'
     await expect(totals).toContainText(msg("Sessions.receipt.teacherShare"));
     await expect(totals).toContainText(formatMoney(fixture.teacherShare, appLocale));
     await expect(manager.locator("[data-receipt-students]").getByRole("listitem")).toHaveCount(10);
+    // BUG1: each student's payment method, beside what they paid.
+    await expect(manager.locator("[data-receipt-students] [data-receipt-method]")).toHaveCount(10);
     await expect(manager.locator("[data-receipt-details]")).toHaveCount(0);
     const signatures = manager.locator("[data-print-signatures]");
     await expect(signatures).toContainText(msg("SessionPrint.paidBy"));
@@ -118,6 +120,9 @@ test("@write AA7: one printed page for ten students with both shares, the payer'
     const slip = teacher.locator("[data-settlement-slip]");
     await expect(slip).toContainText(formatMoney(fixture.teacherShare, appLocale));
     await expect(slip.locator("[data-signature]")).toHaveCount(1);
+    // BUG1: this payout has no part, as one from before BUG1: said, never guessed.
+    await expect(slip).toContainText(msg("Settlements.slip.paidWith"));
+    await expect(slip).toContainText(msg("PaidWith.notRecorded"));
 
     // Another teacher cannot open it.
     const other = await as("teacherShared");

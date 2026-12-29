@@ -106,6 +106,11 @@ import { readSource } from "./lib/source.ts";
 import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } from "../lib/db/support-sessions.ts";
 import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
 import { signatureCases } from "./lib/aa7-cases.ts";
+import { correctMethodPermissionCases } from "./lib/bug1b-cases.ts";
+import { ownerChangeCases } from "./lib/bug4-cases.ts";
+import { accountTabPageCases } from "./lib/bug9-cases.ts";
+import { teacherAddsPermissionCases } from "./lib/bug5-cases.ts";
+import { premiumExamSourceCases } from "./lib/bug6-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -174,6 +179,7 @@ async function main() {
   });
 
   console.log("Permissions engine check");
+  premiumExamSourceCases(check);
 
   // ── 1. Deny-by-default ────────────────────────────────────────────────
   // A brand-new center has zero PermissionGrant rows — nothing was seeded by
@@ -352,6 +358,10 @@ async function main() {
   await checkStaffRemoval(centerA.id, centerB.id);
   // AA7 (T29) — whose signature a person may set.
   await signatureCases(prisma, check);
+  await correctMethodPermissionCases(prisma, check);
+  await ownerChangeCases(prisma, check);
+  await teacherAddsPermissionCases(prisma, check);
+  await accountTabPageCases(prisma, check);
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
@@ -495,6 +505,8 @@ async function checkSupportMode(centerId: string, otherCenterId: string) {
     ],
     "app/[locale]/(center)/expenses/actions.ts": ["createExpenseAction", "voidExpenseAction"],
     "app/[locale]/(center)/workbooks/actions.ts": ["sellWorkbookAction", "voidWorkbookSaleAction", "payWorkbookTeacherAction"],
+    // BUG1B: how a recorded amount was paid.
+    "app/[locale]/(center)/method-correction-actions.ts": ["correctPaymentMethodAction"],
   };
   for (const [file, names] of Object.entries(moneyActions)) {
     const source = readSource(join(ROOT, file));

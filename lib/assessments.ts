@@ -505,6 +505,18 @@ export function hasClosed(assessment: Pick<AssessmentTiming, "type" | "windowEnd
 }
 
 /**
+ * What a teacher without premium can still do something with (BUG6, D-BUG6-9,
+ * D-BUG6-10): a draft, to delete it, and a published one that is still open, to
+ * give it more time. For what a page lists or offers; the writers decide again.
+ */
+export function changeableWithoutPremium(
+  assessment: Pick<AssessmentTiming, "type" | "windowEnd" | "deadline"> & { status: "DRAFT" | "PUBLISHED" },
+  now: Date,
+): boolean {
+  return assessment.status === "DRAFT" || !hasClosed(assessment, now);
+}
+
+/**
  * Joined the class after it closed: they could never have taken it, so it is not
  * shown to them and not counted against them (D-W31, D-W33).
  */

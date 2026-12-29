@@ -95,42 +95,43 @@ export function OwnScheduleNotice({
 }
 
 /**
- * The confirmation half of the warning, over what the last submit answered:
- * the list, the tick (reset whenever the list changes, so one tick never
- * covers a different overlap), and `blocked` — the submit waits for the tick.
+ * The confirmation half of the warning: the list, the tick (reset whenever the
+ * list changes, so one tick never covers a different overlap), and `blocked` —
+ * the submit waits for the tick. The list is what the last submit answered
+ * (`answer`, from `useSlotAnswer`), else what the live check found (`live`).
  *
- * `apply(formData)` posts the tick, and keeps posting it for the rest of this
- * form's life once it was given: the next answer may be the branch engine's
- * own conflict list instead, which replaces this one, and the teacher must not
- * be asked about the same overlap twice.
+ * `apply(formData)` posts the tick, and keeps posting it while the form asks
+ * the same thing (`question`): the next answer may be the branch engine's own
+ * conflict list instead, which replaces this one, and the teacher must not be
+ * asked about the same overlap twice. BUG2: another day or time is another
+ * question — the warning and its tick are gone.
  */
-export function useOwnOverlapConfirmation(state: (OwnOverlapState & { status?: string }) | undefined) {
-  const overlaps = state?.ownOverlaps ?? [];
+export function useOwnOverlapConfirmation(
+  answer: (OwnOverlapState & { status?: string }) | undefined,
+  question: string,
+  live?: OwnOverlapState | null,
+) {
+  const found = answer?.ownOverlaps?.length ? answer : live;
+  const overlaps = found?.ownOverlaps ?? [];
   const key = JSON.stringify(overlaps.map((overlap) => overlap.sessionId));
-  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
+  const [agreed, setAgreed] = useState<{ question: string; key: string } | null>(null);
   // A save went through: a form still on screen (Add slot, a request form)
   // starts over, so its next write is asked about again.
-  const [seen, setSeen] = useState(state);
-  if (state !== seen) {
-    setSeen(state);
-    if (state?.status) {
-      setAcknowledged(false);
-      setConfirmedKey(null);
-    }
+  const [seen, setSeen] = useState(answer);
+  if (answer !== seen) {
+    setSeen(answer);
+    if (answer?.status) setAgreed(null);
   }
-  const confirmed = overlaps.length > 0 && confirmedKey === key;
+  const standing = agreed !== null && agreed.question === question;
+  const confirmed = overlaps.length > 0 && standing && agreed.key === key;
   return {
     overlaps,
-    total: state?.ownOverlapTotal ?? overlaps.length,
+    total: found?.ownOverlapTotal ?? overlaps.length,
     confirmed,
-    setConfirmed: (value: boolean) => setConfirmedKey(value ? key : null),
+    setConfirmed: (value: boolean) => setAgreed(value ? { question, key } : null),
     blocked: overlaps.length > 0 && !confirmed,
     apply: (formData: FormData) => {
-      if (confirmed || acknowledged) {
-        formData.set("confirmOwnOverlap", "on");
-        if (!acknowledged) setAcknowledged(true);
-      }
+      if (confirmed || (standing && overlaps.length === 0)) formData.set("confirmOwnOverlap", "on");
     },
   };
 }

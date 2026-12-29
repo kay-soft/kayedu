@@ -7,6 +7,7 @@ import { localeSchema } from "./auth.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { dateOnlyField } from "./class-period.ts";
 import { mutationIdField } from "./mutation-id.ts";
+import { payoutMethodField } from "./paid-with.ts";
 import { MAX_PIASTRES, parseEgpToPiastres } from "../money.ts";
 
 /**
@@ -50,6 +51,9 @@ export const discountsFilterSchema = dateFilterSchema.extend({
   branch: optionalRef,
 });
 
+/** BUG1B — the Corrected payment methods page: Analytics' own filters, and a branch under the roll-up. */
+export const methodCorrectionsFilterSchema = analyticsFilterSchema.extend({ branch: optionalRef });
+
 /** Expenses reuse the exact same date filter, with no teacher dimension. */
 export const expenseFilterSchema = dateFilterSchema;
 
@@ -87,6 +91,8 @@ export const expenseCreateSchema = z.object({
   // action checks it (lib/db/expenses.ts's `expenseDateError`).
   mutationId: mutationIdField,
   date: dateOnlyField,
+  // BUG1: how it was paid.
+  paymentMethodId: payoutMethodField,
   note: z
     .string()
     .trim()

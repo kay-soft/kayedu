@@ -2,7 +2,7 @@ import type { Payment, Prisma, PrismaClient, Session, SessionCutChange } from "@
 
 // Relative imports on purpose — the gates exercise this module directly,
 // outside the Next.js runtime (like lib/db/payments.ts and lib/db/sessions.ts).
-import { centerCutError, discountedSplit, type CenterCutError } from "../money.ts";
+import { centerCutError, discountedSplit, splitShare, type CenterCutError, type ShareSplit } from "../money.ts";
 import { displayName, localPersonName, type PersonNameValues } from "../person-name.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import { CONFLICT_POLICY, dateKey, decideConflicts, findSessionConflicts } from "../scheduling.ts";
@@ -18,6 +18,7 @@ import {
 import { writeAuditRow } from "./audit-row.ts";
 import { hoursConflicts } from "./branch-hours.ts";
 import { SESSION_DISCOUNT_SELECT } from "./discounts.ts";
+import { carryCorrections, firstMethod } from "./method-corrections.ts";
 import { notifySessionHoursChanged } from "./notifications.ts";
 import {
   recordedDiscount,
@@ -164,6 +165,41 @@ function effectiveCut(row: {
     classCenterShareType: row.classGroup?.centerShareType ?? null,
     classCenterShareValue: row.classGroup?.centerShareValue ?? null,
   });
+}
+
+/**
+ * BUG5 (note 27, D-BUG5-7) — what one student pays for this session, and the
+ * branch's and the teacher's part of it, at the full price (a discount comes off
+ * later). For the session's own teacher and for staff who may see shares; never
+ * for an assistant, a student or a parent.
+ *
+ * While the session can take a payment: the cut the next one freezes. After
+ * that, only what its payments froze (rule 2) — a class's cut of today says
+ * nothing about a session already over — and null when none stands, or when they
+ * were recorded under different cuts (the receipt then lists each).
+ */
+export function pricePerStudent(
+  session: Parameters<typeof effectiveCut>[0] & {
+    priceSnapshot: number;
+    status: string;
+    closedAt: Date | null;
+    rescheduledToId: string | null;
+    attendees: { payments: { voided: boolean; refunded: boolean; priceSnapshot: number; centerShareSnapshot: number; discountCenterPartSnapshot: number }[] }[];
+  },
+): ({ price: number } & ShareSplit) | null {
+  if (session.status !== "CANCELLED" && session.closedAt === null && session.rescheduledToId === null) {
+    const cut = effectiveCut(session);
+    return cut && session.priceSnapshot > 0
+      ? { price: session.priceSnapshot, ...splitShare(session.priceSnapshot, cut.type, cut.value) }
+      : null;
+  }
+  const frozen = session.attendees
+    .flatMap((attendee) => attendee.payments)
+    .filter((payment) => !payment.voided && !payment.refunded)
+    .map((payment) => ({ price: payment.priceSnapshot, centerShare: payment.centerShareSnapshot + payment.discountCenterPartSnapshot }));
+  const [first] = frozen;
+  if (!first || frozen.some((row) => row.price !== first.price || row.centerShare !== first.centerShare)) return null;
+  return { ...first, teacherShare: first.price - first.centerShare };
 }
 
 const STUDENT_NAME_SELECT = {
@@ -425,21 +461,25 @@ async function changeHoursIn(
  * One payment under the new cut: voided with the fixed key, then recorded again
  * through `recordPayment`. It stays the collector's payment (`recordedBy`) —
  * they took the money and gave the discount; the audit rows name who changed
- * the cut.
+ * the cut. BUG1B: the new row is recorded with the method the old one was first
+ * recorded with, then gets the old one's corrections, so it ends on the same
+ * method and its history is not lost (D-BUG1B-7).
  */
 async function resplitPayment(tx: Tx, actor: SessionHoursActor, payment: Payment, now: Date): Promise<void> {
   const voided = await voidPaymentForCutChange(tx, actor.centerId, payment.id, actor.actorUserId);
   if (!voided.ok) throw new Error(`changeSessionHours: payment ${payment.id} could not be voided (${voided.error}).`);
   await auditVoid(tx, actor, voided.payment, voided.adjustedSettlements, "session.cut.change");
+  const first = await firstMethod(tx, payment);
   const recorded = await recordPayment(
     tx,
     actor.centerId,
     payment.sessionAttendeeId,
-    payment.paymentMethodId,
+    first.paymentMethodId,
     payment.recordedBy,
-    { now, replaces: payment },
+    { now, replaces: { ...payment, ...first } },
   );
   if (!recorded.ok) throw new Error(`changeSessionHours: payment ${payment.id} could not be recorded again (${recorded.error}).`);
+  await carryCorrections(tx, actor.centerId, payment.id, recorded.payment.id);
   await writePaymentRecordAudit(tx, actor.centerId, actor.actorUserId, recorded.payment);
 }
 
@@ -482,12 +522,14 @@ export function sessionHoursView(
     scheduledStartTime: string | null;
     originalStartTime: string | null;
     classGroupId: string | null;
+    priceSnapshot: number;
     centerShareType: SessionCut["type"] | null;
     centerShareValue: number | null;
     classGroup: { centerShareType: SessionCut["type"]; centerShareValue: number } | null;
   },
   facts: { live: boolean; activePayments: number; canVoid: boolean; canChangeCut: boolean },
 ): SessionHoursView {
+  const cut = facts.canChangeCut ? effectiveCut(session) : null;
   return {
     sessionId: session.id,
     date: dateKey(session.date),
@@ -495,7 +537,8 @@ export function sessionHoursView(
     endTime: session.endTime,
     scheduledStartTime: scheduledStart(session),
     live: facts.live,
-    cut: facts.canChangeCut ? effectiveCut(session) : null,
+    cut,
+    ...(cut ? { price: session.priceSnapshot } : {}),
     activePayments: facts.activePayments,
     canVoid: facts.canVoid,
   };

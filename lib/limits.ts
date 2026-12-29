@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { prisma } from "./db/client.ts";
 import { logBestEffort } from "./log.ts";
+import { PREMIUM_WORKSPACES } from "./plans.ts";
 
 /**
  * **The limits registry (Z11, D-Z11)** — every rate limit and count cap in
@@ -20,7 +21,7 @@ import { logBestEffort } from "./log.ts";
  *   later) is clamped into it on read, never trusted as-is.
  * - **What it counts** = per account, per client IP, per email, per phone,
  *   per branch or in total, in a fixed window (`windowMs`), or — a cap
- *   (`windowMs: null`) — how many one account may hold at once. The window is
+ *   (`windowMs: null`) — how many one account, or one branch, may hold at once. The window is
  *   not editable; only the count.
  * - **Security floor (D-Z11 item 5):** the limits that protect sign-in, sign-up
  *   and the confirmation email, password reset, phone codes, identity
@@ -41,14 +42,14 @@ import { logBestEffort } from "./log.ts";
  * asserts every key has both.
  */
 
-export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
+export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments" | "catalog";
 /** What one count is attached to. */
 export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "student" | "link" | "total";
 
 export type LimitDefinition = {
   group: LimitGroup;
   per: LimitSubject;
-  /** The fixed window, in ms; `null` = a cap on what one account holds at once. */
+  /** The fixed window, in ms; `null` = a cap on what one account (or one branch, `per`) holds at once. */
   windowMs: number | null;
   default: number;
   min: number;
@@ -74,9 +75,9 @@ function rate(group: LimitGroup, per: LimitSubject, windowMs: number, value: num
   return { group, per, windowMs, default: value, min: 1, max: value * 10, floor: false };
 }
 
-/** A cap on what one account holds at once: 1 … 10× the default. */
-function cap(group: LimitGroup, value: number): CapDefinition {
-  return { group, per: "account", windowMs: null, default: value, min: 1, max: value * 10, floor: false };
+/** A cap on what one account (or one branch) holds at once: 1 … 10× the default. */
+function cap(group: LimitGroup, value: number, per: "account" | "branch" = "account"): CapDefinition {
+  return { group, per, windowMs: null, default: value, min: 1, max: value * 10, floor: false };
 }
 
 /** GO2 (D-GO2): a phone code's digits, minutes and tries (a file the browser may read). */
@@ -141,6 +142,9 @@ export const LIMITS = {
   studentPhoneChangePerStudent: guard("identity", "student", HOUR, 3),
   // GO3: answering "That's me" / "Not me", undoing, sending a new number.
   phoneAnswerPerUser: guard("identity", "account", HOUR, 40),
+  // BUG5 (D-BUG5-2): how often one teacher may look a student of the branch up
+  // by exact code or phone. Codes are short, so trying them one by one is slow.
+  teacherStudentLookupPerUser: guard("identity", "account", HOUR, 60),
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
@@ -174,13 +178,19 @@ export const LIMITS = {
   teachRequestPerIp: rate("teachHere", "ip", DAY, 30),
   // AA14 (U3): which rooms are free, asked as a teacher fills in a request.
   roomAvailabilityPerUser: rate("teachHere", "account", HOUR, 120),
+  // BUG5: students a teacher adds to, registers for or takes off their own classes and sessions.
+  teacherStudentChangePerUser: rate("teachHere", "account", HOUR, 120),
   // W8b, W10, W5: a premium teacher's workspaces.
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),
   workspaceShareCodePerUser: rate("workspaces", "account", DAY, 30),
-  workspaceActive: cap("workspaces", 100),
+  // BUG6 (D-BUG6-4): 25 with premium, 100 while the premium is a yearly plan.
+  workspaceActive: cap("workspaces", PREMIUM_WORKSPACES.standard),
+  workspaceActiveYearly: cap("workspaces", PREMIUM_WORKSPACES.yearly),
   // W3a: autosave and start, per account only (a class shares one Wi-Fi address).
   assessmentWritePerUser: rate("assessments", "account", MINUTE, 120),
+  // BUG4 (D-BUG4-3): requests to KayEdu for a missing catalog entry that one branch has open at once.
+  openCatalogRequests: cap("catalog", 10, "branch"),
 } as const satisfies Record<string, LimitDefinition>;
 
 export type LimitKey = keyof typeof LIMITS;
@@ -192,7 +202,7 @@ export type RateLimitKey = { [K in LimitKey]: (typeof LIMITS)[K] extends RateDef
 export const LIMIT_KEYS = Object.keys(LIMITS) as LimitKey[];
 
 /** The order the console groups them in. */
-export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "phoneCodes", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments"];
+export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "phoneCodes", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments", "catalog"];
 
 export function isLimitKey(key: string): key is LimitKey {
   return Object.prototype.hasOwnProperty.call(LIMITS, key);

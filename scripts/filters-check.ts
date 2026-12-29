@@ -27,6 +27,7 @@ import { analyticsFilterSchema, expenseFilterSchema } from "../lib/validation/an
 import { classListFilterSchema } from "../lib/validation/classes.ts";
 import { dateFilterSchema } from "../lib/validation/date-filter.ts";
 import { sessionListFilterSchema } from "../lib/validation/sessions.ts";
+import { parseSessionDates, sessionListHref } from "../lib/validation/session-list.ts";
 import { teacherSessionTabSchema } from "../lib/validation/teacher.ts";
 
 let failures = 0;
@@ -115,9 +116,29 @@ parses("Sessions: a specific date with every other filter on All", sessionListFi
   status: "",
 });
 
-// Z9 (D-Z09 item 1) old -> new: the teacher's Sessions page lost its date,
-// range, status, grade and search filters; it has Today / Upcoming / Past tabs.
-parses("Teacher sessions: the Upcoming tab", teacherSessionTabSchema, { tab: "upcoming" });
+// BUG8 (note 36, D-BUG8-7) old -> new: Today / Upcoming / Past are gone; the
+// teacher's Sessions page has My sessions and Requested, and a date filter
+// whose bare state is "the next and the last ones".
+parses("Teacher sessions: the Requested tab", teacherSessionTabSchema, { tab: "requested" });
+for (const [name, query, expected] of [
+  ["untouched, every field empty", { range: "", date: "", from: "", to: "" }, "latest"],
+  ["Today", { range: "today", date: "", from: "", to: "" }, "today"],
+  ["Next 30 days", { range: "next30", date: "", from: "", to: "" }, "next30"],
+  ["one day", { range: "date", date: "2026-09-01", from: "", to: "" }, "custom 2026-09-01 2026-09-01"],
+  ["from-to", { range: "range", date: "", from: "2026-09-01", to: "2026-09-06" }, "custom 2026-09-01 2026-09-06"],
+  ["to before from", { range: "range", date: "", from: "2026-09-06", to: "2026-09-01" }, "custom 2026-09-01 2026-09-06"],
+  ["a day that does not exist", { range: "date", date: "2026-02-30" }, "latest"],
+  ["an unknown range", { range: "decade", from: "2026-09-01" }, "latest"],
+  ["an old ?tab=past link", { tab: "past" }, "latest"],
+] as const) {
+  const dates = parseSessionDates(query);
+  const read = dates.kind === "custom" ? `custom ${dates.from} ${dates.to}` : dates.kind;
+  check(`BUG8: a session list's dates: ${name}`, read === expected, read);
+  check(
+    `BUG8: …and its address reads back the same: ${name}`,
+    JSON.stringify(parseSessionDates(Object.fromEntries(new URL(sessionListHref("https://k/x", dates, { class: "c", place: null }, 2)).searchParams))) === JSON.stringify(dates),
+  );
+}
 
 parses("Analytics: a custom range with the teacher filter on All", analyticsFilterSchema, {
   range: "range",
@@ -170,8 +191,9 @@ check(
   !sessionListFilterSchema.safeParse({ range: "decade" }).success,
 );
 check(
-  "Teacher sessions: no tab, or an unknown one, reads as Today (never a broken page)",
-  teacherSessionTabSchema.parse({}).tab === "today" && teacherSessionTabSchema.parse({ tab: "NONSENSE" }).tab === "today",
+  // BUG8 old -> new: "reads as Today" -> "reads as My sessions"; an old link's tab too.
+  "Teacher sessions: no tab, or an unknown one, reads as My sessions (never a broken page)",
+  [{}, { tab: "NONSENSE" }, { tab: "today" }, { tab: "upcoming" }, { tab: "past" }].every((query) => teacherSessionTabSchema.parse(query).tab === "sessions"),
 );
 
 if (failures > 0) {

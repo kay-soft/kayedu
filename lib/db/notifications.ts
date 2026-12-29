@@ -19,6 +19,8 @@ import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
   HIDDEN_NOTICE_KINDS,
+  PLATFORM_KINDS,
+  REQUEST_ANSWER_KINDS,
   REQUESTER_KINDS,
   SELF_KINDS,
   assessmentSoonBounds,
@@ -30,12 +32,14 @@ import {
 import { queueNotificationEmails } from "../notify/email.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { sessionLabelSelect } from "../session-label.ts";
+import { CHECKED_IN_STATUSES, audienceWhere, checkedInWhere, examSessionLabelSelect, type AssessmentPlace } from "./assessment-audience.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
-import { displayName, localDisplayName, type PersonNameFields } from "../person-name.ts";
+import { displayName, localDisplayName, localPersonName, type PersonNameFields, type PersonNameValues } from "../person-name.ts";
+import { isScheduleRequestType, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -118,11 +122,15 @@ export async function notify(tx: Prisma.TransactionClient, inputs: NotificationI
 
 // ── Producers (v1) ──────────────────────────────────────────────────────────
 
-/** A class-enrolment request approved or declined — the requester is told. */
+/**
+ * A class-enrolment request approved or declined — the requester is told.
+ * "closed" (D-BUG2-9): declined by a joining option switched off. The same kind
+ * as a decline; its key says which, and the text is another one (`isClosedNotice`).
+ */
 export function notifyReservationResolved(
   tx: Prisma.TransactionClient,
   reservation: Pick<Reservation, "id" | "centerId" | "classGroupId" | "studentId" | "requestedAt">,
-  outcome: "approved" | "declined",
+  outcome: "approved" | "declined" | "closed",
 ): Promise<number> {
   return notify(tx, [
     {
@@ -135,11 +143,35 @@ export function notifyReservationResolved(
   ]);
 }
 
-/** A single-session booking (F6) approved or declined — the requester is told. */
+/**
+ * BUG5 (note 31, D-BUG5-9) — a teacher's request (a new class or session, a
+ * reschedule, a cancellation, the end of a class) accepted or declined by the
+ * branch: whoever made it is told, on the answer's own transaction. The one
+ * place that writes the two kinds. The assistant who may have sent it is not
+ * told: the request is the teacher's.
+ */
+export function notifyRequestAnswered(
+  tx: Prisma.TransactionClient,
+  request: { id: string; centerId: string; requestedBy: string },
+  outcome: "approved" | "declined",
+  at: Date,
+): Promise<number> {
+  return notify(tx, [
+    {
+      userId: request.requestedBy,
+      kind: outcome === "approved" ? "REQUEST_APPROVED" : "REQUEST_DECLINED",
+      centerId: request.centerId,
+      payload: { requestId: request.id },
+      dedupeKey: dedupeKeys.requestAnswered(outcome, request.id, at),
+    },
+  ]);
+}
+
+/** A single-session booking (F6) approved, declined or closed — the requester is told, as above. */
 export function notifyBookingResolved(
   tx: Prisma.TransactionClient,
   booking: Pick<SessionBooking, "id" | "centerId" | "sessionId" | "studentId" | "requestedAt">,
-  outcome: "approved" | "declined",
+  outcome: "approved" | "declined" | "closed",
 ): Promise<number> {
   return notify(tx, [
     {
@@ -277,18 +309,38 @@ async function enrolledInClass(tx: Db, centerId: string, classGroupId: string) {
   });
 }
 
-type AssessmentRef = { id: string; centerId: string; classGroupId: string };
+/**
+ * Who an exam or homework is for right now (lib/db/assessment-audience.ts): the
+ * class's students as above, or — attached to an exam session (BUG7) — the ones
+ * checked in to it. A one-time exam session has no class to tell.
+ */
+async function assessmentRecipients(tx: Db, assessment: AssessmentRef): Promise<{ studentProfileId: string; userId: string }[]> {
+  if (assessment.examSessionId) {
+    const rows = await tx.sessionAttendee.findMany({
+      where: { ...checkedInWhere(assessment.centerId, [assessment.examSessionId]), studentProfile: { active: true } },
+      select: { studentProfileId: true, studentProfile: { select: { userId: true } } },
+    });
+    return rows.flatMap((row) =>
+      row.studentProfileId && row.studentProfile ? [{ studentProfileId: row.studentProfileId, userId: row.studentProfile.userId }] : [],
+    );
+  }
+  if (!assessment.classGroupId) return [];
+  const rows = await enrolledInClass(tx, assessment.centerId, assessment.classGroupId);
+  return rows.map((row) => ({ studentProfileId: row.studentProfileId, userId: row.studentProfile.userId }));
+}
 
-/** Published: every student enrolled at that moment. In the publish transaction. */
+type AssessmentRef = { id: string; centerId: string } & AssessmentPlace;
+
+/** Published: everyone it is for at that moment. In the publish transaction. */
 export async function notifyAssessmentPublished(
   tx: Prisma.TransactionClient,
   assessment: AssessmentRef,
   publishedAt: Date,
 ): Promise<number> {
-  const enrolled = await enrolledInClass(tx, assessment.centerId, assessment.classGroupId);
+  const recipients = await assessmentRecipients(tx, assessment);
   return notify(
     tx,
-    [...new Set(enrolled.map((row) => row.studentProfile.userId))].map((userId) => ({
+    [...new Set(recipients.map((row) => row.userId))].map((userId) => ({
       userId,
       kind: "ASSESSMENT_PUBLISHED" as const,
       centerId: assessment.centerId,
@@ -308,15 +360,15 @@ export async function notifyAssessmentExtended(
   assessment: AssessmentRef,
   newEnd: Date,
 ): Promise<number> {
-  const [enrolled, finished] = await Promise.all([
-    enrolledInClass(tx, assessment.centerId, assessment.classGroupId),
+  const [all, finished] = await Promise.all([
+    assessmentRecipients(tx, assessment),
     tx.assessmentAttempt.findMany({
       where: scopedWhere(assessment.centerId, { assessmentId: assessment.id, submittedAt: { not: null } }),
       select: { studentProfileId: true },
     }),
   ]);
   const done = new Set(finished.map((row) => row.studentProfileId));
-  const recipients = enrolled.filter((row) => !done.has(row.studentProfileId)).map((row) => row.studentProfile.userId);
+  const recipients = all.filter((row) => !done.has(row.studentProfileId)).map((row) => row.userId);
   return notify(
     tx,
     [...new Set(recipients)].map((userId) => ({
@@ -410,17 +462,9 @@ export async function syncAssessmentSoonNotices(
       const rows = await db.assessment.findMany({
         where: scopedWhere(centerId, {
           status: "PUBLISHED" as const,
-          classGroup: {
-            active: true,
-            // W9 (D-W42 item 6): in a PERSONAL workspace only a linked profile (its User holds a
-            // login) counts, so a placeholder is never written a "soon" notice; a branch is unchanged.
-            enrollments: {
-              some: {
-                status: ACTIVE_ENROLLMENT,
-                studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] },
-              },
-            },
-          },
+          // W9 (D-W42 item 6): in a PERSONAL workspace only a linked profile (its User holds a
+          // login) counts, so a placeholder is never written a "soon" notice; a branch is unchanged.
+          AND: [audienceWhere({ studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] } })],
           OR: [
             { type: "EXAM" as const, windowStart: { gt: now, lte: opensBy } },
             { type: "HOMEWORK" as const, deadline: { gt: now, lte: dueBy } },
@@ -500,7 +544,7 @@ export async function syncAssessmentGradedNotices(
           assessment: {
             status: "PUBLISHED" as const,
             showScore: true,
-            classGroup: { active: true },
+            AND: [audienceWhere({ studentProfile: { userId } }, { orStarted: true })],
             OR: [
               { type: "EXAM" as const, windowEnd: { gte: since, lte: now } },
               { type: "HOMEWORK" as const, deadline: { gte: since, lte: now } },
@@ -538,8 +582,10 @@ export type AssessmentNoticeSubject = Parameters<typeof finalisationDue>[0] & {
   status: "DRAFT" | "PUBLISHED";
   publishedAt: Date | null;
   classActive: boolean;
-  /** An ACTIVE enrolment in the class, on an active profile. */
+  /** An ACTIVE enrolment in the class, on an active profile — or, attached to an exam session, checked in to it. */
   enrolled: boolean;
+  /** BUG7: attached to an exam session. Then even a "marked" notice follows the check-in. */
+  attached?: boolean;
   attempt: { startedAt: Date; lastSeenAt: Date; submittedAt: Date | null } | null;
 };
 
@@ -558,7 +604,8 @@ export function assessmentNoticeHidden(
   // AA11 (D-AA11-9): a "marked" notice follows the attempt, not the enrolment —
   // a student who left after taking it still reads their own result.
   if (notice.kind === "ASSESSMENT_GRADED") {
-    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null;
+    const closedToThem = assessment.attached === true && !assessment.enrolled;
+    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null || closedToThem;
   }
   if (assessment.status !== "PUBLISHED" || !assessment.classActive || !assessment.enrolled) return true;
   if (
@@ -628,6 +675,15 @@ export async function hiddenAssessmentNoticeIds(
               },
             },
           },
+          examSession: {
+            select: {
+              attendees: {
+                where: { attendanceStatus: { in: CHECKED_IN_STATUSES }, studentProfile: { userId, active: true } },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
           attempts: {
             where: { studentProfile: { userId } },
             select: { startedAt: true, lastSeenAt: true, submittedAt: true },
@@ -650,8 +706,9 @@ export async function hiddenAssessmentNoticeIds(
         deadline: row.deadline,
         durationMinutes: row.durationMinutes,
         oneSitting: row.oneSitting,
-        classActive: row.classGroup.active,
-        enrolled: row.classGroup.enrollments.length > 0,
+        classActive: row.classGroup?.active !== false,
+        enrolled: row.examSession ? row.examSession.attendees.length > 0 : (row.classGroup?.enrollments.length ?? 0) > 0,
+        attached: row.examSession !== null,
         attempt: row.attempts[0] ?? null,
       },
     ]),
@@ -742,6 +799,8 @@ export type NotificationReach = {
   hiddenNoticeIds?: string[];
   workspaceCenterIds?: string[];
   invitationCenterIds?: string[];
+  /** BUG4: the reader is a KayEdu admin now — the only one a `platform` notice shows to. */
+  platformAdmin?: boolean;
 };
 
 /**
@@ -757,13 +816,14 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
     ...(hidden.length > 0 ? { id: { notIn: hidden } } : {}),
     OR: [
       { centerId: null },
-      { centerId: { in: reach.relationCenterIds }, kind: { notIn: [...ASSESSMENT_NOTICE_KINDS, WORKSPACE_INVITATION] } },
+      { centerId: { in: reach.relationCenterIds }, kind: { notIn: [...ASSESSMENT_NOTICE_KINDS, WORKSPACE_INVITATION, ...PLATFORM_KINDS] } },
       { centerId: { in: reach.studentCenterIds ?? [] }, kind: { in: [...ASSESSMENT_NOTICE_KINDS] } },
       { kind: { in: REQUESTER_KINDS }, center: ACCESSIBLE_CENTER },
       { centerId: { in: reach.workspaceCenterIds ?? [] }, kind: { in: [...WORKSPACE_SESSION_KINDS] } },
       { centerId: { in: reach.invitationCenterIds ?? [] }, kind: WORKSPACE_INVITATION },
       // Y2 (D-Y02): a notice about the reader's own access is always theirs.
       { kind: { in: SELF_KINDS } },
+      ...(reach.platformAdmin ? [{ kind: { in: PLATFORM_KINDS } }] : []),
     ],
   };
 }
@@ -886,6 +946,7 @@ export type NotificationAssessment = Prisma.AssessmentGetPayload<{
     deadline: true;
     session: { select: { timezone: true } };
     classGroup: ReturnType<typeof sessionLabelSelect>["classGroup"];
+    examSession: { select: ReturnType<typeof examSessionLabelSelect> };
   };
 }>;
 
@@ -915,11 +976,14 @@ export type NotificationSubjects = {
   linkedPeople: Map<string, string>;
   /**
    * A notice about one student record — `<centerId>:<studentProfileId>`, that
-   * centre's own record: WORKSPACE_JOINED (AA10), STUDENT_NEW_NUMBER (GO3).
+   * centre's own record: WORKSPACE_JOINED (AA10), STUDENT_NEW_NUMBER (GO3), and
+   * the four about a teacher's own students (BUG5).
    */
   studentRecords: Map<string, string>;
   /** AA14 (U4): a request the branch changed — by its id. */
-  requests: Map<string, { id: string; type: ChangeRequestType; teacher: string; confirmBy: Date | null }>;
+  requests: Map<string, Awaited<ReturnType<typeof requestSubjects>>[number]>;
+  /** BUG4: the entry a catalog request asks for now, both names — the branch's own words, or KayEdu's to answer. */
+  catalogRequests: Map<string, { nameAr: string; nameEn: string }>;
 };
 
 /**
@@ -934,6 +998,11 @@ export async function workspaceTeacherNames(
   /** Z12: the reader's page language — names are shown in it. */
   locale: string,
 ): Promise<Map<string, string>> {
+  return new Map([...(await workspaceTeachers(db, centerIds))].map(([centerId, name]) => [centerId, displayName(name, locale)]));
+}
+
+/** The same, both names — for a caller that has no language yet (BUG8: "Is this you?" about a workspace). */
+export async function workspaceTeachers(db: Db, centerIds: readonly string[]): Promise<Map<string, PersonNameValues>> {
   const unique = [...new Set(centerIds)];
   if (unique.length === 0) return new Map();
   const centers = await db.center.findMany({
@@ -948,10 +1017,10 @@ export async function workspaceTeacherNames(
         where: scopedWhere(center.id, { userId: ownerUserId, role: "TEACHER" as const }),
         select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
       });
-      return membership ? ([center.id, localDisplayName(membership, membership.user, locale)] as const) : null;
+      return membership ? ([center.id, localPersonName(membership, membership.user)] as const) : null;
     }),
   );
-  return new Map(rows.filter((row): row is readonly [string, string] => row !== null));
+  return new Map(rows.filter((row): row is readonly [string, PersonNameValues] => row !== null));
 }
 
 /**
@@ -971,7 +1040,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string>; answeredIds: Set<string>; catalogRequestIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -982,15 +1051,24 @@ export async function loadNotificationSubjects(
       linkedUserIds: new Set<string>(),
       profileIds: new Set<string>(),
       requestIds: new Set<string>(),
+      answeredIds: new Set<string>(),
+      catalogRequestIds: new Set<string>(),
     };
     const payload = row.payload;
     // AA14 (U4): what was asked, and by whom (this branch's record of them).
     if (payload.requestId) entry.requestIds.add(payload.requestId);
+    // BUG5: an answered request also says which session or class it was about.
+    if (payload.requestId && (REQUEST_ANSWER_KINDS as readonly NotificationKind[]).includes(row.kind)) entry.answeredIds.add(payload.requestId);
+    // BUG4: the entry a branch asked KayEdu for.
+    if (payload.catalogRequestId) entry.catalogRequestIds.add(payload.catalogRequestId);
     // AA10 (T33): the workspace's own record of who joined through a link.
     // GO3: the branch's own record of the student whose number changed.
-    if ((row.kind === "WORKSPACE_JOINED" || row.kind === "STUDENT_NEW_NUMBER") && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
+    // BUG5: …and of the student a teacher added or took off. Always the row's own branch.
+    if (payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
+    // BUG5: …and the teacher who added or took off a student.
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
+    if (payload.teacherUserId) entry.linkedUserIds.add(payload.teacherUserId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
     if (payload.assessmentId) entry.assessmentIds.add(payload.assessmentId);
     for (const key of ["sessionId", "newSessionId"] as const) {
@@ -1049,7 +1127,7 @@ export async function loadNotificationSubjects(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
         const linkedIds = [...wanted.linkedUserIds];
-        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles, requests] = await Promise.all([
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles, requests, catalogRequests] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
@@ -1075,6 +1153,7 @@ export async function loadNotificationSubjects(
                   deadline: true,
                   session: { select: { timezone: true } },
                   classGroup: label.classGroup,
+                  examSession: { select: examSessionLabelSelect(centerId) },
                 },
               })
             : Promise.resolve([]),
@@ -1097,7 +1176,13 @@ export async function loadNotificationSubjects(
                 select: { id: true, ...LOCAL_NAME_SELECT },
               })
             : Promise.resolve([]),
-          wanted.requestIds.size ? requestSubjects(db, centerId, [...wanted.requestIds], locale) : Promise.resolve([]),
+          wanted.requestIds.size ? requestSubjects(db, centerId, [...wanted.requestIds], wanted.answeredIds, locale) : Promise.resolve([]),
+          wanted.catalogRequestIds.size
+            ? db.catalogRequest.findMany({
+                where: scopedWhere(centerId, { id: { in: [...wanted.catalogRequestIds] } }),
+                select: { id: true, nameAr: true, nameEn: true },
+              })
+            : Promise.resolve([]),
         ]);
         const linked = new Map<string, string>();
         for (const record of [...linkedMemberships, ...linkedProfiles]) {
@@ -1105,7 +1190,7 @@ export async function loadNotificationSubjects(
         }
         const profiles = new Map<string, string>();
         for (const record of joinedProfiles) profiles.set(`${centerId}:${record.id}`, localDisplayName(record, record.user, locale));
-        return { classes, sessions, assessments, linked, profiles, requests };
+        return { classes, sessions, assessments, linked, profiles, requests, catalogRequests };
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds, locale),
@@ -1147,6 +1232,7 @@ export async function loadNotificationSubjects(
     // "<centerId>:<studentProfileId>" → that centre's own record's name.
     studentRecords: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
     requests: new Map(perCenter.flatMap((entry) => entry.requests.map((row) => [row.id, row] as const))),
+    catalogRequests: new Map(perCenter.flatMap((entry) => entry.catalogRequests.map((row) => [row.id, row] as const))),
   };
 }
 
@@ -1155,14 +1241,22 @@ function payloadStudentId(row: Pick<Notification, "kind" | "payload">): string |
   return isIdsOnlyPayload(row.kind, row.payload) ? (row.payload as Record<string, string>).studentUserId : undefined;
 }
 
-/** AA14 (U4): a request a notice names — its type, the teacher (this branch's record, else their account) and the deadline, as they are now. */
-async function requestSubjects(db: Db, centerId: string, ids: string[], locale: string) {
+/**
+ * AA14 (U4): a request a notice names — its type, the teacher (this branch's
+ * record, else their account) and the deadline, as they are now. BUG5: for an
+ * answered one, also the session or class it was about, and the day it asked for.
+ */
+async function requestSubjects(db: Db, centerId: string, ids: string[], answered: ReadonlySet<string>, locale: string) {
   const rows = await db.changeRequest.findMany({
     where: scopedWhere(centerId, { id: { in: ids } }),
-    select: { id: true, type: true, requestedBy: true, confirmBy: true },
+    select: { id: true, type: true, requestedBy: true, confirmBy: true, payload: true },
   });
   const userIds = [...new Set(rows.map((row) => row.requestedBy))];
-  const [members, accounts] = await Promise.all([
+  const about = new Map(rows.filter((row) => answered.has(row.id)).map((row) => [row.id, requestTarget(row)] as const));
+  const sessionIds = [...about.values()].flatMap((target) => (target.sessionId ? [target.sessionId] : []));
+  const classIds = [...about.values()].flatMap((target) => (target.classGroupId ? [target.classGroupId] : []));
+  const label = sessionLabelSelect(centerId);
+  const [members, accounts, sessions, classes] = await Promise.all([
     db.membership.findMany({
       where: scopedWhere(centerId, { userId: { in: userIds }, role: "TEACHER" as const }),
       select: { userId: true, ...LOCAL_NAME_SELECT },
@@ -1171,12 +1265,46 @@ async function requestSubjects(db: Db, centerId: string, ids: string[], locale: 
       where: { id: { in: userIds } },
       select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
+    sessionIds.length
+      ? db.session.findMany({
+          where: scopedWhere(centerId, { id: { in: sessionIds } }),
+          select: { id: true, date: true, startTime: true, endTime: true, ...label },
+        })
+      : Promise.resolve([]),
+    classIds.length
+      ? db.classGroup.findMany({ where: scopedWhere(centerId, { id: { in: classIds } }), select: { id: true, ...label.classGroup.select } })
+      : Promise.resolve([]),
   ]);
+  const sessionById = new Map(sessions.map((row) => [row.id, row]));
+  const classById = new Map(classes.map((row) => [row.id, row]));
   const names = new Map([
     ...accounts.map((user) => [user.id, displayName(user, locale)] as const),
     ...members.map((member) => [member.userId, localDisplayName(member, member.user, locale)] as const),
   ]);
-  return rows.map((row) => ({ id: row.id, type: row.type, teacher: names.get(row.requestedBy) ?? "", confirmBy: row.confirmBy }));
+  return rows.map((row) => {
+    const target = about.get(row.id);
+    return {
+      id: row.id,
+      type: row.type,
+      teacher: names.get(row.requestedBy) ?? "",
+      confirmBy: row.confirmBy,
+      session: target?.sessionId ? (sessionById.get(target.sessionId) ?? null) : null,
+      classGroup: target?.classGroupId ? (classById.get(target.classGroupId) ?? null) : null,
+      asked: target?.asked ?? null,
+    };
+  });
+}
+
+/** BUG5: what a request was about: a session that exists, a class that exists, and the day and time a new session was asked for. */
+function requestTarget(row: { type: ChangeRequestType; payload: Prisma.JsonValue }): {
+  sessionId: string | null;
+  classGroupId: string | null;
+  asked: { date: string; startTime: string; endTime: string } | null;
+} {
+  if (isScheduleRequestType(row.type)) return { ...scheduleRequestTarget(row.type, row.payload), asked: null };
+  if (row.type !== "NEW_SESSION") return { sessionId: null, classGroupId: null, asked: null };
+  const { classGroupId, date, startTime, endTime } = readSessionRequest(row.payload);
+  return { sessionId: null, classGroupId, asked: /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date, startTime, endTime } : null };
 }
 
 /** Z13: a local record's name pair, with the account's as the fallback (rule 4). */

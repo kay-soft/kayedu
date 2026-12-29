@@ -45,7 +45,8 @@ export function seatStatus(activeCount: number, cap: number): SeatStatus {
  * session's seats are its **class's** seat limit (the room set, `enrollmentCap`;
  * 0 = uncapped). What is used: the class's active enrolments, the session's
  * CONFIRMED bookings, and walk-in drop-ins already checked in without a
- * booking. `maxBookingSeats` (null = none) caps the CONFIRMED bookings alone.
+ * booking. These seats are the only limit: the separate cap on bookings
+ * (`maxBookingSeats`) was removed in BUG2 (D-BUG2-8) and its columns are unread.
  */
 export type SessionSeatUsage = {
   activeEnrollments: number;
@@ -57,31 +58,14 @@ export function sessionSeatsUsed(usage: SessionSeatUsage): number {
   return usage.activeEnrollments + usage.confirmedBookings + usage.walkIns;
 }
 
-export type BookingSeatError = "sessionFull" | "bookingSeatsFull";
-
 /** Why one more CONFIRMED booking is refused, or null when a seat is free. */
-export function bookingSeatError(
-  usage: SessionSeatUsage,
-  cap: number,
-  maxBookingSeats: number | null,
-): BookingSeatError | null {
-  if (isAtCapacity(sessionSeatsUsed(usage), cap)) return "sessionFull";
-  if (maxBookingSeats !== null && usage.confirmedBookings >= maxBookingSeats) return "bookingSeatsFull";
-  return null;
+export function bookingSeatError(usage: SessionSeatUsage, cap: number): "sessionFull" | null {
+  return isAtCapacity(sessionSeatsUsed(usage), cap) ? "sessionFull" : null;
 }
 
-/** A session's seats as a student sees them: a status, never a number (like F5's `seatStatus`). */
-export function bookingSeatStatus(
-  usage: SessionSeatUsage,
-  cap: number,
-  maxBookingSeats: number | null,
-): SeatStatus {
-  if (bookingSeatError(usage, cap, maxBookingSeats)) return "full";
-  const left = [
-    cap > 0 ? cap - sessionSeatsUsed(usage) : Infinity,
-    maxBookingSeats !== null ? maxBookingSeats - usage.confirmedBookings : Infinity,
-  ];
-  return Math.min(...left) <= FEW_SEATS_LEFT ? "few" : "open";
+/** A session's seats as a student sees them: a status, never a number (F5's `seatStatus`). */
+export function bookingSeatStatus(usage: SessionSeatUsage, cap: number): SeatStatus {
+  return seatStatus(sessionSeatsUsed(usage), cap);
 }
 
 /**

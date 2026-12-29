@@ -233,6 +233,19 @@ export function dateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * A "YYYY-MM-DD" day moved by whole months, the day of the month kept where it
+ * exists and clamped to the month's last day where it does not (31 Jan + 1
+ * month = 28/29 Feb).
+ */
+export function addMonthsToDay(day: string, months: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(date, lastDay));
+  return dateKey(target);
+}
+
 export function addDays(date: Date, days: number): Date {
   const next = new Date(date);
   next.setUTCDate(next.getUTCDate() + days);

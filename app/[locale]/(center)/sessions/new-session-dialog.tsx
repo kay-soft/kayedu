@@ -3,7 +3,6 @@
 import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpenCheck, CalendarClock, CalendarPlus, Banknote, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import { useSystemDefaults } from "@/components/center/use-system-defaults";
 import type { SystemDefaults } from "@/lib/catalog";
@@ -20,24 +19,29 @@ import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-p
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
 import { useOfferToast } from "@/components/center/use-offer-toast";
+import { useRoomsFree } from "@/components/center/use-rooms-free";
 import {
   DialogLauncher,
   DialogSections,
   DialogShell,
   FormSection,
 } from "@/components/shared/dialog-shell";
+import { CutExample, CutField, PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { SessionKindField, type SessionKindValue } from "@/components/shared/session-kind-field";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
-import { formatMoney } from "@/lib/format";
+import { movedEnd } from "@/lib/room-times";
 import { useRouter } from "@/lib/i18n/navigation";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MAX_PRICE_PIASTRES, parseEgpToPiastres, splitShare } from "@/lib/money";
+import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
@@ -87,8 +91,23 @@ export type SessionRequestPrefill = {
   educationSystemId: string;
   /** EGP as typed — the teacher's proposal, "" when none. */
   price: string;
-  /** Y16 (D-Y16) — the teacher marked it a revision; staff may still change it. */
-  revision: boolean;
+  /** Regular, Revision or Exam (Y16, BUG7), as the teacher asked; staff may still change it. */
+  kind: SessionKindValue;
+};
+
+/**
+ * BUG10 (D-BUG10-5) — the free time pressed on the Schedule page: the dialog
+ * opens with its day, times and rooms (and the teacher it was looked for).
+ * Choosing a class then fills in the class's teacher and nothing else — the
+ * time and the room are what the person came with.
+ */
+export type NewSessionSlot = {
+  date: string;
+  startTime: string;
+  endTime: string;
+  roomId: string;
+  extraRoomIds: string[];
+  teacherId: string | null;
 };
 
 /** Errors the conflict notice already explains — never shown twice. */
@@ -103,7 +122,7 @@ function slotFor(option: NewSessionClassOption | undefined, isoDate: string) {
   return option.slots.find((slot) => slot.dayOfWeek === weekday) ?? option.slots[0];
 }
 
-type NewSessionProps = {
+export type NewSessionProps = {
   classes: NewSessionClassOption[];
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects; a one-time session stores all three (AA4). */
@@ -126,7 +145,8 @@ type NewSessionProps = {
  * - **For a class** — an extra session on an active class, picked from a
  *   searchable list. Picking it fills the teacher (a substitute may be
  *   chosen), the room set and the time from the class's slot on that weekday;
- *   price and centre cut are the class's and are not asked for.
+ *   price and centre cut are the class's and are not asked for, except on a
+ *   revision or an exam, which may have its own.
  * - **One-time session** — no class: a title, its education system (required,
  *   AA4), an optional grade and subject, teacher, room set, price and centre
  *   cut (both filled in from the system's defaults). Everyone attending is a
@@ -168,15 +188,19 @@ export function NewSessionDialogContent({
   earliestIso,
   noneLabel,
   request,
+  slot: pressedSlot,
 }: NewSessionProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Y9 — approve a teacher's request with this session (see `SessionRequestPrefill`). */
   request?: SessionRequestPrefill;
+  /** BUG10 — the free time this session is for (see `NewSessionSlot`). */
+  slot?: NewSessionSlot;
 }) {
   const t = useTranslations("Sessions.newSession");
   const tPickers = useTranslations("Pickers.class");
   const tClasses = useTranslations("Classes");
+  const tCut = useTranslations("Cut");
   const tCommon = useTranslations("Settings.common");
   const tSections = useTranslations("Sessions.newSession.sections");
   const tErrors = useTranslations("Sessions.errors");
@@ -189,22 +213,27 @@ export function NewSessionDialogContent({
   );
 
   const hasClasses = classes.length > 0;
+  // Kept with the draft: after a language switch the page no longer knows which time was pressed.
+  const [slot] = useDraftState<NewSessionSlot | null>("slot", pressedSlot ?? null);
   // AA3: every choice below survives a language switch (`useDraftState`, docs/02 §8).
   const [mode, setMode] = useDraftState<Mode>("mode", request?.mode ?? (hasClasses ? "class" : "oneOff"));
   const [classGroupId, setClassGroupId] = useDraftState("classGroupId", request?.classGroupId ?? "");
   // Y9: a request's teacher is the requester. A non-member has no booking
   // here yet; the live preview then checks nothing for them (the save, which
   // adds them first, still checks the rooms and refuses with the list).
-  const [teacherId, setTeacherId] = useDraftState("teacherId", request?.teacher.userId ?? "");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", request?.teacher.userId ?? slot?.teacherId ?? "");
   // Z3 (D-Z03 item 3): a teacher *picked in the Teacher field* narrows the class
   // list to their classes; a class picked first fills the teacher in without
   // narrowing anything (as before), and clearing the teacher shows every class.
-  const [teacherFilters, setTeacherFilters] = useDraftState("teacherFilters", false);
-  const [date, setDate] = useDraftState("date", request?.date || todayIso);
-  const [time, setTime] = useDraftState("time", { start: request?.startTime ?? "", end: request?.endTime ?? "" });
+  const [teacherFilters, setTeacherFilters] = useDraftState("teacherFilters", Boolean(slot?.teacherId));
+  const [date, setDate] = useDraftState("date", request?.date || slot?.date || todayIso);
+  const [time, setTime] = useDraftState("time", {
+    start: request?.startTime ?? slot?.startTime ?? "",
+    end: request?.endTime ?? slot?.endTime ?? "",
+  });
   const [roomSet, setRoomSet] = useDraftState<{ roomId: string | null; extraRoomIds: string[] }>("roomSet", {
-    roomId: request?.roomId ?? null,
-    extraRoomIds: request?.extraRoomIds ?? [],
+    roomId: request?.roomId ?? slot?.roomId ?? null,
+    extraRoomIds: request?.extraRoomIds ?? slot?.extraRoomIds ?? [],
   });
   // Bumped whenever a class fills the room set, so the picker remounts on it.
   const [roomKey, setRoomKey] = useState(0);
@@ -219,13 +248,15 @@ export function NewSessionDialogContent({
   const { price, shareType, shareValue } = money;
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
   const [confirmZeroPrice, setConfirmZeroPrice] = useDraftState("confirmZeroPrice", false);
-  // Y16 (D-Y16): a revision — its own seats, booking mode and cap (and, on a
-  // class, an optional price of its own).
-  const [revision, setRevision] = useDraftState("revision", request?.revision ?? false);
-  const [revisionPrice, setRevisionPrice] = useDraftState(
-    "revisionPrice",
-    request?.revision && request.mode === "class" ? request.price : "",
-  );
+  // Y16 (D-Y16), BUG7: a revision or an exam has its own seats and booking mode
+  // and, on a class, a price and a cut of its own when they are typed.
+  const [kind, setKind] = useDraftState<SessionKindValue>("sessionKind", request?.kind ?? "REGULAR");
+  const optional = kind !== "REGULAR";
+  const [revisionPrice, setRevisionPrice] = useDraftState("revisionPrice", request?.mode === "class" ? request.price : "");
+  const [revisionCut, setRevisionCut] = useDraftState<{ type: "FIXED" | "PERCENTAGE"; value: string }>("revisionCut", {
+    type: "FIXED",
+    value: "",
+  });
 
   // AA5: a date before today is allowed, after the red warning. The page may be
   // older than the day: a date the server calls past is a past date here too.
@@ -257,10 +288,11 @@ export function NewSessionDialogContent({
     const option = classes.find((row) => row.id === id);
     if (!option) return;
     setTeacherId(option.teacherId);
+    if (slot) return;
     setRoomSet({ roomId: option.roomId || null, extraRoomIds: option.extraRoomIds });
     setRoomKey((key) => key + 1);
-    const slot = slotFor(option, date);
-    if (slot) setTime({ start: slot.startTime, end: slot.endTime });
+    const usual = slotFor(option, date);
+    if (usual) setTime({ start: usual.startTime, end: usual.endTime });
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -271,6 +303,18 @@ export function NewSessionDialogContent({
   }
 
   const selectedClass = classes.find((row) => row.id === classGroupId);
+  // BUG2 (note 4): the last answer, while the day, times, rooms, teacher and class are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, { mode, classGroupId, teacherId, date, time, roomSet });
+  // BUG2 (note 2): every room that is busy then, before one is chosen. An extra
+  // session is checked against its own class's sessions too (R5).
+  const roomsFree = useRoomsFree(
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && isValidTimeRange(time.start, time.end)
+      ? {
+          rooms: effectiveRoomIds(roomSet.roomId, roomSet.extraRoomIds),
+          request: { kind: "session", date, startTime: time.start, endTime: time.end },
+        }
+      : null,
+  );
   const checkable =
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     isValidTimeRange(time.start, time.end) &&
@@ -291,7 +335,7 @@ export function NewSessionDialogContent({
           endTime: time.end,
         }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
   );
 
   // Y5: the chosen date's bookings of the teacher and the room set — an
@@ -304,7 +348,7 @@ export function NewSessionDialogContent({
   );
 
   const error = (name: string) =>
-    state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+    answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined;
 
   // The picked class always stays listed, even when a substitute teacher is chosen after it.
   const filteredClasses =
@@ -316,16 +360,10 @@ export function NewSessionDialogContent({
     label: option.label,
   }));
 
-  // Preview only — the same parser and split the server uses (lib/money.ts,
-  // SEC-74); the server re-derives everything on submit.
   const pricePiastres = mode === "oneOff" ? parseEgpToPiastres(price, MAX_PRICE_PIASTRES) : null;
-  const cutValue =
-    shareType === "FIXED" ? parseEgpToPiastres(shareValue, MAX_PRICE_PIASTRES) : Number.isInteger(Number(shareValue)) && shareValue.trim() !== "" ? Number(shareValue) : null;
-  const preview =
-    pricePiastres !== null && cutValue !== null ? splitShare(pricePiastres, shareType, cutValue) : null;
   const zeroPrice = pricePiastres === 0;
   const revisionPricePiastres =
-    mode === "class" && revision && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
+    mode === "class" && optional && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
   const zeroRevisionPrice = revisionPricePiastres === 0;
 
   // The teacher belongs with the session itself (Y4, docs/04 §15: a card of one
@@ -358,7 +396,7 @@ export function NewSessionDialogContent({
         onValueChange={pickTeacher}
         // A class fills the teacher in, so only a one-time session needs one picked.
         required={mode === "oneOff"}
-        invalid={Boolean(state.fieldErrors?.teacherId)}
+        invalid={Boolean(answer.fieldErrors?.teacherId)}
       />
     </Field>
   );
@@ -377,11 +415,12 @@ export function NewSessionDialogContent({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="mode" value={mode} />
+      <SlotQuestionField question={question} />
       {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
-        {state.error && !CONFLICT_ERRORS.has(state.error) ? (
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+        {answer.error && !CONFLICT_ERRORS.has(answer.error) ? (
+          <FormMessage>{tErrors(answer.error)}</FormMessage>
         ) : null}
 
         <DialogSections>
@@ -434,7 +473,7 @@ export function NewSessionDialogContent({
                   clearLabel={tPickers("clear")}
                   openLabel={tPickers("open")}
                   required
-                  aria-invalid={state.fieldErrors?.classGroupId ? true : undefined}
+                  aria-invalid={answer.fieldErrors?.classGroupId ? true : undefined}
                 />
               </Field>
               </FieldGrid>
@@ -476,26 +515,11 @@ export function NewSessionDialogContent({
             )}
           </FormSection>
 
-          <FormSection title={tSections("revision")} icon={<BookOpenCheck />} wide>
-            <label
-              htmlFor="new-session-revision"
-              className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
-            >
-              <Checkbox
-                id="new-session-revision"
-                name="revision"
-                checked={revision}
-                onCheckedChange={(checked) => setRevision(checked === true)}
-                className="mt-0.5"
-              />
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium text-text-primary">{t("revision.label")}</span>
-                <span className="text-xs text-text-muted">{t("revision.hint")}</span>
-              </span>
-            </label>
-            {revision ? (
+          <FormSection title={tSections("kind")} icon={<BookOpenCheck />} wide>
+            <SessionKindField id="new-session-kind" value={kind} onChange={setKind} />
+            {optional ? (
               <>
-                <FieldGrid cols={3}>
+                <FieldGrid>
                   <Field
                     id="new-session-seatLimit"
                     label={t("revision.seatLimit")}
@@ -511,7 +535,7 @@ export function NewSessionDialogContent({
                       min={1}
                       max={10000}
                       step={1}
-                      aria-invalid={state.fieldErrors?.seatLimit ? true : undefined}
+                      aria-invalid={answer.fieldErrors?.seatLimit ? true : undefined}
                     />
                   </Field>
                   <Field id="new-session-bookingMode" label={t("revision.bookingMode")}>
@@ -521,46 +545,39 @@ export function NewSessionDialogContent({
                       <option value="OFF">{t("revision.modes.OFF")}</option>
                     </Select>
                   </Field>
-                  <Field
-                    id="new-session-maxBookingSeats"
-                    label={t("revision.cap")}
-                    hint={t("revision.capHint")}
-                    error={error("maxBookingSeats")}
-                  >
-                    <Input
-                      id="new-session-maxBookingSeats"
-                      name="maxBookingSeats"
-                      type="number"
-                      dir="ltr"
-                      inputMode="numeric"
-                      min={1}
-                      max={10000}
-                      step={1}
-                      aria-invalid={state.fieldErrors?.maxBookingSeats ? true : undefined}
-                    />
-                  </Field>
                   {mode === "class" ? (
-                    <Field
-                      id="new-session-revisionPrice"
-                      label={t("revision.price")}
-                      hint={t("revision.priceHint")}
-                      error={error("revisionPrice")}
-                    >
-                      <Input
+                    <>
+                      <Field
                         id="new-session-revisionPrice"
-                        name="revisionPrice"
-                        type="number"
-                        dir="ltr"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
-                        value={revisionPrice}
-                        onChange={(event) => setRevisionPrice(event.target.value)}
-                        aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
+                        label={t("revision.price")}
+                        hint={t("revision.priceHint")}
+                        error={error("revisionPrice")}
+                      >
+                        <MoneyInput
+                          id="new-session-revisionPrice"
+                          name="revisionPrice"
+                          value={revisionPrice}
+                          onChange={(event) => setRevisionPrice(event.target.value)}
+                          aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
+                        />
+                      </Field>
+                      <CutField
+                        idPrefix="new-session-revision"
+                        typeName="revisionShareType"
+                        valueName="revisionShareValue"
+                        type={revisionCut.type}
+                        onTypeChange={(type) => setRevisionCut((cut) => ({ ...cut, type }))}
+                        value={revisionCut.value}
+                        onValueChange={(value) => setRevisionCut((cut) => ({ ...cut, value }))}
+                        hint={t("revision.cutHint")}
+                        error={error("revisionShareValue")}
                       />
-                    </Field>
+                    </>
                   ) : null}
                 </FieldGrid>
+                {mode === "class" && revisionCut.value.trim() !== "" ? (
+                  <CutExample price={revisionPrice} type={revisionCut.type} value={revisionCut.value} />
+                ) : null}
                 {zeroRevisionPrice ? (
                   <label
                     htmlFor="new-session-confirm-zero-revision-price"
@@ -578,9 +595,7 @@ export function NewSessionDialogContent({
                     </span>
                   </label>
                 ) : null}
-                <p className="text-xs text-text-muted">
-                  {mode === "class" ? t("revision.classNote") : t("revision.oneOffNote")}
-                </p>
+                {mode === "oneOff" ? <p className="text-xs text-text-muted">{t("revision.oneOffNote")}</p> : null}
               </>
             ) : null}
           </FormSection>
@@ -596,12 +611,12 @@ export function NewSessionDialogContent({
               <DatePicker
                 id="new-session-date"
                 name="date"
-                defaultValue={request?.date || todayIso}
+                defaultValue={request?.date || slot?.date || todayIso}
                 todayIso={todayIso}
                 minIso={request ? todayIso : (earliestIso ?? todayIso)}
                 onValueChange={setDate}
                 required
-                aria-invalid={state.fieldErrors?.date ? true : undefined}
+                aria-invalid={answer.fieldErrors?.date ? true : undefined}
               />
             </Field>
             <TimeRangeFields
@@ -635,56 +650,35 @@ export function NewSessionDialogContent({
               roomError={error("roomId")}
               extraError={error("extraRoomIds")}
               onChange={setRoomSet}
+              free={roomsFree}
+              onUseTime={(_row, start) => setTime({ start, end: movedEnd({ startTime: time.start, endTime: time.end }, start) })}
             />
           </FormSection>
 
           {mode === "oneOff" ? (
             <FormSection title={tSections("money")} icon={<Banknote />} wide>
-              <FieldGrid cols={3}>
-                <Field id="new-session-price" label={tClasses("fields.price")} error={error("price")}>
-                  <Input
-                    id="new-session-price"
-                    name="price"
-                    type="number"
-                    dir="ltr"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.01"
-                    value={price}
-                    onChange={(event) => money.typePrice(event.target.value)}
-                    aria-invalid={state.fieldErrors?.price ? true : undefined}
-                  />
-                </Field>
-                <Field id="new-session-shareType" label={tClasses("fields.shareType")}>
-                  <Select
-                    id="new-session-shareType"
-                    name="centerShareType"
-                    value={shareType}
-                    onValueChange={(next) => money.chooseShareType(next as ShareType)}
-                  >
-                    <option value="PERCENTAGE">{tClasses("fields.percentage")}</option>
-                    <option value="FIXED">{tClasses("fields.fixed")}</option>
-                  </Select>
-                </Field>
-                <Field
-                  id="new-session-shareValue"
-                  label={shareType === "FIXED" ? tClasses("fields.shareValueEgp") : tClasses("fields.shareValuePct")}
-                  error={error("shareValue")}
-                >
-                  <Input
-                    id="new-session-shareValue"
-                    name="shareValue"
-                    type="number"
-                    dir="ltr"
-                    inputMode="decimal"
-                    min={0}
-                    {...(shareType === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
-                    value={shareValue}
-                    onChange={(event) => money.typeShareValue(event.target.value)}
-                    aria-invalid={state.fieldErrors?.shareValue ? true : undefined}
-                  />
-                </Field>
-              </FieldGrid>
+              <PriceAndCutFields
+                priceValue={price}
+                price={
+                  <Field id="new-session-price" label={tCut("price")} error={error("price")}>
+                    <MoneyInput
+                      id="new-session-price"
+                      name="price"
+                      value={price}
+                      onChange={(event) => money.typePrice(event.target.value)}
+                      aria-invalid={state.fieldErrors?.price ? true : undefined}
+                    />
+                  </Field>
+                }
+                cut={{
+                  idPrefix: "new-session",
+                  type: shareType,
+                  onTypeChange: money.chooseShareType,
+                  value: shareValue,
+                  onValueChange: money.typeShareValue,
+                  error: error("shareValue"),
+                }}
+              />
               {zeroPrice ? (
                 <label
                   htmlFor="new-session-confirm-zero-price"
@@ -702,21 +696,9 @@ export function NewSessionDialogContent({
                   </span>
                 </label>
               ) : null}
-              {preview ? (
-                <dl className="flex flex-col gap-1 text-sm sm:flex-row sm:gap-6">
-                  <div className="flex justify-between gap-3 sm:block">
-                    <dt className="text-text-secondary">{tClasses("fields.centerShare")}</dt>
-                    <dd className="font-semibold tabular-nums">{formatMoney(preview.centerShare, locale)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3 sm:block">
-                    <dt className="text-text-secondary">{tClasses("fields.teacherShare")}</dt>
-                    <dd className="font-semibold tabular-nums">{formatMoney(preview.teacherShare, locale)}</dd>
-                  </div>
-                </dl>
-              ) : null}
               <p className="text-xs text-text-muted">{t("oneOffMoneyNote")}</p>
             </FormSection>
-          ) : (
+          ) : optional ? null : (
             <p className="text-xs text-text-muted">{t("classMoneyNote")}</p>
           )}
         </DialogSections>

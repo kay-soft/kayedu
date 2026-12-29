@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { AssessmentFilters } from "@/app/[locale]/(teacher)/teacher/assessments/assessment-filters";
 import { assessmentBranches, teacherWorkspaceOptions, type WorkspaceChoice } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
 import { AssessmentList } from "@/components/teacher/assessment-list";
+import { AssessmentPremiumNotice } from "@/components/teacher/assessments/assessment-premium-notice";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
@@ -11,6 +12,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { Card, CardContent } from "@/components/ui/card";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
+import { isPremium } from "@/lib/auth/premium";
 import { firstGranting, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
@@ -18,7 +20,7 @@ import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 
 /**
  * The teacher's exams and homework (W2, D-W30; docs/04 §11.33). Opens when any
@@ -72,6 +74,8 @@ export default async function TeacherAssessmentsPage({
 
   const branches = await assessmentBranches(listed, workspaceChoice);
   const now = new Date();
+  // BUG6 (D-BUG6-3): without premium the list, results and marking stay; only the New buttons go.
+  const premium = isPremium(scope.user, now);
   const perBranch = await Promise.all(
     branches.map(async (branch) => {
       const rows = await listTeacherAssessments(prisma, branch.teacher, { type, history: branch.history });
@@ -87,11 +91,11 @@ export default async function TeacherAssessmentsPage({
       isPrivate: branch.ctx.center.kind === "PERSONAL",
     })),
   );
-  const classOptions = [...new Map(all.map((entry) => [entry.row.classGroupId, entry])).values()].map((entry) => ({
-    value: entry.row.classGroupId,
+  const classOptions = [...new Map(all.flatMap((entry) => (entry.row.classGroupId ? [[entry.row.classGroupId, entry] as const] : []))).entries()].map(([classGroupId, entry]) => ({
+    value: classGroupId,
     label: withBranch || entry.isPrivate
-      ? `${sessionDisplayName(locale, { classGroup: entry.row.classGroup })} · ${entry.branchName}`
-      : sessionDisplayName(locale, { classGroup: entry.row.classGroup }),
+      ? `${sessionDisplayName(locale, assessmentPlaceLabel(entry.row))} · ${entry.branchName}`
+      : sessionDisplayName(locale, assessmentPlaceLabel(entry.row)),
   }));
   const classFilter = classOptions.some((option) => option.value === params.class) ? params.class! : "";
   const entries = all
@@ -106,7 +110,7 @@ export default async function TeacherAssessmentsPage({
         title={t("title")}
         description={t("subtitle")}
         // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
-        action={
+        action={!premium ? undefined : (
           <BottomActionBar>
             {/* AA12 (T43, D-AA12-13): pick the session (homework) or the class (exam) at any branch or workspace. */}
             <div className="flex w-full gap-2 sm:w-auto">
@@ -120,8 +124,9 @@ export default async function TeacherAssessmentsPage({
               </LinkButton>
             </div>
           </BottomActionBar>
-        }
+        )}
       />
+      {premium ? null : <AssessmentPremiumNotice />}
       <Card>
         <CardContent className="flex flex-col gap-4">
           <AssessmentFilters

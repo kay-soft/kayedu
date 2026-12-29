@@ -34,6 +34,7 @@ export function WeeklyScheduleRows({
   onChange,
   error,
   busyByDay,
+  value,
 }: {
   idPrefix: string;
   defaultRows?: WeeklySlotRow[];
@@ -42,18 +43,21 @@ export function WeeklyScheduleRows({
   error?: string;
   /** Y5 — busy windows per weekday (index = `dayOfWeek`), marked in each row's picker. */
   busyByDay?: readonly (readonly BusyInterval[])[];
+  /** BUG2 — the rows as the form holds them (what `onChange` gave it), so the form can put a time in one. */
+  value?: readonly WeeklySlotRow[];
 }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
   const tErrors = useTranslations("Classes.errors");
   const dayNames = tDays.raw("dayNames") as string[];
 
-  const [rows, setRows] = useDraftState<Row[]>(`${idPrefix}.rows`, () =>
+  const [ownRows, setRows] = useDraftState<Row[]>(`${idPrefix}.rows`, () =>
     (defaultRows && defaultRows.length > 0 ? defaultRows : [{ dayOfWeek: 6, startTime: "", endTime: "" }]).map(
       (row, index) => ({ key: index, ...row }),
     ),
   );
-  const [nextKey, setNextKey] = useState(() => Math.max(...rows.map((row) => row.key)) + 1);
+  const [nextKey, setNextKey] = useState(() => Math.max(...ownRows.map((row) => row.key)) + 1);
+  const rows = value?.length === ownRows.length ? ownRows.map((row, index) => ({ ...row, ...value[index]! })) : ownRows;
 
   function commit(next: Row[]) {
     setRows(next);

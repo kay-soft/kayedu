@@ -33,11 +33,23 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
 
+/**
+ * At most 2 parents (BUG3, note 14; D-BUG3-11 — 3 before), counted for each
+ * record. The limits are read when a parent or a code is **added**, never on
+ * what is there: a student who had 3 keeps them, and a new one is refused until
+ * there is room.
+ */
 export const FAMILY_LIMITS = {
   /** Parents who open a record + the codes waiting for it. */
-  slotsPerStudent: 3,
+  slotsPerStudent: 2,
   /** Parents who open one record. */
-  parentsPerStudent: 3,
+  parentsPerStudent: 2,
+  /**
+   * What a record keeps when it moves to another person (`moveFamily`): a move
+   * adds no parent, it only brings the ones there are, so the limit those were
+   * let in under still decides.
+   */
+  keptOnMove: 3,
   childrenPerParent: 10,
 } as const;
 
@@ -162,10 +174,12 @@ export async function studentSlotsInUse(db: Db, studentUserId: string): Promise<
   return Math.max(invited + waiting, ...used);
 }
 
-/** The most parents, besides this one, that open any one record of the child. */
-export async function mostParentsBeside(db: Db, studentUserId: string, parentUserId: string): Promise<number> {
+/** The most parents, besides this one (null: all of them), that open any one record of the child. */
+export async function mostParentsBeside(db: Db, studentUserId: string, parentUserId: string | null): Promise<number> {
   const [invited, records] = await Promise.all([
-    db.familyLink.count({ where: { studentUserId, status: "ACTIVE", source: "STUDENT_INVITE", parentUserId: { not: parentUserId } } }),
+    db.familyLink.count({
+      where: { studentUserId, status: "ACTIVE", source: "STUDENT_INVITE", ...(parentUserId ? { parentUserId: { not: parentUserId } } : {}) },
+    }),
     familyRecordsOf(db, studentUserId),
   ]);
   return Math.max(invited, ...records.map((record) => parentsBeside(record, parentUserId)));

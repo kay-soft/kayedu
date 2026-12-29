@@ -17,6 +17,7 @@ import {
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
 import { FormMessage } from "@/components/shared/form-message";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -50,7 +51,8 @@ const CONFLICT_ERRORS = new Set(["scheduleConflict", "conflictsNeedConfirmation"
 
 /**
  * A slot being edited, and the live conflict state for it (R3) — since R4,
- * every session the slot would create across the class's whole period.
+ * every session the slot would create across the class's whole period. BUG2:
+ * `answer` is the last save's, while the day and times are still what it was for.
  */
 function useSlotDraft(
   classGroupId: string,
@@ -60,6 +62,7 @@ function useSlotDraft(
 ) {
   const locale = useLocale();
   const [draft, setDraft] = useState(initial);
+  const { answer, question } = useSlotAnswer(state, draft);
   const edited =
     draft.dayOfWeek !== initial.dayOfWeek ||
     draft.startTime !== initial.startTime ||
@@ -77,9 +80,9 @@ function useSlotDraft(
           endTime: draft.endTime,
         }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
   );
-  return { draft, setDraft, conflicts };
+  return { draft, setDraft, conflicts, answer, question };
 }
 
 /**
@@ -157,19 +160,19 @@ function ScheduleRow({
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
 
-  const [state, updateAction] = useGuardedActionState(updateScheduleAction, IDLE_CLASS_STATE);
+  const [submitted, updateAction] = useGuardedActionState(updateScheduleAction, IDLE_CLASS_STATE);
   const [removeState, removeAction] = useGuardedActionState(
     removeScheduleAction,
     IDLE_CLASS_STATE,
   );
-  const { draft, setDraft, conflicts } = useSlotDraft(
+  const { draft, setDraft, conflicts, answer: state, question } = useSlotDraft(
     classGroupId,
     {
       dayOfWeek: String(slot.dayOfWeek),
       startTime: slot.startTime,
       endTime: slot.endTime,
     },
-    state,
+    submitted,
     slot.id,
   );
 
@@ -179,6 +182,7 @@ function ScheduleRow({
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="id" value={slot.id} />
         <input type="hidden" name="classGroupId" value={classGroupId} />
+        <SlotQuestionField question={question} />
 
         <div className={SLOT_ROW_CLASS}>
           <div className="flex min-w-0 flex-col gap-2">
@@ -279,12 +283,12 @@ function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyBy
   const tDays = useTranslations("Classes");
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(createScheduleAction, IDLE_CLASS_STATE);
+  const [submitted, formAction] = useGuardedActionState(createScheduleAction, IDLE_CLASS_STATE);
   const [open, setOpen] = useState(false);
-  const { draft, setDraft, conflicts } = useSlotDraft(
+  const { draft, setDraft, conflicts, answer: state, question } = useSlotDraft(
     classGroupId,
     { dayOfWeek: "0", startTime: "", endTime: "" },
-    state,
+    submitted,
   );
 
   if (!open) {
@@ -306,6 +310,7 @@ function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyBy
       <form action={formAction} className="flex flex-col gap-3">
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="classGroupId" value={classGroupId} />
+        <SlotQuestionField question={question} />
 
         <div className={SLOT_ROW_CLASS}>
           <div className="flex min-w-0 flex-col gap-2">

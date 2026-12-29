@@ -17,11 +17,11 @@ import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan } from ".
  *
  * - **Who.** The session's own teacher (at a branch, or as the owner of a
  *   PERSONAL workspace — premium now and not archived, like every workspace
- *   write); branch staff holding `session.manage` (the caller checks the cell
- *   on its resolved context; never in a workspace); and (OD-19, decided here)
- *   an assistant of that teacher granted `assessments.manage` — the key the
- *   Co-teacher preset adds — on the teacher's behalf (rule 14: actor = the
- *   assistant, `onBehalfOfUserId` = the teacher), never wider than the teacher.
+ *   write); and (OD-19, decided here) an assistant of that teacher granted
+ *   `assessments.manage` — the key the Co-teacher preset adds — on the
+ *   teacher's behalf (rule 14: actor = the assistant, `onBehalfOfUserId` = the
+ *   teacher), never wider than the teacher. **Not the branch's staff** (BUG5,
+ *   note 28, D-BUG5-8): they read both notes on the session's page.
  * - **When.** Until the session starts — its date and start time in its own
  *   frozen timezone (D-14) — and only while it is open: never on a cancelled,
  *   moved-away or closed session. After that it is read-only for everyone.
@@ -39,8 +39,6 @@ export const STUDENT_NOTE_MAX = 500;
 export type StudentNoteActor =
   /** The session's own teacher — at a branch (an ACTIVE TEACHER there, resolved by the caller) or the workspace's owner. */
   | { kind: "TEACHER"; userId: string }
-  /** Branch staff: the caller has checked `session.manage` on its resolved context. Refused in a workspace. */
-  | { kind: "STAFF"; userId: string }
   /** An assistant acting for `teacherUserId` (rule 14). */
   | { kind: "ASSISTANT"; userId: string; teacherUserId: string };
 
@@ -93,8 +91,6 @@ async function authorize(
   now: Date,
 ): Promise<StudentNoteError | null> {
   const workspace = session.centerKind === "PERSONAL";
-  if (actor.kind === "STAFF") return workspace ? "forbidden" : null;
-
   const teacherUserId = actor.kind === "TEACHER" ? actor.userId : actor.teacherUserId;
   // Only the session's own teacher (or their assistant): another teacher's session is not found.
   if (session.teacherId !== teacherUserId) return "notFound";

@@ -46,17 +46,17 @@ async function closeRatingPopup(page: Page, title: string, submit: string) {
   await rateThroughPopup(page, title, submit);
 }
 
-/** A class the seeded student is enrolled in, whose teacher is a seeded account. */
+/** A class the seeded student is enrolled in, whose teacher is the seeded premium teacher (BUG6). */
 async function findClass(): Promise<{ classGroupId: string; centerId: string; teacher: AccountKey }> {
   const db = new PrismaClient();
   try {
-    const teacherKeys: AccountKey[] = ["teacherDowntown", "teacherShared"];
+    const teacherKeys: AccountKey[] = ["teacherPremium"];
     for (const teacher of teacherKeys) {
       const row = await db.enrollment.findFirst({
         where: {
           status: "ACTIVE",
           studentProfile: { user: { email: ACCOUNTS.studentDowntown.email } },
-          classGroup: { active: true, teacher: { email: ACCOUNTS[teacher].email } },
+          classGroup: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS[teacher].email } },
         },
         select: { classGroupId: true, centerId: true },
       });
@@ -159,6 +159,19 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     await studentPage.getByRole("radio").nth(1).check();
     await expect(studentPage.getByText(msg("StudentAssessments.take.saved"), { exact: true })).toBeVisible();
     const shownBefore = await studentPage.locator("main p[dir=auto]").first().innerText();
+
+    // BUG7 (note 35): the time stays at the top and Previous and Next at the
+    // bottom of the screen: a phone, held sideways, a tablet, a PC.
+    const usual = studentPage.viewportSize()!;
+    for (const [width, height] of [[375, 667], [667, 375], [768, 1024], [1366, 768]]) {
+      await studentPage.setViewportSize({ width, height });
+      const bar = (await studentPage.locator("[data-taker-bar]").boundingBox())!;
+      expect(Math.abs(bar.y + bar.height - height), `${width}x${height}: the bar is at the bottom of the screen`).toBeLessThanOrEqual(1);
+      const time = (await studentPage.getByRole("timer").boundingBox())!;
+      expect(time.y >= 0 && time.y + time.height < bar.y, `${width}x${height}: the time is above it, on the screen`).toBe(true);
+      expect(await studentPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}x${height}: nothing is wider than the screen`).toBe(true);
+    }
+    await studentPage.setViewportSize(usual);
 
     await studentPage.reload();
     await expectHealthy(studentPage, appLocale);
@@ -359,6 +372,62 @@ test("@write a published exam with an attempt: no question controls, an earlier 
     // Still no way back to a draft.
     await page.reload();
     await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toHaveCount(0);
+  });
+});
+
+// BUG6 (note 40): teacher.downtown is the seeded free teacher.
+test("a teacher without premium sees why exams are locked, with the way to Plans and to KayEdu", async ({ as, appLocale, msg }) => {
+  const page = await as("teacherDowntown");
+  await page.goto(`/${appLocale}/teacher/assessments`);
+  await expectHealthy(page, appLocale);
+  const notice = page.locator("[data-assessment-premium]");
+  await expect(notice).toContainText(msg("TeacherAssessments.premium.title"));
+  await expect(page.locator('main a[href*="/teacher/assessments/new"]')).toHaveCount(0);
+  await expect(notice.locator(`a[href="/${appLocale}/kayedu#plans"]`)).toBeVisible();
+
+  // The builder by its address: the same words, and nothing to fill in.
+  const contact = await notice.locator("[data-contact-plan]").getAttribute("href");
+  await page.goto(`/${appLocale}/teacher/assessments/new?type=EXAM`);
+  await expect(page.locator("[data-assessment-premium]").first()).toBeVisible();
+  await expect(page.locator("#assessment-title")).toHaveCount(0);
+
+  await page.goto(contact!);
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/contact\\?plan=premium-1$`));
+  await expect(page.locator("[data-contact-form]")).toBeVisible();
+});
+
+// BUG6 (D-BUG6-9, D-BUG6-10): written with the founder's decisions of 28 Dec 2026.
+test("@write a teacher without premium gives an open exam more time and deletes a draft, and changes nothing else", async ({ as, appLocale, msg }) => {
+  await withFixtures(async (db, tag) => {
+    const classGroup = await db.classGroup.findFirstOrThrow({
+      where: { active: true, center: { kind: "BRANCH" }, teacher: { email: ACCOUNTS.teacherDowntown.email } },
+      select: { id: true, centerId: true, teacherId: true },
+    });
+    const membership = await db.membership.findFirstOrThrow({ where: { centerId: classGroup.centerId, userId: classGroup.teacherId, role: "TEACHER" }, select: { id: true } });
+    // insertExam reads the class and the teacher only; no attempt is made here.
+    const fx = { ...(await findFixtureClass(db)), centerId: classGroup.centerId, classGroupId: classGroup.id, teacherMembershipId: membership.id, teacherUserId: classGroup.teacherId };
+    const open = await insertExam(db, fx, { suffix: "free-open", tag, endsInMs: DAY });
+    const draft = await insertExam(db, fx, { suffix: "free-draft", tag, endsInMs: DAY });
+    await db.assessment.update({ where: { id: draft.id }, data: { status: "DRAFT", publishedAt: null } });
+
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/assessments/${open.id}`);
+    await expectHealthy(page, appLocale);
+    await expect(page.locator("[data-assessment-premium]")).toBeVisible();
+    await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toHaveCount(0);
+    await pickDate(page, appLocale, msg("TeacherAssessments.extend.date"), dayFromToday(4));
+    await page.getByRole("button", { name: msg("TeacherAssessments.extend.label"), exact: true }).click();
+    await expect
+      .poll(async () => (await db.assessment.findUniqueOrThrow({ where: { id: open.id } })).windowEnd!.getTime(), { timeout: 30_000 })
+      .toBeGreaterThan(open.windowEnd.getTime());
+
+    await page.goto(`/${appLocale}/teacher/assessments/${draft.id}`);
+    await expectHealthy(page, appLocale);
+    await expect(page.locator("#assessment-title")).toHaveCount(0);
+    const remove = msg("TeacherAssessments.builder.delete.label");
+    await page.getByRole("button", { name: remove, exact: true }).click();
+    await openDialog(page).getByRole("button", { name: remove, exact: true }).click();
+    await expect.poll(async () => db.assessment.count({ where: { id: draft.id } }), { timeout: 30_000 }).toBe(0);
   });
 });
 

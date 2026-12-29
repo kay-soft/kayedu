@@ -6,6 +6,8 @@ export type PremiumAccountView = {
   name: string;
   email: string | null;
   status: PremiumStatus;
+  /** BUG6: the last day the premium is a yearly plan, "YYYY-MM-DD"; null when it is not. */
+  yearlyUntilDay: string | null;
   /**
    * AA10 (T37, D-AA10-10): the account's own PERSONAL workspaces — reached
    * only through this teacher, never a centre list. Dates as ISO strings.

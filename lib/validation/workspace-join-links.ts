@@ -15,6 +15,10 @@ import { localeSchema } from "./auth.ts";
 
 const id = z.string().trim().min(1).max(64);
 
+/** How long a new link works (BUG8, D-BUG8-8): a day or a week — never past the class's end or the session's start. */
+export const JOIN_LINK_DURATIONS = ["1d", "7d"] as const;
+export type JoinLinkDuration = (typeof JOIN_LINK_DURATIONS)[number];
+
 /** "Share registration link" on a class page or a session page — exactly one target. */
 export const workspaceJoinLinkCreateSchema = z
   .object({
@@ -22,7 +26,7 @@ export const workspaceJoinLinkCreateSchema = z
     workspaceId: id,
     classId: id.optional(),
     sessionId: id.optional(),
-    duration: z.enum(["default", "1d", "7d"]).default("default"),
+    duration: z.enum(JOIN_LINK_DURATIONS, { message: "duration" }),
   })
   .refine((value) => Boolean(value.classId) !== Boolean(value.sessionId), { message: "notFound" });
 

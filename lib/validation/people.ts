@@ -4,9 +4,12 @@ import { z } from "zod";
 // resolvable outside the Next.js runtime, so `npm run check:people` can
 // exercise the real schemas (same reasoning as ./settings.ts).
 import { localeSchema } from "./auth.ts";
+import type { GradeWarning } from "../grade-warning.ts";
 import { normalizeEmail } from "../identity.ts";
 import { MAX_PROMOTION_STUDENTS } from "../promotion.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { mutationIdField } from "./mutation-id.ts";
+import { gradeDecisionField } from "./staff-add.ts";
 import { parentNameFields, personNameFields, refineParentName } from "./person-name.ts";
 
 /**
@@ -100,6 +103,8 @@ export const teacherCreateSchema = z
     // F1: the branch to add the teacher at; absent = the active branch. The
     // action re-resolves the actor's context there (never trusts the id).
     branchId: optionalRecordId,
+    // BUG3 (note 16): this branch's own default subject for them.
+    defaultSubjectId: optionalRecordId,
   })
   .superRefine(requireContact);
 
@@ -112,6 +117,8 @@ export const teacherUpdateSchema = z
     // spec §4.2 items 2 & 4). Defaults checked in the UI — a fresh teacher
     // starts trusted, matching the pre-M10 behavior.
     isTrustedTeacher: checkbox,
+    // BUG3 (note 16); not posted = left as it is.
+    defaultSubjectId: optionalRecordId,
   })
   .superRefine(requireContact);
 
@@ -153,6 +160,12 @@ export const studentCreateSchema = z
     ...base,
     ...studentFields,
     linkUserId,
+    // BUG3 (note 7): opened from a class page — register and enrol together,
+    // with the same question about grade and system as every staff add.
+    classGroupId: optionalRecordId,
+    gradeDecision: gradeDecisionField,
+    /** D-BUG3-13 — the form's own number: sent again it adds the same student, never a second one. */
+    mutationId: mutationIdField,
   })
   .superRefine(refineParentName);
 
@@ -307,6 +320,14 @@ export type PeopleActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "created" | "saved" | "deleted" | "matchFound" | "generated" | "askWhose";
+  /** BUG3: the student just registered — the desk opens them for check-in. */
+  studentProfileId?: string;
+  /** D-BUG3-13 — with `error`: the student IS registered, only the class refused them. */
+  registeredOnly?: { studentProfileId: string };
+  /** BUG3: the class's grade or education system differs from the student's (`gradeMismatch`). */
+  gradeWarning?: GradeWarning;
+  /** BUG3: the full day of a refused enrolment (`sessionFull`), formatted for the reader. */
+  errorDate?: string;
   /** GO3 (D-GO3-5): minutes until this student's phone may change again (`tooManyPhoneChanges`). */
   minutes?: number;
   match?: MatchCandidate;

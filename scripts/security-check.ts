@@ -134,6 +134,8 @@ import { readSource } from "./lib/source.ts";
 import { STATIC_PAGES, THEME_SCRIPT_HASH, contentSecurityPolicy, isStaticPage } from "../lib/csp.ts";
 import { cleanEvent, errorCode } from "../lib/monitoring/event.ts";
 import { NOTHING_COLLECTED, monitoringDsn, monitoringOptions } from "../lib/monitoring/options.ts";
+import { teacherReachSourceCases } from "./lib/bug5-cases.ts";
+import { workspaceLinkSourceCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -306,6 +308,12 @@ async function makeStudent(
 async function main() {
   await cleanup();
   console.log("check:security — SEC-2a (identity & access, data exposure, platform)\n");
+  const report = (name: string, passed: boolean, detail?: string) => {
+    console.log(`  ${passed ? "PASS" : "FAIL"}  ${name}${passed || !detail ? "" : ` — ${detail}`}`);
+    if (!passed) failures += 1;
+  };
+  await teacherReachSourceCases(prisma, report);
+  workspaceLinkSourceCases(report);
 
   const orgCenter = await makeCenter("a1");
   const siblingCenter = await makeCenter("a2", orgCenter.organizationId);
@@ -2870,7 +2878,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
       ["reschedule", refusedBy((date) => rescheduleSessionSchema.safeParse({ locale: "en", sessionId: s.id, date, startTime: "10:00", endTime: "11:00" }).success)],
       ["holiday", refusedBy((date) => holidaySchema.safeParse({ locale: "en", date }).success)],
       ["period settlement", refusedBy((date) => createPeriodSettlementSchema.safeParse({ locale: "en", teacherId: "t", from: date, to: date }).success)],
-      ["expense", refusedBy((date) => expenseCreateSchema.safeParse({ locale: "en", amount: "10", date }).success)],
+      ["expense", refusedBy((date) => expenseCreateSchema.safeParse({ locale: "en", amount: "10", date, paymentMethodId: "m" }).success)],
       ["a teacher's session request", refusedBy((date) => sessionRequestSchema.safeParse({ locale: "en", classGroupId: "c", date, startTime: "10:00", endTime: "11:00" }).success)],
       ["a stored request with an impossible date is refused on approval, never thrown", !resolved.ok && resolved.error === "invalidDate"],
     ];

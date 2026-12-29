@@ -105,6 +105,7 @@ import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
 import { accountRestriction } from "../lib/auth/account-status.ts";
 import { billingToday, premiumBilling } from "../lib/billing.ts";
+import { premiumPackagePrice } from "../lib/plans.ts";
 import { organizationStandings } from "../lib/db/billing.ts";
 import { premiumEndDay } from "../lib/auth/premium.ts";
 import {
@@ -165,12 +166,9 @@ const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = SHARED_EXPECTED_CENTER_
  * U3 — the bookable test classes (single-session attendance, F6) per branch
  * key, written out by hand: mode and per-session booking cap (null = none).
  */
-const EXPECTED_BOOKABLE: Record<string, { mode: SessionBookingMode; cap: number | null }[]> = {
-  downtown: [
-    { mode: "INSTANT", cap: 3 },
-    { mode: "INSTANT", cap: null },
-  ],
-  nasrcity: [{ mode: "APPROVAL", cap: null }],
+const EXPECTED_BOOKABLE: Record<string, SessionBookingMode[]> = {
+  downtown: ["INSTANT", "INSTANT"],
+  nasrcity: ["APPROVAL"],
 };
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -292,6 +290,11 @@ async function main() {
   if (sharedTeacher) {
     const rows = await prisma.membership.findMany({ where: { userId: sharedTeacher.id, role: "TEACHER" }, include: { center: true } });
     check("The shared teacher has TWO memberships (both Center 60 branches), one User", rows.length === 2 && new Set(rows.map((r) => r.center.organizationId)).size === 1);
+  }
+  const mona = byEmail.get(mail("teacher.downtown"));
+  if (mona) {
+    const rows = await prisma.membership.findMany({ where: { userId: mona.id, role: "TEACHER" }, select: { defaultSubject: { select: { nameEn: true } } } });
+    check("BUG3: Mona's default subject at Downtown is Arabic", rows.some((row) => row.defaultSubject?.nameEn === "Arabic"));
   }
   const crossOrg = byEmail.get(mail("teacher.crossorg"));
   if (crossOrg) {
@@ -695,9 +698,8 @@ async function main() {
         _count: { select: { enrollments: { where: { status: "ACTIVE" } } } },
       },
     });
-    const shape = (rows: { mode: SessionBookingMode; cap: number | null }[]) =>
-      rows.map((row) => `${row.mode}/${row.cap ?? "none"}`).sort().join(", ");
-    const found = bookable.map((row) => ({ mode: row.sessionBookingMode, cap: row.maxBookingSeats }));
+    const shape = (modes: SessionBookingMode[]) => [...modes].sort().join(", ");
+    const found = bookable.map((row) => row.sessionBookingMode);
     check(
       `${branchKey}: bookable classes are ${shape(expected)}`,
       shape(found) === shape(expected),
@@ -716,7 +718,7 @@ async function main() {
       const seats = capacities.includes(0) ? 0 : capacities.reduce((sum, value) => sum + value, 0);
       const enrolled = row._count.enrollments;
       check(
-        `${branchKey} ${row.sessionBookingMode}/${row.maxBookingSeats ?? "none"}: sessions in the coming two weeks, seats partly used`,
+        `${branchKey} ${row.sessionBookingMode}: sessions in the coming two weeks, seats partly used`,
         upcoming > 0 && enrolled > 0 && (seats === 0 || enrolled < seats) && row.acceptsNewStudents,
         `upcoming=${upcoming}, enrolled=${enrolled}, seats=${seats || "unlimited"}, accepts=${row.acceptsNewStudents}`,
       );
@@ -1018,7 +1020,7 @@ async function main() {
         : 0;
     const slots = (details?.slots ?? []).map((slot) => `${slot.dayOfWeek} ${slot.startTime}-${slot.endTime}`).sort().join(", ");
     check(
-      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Grade 12 · Egyptian National, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval with 4 seats, his phone",
+      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Grade 12 · Egyptian National, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval, his phone",
       details !== null &&
         physicsS3 === 1 &&
         slots === "0 13:00-14:30, 4 13:00-15:00" &&
@@ -1027,7 +1029,6 @@ async function main() {
         details.proposedPrice === 18_000 &&
         details.requiresConfirmation === true &&
         details.sessionBookingMode === "APPROVAL" &&
-        details.maxBookingSeats === 4 &&
         details.contactPhone === "+201011112233",
       details ? JSON.stringify(details) : `${teachHere.length} request(s)`,
     );
@@ -1052,7 +1053,7 @@ async function main() {
         session.startTime === "18:00" &&
         session.endTime === "19:30" &&
         room?.name === "Room C" &&
-        session.revision === true &&
+        session.kind === "REVISION" &&
         session.date > dateKey(yToday),
       session ? JSON.stringify(session) : `${sessionRequests.length} request(s)`,
     );
@@ -1626,7 +1627,6 @@ async function main() {
           id: true,
           seatLimit: true,
           bookingMode: true,
-          maxBookingSeats: true,
           priceSnapshot: true,
           closedAt: true,
           classGroup: { select: { subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } } },
@@ -1634,12 +1634,11 @@ async function main() {
         },
       });
       check(
-        "Downtown: a class revision on Physics · Grade 12 — 60 seats, Instant, no cap, its own price EGP 120, upcoming",
+        "Downtown: a class revision on Physics · Grade 12 — 60 seats, Instant, its own price EGP 120, upcoming",
         dtRevision?.classGroup?.subject?.nameEn === "Physics" &&
           dtRevision.classGroup.grade?.nameEn === "Grade 12" &&
           dtRevision.seatLimit === 60 &&
           dtRevision.bookingMode === "INSTANT" &&
-          dtRevision.maxBookingSeats === null &&
           dtRevision.priceSnapshot === 12_000 &&
           dtRevision.closedAt === null,
         JSON.stringify(dtRevision),
@@ -1658,7 +1657,6 @@ async function main() {
         select: {
           seatLimit: true,
           bookingMode: true,
-          maxBookingSeats: true,
           priceSnapshot: true,
           centerShareType: true,
           centerShareValue: true,
@@ -1666,9 +1664,8 @@ async function main() {
         },
       });
       check(
-        'Nasr City: one-time revision "Biology final revision" — Needs approval, at most 40 online, the rooms\' seats, EGP 100 with a 15% cut',
+        'Nasr City: one-time revision "Biology final revision" — Needs approval, the rooms\' seats, EGP 100 with a 15% cut',
         ncRevision?.bookingMode === "APPROVAL" &&
-          ncRevision.maxBookingSeats === 40 &&
           ncRevision.seatLimit === null &&
           ncRevision.priceSnapshot === 10_000 &&
           ncRevision.centerShareType === "PERCENTAGE" &&
@@ -1896,8 +1893,8 @@ async function main() {
     const notes = "Pays by bank transfer in the first week of each quarter. Contact: the Owner.";
     const now = new Date();
     const today = billingToday(now);
-    const price = await prisma.platformSetting.findUnique({ where: { id: 1 } });
-    check("The premium price is EGP 500 a month", price?.premiumMonthlyPrice === 50_000, String(price?.premiumMonthlyPrice));
+    // BUG6 (D-BUG6-1): the prices are in lib/plans.ts, not in the database.
+    check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500", [1, 6, 12].map(premiumPackagePrice).join() === "18000,80000,150000");
     const orgByName = async (name: string) => prisma.organization.findFirst({ where: { name, ownerUserId: null }, select: { id: true } });
     const [center60, nokhba, alAmal, futureSkills] = await Promise.all([
       orgByName("Center 60"),
@@ -1934,14 +1931,18 @@ async function main() {
       c60Payments.length === 3 && c60Payments.filter((row) => row.voidedAt !== null).length === 1 && c60Payments.some((row) => row.voidReason === voidReason),
     );
     check("Al Nokhba Academy has two live payments (its first month, then through today + 3); Al Amal Learning Hub none", (nokhba ? await prisma.platformPayment.count({ where: { organizationId: nokhba.id, voidedAt: null } }) : -1) === 2 && (alAmal ? await prisma.platformPayment.count({ where: { organizationId: alAmal.id } }) : -1) === 0);
-    const premiumTeacher = await prisma.user.findUnique({ where: { email: mail("teacher.premium") }, select: { id: true, premiumUntil: true } });
+    const premiumTeacher = await prisma.user.findUnique({ where: { email: mail("teacher.premium") }, select: { id: true, premiumUntil: true, premiumYearlyUntil: true } });
     const premiumPayments = premiumTeacher ? await prisma.platformPayment.findMany({ where: { teacherUserId: premiumTeacher.id, voidedAt: null } }) : [];
     check(
-      "teacher.premium has one live 12-month premium payment of EGP 6,000, and premium ends on its last day",
+      "teacher.premium has one live 12-month premium payment of EGP 1,500, and premium ends on its last day",
       premiumPayments.length === 1 &&
         premiumTeacher?.premiumUntil != null &&
-        premiumPayments[0].amount === 600_000 &&
+        premiumPayments[0].amount === 150_000 &&
         dateKey(premiumPayments[0].periodTo) === premiumEndDay(premiumTeacher.premiumUntil),
+    );
+    check(
+      "…and it is a yearly plan to that day (BUG6)",
+      premiumTeacher?.premiumYearlyUntil != null && premiumTeacher.premiumYearlyUntil.getTime() === premiumTeacher.premiumUntil?.getTime(),
     );
     const premiumGrants = premiumTeacher
       ? await prisma.auditLog.count({ where: { action: { in: ["platform.premium.grant", "platform.premium.extend"] }, entityId: premiumTeacher.id } })

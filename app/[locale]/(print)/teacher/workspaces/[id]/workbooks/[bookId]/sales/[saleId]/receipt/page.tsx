@@ -4,11 +4,13 @@ import { getLocale } from "next-intl/server";
 import { getProductText } from "@/components/workbooks/product-text-server";
 import { DetailRow } from "@/components/shared/field";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
+import { PrintedMethod } from "@/components/shared/method-corrections";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
+import { wasMethodCorrected } from "@/lib/db/method-corrections";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
@@ -39,10 +41,11 @@ export default async function WorkspaceWorkbookReceiptPage({
   if (!sale || sale.workbookId !== bookId) notFound();
 
   const isCodes = sale.workbook.kind === "CODE";
-  const [t, locale, names] = await Promise.all([
+  const [t, locale, names, corrected] = await Promise.all([
     getProductText(sale.workbook.kind, "receipt"),
     getLocale(),
     actorNames(prisma, ctx.center.id, [sale.recordedBy]),
+    wasMethodCorrected(prisma, ctx.center.id, "workbookSale", sale.id),
   ]);
   const timeZone = centreTimeZone(ctx.settings);
   const recorder = names.get(sale.recordedBy);
@@ -50,11 +53,11 @@ export default async function WorkspaceWorkbookReceiptPage({
     ? `${localDisplayName(sale.studentProfile, sale.studentProfile.user, locale)} · ${sale.studentProfile.studentCode}`
     : sale.buyerName ?? t("walkIn");
 
-  const rows: { label: string; value: string }[] = [
+  const rows: { label: string; value: React.ReactNode }[] = [
     { label: t("workbook"), value: sale.workbook.title },
     { label: t("quantity"), value: formatNumber(sale.quantity, locale) },
     { label: t("unitPrice"), value: formatMoney(sale.unitPriceSnapshot, locale) },
-    { label: t("method"), value: sale.methodLabelSnapshot },
+    { label: t("method"), value: <PrintedMethod corrected={corrected}><bdi>{sale.methodLabelSnapshot}</bdi></PrintedMethod> },
     { label: t("buyer"), value: buyer },
     { label: t("recordedBy"), value: recorder ? displayName(recorder, locale) : "—" },
     { label: t("time"), value: formatDateTime(sale.soldAt, locale, timeZone) },
@@ -85,7 +88,9 @@ export default async function WorkspaceWorkbookReceiptPage({
 
         <section className="mt-3">
           {rows.map((row) => (
-            <DetailRow key={row.label} label={row.label} value={row.value} />
+            <DetailRow key={row.label} label={row.label}>
+              {row.value}
+            </DetailRow>
           ))}
         </section>
 

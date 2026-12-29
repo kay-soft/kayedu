@@ -10,6 +10,7 @@ import {
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { AddOwnStudent } from "@/components/teacher/add-own-student";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,7 @@ import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatNumber, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
@@ -44,8 +46,9 @@ const SHOWN_SESSIONS = 12;
 /**
  * One class the teacher teaches (W2; Y10, D-Y10): its name, branch, weekly
  * slots and period, its **next sessions** and its **roster names** (no phones
- * — backlog 52), its exams with "New exam" (docs/04 §11.33), and its
- * requests: **Ask to end the class** and, on each upcoming session,
+ * — backlog 52; BUG5: each opens the student's page, and **Add a student**
+ * where the branch grants `student.manage.own`), its exams with "New exam"
+ * (docs/04 §11.33), and its requests: **Ask to end the class** and, on each upcoming session,
  * **Reschedule** / **Cancel** requests — where the branch grants
  * `changeRequest.create` and trusts the teacher. A request already waiting
  * shows instead, with **Withdraw**.
@@ -78,17 +81,23 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
   const now = new Date();
   const today = todayInTimezone(zone, now);
   const todayIso = dateKey(today);
-  const [detail, pending] = await Promise.all([
+  const ended = dateKey(classGroup.endDate) < todayIso;
+  // BUG5 (note 25): their own class, while it runs.
+  const canAdd = ctxCan(ctx, "student.manage.own") && classGroup.active && !ended;
+  const [detail, pending, grades, systems, tCommon] = await Promise.all([
     // The next sessions start today: the names-only reads the assistant's class page uses.
     assistantClassDetail(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id, classGroupId: classGroup.id, floor: today }),
     canRequest ? pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : [],
+    canAdd ? scoped(ctx).grades.list() : [],
+    canAdd ? scoped(ctx).educationSystems.list() : [],
+    getTranslations("Settings.common"),
   ]);
   const sessions = (detail?.sessions ?? []).slice(0, SHOWN_SESSIONS);
   const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: displayName(student, locale) })).sort((a, b) => a.name.localeCompare(b.name));
   const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
   const pendingEnd = pending.find((row) => row.type === "END_CLASS" && row.target.classGroupId === classGroup.id);
   const className = sessionDisplayName(locale, { classGroup });
-  const ended = dateKey(classGroup.endDate) < todayIso;
+  const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
 
   return (
     <div className="flex flex-col gap-6">
@@ -248,14 +257,30 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
               <CardTitle as="h2">{t("rosterTitle", { count: formatNumber(roster.length, locale) })}</CardTitle>
               <CardDescription>{t("rosterHint")}</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-4">
+              {canAdd ? (
+                <AddOwnStudent
+                  centerId={ctx.center.id}
+                  place={{ kind: "class", id: classGroup.id }}
+                  grades={newStudent.grades}
+                  systems={newStudent.systems}
+                  study={{ gradeId: classGroup.gradeId, educationSystemId: classGroup.educationSystemId }}
+                />
+              ) : null}
               {roster.length === 0 ? (
                 <EmptyState compact icon={<Users />} title={t("rosterEmpty")} />
               ) : (
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
-                    <li key={student.id} dir="auto" className="flex min-h-11 items-center text-sm text-text-primary">
-                      {student.name}
+                    <li key={student.id}>
+                      <Link
+                        href={ROUTES.teacherStudent(student.id)}
+                        className="flex min-h-11 items-center gap-2 rounded-sm text-sm text-text-primary underline-offset-4 hover:underline focus-ring"
+                      >
+                        <span dir="auto" className="min-w-0 break-words">
+                          {student.name}
+                        </span>
+                      </Link>
                     </li>
                   ))}
                 </ul>

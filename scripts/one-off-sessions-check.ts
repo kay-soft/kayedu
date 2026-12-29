@@ -57,6 +57,9 @@ import { reserveOrEnroll } from "../lib/db/reservations.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { classDisplayName, sessionDisplayName, sessionKind, sessionLabelParts } from "../lib/session-label.ts";
 import { setSubjectScope } from "../lib/db/catalog.ts";
+import { newOneOffSessionSchema } from "../lib/validation/sessions.ts";
+import { revisionReopenCases, slotAnswerCases } from "./lib/bug2-cases.ts";
+import { examColourCases, examKindCases } from "./lib/bug7-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -373,6 +376,7 @@ const exists = async (id: string) => (await prisma.session.count({ where: { id }
 async function main() {
   staticChecks();
   pureChecks();
+  slotAnswerCases(check);
 
   await cleanup();
   console.log("\nDatabase-backed checks");
@@ -833,10 +837,10 @@ async function main() {
 
   // ── 12. Revisions (Y16, D-Y16) ───────────────────────────────────────────
   console.log("\n12. Revisions — a one-time or class session anyone can book");
-  const revisionOneOff = (date: string, revision: { seatLimit: number | null; bookingMode: "OFF" | "INSTANT" | "APPROVAL"; maxBookingSeats: number | null }) =>
+  const revisionOneOff = (date: string, revision: { seatLimit: number | null; bookingMode: "OFF" | "INSTANT" | "APPROVAL" }) =>
     createOneOffSession(prisma, A, { ...oneOff(slot(t5.id, r5.id, date, "13:00", "14:00")), revision }, { confirmConflicts: true, now: NOW, actorUserId: t5.id });
 
-  const RV1 = await revisionOneOff("2026-11-20", { seatLimit: 2, bookingMode: "INSTANT", maxBookingSeats: null });
+  const RV1 = await revisionOneOff("2026-11-20", { seatLimit: 2, bookingMode: "INSTANT" });
   const rv1 = RV1.ok ? await prisma.session.findUniqueOrThrow({ where: { id: RV1.sessionId } }) : null;
   check(
     "A one-time session may be a REVISION with its own seat limit and booking mode (its price and cut stay its own)",
@@ -850,10 +854,18 @@ async function main() {
     RV1.ok &&
       (await prisma.auditLog.count({ where: { centerId: A, action: "session.create", entityId: RV1.sessionId, after: { path: ["revision"], equals: true } } })) === 1,
   );
-  const badSeats = await revisionOneOff("2026-11-21", { seatLimit: 0, bookingMode: "INSTANT", maxBookingSeats: null });
+  const badSeats = await revisionOneOff("2026-11-21", { seatLimit: 0, bookingMode: "INSTANT" });
   check("A seat limit below 1 is refused (invalidSeatLimit)", !badSeats.ok && badSeats.error === "invalidSeatLimit", JSON.stringify(badSeats));
-  const badCap = await revisionOneOff("2026-11-21", { seatLimit: null, bookingMode: "INSTANT", maxBookingSeats: 0 });
-  check("A booking cap below 1 is refused (invalidBookingCap)", !badCap.ok && badCap.error === "invalidBookingCap", JSON.stringify(badCap));
+  const oldForm = newOneOffSessionSchema.safeParse({
+    locale: "en", mode: "oneOff", title: "Old form", educationSystemId: "sys", teacherId: t5.id, roomId: r5.id, date: "2026-11-21", startTime: "13:00", endTime: "14:00",
+    price: "200", centerShareType: "PERCENTAGE", shareValue: "10", revision: "on", bookingMode: "INSTANT", maxBookingSeats: "0",
+  });
+  check(
+    "BUG2: a page opened before the change still posts a booking cap — it is dropped, never refused",
+    // BUG7: the same old page ticks `revision`, which still means a revision.
+    oldForm.success && oldForm.data.revision?.kind === "REVISION" && !("maxBookingSeats" in oldForm.data.revision),
+    oldForm.success ? JSON.stringify(oldForm.data.revision) : JSON.stringify(oldForm.error.issues),
+  );
   const regularWithSeats = await prisma.session
     .update({ where: { id: O0.ok ? O0.sessionId : "" }, data: { seatLimit: 10 } })
     .then(() => "written")
@@ -880,8 +892,10 @@ async function main() {
     rvBook1.ok && rvBook1.kind === "confirmed" && rvBook2.ok && !rvBook3.ok && rvBook3.error === "sessionFull",
     JSON.stringify([rvBook1, rvBook2, rvBook3].map((row) => (row.ok ? row.kind : row.error))),
   );
-  const RV2 = await revisionOneOff("2026-11-23", { seatLimit: null, bookingMode: "APPROVAL", maxBookingSeats: 1 });
+  const RV2 = await revisionOneOff("2026-11-23", { seatLimit: 2, bookingMode: "APPROVAL" });
   if (!RV2.ok) throw new Error("fixture approval revision refused");
+  // BUG2 (D-BUG2-8), OLD -> NEW (listed): a cap kept from before limits nothing.
+  await prisma.session.update({ where: { id: RV2.sessionId }, data: { maxBookingSeats: 1 } });
   const pendingRv = await bookRv(RV2.sessionId, s2.user.id);
   check("A Needs-approval revision writes a PENDING booking", pendingRv.ok && pendingRv.kind === "pending", JSON.stringify(pendingRv));
   const confirmedRv = pendingRv.ok
@@ -889,10 +903,15 @@ async function main() {
     : null;
   check("…and the branch confirms it (seats re-checked under the session lock)", confirmedRv !== null && confirmedRv.ok, JSON.stringify(confirmedRv));
   const pendingRv2 = await bookRv(RV2.sessionId, s3.user.id);
-  const capRefusal = pendingRv2.ok
+  const capPassed = pendingRv2.ok
     ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv2.booking.id, t5.id, { now: NOW }))
     : null;
-  check("…its own booking cap holds at confirm (bookingSeatsFull)", capRefusal !== null && !capRefusal.ok && capRefusal.error === "bookingSeatsFull", JSON.stringify(capRefusal));
+  check("BUG2: …an old booking cap of 1 no longer refuses the second — the 2 seats do the limiting", capPassed !== null && capPassed.ok, JSON.stringify(capPassed));
+  const pendingRv3 = await bookRv(RV2.sessionId, s4.user.id);
+  const seatRefusal = pendingRv3.ok
+    ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv3.booking.id, t5.id, { now: NOW }))
+    : null;
+  check("…and the third is refused by the seats (sessionFull)", seatRefusal !== null && !seatRefusal.ok && seatRefusal.error === "sessionFull", JSON.stringify(seatRefusal));
   const teacherQueueOther = pendingRv2.ok
     ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv2.booking.id, t1.id, { teacherId: t1.id, now: NOW }))
     : null;
@@ -900,7 +919,7 @@ async function main() {
     "The teacher queue pins a revision to its own teacher (another teacher: notFound)",
     teacherQueueOther !== null && !teacherQueueOther.ok && teacherQueueOther.error === "notFound",
   );
-  const RV3 = await revisionOneOff("2026-11-24", { seatLimit: null, bookingMode: "OFF", maxBookingSeats: null });
+  const RV3 = await revisionOneOff("2026-11-24", { seatLimit: null, bookingMode: "OFF" });
   if (!RV3.ok) throw new Error("fixture off revision refused");
   const offBooking = await bookRv(RV3.sessionId, s2.user.id);
   check("A revision with booking Off refuses online booking (bookingOff)", !offBooking.ok && offBooking.error === "bookingOff");
@@ -912,7 +931,7 @@ async function main() {
     {
       classGroupId: C1,
       ...slot(t1.id, r1.id, "2026-11-25", "08:00", "09:00"),
-      revision: { seatLimit: 50, bookingMode: "INSTANT", maxBookingSeats: null, price: 9_000 },
+      revision: { seatLimit: 50, bookingMode: "INSTANT", price: 9_000 },
     },
     { confirmConflicts: true, now: NOW },
   );
@@ -959,6 +978,9 @@ async function main() {
   check("Centre B's conflict universe holds none of Centre A's sessions", bOccupancy.every((row) => !sessionIds.has(row.sessionId ?? "")));
 
   await cleanup();
+  await revisionReopenCases(prisma, check);
+  await examKindCases(prisma, check);
+  examColourCases(check);
   console.log(failures === 0 ? "\nAll one-off-sessions checks passed." : `\n${failures} one-off-sessions check(s) FAILED.`);
   if (failures > 0) process.exitCode = 1;
 }

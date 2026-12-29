@@ -306,13 +306,13 @@
 
 ## 29. Booking a plain (non-revision) one-time session online
 
-*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. What remains is the rest.*
+*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. Narrowed again at BUG7 (D-BUG7-1): one marked **Exam** is bookable the same way. What remains is the rest.*
 
-**What it is.** Let a student book a one-time session that is **not** a revision (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
+**What it is.** Let a student book a one-time session that is **neither** a revision **nor** an exam (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
 
-**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far (a revision day, an exam session) is a revision. Making plain one-time sessions bookable too would be a second way to say the same thing.
+**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far is a revision day or an exam session, which are both bookable. Making plain one-time sessions bookable too would be a second way to say the same thing.
 
-**Depends on.** A real case of a one-time session that should be bookable and is not a revision; then whether it should simply be marked Revision.
+**Depends on.** A real case of a one-time session that should be bookable and is neither; then whether it should simply be marked Revision or Exam.
 
 ---
 
@@ -562,9 +562,11 @@
 
 ---
 
-## 58. Editing a workspace student's record after creation
+## 58. ~~Editing a workspace student's record after creation~~ — delivered at BUG8 (D-BUG8-3)
 
-**What it is.** Changing a workspace student's phone (and name or grade) after they were added.
+**Delivered, not dropped.** **Edit** on the student's page changes the names, the phone, the grade, the system and the parent. The rule it waited for: a new number cancels the invitation sent to the first, and asks *Same student* or *Wrong person* when the record is linked. The number is kept so older references still resolve.
+
+**What it was.** Changing a workspace student's phone (and name or grade) after they were added.
 
 **Why deferred.** The phone is what an invitation matched on; changing it after an invitation exists raises "re-match, cancel, or keep?" questions W8b did not need. The add dialog says the phone cannot be changed later.
 
@@ -716,7 +718,7 @@
 
 ## 73. Emailing a workspace share code
 
-**What it is.** A "Send by email" beside Copy code, Copy link and WhatsApp on the Share code dialog: the join link mailed to an address the teacher types.
+**What it is.** A "Send by email" beside Copy code, Copy link and WhatsApp on the Share code dialog: the join link mailed to an address the teacher types. *(Moot since BUG8: no share code is made any more. Kept for the number.)*
 
 **Why deferred.** Out of scope for W10 by decision (D-W43). Email is off (`EMAIL_ENABLED`, W1), and a typed address is a contact the teacher would be handing to the platform for someone who has not agreed to anything.
 
@@ -726,7 +728,7 @@
 
 ## 74. Generating share codes in bulk
 
-**What it is.** "Share codes for all unlinked students": one code per unlinked profile of a workspace at once, listed for copying or printing.
+**What it is.** "Share codes for all unlinked students": one code per unlinked profile of a workspace at once, listed for copying or printing. *(Moot since BUG8, like entry 73.)*
 
 **Why deferred.** Out of scope for W10 by decision (D-W43). Each code is shown once, so a bulk list is a page of secrets the teacher must hand out one by one without mixing them up; one at a time keeps each code beside its student's name.
 
@@ -849,6 +851,50 @@
 **Why deferred.** It works. It ran out of time only from Cairo on a slow connection, and was undone cleanly. GO-FINAL is a check, not the place to change how permissions are written.
 
 **Depends on.** Nothing. It fits the team's bugs batch; run `check:branches`, `check:permissions` and `check:admin` after it.
+
+## 89. Money by the day it was handed over (BUG1)
+
+**What it is.** "Money by payment method" counts a payment, its refund and the teacher's pay on the session's day (D-BUG1-6). A second view would count each on the day it changed hands, to compare with the cash box or the InstaPay statement of one day.
+
+**Why deferred.** Every other figure on Analytics uses the session's day, and the request was a table that equals them. Two bases on one page need a design that nobody can confuse.
+
+**Depends on.** Nothing: `recordedAt`, `refundedAt` and `paidAt` are already stored.
+
+---
+
+## 90. *(closed — built at BUG1B)*
+
+Correcting how a teacher was paid is built, for every kind of recorded money (`docs/00` §5.1, D-BUG1B). The number is kept so that older notes still point somewhere.
+
+---
+
+## 91. A student's new number, sent to a private teacher too (BUG8)
+
+**What it is.** When an account confirms a new number, it is asked once "Send it to your centers?" (D-GO3-9). Only branches are listed. A private teacher learns the new number from the student.
+
+**Why deferred.** Note 37 asked for That's me and My child. Sending the number needs **Use it** / **Ignore** on the workspace student's page and a notice to the teacher, which is a new way for something about an account to reach them.
+
+**Depends on.** The founder's yes. The branch's version (`StudentNewNumber`, `lib/db/student-phone.ts`) can be reused as it is.
+
+---
+
+## 92. Who follows a student, on the workspace's page (BUG8)
+
+**What it is.** The list of linked parents, with **Remove**, that a branch has on its student page. In a workspace a parent is removed by taking the number off in **Edit**; one who came by a parent code stays until KayEdu, the parent or the student unlinks.
+
+**Why deferred.** Note 37 lists what the page shows, and this is not on it.
+
+**Depends on.** Nothing: `FamilyAccess` already holds the workspace's own rows, and `removeParentHere`'s rule is the same.
+
+---
+
+## 93. An offline desk — not planned (founder, 27 Dec 2026)
+
+**What it is.** A reception desk that keeps checking in and taking payments without internet, and sends them when it returns (the former milestone M21 and decision OD-7). Studied in `10-offline-discovery.md`: six prompts, a second desk that runs in the browser.
+
+**Why it is not planned.** The founder's decision of 27 Dec 2026. It is the largest single piece since the money ledger, and two desks without internet cannot see each other's payments.
+
+**Depends on.** A new decision by the founders, with real numbers on how often a center loses its internet. The constraints are in `02-architecture.md` §15. **No code goes away:** the "one form, one record" table (`OfflineMutation`, OF-FIX1) is used by every sale and every new student today.
 
 ---
 

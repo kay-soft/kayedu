@@ -141,6 +141,11 @@ export async function changeStudentPhone(
     if (record.user.authId) await separateFromAccount(tx, { centerId, record, actorUserId }, now);
   }
   await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data: { phone } });
+  // BUG8: a workspace's invitation went to the account with the number that was here.
+  await tx.workspaceInvitation.updateMany({
+    where: scopedWhere(centerId, { studentProfileId, status: "PENDING" as const }),
+    data: { status: "CANCELLED", respondedAt: now },
+  });
   // The number the student sent is on the record now, or the sender is not this student any more.
   await tx.studentNewNumber.deleteMany({
     where: scopedWhere(centerId, { studentProfileId, ...(wrongPerson || !phone ? {} : { phone }) }),

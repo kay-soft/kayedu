@@ -74,6 +74,7 @@ export async function ExploreRevisionGrid({
           <RevisionCard
             key={`${revision.branch.slug}:${revision.id}`}
             href={ROUTES.exploreRevision(revision.branch.slug, revision.id)}
+            kind={revision.kind}
             name={publicRevisionName(locale, revision)}
             subjectName={catalogLabelWithSelection(locale, revision.subject)}
             gradeName={sessionLabelParts(locale, revision).gradeName}

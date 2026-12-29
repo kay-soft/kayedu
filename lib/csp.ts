@@ -19,7 +19,7 @@ import { THEME_SCRIPT } from "./theme.ts";
  */
 
 /** The locale-less paths Next makes ahead of time. `check:security` compares them with the pages' own setting. */
-export const STATIC_PAGES: readonly string[] = ["/kayedu", "/terms", "/privacy"];
+export const STATIC_PAGES: readonly string[] = ["/kayedu", "/contact", "/terms", "/privacy"];
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 
@@ -51,6 +51,8 @@ export function contentSecurityPolicy(nonce: string | null, env: Record<string, 
     // GO2: Cloudflare Turnstile's script and frame — used only with its keys set.
     // A browser that reads a nonce ignores 'unsafe-inline', so it is never sent with one.
     ["script-src", "'self'", ...(nonce ? [`'nonce-${nonce}'`, THEME_SCRIPT_HASH] : ["'unsafe-inline'"]), dev, TURNSTILE],
+    // BUG9: "Add to home screen", our own file only.
+    ["manifest-src", "'self'"],
     ["frame-src", "'self'", TURNSTILE],
     ["style-src", "'self'", "'unsafe-inline'"],
     ["font-src", "'self'", "data:"],

@@ -48,7 +48,7 @@ test("an Owner's signature is one row, used at every branch; Users & Roles lists
   const page = await as("owner");
   // Account opens inside the branch they work in; with none chosen it sends them to choose one.
   await selectBranch(page, appLocale);
-  await page.goto(`/${appLocale}/account`);
+  await page.goto(`/${appLocale}/account?tab=signature`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(tPattern(appLocale, "Signatures.owner.usedAcross")).first()).toBeVisible();
   await selectBranch(page, appLocale, SEED.nasrCity);
@@ -187,7 +187,7 @@ test("the default price and cut are per education system on Settings → Catalog
   await page.goto(`/${appLocale}/settings/catalog`);
   await rowWith(page, "IGCSE").getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
   await expect(page.getByLabel(field(msg("Settings.catalog.fields.defaultPrice")))).toHaveValue(/^240/);
-  await expect(page.getByLabel(field(msg("Settings.catalog.fields.cutValuePct")))).toHaveValue("20");
+  await expect(page.locator("[id$='-shareValue']")).toHaveValue("20");
 });
 
 test("a manager is refused the owner-only permissions matrix, by nav and by URL", async ({ as, appLocale, msg }) => {

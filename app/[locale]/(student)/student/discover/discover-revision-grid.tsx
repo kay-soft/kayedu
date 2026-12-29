@@ -8,6 +8,7 @@ import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionCard } from "@/components/explore/revision-card";
 import { buildJoinSummary, sessionWhen } from "@/lib/join-summary";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 
 /**
  * A revision's action slot for the signed-in student (Y16, D-Y16): their own
@@ -54,7 +55,13 @@ export async function RevisionAction({ revision }: { revision: DiscoverRevision 
       sessionId={revision.id}
       mode={revision.bookingMode}
       label={t("book")}
-      summary={{ ...summary, when: sessionWhen(locale, revision), clashes }}
+      summary={{
+        ...summary,
+        when: sessionWhen(locale, revision),
+        clashes,
+        // BUG3 (note 12): another grade or system than the student's.
+        study: await joinStudy(revision.centerId, revision.study, "session"),
+      }}
     />
   );
 }
@@ -68,6 +75,7 @@ export async function DiscoverRevisionGrid({ revisions }: { revisions: DiscoverR
           <RevisionCard
             key={`${revision.centerId}:${revision.id}`}
             href={ROUTES.studentDiscoverRevision(revision.centerId, revision.id)}
+            kind={revision.kind}
             name={revision.name}
             subjectName={revision.subjectName}
             gradeName={revision.gradeName}

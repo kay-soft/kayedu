@@ -17,6 +17,7 @@ import {
 } from "@/components/center/payment-discount-control";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
+import { PlaceRefusal } from "@/components/center/place-refusal";
 import type { StudentFacts } from "@/lib/student-facts";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import {
@@ -27,6 +28,7 @@ import {
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -78,6 +80,7 @@ export function CheckInForm({
   preselectSessionId,
   paymentMethods,
   canEnrol,
+  justRegistered = false,
 }: {
   studentProfileId: string;
   studentName: string;
@@ -91,6 +94,8 @@ export function CheckInForm({
   paymentMethods: PaymentMethodOption[];
   /** Y8 — `class.manage`: "Enrol in the class" is usable (otherwise shown disabled). */
   canEnrol: boolean;
+  /** D-BUG3-13 — the student was registered on the way here: a refusal says so first. */
+  justRegistered?: boolean;
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
@@ -113,7 +118,9 @@ export function CheckInForm({
   const saved = state.status === "saved";
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
-  const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
+  // BUG2 (note 4) — "full", a refusal or a grade warning is about the session it was asked for.
+  const { answer, question } = useSlotAnswer(state, { sessionId, joinAs });
+  const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
   const selected = sessions.find((session) => session.sessionId === sessionId);
   const showChoice = selected !== undefined && !selected.enrolled && selected.hasClass;
 
@@ -163,7 +170,9 @@ export function CheckInForm({
     <form action={formAction} className="flex flex-col gap-5">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      {justRegistered && <input type="hidden" name="justRegistered" value="on" />}
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
       <MutationIdField />
 
       {/* The same identity block as session mode (docs/04 §14.5). */}
@@ -178,8 +187,8 @@ export function CheckInForm({
         <GradeWarningStep
           warning={warning}
           refusal={
-            state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
-              ? state.error
+            answer.error === "gradeHasClasses" || answer.error === "gradeNotOffered" || answer.error === "gradeMoveChanged"
+              ? answer.error
               : null
           }
           pending={false}
@@ -246,12 +255,12 @@ export function CheckInForm({
       </div>
 
       {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
-      {state.error && !state.gradeWarning ? (
-        <FormMessage>
-          {state.error === "sessionFull" && state.errorDate
-            ? tErrors("sessionFullOn", { date: state.errorDate })
-            : tErrors(state.error)}
-        </FormMessage>
+      {answer.error && !answer.gradeWarning ? (
+        <PlaceRefusal registered={answer.registeredOnly !== undefined} place="session">
+          {answer.error === "sessionFull" && answer.errorDate
+            ? tErrors("sessionFullOn", { date: answer.errorDate })
+            : tErrors(answer.error)}
+        </PlaceRefusal>
       ) : null}
 
       {sessions.length > 0 ? (

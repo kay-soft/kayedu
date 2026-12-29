@@ -61,6 +61,7 @@ import {
 import { addTeacherMembership, type TeacherRefusal } from "./teacher-membership.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { blockTeacherRequests } from "./teacher-requests.ts";
+import { notifyRequestAnswered } from "./notifications.ts";
 
 /**
  * One page of each Approvals queue (SEC-25): a queue somebody floods must not
@@ -116,9 +117,14 @@ export async function resolveChangeRequest(
   // Y9: a class request is approved only by creating its class (`approveClassRequest`).
   if (decision === "APPROVED" && existing.type === "NEW_CLASS") return { ok: false, error: "needsClass" };
 
-  const updated = await db.changeRequest.update({
-    where: { id: changeRequestId },
-    data: { status: decision, resolvedBy, resolvedAt: new Date() },
+  const at = new Date();
+  const updated = await runInTransaction(db, async (tx) => {
+    const row = await tx.changeRequest.update({
+      where: { id: changeRequestId },
+      data: { status: decision, resolvedBy, resolvedAt: at },
+    });
+    await notifyRequestAnswered(tx, row, decision === "APPROVED" ? "approved" : "declined", at); // BUG5 (note 31)
+    return row;
   });
   return { ok: true, changeRequest: updated };
 }
@@ -192,11 +198,13 @@ export async function resolveSessionRequest(
     if (!existing) return { ok: false, error: "notFound" };
     if (existing.status !== PENDING) return { ok: false, error: "notPending" };
 
+    const at = new Date();
     if (decision === "DECLINED") {
       const updated = await tx.changeRequest.update({
         where: { id: changeRequestId },
-        data: { status: "DECLINED", resolvedBy, resolvedAt: new Date() },
+        data: { status: "DECLINED", resolvedBy, resolvedAt: at },
       });
+      await notifyRequestAnswered(tx, updated, "declined", at); // BUG5 (note 31)
       return { ok: true, changeRequest: updated, session: null, conflicts: [] };
     }
 
@@ -288,8 +296,9 @@ export async function resolveSessionRequest(
 
     const updated = await tx.changeRequest.update({
       where: { id: changeRequestId },
-      data: { status: "APPROVED", resolvedBy, resolvedAt: new Date() },
+      data: { status: "APPROVED", resolvedBy, resolvedAt: at },
     });
+    await notifyRequestAnswered(tx, updated, "approved", at); // BUG5 (note 31)
     return { ok: true, changeRequest: updated, session, conflicts };
   });
 }
@@ -398,10 +407,14 @@ async function markApproved(
   after: Prisma.InputJsonObject,
 ): Promise<void> {
   if (stage.kind === "check") throw new DryRunDone();
-  await tx.changeRequest.update({
+  const at = options.now ?? new Date();
+  const request = await tx.changeRequest.update({
     where: { id: requestId },
-    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: at },
+    select: { id: true, centerId: true, requestedBy: true },
   });
+  // BUG5 (note 31): whoever asked is told, unless they accepted the branch's version themselves.
+  if (stage.kind === "approve") await notifyRequestAnswered(tx, request, "approved", at);
   await writeAuditRow(tx, {
     centerId,
     actorUserId: options.actorUserId,
@@ -560,7 +573,6 @@ export async function approveClassRequest(
       endDate: dateKey(input.endDate),
       cut: { type: input.centerShareType, value: input.centerShareValue },
       sessionBookingMode: input.sessionBookingMode ?? null,
-      maxBookingSeats: input.maxBookingSeats ?? null,
       overCapacityEnabled: input.overCapacityEnabled ?? false,
       maxStudents: input.maxStudents ?? null,
     });
@@ -601,7 +613,7 @@ export type ApproveSessionRequestInput = {
   date: Date;
   startTime: string;
   endTime: string;
-  /** One-time only — ignored for a request on a class (its price and cut are the class's). */
+  /** One-time only — ignored for a request on a class (its price and cut are the class's, or `classRevision…` below). */
   oneOff?: {
     title: string;
     subjectId: string | null;
@@ -615,10 +627,12 @@ export type ApproveSessionRequestInput = {
 };
 
 export type ApproveSessionRequestInputRevision = {
-  /** Y16 (D-Y16) — the session staff save is a revision with these settings. */
+  /** Y16 (D-Y16) — the session staff save is a revision, or an exam (BUG7), with these settings. */
   revision?: RevisionSettings;
-  /** Y16 — a class revision's own price (piastres); null = the class's. */
+  /** Y16 — on a class, its own price (piastres); null = the class's. */
   classRevisionPrice?: number | null;
+  /** BUG7 — on a class, its own cut; null = the class's. */
+  classRevisionCut?: { type: ShareType; value: number } | null;
 };
 
 export type ApproveSessionRequestResult =
@@ -672,7 +686,7 @@ export async function approveSessionRequest(
     const ofClass = details.classGroupId
       ? await db.classGroup.findFirst({
           where: scopedWhere(centerId, { id: details.classGroupId }),
-          select: { roomId: true, extraRooms: { select: { roomId: true } }, price: true },
+          select: { roomId: true, extraRooms: { select: { roomId: true } }, price: true, centerShareType: true, centerShareValue: true },
         })
       : null;
     const oneOff = details.classGroupId ? null : (input.oneOff ?? null);
@@ -685,8 +699,10 @@ export async function approveSessionRequest(
         endTime: input.endTime,
         roomId: input.roomId,
         extraRoomIds: input.extraRoomIds,
+        kind: input.revision ? (input.revision.kind ?? "REVISION") : "REGULAR",
         revision: input.revision ?? null,
         classRevisionPrice: input.revision ? (input.classRevisionPrice ?? null) : null,
+        classRevisionCut: input.revision ? (input.classRevisionCut ?? null) : null,
         oneOff: oneOff
           ? {
               educationSystemId: oneOff.educationSystemId ?? null,
@@ -702,6 +718,7 @@ export async function approveSessionRequest(
             roomId: ofClass.roomId,
             extraRoomIds: ofClass.roomId ? ofClass.extraRooms.map((extra) => extra.roomId) : [],
             price: ofClass.price,
+            cut: { type: ofClass.centerShareType, value: ofClass.centerShareValue },
           }
         : null,
     );
@@ -710,7 +727,9 @@ export async function approveSessionRequest(
   try {
     let result: CreateManualSessionResult;
     if (details.classGroupId) {
-      const revision = input.revision ? { ...input.revision, price: input.classRevisionPrice ?? null } : undefined;
+      const revision = input.revision
+        ? { ...input.revision, price: input.classRevisionPrice ?? null, cut: input.classRevisionCut ?? null }
+        : undefined;
       result = await createManualSession(
         db,
         centerId,
@@ -764,10 +783,13 @@ export async function declineTeacherRequest(
       await blockTeacherRequests(tx, centerId, requestedBy, options.actorUserId);
       blocked = true;
     }
+    const at = options.now ?? new Date();
     await tx.changeRequest.update({
       where: { id: requestId },
-      data: { status: "DECLINED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+      data: { status: "DECLINED", resolvedBy: options.actorUserId, resolvedAt: at },
     });
+    // BUG5 (note 31): whoever asked is told. Never that they were blocked.
+    await notifyRequestAnswered(tx, { id: requestId, centerId, requestedBy }, "declined", at);
     await writeAuditRow(tx, {
       centerId,
       actorUserId: options.actorUserId,
@@ -1031,8 +1053,6 @@ export async function approveEndClassRequest(
       centerShareType: true,
       centerShareValue: true,
       lateThresholdMinutes: true,
-      acceptsNewStudents: true,
-      requiresConfirmation: true,
       startDate: true,
       endDate: true,
     },
@@ -1074,12 +1094,11 @@ export async function approveEndClassRequest(
         centerShareType: classGroup.centerShareType,
         centerShareValue: classGroup.centerShareValue,
         lateThresholdMinutes: classGroup.lateThresholdMinutes,
-        acceptsNewStudents: classGroup.acceptsNewStudents,
-        requiresConfirmation: classGroup.requiresConfirmation,
         startDate: classGroup.startDate,
         endDate: dayMarker(lastDate),
       },
       // Only dates are removed; a clash in what remains is refused, never confirmed for staff.
+      // BUG2: how students join is left out, so it stays as stored and no waiting request is touched.
       { confirmConflicts: false, actorUserId: options.actorUserId, now: options.now, locale: options.locale },
       hooks("ended"),
     );

@@ -9,6 +9,8 @@ import {
   cancelSettlementAction,
   paySettlementAction,
 } from "@/app/[locale]/(center)/settlements/actions";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import { PayoutConfirm } from "@/components/center/payout-confirm";
 import { FormMessage } from "@/components/shared/form-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { IDLE_SETTLEMENT_STATE } from "@/lib/validation/settlements";
@@ -22,15 +24,21 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * (D-16), which releases the payments it claimed. `ownBlocked` (D-12): the
  * viewer created this settlement and is not an OWNER, so approving or paying
  * it needs someone else — the hint says so, and the server refuses anyway.
+ * **Mark paid** asks how it was paid, like Pay teacher (BUG1).
  */
 export function SettlementTransitionActions({
   id,
   status,
   ownBlocked,
+  total,
+  methods,
 }: {
   id: string;
   status: SettlementStatus;
   ownBlocked: boolean;
+  /** Piastres: what the settlement pays. */
+  total: number;
+  methods: PaymentMethodOption[];
 }) {
   const t = useTranslations("Settlements");
   const tErrors = useTranslations("Settlements.errors");
@@ -88,7 +96,9 @@ export function SettlementTransitionActions({
             )}
           </>
         ) : effectiveStatus === "APPROVED" && !ownBlocked ? (
-          <ConfirmAction
+          <PayoutConfirm
+            methods={methods}
+            total={total}
             label={t("markPaid")}
             variant="default"
             tone="default"

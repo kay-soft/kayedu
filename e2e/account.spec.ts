@@ -66,7 +66,7 @@ test("Sign out of all other devices: the other browser is signed out on its next
     const other = await otherContext.newPage();
     await signInWith(other, appLocale, email);
 
-    await page.goto(`/${appLocale}/account`);
+    await page.goto(`/${appLocale}/account?tab=security`);
     await page.getByRole("button", { name: msg("Account.sessions.button"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Account.sessions.confirm"), exact: true }).click();
     await toast(page, msg("Account.sessions.done"));
@@ -81,7 +81,7 @@ test("Sign out of all other devices: the other browser is signed out on its next
 
     // This browser is untouched.
     await page.reload();
-    await expect(page).toHaveURL(`${baseURL}/${appLocale}/account`);
+    await expect(page).toHaveURL(`${baseURL}/${appLocale}/account?tab=security`);
     await expectHealthy(page, appLocale);
 
     // Signing in again afterwards is a new session: the cut-off does not touch it.

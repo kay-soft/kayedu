@@ -140,7 +140,7 @@ export function EntityFields({
                       inputMode: "decimal" as const,
                       min: 0,
                       ...(field.kind === "money"
-                        ? { step: "0.01" }
+                        ? { step: "any" } // the arrows move by 1 EGP (components/ui/money-input.tsx)
                         : { step: 1, max: field.max }),
                     })}
               />

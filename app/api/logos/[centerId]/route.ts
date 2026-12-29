@@ -15,8 +15,8 @@ import { publicBranchLogo } from "@/lib/db/public-catalog";
  * folder, and redirects to a short-lived signed URL.
  *
  * A signed-in request gets any centre's logo, as before. A guest (F5) gets a
- * logo only for a branch on the public Explore pages — ACTIVE/GRACE and
- * `publicListing` (`lib/db/public-catalog.ts`); every other guest request is
+ * logo only for a branch on the public Explore pages — `LISTED_BRANCH`, through
+ * `lib/db/public-catalog.ts`; every other guest request is
  * a 404, exactly as before F5.
  *
  * Under `/api` on purpose: the proxy's matcher skips it, so no locale

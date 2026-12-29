@@ -11,6 +11,7 @@ import {
   billingToday,
   defaultOrganizationPeriod,
   isBillingDay,
+  isPremiumPaymentMonths,
   organizationDue,
   premiumBilling,
   premiumPaymentPeriod,
@@ -20,17 +21,18 @@ import {
   type OrganizationDue,
   type PremiumBilling,
 } from "../billing.ts";
+import { YEARLY_PLAN_MONTHS } from "../plans.ts";
 import { dateKey, dayMarker } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber, sumMoney } from "./money-sums.ts";
-import { ACCESSIBLE_CENTER, isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION } from "./platform.ts";
+import { ACCESSIBLE_CENTER, isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION, recordLifecycleChange } from "./platform.ts";
 import { extendPremium, grantPremium, type PremiumWriteError } from "./premium.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 
 /**
  * **KayEdu's billing (Y21, D-Y21)** — the one module that writes
- * `OrganizationBilling`, `PlatformPayment` and `PlatformSetting`, and reads
+ * `OrganizationBilling` and `PlatformPayment`, and reads
  * them for `/admin/billing`. The rules (paid through, next due, the four
  * statuses) are `lib/billing.ts`'s, worked out on every read — nothing is
  * stored, nothing runs on a timer (rule 12), and nothing here ever changes a
@@ -41,8 +43,8 @@ import { runInTransaction } from "./session-lifecycle.ts";
  * `lib/db/premium.ts` shape). Every write is one transaction with its audit
  * row, ids and amounts only (D-20 — never the notes, a reference or a void
  * reason, which live on their records):
- *  - `platform.billing.plan.set` — an organization's plan, or the premium
- *    price (entityType `PlatformSetting`);
+ *  - `platform.billing.plan.set` — an organization's plan (until BUG6 also the
+ *    premium price, on `PlatformSetting`: prices live in `lib/plans.ts` now);
  *  - `platform.payment.record` / `platform.payment.void`.
  * A premium payment also extends `premiumUntil` **through the W6 writer**
  * (`grantPremium` / `extendPremium`, still the only writer of that column),
@@ -75,6 +77,7 @@ export type BillingWriteError =
   | "invalidPlan"
   | "invalidAmount"
   | "invalidDate"
+  | "invalidMonths"
   | "paidInFuture"
   | "periodBeforeStart"
   | "periodTooLong"
@@ -160,46 +163,6 @@ export function paymentPeriodError(
 
 function amountError(amount: number): "invalidAmount" | null {
   return Number.isSafeInteger(amount) && amount >= 1 && amount <= 1_000_000_000 ? null : "invalidAmount";
-}
-
-// ── The premium price (a platform setting) ─────────────────────────────────
-
-/** The premium price per month in piastres, or null when it is not set. Read by anyone who records a premium payment. */
-export async function premiumMonthlyPrice(db: Db): Promise<number | null> {
-  const row = await db.platformSetting.findUnique({ where: { id: 1 }, select: { premiumMonthlyPrice: true } });
-  return row?.premiumMonthlyPrice ?? null;
-}
-
-/** Sets (or clears, with null) the premium price per month. Audited `platform.billing.plan.set` on `PlatformSetting`. */
-export function setPremiumMonthlyPrice(
-  db: Db,
-  input: { actorUserId: string | null | undefined; price: number | null },
-): Promise<BillingWriteResult> {
-  return guarded(() =>
-    runInTransaction(db, async (tx): Promise<BillingWriteResult> => {
-      if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
-      if (input.price !== null && (!Number.isInteger(input.price) || input.price < 1 || input.price > 10_000_000)) {
-        return { ok: false, error: "invalidAmount" };
-      }
-      const before = await premiumMonthlyPrice(tx);
-      if (before === input.price) return { ok: true, id: "1" };
-      await tx.platformSetting.upsert({
-        where: { id: 1 },
-        create: { id: 1, premiumMonthlyPrice: input.price, updatedById: input.actorUserId ?? null },
-        update: { premiumMonthlyPrice: input.price, updatedById: input.actorUserId ?? null },
-      });
-      await writeAuditRow(tx, {
-        centerId: null,
-        actorUserId: input.actorUserId ?? null,
-        action: BILLING_AUDIT_ACTIONS.planSet,
-        entityType: "PlatformSetting",
-        entityId: "1",
-        before: { premiumMonthlyPrice: before },
-        after: { premiumMonthlyPrice: input.price },
-      });
-      return { ok: true, id: "1" };
-    }),
-  );
 }
 
 // ── An organization's plan ─────────────────────────────────────────────────
@@ -364,13 +327,14 @@ export function recordOrganizationPayment(
 export type PremiumPaymentInput = Omit<PaymentInput, "periodFrom" | "periodTo"> & { months: number };
 
 /**
- * "Record premium payment" (D-Y21 item 3): `months` × the price (the amount
- * the admin may change) covers from the day after the current premium's last
+ * "Record premium payment" (D-Y21 item 3; BUG6): one of the packages in
+ * `lib/plans.ts` — 1, 6 or 12 months, at the amount really paid — covers from the day after the current premium's last
  * day (or today, when not premium) for `months` months, and premium is moved
  * to that period's last day **through the W6 writer** — `extendPremium` when
  * a period has not ended (running, or starting later), `grantPremium` otherwise — which re-checks the admin, the date
- * (≤ 400 days ahead: `dateTooFar`) and the state, and audits
- * `platform.premium.*`. Then the payment and `platform.payment.record`, on the
+ * (at most a yearly plan and one more: `dateTooFar`, D-BUG6-8) and the state, and audits
+ * `platform.premium.*`. A 12-month payment makes the premium a yearly plan to
+ * its last day (D-BUG6-2). Then the payment and `platform.payment.record`, on the
  * same transaction: a refusal anywhere writes nothing.
  */
 export function recordPremiumPayment(
@@ -383,7 +347,7 @@ export function recordPremiumPayment(
     runInTransaction(db, async (tx): Promise<BillingWriteResult<{ id: string; premiumUntil: Date | null; periodTo: string }>> => {
       if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
       const { months, ...rest } = input.payment;
-      if (!Number.isInteger(months) || months < 1 || months > BILLING_LIMITS.premiumMonthsMax) return { ok: false, error: "invalidDate" };
+      if (!isPremiumPaymentMonths(months)) return { ok: false, error: "invalidMonths" };
       const amount = amountError(rest.amount);
       if (amount) return { ok: false, error: amount };
 
@@ -397,9 +361,14 @@ export function recordPremiumPayment(
       if (periodError) return { ok: false, error: periodError };
 
       // The W6 writer — the only code that writes premiumUntil — on this transaction.
-      const write = period.extend
-        ? await extendPremium(tx, { actorUserId: input.actorUserId, userId: input.userId, endDay: period.to, now })
-        : await grantPremium(tx, { actorUserId: input.actorUserId, userId: input.userId, endDay: period.to, now });
+      const premium = {
+        actorUserId: input.actorUserId,
+        userId: input.userId,
+        endDay: period.to,
+        yearly: months === YEARLY_PLAN_MONTHS,
+        now,
+      };
+      const write = period.extend ? await extendPremium(tx, premium) : await grantPremium(tx, premium);
       if (!write.ok) throw new BillingAbort(write.error);
 
       const id = await insertPayment(tx, input.actorUserId!, { teacherUserId: input.userId }, payment);
@@ -544,6 +513,8 @@ export type TeacherBillingRow = {
   email: string | null;
   premiumFrom: Date | null;
   premiumUntil: Date | null;
+  /** BUG6: how far the premium is a yearly plan (`isYearlyPremium`). */
+  premiumYearlyUntil: Date | null;
   premium: PremiumBilling | null;
   /** The latest period end of the teacher's live premium payments. */
   paidThrough: string | null;
@@ -553,7 +524,6 @@ export type BillingOverview = {
   organizations: OrganizationBillingRow[];
   teachers: TeacherBillingRow[];
   collected: { month: string; total: number; organizations: number; premium: number; count: number };
-  premiumPrice: number | null;
 };
 
 const STATUS_ORDER: Record<BillingStatusFilter, number> = { OVERDUE: 0, DUE: 1, DUE_SOON: 2, PAID_UP: 3, NO_PLAN: 4 };
@@ -580,7 +550,7 @@ async function collectedInMonth(db: Db, month: string): Promise<BillingOverview[
 async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> {
   const users = await db.user.findMany({
     where: { OR: [{ premiumUntil: { not: null } }, { platformPayments: { some: {} } }] },
-    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true, premiumYearlyUntil: true },
     orderBy: [{ premiumUntil: "asc" }, { id: "asc" }],
     take: LIST_CAP,
   });
@@ -600,6 +570,7 @@ async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> 
     email: user.email,
     premiumFrom: user.premiumFrom,
     premiumUntil: user.premiumUntil,
+    premiumYearlyUntil: user.premiumYearlyUntil,
     premium: premiumBilling(user.premiumUntil, today),
     paidThrough: paid.get(user.id) ?? null,
   }));
@@ -617,7 +588,7 @@ export async function billingOverview(
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
   const now = input.now ?? new Date();
   const today = billingToday(now);
-  const [organizations, standings, teachers, collected, premiumPrice] = await Promise.all([
+  const [organizations, standings, teachers, collected] = await Promise.all([
     db.organization.findMany({
       where: PLATFORM_ORGANIZATION,
       select: {
@@ -636,7 +607,6 @@ export async function billingOverview(
     organizationStandings(db, null, now),
     teacherRows(db, today),
     collectedInMonth(db, input.month),
-    premiumMonthlyPrice(db),
   ]);
 
   const orgRows: OrganizationBillingRow[] = organizations.map((organization) => {
@@ -668,7 +638,6 @@ export async function billingOverview(
       organizations: keep(orgRows, (row) => row.standing).sort(byUrgency((row) => row.standing, (row) => row.due?.nextDue ?? null)),
       teachers: keep(teachers, (row) => row.premium).sort(byUrgency((row) => row.premium, (row) => row.premium?.nextDue ?? null)),
       collected,
-      premiumPrice,
     },
   };
 }
@@ -791,7 +760,7 @@ export async function teacherBillingDetail(
   const now = input.now ?? new Date();
   const user = await db.user.findUnique({
     where: { id: input.userId },
-    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true, premiumYearlyUntil: true },
   });
   if (!user) return { ok: true, detail: null };
   const payments = await db.platformPayment.findMany({
@@ -813,6 +782,7 @@ export async function teacherBillingDetail(
         email: user.email,
         premiumFrom: user.premiumFrom,
         premiumUntil: user.premiumUntil,
+        premiumYearlyUntil: user.premiumYearlyUntil,
         premium: premiumBilling(user.premiumUntil, billingToday(now)),
         paidThrough: live.at(-1) ?? null,
       },
@@ -850,14 +820,14 @@ export function suspendOrganizationBranches(
           data: { lifecycleState: "SUSPENDED" },
         });
         if (count !== 1) throw new BillingAbort("stale");
-        await writeAuditRow(tx, {
+        // BUG4: the same record and audit row the branch page writes; Billing asks no reason, it is one.
+        await recordLifecycleChange(tx, {
           centerId: center.id,
-          actorUserId: input.actorUserId ?? null,
-          action: "platform.center.lifecycle.transition",
-          entityType: "Center",
-          entityId: center.id,
-          before: { lifecycleState: center.lifecycleState },
-          after: { lifecycleState: "SUSPENDED" },
+          from: center.lifecycleState,
+          to: "SUSPENDED",
+          actorUserId: input.actorUserId!,
+          reason: null,
+          fromBilling: true,
         });
         suspended += 1;
       }

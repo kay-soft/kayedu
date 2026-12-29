@@ -220,6 +220,11 @@ export async function ownSignatureRows(db: Db, userId: string): Promise<OwnSigna
     );
 }
 
+/** Whether this person has any signature of their own to keep (Account's Signature tab, BUG9): the rows of `ownSignatureRows`, counted. */
+export async function hasSignatureRow(db: Db, userId: string): Promise<boolean> {
+  return (await db.membership.count({ where: { ...staffMembershipFilter({ userId, active: true }), center: ACCESSIBLE_CENTER } })) > 0;
+}
+
 /** A signature and the branch whose membership keeps it (its link is made for that branch). */
 export type SignatureAt = { key: string; centerId: string; center: { name: string; nameEn: string | null } };
 

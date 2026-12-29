@@ -441,16 +441,16 @@ export async function familyAutoLinkCases(prisma: PrismaClient, check: Check): P
       a.linked.length === 0 && b.linked.length === 0 && b.skipped[0]?.reason === "studentAccount" && c.linked.length === 0,
     );
 
-    // The 3-slot cap: skipped, and shown to staff on the student's page.
+    // The 2-slot cap (BUG3; 3 before): skipped, and shown to staff on the student's page.
     const capPhone = await freePhone(prisma);
     const capParent = await person({ phone: capPhone, login: true });
     const capKid = await studentAt(branch.id, (await person()).id, capPhone);
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       await prisma.familyLink.create({ data: { parentUserId: (await person()).id, studentUserId: capKid.userId, source: "STUDENT_INVITE" } });
     }
     const capped = await saved(branch.id, capKid.id);
     check(
-      "T8: a full cap (3 slots) skips the link (familyAutoLinkCapReached) and the student page says so",
+      "T8: a full cap (2 slots) skips the link (familyAutoLinkCapReached) and the student page says so",
       capped.linked.length === 0 && capped.skipped[0]?.reason === "capReached" &&
         (await prisma.familyLink.count({ where: { parentUserId: capParent.id } })) === 0 &&
         (await autoLinkBlockedByCap(prisma, branch.id, capKid.id)),

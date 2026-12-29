@@ -18,6 +18,7 @@ import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/
 import type { SessionReceiptTotals } from "@/lib/db/payments";
 import { discountPartPercents } from "@/lib/money";
 import type { SessionCut } from "@/lib/session-hours";
+import { groupPurchases } from "@/lib/session-receipt";
 import { cn } from "@/lib/utils";
 
 /**
@@ -253,7 +254,8 @@ export async function SessionReceipt({
           </h3>
           <p className="mt-1 text-xs text-text-muted">{t("workbooksApart")}</p>
           <ul className="mt-2 flex flex-col gap-2">
-            {workbooks.lines.map((line) => (
+            {/* One line per buyer, product and price (BUG1, note 6). Two walk-ins may be two people, so theirs stay apart. */}
+            {groupPurchases(workbooks.lines, (line) => line.studentProfileId ?? line.saleId).map((line) => (
               <li
                 key={line.saleId}
                 className={`flex flex-col gap-1 rounded-lg px-3 py-2 text-sm ${line.voided ? "bg-danger-bg" : "bg-surface-subtle"}`}

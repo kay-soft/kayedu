@@ -158,7 +158,6 @@ export async function approveClassRequestAction(
       acceptsNewStudents: value.acceptsNewStudents,
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
-      maxBookingSeats: value.maxBookingSeats,
       overCapacityEnabled: value.overCapacityEnabled,
       maxStudents: value.maxStudents,
       startDate: value.startDate,
@@ -264,6 +263,7 @@ export async function approveSessionRequestAction(
         endTime: value.endTime,
         revision: value.revision,
         classRevisionPrice: value.revision?.price ?? null,
+        classRevisionCut: value.revision?.cut ?? null,
       },
       { ...options, confirmConflicts: value.confirmConflicts, locale },
     );
@@ -284,7 +284,11 @@ export async function approveSessionRequestAction(
     if (["notLinked", "extraIsPrimary", "duplicateExtra"].includes(approved.error)) {
       return { fieldErrors: { extraRoomIds: approved.error } };
     }
-    const field = SESSION_FIELD_ERRORS[approved.error];
+    // BUG7: on a class the only cut field is the revision's or the exam's own.
+    const field =
+      raw.mode !== "oneOff" && SESSION_FIELD_ERRORS[approved.error] === "shareValue"
+        ? "revisionShareValue"
+        : SESSION_FIELD_ERRORS[approved.error];
     if (field) return { fieldErrors: { [field]: approved.error } };
     return { error: approved.error };
   }

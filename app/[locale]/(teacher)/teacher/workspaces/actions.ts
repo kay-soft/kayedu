@@ -77,7 +77,7 @@ const CATALOG_FIELDS: Record<string, string> = {
 /** A refused class or session write → the form's state (field errors where a field caused it). */
 async function refusal(
   workspaceId: string,
-  result: { ok: false; error: string; conflicts?: DatedConflict[]; policy?: "WARN" | "DENY"; blockers?: unknown; active?: number },
+  result: { ok: false; error: string; conflicts?: DatedConflict[]; policy?: "WARN" | "DENY"; blockers?: unknown; active?: number; max?: number; yearlyMax?: number | null },
 ): Promise<WorkspaceActionState> {
   if (result.conflicts) {
     return {
@@ -93,7 +93,13 @@ async function refusal(
   if (result.error === "pastDate" || result.error === "backdateTooFar") return { fieldErrors: { date: result.error } };
   const catalogField = CATALOG_FIELDS[result.error];
   if (catalogField) return { fieldErrors: { [catalogField]: result.error === "subjectNotInGrade" ? "subjectNotInGrade" : "notFound" } };
-  if (result.error === "workspaceCapReached") return { error: result.error, errorValues: { active: result.active ?? 0 } };
+  if (result.error === "workspaceCapReached") {
+    // The refusal says how to get more only when a yearly plan would allow it (note 41).
+    return {
+      error: result.yearlyMax ? "workspaceCapReachedYearly" : result.error,
+      errorValues: { active: result.active ?? 0, max: result.max ?? 0, yearly: result.yearlyMax ?? 0 },
+    };
+  }
   if (result.error === "classInUse" || result.error === "sessionInUse") {
     return { error: result.error };
   }

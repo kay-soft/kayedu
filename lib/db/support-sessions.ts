@@ -53,7 +53,7 @@ export const SUPPORT_AUDIT_ACTIONS = {
 /**
  * The money writes support mode refuses — each one's audit action. The
  * database trigger `AuditLog_support_mode` (its function last replaced by the
- * migration `20261217090000_aa6_session_cut_change`) holds the same list; `check:admin`
+ * migration `20261230120000_bug1b_method_corrections`) holds the same list; `check:admin`
  * asserts they match. Every `settlement.*` action is refused too.
  */
 export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
@@ -61,6 +61,7 @@ export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
   "payment.void",
   "payment.refund",
   "payment.discount",
+  "payment.method.correct",
   "session.discount.set",
   "session.discount.clear",
   // AA6 (T21): a session's cut change voids and records payments again.
@@ -272,7 +273,15 @@ export type PlatformAuditRow = {
 /** Which rows a scope covers (Z10: `audit.prune`, KayEdu's own maintenance row, is a platform row). */
 function platformAuditScopeWhere(scope: "platform" | { centerId: string }): Prisma.AuditLogWhereInput {
   return scope === "platform"
-    ? { OR: [{ action: { startsWith: "platform." } }, { action: { startsWith: "audit." } }, { actorKind: "PLATFORM_SUPPORT" }] }
+    ? {
+        OR: [
+          { action: { startsWith: "platform." } },
+          { action: { startsWith: "audit." } },
+          // BUG4 (note 18): what a branch asked KayEdu to add, and the answer.
+          { action: { startsWith: "catalog.request." } },
+          { actorKind: "PLATFORM_SUPPORT" },
+        ],
+      }
     : { centerId: scope.centerId };
 }
 

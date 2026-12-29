@@ -121,6 +121,7 @@ import {
   NOTIFICATION_KINDS,
   assessmentSoonNotice,
   dedupeKeys,
+  isClosedNotice,
   isIdsOnlyPayload,
   notificationHref,
 } from "../lib/notifications/kinds.ts";
@@ -169,9 +170,10 @@ function day(days: number): { date: Date; key: string } {
   return { date, key: date.toISOString().slice(0, 10) };
 }
 
-async function makeUser(tag: string) {
+/** `premium`: a teacher who makes exams or homework (BUG6, note 40). */
+async function makeUser(tag: string, premium = false) {
   return prisma.user.create({
-    data: { firstName: "N", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en" },
+    data: { firstName: "N", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en", premiumUntil: premium ? new Date(Date.now() + 60 * 86_400_000) : null },
   });
 }
 
@@ -395,7 +397,7 @@ async function checkAssessmentNotices() {
   checkSoonRulesPure();
 
   const center = await makeCenter(SLUG_W3B);
-  const teacherUser = await makeUser("w3b-teacher");
+  const teacherUser = await makeUser("w3b-teacher", true);
   const membership = await prisma.membership.create({
     data: { centerId: center.id, userId: teacherUser.id, role: "TEACHER", firstName: "T", lastName: "W3b" },
   });
@@ -480,9 +482,9 @@ async function checkAssessmentNotices() {
   ] as const) {
     check(`${name} gets nothing`, (await noticesOf(userId, examId)).length === 0);
   }
-  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id }, T));
+  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id, examSessionId: null }, T));
   check("The same publish twice writes one row", (await noticesOf(enrolled.user.id, examId)).length === 1);
-  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id }, T));
+  await prisma.$transaction((tx) => notifyAssessmentPublished(tx, { id: examId, centerId: center.id, classGroupId: classPublish.id, examSessionId: null }, T));
 
   // ── 11. Soon, computed on read ────────────────────────────────────────────
   console.log("\n11. OPENS_SOON and DUE_SOON — computed on read, with no job");
@@ -712,7 +714,7 @@ async function checkAssessmentNotices() {
   check("An attempt the extension finalised at its old end is not", (await extendedOf(overdue.user.id)).length === 0);
   check("A student who left is not", (await extendedOf(gone.user.id)).length === 0);
   check("Its key carries the new end", (await extendedOf(fresh.user.id))[0]?.dedupeKey === `assessment:${extendId}:extended:${firstEnd.getTime()}`);
-  await prisma.$transaction((tx) => notifyAssessmentExtended(tx, { id: extendId, centerId: center.id, classGroupId: classExtend.id }, firstEnd));
+  await prisma.$transaction((tx) => notifyAssessmentExtended(tx, { id: extendId, centerId: center.id, classGroupId: classExtend.id, examSessionId: null }, firstEnd));
   check("The same extension twice writes one row", (await extendedOf(fresh.user.id)).length === 1);
   const secondEnd = at(6 * HOUR_MS);
   await extendAssessment(prisma, actor, teacher, extendId, secondEnd, T);
@@ -832,7 +834,7 @@ async function checkYearEnd() {
   check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
 
   const center = await makeCenter(SLUG_Y18);
-  const teacher = await makeUser("y18-teacher");
+  const teacher = await makeUser("y18-teacher", true);
   const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const newcomer = await makeUser("y18-newcomer");
@@ -874,7 +876,7 @@ async function checkYearEnd() {
   });
   check("While owed, the notice is in the bell", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 1);
   check("No notice for a student with nothing owed", (await syncYearEndNotice(prisma, last.id, now)) === null && (await rowsFor(last.id, "GRADE_YEAR_END")).length === 0);
-  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account#study-details");
+  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account?tab=study#study-details");
 
   console.log("\n17. Y18 — changing the account grade while classes of it run");
   const refused = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
@@ -1172,7 +1174,7 @@ async function checkBillingReminders() {
     notificationHref("BILLING_ORG_OVERDUE", { organizationId, day: today }) === `/admin/billing/organizations/${organizationId}` &&
       notificationHref("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: today }) === `/admin/billing/teachers/${ending.id}` &&
       notificationHref("SUBSCRIPTION_OVERDUE", { organizationId, day: today }) === "/dashboard" &&
-      notificationHref("PREMIUM_ENDED", { day: today }) === "/account#premium");
+      notificationHref("PREMIUM_ENDED", { day: today }) === "/account?tab=premium#premium");
   const values: Record<string, Record<string, string>> = {
     BILLING_ORG_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
     BILLING_ORG_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },
@@ -1448,7 +1450,7 @@ async function main() {
   const centerA = await makeCenter(SLUG_A);
   const centerB = await makeCenter(SLUG_B);
   const manager = await makeUser("manager");
-  const teacher = await makeUser("teacher");
+  const teacher = await makeUser("teacher", true);
   const student = await makeUser("student"); // the one who is notified
   const booker = await makeUser("booker"); // books a session, never enrolled
   const outsider = await makeUser("outsider"); // no relation to anything here
@@ -1511,6 +1513,34 @@ async function main() {
   const bookingRejected = await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, bookingNo.id, manager.id));
   check("Declining a booking rejects it", bookingRejected.ok, JSON.stringify(bookingRejected));
   check("…and writes one BOOKING_DECLINED notice for the booker", (await rowsFor(booker.id, "BOOKING_DECLINED")).length === 1);
+
+  // ── D-BUG2-9: a joining option was switched off — closed for now, not declined ──
+  const closeMe = await prisma.reservation.create({ data: { centerId: centerA.id, classGroupId: classDeclined.id, studentId: booker.id } });
+  const closeBooking = await prisma.sessionBooking.create({ data: { centerId: centerA.id, sessionId: otherSession.id, studentId: student.id } });
+  await rejectReservation(prisma, centerA.id, closeMe.id, manager.id, { via: "joiningOption" });
+  await prisma.$transaction((tx) => rejectBooking(tx, centerA.id, closeBooking.id, manager.id, { via: "joiningOption" }));
+  const closedRows = [...(await rowsFor(booker.id, "ENROLLMENT_DECLINED")), ...(await rowsFor(student.id, "BOOKING_DECLINED"))];
+  const declinedRows = [...(await rowsFor(student.id, "ENROLLMENT_DECLINED")), ...(await rowsFor(booker.id, "BOOKING_DECLINED"))];
+  check(
+    "A request closed by an option writes one notice, ids only, that is told apart from a decline",
+    closedRows.length === 2 && closedRows.every((row) => isClosedNotice(row) && isIdsOnlyPayload(row.kind, row.payload)) && declinedRows.length === 3 && !declinedRows.some(isClosedNotice),
+    JSON.stringify([closedRows, declinedRows].map((rows) => rows.map((row) => row.dedupeKey))),
+  );
+  for (const locale of ["en", "ar"]) {
+    const texts = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { enrolmentClosed: string; bookingClosed: string } }).Notifications;
+    const values = { className: "CLASS", branch: "BRANCH", date: "DATE", time: "TIME" };
+    const [enrolment, booking] = [texts.enrolmentClosed, texts.bookingClosed].map((text) => String(new IntlMessageFormat(text, locale).format(values)));
+    const [closedWords, refusedWords] = locale === "en" ? [/closed for now/, /declin|refus|reject|\d day/i] : [/مغلقة حاليًا/, /رفض|رُفض|مرفوض|أيام/];
+    check(
+      `…it says new requests are closed for now, names the class, branch and session, and never says it was refused (${locale})`,
+      ["CLASS", "BRANCH"].every((part) => enrolment.includes(part)) && Object.values(values).every((part) => booking.includes(part)) && [enrolment, booking].every((text) => closedWords.test(text) && !refusedWords.test(text)),
+      `${enrolment} / ${booking}`,
+    );
+  }
+  check(
+    "…and the inbox reads those words by the notice's own key",
+    /const closed = isClosedNotice\(row\);/.test(readSource(`${ROOT}/lib/notifications/present.ts`)) && /closed \? t\("enrolmentClosed"/.test(readSource(`${ROOT}/lib/notifications/present.ts`)) && /closed \? t\("bookingClosed"/.test(readSource(`${ROOT}/lib/notifications/present.ts`)),
+  );
 
   // ── Session cancelled: enrolled student + confirmed booker, nobody else ────
   const cancelled = await cancelSession(prisma, centerA.id, bookedSession.id);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowUpCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -11,8 +11,9 @@ import type { GradeChanged, GradeWarning } from "@/lib/grade-warning";
 
 /**
  * Y8 (D-Y08, docs/04 §14.5) — "Is this the right student?", the step that
- * comes before anything is written when the student's grade (here, or on
- * their account) differs from the class's or session's. The answers:
+ * comes before anything is written when the student's grade or education system
+ * (BUG3) — here, or on their account — differs from the class's or session's.
+ * When only the system differs the answers are Cancel and Continue. The answers:
  * **Cancel** · **Continue anyway** · **Change their grade here to X and
  * continue** (only with `student.promote`, and only when this branch's grade
  * is the one that differs) · and, Z4 (D-Z04), for a class of a **higher**
@@ -40,6 +41,7 @@ export function GradeWarningStep({
   onChange,
   onMove,
   asSubmit = false,
+  takeFocus = false,
 }: {
   warning: GradeWarning;
   /** The server's refusal of the last answer, if any. */
@@ -51,11 +53,19 @@ export function GradeWarningStep({
   /** Z4 — with the ids of the classes the confirmation named. */
   onMove?: (classIds: string[]) => void;
   asSubmit?: boolean;
+  /** BUG3 — a long form (a new student): bring the question into view and put the keyboard on Cancel. */
+  takeFocus?: boolean;
 }) {
   const t = useTranslations("Reception.gradeWarning");
   // Tied to this warning: a fresh one from the server (e.g. the classes changed) starts over.
   const [confirmingFor, setConfirmingFor] = useState<GradeWarning | null>(null);
   const confirmingMove = confirmingFor === warning;
+  const stepRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    stepRef.current?.scrollIntoView({ block: "nearest" });
+    stepRef.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [takeFocus, warning]);
   const currentClasses = warning.currentClasses ?? [];
   const holdsClasses = currentClasses.length > 0;
   const changeShown = warning.canChange && refusal !== "gradeHasClasses" && refusal !== "gradeNotOffered";
@@ -115,6 +125,7 @@ export function GradeWarningStep({
 
   return (
     <div
+      ref={stepRef}
       role="alertdialog"
       aria-labelledby="grade-warning-title"
       className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning-bg p-4"
@@ -123,17 +134,7 @@ export function GradeWarningStep({
         <AlertTriangle className="size-4 shrink-0 text-warning-fg" aria-hidden />
         {t("title")}
       </p>
-      <p className="text-sm text-text-primary">
-        {t("body", {
-          name: warning.name,
-          hasBranch: warning.branchGrade ? "yes" : "no",
-          branch: warning.branchGrade ?? "",
-          hasAccount: warning.accountGrade ? "yes" : "no",
-          account: warning.accountGrade ?? "",
-          kind: warning.targetKind,
-          target: warning.targetGrade,
-        })}
-      </p>
+      <StudyLines warning={warning} />
 
       {refusal === "gradeHasClasses" ? (
         // A div, not FormMessage: the classes are a list, which a <p> cannot hold.
@@ -208,6 +209,31 @@ export function GradeWarningStep({
           {t("moveNoPermission")}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * BUG3 (D-BUG3-1): one sentence for each half that differs — "Sara is in
+ * American. This class is IG." — naming what this branch has on file, what
+ * their account says, or both when the two are not the same.
+ */
+function StudyLines({ warning }: { warning: GradeWarning }) {
+  const t = useTranslations("Reception.gradeWarning");
+  const line = (branch: string | null, account: string | null, target: string) =>
+    t("line", {
+      name: warning.name,
+      layers: branch === null ? "account" : account === null || account === branch ? "branch" : "both",
+      branch: branch ?? "",
+      account: account ?? "",
+      kind: warning.targetKind,
+      target,
+    });
+  return (
+    <div className="flex flex-col gap-1 text-sm text-text-primary">
+      {warning.differs.grade ? <p>{line(warning.branchGrade, warning.accountGrade, warning.targetGrade)}</p> : null}
+      {warning.system ? <p>{line(warning.system.branch, warning.system.account, warning.system.target)}</p> : null}
+      <p>{t("ask")}</p>
     </div>
   );
 }

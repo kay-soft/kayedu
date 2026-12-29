@@ -4,7 +4,7 @@ import { Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { weeklySlotsLine, workspaceClassLabel } from "@/components/teacher/workspaces/labels";
-import { WorkspaceSessionList } from "@/components/teacher/workspaces/workspace-session-list";
+import { WorkspaceSessions } from "@/components/teacher/workspaces/workspace-session-list";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
@@ -14,12 +14,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getAssistantScope, scopeCan, scopeWorkspace } from "@/lib/auth/assistant-context";
 import { assistantWorkspaceClassRoster } from "@/lib/db/assistant-workspaces";
 import { prisma } from "@/lib/db/client";
-import { workspaceClass, workspaceSessions } from "@/lib/db/workspaces";
+import { workspaceClass } from "@/lib/db/workspaces";
+import { workspaceSessionList } from "@/lib/db/workspace-session-list";
 import { formatDayRange, formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { displayName } from "@/lib/person-name";
+import { CLASS_SESSIONS_AROUND } from "@/lib/validation/session-list";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.work.workspaces");
@@ -36,10 +38,12 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function AssistantWorkspaceClassPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ teacherId: string; id: string; classId: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const { teacherId, id, classId } = await params;
+  const [{ teacherId, id, classId }, query] = await Promise.all([params, searchParams]);
   const scope = await getAssistantScope(teacherId);
   if (!scope) notFound();
   const workspace = scopeWorkspace(scope, id);
@@ -53,7 +57,13 @@ export default async function AssistantWorkspaceClassPage({
     getTranslations("Assistants.work.workspaces"),
     getTranslations("Classes"),
     getLocale(),
-    workspaceSessions(prisma, workspace.centerId, { from: workspace.floor, classId: row.id }),
+    workspaceSessionList(prisma, workspace.centerId, {
+      query,
+      size: CLASS_SESSIONS_AROUND,
+      floor: workspace.floor,
+      timeZone: workspace.zone,
+      classId: row.id,
+    }),
     assistantWorkspaceClassRoster(prisma, workspace.centerId, row.id, { withPhones }),
   ]);
   const dayNames = tClasses.raw("dayNames") as string[];
@@ -83,10 +93,11 @@ export default async function AssistantWorkspaceClassPage({
             <CardDescription>{t("sessionsHint")}</CardDescription>
           </CardHeader>
           <CardContent>
-            <WorkspaceSessionList
+            <WorkspaceSessions
               workspaceId={workspace.centerId}
-              rows={sessions}
-              timeZone={workspace.zone}
+              list={sessions}
+              basePath={ROUTES.assistantWorkspaceClass(teacherId, workspace.centerId, row.id)}
+              floor={workspace.floor}
               todayIso={dateKey(today)}
               writable={false}
               sessionHref={(sessionId) => ROUTES.assistantWorkspaceSession(teacherId, workspace.centerId, sessionId)}

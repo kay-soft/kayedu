@@ -18,15 +18,18 @@ import {
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
 import { useOfferToast } from "@/components/center/use-offer-toast";
+import { useRoomsFree } from "@/components/center/use-rooms-free";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { PaidStudentsNotice } from "@/components/shared/paid-students-notice";
 import type { SessionHoursDraft } from "@/components/shared/session-hours-dialog";
+import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { movedEnd } from "@/lib/room-times";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import type { SessionHoursView } from "@/lib/session-hours";
@@ -66,7 +69,9 @@ type RoomSetProps = {
  * (primary + rooms linked to it); "Edit rooms" changes the set in place for
  * this session only — never the class's, so the class's enrolment cap is
  * unchanged. Both preview teacher/room clashes live in `SlotConflictNotice`
- * and need the confirmation under WARN.
+ * and need the confirmation under WARN. BUG2: both mark every room that is busy
+ * from the session's start to its end in red, before one is chosen, with the
+ * next time it can hold this session; the session never counts as its own clash.
  *
  * `locked` (M15) covers both terminal states a session can reach here:
  * CANCELLED (it never happened) and RESCHEDULED (it moved to a replacement,
@@ -212,6 +217,10 @@ export function SessionLifecycleActions({
             open={open === "rooms"}
             onOpenChange={(next) => setOpen(next ? "rooms" : null)}
             sessionId={sessionId}
+            date={date}
+            startTime={startTime}
+            endTime={endTime}
+            classGroupId={classGroupId}
             roomSet={roomSet}
           />
         </>
@@ -288,6 +297,8 @@ export function RescheduleDialog({
     roomId: roomSet.roomId || null,
     extraRoomIds: roomSet.extraRoomIds,
   });
+  // BUG2 (note 4): the last answer, while the day, times and rooms are still what it was given for.
+  const { answer, question } = useSlotAnswer(state, draft);
   const checkable = /^\d{4}-\d{2}-\d{2}$/.test(draft.date) && isValidTimeRange(draft.startTime, draft.endTime);
   const conflicts = useSlotConflicts(
     checkable
@@ -302,10 +313,21 @@ export function RescheduleDialog({
           extraRoomIds: draft.extraRoomIds,
         }
       : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
   );
   const fieldError = (name: string) =>
-    state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+    answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined;
+  // BUG2 (note 2): every room that is busy at the new time (this session, and its class, excluded).
+  const roomsFree = useRoomsFree(
+    open && checkable
+      ? {
+          rooms: effectiveRoomIds(draft.roomId, draft.extraRoomIds),
+          request: { kind: "session", date: draft.date, startTime: draft.startTime, endTime: draft.endTime },
+          sessionId,
+          classGroupId,
+        }
+      : null,
+  );
   // Y5: the target date's bookings of this teacher and the chosen rooms (this session excluded).
   const busy = useBusyTimes(
     /^\d{4}-\d{2}-\d{2}$/.test(draft.date)
@@ -334,34 +356,35 @@ export function RescheduleDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
       {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
-        {state.error === "hasPayments" && state.paidStudents ? (
+        {answer.error === "hasPayments" && answer.paidStudents ? (
           // AA6 (T17): D-07 stands — void or refund first — and this is who.
           <PaidStudentsNotice
             message={tErrors("hasPayments")}
-            students={state.paidStudents}
+            students={answer.paidStudents}
             sessionHref={request ? ROUTES.centerSession(sessionId) : undefined}
             canVoid={canVoid}
             canRefund={canRefund}
             onFollow={() => onOpenChange(false)}
           />
         ) : (
-          <FormErrors state={state} />
+          <FormErrors state={answer} />
         )}
-        {state.status === "rescheduled" ? (
+        {answer.status === "rescheduled" ? (
           <div className="flex flex-col gap-2">
-            {state.conflicts && state.conflicts.length > 0 ? (
+            {answer.conflicts && answer.conflicts.length > 0 ? (
               <FormMessage tone="warning">
-                {t("rescheduledWithConflict", { count: state.conflicts.length })}
+                {t("rescheduledWithConflict", { count: answer.conflicts.length })}
               </FormMessage>
             ) : (
               <FormMessage tone="info">{t("rescheduled")}</FormMessage>
             )}
-            {state.newSessionId ? (
+            {answer.newSessionId ? (
               <Link
-                href={ROUTES.centerSession(state.newSessionId)}
+                href={ROUTES.centerSession(answer.newSessionId)}
                 className="text-sm font-medium text-brand hover:underline"
               >
                 {t("viewNewSession")}
@@ -406,6 +429,8 @@ export function RescheduleDialog({
               roomError={fieldError("roomId")}
               extraError={fieldError("extraRoomIds")}
               onChange={(next) => setDraft((current) => ({ ...current, ...next }))}
+              free={roomsFree}
+              onUseTime={(_row, startTime) => setDraft((current) => ({ ...current, startTime, endTime: movedEnd(current, startTime) }))}
             />
         </div>
 
@@ -424,11 +449,20 @@ function SessionRoomsDialog({
   open,
   onOpenChange,
   sessionId,
+  date,
+  startTime,
+  endTime,
+  classGroupId,
   roomSet,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sessionId: string;
+  /** BUG2 — the session's own day and time: the rooms busy then are red. */
+  date: string;
+  startTime: string;
+  endTime: string;
+  classGroupId: string | null;
   roomSet: RoomSetProps;
 }) {
   const t = useTranslations("Sessions.lifecycle");
@@ -437,12 +471,24 @@ function SessionRoomsDialog({
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(updateSessionRoomsAction, IDLE_SESSION_STATE);
   const [draft, setDraft] = useState<{ roomId: string | null; extraRoomIds: string[] } | null>(null);
+  const chosen = draft ?? { roomId: roomSet.roomId || null, extraRoomIds: roomSet.extraRoomIds };
+  const { answer, question } = useSlotAnswer(state, chosen);
   const conflicts = useSlotConflicts(
     draft ? { kind: "session", locale, sessionId, ...draft } : null,
-    state.error ? state : undefined,
+    answer.error ? answer : undefined,
+  );
+  const roomsFree = useRoomsFree(
+    open
+      ? {
+          rooms: effectiveRoomIds(chosen.roomId, chosen.extraRoomIds),
+          request: { kind: "session", date, startTime, endTime },
+          sessionId,
+          classGroupId,
+        }
+      : null,
   );
   const fieldError = (name: string) =>
-    state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+    answer.fieldErrors?.[name] ? tErrors(answer.fieldErrors[name]) : undefined;
 
   return (
     <DialogShell
@@ -459,13 +505,14 @@ function SessionRoomsDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      <SlotQuestionField question={question} />
 
       <div className="flex flex-col gap-3">
-        <FormErrors state={state} />
-        {state.status === "roomsUpdated" ? (
-          <FormMessage tone={state.conflicts && state.conflicts.length > 0 ? "warning" : "success"}>
-            {state.conflicts && state.conflicts.length > 0
-              ? t("roomsSavedWithConflict", { count: state.conflicts.length })
+        <FormErrors state={answer} />
+        {answer.status === "roomsUpdated" ? (
+          <FormMessage tone={answer.conflicts && answer.conflicts.length > 0 ? "warning" : "success"}>
+            {answer.conflicts && answer.conflicts.length > 0
+              ? t("roomsSavedWithConflict", { count: answer.conflicts.length })
               : t("roomsSaved")}
           </FormMessage>
         ) : null}
@@ -481,6 +528,7 @@ function SessionRoomsDialog({
               roomError={fieldError("roomId")}
               extraError={fieldError("extraRoomIds")}
               onChange={setDraft}
+              free={roomsFree}
             />
         </div>
 

@@ -67,6 +67,8 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
+import { linkedStudyCases } from "./lib/bug3-cases.ts";
+import { workspaceQuestionCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
 const STEM = "phone-match-check";
@@ -463,7 +465,10 @@ async function attacks() {
   const pupil = await makeStudent(workspace, "pupil", { phone: target });
   await prisma.organization.update({ where: { id: workspace.organizationId }, data: { ownerUserId: workspace.owner.id } });
   await prisma.center.update({ where: { id: workspace.id }, data: { kind: "PERSONAL" } });
-  check("A private class is never one of the centres", !about(await ask(real)).includes(pupil.id));
+  await prisma.membership.updateMany({ where: { centerId: workspace.id, userId: workspace.owner.id }, data: { role: "TEACHER" } });
+  // BUG8 (note 37, D-BUG8-1) OLD -> NEW 2: "never one of the centres" -> asked too, as a teacher's private classes.
+  const classes = (await ask(real)).find((item) => item.recordId === pupil.id);
+  check("A private class is asked about too, and named as one", classes?.workspace === true && classes.teacher !== null && same(await ask(real), [secret, pupil]));
 }
 
 // ── 5. Brothers and sisters ─────────────────────────────────────────────────
@@ -799,7 +804,8 @@ async function trail() {
   check("The parent portal only links to it", using(/<PhoneQuestionsNotice/).includes("app/[locale]/(parent)/parent/page.tsx") && !/action|"use server"/.test(code("components/phone-records/phone-questions-notice.tsx")));
   check("Not me asks \"Are you sure?\"", /label=\{t\("no"\)\}[\s\S]*title=\{t\("noTitle"\)\}[\s\S]*action=\{no\}/.test(code("components/phone-records/phone-questions-list.tsx")) && JSON.parse(read("messages/en.json")).PhoneRecords.noTitle === "Are you sure?");
 
-  const quoted = "When you confirm your number, KayEdu shows you the centers that registered a student with it. You choose which records are yours. Centers cannot see each other's records.";
+  // BUG8: private teachers are named beside the centers, because they ask too now.
+  const quoted = "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it. You choose which records are yours. They cannot see each other's records.";
   for (const locale of ["en", "ar"] as const) {
     const texts = JSON.parse(read(`messages/${locale}.json`));
     const line: string = texts.Auth.register.phoneRecords;
@@ -823,10 +829,13 @@ async function trail() {
   check("The migration only adds, with RLS on its two tables", !/DROP (TABLE|COLUMN|INDEX|TYPE)/i.test(sql) && ["PhoneAnswer", "StudentNewNumber"].every((table) => sql.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`)));
 }
 
+const studyDetails = () => linkedStudyCases(prisma, check);
+const privateClasses = () => workspaceQuestionCases(prisma, check);
+
 async function main() {
   await cleanup();
   // Each on its own fixtures: one that breaks does not hide the others.
-  for (const part of [shapes, adding, sara, attacks, siblings, parents, notMeRules, changes, races, newNumber, released, teachers, trail]) {
+  for (const part of [shapes, adding, sara, attacks, siblings, parents, notMeRules, changes, races, newNumber, released, teachers, trail, studyDetails, privateClasses]) {
     await part().catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? error.message).slice(-900) : String(error)));
   }
 }

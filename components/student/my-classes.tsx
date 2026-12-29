@@ -176,7 +176,7 @@ export async function MyClassOverview({ detail }: { detail: MyClassDetail }) {
   );
 }
 
-/** "Upcoming sessions" — the next 3, each a link to its existing page (the schedule on that day). */
+/** "Upcoming sessions" — the next 3, each a link to its own page (BUG5, note 29). */
 export async function MyClassSessionsCard({
   sessions,
   sessionHref,

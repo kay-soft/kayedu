@@ -64,6 +64,8 @@ import type { Prisma, Role } from "@prisma/client";
 
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { premiumExamCases } from "./lib/bug6-cases.ts";
+import { examAttachCases, examAudienceCases } from "./lib/bug7-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
@@ -216,7 +218,8 @@ async function makeCenter(slug: string) {
 
 async function makeMember(centerId: string, tag: string, role: Role) {
   const user = await prisma.user.findFirst({ where: { email: `${STEM}-${tag}@kayedu.test` } }) ??
-    (await prisma.user.create({ data: { firstName: "A", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en" } }));
+    // BUG6 (note 40): an exam or homework needs the teacher premium, at a branch too.
+    (await prisma.user.create({ data: { firstName: "A", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en", premiumUntil: role === "TEACHER" ? new Date(Date.now() + 30 * DAY) : null } }));
   const membership = await prisma.membership.create({
     data: scopedData(centerId, { userId: user.id, role, joinedAt: new Date(), firstName: "A", lastName: tag }),
   });
@@ -963,8 +966,11 @@ function checkStatics() {
   );
   check(
     "W9: every writer opens with writeGate — the membership, the actor, then the workspace's capability, premium and archive",
-    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 6 &&
-      /const refused = await workspaceWriteGate\(tx, teacher, now\);/.test(dataSource) &&
+    // BUG6 old → new (D-BUG6-9, D-BUG6-10): six → four with premium, and extend and delete without it.
+    // BUG7 old → new (D-BUG7-3): four → five — setExamSession, which needs premium.
+    (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now\);/g) ?? []).length === 5 &&
+      (dataSource.match(/const refused = await writeGate\(tx, actor, teacher, now, \{ needsPremium: false \}\);/g) ?? []).length === 2 &&
+      /const refused = await workspaceWriteGate\(tx, teacher, now, options\);/.test(dataSource) &&
       /assertWorkspaceWritable\(tx, access, now\)/.test(dataSource),
   );
   check(
@@ -2790,6 +2796,26 @@ function checkEssayStatics() {
   check("AA11: an essay is saved through the same student action (no new student action)", functionBodies(actions).filter((fn) => /Action$/.test(fn.name)).length === 4 && /text: answer\.text/.test(actions));
 }
 
+/** BUG6 (note 40): a teacher, a class with a session, two students and an assistant of their own. */
+async function checkPremiumExams(centerId: string) {
+  const member = await makeMember(centerId, "premium-exams", "TEACHER");
+  const teacher = await resolveAssessmentTeacher(prisma, await authority(centerId, member.user.id, "TEACHER"));
+  if (!teacher) return check("BUG6: the teacher resolves", false);
+  const classId = (await makeClass(centerId, member.user.id)).id;
+  const session = await makeSession(centerId, classId, member.user.id, 1, "16:00");
+  const assistant = await makeAssistant(member.user.id, "premium-exams-assistant", ["assessments.manage", "assessments.review"]);
+  await premiumExamCases(prisma, check, {
+    teacher,
+    classId,
+    sessionId: session.id,
+    students: [(await makeStudent(centerId, "premium-a", classId)).student, (await makeStudent(centerId, "premium-b", classId)).student],
+    assistantUserId: assistant.actor.userId,
+    exam: examDraft,
+    homework: (deadline) => homeworkDraft(deadline),
+    questions: essayExamQuestions,
+  });
+}
+
 async function main() {
   await cleanup();
   checkDefaults();
@@ -2842,6 +2868,10 @@ async function main() {
     });
     // AA11 (T46): essay questions, marking, corrections and their reveal.
     await checkEssays(centerA.id);
+    await checkPremiumExams(centerA.id);
+    // BUG7: an exam attached to an exam session.
+    await examAudienceCases(prisma, check);
+    await examAttachCases(prisma, check);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }

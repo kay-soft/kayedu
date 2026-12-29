@@ -25,6 +25,8 @@ export function RevisionFilters({
   grade,
   subject,
   system,
+  allGradesValue = "",
+  allSystemsValue = "",
   date,
   catalog,
   allLabel,
@@ -36,6 +38,9 @@ export function RevisionFilters({
   grade: string;
   subject: string;
   system: string;
+  /** BUG3 — what "All" posts where the student's account pre-selects one (`lib/own-study-filter.ts`). */
+  allGradesValue?: string;
+  allSystemsValue?: string;
   /** "YYYY-MM-DD" or "". */
   date: string;
   catalog: CatalogPickerData;
@@ -45,7 +50,13 @@ export function RevisionFilters({
   resetHref?: string;
 }) {
   const t = useTranslations("Revisions.filters");
-  const activeCount = [branch, system, grade, subject, date].filter((value) => value !== "").length;
+  const activeCount = [
+    branch,
+    system !== allSystemsValue ? system : "",
+    grade !== allGradesValue ? grade : "",
+    subject,
+    date,
+  ].filter((value) => value !== "").length;
 
   return (
     <ListFilters
@@ -78,6 +89,8 @@ export function RevisionFilters({
             grades={catalog.grades}
             subjects={catalog.subjects}
             allLabel={allLabel}
+            allSystemsValue={allSystemsValue}
+            allGradesValue={allGradesValue}
             selectClassName="rounded-full"
           />
 

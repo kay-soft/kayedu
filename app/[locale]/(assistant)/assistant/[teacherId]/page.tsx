@@ -6,11 +6,13 @@ import { AssistantPermissionList } from "@/components/assistants/assistant-permi
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getAssistantScope, scopeOpenWorkspaces } from "@/lib/auth/assistant-context";
+import { getAssistantScope, getAssistantScopeAfterPremium, scopeOpenWorkspaces } from "@/lib/auth/assistant-context";
 import { Badge } from "@/components/ui/badge";
 import { BriefcaseBusiness, Building2 } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
+import { redirect } from "@/lib/i18n/navigation";
+import { ROUTES } from "@/lib/routes";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.home");
@@ -31,7 +33,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AssistantHomePage({ params }: { params: Promise<{ teacherId: string }> }) {
   const { teacherId } = await params;
   const session = await getAssistantScope(teacherId);
-  if (!session) notFound();
+  if (!session) {
+    // BUG6 (D-BUG6-11): premium has ended — the one page that is left.
+    if (!(await getAssistantScopeAfterPremium(teacherId))) notFound();
+    return redirect({ href: ROUTES.assistantAssessments(teacherId), locale: await getLocale() });
+  }
   const [t, tPresets, locale] = await Promise.all([
     getTranslations("Assistants.home"),
     getTranslations("Assistants.presets"),

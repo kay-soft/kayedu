@@ -1,11 +1,12 @@
 import type { Prisma, PrismaClient, Settlement, SettlementStatus } from "@prisma/client";
 // Relative imports on purpose — `npm run check:settlements` and
 // `npm run check:session-lifecycle` exercise this module directly.
-import { MAX_STORED_PIASTRES } from "../money.ts";
+import { MAX_STORED_PIASTRES, shareOutParts, type PaidWithInput } from "../money.ts";
 import { addDays, dateKey, todayInTimezone } from "../scheduling.ts";
 // The longest period one settlement may cover — a year and a day (D-16).
 import { MAX_SETTLEMENT_PERIOD_DAYS } from "../validation/settlements.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { frozenParts, type FrozenPart, type PaidWithError } from "./payment-methods.ts";
 import {
   centerTimeZone,
   sessionsDueForAutoClose,
@@ -44,6 +45,14 @@ import {
  * reads the first's claims with a fresh statement. Transitions are
  * conditional updates on the expected status, so a double click changes
  * nothing twice.
+ *
+ * **How it was paid (BUG1, D-BUG1-1).** The transaction that makes a settlement
+ * PAID also writes its `SettlementPart` rows — one method for all of it, or
+ * parts that add up to its total to the piastre, refused otherwise
+ * (`partsMismatch`), never adjusted. They are checked before anything is
+ * written, and by a deferred database trigger at commit. `paidWith` is always
+ * sent by the screens; the seed's and the gates' older fixtures send none, and
+ * such a payout reads "Not recorded".
  *
  * **PERSONAL workspaces are never settled (W8c, D-W24, D-W40 item 3, CLAUDE.md
  * rule 15).** A workspace payment is the teacher's own money from the moment
@@ -225,7 +234,35 @@ async function writeSettlementWithClaims(
   return { ok: true, settlement, claimedPayments: claimable.length };
 }
 
+/**
+ * Writes how each of `settlements` was paid. `parts` make their totals'
+ * sum (checked by `frozenParts`), and are shared out over them in the order
+ * given (D-BUG1-3).
+ */
+async function writeParts(
+  tx: Db,
+  centerId: string,
+  settlements: readonly { id: string; totalAmount: number }[],
+  parts: readonly FrozenPart[],
+): Promise<void> {
+  const labels = new Map(parts.map((part) => [part.paymentMethodId, part.methodLabelSnapshot]));
+  const shared = shareOutParts(parts, settlements.map((settlement) => settlement.totalAmount));
+  await tx.settlementPart.createMany({
+    data: shared.flatMap((own, index) =>
+      own.map((part, position) => ({
+        centerId,
+        settlementId: settlements[index].id,
+        paymentMethodId: part.paymentMethodId,
+        methodLabelSnapshot: labels.get(part.paymentMethodId)!,
+        amount: part.amount,
+        position,
+      })),
+    ),
+  });
+}
+
 export type SettlementWriteError =
+  | PaidWithError
   | "sessionNotFound"
   | "sessionNotClosed"
   | "sessionAlreadySettled"
@@ -268,7 +305,7 @@ async function settleOneSession(
   now: Date,
   shape:
     | { paidNow: false }
-    | { paidNow: true; expectedTotal?: number; expectedTeacherId?: string },
+    | { paidNow: true; expectedTotal?: number; expectedTeacherId?: string; paidWith?: readonly PaidWithInput[] },
 ): Promise<CreateSettlementResult> {
   if (!(await isSettleableCenter(tx, centerId))) return { ok: false, error: "workspaceNotSettled" };
   const gate = await ensureSessionOpenOrAutoClose(tx, sessionId, centerId, now, {
@@ -322,7 +359,9 @@ async function settleOneSession(
   if (shape.expectedTotal !== undefined && shape.expectedTotal !== total) {
     return { ok: false, error: "amountChanged" };
   }
-  return writeSettlementWithClaims(
+  const paidWith = shape.paidWith ? await frozenParts(tx, centerId, shape.paidWith, total) : null;
+  if (paidWith && !paidWith.ok) return paidWith;
+  const written = await writeSettlementWithClaims(
     tx,
     centerId,
     {
@@ -338,6 +377,8 @@ async function settleOneSession(
     },
     claimable,
   );
+  if (written.ok && paidWith) await writeParts(tx, centerId, [written.settlement], paidWith.parts);
+  return written;
 }
 
 /**
@@ -355,18 +396,20 @@ async function settleOneSession(
  *
  * Refused with `nothingToPay` when the share is 0, and with `amountChanged`
  * when `expectedTotal` (what the confirm showed) differs from the total now.
+ * `paidWith` says how it was paid (BUG1, the module comment above).
  */
 export async function payTeacherForSession(
   tx: Db,
   centerId: string,
   sessionId: string,
   actorId: string,
-  options: { now?: Date; expectedTotal?: number; expectedTeacherId?: string } = {},
+  options: { now?: Date; expectedTotal?: number; expectedTeacherId?: string; paidWith?: readonly PaidWithInput[] } = {},
 ): Promise<CreateSettlementResult> {
   return settleOneSession(tx, centerId, sessionId, actorId, options.now ?? new Date(), {
     paidNow: true,
     expectedTotal: options.expectedTotal,
     expectedTeacherId: options.expectedTeacherId,
+    paidWith: options.paidWith,
   });
 }
 
@@ -382,6 +425,10 @@ export type PayTeacherForSessionsResult =
  * whole transaction back**, so a "Pay all" either pays every listed session
  * or none. `expectedTotal` is the sum the confirm showed; a different sum is
  * `amountChanged` (also rolled back).
+ *
+ * BUG1 (D-BUG1-3): `paidWith` is **one** split of the whole sum. It is shared
+ * out over the sessions oldest first, the methods in the order they were typed,
+ * to the piastre (`shareOutParts`); a wrong split refuses the whole batch.
  */
 export async function payTeacherForSessions(
   tx: Db,
@@ -389,7 +436,7 @@ export async function payTeacherForSessions(
   teacherId: string,
   sessionIds: readonly string[],
   actorId: string,
-  options: { now?: Date; expectedTotal?: number } = {},
+  options: { now?: Date; expectedTotal?: number; paidWith?: readonly PaidWithInput[] } = {},
 ): Promise<PayTeacherForSessionsResult> {
   const now = options.now ?? new Date();
   const unique = [...new Set(sessionIds)];
@@ -413,6 +460,11 @@ export async function payTeacherForSessions(
   }
   if (options.expectedTotal !== undefined && options.expectedTotal !== total) {
     return { ok: false, error: "amountChanged", sessionId: null };
+  }
+  if (options.paidWith) {
+    const paidWith = await frozenParts(tx, centerId, options.paidWith, total);
+    if (!paidWith.ok) return { ok: false, error: paidWith.error, sessionId: null };
+    await writeParts(tx, centerId, settlements.map((row) => row.settlement), paidWith.parts);
   }
   return { ok: true, settlements, total };
 }
@@ -533,7 +585,7 @@ export type TransitionSettlementResult =
       /** The actor also created it — only an OWNER may (D-12); audited as such. */
       selfApproved: boolean;
     }
-  | { ok: false; error: "notFound" | "notDraft" | "notApproved" | "ownSettlement" };
+  | { ok: false; error: "notFound" | "notDraft" | "notApproved" | "ownSettlement" | PaidWithError };
 
 /**
  * DRAFT → APPROVED. Refuses to re-approve or to approve out of order, and —
@@ -567,25 +619,32 @@ export async function approveSettlement(
  * APPROVED → PAID. No partially-paid state exists in this model (spec §5) —
  * a settlement is either fully paid or it stays exactly as it was. The same
  * D-12 rule as approval: a non-OWNER cannot pay a settlement they created.
- * Conditional on APPROVED, so a double "Mark paid" pays once.
+ * Conditional on APPROVED, so a double "Mark paid" pays once. BUG1: `paidWith`
+ * as for Pay teacher; a legacy total of 0 has nothing to split.
  */
 export async function paySettlement(
   tx: Db,
   centerId: string,
   id: string,
   actor: SettlementActor,
+  options: { paidWith?: readonly PaidWithInput[] } = {},
 ): Promise<TransitionSettlementResult> {
   const settlement = await tx.settlement.findFirst({ where: { centerId, id } });
   if (!settlement) return { ok: false, error: "notFound" };
   if (settlement.status !== "APPROVED") return { ok: false, error: "notApproved" };
   const selfApproved = settlement.createdBy === actor.userId;
   if (selfApproved && !actor.isOwner) return { ok: false, error: "ownSettlement" };
+  const paidWith =
+    options.paidWith && settlement.totalAmount > 0 ? await frozenParts(tx, centerId, options.paidWith, settlement.totalAmount) : null;
+  if (paidWith && !paidWith.ok) return paidWith;
 
   const changed = await tx.settlement.updateMany({
-    where: { id, centerId, status: "APPROVED" },
+    // The total the parts were checked against: a refund in between releases a claim and lowers it.
+    where: { id, centerId, status: "APPROVED", totalAmount: settlement.totalAmount },
     data: { status: "PAID", paidBy: actor.userId, paidAt: new Date() },
   });
   if (changed.count !== 1) return { ok: false, error: "notApproved" };
+  if (paidWith) await writeParts(tx, centerId, [settlement], paidWith.parts);
   const updated = await tx.settlement.findUniqueOrThrow({ where: { id } });
   return { ok: true, settlement: updated, selfApproved };
 }

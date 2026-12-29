@@ -40,6 +40,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { revenueByTeacher, revenueTotals } from "../lib/db/analytics.ts";
 import { can } from "../lib/auth/permissions.ts";
 import { slipCases } from "./lib/aa7-cases.ts";
+import { paidWithPureCases, payoutMethodCases } from "./lib/bug1-cases.ts";
+import { correctSettlementCases } from "./lib/bug1b-cases.ts";
+import { examCutCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -592,6 +595,12 @@ async function main() {
   await checkOneStepPay(centerA.id, centerB.id, classFixed.id, teacherA.id, teacherOther.id, actorId);
   // AA7 (T29, T47) — the payer's signature, and the teacher's own slip.
   await slipCases(prisma, check);
+
+  // BUG1 — one method, or parts that make the exact amount.
+  paidWithPureCases(check);
+  await payoutMethodCases(prisma, check);
+  await correctSettlementCases(prisma, check);
+  await examCutCases(prisma, check);
 }
 
 // ── Y11 (D-Y11): a settlement claims the NET teacher share ───────────────────

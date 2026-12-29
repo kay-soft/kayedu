@@ -7,7 +7,8 @@ import {
   createSessionSettlementAction,
   payAllForTeacherAction,
 } from "@/app/[locale]/(center)/settlements/actions";
-import { ConfirmAction } from "@/components/shared/confirm-action";
+import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import { PayoutConfirm } from "@/components/center/payout-confirm";
 import { FormMessage } from "@/components/shared/form-message";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -22,20 +23,24 @@ function useSettlementErrors() {
  * **Pay teacher (Y12, D-Y12 item 2)** — one closed session's teacher share,
  * paid in one step. The confirm names the teacher and the amount; the form
  * posts that amount back (`expectedTotal`), so a share that moved since the
- * page loaded is refused, never paid unseen. On success the row re-renders
- * as Settled with its Print slip link (the action revalidates the page), and
- * a toast says what was paid.
+ * page loaded is refused, never paid unseen. It also asks how it was paid: one
+ * method, or a split that makes the exact amount (BUG1, D-BUG1-2). On success
+ * the row re-renders as Settled with its Print slip link (the action
+ * revalidates the page), and a toast says what was paid.
  */
 export function PayTeacherButton({
   sessionId,
   amount,
   teacherName,
+  methods,
   className,
 }: {
   sessionId: string;
   /** Piastres — the session's payable teacher share. */
   amount: number;
   teacherName: string;
+  /** The branch's active payment methods. */
+  methods: PaymentMethodOption[];
   className?: string;
 }) {
   const t = useTranslations("Settlements");
@@ -48,7 +53,9 @@ export function PayTeacherButton({
   return (
     <div className="flex flex-col items-stretch gap-2 md:items-end">
       {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
-      <ConfirmAction
+      <PayoutConfirm
+        methods={methods}
+        total={amount}
         label={t("payTeacher")}
         icon={<HandCoins className="size-4" aria-hidden />}
         variant="default"
@@ -68,18 +75,21 @@ export function PayTeacherButton({
  * **"Pay all for <teacher>" (Y12, D-Y12 item 4)** — every session the list
  * shows for this teacher, one paid settlement each, all or none. The ids and
  * the total the confirm showed are posted back; anything that moved since
- * refuses the whole batch (`listChanged`).
+ * refuses the whole batch (`listChanged`). One split covers the total, and the
+ * server divides it over the sessions, oldest first (BUG1, D-BUG1-3).
  */
 export function PayAllForTeacherButton({
   teacherId,
   teacherName,
   sessionIds,
   total,
+  methods,
 }: {
   teacherId: string;
   teacherName: string;
   sessionIds: string[];
   total: number;
+  methods: PaymentMethodOption[];
 }) {
   const t = useTranslations("Settlements.held");
   const locale = useLocale();
@@ -92,7 +102,9 @@ export function PayAllForTeacherButton({
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
       {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
-      <ConfirmAction
+      <PayoutConfirm
+        methods={methods}
+        total={total}
         label={t("payAll", { teacher: teacherName })}
         icon={<HandCoins className="size-4" aria-hidden />}
         variant="default"

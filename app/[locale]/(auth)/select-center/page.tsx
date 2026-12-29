@@ -17,6 +17,7 @@ import { WorkspaceInvitationCard } from "@/components/shell/workspace-invitation
 import { Badge } from "@/components/ui/badge";
 import { getActiveCenterId, getLastExperienceCookie } from "@/lib/auth/active-center";
 import { offersPrivateClassJoin, resolveLastExperience, type ExperienceEntry } from "@/lib/auth/experiences";
+import { myPhoneQuestions } from "@/lib/auth/my-phone-questions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getUserCenterRelations, listExperiences } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
@@ -49,7 +50,8 @@ export default async function SelectCenterPage({
     listExperiences(user!.id),
     getActiveCenterId(),
     getLastExperienceCookie(),
-    pendingWorkspaceInvitations(prisma, user!.id, locale),
+    // BUG8: a record "Is this you?" asks about has no second card here for its old invitation.
+    pendingWorkspaceInvitations(prisma, user!.id, locale, async () => (await myPhoneQuestions(user!.id)).map((question) => question.recordId)),
   ]);
 
   // U7: one experience → straight into it, never the hub (a parent with no

@@ -2,9 +2,10 @@ import { getTranslations } from "next-intl/server";
 import { Gift } from "lucide-react";
 
 import type { SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
-import { formatDateTime, formatMoney, formatPercent } from "@/lib/format";
+import { PrintedMethod } from "@/components/shared/method-corrections";
+import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SessionCut } from "@/lib/session-hours";
-import { receiptShortChanges, type ReceiptShortChange } from "@/lib/session-receipt";
+import { groupPurchases, receiptShortChanges, type ReceiptShortChange } from "@/lib/session-receipt";
 import { cn } from "@/lib/utils";
 
 /** From this many students the printed list goes to three tighter columns, so a big class stays within two pages. */
@@ -15,7 +16,8 @@ const DENSE_FROM = 80;
  * receipt").** What the paper says and what the receipt opens on: the totals —
  * Collected with the branch's and the teacher's share straight under it, then
  * what was refunded, the discounts and the workbooks sold — everyone on the
- * roster in small type, and the few changes worth knowing. The full log, each
+ * roster in small type (what they paid, and by which method: BUG1), and the few
+ * changes worth knowing. The full log, each
  * discount and each sale are the Details tab's (`SessionReceipt`), on screen
  * only. Both read one `loadSessionReceiptView`, so they cannot disagree.
  *
@@ -45,9 +47,10 @@ export async function SessionReceiptShort({
   /** Say plainly that an un-closed session's figures can still change. */
   showOpenNote?: boolean;
 }) {
-  const [t, tAttendance] = await Promise.all([
+  const [t, tAttendance, tWorkbooks] = await Promise.all([
     getTranslations("Sessions.receipt"),
     getTranslations("Sessions.attendance"),
+    getTranslations("Workbooks.checkIn"),
   ]);
   const { totals, students } = receipt;
   const money = (piastres: number) => formatMoney(piastres, locale);
@@ -56,13 +59,18 @@ export async function SessionReceiptShort({
   const sales = withWorkbooks ? receipt.workbooks : null;
   const hasSales = (sales?.totals.copies ?? 0) > 0;
 
-  // "+ workbook <title>" beside whoever bought one at this session.
+  // "+ workbook <title> (3)" beside whoever bought at this session: one entry
+  // per product and price, however many sales it was (BUG1, note 6).
   const bought = new Map<string, { saleId: string; text: string }[]>();
-  for (const line of sales?.lines ?? []) {
-    if (line.voided || !line.studentProfileId) continue;
-    bought.set(line.studentProfileId, [
-      ...(bought.get(line.studentProfileId) ?? []),
-      { saleId: line.saleId, text: t(line.kind === "CODE" ? "short.boughtCode" : "short.bought", { title: line.title }) },
+  const standing = (sales?.lines ?? []).filter((line) => !line.voided && line.studentProfileId);
+  for (const line of groupPurchases(standing, (sale) => sale.studentProfileId ?? "")) {
+    const counted =
+      line.quantity > 1 ? tWorkbooks("several", { title: line.title, count: formatNumber(line.quantity, locale) }) : line.title;
+    const title = line.priced ? tWorkbooks("atPrice", { title: counted, price: money(line.unitPrice) }) : counted;
+    const buyer = line.studentProfileId!;
+    bought.set(buyer, [
+      ...(bought.get(buyer) ?? []),
+      { saleId: line.saleId, text: t(line.kind === "CODE" ? "short.boughtCode" : "short.bought", { title }) },
     ]);
   }
 
@@ -170,11 +178,24 @@ export async function SessionReceiptShort({
                     </span>
                   ))}
                 </span>
-                <span className="shrink-0 whitespace-nowrap text-text-secondary">
-                  {tAttendance(student.status)} ·{" "}
-                  <span className="tabular-nums text-text-primary">
-                    {student.paid === null ? "—" : money(student.paid)}
+                {/* The method wraps under the amount before it squeezes the name. */}
+                <span className="max-w-[65%] shrink-0 text-end text-text-secondary">
+                  <span className="whitespace-nowrap">
+                    {tAttendance(student.status)} ·{" "}
+                    <span className="tabular-nums text-text-primary">
+                      {student.paid === null ? "—" : money(student.paid)}
+                    </span>
                   </span>
+                  {student.method ? (
+                    <>
+                      {" · "}
+                      <span data-receipt-method className="break-words">
+                        <PrintedMethod corrected={student.methodCorrected}>
+                          <bdi>{student.method}</bdi>
+                        </PrintedMethod>
+                      </span>
+                    </>
+                  ) : null}
                 </span>
               </li>
             ))}

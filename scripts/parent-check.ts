@@ -28,7 +28,7 @@
  *  2. A phone match writes nothing, and nothing in sign-up or the student
  *     record paths touches a family link.
  *  3. Student invitations — a pending invitation grants zero reads; slots
- *     (3); a parent account cannot invite; New code / Cancel.
+ *     (2 since BUG3); a parent account cannot invite; New code / Cancel.
  *  4. Accepting — every refusal, staff/teacher accepted, the audit row.
  *  5. Single use under concurrency — two parallel accepts of one code (two
  *     database clients) make exactly one link.
@@ -50,7 +50,7 @@
  *  - "a FamilyLink is created only by accepting a code; a phone never links a
  *    parent" → "also by a parent-phone match to an account's User.phone
  *    (source PARENT_PHONE, flag on), never relinking a REVOKED pair, within
- *    the 3-slot cap" (section 11; section 2 now says what a phone alone does)
+ *    the slot cap" (section 11; section 2 now says what a phone alone does)
  *  - "a parent reads the child's profiles at accessible BRANCHES only" →
  *    "…and the child's PERSONAL-workspace profiles", still never money (Y17's
  *    privateClass line, section 11).
@@ -110,6 +110,9 @@ import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
 import { childMoneyCases, childPaymentPureCases } from "./lib/aa14-money-cases.ts";
 import { parentConsentCases } from "./lib/go1-cases.ts";
 import { parentBranchCases } from "./lib/go3b-cases.ts";
+import { branchTeacherCodeCases, oneTimeWindowCases, twoParentCases } from "./lib/bug3-cases.ts";
+import { parentRoomCases, parentSessionCases } from "./lib/bug5-cases.ts";
+import { workspaceChildCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -418,14 +421,14 @@ async function main() {
     (await activeChildLinks(prisma, wouldBeParent.id)).length === 0,
   );
   const { user: slotKid } = await makeStudent(centerA.id, "slotkid");
-  const slotCodes = [await inviteCode(slotKid.id), await inviteCode(slotKid.id), await inviteCode(slotKid.id)];
-  const fourth = await issueStudentInvitation(prisma, {
+  const slotCodes = [await inviteCode(slotKid.id), await inviteCode(slotKid.id)];
+  const third = await issueStudentInvitation(prisma, {
     studentUserId: slotKid.id,
     declaredParentFirstName: "D",
     declaredParentLastName: "P",
     declaredParentPhone: null,
   });
-  check(`A student holds at most ${FAMILY_LIMITS.slotsPerStudent} slots — the 4th invitation is refused (slotsFull)`, slotCodes.length === 3 && !fourth.ok && fourth.error === "slotsFull");
+  check(`A student holds at most ${FAMILY_LIMITS.slotsPerStudent} slots — the 3rd invitation is refused (slotsFull)`, FAMILY_LIMITS.slotsPerStudent === 2 && !third.ok && third.error === "slotsFull");
   const slotPending = await prisma.familyInvitation.findMany({ where: { studentUserId: slotKid.id, status: "PENDING" }, orderBy: { createdAt: "asc" } });
   const cancelled = await revokeStudentInvitation(prisma, { studentUserId: slotKid.id, invitationId: slotPending[0].id });
   const otherCancels = await revokeStudentInvitation(prisma, { studentUserId: kid.id, invitationId: slotPending[1].id });
@@ -436,7 +439,7 @@ async function main() {
     "New code: the old code stops working and the slot count is unchanged",
     regenerated.ok &&
       (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: slotPending[1].id } })).status === "REVOKED" &&
-      (await prisma.familyInvitation.count({ where: { studentUserId: slotKid.id, status: "PENDING" } })) === 2,
+      (await prisma.familyInvitation.count({ where: { studentUserId: slotKid.id, status: "PENDING" } })) === 1,
   );
   const oldCodeAfterRegen = await accept(wouldBeParent.id, slotCodes[1]);
   check("The replaced code is refused as invalidCode", !oldCodeAfterRegen.ok && oldCodeAfterRegen.error === "invalidCode");
@@ -478,7 +481,8 @@ async function main() {
     "The invitation is ACCEPTED, by the acceptor",
     (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: invitation.id } })).acceptedBy === teacherParent.id,
   );
-  const again = await accept(teacherParent.id, await inviteCode(kid.id));
+  const waitingCode = await inviteCode(kid.id);
+  const again = await accept(teacherParent.id, waitingCode);
   check("Accepting a second code for the same child is refused as alreadyLinked (and that code stays PENDING)", !again.ok && again.error === "alreadyLinked");
 
   const managerParent = await makeStaff(centerB.id, "manager-parent", "MANAGER");
@@ -495,8 +499,8 @@ async function main() {
   const pendingForFull = await prisma.familyInvitation.create({
     data: { studentUserId: fullKid.id, codeHash: hashFamilyCode("PARENTQQ"), codeHint: "QQ", source: "STUDENT_INVITE", createdBy: fullKid.id },
   });
-  const fourthParent = await accept((await makeUser("fourth-parent")).id, "PARENTQQ");
-  check(`A child with ${FAMILY_LIMITS.parentsPerStudent} active parents refuses a 4th (parentLimit); the code stays PENDING`, !fourthParent.ok && fourthParent.error === "parentLimit" && (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: pendingForFull.id } })).status === "PENDING");
+  const oneMoreParent = await accept((await makeUser("third-parent")).id, "PARENTQQ");
+  check(`A child with ${FAMILY_LIMITS.parentsPerStudent} active parents refuses a 3rd (parentLimit); the code stays PENDING`, FAMILY_LIMITS.parentsPerStudent === 2 && !oneMoreParent.ok && oneMoreParent.error === "parentLimit" && (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: pendingForFull.id } })).status === "PENDING");
 
   const busyParent = await makeUser("busy-parent");
   for (let index = 0; index < FAMILY_LIMITS.childrenPerParent; index += 1) {
@@ -607,7 +611,8 @@ async function main() {
   );
   check("Reads of that branch stop immediately after the removal", (await activeChildLinks(prisma, teacherParent.id)).every((link) => link.studentUser.studentProfiles.length === 0));
   check("Revocation is final for its code: the old code is not reusable", (await accept(teacherParent.id, code)).ok === false);
-  const byInvitation = await accept(teacherParent.id, await inviteCode(kid.id));
+  // The invitation still waiting from section 4: with the parent it fills the child's two places (BUG3).
+  const byInvitation = await accept(teacherParent.id, waitingCode);
   const newBranchCode = await issueBranchCode(prisma, { centerId: centerA.id, studentProfileId: kidProfile.id, actorUserId: manager.id });
   const relink = await accept(teacherParent.id, newBranchCode.ok ? newBranchCode.code : "");
   check(
@@ -733,6 +738,12 @@ async function main() {
   await childMoneyCases(prisma, check);
   await parentConsentCases(prisma, check);
   await parentBranchCases(prisma, check);
+  await twoParentCases(prisma, check);
+  oneTimeWindowCases(check);
+  await branchTeacherCodeCases(prisma, check);
+  await parentSessionCases(prisma, check);
+  await parentRoomCases(prisma, check);
+  await workspaceChildCases(prisma, check);
 }
 
 /**

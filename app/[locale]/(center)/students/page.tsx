@@ -11,6 +11,7 @@ import {
 } from "@/app/[locale]/(center)/students/student-row";
 import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
+import { STUDENTS_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { HeaderActions, PageHeader } from "@/components/shared/page-header";
@@ -34,13 +35,14 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
+import { newStudentOptions } from "@/lib/new-student-prefill";
 import { studentSearchWhere } from "@/lib/search";
-import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName } from "@/lib/person-name";
 import { sessionLabelParts } from "@/lib/session-label";
+import { studentContact } from "@/lib/student-facts";
 
 /**
  * Students (spec §4.1 item 4) — a dashboard first: search, filter and a
@@ -118,7 +120,7 @@ export default async function StudentsPage({
     studentCode: student.studentCode,
     // "Grade 10 · IGCSE" — both as this branch has them on file (AA4).
     gradeName: sessionLabelParts(locale, student).gradeName,
-    contact: formatPhone(student.parentPhone ?? student.phone) || student.email,
+    ...studentContact(student),
     active: student.active,
   }));
 
@@ -133,8 +135,7 @@ export default async function StudentsPage({
   // keeps every grade selectable as the source — students may still sit in a
   // grade the platform has since deactivated — and the action refuses a
   // deactivated destination.
-  const gradeOptions = grades.filter((grade) => grade.catalogActive).map(toOption);
-  const systemOptions = systems.filter((row) => row.catalogActive).map(toOption);
+  const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
 
   const canPromote = ctxCan(ctx, "student.promote");
   // F4: the latest promotion, while it can still be undone (14 days).
@@ -202,7 +203,7 @@ export default async function StudentsPage({
             <PeopleImportButton kind="students" />
             {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
             <BottomActionBar>
-              <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />
+              <AddStudentDialog {...newStudent} query={query} searchInputId={STUDENTS_SEARCH_INPUT_ID} />
             </BottomActionBar>
           </HeaderActions>
         }
@@ -233,6 +234,7 @@ export default async function StudentsPage({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <TypeAheadSearch
+            inputId={STUDENTS_SEARCH_INPUT_ID}
             value={query}
             label={t("searchLabel")}
             placeholder={t("searchPlaceholder")}
@@ -259,9 +261,15 @@ export default async function StudentsPage({
                   title={query ? t("noMatches") : t("noFilterMatches")}
                   description={query ? t("noMatchesHint") : t("noFilterMatchesHint")}
                   action={
-                    <LinkButton href={ROUTES.centerStudents} size="sm" soft>
-                      {query ? t("clearSearch") : t("clearFilters")}
-                    </LinkButton>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <LinkButton href={ROUTES.centerStudents} size="sm" soft>
+                        {query ? t("clearSearch") : t("clearFilters")}
+                      </LinkButton>
+                      {/* BUG3 (note 7) — nobody by that name or phone: register them with it. */}
+                      {query ? (
+                        <AddStudentDialog {...newStudent} query={query} variant="outline" draft="new-student-from-search" />
+                      ) : null}
+                    </div>
                   }
                 />
               ) : (
@@ -270,7 +278,7 @@ export default async function StudentsPage({
                   title={t("empty")}
                   description={t("emptyHint")}
                   action={
-                    <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />
+                    <AddStudentDialog {...newStudent} draft="new-student-first" />
                   }
                 />
               )

@@ -16,6 +16,9 @@ export type PhoneQuestionView = {
   recordId: string;
   kind: "student" | "teacher";
   branch: string;
+  /** BUG8 (D-BUG8-1): a teacher's private classes, and whose they are. */
+  workspace: boolean;
+  teacher: string | null;
   person: string;
   /** "Is this you?" — **That's me** is an answer. */
   forMe: boolean;
@@ -58,6 +61,7 @@ function QuestionRow({ question }: { question: PhoneQuestionView }) {
   const [yes, confirming] = usePhoneRecordsAnswer(thatsMeAction);
   const [mine, linking] = usePhoneRecordsAnswer(myChildAction);
   const [no, refusing] = usePhoneRecordsAnswer(notMeAction);
+  const place = question.workspace ? "workspace" : "center";
   const pending = confirming || linking || refusing;
   const fields = { locale, recordId: question.recordId };
   const refusal = {
@@ -73,7 +77,15 @@ function QuestionRow({ question }: { question: PhoneQuestionView }) {
   return (
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 sm:p-4">
       <div className="min-w-0">
-        <p className="text-sm font-semibold break-words text-text-primary">{question.branch}</p>
+        <p className="text-sm font-semibold break-words text-text-primary">
+          <bdi>{question.branch}</bdi>
+        </p>
+        {question.workspace ? (
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm break-words text-text-secondary">
+            {question.teacher ? t("privateWith", { teacher: question.teacher }) : null}
+            <Badge variant="neutral">{t("privateClass")}</Badge>
+          </p>
+        ) : null}
         <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm break-words text-text-secondary">
           {question.person}
           {question.kind === "teacher" ? <Badge variant="neutral">{t("teacher")}</Badge> : null}
@@ -116,9 +128,9 @@ function QuestionRow({ question }: { question: PhoneQuestionView }) {
         ) : null}
         {/* She says no to the question she was asked. */}
         {question.forMe ? (
-          <ConfirmAction {...refusal} label={t("no")} title={t("noTitle")} description={t("noBody", { branch: question.branch })} action={no} />
+          <ConfirmAction {...refusal} label={t("no")} title={t("noTitle")} description={t("noBody", { branch: question.branch, place })} action={no} />
         ) : (
-          <ConfirmAction {...refusal} label={t("notMine")} title={t("noTitle")} description={t("notMineBody", { branch: question.branch })} action={no} />
+          <ConfirmAction {...refusal} label={t("notMine")} title={t("noTitle")} description={t("notMineBody", { branch: question.branch, place })} action={no} />
         )}
       </div>
     </article>

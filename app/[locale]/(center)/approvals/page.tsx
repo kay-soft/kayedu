@@ -409,7 +409,6 @@ export default async function ApprovalsPage({
                     ...(details.lateThresholdMinutes !== null ? { lateThresholdMinutes: String(details.lateThresholdMinutes) } : {}),
                     ...(details.requiresConfirmation !== null ? { requiresConfirmation: details.requiresConfirmation } : {}),
                     ...(details.sessionBookingMode ? { sessionBookingMode: details.sessionBookingMode } : {}),
-                    ...(details.maxBookingSeats !== null ? { maxBookingSeats: String(details.maxBookingSeats) } : {}),
                     ...(details.startDate && details.endDate ? { startDate: details.startDate, endDate: details.endDate } : {}),
                     ...wishedRooms(details),
                   },
@@ -467,11 +466,7 @@ export default async function ApprovalsPage({
                         details.sessionBookingMode
                           ? {
                               label: t("teacherRequests.bookingMode"),
-                              value:
-                                t(`teacherRequests.booking.${details.sessionBookingMode}`) +
-                                (details.maxBookingSeats !== null
-                                  ? ` · ${t("teacherRequests.seatCap", { count: details.maxBookingSeats })}`
-                                  : ""),
+                              value: t(`teacherRequests.booking.${details.sessionBookingMode}`),
                             }
                           : null,
                       ])}
@@ -548,7 +543,7 @@ export default async function ApprovalsPage({
                   gradeId: details.gradeId ?? "",
                   educationSystemId: details.educationSystemId ?? "",
                   price: details.proposedPrice !== null ? piastresToInputValue(details.proposedPrice) : "",
-                  revision: details.revision,
+                  kind: details.kind,
                 };
 
                 return (
@@ -561,8 +556,8 @@ export default async function ApprovalsPage({
                     headline={[
                       oneOff ? t("teacherRequests.oneOffHeadline") : t("sessionRequests.headline"),
                       headlineTarget,
-                      // Y16: the teacher asked for a revision.
-                      details.revision ? t("sessionRequests.revisionMark") : null,
+                      // Y16, BUG7: the teacher asked for a revision or an exam.
+                      details.kind !== "REGULAR" ? t(`sessionRequests.kindMark.${details.kind}`) : null,
                     ]
                       .filter(Boolean)
                       .join(" — ")}

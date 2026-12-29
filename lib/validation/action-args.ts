@@ -32,6 +32,10 @@ export const branchPhoneLookupArgs = z.tuple([z.string().max(40), recordId.optio
 export const workbookBuyerArgs = z.tuple([recordId, recordId, recordId.nullable()]);
 /** `(workspaceId, workbookId, studentProfileId, sessionId | null)` — Z8: the same question in a PERSONAL workspace. */
 export const workspaceWorkbookBuyerArgs = z.tuple([recordId, recordId, recordId, recordId.nullable()]);
+/** `(sessionId)` — BUG3: the students of the session a sale is made at. */
+export const sessionBuyersArgs = z.tuple([recordId]);
+/** `(workspaceId, sessionId)` — BUG3: the same list in a PERSONAL workspace. */
+export const workspaceSessionBuyersArgs = z.tuple([recordId, recordId]);
 /** `(workspaceId, query)` — Z8: the workspace Sell dialog's buyer search. */
 export const workspaceSearchArgs = z.tuple([recordId, searchQuery]);
 /** `(sessionId, typedOrScanned, locale)` — reception session mode. */

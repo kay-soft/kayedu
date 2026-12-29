@@ -20,8 +20,10 @@ import {
 } from "../assessments.ts";
 import { outsideTeacherHistory } from "../assessment-results.ts";
 import { canInContext, type PermissionGrants, type TenantRole } from "../auth/permissions.ts";
+import { requirePremium } from "../auth/premium.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { finaliseDueAttempts, finaliseIfDue } from "./assessment-attempts.ts";
+import { examSessionLabelSelect } from "./assessment-audience.ts";
 import { assistantMayAt, onBehalfOf } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { deleteAssessmentNotices, notifyAssessmentExtended, notifyAssessmentPublished } from "./notifications.ts";
@@ -49,7 +51,23 @@ import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan, type Wor
  * (`workspaceCan`, never the matrix), and every write also passes
  * `assertWorkspaceWritable` (premium now, not archived) — both re-run inside the
  * write's transaction by `workspaceWriteGate`, from the ids it is given. Reads
- * never need premium. A branch row is untouched by any of it.
+ * never need premium.
+ *
+ * **An online exam on an exam session (BUG7, D-BUG7-3).** An exam may be
+ * attached to one session of kind EXAM (`examSessionId`), and then opens only
+ * for the students checked in to it (`./assessment-audience.ts`). Its authority
+ * is the **session's own teacher**, who may be a substitute and may have no
+ * class at all (a one-time session). One exam per session; an exam that exists
+ * already is attached, moved or taken off only while it is a draft nobody has
+ * started. A workspace has no exam sessions.
+ *
+ * **Premium (BUG6, D-BUG6-3 — re-decides "assessments at centers stay free").**
+ * Every write here — create, attach, save, publish, unpublish, extend, delete — needs
+ * the owning teacher premium now, at a branch as in a workspace, whoever acts
+ * (`writeGate`). Nothing already made is lost: a draft stays, locked; a
+ * published row runs to its end for its students, whose own writes
+ * (`./assessment-attempts.ts`) never ask about premium; the teacher still reads
+ * results and marks essays.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -113,6 +131,7 @@ export const classLabelSelect = (centerId: string) => {
 
 const sessionSummarySelect = {
   id: true,
+  kind: true,
   date: true,
   startTime: true,
   endTime: true,
@@ -173,6 +192,8 @@ export async function listTeacherAssessments(db: Db, teacher: AssessmentTeacher,
       updatedAt: true,
       classGroupId: true,
       classGroup: { select: classLabelSelect(teacher.centerId) },
+      examSessionId: true,
+      examSession: { select: examSessionLabelSelect(teacher.centerId) },
       session: { select: sessionSummarySelect },
       _count: { select: { questions: true } },
     },
@@ -233,6 +254,7 @@ export async function findTeacherAssessment(db: Db, teacher: AssessmentTeacher, 
     where: scopedWhere(teacher.centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
     include: {
       classGroup: { select: classLabelSelect(teacher.centerId) },
+      examSession: { select: examSessionLabelSelect(teacher.centerId) },
       session: { select: sessionSummarySelect },
       questions: {
         orderBy: { position: "asc" },
@@ -273,6 +295,75 @@ export function findOwnSessionForHomework(db: Db, teacher: AssessmentTeacher, se
   });
 }
 
+/**
+ * BUG7 (D-BUG7-3): an exam session this teacher may attach an online exam to —
+ * their own (its own `teacherId`), of kind EXAM, on a running class or
+ * one-time, not cancelled and not moved away. One already held may take one
+ * too, as homework may (its students are the ones who were checked in).
+ * `onlineExam` is what is attached now: at most one, whoever's it is.
+ */
+export function findOwnExamSession(db: Db, teacher: AssessmentTeacher, sessionId: string) {
+  return db.session.findFirst({
+    where: scopedWhere(teacher.centerId, {
+      id: sessionId,
+      teacherId: teacher.userId,
+      kind: "EXAM" as const,
+      status: { not: "CANCELLED" as const },
+      rescheduledToId: null,
+      OR: [{ classGroupId: null }, { classGroup: { active: true } }],
+    }),
+    select: {
+      ...sessionSummarySelect,
+      ...examSessionLabelSelect(teacher.centerId),
+      classGroupId: true,
+      classGroup: { select: classLabelSelect(teacher.centerId) },
+      onlineExam: { select: { id: true, teacherMembershipId: true } },
+    },
+  });
+}
+
+/** BUG7: the teacher's own draft exams that may be attached to `sessionId` — at this branch, not on an exam session yet, started by nobody. */
+export function attachableExams(db: Db, teacher: AssessmentTeacher) {
+  return db.assessment.findMany({
+    where: scopedWhere(teacher.centerId, {
+      teacherMembershipId: teacher.membershipId,
+      type: "EXAM" as const,
+      status: "DRAFT" as const,
+      examSessionId: null,
+      attempts: { none: {} },
+    }),
+    select: { id: true, title: true, classGroup: { select: classLabelSelect(teacher.centerId) } },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 100,
+  });
+}
+
+/**
+ * BUG7 (D-BUG7-3): the teacher's own exam sessions from `from` on that have no
+ * online exam yet — the same rows `findOwnExamSession` accepts, soonest first.
+ * There are few of them, so the picker does not stop at 30 days.
+ */
+export function openExamSessions(db: Db, teacher: AssessmentTeacher, from: Date) {
+  return db.session.findMany({
+    where: scopedWhere(teacher.centerId, {
+      teacherId: teacher.userId,
+      kind: "EXAM" as const,
+      status: { not: "CANCELLED" as const },
+      rescheduledToId: null,
+      OR: [{ classGroupId: null }, { classGroup: { active: true } }],
+      onlineExam: null,
+      date: { gte: from },
+    }),
+    select: {
+      ...sessionSummarySelect,
+      ...examSessionLabelSelect(teacher.centerId),
+      classGroup: { select: classLabelSelect(teacher.centerId) },
+    },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+    take: 100,
+  });
+}
+
 /** AA12 (T43, D-AA12-13): how far the pickers look — the next 30 days, and the last 14 (homework on a held session is allowed, D-W03). */
 export const PICKER_UPCOMING_DAYS = 30;
 export const PICKER_RECENT_DAYS = 14;
@@ -307,12 +398,15 @@ export function assessmentSessionChoices(db: Db, teacher: AssessmentTeacher, ran
  * one of that class's own sessions, not cancelled and not moved away (D-W02:
  * the exam belongs to the class; the session is optional). The class itself
  * must still pass `findOwnClassForExam` — this never stands in for it.
+ * BUG7: never an exam session — an exam on one is **attached**, and opens only
+ * for its checked-in students (`findOwnExamSession`).
  */
 export function findClassSessionForExam(db: Db, teacher: AssessmentTeacher, classGroupId: string, sessionId: string) {
   return db.session.findFirst({
     where: scopedWhere(teacher.centerId, {
       id: sessionId,
       classGroupId,
+      kind: { not: "EXAM" as const },
       status: { not: "CANCELLED" as const },
       rescheduledToId: null,
     }),
@@ -375,6 +469,12 @@ export type AssessmentWriteError =
   | "notReady"
   /** W3a: publish refused — nobody could take it on an inactive class. */
   | "classInactive"
+  /** BUG7: the exam session already has an online exam. */
+  | "examSessionTaken"
+  /** BUG7: publish refused — its exam session was cancelled, moved, or is another teacher's now. */
+  | "examSessionGone"
+  /** BUG7: taken off refused — with no class of the teacher's own to fall back to, it can only be deleted. */
+  | "onlyForExamSession"
   /** W3a: an unpublish or extend on a row that is not published. */
   | "notPublished"
   /** W3a: extend refused — the window or deadline has already passed. */
@@ -407,30 +507,37 @@ export async function teacherStillActive(tx: Db, teacher: AssessmentTeacher): Pr
  * teacher's `assessment.manage.own` cell on, the branch allowing assistants).
  * The teacher's own writes pass unchanged.
  */
-async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: AssessmentTeacher): Promise<boolean> {
+async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: AssessmentTeacher, now: Date, afterPremium: boolean): Promise<boolean> {
   if (actor.userId === teacher.userId) return true;
   return assistantMayAt(tx, {
     assistantUserId: actor.userId,
     teacherUserId: teacher.userId,
     centerId: teacher.centerId,
     permission: "assessments.manage",
+    // BUG6: the two writes that outlive premium are the assistant's too, and only those (D-BUG6-11).
+    ...(afterPremium ? { afterPremium: true, now } : {}),
   });
 }
 
 /**
  * W9 (D-W42 items 1, 5, 9): the PERSONAL-workspace half of every write's gate,
- * re-run inside the write's own transaction. At a branch it answers null and
- * nothing changes. In a workspace: the workspace re-resolved for the owning
+ * re-run inside the write's own transaction. At a branch it answers null
+ * (`writeGate` asks for premium there). In a workspace: the workspace re-resolved for the owning
  * teacher (an id that is not their live workspace is `forbidden`, like a stale
  * membership), the owner's `workspace.assessments.manage` (`workspaceCan`), and
  * `assertWorkspaceWritable` — premium now and not archived — whoever the actor
  * is (an assistant writes as the teacher). Only teacher writes call it: no
  * student path does, so a lapse never blocks an attempt.
+ *
+ * `needsPremium: false` is for what still works after premium ends, but never in
+ * an archived workspace: marking (BUG6, D-BUG6-3), a later closing time and
+ * deleting a draft (D-BUG6-9, D-BUG6-10).
  */
 export async function workspaceWriteGate(
   tx: Db,
   teacher: AssessmentTeacher,
   now: Date,
+  options: { needsPremium: boolean } = { needsPremium: true },
 ): Promise<null | "forbidden" | "premiumRequired" | "workspaceArchived"> {
   const centre = await tx.center.findUnique({ where: { id: teacher.centerId }, select: { kind: true } });
   if (!centre) return "forbidden";
@@ -438,21 +545,34 @@ export async function workspaceWriteGate(
   const access = await resolveWorkspaceAccess(tx, teacher.userId, teacher.centerId);
   if (!access || access.membershipId !== teacher.membershipId) return "forbidden";
   if (!workspaceCan({ workspace: access }, "workspace.assessments.manage")) return "forbidden";
+  if (!options.needsPremium) return access.archivedAt ? "workspaceArchived" : null;
   const writable = await assertWorkspaceWritable(tx, access, now);
   return writable.ok ? null : writable.error;
 }
 
-/** Every writer's opening: the owning membership, the actor, then (W9) the workspace gate. */
+/**
+ * Every writer's opening: the owning membership, the actor, then (W9) the
+ * workspace gate, then — a branch too since BUG6 — the owning teacher's premium,
+ * read in this transaction. The teacher's, never the assistant's.
+ *
+ * `needsPremium: false` skips the premium half only. Two writers ask that way:
+ * `extendAssessment`, and `deleteAssessment`, which asks for premium itself
+ * once it knows the row is not a draft.
+ */
 async function writeGate(
   tx: Db,
   actor: AssessmentActor,
   teacher: AssessmentTeacher,
   now: Date,
+  options: { needsPremium: boolean } = { needsPremium: true },
 ): Promise<null | { ok: false; error: AssessmentWriteError }> {
   if (!(await teacherStillActive(tx, teacher))) return { ok: false, error: "forbidden" };
-  if (!(await actorMayWrite(tx, actor, teacher))) return { ok: false, error: "forbidden" };
-  const refused = await workspaceWriteGate(tx, teacher, now);
-  return refused ? { ok: false, error: refused } : null;
+  if (!(await actorMayWrite(tx, actor, teacher, now, !options.needsPremium))) return { ok: false, error: "forbidden" };
+  const refused = await workspaceWriteGate(tx, teacher, now, options);
+  if (refused) return { ok: false, error: refused };
+  if (!options.needsPremium) return null;
+  const premium = await requirePremium(tx, teacher.userId, now);
+  return premium.ok ? null : { ok: false, error: premium.error };
 }
 
 function draftColumns(draft: AssessmentDraft) {
@@ -517,11 +637,14 @@ async function replaceQuestions(
 
 export type CreateAssessmentInput =
   | { type: "EXAM"; classGroupId: string; sessionId?: string | null; draft: AssessmentDraft }
+  /** BUG7: attached to this exam session from the start. */
+  | { type: "EXAM"; examSessionId: string; draft: AssessmentDraft }
   | { type: "HOMEWORK"; sessionId: string; draft: AssessmentDraft };
 
 /**
  * Creates a DRAFT. An exam: on the teacher's own active class (an optional
- * session must be one of that class's). A homework: on the teacher's own class
+ * session must be one of that class's), or attached to the teacher's own exam
+ * session (BUG7; the class, if any, comes from it). A homework: on the teacher's own class
  * session; `classGroupId` comes from the session, never the form.
  */
 export async function createAssessment(
@@ -535,13 +658,21 @@ export async function createAssessment(
   if (errors.length > 0) return { ok: false, error: "invalid", errors };
   const { centerId } = teacher;
 
-  return db.$transaction(async (tx) => {
+  return orTaken(db.$transaction(async (tx) => {
     const refused = await writeGate(tx, actor, teacher, now);
     if (refused) return refused;
 
-    let classGroupId: string;
+    let classGroupId: string | null;
     let sessionId: string | null = null;
-    if (input.type === "EXAM") {
+    let examSessionId: string | null = null;
+    if (input.type === "EXAM" && "examSessionId" in input) {
+      const session = await findOwnExamSession(tx, teacher, input.examSessionId);
+      if (!session) return { ok: false, error: "notFound" } as const;
+      if (session.onlineExam) return { ok: false, error: "examSessionTaken" } as const;
+      classGroupId = session.classGroupId;
+      sessionId = session.id;
+      examSessionId = session.id;
+    } else if (input.type === "EXAM") {
       const classGroup = await findOwnClassForExam(tx, teacher, input.classGroupId);
       if (!classGroup) return { ok: false, error: "notFound" } as const;
       classGroupId = classGroup.id;
@@ -562,6 +693,7 @@ export async function createAssessment(
       data: scopedData(centerId, {
         classGroupId,
         sessionId,
+        examSessionId,
         teacherMembershipId: teacher.membershipId,
         type: input.type,
         status: "DRAFT",
@@ -590,10 +722,131 @@ export async function createAssessment(
         questionCount: input.draft.questions.length,
         essayCount: essayCount(input.draft.questions),
         scoreMode: input.draft.scoreMode,
+        ...(examSessionId ? { examSessionId } : {}),
       },
     });
     return { ok: true, id: created.id } as const;
-  }, WRITE_TRANSACTION_OPTIONS);
+  }, WRITE_TRANSACTION_OPTIONS));
+}
+
+/** Two exams reach one exam session at once: the unique index lets one in, and the other is told it is taken. */
+async function orTaken(write: Promise<AssessmentWriteResult>): Promise<AssessmentWriteResult> {
+  try {
+    return await write;
+  } catch (error) {
+    const { code, meta } = (error ?? {}) as { code?: string; meta?: { target?: unknown } };
+    if (code === "P2002" && JSON.stringify(meta?.target ?? "").includes("examSessionId")) return { ok: false, error: "examSessionTaken" };
+    throw error;
+  }
+}
+
+/**
+ * BUG7 (D-BUG7-3): puts the teacher's draft exam on their exam session, moves it
+ * to another one, or — `sessionId` null — takes it off. Only a **draft nobody
+ * has started**: who it is for changes with it, so nothing a student has opened
+ * may move. On a session it takes that session's class, or none. Taken off, it
+ * goes back to being its class's exam, which must be the teacher's own; with no
+ * such class it can only be deleted. Its times are left as they were typed.
+ */
+export async function setExamSession(
+  db: PrismaClient,
+  actor: AssessmentActor,
+  teacher: AssessmentTeacher,
+  assessmentId: string,
+  sessionId: string | null,
+  now: Date = new Date(),
+): Promise<AssessmentWriteResult> {
+  const { centerId } = teacher;
+  return orTaken(db.$transaction(async (tx) => {
+    const refused = await writeGate(tx, actor, teacher, now);
+    if (refused) return refused;
+    await lockAssessment(tx, centerId, assessmentId);
+    const current = await tx.assessment.findFirst({
+      where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId, type: "EXAM" as const }),
+      select: { status: true, classGroupId: true, sessionId: true, examSessionId: true },
+    });
+    if (!current || (sessionId === null && !current.examSessionId)) return { ok: false, error: "notFound" } as const;
+    if (current.status !== "DRAFT") return { ok: false, error: "notDraft" } as const;
+    if (await isAssessmentLocked(tx, centerId, assessmentId)) return { ok: false, error: "locked" } as const;
+
+    let place: { classGroupId: string | null; sessionId: string | null; examSessionId: string | null };
+    if (sessionId === null) {
+      const own = current.classGroupId ? await findOwnClassForExam(tx, teacher, current.classGroupId) : null;
+      if (!own) return { ok: false, error: "onlyForExamSession" } as const;
+      place = { classGroupId: own.id, sessionId: null, examSessionId: null };
+    } else {
+      const session = await findOwnExamSession(tx, teacher, sessionId);
+      if (!session) return { ok: false, error: "notFound" } as const;
+      if (session.onlineExam && session.onlineExam.id !== assessmentId) return { ok: false, error: "examSessionTaken" } as const;
+      place = { classGroupId: session.classGroupId, sessionId: session.id, examSessionId: session.id };
+    }
+    await tx.assessment.updateMany({
+      where: scopedWhere(centerId, { id: assessmentId, status: "DRAFT" as const }),
+      data: { ...place, updatedByUserId: actor.userId },
+    });
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId: actor.userId,
+      onBehalfOfUserId: onBehalfOf(actor.userId, teacher.userId),
+      action: sessionId === null ? "assessment.detach" : "assessment.attach",
+      entityType: "Assessment",
+      entityId: assessmentId,
+      before: { classGroupId: current.classGroupId, sessionId: current.sessionId },
+      after: { classGroupId: place.classGroupId, sessionId: place.sessionId, teacherMembershipId: teacher.membershipId },
+    });
+    return { ok: true, id: assessmentId } as const;
+  }, WRITE_TRANSACTION_OPTIONS));
+}
+
+/** What `moveOnlineExam` needs to know of a session. */
+type ExamSlot = { id: string; date: Date; startTime: string; endTime: string; timezone: string | null };
+
+/**
+ * A rescheduled exam session takes its online exam with it (BUG7, D-BUG7-6).
+ * The replacement is the session the students are checked in to, so an exam
+ * left behind would open for nobody. Its opening and closing times move by
+ * exactly as much as the session did.
+ *
+ * The one write here that is not the teacher's: it follows from the move, whoever
+ * made it, on the move's own transaction (`rescheduleSession`), so it asks for no
+ * permission and no premium, and tells the branch nothing (D-W11). Only while
+ * **nobody has started the exam**: a started attempt belongs to the students
+ * checked in to the session it was taken in, and stays theirs.
+ */
+export async function moveOnlineExam(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  from: ExamSlot,
+  to: ExamSlot,
+  centreZone: string,
+  actorUserId: string | null,
+): Promise<void> {
+  const exam = await tx.assessment.findFirst({
+    where: scopedWhere(centerId, { examSessionId: from.id, attempts: { none: {} } }),
+    select: { id: true, windowStart: true, windowEnd: true },
+  });
+  if (!exam) return;
+  const start = (slot: ExamSlot) => sessionInstant(slot, "start", slot.timezone ?? centreZone).getTime();
+  const by = start(to) - start(from);
+  const moved = (at: Date | null) => at && new Date(at.getTime() + by);
+  const times = { windowStart: moved(exam.windowStart), windowEnd: moved(exam.windowEnd) };
+  // The row's lock and the same condition again: a start at this very moment keeps the exam where it is.
+  await tx.$queryRaw`SELECT "id" FROM "Assessment" WHERE "id" = ${exam.id} AND "centerId" = ${centerId} FOR UPDATE`;
+  const { count } = await tx.assessment.updateMany({
+    where: scopedWhere(centerId, { id: exam.id, examSessionId: from.id, attempts: { none: {} } }),
+    data: { examSessionId: to.id, sessionId: to.id, ...times },
+  });
+  if (count === 0) return;
+  const iso = (at: Date | null) => at?.toISOString() ?? null;
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId,
+    action: "assessment.attach",
+    entityType: "Assessment",
+    entityId: exam.id,
+    before: { sessionId: from.id, windowStart: iso(exam.windowStart), windowEnd: iso(exam.windowEnd) },
+    after: { sessionId: to.id, moved: true, windowStart: iso(times.windowStart), windowEnd: iso(times.windowEnd) },
+  });
 }
 
 /** "Save draft": the details, timing, toggles and the whole question set, in one transaction. */
@@ -668,14 +921,20 @@ export async function deleteAssessment(
 ): Promise<AssessmentWriteResult> {
   const { centerId } = teacher;
   return db.$transaction(async (tx) => {
-    const refused = await writeGate(tx, actor, teacher, now);
+    const refused = await writeGate(tx, actor, teacher, now, { needsPremium: false });
     if (refused) return refused;
+    // The row's lock first: a publish at the same moment decides before the status is read.
+    await lockAssessment(tx, centerId, assessmentId);
     const current = await tx.assessment.findFirst({
       where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
-      select: { id: true, type: true, status: true, classGroupId: true, sessionId: true, _count: { select: { questions: true } } },
+      select: { id: true, type: true, status: true, classGroupId: true, sessionId: true, examSessionId: true, _count: { select: { questions: true } } },
     });
     if (!current) return { ok: false, error: "notFound" } as const;
-    await lockAssessment(tx, centerId, assessmentId);
+    // A draft can always be thrown away; a published one still needs premium (D-BUG6-10).
+    if (current.status !== "DRAFT") {
+      const published = await writeGate(tx, actor, teacher, now);
+      if (published) return published;
+    }
     if (await isAssessmentLocked(tx, centerId, assessmentId)) return { ok: false, error: "locked" } as const;
 
     // Its notices go with it, in this transaction (D-W32); an unpublish only hides them.
@@ -696,6 +955,7 @@ export async function deleteAssessment(
         status: current.status,
         classGroupId: current.classGroupId,
         sessionId: current.sessionId,
+        ...(current.examSessionId ? { examSessionId: current.examSessionId } : {}),
         teacherMembershipId: teacher.membershipId,
         questionCount: current._count.questions,
       },
@@ -708,9 +968,10 @@ export async function deleteAssessment(
 
 /**
  * DRAFT → PUBLISHED. Refused unless "Ready to publish" is all done (D-W30, with
- * the closing time in the future) and the class is active. Students can see and
- * start it from now on, and every student enrolled right now is told, in this
- * transaction (D-W32).
+ * the closing time in the future) and the class is active — and, attached to an
+ * exam session (BUG7), that session is still on and the teacher's. Whoever it is
+ * for can see and start it from now on, and those it is for right now (enrolled,
+ * or checked in) are told, in this transaction (D-W32).
  */
 export async function publishAssessment(
   db: PrismaClient,
@@ -733,7 +994,11 @@ export async function publishAssessment(
     });
     if (!current) return { ok: false, error: "notFound" } as const;
     if (current.status !== "DRAFT") return { ok: false, error: "notDraft" } as const;
-    if (!current.classGroup.active) return { ok: false, error: "classInactive" } as const;
+    if (current.classGroup?.active === false) return { ok: false, error: "classInactive" } as const;
+    // BUG7: an attached exam needs its session still on, and still the teacher's.
+    if (current.examSessionId && !(await findOwnExamSession(tx, teacher, current.examSessionId))) {
+      return { ok: false, error: "examSessionGone" } as const;
+    }
     if (!isReady(readiness(current.type, current, now)) || draftErrors(current.type, current).length > 0) {
       return { ok: false, error: "notReady" } as const;
     }
@@ -741,7 +1006,7 @@ export async function publishAssessment(
       where: scopedWhere(centerId, { id: assessmentId, status: "DRAFT" as const }),
       data: { status: "PUBLISHED", publishedAt: now, updatedByUserId: actor.userId },
     });
-    await notifyAssessmentPublished(tx, { id: assessmentId, centerId, classGroupId: current.classGroupId }, now);
+    await notifyAssessmentPublished(tx, { id: assessmentId, centerId, classGroupId: current.classGroupId, examSessionId: current.examSessionId }, now);
     await writeAuditRow(tx, {
       centerId,
       actorUserId: actor.userId,
@@ -755,6 +1020,7 @@ export async function publishAssessment(
         type: current.type,
         classGroupId: current.classGroupId,
         sessionId: current.sessionId,
+        ...(current.examSessionId ? { examSessionId: current.examSessionId } : {}),
         teacherMembershipId: teacher.membershipId,
         questionCount: current.questions.length,
       },
@@ -817,12 +1083,12 @@ export async function extendAssessment(
 ): Promise<AssessmentWriteResult> {
   const { centerId } = teacher;
   return db.$transaction(async (tx) => {
-    const refused = await writeGate(tx, actor, teacher, now);
+    const refused = await writeGate(tx, actor, teacher, now, { needsPremium: false });
     if (refused) return refused;
     await lockAssessment(tx, centerId, assessmentId);
     const current = await tx.assessment.findFirst({
       where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
-      select: { status: true, type: true, classGroupId: true, windowEnd: true, deadline: true },
+      select: { status: true, type: true, classGroupId: true, examSessionId: true, windowEnd: true, deadline: true },
     });
     if (!current) return { ok: false, error: "notFound" } as const;
     if (current.status !== "PUBLISHED") return { ok: false, error: "notPublished" } as const;
@@ -836,7 +1102,7 @@ export async function extendAssessment(
       where: scopedWhere(centerId, { id: assessmentId }),
       data: { [column]: newEnd, updatedByUserId: actor.userId },
     });
-    await notifyAssessmentExtended(tx, { id: assessmentId, centerId, classGroupId: current.classGroupId }, newEnd);
+    await notifyAssessmentExtended(tx, { id: assessmentId, centerId, classGroupId: current.classGroupId, examSessionId: current.examSessionId }, newEnd);
     await writeAuditRow(tx, {
       centerId,
       actorUserId: actor.userId,

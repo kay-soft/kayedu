@@ -17,6 +17,7 @@ import {
   IDLE_CATALOG_ADMIN_ACTION_STATE,
   type CatalogAdminActionState,
 } from "@/app/[locale]/(admin)/admin/catalog/action-state";
+import { CutExample } from "@/components/shared/cut-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -32,6 +33,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { CATALOG_NAME_MAX, catalogLabel } from "@/lib/catalog";
 import type { CatalogAdminRow, CatalogUsage } from "@/lib/db/catalog-admin";
@@ -463,6 +465,7 @@ function EntryDialog({
   const idPrefix = `catalog-${mode}-${row?.id ?? kind}`;
   const fieldErrors = state.fieldErrors ?? {};
   const fieldError = (name: string) => (fieldErrors[name] ? tErrors(fieldErrors[name]) : undefined);
+  const [share, setShare] = useState(row?.defaultFixedCenterShare != null ? piastresToInputValue(row.defaultFixedCenterShare) : "");
 
   return (
     <DialogShell
@@ -513,26 +516,25 @@ function EntryDialog({
         </FieldGrid>
 
         {kind === "EDUCATION_SYSTEM" ? (
-          <Field
-            id={`${idPrefix}-share`}
-            label={t("fields.defaultShare")}
-            hint={t("fields.defaultShareHint")}
-            error={fieldError("defaultFixedCenterShare")}
-            optional
-          >
-            <Input
+          <div className="flex flex-col gap-3">
+            <Field
               id={`${idPrefix}-share`}
-              name="defaultFixedCenterShare"
-              type="number"
-              dir="ltr"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
-              defaultValue={row?.defaultFixedCenterShare != null ? piastresToInputValue(row.defaultFixedCenterShare) : ""}
-              placeholder="40.00"
-              aria-invalid={fieldErrors.defaultFixedCenterShare ? true : undefined}
-            />
-          </Field>
+              label={t("fields.defaultShare")}
+              hint={t("fields.defaultShareHint")}
+              error={fieldError("defaultFixedCenterShare")}
+              optional
+            >
+              <MoneyInput
+                id={`${idPrefix}-share`}
+                name="defaultFixedCenterShare"
+                value={share}
+                onChange={(event) => setShare(event.target.value)}
+                placeholder="40.00"
+                aria-invalid={fieldErrors.defaultFixedCenterShare ? true : undefined}
+              />
+            </Field>
+            <CutExample price={null} type="FIXED" value={share} />
+          </div>
         ) : null}
 
         {/* Y18 (D-Y18): the day this system's school year ends — both empty = students are never asked. */}

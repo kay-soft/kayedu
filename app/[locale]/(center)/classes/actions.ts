@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { resolveSubject } from "@/lib/center-catalog-choice";
 import { writeAuditLog } from "@/lib/db/audit";
 import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -335,7 +336,6 @@ export async function createClassAction(
     acceptsNewStudents,
     requiresConfirmation,
     sessionBookingMode,
-    maxBookingSeats,
     overCapacityEnabled,
     maxStudents,
     startDate,
@@ -373,8 +373,7 @@ export async function createClassAction(
       acceptsNewStudents,
       requiresConfirmation,
       sessionBookingMode,
-      maxBookingSeats,
-      overCapacityEnabled,
+        overCapacityEnabled,
       maxStudents,
       startDate,
       endDate,
@@ -431,7 +430,10 @@ export async function createClassWithNewTeacherAction(
   });
   if (!refs.ok) return { fieldErrors: refs.fieldErrors };
 
-  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher, defaultSubjectId } = parsedTeacher.data;
+  // BUG3 (note 16)
+  const teacherSubject = await resolveSubject(scope.db, defaultSubjectId);
+  if (!teacherSubject.ok) return { teacherFieldErrors: { defaultSubjectId: "subjectNotOffered" } };
   const result = await createClassWithNewTeacher(
     prisma,
     scope.ctx.center.id,
@@ -439,6 +441,7 @@ export async function createClassWithNewTeacherAction(
       teacher: { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale: classData.locale },
       linkUserId,
       isTrustedTeacher,
+      defaultSubjectId: teacherSubject.id,
       class: {
         subjectId: refs.subjectId,
         gradeId: refs.gradeId,
@@ -452,7 +455,6 @@ export async function createClassWithNewTeacherAction(
         acceptsNewStudents: classData.acceptsNewStudents,
         requiresConfirmation: classData.requiresConfirmation,
         sessionBookingMode: classData.sessionBookingMode,
-        maxBookingSeats: classData.maxBookingSeats,
         overCapacityEnabled: classData.overCapacityEnabled,
         maxStudents: classData.maxStudents,
         startDate: classData.startDate,
@@ -517,13 +519,13 @@ export async function updateClassAction(
     acceptsNewStudents,
     requiresConfirmation,
     sessionBookingMode,
-    maxBookingSeats,
     overCapacityEnabled,
     maxStudents,
     startDate,
     endDate,
     termId,
     confirmConflicts,
+    confirmJoining,
   } = parsed.data;
 
   const existing = await scope.db.classGroups.findById(id);
@@ -577,16 +579,22 @@ export async function updateClassAction(
       acceptsNewStudents,
       requiresConfirmation,
       sessionBookingMode,
-      maxBookingSeats,
-      overCapacityEnabled,
+        overCapacityEnabled,
       maxStudents,
       startDate,
       endDate,
       termId,
     },
-    { confirmConflicts, actorUserId: scope.ctx.user.id, locale },
+    {
+      confirmConflicts,
+      actorUserId: scope.ctx.user.id,
+      locale,
+      // BUG2 (note 3): answering the waiting requests is the Approvals right, whichever screen it is done from.
+      joining: { canResolve: ctxCan(scope.ctx, "approvals.manage"), confirmed: confirmJoining },
+    },
   );
   if (!result.ok) {
+    if ("joining" in result) return { error: result.error, joining: result.joining };
     if ("conflicts" in result) return conflictRefusal(scope.ctx, result);
     if (result.error === "notFound") return NOT_FOUND;
     return classFieldError(result.error);
@@ -594,7 +602,15 @@ export async function updateClassAction(
 
   revalidateClassDetail(locale, id);
   revalidateClassList(locale);
-  return { status: "saved", ...(await sessionsOutcome(scope.ctx, result.report, result.reprice)) };
+  if (result.joining) {
+    revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+    revalidatePath(`/${locale}${ROUTES.teacherApprovals}`);
+  }
+  return {
+    status: "saved",
+    joined: result.joining ?? undefined,
+    ...(await sessionsOutcome(scope.ctx, result.report, result.reprice)),
+  };
 }
 
 export async function setClassActiveAction(
@@ -814,10 +830,10 @@ export async function enrollStudentAction(
     return { error: "alreadyEnrolled" };
   }
 
-  // Y8 — the grade warning step before anything is written.
+  // Y8 — the grade (BUG3: and education system) warning step before anything is written.
   const step = await runGradeStep(scope.ctx, {
     studentProfileId,
-    targetGradeId: classGroup.gradeId,
+    target: classGroup,
     targetKind: "class",
     decision: gradeDecision,
     moveClassIds,

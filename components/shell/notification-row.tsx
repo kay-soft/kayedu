@@ -1,6 +1,7 @@
 import type { NotificationKind } from "@prisma/client";
 import {
   BadgeAlert,
+  BookPlus,
   CalendarClock,
   CalendarX2,
   CircleCheck,
@@ -9,6 +10,7 @@ import {
   Clock,
   FileQuestion,
   GraduationCap,
+  Crown,
   KeyRound,
   Link2,
   Megaphone,
@@ -17,6 +19,7 @@ import {
   ReceiptText,
   Sparkles,
   Unlink,
+  UserMinus,
   UserPlus,
   UserRoundSearch,
   Users,
@@ -89,7 +92,28 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   REQUEST_NEEDS_REVIEW: { icon: ClipboardList, tone: "bg-warning-bg text-warning-fg" },
   REQUEST_TEACHER_DECLINED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
   REQUEST_EXPIRED: { icon: Clock, tone: "bg-danger-bg text-danger-fg" },
+  // BUG4: a request for a catalog entry — it waits for KayEdu, or for the
+  // branch's changes: amber; added green, refused red.
+  CATALOG_REQUEST_SENT: { icon: BookPlus, tone: "bg-warning-bg text-warning-fg" },
+  CATALOG_REQUEST_CHANGES: { icon: BookPlus, tone: "bg-warning-bg text-warning-fg" },
+  CATALOG_REQUEST_ADDED: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
+  CATALOG_REQUEST_REJECTED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
+  // …and a center's new Owner — information, blue.
+  OWNER_CHANGED: { icon: Crown, tone: "bg-info-bg text-info-fg" },
+  // BUG5: the branch's answer to a teacher's request — accepted green, declined red.
+  REQUEST_APPROVED: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
+  REQUEST_DECLINED: { icon: CircleX, tone: "bg-danger-bg text-danger-fg" },
+  // …and what a teacher did in their own class or session: information, blue;
+  // the student who was taken off a class — red, like a cancelled session.
+  TEACHER_ADDED_TO_CLASS: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
+  TEACHER_ADDED_TO_SESSION: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
+  TEACHER_REGISTERED_STUDENT: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
+  TEACHER_REMOVED_FROM_CLASS: { icon: UserMinus, tone: "bg-info-bg text-info-fg" },
+  CLASS_REMOVED: { icon: UserMinus, tone: "bg-danger-bg text-danger-fg" },
 };
+
+/** D-BUG2-9: requests closed for now — information, blue, not a refusal. */
+const CLOSED_ICON = { icon: Clock, tone: "bg-info-bg text-info-fg" };
 
 /**
  * One notice — in the bell's panel and on the inbox page alike (W1). The whole
@@ -110,7 +134,7 @@ export function NotificationRow({
   /** Y22: the inbox shows an announcement's whole body; the bell's panel clamps it to three lines. */
   fullDetail?: boolean;
 }) {
-  const { icon: Icon, tone } = KIND_ICON[item.kind];
+  const { icon: Icon, tone } = item.closed ? CLOSED_ICON : KIND_ICON[item.kind];
   return (
     <form action={openNotificationAction}>
       <input type="hidden" name="locale" value={locale} />

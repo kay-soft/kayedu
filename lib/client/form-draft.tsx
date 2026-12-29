@@ -138,6 +138,11 @@ class DraftSession {
     return [...this.unstored.values()].includes("other");
   }
 
+  /** Whether anything on screen differs from where the form started, a password and a code too. */
+  holdsTyping(): boolean {
+    return this.unstored.size > 0 || Object.keys(changedFields(this.fields)).length > 0;
+  }
+
   sendingChanged(sending: boolean): void {
     this.sending = sending;
   }
@@ -216,6 +221,11 @@ export function arrivedAt(pathname: string): void {
 /** Whether switching now would lose something no draft holds (D-AA3-6). */
 export function losesTypedData(): boolean {
   return [...live].some((session) => session.losesOnSwitch()) || hasUnsavedForm();
+}
+
+/** Whether leaving this part of the page now would lose anything typed (BUG9): a draft is kept for a language switch only. */
+export function hasTypedData(): boolean {
+  return [...live].some((session) => session.holdsTyping()) || hasUnsavedForm();
 }
 
 /** Signing out: what one person typed does not stay behind them. (A draft is keyed by person anyway.) */
@@ -444,6 +454,22 @@ export function useDraftState<T>(
   }, [session, name, value]);
 
   return [value, setValue];
+}
+
+/**
+ * What a form was opened with (BUG3: the text of a search that found nobody).
+ * It is the form's own start, so it would not be stored as typed; this keeps
+ * it, and the form rebuilt in the other language starts from it too.
+ */
+export function useDraftSeed<T extends object>(name: string, start: T): T {
+  const session = useContext(FormContext)?.session ?? null;
+  const [seed] = useState<T>(() => (session?.has(name) ? (session.restored(name) as T) : start));
+  useEffect(() => {
+    if (!session || Object.keys(seed).length === 0) return;
+    session.register(name, seed, null);
+    return () => session.leave(name);
+  }, [session, name, seed]);
+  return seed;
 }
 
 /** A field's name in its form's draft. React's own generated ids change on every mount, so they cannot name one. */

@@ -50,7 +50,8 @@ import { createClassWithSessions } from "../../lib/db/class-sessions.ts";
 import { createPerson } from "../../lib/db/identity.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
-import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.ts";
+import { recordPremiumPayment } from "../../lib/db/billing.ts";
+import { premiumPackagePrice } from "../../lib/plans.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
@@ -141,7 +142,7 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
 /**
  * teacher.premium: premium comes from one recorded premium payment (Y21,
  * D-Y21) — `recordPremiumPayment` for `DEV_Y_BILLING.premiumMonths` months at
- * the seeded price, as the seeded platform admin, which grants premium to the
+ * the package's price (lib/plans.ts), a yearly plan (BUG6), as the seeded platform admin, which grants premium to the
  * period's last day **through the W6 writer** (`grantPremium`) and audits both.
  * Any stored end (a re-run, or an admin's change while testing) is left alone
  * — never re-granted, and no payment is invented for it.
@@ -151,7 +152,6 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
   if (user.premiumUntil !== null) {
     return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
-  const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
   // AA-FINAL: paid on the first day of the seeded history. Since AA2 (D-AA2-9) a grant starts
   // on its own day, so a payment recorded today left the 45 days the seed writes in this
   // teacher's name uncovered — the workspace's back-dated exams were refused (premiumRequired).
@@ -161,7 +161,7 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
     userId,
     payment: {
       months: DEV_Y_BILLING.premiumMonths,
-      amount: price * DEV_Y_BILLING.premiumMonths,
+      amount: premiumPackagePrice(DEV_Y_BILLING.premiumMonths)!,
       method: "BANK_TRANSFER",
       reference: null,
       paidAt: dateKey(paidOn),
@@ -298,7 +298,6 @@ async function ensurePremiumDowntownClass(
       acceptsNewStudents: true,
       requiresConfirmation: false,
       sessionBookingMode: "OFF",
-      maxBookingSeats: null,
       startDate: addDays(ctx.today, 1),
       endDate: ctx.fullYearEnd,
       slots: [{ dayOfWeek: def.day, startTime: def.start, endTime: def.end }],
@@ -673,9 +672,10 @@ async function ensureWorkspaceEnrolment(ctx: Ctx, ownerId: string, workspaceId: 
 
 /**
  * The invitation of a typed profile whose phone is a seed account's
- * User.phone. `addWorkspaceStudent` invites on its own when the account has
- * a login; a profile added while it had none (a local run) is invited again
- * once it has one. `accept` accepts it as the account (student.workspace).
+ * User.phone — the invitations of before BUG8 (note 37): since then an add
+ * invites nobody, so the seed writes one itself, once the account has a login,
+ * and a dev database keeps one waiting invitation to try. `accept` accepts it
+ * as the account (student.workspace).
  */
 async function settleInvitation(ctx: Ctx, ownerId: string, workspaceId: string, profileId: string, accountId: string, accept: boolean): Promise<string> {
   const profile = await ctx.prisma.studentProfile.findUniqueOrThrow({ where: { id: profileId }, select: { userId: true } });
@@ -688,7 +688,8 @@ async function settleInvitation(ctx: Ctx, ownerId: string, workspaceId: string, 
   if (!pending) {
     const answered = await ctx.prisma.workspaceInvitation.count({ where: { centerId: workspaceId, studentProfileId: profileId, targetUserId: accountId } });
     if (answered > 0) return "invitation already answered — left as it is";
-    const again = await inviteWorkspaceStudentAgain(ctx.prisma, ownerId, workspaceId, profileId);
+    // A day on: the record was just added, and "Invite again" waits 24 hours after that.
+    const again = await inviteWorkspaceStudentAgain(ctx.prisma, ownerId, workspaceId, profileId, new Date(ctx.now.getTime() + 25 * 3_600_000));
     if (!again.ok) return `not invited (${again.error})`;
     pending = await ctx.prisma.workspaceInvitation.findFirst({
       where: { centerId: workspaceId, studentProfileId: profileId, targetUserId: accountId, status: "PENDING" },
@@ -816,7 +817,7 @@ async function seedWorkspaceSession(
         totals.voids += 1;
       } else {
         const refunded = await ctx.prisma.$transaction(
-          (tx) => refundPayment(tx, workspaceId, target.id, "Left early — money returned", ownerId, at),
+          (tx) => refundPayment(tx, workspaceId, target.id, "Left early — money returned", ownerId, { ...at, paymentMethodId: target.paymentMethodId }),
           WRITE_TRANSACTION_OPTIONS,
         );
         if (!refunded.ok) failed("workspace refund", refunded);

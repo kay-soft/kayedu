@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { TriangleAlert } from "lucide-react";
 
 import { Link } from "@/lib/i18n/navigation";
 import type { JoinSummary } from "@/lib/join-summary";
+import type { StudentActionState } from "@/lib/validation/student";
 
 /**
  * The body of every join confirmation (U8): what / where / when / cost, and
@@ -14,15 +16,33 @@ import type { JoinSummary } from "@/lib/join-summary";
  * Y17 (D-Y17 item 3): when the student's own schedule overlaps, an amber
  * block first says so — one line per clash with a link to leave that class
  * (or cancel that booking). It never blocks: the dialog's Confirm then reads
- * "Continue anyway" (`joinSubmitLabel`).
+ * "Continue anyway" (`joinSubmitLabel`). BUG3 (note 12): the same for a class
+ * or session of another grade or education system than the student's; the
+ * hidden `studyOk` says they saw it.
  */
 export function JoinSummaryList({ summary }: { summary: JoinSummary }) {
   const t = useTranslations("StudentActions.join");
 
   const clashes = summary.clashes ?? [];
+  const study = summary.study ?? [];
 
   return (
     <div className="flex flex-col gap-4">
+      {study.length > 0 ? (
+        <div role="status" data-join-study className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg">
+          <input type="hidden" name="studyOk" value="true" />
+          <p className="flex items-center gap-2 font-semibold">
+            <TriangleAlert className="size-4 shrink-0" aria-hidden />
+            {t("studyTitle")}
+          </p>
+          {study.map((line) => (
+            <p key={line} dir="auto">
+              {line}
+            </p>
+          ))}
+          <p className="text-xs">{t("studyNote")}</p>
+        </div>
+      ) : null}
       {clashes.length > 0 ? (
         <div role="status" data-join-clash className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg">
           <p className="flex items-center gap-2 font-semibold">
@@ -84,8 +104,26 @@ function Row({ label, wide, children }: { label: string; wide?: boolean; childre
   );
 }
 
-/** The dialog's Confirm label: "Continue anyway" once anything overlaps (Y17), else "Confirm". */
+/** The dialog's Confirm label: "Continue anyway" once anything overlaps (Y17) or is for another grade or system (BUG3), else "Confirm". */
 export function useJoinSubmitLabel(summary: JoinSummary): string {
   const t = useTranslations("StudentActions.join");
-  return (summary.clashes?.length ?? 0) > 0 ? t("continueAnyway") : t("confirm");
+  return (summary.clashes?.length ?? 0) + (summary.study?.length ?? 0) > 0 ? t("continueAnyway") : t("confirm");
+}
+
+/**
+ * BUG3 — the server asked about the grade or system (the page was older than
+ * the student's details): the confirmation opens again with its words, until
+ * it is answered or closed.
+ */
+export function useStudyAsked(
+  state: StudentActionState,
+  summary: JoinSummary,
+): { summary: JoinSummary; asked: boolean; dismiss: () => void } {
+  const [dismissed, setDismissed] = useState<StudentActionState | null>(null);
+  const asked = state.error === "studyMismatch" && dismissed !== state;
+  return {
+    summary: state.study && state.study.length > 0 ? { ...summary, study: state.study } : summary,
+    asked,
+    dismiss: () => setDismissed(state),
+  };
 }

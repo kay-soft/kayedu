@@ -132,6 +132,8 @@ import { assistantCan } from "../lib/db/assistant-acting.ts";
 import { createWorkspace } from "../lib/db/workspaces.ts";
 import { setTeacherAssistantsAllowed } from "../lib/db/platform.ts";
 import { setSessionStudentNote } from "../lib/db/session-notes.ts";
+import { assistantCases } from "./lib/bug5-cases.ts";
+import { examAssistantCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -578,14 +580,15 @@ function workspaceStatics(assistantSurface: string[], scopeSource: string, loade
     workspaceWriteCallers.map((file) => relative(ROOT, file)).join(", "),
   );
   const forbidden =
-    /\b(createWorkspace|createWorkspaceClass|updateWorkspaceClass|setWorkspaceClassActive|deleteWorkspaceClass|writeWorkspaceClassSlot|createWorkspaceSession|rescheduleWorkspaceSession|cancelWorkspaceSession|deleteWorkspaceSession|renameWorkspace|archiveWorkspace|unarchiveWorkspace|addWorkspaceStudent|copyWorkspaceStudent|inviteWorkspaceStudentAgain|cancelWorkspaceInvitation|enrolWorkspaceStudent|removeWorkspaceEnrollment|createSessionSettlement|createPeriodSettlement|approveSettlement|paySettlement)\(|@\/app\/\[locale\]\/\(teacher\)\/teacher\/workspaces\/(actions|student-actions|session-actions)"/;
+    /\b(createWorkspace|createWorkspaceClass|updateWorkspaceClass|setWorkspaceClassActive|deleteWorkspaceClass|writeWorkspaceClassSlot|createWorkspaceSession|rescheduleWorkspaceSession|cancelWorkspaceSession|deleteWorkspaceSession|renameWorkspace|archiveWorkspace|unarchiveWorkspace|addWorkspaceStudent|updateWorkspaceStudent|updateWorkspaceStudentParent|issueWorkspaceParentCode|workspaceStudentPage|copyWorkspaceStudent|inviteWorkspaceStudentAgain|cancelWorkspaceInvitation|enrolWorkspaceStudent|removeWorkspaceEnrollment|createSessionSettlement|createPeriodSettlement|approveSettlement|paySettlement)\(|@\/app\/\[locale\]\/\(teacher\)\/teacher\/workspaces\/(actions|student-actions|session-actions)"/;
   const reaching = assistantSurface.filter((file) => forbidden.test(stripComments(readSource(file))));
   check(
     "The assistant surface never reaches a workspace creation, class, session, student, invitation, settings or settlement writer, nor the teacher's workspace actions",
     reaching.length === 0,
     reaching.map((file) => relative(ROOT, file)).join(", "),
   );
-  const listCallers = assistantSurface.filter((file) => /<WorkspaceSessionList/.test(readSource(file)));
+  // BUG8: the list and its date filter are one component now, `WorkspaceSessions`.
+  const listCallers = assistantSurface.filter((file) => /<WorkspaceSessions\b/.test(readSource(file)));
   check(
     "The assistant's session lists are read-only (writable={false}) and link to the assistant's own session page",
     listCallers.length === 2 &&
@@ -635,13 +638,15 @@ function workspaceStatics(assistantSurface: string[], scopeSource: string, loade
 async function main() {
   await cleanup();
   staticChecks();
+  assistantCases(check);
+  await examAssistantCases(prisma, check);
   const now = new Date();
 
   const admin = await makeUser("admin", { isPlatformAdmin: true });
   const org = await prisma.organization.create({ data: { name: `${ORG_NAME} ${RUN}` } });
   const center = await prisma.center.create({ data: { slug: SLUG, name: `${ORG_NAME} A`, organizationId: org.id } });
 
-  /** A premium teacher (W6's grant, 400 days ahead). */
+  /** A premium teacher (W6's grant, to the latest day). */
   async function premiumTeacher(tag: string) {
     const user = await makeUser(tag);
     await member(center.id, user.id, "TEACHER");

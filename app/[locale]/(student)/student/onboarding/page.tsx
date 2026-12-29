@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
+import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { studyPickerData } from "@/lib/student-grade-options";
@@ -25,12 +26,13 @@ export default async function StudentOnboardingPage() {
   const user = await getCurrentUser();
   if (!user) redirect({ href: ROUTES.login, locale });
 
-  const [t, tCommon, grades, systems, family] = await Promise.all([
+  const [t, tCommon, grades, systems, family, slip] = await Promise.all([
     getTranslations("Onboarding.student"),
     getTranslations("Settings.common"),
     listCatalogGrades(prisma, false),
     listCatalogEducationSystems(prisma, false),
     familyForAccount(prisma, user!.id),
+    parentCodeSlipTexts(),
   ]);
 
   const data = studyPickerData(locale, { grades, systems }, user!, tCommon("inactive"));
@@ -49,7 +51,7 @@ export default async function StudentOnboardingPage() {
         gradeId={user!.gradeId ?? ""}
         educationSystemId={user!.educationSystemId ?? ""}
         canInviteParent={canInviteParent}
-        studentName={displayName(user!, locale)}
+        copy={{ branchName: null, studentName: displayName(user!, locale), ...slip }}
       />
     </div>
   );

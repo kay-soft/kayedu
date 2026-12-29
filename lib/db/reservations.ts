@@ -120,6 +120,17 @@ export async function lockClassRow(
   return locked.length > 0;
 }
 
+/**
+ * Holds one waiting request until this transaction ends; false when it no longer
+ * waits. Two people answering it at the same moment: the second one sees the
+ * first one's answer, and never writes over it (D-BUG2-9).
+ */
+async function lockPendingReservation(tx: Prisma.TransactionClient, centerId: string, reservationId: string): Promise<boolean> {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Reservation" WHERE "id" = ${reservationId} AND "centerId" = ${centerId} AND "status" = 'PENDING' FOR UPDATE`;
+  return locked.length > 0;
+}
+
 export type ClaimSeatResult =
   | { ok: true; enrollment: Enrollment }
   | { ok: false; error: "notFound" | "classFull" }
@@ -332,7 +343,9 @@ export async function reserveOrEnroll(
   // A rejected student cannot re-request the same class for 7 days (M15,
   // spec §5.1 "Approvals & enrolment") — the reused row's own `rejectedAt` is
   // the whole mechanism (docs/01-data-model.md "Workflow layer"). Cancelling
-  // your own pending request is not a rejection and carries no cooldown.
+  // your own pending request is not a rejection and carries no cooldown, and
+  // neither does one declined because staff switched the option off
+  // (D-BUG2-9): only a person's decline writes `rejectedAt`.
   if (
     existingReservation?.status === "REJECTED" &&
     existingReservation.rejectedAt &&
@@ -381,6 +394,17 @@ export async function reserveOrEnroll(
     if (!seat.ok) return seat;
     return { ok: true, kind: "enrolled", enrollmentId: seat.enrollment.id };
   }
+
+  // BUG2 (note 3): staff may be changing the option at this moment, and they
+  // answer every request they can see (`lib/db/joining-options.ts`). Under the
+  // same class lock the option is read again, so no request is left waiting for
+  // an approval nobody gives any more.
+  await lockClassRow(tx, centerId, classGroupId);
+  const current = await tx.classGroup.findFirst({
+    where: scopedWhere(centerId, { id: classGroupId }),
+    select: { acceptsNewStudents: true, requiresConfirmation: true },
+  });
+  if (!current?.acceptsNewStudents || !current.requiresConfirmation) return reserveOrEnroll(tx, params);
 
   // A REJECTED/CANCELLED row from an earlier request is reused, never
   // recreated (the unique constraint would refuse a second insert anyway).
@@ -445,6 +469,8 @@ export async function confirmReservation(
   // are refused. SEC-13: counted under the class's row lock, before the
   // profile is made; the seat itself is `claimClassSeat`'s.
   await lockClassRow(tx, centerId, classGroup.id);
+  // Someone may have answered it while this waited for the class.
+  if (!(await lockPendingReservation(tx, centerId, reservation.id))) return { ok: false, error: "notPending" };
   const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
   const active = await tx.enrollment.count({
     where: scopedWhere(centerId, { classGroupId: classGroup.id, status: ACTIVE_ENROLLMENT }),
@@ -538,15 +564,21 @@ export type RejectOrCancelResult =
   | { ok: false; error: "notFound" | "notPending" };
 
 /**
- * Center/teacher-side decline. Same "no Approvals UI yet" note as above.
- * W1: runs in a transaction of its own (or the caller's), so the student's
- * notice commits with the decline or not at all.
+ * Center/teacher-side decline. W1: runs in a transaction of its own (or the
+ * caller's), so the student's notice commits with the decline or not at all.
+ *
+ * **Only a person's decline starts the 7-day wait (D-BUG2-9).** With `via:
+ * "joiningOption"` (a changed joining option, `lib/db/joining-options.ts`) no
+ * person refused this student: no `rejectedAt`, no `resolvedBy`, and a notice
+ * that says requests are closed for now. A `rejectedAt` already on the row is
+ * left as it is, so an option never shortens a wait.
  */
 export async function rejectReservation(
   db: Db,
   centerId: string,
   reservationId: string,
   resolvedBy: string,
+  options: { via?: "joiningOption" } = {},
 ): Promise<RejectOrCancelResult> {
   return runInTransaction(db, async (tx): Promise<RejectOrCancelResult> => {
     const reservation = await tx.reservation.findFirst({
@@ -556,13 +588,17 @@ export async function rejectReservation(
     if (reservation.status !== "PENDING") return { ok: false, error: "notPending" };
 
     const now = new Date();
-    const updated = await tx.reservation.update({
-      where: { id: reservation.id },
+    const closed = options.via === "joiningOption";
+    // Conditional on still PENDING: a concurrent answer to the same row wins.
+    const { count } = await tx.reservation.updateMany({
+      where: scopedWhere(centerId, { id: reservation.id, status: "PENDING" as const }),
       // `rejectedAt` (M15) starts this (student, class) pair's 7-day
       // cooling-off — `reserveOrEnroll` reads it back off this same row.
-      data: { status: "REJECTED", resolvedAt: now, resolvedBy, rejectedAt: now },
+      data: { status: "REJECTED", resolvedAt: now, ...(closed ? { resolvedBy: null } : { resolvedBy, rejectedAt: now }) },
     });
-    await notifyReservationResolved(tx, updated, "declined");
+    if (count === 0) return { ok: false, error: "notPending" };
+    const updated = await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id } });
+    await notifyReservationResolved(tx, updated, closed ? "closed" : "declined");
     return { ok: true, reservation: updated };
   });
 }
@@ -584,9 +620,11 @@ export async function cancelReservation(
   if (!reservation) return { ok: false, error: "notFound" };
   if (reservation.status !== "PENDING") return { ok: false, error: "notPending" };
 
-  const updated = await db.reservation.update({
-    where: { id: reservation.id },
+  // Conditional on still PENDING: a decline of that moment keeps its wait.
+  const { count } = await db.reservation.updateMany({
+    where: scopedWhere(centerId, { id: reservation.id, status: "PENDING" as const }),
     data: { status: "CANCELLED", resolvedAt: new Date(), resolvedBy: studentUserId },
   });
-  return { ok: true, reservation: updated };
+  if (count === 0) return { ok: false, error: "notPending" };
+  return { ok: true, reservation: await db.reservation.findUniqueOrThrow({ where: { id: reservation.id } }) };
 }

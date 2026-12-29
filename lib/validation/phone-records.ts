@@ -17,7 +17,7 @@ export const alsoStudiesSchema = z.object(base);
 export const phoneShareSchema = z.object({ ...base, send: z.enum(["true", "false"]).transform((value) => value === "true") });
 
 export type PhoneRecordsState = {
-  /** `parentLimit`, `childLimit`: "My child" past the 3 parents of a record, or her 10 children (GO3B). */
+  /** `parentLimit`, `childLimit`: "My child" past the 2 parents of a record, or her 10 children (GO3B). */
   error?: "gone" | "tooLate" | "rateLimited" | "failed" | "parentLimit" | "childLimit";
   status?: "yes" | "child" | "no" | "undone" | "also" | "sent" | "notSent";
 };

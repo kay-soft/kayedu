@@ -14,6 +14,7 @@ import { notify, workspaceTeacherNames } from "./notifications.ts";
 import { ensureStudentProfile } from "./reservations.ts";
 import { linkBookSession, type LinkBookingError } from "./session-bookings.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import type { JoinLinkDuration } from "../validation/workspace-join-links.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { enrolProfileInClass } from "./workspace-students.ts";
 import { LIVE_WORKSPACE, authorizeWrite, resolveWorkspaceAccess, workspaceCan, type WorkspaceAuthError } from "./workspaces.ts";
@@ -28,8 +29,9 @@ import { LIVE_WORKSPACE, authorizeWrite, resolveWorkspaceAccess, workspaceCan, t
  *    needs: `authorizeWrite` (owner, `workspace.students.manage`, premium now,
  *    not archived). The link is `/{locale}/join/<token>` — 24 URL-safe
  *    characters (18 random bytes), shown once, **only its sha256 stored**. It
- *    works until `expiresAt`: by default the session's start, or the end of the
- *    class's last day; a shorter time may be chosen, never a longer one.
+ *    works until `expiresAt`: 1 day or 7 days (BUG8, D-BUG8-8), and never past
+ *    the session's start or the end of the class's last day. A link made before
+ *    BUG8 could last until then and keeps the date it was given.
  *    **Revoke reduces access**: ownership and the capability only — no
  *    premium, archived or not (the D-W37 / W10 precedent). Many people may
  *    join through one link. Audited `workspace.joinLink.create|revoke`, ids
@@ -76,9 +78,7 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24}$/;
 /** At most this many upcoming sessions are offered for "Just this one session". */
 export const JOIN_SESSION_CHOICES = 12;
 
-/** How long a teacher may make a link last, at most — before the default cuts it shorter. */
-export const JOIN_LINK_DURATIONS = ["default", "1d", "7d"] as const;
-export type JoinLinkDuration = (typeof JOIN_LINK_DURATIONS)[number];
+const DURATION_MS: Record<JoinLinkDuration, number> = { "1d": 86_400_000, "7d": 7 * 86_400_000 };
 
 export function generateJoinToken(): string {
   return randomBytes(18).toString("base64url");
@@ -154,8 +154,8 @@ function classOpen(classGroup: ClassTarget, now: Date, zone: string): boolean {
   return classGroup.active && classGroup.endDate.getTime() >= todayInTimezone(zone, now).getTime();
 }
 
-/** The default expiry: the session's start, or the end of the class's last day (midnight after it), in its zone. */
-function defaultExpiry(target: { session: SessionTarget } | { classGroup: ClassTarget }, zone: string): Date {
+/** The latest a link can work: the session's start, or the end of the class's last day (midnight after it), in its zone. */
+function latestExpiry(target: { session: SessionTarget } | { classGroup: ClassTarget }, zone: string): Date {
   if ("session" in target) {
     return zonedDateTimeToUtc(dateKey(target.session.date), parseTimeToMinutes(target.session.startTime), target.session.timezone ?? zone);
   }
@@ -184,7 +184,7 @@ export async function createWorkspaceJoinLink(
   actorUserId: string,
   workspaceId: string,
   target: { classGroupId: string } | { sessionId: string },
-  options: { duration?: JoinLinkDuration; now?: Date } = {},
+  options: { duration: JoinLinkDuration; now?: Date },
 ): Promise<CreateJoinLinkResult> {
   const now = options.now ?? new Date();
   const gate = await authorizeWrite(db, actorUserId, workspaceId, STUDENTS, now);
@@ -196,21 +196,20 @@ export async function createWorkspaceJoinLink(
     if (!again.ok) return again;
     const centerId = again.access.centerId;
     const zone = await workspaceZone(tx, centerId);
-    let expiry: Date;
+    let latest: Date;
     if ("sessionId" in target) {
       const session = await tx.session.findFirst({ where: scopedWhere(centerId, { id: target.sessionId }), select: SESSION_TARGET_SELECT });
       if (!session) return { ok: false, error: "notFound" };
       if (!sessionOpen(session, now, zone)) return { ok: false, error: "sessionUnavailable" };
-      expiry = defaultExpiry({ session }, zone);
+      latest = latestExpiry({ session }, zone);
     } else {
       const classGroup = await tx.classGroup.findFirst({ where: scopedWhere(centerId, { id: target.classGroupId }), select: CLASS_TARGET_SELECT });
       if (!classGroup) return { ok: false, error: "notFound" };
       if (!classOpen(classGroup, now, zone)) return { ok: false, error: "classInactive" };
-      expiry = defaultExpiry({ classGroup }, zone);
+      latest = latestExpiry({ classGroup }, zone);
     }
-    const duration = options.duration ?? "default";
-    const shorter = duration === "1d" ? new Date(now.getTime() + 86_400_000) : duration === "7d" ? new Date(now.getTime() + 7 * 86_400_000) : null;
-    const expiresAt = shorter && shorter < expiry ? shorter : expiry;
+    const chosen = new Date(now.getTime() + DURATION_MS[options.duration]);
+    const expiresAt = chosen < latest ? chosen : latest;
 
     const token = generateJoinToken();
     const link = await tx.workspaceJoinLink.create({

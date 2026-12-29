@@ -1,15 +1,16 @@
 "use client";
 
 import { startTransition, useState } from "react";
-import { Inbox, Pencil, Plus, Trash2 } from "lucide-react";
+import { Inbox, Pencil, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   deselectCatalogEntryAction,
-  selectCatalogEntryAction,
   toggleCatalogSelectionAction,
   updateCatalogSelectionAction,
 } from "@/app/[locale]/(center)/settings/actions";
+import { CatalogPicker, type CatalogPickEntry } from "@/components/settings/catalog-picker";
+import { AskButton } from "@/components/settings/catalog-requests";
 import {
   SETTINGS_ACTION_BUTTON,
   SETTINGS_QUIET_DANGER,
@@ -17,6 +18,7 @@ import {
   SettingsListHeader,
   SettingsListRow,
 } from "@/components/settings/settings-list";
+import { PriceAndCutFields } from "@/components/shared/cut-field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Field } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -31,6 +33,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { CATALOG_NAME_MAX, type SystemCut } from "@/lib/catalog";
@@ -79,42 +82,38 @@ export type SubjectScopeOptions = { grades: CatalogPickOption[]; systems: Catalo
  * One academic-catalog section (Education Systems / Grades / Subjects, M13)
  * on `/settings/catalog`: this centre's own picks (rename-for-itself in both
  * languages, deactivate, deselect; AA4 — a system's default price and cut, and
- * where a subject is taught) and a picker for anything active in
- * the global catalog not yet selected. Nothing here ever writes to the
- * canonical catalog row, only to this centre's own `CenterCatalogSelection`
- * rows. There is no "suggest" control (R8): a centre that needs an entry the
- * catalog lacks contacts the platform, who adds it.
+ * where a subject is taught) and a picker for the global catalog's active
+ * entries, several at a time (BUG4). Nothing here ever writes to the canonical
+ * catalog row, only to this centre's own `CenterCatalogSelection` rows. An
+ * entry the catalog lacks is asked for (`catalog-requests.tsx`, BUG4).
  */
 export function CatalogSection({
   kind,
   items,
-  pickOptions,
+  pickEntries,
+  mayAsk,
   scopeOptions,
   labels,
 }: {
   kind: CatalogEntryKind;
   items: CatalogSelectionItem[];
-  pickOptions: CatalogPickOption[];
+  /** The whole active catalog list, what this branch already has marked. */
+  pickEntries: CatalogPickEntry[];
+  /** False while the branch has as many open requests as it may. */
+  mayAsk: boolean;
   /** Subjects only. */
   scopeOptions?: SubjectScopeOptions;
   labels: {
     title: string;
     description: string;
     pickTitle: string;
-    pickPlaceholder: string;
     empty: string;
   };
 }) {
   const t = useTranslations("Settings.catalog");
   const tCommon = useTranslations("Settings.common");
-  const tErrors = useTranslations("Settings.errors");
-  const locale = useLocale();
   const hasPricing = kind === "EDUCATION_SYSTEM";
   const showDetails = kind !== "GRADE";
-
-  const [pickState, pickFormAction] = useGuardedActionState(selectCatalogEntryAction, IDLE_ACTION_STATE);
-  const tToast = useTranslations("Toasts");
-  useActionFeedback(pickState, { success: tToast("catalogAdded") });
 
   return (
     <Card>
@@ -123,38 +122,10 @@ export function CatalogSection({
         <CardDescription>{labels.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {pickOptions.length > 0 ? (
-          <form
-            key={`pick-${items.length}`}
-            action={pickFormAction}
-            className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-end sm:gap-3"
-          >
-            <input type="hidden" name="locale" value={locale} />
-            <input type="hidden" name="kind" value={kind} />
-
-            <Field id={`${kind}-pick`} label={labels.pickTitle} className="flex-1">
-              <Select id={`${kind}-pick`} name="catalogId" required defaultValue="">
-                <option value="" disabled>
-                  {labels.pickPlaceholder}
-                </option>
-                {pickOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-
-            <SubmitButton className="sm:w-auto">
-              <Plus className="size-4" />
-              {t("select")}
-            </SubmitButton>
-          </form>
-        ) : (
-          <FormMessage tone="info">{t("nothingLeftToPick")}</FormMessage>
-        )}
-        {pickState.error ? <FormMessage>{tErrors(pickState.error)}</FormMessage> : null}
-        <p className="text-xs text-text-muted">{t("contactUs")}</p>
+        <div className="flex flex-col gap-1">
+          <CatalogPicker kind={kind} entries={pickEntries} title={labels.pickTitle} />
+          {mayAsk ? <AskButton kind={kind} label={t("contactUs")} /> : null}
+        </div>
 
         {items.length === 0 ? (
           <EmptyState compact icon={<Inbox />} title={labels.empty} description={t("emptyHint")} />
@@ -186,9 +157,10 @@ export function CatalogSection({
 }
 
 /**
- * AA4 (T20) — an education system's "Default price" and "Branch cut": what a
- * new class or session on this system starts from. Blank = none set; with no
- * cut of its own the branch starts from the catalog's amount, named in the hint.
+ * AA4 (T20) — what a student pays for one session on an education system, and the
+ * branch's part of it: what a new class or session starts from. Blank = none
+ * set; with no cut of its own the branch starts from the catalog's amount, named
+ * in the hint. BUG4 (note 19): said in words, with an example that follows.
  */
 function SystemDefaultFields({
   idPrefix,
@@ -206,57 +178,37 @@ function SystemDefaultFields({
   const t = useTranslations("Settings.catalog");
   const tErrors = useTranslations("Settings.errors");
   const locale = useLocale();
+  const [typedPrice, setTypedPrice] = useState(price ? piastresToInputValue(price) : "");
   const [type, setType] = useState<SystemCut["type"]>(cut?.type ?? "FIXED");
+  const [typedCut, setTypedCut] = useState(cut ? (cut.type === "FIXED" ? piastresToInputValue(cut.value) : String(cut.value)) : "");
   const error = (name: string) => (errors?.[name] ? tErrors(errors[name]) : undefined);
   return (
-    <div className="grid gap-3 sm:basis-full sm:grid-cols-3">
-      <Field id={`${idPrefix}-price`} label={t("fields.defaultPrice")} hint={t("fields.defaultPriceHint")} optional error={error("basePrice")}>
-        <Input
-          id={`${idPrefix}-price`}
-          name="basePrice"
-          type="number"
-          dir="ltr"
-          inputMode="decimal"
-          min={0}
-          step="0.01"
-          defaultValue={price ? piastresToInputValue(price) : ""}
-          aria-invalid={errors?.basePrice ? true : undefined}
-        />
-      </Field>
-      <Field id={`${idPrefix}-cut-type`} label={t("fields.cutType")}>
-        <Select
-          id={`${idPrefix}-cut-type`}
-          name="defaultShareType"
-          value={type}
-          onValueChange={(next) => setType(next as SystemCut["type"])}
-        >
-          <option value="FIXED">{t("fields.cutFixed")}</option>
-          <option value="PERCENTAGE">{t("fields.cutPercent")}</option>
-        </Select>
-      </Field>
-      <Field
-        id={`${idPrefix}-cut-value`}
-        label={type === "FIXED" ? t("fields.cutValueEgp") : t("fields.cutValuePct")}
-        hint={
-          catalogCut
-            ? t("fields.cutHintCatalog", { amount: formatMoney(catalogCut.value, locale) })
-            : t("fields.cutHintNone")
+    <div className="sm:basis-full">
+      <PriceAndCutFields
+        priceValue={typedPrice}
+        price={
+          <Field id={`${idPrefix}-price`} label={t("fields.defaultPrice")} hint={t("fields.defaultPriceHint")} optional error={error("basePrice")}>
+            <MoneyInput
+              id={`${idPrefix}-price`}
+              name="basePrice"
+              value={typedPrice}
+              onChange={(event) => setTypedPrice(event.target.value)}
+              aria-invalid={errors?.basePrice ? true : undefined}
+            />
+          </Field>
         }
-        optional
-        error={error("shareValue")}
-      >
-        <Input
-          id={`${idPrefix}-cut-value`}
-          name="shareValue"
-          type="number"
-          dir="ltr"
-          inputMode="decimal"
-          min={0}
-          {...(type === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
-          defaultValue={cut ? (cut.type === "FIXED" ? piastresToInputValue(cut.value) : String(cut.value)) : ""}
-          aria-invalid={errors?.shareValue ? true : undefined}
-        />
-      </Field>
+        cut={{
+          idPrefix,
+          typeName: "defaultShareType",
+          type,
+          onTypeChange: setType,
+          value: typedCut,
+          onValueChange: setTypedCut,
+          hint: catalogCut ? t("fields.cutHintCatalog", { amount: formatMoney(catalogCut.value, locale) }) : t("fields.cutHintNone"),
+          error: error("shareValue"),
+          optional: true,
+        }}
+      />
     </div>
   );
 }

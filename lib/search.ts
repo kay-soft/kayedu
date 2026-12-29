@@ -180,6 +180,32 @@ export function studentSearchWhere(
   };
 }
 
+/**
+ * BUG5 (D-BUG5-2) — a **whole** student code or a **whole** phone number, typed
+ * alone: what a teacher may find a student of the branch by, who may not browse
+ * them. Null for anything else — part of a number, a name, an email, a code and
+ * a name together.
+ */
+export function exactStudentKey(query: string): { code: string | null; phone: string | null } | null {
+  const parsed = parseSearch(query);
+  if (parsed.kind !== "words" || parsed.words.length !== 1) return null;
+  const [word] = parsed.words;
+  if (word.kind !== "digits" || (!word.code && !word.exactPhone)) return null;
+  return { code: word.code, phone: word.exactPhone };
+}
+
+/** `StudentProfile` rows whose code **is** what was typed, or whose own phone is. Never the parent's phone, never a part. */
+export function studentExactWhere(query: string): Prisma.StudentProfileWhereInput {
+  const key = exactStudentKey(query);
+  if (!key) return NOBODY;
+  return {
+    OR: [
+      ...(key.code ? [{ studentCode: key.code }] : []),
+      ...(key.phone ? [{ phone: key.phone }, { altPhone: key.phone }] : []),
+    ],
+  };
+}
+
 /** The staff-side teacher search: this branch's own name, phones and email for them (no student code). */
 export function teacherSearchWhere(query: string): Prisma.MembershipWhereInput | undefined {
   const parsed = parseSearch(query);

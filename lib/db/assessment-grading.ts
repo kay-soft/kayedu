@@ -22,8 +22,10 @@ import { scopedWhere } from "./tenant-scope.ts";
  * `assessments.review` (Manage covers it) — the key that already opens Results
  * and an attempt's answers (D-W17, D-W37). The membership is still an ACTIVE
  * TEACHER one, and the branch still grants `assessment.manage.own` (in a
- * workspace, the owner's fixed capability). In a PERSONAL workspace the write
- * also passes `workspaceWriteGate` (premium now, not archived), whoever acts.
+ * workspace, the owner's fixed capability). In a PERSONAL workspace the
+ * write also passes `workspaceWriteGate` (not archived), whoever acts. Marking
+ * needs no premium (BUG6, D-BUG6-3): a teacher finishes what was handed in
+ * after premium ends. Their assistant's link needs it, so then only the teacher.
  *
  * **What.** One attempt at a time, all of its essays in one post:
  * - **Save marks** — while PENDING; any mark may still be empty. The score
@@ -77,7 +79,7 @@ export async function gradeAttempt(
   const { assessmentId, attemptId } = input;
   return db.$transaction(async (tx): Promise<GradeAttemptResult> => {
     if (!(await holdsResultsAuthority(tx, actor, teacher))) return { ok: false, error: "forbidden" };
-    const gate = await workspaceWriteGate(tx, teacher, now);
+    const gate = await workspaceWriteGate(tx, teacher, now, { needsPremium: false });
     if (gate) return { ok: false, error: gate };
 
     const assessment = await tx.assessment.findFirst({

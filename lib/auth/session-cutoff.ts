@@ -27,7 +27,7 @@ import { writeAuditRow } from "../db/audit-row.ts";
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Why the sessions were cut — the login page's one-line notice (`Auth.sessionEnded.<key>`). */
-export const SESSION_END_REASONS = ["signedOutEverywhere", "passwordChanged", "removedByAdmin"] as const;
+export const SESSION_END_REASONS = ["signedOutEverywhere", "passwordChanged", "removedByAdmin", "roleChanged"] as const;
 export type SessionEndReason = (typeof SESSION_END_REASONS)[number];
 
 export function isSessionEndReason(value: unknown): value is SessionEndReason {

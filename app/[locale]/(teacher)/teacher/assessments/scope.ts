@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ctxCan, requirePermission, type TenantContext } from "@/lib/auth/tenant";
 import { firstGranting, type TeacherScope } from "@/lib/auth/teacher-scope";
-import { getWorkspaceContext, workspaceOffersWrites, type WorkspaceContext } from "@/lib/auth/workspace-context";
+import { isPremium } from "@/lib/auth/premium";
+import { getWorkspaceContext, type WorkspaceContext } from "@/lib/auth/workspace-context";
 import type { ToGradePlace } from "@/lib/db/assessment-results";
 import { resolveAssessmentTeacher, type AssessmentTeacher, type TeacherHistory } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
@@ -74,17 +75,21 @@ export async function teacherWorkspaceOptions(userId: string): Promise<{ id: str
 }
 
 
+/** The source is a PERSONAL workspace the teacher archived: it takes no write at all, marking included. */
+export function assessmentSourceArchived(source: AssessmentBranch): boolean {
+  return Boolean((source.ctx as Partial<WorkspaceContext>).workspace?.archivedAt);
+}
+
 /**
- * W9 (D-W42 item 5): why a source takes no teacher writes now — a PERSONAL
- * workspace whose owner is not premium on this request, or that is archived —
- * or null (every branch, and a writable workspace). A display decision only:
- * every writer re-checks it (`workspaceWriteGate`).
+ * W9 (D-W42 item 5), BUG6 (D-BUG6-3): why a source takes no new or changed exam
+ * or homework now — an archived workspace, or a teacher who is not premium on
+ * this request, at a branch as in a workspace — or null. Marking asks only
+ * `assessmentSourceArchived`. A display decision only: every writer re-checks
+ * it (`writeGate`, lib/db/assessments.ts).
  */
 export function assessmentReadOnlyReason(source: AssessmentBranch, now: Date = new Date()): "premiumRequired" | "workspaceArchived" | null {
-  const ctx = source.ctx as Partial<WorkspaceContext> & TenantContext;
-  if (!ctx.workspace) return null;
-  if (ctx.workspace.archivedAt) return "workspaceArchived";
-  return workspaceOffersWrites(ctx as WorkspaceContext, now) ? null : "premiumRequired";
+  if (assessmentSourceArchived(source)) return "workspaceArchived";
+  return isPremium(source.ctx.user, now) ? null : "premiumRequired";
 }
 
 /**

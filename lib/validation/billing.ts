@@ -3,7 +3,7 @@ import { z } from "zod";
 // Relative imports on purpose — `check:admin` parses through the real schemas
 // outside the Next.js runtime (the lib/validation/admin.ts reasoning).
 import { localeSchema } from "./auth.ts";
-import { BILLING_CYCLES, BILLING_LIMITS, PLATFORM_PAYMENT_METHODS, isBillingDay, isBillingMonth } from "../billing.ts";
+import { BILLING_CYCLES, BILLING_LIMITS, PLATFORM_PAYMENT_METHODS, isBillingDay, isBillingMonth, isPremiumPaymentMonths } from "../billing.ts";
 import { MAX_PIASTRES, MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 
 /**
@@ -63,24 +63,6 @@ const optionalText = (max: number) =>
     .default("")
     .transform((value) => (value.length > 0 ? value : null));
 
-export const billingPremiumPriceSchema = z.object({
-  locale: localeSchema,
-  // Blank clears the price (no default on Record premium payment).
-  price: z
-    .string()
-    .trim()
-    .default("")
-    .transform((value, ctx) => {
-      if (value === "") return null;
-      const piastres = parseEgpToPiastres(value, MAX_PRICE_PIASTRES);
-      if (piastres === null || piastres <= 0) {
-        ctx.addIssue({ code: "custom", message: "invalidAmount" });
-        return z.NEVER;
-      }
-      return piastres;
-    }),
-});
-
 export const billingPlanSchema = z
   .object({
     locale: localeSchema,
@@ -123,7 +105,8 @@ export const billingOrganizationPaymentSchema = z
 export const billingPremiumPaymentSchema = z.object({
   ...paymentFields,
   userId: id,
-  months: wholeNumber(1, BILLING_LIMITS.premiumMonthsMax),
+  // One of the packages (lib/plans.ts): 1, 6 or 12.
+  months: wholeNumber(1, 12).refine(isPremiumPaymentMonths, "invalidMonths"),
 });
 
 export const billingVoidSchema = z.object({

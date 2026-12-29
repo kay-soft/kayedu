@@ -173,6 +173,7 @@ const offerDefaults = {
   termId: null,
   revision: null,
   classRevisionPrice: null,
+  classRevisionCut: null,
 } satisfies Partial<RequestOffer>;
 
 const CHECK: ApprovalStage = { kind: "check" };
@@ -208,7 +209,6 @@ export async function answerClassRequest(
       lateThresholdMinutes: input.lateThresholdMinutes,
       requiresConfirmation: input.requiresConfirmation,
       sessionBookingMode: input.sessionBookingMode ?? null,
-      maxBookingSeats: input.maxBookingSeats ?? null,
       note: null,
       contactPhone: null,
     },
@@ -263,7 +263,7 @@ export async function answerSessionRequest(
       preferredRoomId: null,
       note: null,
       contactPhone: null,
-      revision: input.revision !== undefined,
+      kind: input.revision ? (input.revision.kind ?? "REVISION") : "REGULAR",
     },
     {
       ...offerDefaults,
@@ -272,6 +272,7 @@ export async function answerSessionRequest(
       cut: oneOff ? { type: oneOff.centerShareType, value: oneOff.centerShareValue } : null,
       revision: input.revision ?? null,
       classRevisionPrice: classGroupId && input.revision ? (input.classRevisionPrice ?? null) : null,
+      classRevisionCut: classGroupId && input.revision ? (input.classRevisionCut ?? null) : null,
       changed,
       confirmed: checked.confirmed,
       member: await isMember(db, centerId, row.requestedBy),
@@ -564,7 +565,6 @@ async function createFromOffer(
         acceptsNewStudents: offer.acceptsNewStudents,
         requiresConfirmation: terms.requiresConfirmation ?? false,
         ...(terms.sessionBookingMode ? { sessionBookingMode: terms.sessionBookingMode } : {}),
-        maxBookingSeats: terms.maxBookingSeats,
         overCapacityEnabled: offer.overCapacityEnabled,
         maxStudents: offer.maxStudents,
         startDate: dayMarker(terms.startDate),
@@ -619,8 +619,9 @@ async function createFromOffer(
               centerShareValue: offer.cut.value,
             },
           }),
-      revision: offer.revision ?? undefined,
+      revision: offer.revision ? { ...offer.revision, kind: terms.kind === "EXAM" ? "EXAM" : "REVISION" } : undefined,
       classRevisionPrice: offer.classRevisionPrice,
+      classRevisionCut: offer.classRevisionCut,
     },
     options,
   );

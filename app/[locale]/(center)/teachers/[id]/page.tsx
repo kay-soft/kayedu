@@ -16,6 +16,7 @@ import {
 import { removeTeacherPhotoAction, updateTeacherPhotoAction } from "@/app/[locale]/(center)/teachers/photo-actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
+import { BLOCK_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -47,6 +48,7 @@ import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName } from "@/lib/person-name";
 import { sessionLabelParts } from "@/lib/session-label";
+import { teacherDefaultSubject } from "@/lib/teacher-subject";
 
 const MAX_BLOCK_CANDIDATES = 8;
 
@@ -107,7 +109,7 @@ export default async function TeacherDetailPage({
   const floorDay = db.visibilityFloor ? new Date(`${dateKey(db.visibilityFloor)}T00:00:00.000Z`) : null;
   const workbookFrom = floorDay && floorDay > month.start ? floorDay : month.start;
   const canAddClass = ctxCan(ctx, "class.manage") && teacher.active;
-  const [classes, blocks, rating, workbooks, classDialog] = await Promise.all([
+  const [classes, blocks, rating, workbooks, dialogLists, subjects] = await Promise.all([
     db.classGroups.list({ teacherId: teacher.userId }),
     db.studentBlocks.list({ scope: "TEACHER", refId: teacher.userId }),
     // M17, spec §5 "Teacher ratings": platform-wide by the teacher's global
@@ -122,13 +124,18 @@ export default async function TeacherDetailPage({
       ? Promise.all([
           db.educationSystems.list(),
           db.grades.list(),
-          db.subjects.list(),
           db.rooms.list(),
           db.roomLinks.list(),
           db.terms.listActive(),
-        ]).then(([systems, grades, subjects, rooms, roomLinks, terms]) => ({ systems, grades, subjects, rooms, roomLinks, terms }))
+        ])
       : Promise.resolve(null),
+    // BUG3 (note 16): Default subject on the form, and the dialog's subjects.
+    db.subjects.list(),
   ]);
+  const classDialog = dialogLists && {
+    systems: dialogLists[0], grades: dialogLists[1], subjects, rooms: dialogLists[2], roomLinks: dialogLists[3], terms: dialogLists[4],
+  };
+  const accountSubject = teacher.user.defaultSubjectId ? subjects.find((row) => row.id === teacher.user.defaultSubjectId) : undefined;
 
   // A block stores the student's *User* id; the name shown is this center's
   // student record for that person, never another center's.
@@ -212,6 +219,14 @@ export default async function TeacherDetailPage({
                   phone: teacher.phone ?? "",
                   altPhone: teacher.altPhone ?? "",
                 }}
+                defaultSubject={{
+                  id: teacher.defaultSubjectId ?? "",
+                  // One this branch or the platform switched off stays while it is the teacher's.
+                  options: subjects
+                    .filter((row) => (row.active && row.catalogActive) || row.id === teacher.defaultSubjectId)
+                    .map((row) => ({ value: row.id, label: row.active && row.catalogActive ? row.name : `${row.name} · ${tCommon("inactive")}` })),
+                  fromAccount: accountSubject?.name ?? null,
+                }}
                 isTrustedTeacher={teacher.isTrustedTeacher}
                 openToRequests={openToTeacherRequests(ctx.settings)}
               />
@@ -224,7 +239,7 @@ export default async function TeacherDetailPage({
                 classDialog ? (
                   <AddClassDialog
                     lockedTeacher={{ userId: teacher.userId, name: personName }}
-                    teachers={[{ value: teacher.userId, label: personName, phone: teacher.phone, defaultSubjectId: teacher.user.defaultSubjectId }]}
+                    teachers={[{ value: teacher.userId, label: personName, phone: teacher.phone, defaultSubjectId: teacherDefaultSubject(teacher) }]}
                     catalog={buildCatalogPicker(classDialog, (name) => `${name} · ${tCommon("inactive")}`)}
                     systemDefaults={systemDefaultsById(classDialog.systems)}
                     rooms={classDialog.rooms.map(({ id, name, capacity, active }) => ({ id, name, capacity, active }))}
@@ -338,6 +353,7 @@ export default async function TeacherDetailPage({
             <DetailCard title={t("blocks.title")} description={t("blocks.description")}>
               {canBlock ? (
                 <TypeAheadSearch
+                  inputId={BLOCK_SEARCH_INPUT_ID}
                   value={query}
                   label={t("blocks.searchLabel")}
                   placeholder={t("blocks.searchPlaceholder")}

@@ -4,16 +4,20 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import type { ClassCardBadge } from "@/components/explore/class-card";
 import { PausedNote } from "@/components/explore/paused-note";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { readableOn } from "@/lib/brand-color";
 import { formatDayOfMonth, formatFullDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
+import type { OptionalSessionKind } from "@/lib/session-kinds";
 import { subjectAccentColor } from "@/lib/subject-accent";
 import { cn } from "@/lib/utils";
 
 export type RevisionCardProps = {
   /** The revision's page — the whole card is this link (the Y15 card rule). */
   href: string;
+  /** BUG7 — a revision or an exam: the picture says which, and an exam has its badge. */
+  kind: OptionalSessionKind;
   /** A one-time revision's title, else its subject · grade (the branch's own names). */
   name: string;
   subjectName: string | null;
@@ -36,7 +40,7 @@ export type RevisionCardProps = {
 };
 
 /**
- * A revision card (Y16, D-Y16; docs/04 §11.47): one size in the class card
+ * A revision or exam session card (Y16, D-Y16; BUG7; docs/04 §11.47): one size in the class card
  * grid (`ClassCardGrid`), bordered, the whole card a link like the class card
  * (Y15) — the teacher link and the action sit above the stretched link. Its
  * 16:9 frame shows the **day** (the subject's accent colour, the day of the
@@ -44,6 +48,7 @@ export type RevisionCardProps = {
  */
 export async function RevisionCard({
   href,
+  kind,
   name,
   subjectName,
   gradeName,
@@ -74,7 +79,7 @@ export async function RevisionCard({
           style={{ backgroundColor: accent, color: readableOn(accent) }}
         >
           <span className="text-4xl font-bold tabular-nums">{formatDayOfMonth(date, locale)}</span>
-          <span className="text-xs font-medium uppercase">{t("revision")}</span>
+          <span className="text-xs font-medium uppercase">{t(kind === "EXAM" ? "exam" : "revision")}</span>
         </div>
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: accent }} />
       </div>
@@ -94,6 +99,7 @@ export async function RevisionCard({
               {name}
             </Link>
             <p className="break-words text-xs text-text-muted">{branchName}</p>
+            {kind === "EXAM" ? <SessionKindBadge kind="exam" className="mt-1" /> : null}
             {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
           </div>
           <Badge variant={badge.variant} className="shrink-0">

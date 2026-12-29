@@ -55,7 +55,7 @@ export async function insertOfferedRequest(db: PrismaClient, tag: string) {
         preferredRoomId: null,
         note: `e2e ${tag}`,
         contactPhone: null,
-        revision: false,
+        kind: "REGULAR",
       }) as never,
     },
     select: { id: true },

@@ -34,7 +34,7 @@ export function ReceptionSearch({
   const controlRef = useRef<TypeAheadHandle>(null);
 
   function clearDesk() {
-    router.push(ROUTES.centerReception);
+    router.push(ROUTES.centerReception, { scroll: false });
   }
 
   // Escape from anywhere on the desk (the session picker, the method buttons),
@@ -47,7 +47,7 @@ export function ReceptionSearch({
       // Empty the field too (the page keeps this component mounted across the
       // navigation) and hand the keyboard back to it for the next scan.
       controlRef.current?.clear();
-      router.push(ROUTES.centerReception);
+      router.push(ROUTES.centerReception, { scroll: false });
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);

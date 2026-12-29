@@ -10,7 +10,7 @@ import { runInTransaction } from "./session-lifecycle.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { copyBranchSetup } from "./branches.ts";
-import { displayName, englishName } from "../person-name.ts";
+import { PERSON_NAME_SELECT, displayName, englishName } from "../person-name.ts";
 import { BRANCH_ONLY, PERSONAL_ONLY } from "./center-kind.ts";
 
 /**
@@ -77,6 +77,46 @@ export const ACCESSIBLE_CENTER = {
 } satisfies Prisma.CenterWhereInput;
 
 /**
+ * **Which branches everyone is shown (BUG4, note 22, D-BUG4-10):** a branch that
+ * may operate (`ACCESSIBLE_CENTER`: ONBOARDING, ACTIVE or GRACE, not deleted,
+ * never a PERSONAL workspace) whose "List this branch on Explore" is on. Its
+ * logo, its classes, its revisions and its teachers' profiles follow it. A guest
+ * on Explore is shown these and no others; a signed-in student, these and their
+ * own (`discoverableBy`, just below).
+ */
+const LISTING_ON = { is: { publicListing: true } } satisfies Prisma.CenterWhereInput["settings"];
+export const LISTED_BRANCH = {
+  ...ACCESSIBLE_CENTER,
+  settings: LISTING_ON,
+} satisfies Prisma.CenterWhereInput;
+
+/** Every branch Discover shows this person (`discoverableBy`); without one, the listed ones. */
+export function listListedBranches(db: Db, studentUserId?: string) {
+  return db.center.findMany({
+    where: discoverableBy(studentUserId),
+    // Y15: `nameEn` too — Discover names each branch in the active locale.
+    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/**
+ * **Which branches Discover shows this person — the one rule, for the pages and
+ * for a direct call (BUG4, D-BUG4-10):** the listed ones, as on Explore, and the
+ * branches where they have an **active** student record, listed or not. A parent's
+ * child, another branch's student or a record that is no longer active opens
+ * nothing. A branch that may not operate is shown to nobody. It is part of each
+ * read's own `where`, so it never costs a question of its own.
+ */
+export function discoverableBy(studentUserId?: string): Prisma.CenterWhereInput {
+  if (!studentUserId) return LISTED_BRANCH;
+  return {
+    ...ACCESSIBLE_CENTER,
+    OR: [{ settings: LISTING_ON }, { studentProfiles: { some: { userId: studentUserId, active: true } } }],
+  };
+}
+
+/**
  * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
  * accessible lifecycle state. An archived workspace is still resolved — it is
  * read-only, not gone (D-W28). Re-exported by `lib/db/workspaces.ts`; here
@@ -138,24 +178,83 @@ export function validNextLifecycleStates(
 
 export type LifecycleTransitionResult =
   | { ok: true; center: Center }
-  | { ok: false; error: "notFound" | "invalidTransition" };
+  | { ok: false; error: "notFound" | "invalidTransition" | "reasonRequired" };
 
-/** The Server Action's real write path — validated here, not just in the UI. */
+/** BUG4 (note 21): suspending a branch, and bringing it back, say why. */
+export function lifecycleMoveNeedsReason(from: CenterLifecycleState, to: CenterLifecycleState): boolean {
+  return to === "SUSPENDED" || (from === "SUSPENDED" && to === "ACTIVE");
+}
+
+/**
+ * The Server Action's real write path — validated here, not just in the UI.
+ * BUG4 (D-BUG4-9): with `by`, the state, the reason (`CenterLifecycleChange`,
+ * KayEdu's own record) and the audit row — the two states, never the reason
+ * (D-20) — commit together, and the state is claimed conditionally, so two
+ * admins at once move it once. Without `by` it is the bare state change the
+ * gates use.
+ */
 export async function transitionCenterLifecycle(
   db: Db,
   centerId: string,
   to: CenterLifecycleState,
+  by?: { actorUserId: string; reason: string | null },
 ): Promise<LifecycleTransitionResult> {
-  const center = await db.center.findUnique({ where: { id: centerId } });
-  if (!center) return { ok: false, error: "notFound" };
-  if (!isValidLifecycleTransition(center.lifecycleState, to)) {
-    return { ok: false, error: "invalidTransition" };
-  }
-  const updated = await db.center.update({
-    where: { id: centerId },
-    data: { lifecycleState: to },
+  return runInTransaction(db, async (tx) => {
+    const center = await tx.center.findFirst({ where: { id: centerId, ...(by ? PLATFORM_CENTER : {}) } });
+    if (!center) return { ok: false, error: "notFound" } as const;
+    const from = center.lifecycleState;
+    if (!isValidLifecycleTransition(from, to)) return { ok: false, error: "invalidTransition" } as const;
+    if (by && !by.reason && lifecycleMoveNeedsReason(from, to)) return { ok: false, error: "reasonRequired" } as const;
+    const { count } = await tx.center.updateMany({ where: { id: centerId, lifecycleState: from }, data: { lifecycleState: to } });
+    if (count !== 1) return { ok: false, error: "invalidTransition" } as const;
+    if (by) await recordLifecycleChange(tx, { centerId, from, to, ...by });
+    return { ok: true, center: { ...center, lifecycleState: to } } as const;
   });
-  return { ok: true, center: updated };
+}
+
+/** The record of one state change by KayEdu, with its audit row — the page's control and Billing's Suspend both. */
+export async function recordLifecycleChange(
+  tx: Prisma.TransactionClient,
+  input: {
+    centerId: string;
+    from: CenterLifecycleState;
+    to: CenterLifecycleState;
+    actorUserId: string;
+    reason: string | null;
+    fromBilling?: boolean;
+  },
+): Promise<void> {
+  await tx.centerLifecycleChange.create({
+    data: {
+      centerId: input.centerId,
+      fromState: input.from,
+      toState: input.to,
+      reason: input.reason,
+      fromBilling: input.fromBilling ?? false,
+      actorUserId: input.actorUserId,
+    },
+  });
+  await writeAuditRow(tx, {
+    centerId: input.centerId,
+    actorUserId: input.actorUserId,
+    action: "platform.center.lifecycle.transition",
+    entityType: "Center",
+    entityId: input.centerId,
+    before: { lifecycleState: input.from },
+    after: { lifecycleState: input.to },
+  });
+}
+
+/** Why the branch is suspended now — the last move to SUSPENDED — or null (another state, or suspended before BUG4). */
+export async function currentSuspension(db: Db, center: Pick<Center, "id" | "lifecycleState">) {
+  if (center.lifecycleState !== "SUSPENDED") return null;
+  const change = await db.centerLifecycleChange.findFirst({
+    where: { centerId: center.id, toState: "SUSPENDED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  if (!change) return null;
+  const actor = await db.user.findUnique({ where: { id: change.actorUserId }, select: PERSON_NAME_SELECT });
+  return { reason: change.reason, fromBilling: change.fromBilling, at: change.createdAt, actor };
 }
 
 // ── Center tenant management ────────────────────────────────────────────
@@ -870,16 +969,6 @@ export async function setTeacherAssistantsAllowed(
       after: { allowTeacherAssistants: input.allow },
     });
     return { ok: true, changed: true } as const;
-  });
-}
-
-/** Every centre that may operate (ONBOARDING/ACTIVE/GRACE, not deleted), for the directories. */
-export function listAccessibleCenters(db: Db) {
-  return db.center.findMany({
-    where: ACCESSIBLE_CENTER,
-    // Y15: `nameEn` too — Discover names each branch in the active locale.
-    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
-    orderBy: { name: "asc" },
   });
 }
 

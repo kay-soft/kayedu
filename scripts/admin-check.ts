@@ -36,7 +36,7 @@
  * back by its void, the refusals (no plan, overlap, future, before the start,
  * zero), the void-only trigger and the one-payer CHECK, admin-only reads and
  * writes, no lifecycle change but the Suspend shortcut, premium payments
- * extending premium through the W6 writer (grant, extend, 400 days, a void
+ * extending premium through the W6 writer (grant, extend, two years, a void
  * leaving premium alone), the month's collected total, and the statics.
  *
  * AA2 (D-AA2) gives premium a start date (§9c2, §9i2): premium = (premiumFrom
@@ -103,7 +103,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   PREMIUM_ENDING_SOON_DAYS,
-  PREMIUM_MAX_DAYS_AHEAD,
+  PREMIUM_MAX_MONTHS_AHEAD,
+  premiumLatestEndDay,
   isPremium,
   premiumEndDay,
   premiumEndDayError,
@@ -148,20 +149,21 @@ import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { latestSessionEndReason } from "../lib/auth/session-cutoff.ts";
 import { TEMPORARY_PASSWORD_PATTERN } from "../lib/auth/temporary-password.ts";
 import { passwordChecks } from "../lib/password-policy.ts";
+import { branchStateCases, kayEduHiddenCases } from "./lib/bug4-cases.ts";
 import { EXPECTED_ADMIN_NAV } from "./lib/expected-nav.ts";
 import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import { premiumPlanCases } from "./lib/bug6-cases.ts";
+import { plansFor } from "../lib/plans.ts";
 import {
   BILLING_AUDIT_ACTIONS,
   billingOverview,
   organizationStandings,
-  premiumMonthlyPrice,
   recordOrganizationPayment,
   recordPremiumPayment,
   setOrganizationBillingPlan,
-  setPremiumMonthlyPrice,
   suspendOrganizationBranches,
   teacherBillingDetail,
   voidPlatformPayment,
@@ -785,6 +787,8 @@ async function main() {
   await checkBilling(admin.id);
   await checkDashboardHealthNotes(admin.id);
   await checkPlatformLimits(admin.id);
+  await branchStateCases(prisma, check);
+  await kayEduHiddenCases(prisma, check);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -977,8 +981,10 @@ async function checkPremium(adminId: string, centerId: string) {
   const plus = (days: number) => dateKey(addDays(dayMarker(today), days));
   check("End date: today is allowed", premiumEndDayError(today, now) === null);
   check("End date: yesterday is refused (dateInPast)", premiumEndDayError(plus(-1), now) === "dateInPast");
-  check("End date: exactly 400 days ahead is allowed (the boundary)", premiumEndDayError(plus(PREMIUM_MAX_DAYS_AHEAD), now) === null && PREMIUM_MAX_DAYS_AHEAD === 400);
-  check("End date: 401 days ahead is refused (dateTooFar)", premiumEndDayError(plus(401), now) === "dateTooFar");
+  // BUG6 old → new (the founder's early renewal, D-BUG6-8): 400 days → two yearly plans, the second ending on their last day.
+  check("End date: the last day of 24 months from today is allowed (the boundary)",
+    premiumEndDayError("2028-11-06", now) === null && today === "2026-11-07" && premiumLatestEndDay(now) === "2028-11-06" && PREMIUM_MAX_MONTHS_AHEAD === 24);
+  check("End date: one day later is refused (dateTooFar)", premiumEndDayError("2028-11-07", now) === "dateTooFar");
   check(
     "End date: not a real day is refused (invalidDate)",
     premiumEndDayError("2026-02-30", now) === "invalidDate" && premiumEndDayError("31/12/2026", now) === "invalidDate",
@@ -1123,13 +1129,15 @@ async function checkPremium(adminId: string, centerId: string) {
   );
 
   // ── 9g. Grant, extend, revoke — the date rules and the state rules ────────
+  const latestDay = premiumLatestEndDay();
+  const tooFarDay = shiftDay(latestDay, 1);
   const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(-1) });
-  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: tooFarDay });
   const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
   const revokeNone = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
   const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: realPlus(10) });
   check(
-    "Grant: a past date and a date 401 days ahead are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
+    "Grant: a past date and a date past the two years are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
     !pastGrant.ok && pastGrant.error === "dateInPast" &&
       !farGrant.ok && farGrant.error === "dateTooFar" &&
       !extendNone.ok && extendNone.error === "notPremium" &&
@@ -1139,8 +1147,10 @@ async function checkPremium(adminId: string, centerId: string) {
   );
   check("…and none of them wrote anything", (await premiumOf()) === null && (await auditCount()) === auditsBefore);
   check(
-    "The grant schema refuses a past date and 401 days at the form too",
+    "The grant schema refuses a past date and one past the two years at the form too",
     !premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday(new Date(Date.now() - 2 * 86_400_000)) }).success &&
+      !premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: tooFarDay }).success &&
+      premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: latestDay }).success &&
       premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday() }).success,
   );
 
@@ -1157,17 +1167,17 @@ async function checkPremium(adminId: string, centerId: string) {
 
   const extendSame = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(30) });
   const extendEarlier = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
-  const extendFar = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const extendFar = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: tooFarDay });
   check(
-    "Extend must be later: the same day and an earlier day are notLater; 401 days is dateTooFar",
+    "Extend must be later: the same day and an earlier day are notLater; past the two years is dateTooFar",
     !extendSame.ok && extendSame.error === "notLater" &&
       !extendEarlier.ok && extendEarlier.error === "notLater" &&
       !extendFar.ok && extendFar.error === "dateTooFar",
   );
-  const extended = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(PREMIUM_MAX_DAYS_AHEAD) });
+  const extended = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: latestDay });
   check(
-    "Extend to exactly 400 days ahead succeeds",
-    extended.ok && extended.account.premiumUntil?.toISOString() === premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString(),
+    "Extend to exactly the last day of the two years succeeds",
+    extended.ok && extended.account.premiumUntil?.toISOString() === premiumUntilForDay(latestDay).toISOString(),
   );
 
   const premiumGate = await requirePremium(prisma, target.id);
@@ -1224,7 +1234,7 @@ async function checkPremium(adminId: string, centerId: string) {
   const startedToday = premiumFromForDay(realPlus(0)).toISOString();
   const expectedAfter = [
     { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(30)).toISOString() },
-    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString() },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(latestDay).toISOString() },
     { premiumUntil: null },
     { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(5)).toISOString() },
     { premiumUntil: null },
@@ -1311,9 +1321,11 @@ async function checkPremium(adminId: string, centerId: string) {
   // → "called only from the assistant invite and permission actions".
   // W8a old → new (the W8a prompt's allowed change): → "the assistants and
   // workspace actions" — lib/db/assistants.ts and lib/db/workspaces.ts.
+  // BUG6 old → new (note 40, "Assessments in center classes are free" → an exam or
+  // homework needs premium): lib/db/assessments.ts asks too.
   check(
-    "requirePremium is called only from the assistant and workspace actions (W7a, W8a)",
-    callers.length === 2 && callers.includes("lib/db/assistants.ts") && callers.includes("lib/db/workspaces.ts"),
+    "requirePremium is called only from the assistant, workspace and assessment writers (W7a, W8a, BUG6)",
+    callers.length === 3 && ["lib/db/assessments.ts", "lib/db/assistants.ts", "lib/db/workspaces.ts"].every((file) => callers.includes(file)),
     callers.join(", "),
   );
   const writers = files.filter((file) => /data:\s*\{[^}]*\bpremiumUntil\b/.test(stripComments(readSource(join(process.cwd(), file)))));
@@ -1831,8 +1843,8 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   }
   const ownerMoney = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.void", entityType: "Payment", entityId: randomUUID() });
   check("The branch's own Owner still voids (the refusal is the support session's alone)", ownerMoney.actorKind === "USER");
-  // AA6 replaced the function to add session.cut.change: the list is read from its last definition.
-  const migration = readSource(join(process.cwd(), "prisma/migrations/20261217090000_aa6_session_cut_change/migration.sql"));
+  // BUG1B replaced the function to add payment.method.correct: the list is read from its last definition.
+  const migration = readSource(join(process.cwd(), "prisma/migrations/20261230120000_bug1b_method_corrections/migration.sql"));
   const sqlList = migration.slice(migration.indexOf("IF NEW.\"action\" IN ("), migration.indexOf("RAISE EXCEPTION 'supportReadOnlyMoney"));
   const sqlActions = [...sqlList.matchAll(/'([a-z.]+)'/g)].map((match) => match[1]).filter((action) => action !== "settlement.%");
   check("The database's money list is exactly SUPPORT_READ_ONLY_MONEY_ACTIONS (+ settlement.*)",
@@ -2067,7 +2079,6 @@ async function checkBilling(adminId: string) {
       await setOrganizationBillingPlan(prisma, { actorUserId, organizationId, plan: planInput }),
       await recordOrganizationPayment(prisma, { actorUserId, organizationId, payment: payment(start, shiftDay(start, 30)) }),
       await recordPremiumPayment(prisma, { actorUserId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today } }),
-      await setPremiumMonthlyPrice(prisma, { actorUserId, price: 1 }),
       await suspendOrganizationBranches(prisma, { actorUserId, organizationId }),
       await billingOverview(prisma, { actorUserId, status: null, month: today.slice(0, 7) }),
       await teacherBillingDetail(prisma, { actorUserId, userId: teacher.id }),
@@ -2174,11 +2185,9 @@ async function checkBilling(adminId: string) {
   check("The bare organization has no plan and no standing", !(await organizationStandings(prisma, [bareOrganizationId], now)).has(bareOrganizationId));
 
   // ── 12g. Premium payments extend premium through the W6 writer ────────────
-  const priceBefore = await premiumMonthlyPrice(prisma);
-  const priceSet = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: 50_000 });
-  check("The premium price is a platform setting the admin sets (audited platform.billing.plan.set on PlatformSetting)",
-    priceSet.ok && (await premiumMonthlyPrice(prisma)) === 50_000 &&
-      (priceBefore === 50_000 || (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "PlatformSetting", actorUserId: adminId } })) >= 1));
+  // BUG6 old → new (the premium price: "one price times months" → "the packages in lib/plans.ts").
+  check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500",
+    JSON.stringify(plansFor("premium").map((plan) => [plan.months, plan.price])) === "[[1,18000],[6,80000],[12,150000]]");
   const granted = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "INSTAPAY", reference: null, paidAt: today }, now });
   const afterGrant = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   const expectedTo = shiftDay(addMonthsToDay(today, 1), -1);
@@ -2187,16 +2196,19 @@ async function checkBilling(adminId: string) {
   check("…through the W6 writer: one platform.premium.grant row beside platform.payment.record",
     (await prisma.auditLog.count({ where: { action: "platform.premium.grant", entityId: teacher.id } })) === 1 &&
       granted.ok && (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: granted.id } })) === 1);
-  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 2, amount: 100_000, method: "CASH", reference: null, paidAt: today }, now });
+  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 6, amount: 80_000, method: "CASH", reference: null, paidAt: today }, now });
   const afterExtend = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   const extendFrom = shiftDay(expectedTo, 1);
   check("A second payment extends from the day after the current end (platform.premium.extend)",
-    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 2), -1) &&
+    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 6), -1) &&
       (await prisma.auditLog.count({ where: { action: "platform.premium.extend", entityId: teacher.id } })) === 1);
   const paymentsBefore = await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } });
-  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: today }, now });
+  // BUG6 old → new (D-BUG6-8): a year on top of 7 months fits now. Seen 200 days earlier, the same premium has over 13 months left.
+  const earlier = new Date(now.getTime() - 200 * 86_400_000);
+  const seenOn = billingToday(earlier);
+  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: seenOn }, now: earlier });
   const afterTooFar = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
-  check("Past the W6 writer's 400 days the payment is refused (dateTooFar) and nothing is written",
+  check("Past the W6 writer's two years the payment is refused (dateTooFar) and nothing is written",
     !tooFar.ok && tooFar.error === "dateTooFar" && (await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } })) === paymentsBefore &&
       afterTooFar.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
   const voidPremium = extended.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: extended.id, reason: "Wrong teacher" }) : null;
@@ -2206,7 +2218,7 @@ async function checkBilling(adminId: string) {
   const detail = await teacherBillingDetail(prisma, { actorUserId: adminId, userId: teacher.id, now });
   check("The teacher's history lists both payments (one voided) and paid through = the live one's end",
     detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
-  if (priceBefore !== 50_000) await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: priceBefore });
+  await premiumPlanCases(prisma, check, { adminId, run: "admin-check-premium", now });
 
   // ── 12h. The collected total: live payments in the month, voided ones out ─
   const month = today.slice(0, 7);
@@ -2223,7 +2235,7 @@ async function checkBilling(adminId: string) {
   const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
   const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every billing action starts with requirePlatformAdmin()",
-    billingExports.length === 6 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.length === 5 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     billingExports.map(([, name]) => name).join(", "));
   for (const page of ["billing/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
@@ -2413,11 +2425,11 @@ async function checkDashboardHealthNotes(adminId: string) {
   check("The overdue total grows by what the overdue organization owes today (every started, unpaid period)",
     standing?.standing.status === "OVERDUE" && owed > 0 && a.overdue.total - b.overdue.total === owed && a.overdue.organizations - b.overdue.organizations === 1,
     JSON.stringify({ owed, before: b.overdue, after: a.overdue }));
-  const priceNow = await premiumMonthlyPrice(prisma);
-  check("Expected per month grows by the new active plan (EGP 500) and one premium account × the premium price",
+  // BUG6 old → new (the premium price): one monthly premium account counts at the 1-month package.
+  check("Expected per month grows by the new active plan (EGP 500) and one premium account × the 1-month package (EGP 180)",
     a.expectedMonthly.organizations - b.expectedMonthly.organizations === 50_000 && a.expectedMonthly.plans - b.expectedMonthly.plans === 1 &&
       a.expectedMonthly.premiumAccounts - b.expectedMonthly.premiumAccounts === 1 &&
-      a.expectedMonthly.premium - b.expectedMonthly.premium === (priceNow ?? 0),
+      a.expectedMonthly.premium - b.expectedMonthly.premium === 18_000,
     JSON.stringify({ before: b.expectedMonthly, after: a.expectedMonthly }));
   check("Organizations: +2, both ONBOARDING (a workspace's personal organization is not one)",
     a.organizations.total - b.organizations.total === 2 && a.organizations.byState.ONBOARDING - b.organizations.byState.ONBOARDING === 2,

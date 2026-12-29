@@ -5,6 +5,7 @@ import { Building2 } from "lucide-react";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { DeletedBranches } from "@/app/[locale]/(admin)/admin/centers/branch-tools";
 import { BranchLimitForm } from "@/app/[locale]/(admin)/admin/organizations/branch-limit-form";
+import { OwnerCard } from "@/app/[locale]/(admin)/admin/organizations/owner-card";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -18,6 +19,7 @@ import { branchName, orgName } from "@/lib/branch-name";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { platformDeletedBranches } from "@/lib/db/branch-admin";
 import { prisma } from "@/lib/db/client";
+import { organizationOwnership } from "@/lib/db/owner-change";
 import { platformCenterList, platformOrganizationById } from "@/lib/db/platform";
 import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -47,10 +49,12 @@ export default async function AdminOrganizationDetailPage({
   const now = new Date();
   // U5: deleted branches are not listed with the others (and do not count);
   // they have their own section below, with Restore while their window lasts.
-  const [branches, deletedBranches, notes] = await Promise.all([
+  const [branches, deletedBranches, notes, ownership] = await Promise.all([
     platformCenterList(prisma, organization.id),
     platformDeletedBranches(prisma, organization.id),
     listAdminNotes(prisma, { actorUserId: admin.id, subject: { organizationId: organization.id } }),
+    // BUG4 (note 20): who owns it, and the change that waits, if any.
+    organizationOwnership(prisma, { organizationId: organization.id, actorUserId: admin.id, now }),
   ]);
   const used = branches.filter((branch) => branch.lifecycleState !== "ARCHIVED").length;
   const name = orgName(organization, locale);
@@ -70,6 +74,13 @@ export default async function AdminOrganizationDetailPage({
           </Badge>
         }
       />
+
+      {ownership ? (
+        <>
+          <SectionHeader title={t("owner.title")} description={t("owner.description")} />
+          <OwnerCard organizationId={organization.id} organizationName={name} branches={branches} ownership={ownership} />
+        </>
+      ) : null}
 
       <SectionHeader title={t("limit.title")} description={t("limit.description")} />
       <Card>

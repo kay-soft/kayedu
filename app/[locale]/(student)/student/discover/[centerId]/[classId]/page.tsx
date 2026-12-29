@@ -28,11 +28,12 @@ import {
 } from "@/lib/db/student-portal";
 import { centerLogoSrc, classImageSrc } from "@/lib/storage-paths";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
 
 /**
  * A Discover class for the signed-in student (F5): the same class page
- * component as Explore (`ClassDetail`), under Discover's own rules — any
- * accessible branch (not only publicly listed ones), active and accepting new
+ * component as Explore (`ClassDetail`), under Discover's own rules — a
+ * listed branch or one of their own (BUG4, `discoverableBy`), active and accepting new
  * students, hidden when a block applies, with this student's own status.
  */
 export default async function StudentDiscoverClassPage({
@@ -43,7 +44,7 @@ export default async function StudentDiscoverClassPage({
   const session = await requireStudentUser();
   const { centerId, classId } = await params;
 
-  const center = await discoverCenter(prisma, centerId);
+  const center = await discoverCenter(prisma, centerId, session.user.id);
   if (!center) notFound();
   const row = await discoverClassById(prisma, center.id, classId);
   if (!row) notFound();
@@ -113,6 +114,8 @@ export default async function StudentDiscoverClassPage({
           startDate: row.startDate,
           endDate: row.endDate,
         });
+  // BUG3 (note 12): the class, and so each of its sessions, is for another grade or system.
+  const study = isEnrolled ? [] : await joinStudy(center.id, row, "class");
 
   return (
     <div className="flex flex-col gap-6">
@@ -145,7 +148,7 @@ export default async function StudentDiscoverClassPage({
             classGroupId={row.id}
             requiresConfirmation={row.requiresConfirmation}
             labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-            summary={{ ...summary, clashes: classClashes }}
+            summary={{ ...summary, clashes: classClashes, study }}
             canLeave={isEnrolled}
             pendingReservationId={pendingReservationId}
           />
@@ -159,7 +162,7 @@ export default async function StudentDiscoverClassPage({
         mode={row.sessionBookingMode}
         enrolled={isEnrolled}
         myBookings={myBookings}
-        summary={{ ...summary, schedule: undefined, period: undefined }}
+        summary={{ ...summary, schedule: undefined, period: undefined, study }}
       />
     </div>
   );

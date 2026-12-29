@@ -34,7 +34,7 @@ import { loadPermissionGrants } from "@/lib/db/permissions";
 import { liveSupportSession, type LiveSupportSession } from "@/lib/db/support-sessions";
 import { activeChildLinks, childNameOf } from "@/lib/db/parents";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
-import { hasWorkspaceStudentProfile, studentWorkspaceProfiles } from "@/lib/db/workspace-students";
+import { studentWorkspaceProfiles } from "@/lib/db/workspace-students";
 import { redirect } from "@/lib/i18n/navigation";
 import {
   ACCOUNT_HUB_HINT,
@@ -134,6 +134,14 @@ export const getUserCenterRelations = cache(
 );
 
 /**
+ * The account's own workspace profiles, read once per request (BUG3): the shell,
+ * the bell and the notices all ask, and each asked the database again. The rule
+ * is `studentWorkspaceProfiles`'s own; like the relations above, a change takes
+ * effect on the next request.
+ */
+export const studentWorkspaceProfilesOnce = cache((userId: string) => studentWorkspaceProfiles(prisma, userId));
+
+/**
  * The signed-in platform admin's live support session (Y20), or `null` —
  * read once per request, and only for a platform admin. Past `endsAt` it is
  * simply not live (computed per request, no cron — rule 12).
@@ -192,7 +200,7 @@ export const listExperiences = cache(
         // W8a (D-W38 item 11): owning a workspace gives the Teacher entry.
         ownsWorkspace: (id) => ownsAnyWorkspace(prisma, id),
         // W8b (D-W39 item 9): a linked workspace profile gives the Student entry.
-        studentInWorkspace: (id) => hasWorkspaceStudentProfile(prisma, id),
+        studentInWorkspace: async (id) => (await studentWorkspaceProfilesOnce(id)).length > 0,
       },
       await getLocale(),
     ),
@@ -442,7 +450,8 @@ export const getStudentContexts = cache(
  * input, `studentWorkspaceProfiles`, the session- and assessment-notice
  * re-check and the "soon" notices (`lib/notifications/reach.ts`). Y17
  * (D-Y17): My classes and the join dialogs' clash check read their profiles
- * through `studentBranches` too — no new reader of this resolver.
+ * through `studentBranches` too — no new reader of this resolver. So does a
+ * session's own page (BUG5, D-BUG5-10).
  * Everything else — the hub, the switcher, staff and teacher resolution,
  * ratings, My requests, Discover and Explore — keeps
  * `getStudentContexts` / `getUserCenterRelations` and so `BRANCH_ONLY`.
@@ -456,7 +465,7 @@ export const getStudentScheduleContexts = cache(
     const [branchContexts, user, profiles] = await Promise.all([
       getStudentContexts(userId),
       prisma.user.findUnique({ where: { id: userId } }),
-      studentWorkspaceProfiles(prisma, userId),
+      studentWorkspaceProfilesOnce(userId),
     ]);
     if (!user || profiles.length === 0) return branchContexts;
     const workspaceContexts = await Promise.all(

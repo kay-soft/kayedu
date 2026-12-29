@@ -12,6 +12,8 @@ import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type Sched
 import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { SessionTitleLink } from "@/components/student/session-title-link";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
@@ -26,13 +28,13 @@ import { ChildHeading } from "./child-heading";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
-import { sessionLabelParts } from "@/lib/session-label";
+import { optionalKind, sessionLabelParts, type SessionKind } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { LinkChildPrompt } from "@/components/family/link-child-prompt";
 import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
-import { accountPath } from "@/lib/routes";
+import { accountTabPath } from "@/lib/account-tabs";
 import { FileQuestion } from "lucide-react";
 
 const ATTENDANCE_BADGE = {
@@ -58,6 +60,8 @@ type UpcomingRow = {
   movedFrom: { date: Date; startTime: string } | null;
   /** AA12 (T36): the teacher's note for students. */
   note: string | null;
+  /** BUG7 — a revision or an exam session says so. */
+  kind: SessionKind | undefined;
   /** AA14 (A2): the child's own payment for it, when they paid already. */
   payment: ChildPayment | null;
 };
@@ -78,6 +82,7 @@ type PastRow = {
   /** AA12 (T51): running now — also under "Now". */
   live: boolean;
   note: string | null;
+  kind: SessionKind | undefined;
 };
 
 /**
@@ -88,13 +93,15 @@ type PastRow = {
  * what the child can see" true by construction: a parent never sees anything
  * this module doesn't already expose to the student themselves — except, since
  * AA14 (A2, the user's decision), the child's own paid amounts and purchases
- * (`lib/db/child-money.ts`), at a workspace too.
+ * (`lib/db/child-money.ts`), at a workspace too. A private class's room is
+ * internal (D-W38), so it is left out here, before anything is sent.
  */
 async function loadChildSchedule(
   centerId: string,
   studentProfileId: string,
   timeZone: string,
   locale: string,
+  { hideRoom }: { hideRoom: boolean },
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
   const now = new Date();
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
@@ -136,11 +143,12 @@ async function loadChildSchedule(
     startTime: row.startTime,
     endTime: row.endTime,
     ...sessionLabelParts(locale, row),
-    roomName: row.room?.name ?? row.classGroup?.room?.name ?? null,
+    roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),
     teacherName: names.get(row.teacherId) ?? "—",
     bookingStatus,
     movedFrom: row.rescheduledFrom,
     note: row.studentNote,
+    kind: optionalKind(row),
     payment: payments.get(row.id) ?? null,
   });
   const upcoming = [
@@ -162,6 +170,7 @@ async function loadChildSchedule(
       teacherName: names.get(row.session.teacherId) ?? "—",
       live: row.live,
       note: row.session.studentNote,
+      kind: optionalKind(row.session),
     })),
     // AA12 (T51): a booked session that has started — "Not marked yet" until recorded.
     ...bookedStarted.map((entry): PastRow => ({
@@ -176,6 +185,7 @@ async function loadChildSchedule(
       teacherName: names.get(entry.session.teacherId) ?? "—",
       live: entry.live,
       note: entry.session.studentNote,
+      kind: optionalKind(entry.session),
     })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
 
@@ -211,7 +221,7 @@ export default async function ParentPage({
   const phoneQuestions = <PhoneQuestionsNotice userId={session.user.id} next={ROUTES.parentHome} />;
   const withoutBranch = session.linkedChildren.filter((child) => child.branchCount === 0);
   const linkAnother = (
-    <LinkButton href={accountPath("parent")} variant="outline" className="w-full sm:w-fit">
+    <LinkButton href={accountTabPath("family", { from: "parent" })} variant="outline" className="w-full sm:w-fit">
       <Link2 className="size-4" aria-hidden />
       {t("linkAnother")}
     </LinkButton>
@@ -269,7 +279,7 @@ export default async function ParentPage({
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
   const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
-    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale),
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace }),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
       sameChild(session.children, selected).map(async (place) => {
@@ -303,12 +313,18 @@ export default async function ParentPage({
     .map((row) => ({
       key: row.sessionId,
       title: [row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none"),
+      href: ROUTES.parentSession(row.sessionId, selected.studentProfileId),
       details: [selected.centerName, row.teacherName],
       startTime: row.startTime,
       endTime: row.endTime,
       status: row.attendanceStatus,
       note: row.note,
-      extra: homeworkLink(row.sessionId),
+      extra: (
+        <>
+          {homeworkLink(row.sessionId)}
+          <SessionKindBadge kind={row.kind} />
+        </>
+      ),
     }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
@@ -374,9 +390,9 @@ export default async function ParentPage({
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.teacherName}</span>
                       <span>{formatDate(row.date, locale)}</span>
@@ -397,6 +413,7 @@ export default async function ParentPage({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {homeworkLink(row.sessionId)}
+                    <SessionKindBadge kind={row.kind} />
                     <Badge variant={row.bookingStatus === "PENDING" ? "warning" : "info"}>
                       {row.bookingStatus === "CONFIRMED"
                         ? t("bookedBadge")
@@ -426,9 +443,9 @@ export default async function ParentPage({
                   className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-text-primary">
+                    <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
                       {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </p>
+                    </SessionTitleLink>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                       <span>{row.teacherName}</span>
                       <span>{formatDate(row.date, locale)}</span>
@@ -440,6 +457,7 @@ export default async function ParentPage({
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                     {homeworkLink(row.sessionId)}
+                    <SessionKindBadge kind={row.kind} />
                     {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
                     <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
                       {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}

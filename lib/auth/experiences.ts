@@ -11,6 +11,7 @@ import {
   type CenterRelation,
   type OwnerOrgGroup,
 } from "./relations.ts";
+import { assistantTeachersAfterPremium } from "../db/assistant-after-premium.ts";
 import { effectiveAssistantLinks } from "../db/assistants.ts";
 import { ownsAnyWorkspace } from "../db/workspaces.ts";
 import { hasWorkspaceStudentProfile } from "../db/workspace-students.ts";
@@ -90,7 +91,7 @@ export type ExperienceSources = {
   organizationNames: ReadonlyMap<string, string>;
   /** The page's language (AA1): branch and center names are shown in it. */
   locale?: string;
-  /** W7a: effective links only — the caller decides effectiveness (`effectiveAssistantLinks`). */
+  /** W7a: the caller decides which (`assistantExperienceSources`). */
   assistantLinks?: AssistantExperienceSource[];
   /** W8a: the account owns a PERSONAL workspace (archived included). */
   ownsWorkspace?: boolean;
@@ -259,7 +260,7 @@ export type ExperienceReads = {
   orgGroups: (userId: string) => Promise<OwnerOrgGroup[]>;
   hasLinkedChild: (userId: string) => Promise<boolean>;
   isPlatformAdmin: (userId: string) => Promise<boolean>;
-  /** W7a: the account's effective assistant links (live, teacher premium now). */
+  /** W7a: the account's assistant entries (`assistantExperienceSources`). */
   assistantLinks: (userId: string) => Promise<AssistantExperienceSource[]>;
   /** W8a: whether the account owns a PERSONAL workspace. */
   ownsWorkspace: (userId: string) => Promise<boolean>;
@@ -281,7 +282,11 @@ export function directExperienceReads(prisma: PrismaClient): ExperienceReads {
   };
 }
 
-/** The effective links, as the list's input — premium worked out on this read (D-W15, rule 12). */
+/**
+ * The effective links, as the list's input — premium worked out on this read
+ * (D-W15, rule 12) — then the teachers without premium for whom a draft can
+ * still be deleted or an open exam extended (BUG6, D-BUG6-11).
+ */
 export async function assistantExperienceSources(
   prisma: PrismaClient,
   userId: string,
@@ -289,10 +294,11 @@ export async function assistantExperienceSources(
   /** Z12: the switcher's language — the teacher's name is shown in it. */
   locale: string = "en",
 ): Promise<AssistantExperienceSource[]> {
-  return (await effectiveAssistantLinks(prisma, userId, now, locale)).map((link) => ({
-    teacherUserId: link.teacherUserId,
-    teacherName: link.teacherName,
-  }));
+  const [effective, afterPremium] = await Promise.all([
+    effectiveAssistantLinks(prisma, userId, now, locale),
+    assistantTeachersAfterPremium(prisma, userId, now, locale),
+  ]);
+  return [...effective.map((link) => ({ teacherUserId: link.teacherUserId, teacherName: link.teacherName })), ...afterPremium];
 }
 
 export async function loadExperiences(

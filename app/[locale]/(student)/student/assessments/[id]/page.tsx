@@ -55,7 +55,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
   const t = await getTranslations("StudentAssessments");
   const locale = await getLocale();
   const zone = view.timeZone ?? centreTimeZone(branch.ctx.settings);
-  const classLabel = sessionDisplayName(locale, { classGroup: view.classGroup });
+  const classLabel = sessionDisplayName(locale, view.about);
   const branchLabel = branchName(branch.ctx.center, locale);
   const privateTeacher = branch.ctx.center.kind === "PERSONAL" ? ((await privateTeacherNames([branch])).get(branch.ctx.center.id) ?? null) : null;
   const tPrivate = await getTranslations("WorkspaceStudents.student");

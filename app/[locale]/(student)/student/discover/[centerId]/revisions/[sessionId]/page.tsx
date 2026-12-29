@@ -6,17 +6,18 @@ import { RevisionAction } from "@/app/[locale]/(student)/student/discover/discov
 import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionDetail } from "@/components/explore/revision-detail";
 import { PageHeader } from "@/components/shared/page-header";
-import { Badge } from "@/components/ui/badge";
+import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { discoverCenter } from "@/lib/db/discover";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { ROUTES } from "@/lib/routes";
+import { optionalKind } from "@/lib/session-label";
 import { centerLogoSrc } from "@/lib/storage-paths";
 
 /**
- * A revision for the signed-in student (Y16, D-Y16): any accessible branch
- * (`discoverCenter` — `ACCESSIBLE_CENTER`, never a PERSONAL workspace), an
+ * A revision for the signed-in student (Y16, D-Y16): a listed branch or one of
+ * their own (`discoverCenter` — `discoverableBy`, never a PERSONAL workspace), an
  * upcoming REVISION there, hidden when a block applies (`loadDiscoverRevisions`
  * applies them). **Book** is F6's path with the revision's own settings — an
  * enrolled student may book too; nobody needs to be enrolled.
@@ -28,7 +29,7 @@ export default async function StudentDiscoverRevisionPage({
 }) {
   const session = await requireStudentUser();
   const { centerId, sessionId } = await params;
-  const center = await discoverCenter(prisma, centerId);
+  const center = await discoverCenter(prisma, centerId, session.user.id);
   if (!center) notFound();
 
   const locale = await getLocale();
@@ -44,7 +45,7 @@ export default async function StudentDiscoverRevisionPage({
         title={revision.name}
         description={revision.centerName}
         back={{ href: ROUTES.studentDiscoverRevisions, label: t("backToRevisions") }}
-        meta={<Badge variant="brand">{t("card.revision")}</Badge>}
+        meta={<SessionKindBadge kind={optionalKind(revision)} />}
       />
       <RevisionDetail
         branch={{

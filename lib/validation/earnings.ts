@@ -21,6 +21,18 @@ export const DEFAULT_EARNINGS_PERIOD: EarningsPreset = "30d";
 /** The longest custom range, in days (inclusive) — a year and a day, like a settlement period. */
 export const MAX_EARNINGS_RANGE_DAYS = 366;
 
+/**
+ * The parts of a teacher's earnings (BUG8, note 38, D-BUG8-9), in their order:
+ * everything, then the three it is made of. In the address as `?part=`; anything
+ * else reads as everything.
+ */
+export const EARNINGS_PARTS = ["all", "centers", "private", "workbooks"] as const;
+export type EarningsPart = (typeof EARNINGS_PARTS)[number];
+
+export function parseEarningsPart(value: string | null | undefined): EarningsPart {
+  return (EARNINGS_PARTS as readonly string[]).includes(value ?? "") ? (value as EarningsPart) : "all";
+}
+
 const isoDay = z
   .string()
   .trim()

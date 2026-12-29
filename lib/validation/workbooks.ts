@@ -5,6 +5,7 @@ import { z } from "zod";
 // schemas.
 import { localeSchema } from "./auth.ts";
 import { mutationIdField, mutationIdFrom } from "./mutation-id.ts";
+import { payoutMethodField } from "./paid-with.ts";
 import { toAsciiDigits } from "../digits.ts";
 import {
   MAX_PIASTRES,
@@ -297,6 +298,8 @@ export const workbookTeacherPaySchema = z.object({
     .min(1, "required")
     .transform((value) => parseEgpToPiastres(value, MAX_PIASTRES))
     .refine((value): value is number => value !== null && value >= 1, "invalidAmount"),
+  // BUG1: how it was paid.
+  paymentMethodId: payoutMethodField,
   note: optionalText(WORKBOOK_NOTE_MAX),
   mutationId: mutationIdField,
 });

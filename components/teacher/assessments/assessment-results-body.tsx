@@ -102,7 +102,7 @@ export async function AssessmentResultsBody({
       <Card>
         <CardHeader>
           <CardTitle>{r("studentsTitle")}</CardTitle>
-          <CardDescription>{r("studentsHint")}</CardDescription>
+          <CardDescription>{r(results.forCheckedIn ? "studentsHintCheckedIn" : "studentsHint")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <ResultsFilters query={search} status={status ?? ""} sort={sort} />
@@ -115,11 +115,12 @@ export async function AssessmentResultsBody({
                 zone={results.zone}
                 surface={surface}
                 scoreMode={results.scoreMode}
+                forCheckedIn={results.forCheckedIn}
               />
             ) : results.students.length > 0 ? (
               <EmptyState icon={<SearchX />} tone="warning" title={r("emptyFiltered")} />
             ) : (
-              <EmptyState icon={<Users />} title={r("empty")} />
+              <EmptyState icon={<Users />} title={r(results.forCheckedIn ? "emptyCheckedIn" : "empty")} />
             )}
           </ResultsRegion>
         </CardContent>

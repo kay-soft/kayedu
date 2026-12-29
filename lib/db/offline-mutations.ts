@@ -37,7 +37,7 @@ type MutationKey = { id: string; centerId: string; kind: OfflineMutationKind; fi
 type EarlierMutation = { state: "none" } | { state: "conflict" } | { state: "recorded"; result: Prisma.JsonValue };
 
 /** Until the transaction ends: whoever holds the number decides, everyone else waits and then reads. */
-async function lockMutation(tx: Tx, id: string): Promise<void> {
+export async function lockMutation(tx: Tx, id: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`offline-mutation:${id}`}, 0))`;
 }
 

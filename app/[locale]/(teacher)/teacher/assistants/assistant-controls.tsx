@@ -31,6 +31,7 @@ import {
   type AssistantPresetName,
 } from "@/lib/assistant-catalog";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useOneTimeAction } from "@/lib/ui/one-time-window";
 import { cn } from "@/lib/utils";
 import { IDLE_TEACHER_ASSISTANT_STATE } from "@/lib/validation/assistants";
 
@@ -126,22 +127,19 @@ function InviteAssistantDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const tErrors = useTranslations("Assistants.errors");
   const locale = useLocale();
   const [preset, setPreset] = useState<AssistantPresetName>(DEFAULT_ASSISTANT_PRESET);
-  const [state, formAction, pending] = useGuardedActionState(createAssistantInviteAction, IDLE_TEACHER_ASSISTANT_STATE);
-
-  if (state.status === "created" && state.code && state.expiresAt) {
-    return (
-      <DialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        size="narrow"
-        title={t("createdTitle")}
-        description={t("createdDescription")}
-        cancelLabel={t("done")}
-      >
-        <AssistantCodeReveal code={state.code} expiresAt={state.expiresAt} />
-      </DialogShell>
-    );
-  }
+  // BUG3 (note 15): the code's own window, beside the page the answer redraws.
+  const [state, formAction, pending] = useOneTimeAction(createAssistantInviteAction, IDLE_TEACHER_ASSISTANT_STATE, {
+    window: (answer) =>
+      answer.status === "created" && answer.code && answer.expiresAt
+        ? {
+            title: t("createdTitle"),
+            description: t("createdDescription"),
+            doneLabel: t("done"),
+            content: <AssistantCodeReveal code={answer.code} expiresAt={answer.expiresAt} />,
+          }
+        : null,
+    onShown: () => onOpenChange(false),
+  });
 
   return (
     <DialogShell

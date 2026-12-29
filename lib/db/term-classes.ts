@@ -121,7 +121,6 @@ function copySource(db: Db, centerId: string, classGroupId: string) {
       acceptsNewStudents: true,
       requiresConfirmation: true,
       sessionBookingMode: true,
-      maxBookingSeats: true,
       ...ROOM_SET_SELECT,
       schedules: {
         select: { dayOfWeek: true, startTime: true, endTime: true },
@@ -261,7 +260,6 @@ export async function copyClassToTerm(
       acceptsNewStudents: source.acceptsNewStudents,
       requiresConfirmation: source.requiresConfirmation,
       sessionBookingMode: source.sessionBookingMode,
-      maxBookingSeats: source.maxBookingSeats,
       overCapacityEnabled: source.overCapacityEnabled,
       maxStudents: source.maxStudents,
       startDate: period.startDate,

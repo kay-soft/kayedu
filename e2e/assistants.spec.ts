@@ -209,7 +209,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     await expect(homeTitle).toBeVisible();
 
     // Account settings lists the role with its permissions.
-    await assistantPage.goto(`/${appLocale}/account?from=hub`);
+    await assistantPage.goto(`/${appLocale}/account?from=hub&tab=assistants`);
     await expectHealthy(assistantPage, appLocale);
     await expect(assistantPage.getByRole("heading", { name: msg("Account.assistant.roleTitle", { teacher: teacherName }) })).toBeVisible();
 
@@ -224,7 +224,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     // Gone on the assistant's next request.
     await assistantPage.goto(`/${appLocale}/assistant/${teacher.id}`);
     await expect(homeTitle).toHaveCount(0);
-    await assistantPage.goto(`/${appLocale}/account?from=hub`);
+    await assistantPage.goto(`/${appLocale}/account?from=hub&tab=assistants`);
     await expect(assistantPage.getByRole("heading", { name: msg("Account.assistant.roleTitle", { teacher: teacherName }) })).toHaveCount(0);
   } finally {
     await assistantContext.close();
@@ -655,13 +655,12 @@ test("@write assistants in a workspace: Co-teacher checks in and records a payme
     // Without Full the assistant's Earnings is not found.
     await assistantPage.goto(`/${locale}/assistant/${teacherRow.id}/earnings`);
     await expect(assistantPage.getByRole("heading", { name: msg("Shared.notFound.recordTitle") })).toBeVisible();
-    await expect(assistantPage.getByText(msg("Earnings.stats.collected"), { exact: true })).toHaveCount(0);
+    await expect(assistantPage.locator("[data-earnings-part]")).toHaveCount(0);
 
     // The teacher's Earnings reflects the assistant's payment.
     await page.goto(`/${locale}/teacher/earnings`);
     await expectHealthy(page, locale);
-    const tile = page.locator("div.rounded-xl").filter({ has: page.getByText(msg("Earnings.stats.collected"), { exact: true }) }).first();
-    await expect(tile).toContainText(formatMoney(price, locale));
+    await expect(page.locator('[data-earnings-part="private"]')).toContainText(formatMoney(price, locale));
   } finally {
     await assistantContext.close();
     await removeE2eUsers(db, e2eTag);

@@ -3,16 +3,19 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose: `npm run check:workspaces` and
 // `npm run check:assistants` run this module directly, outside Next.js.
 import { centreTimeZone, dateKey, todayInTimezone, weekRangeUtc } from "../scheduling.ts";
+import { MethodMoneyBook, type MethodMoney } from "../method-money.ts";
 import { sessionDisplayName } from "../session-label.ts";
-import { earningsRange, type EarningsPeriodChoice } from "../validation/earnings.ts";
+import { earningsRange, type EarningsPart, type EarningsPeriodChoice } from "../validation/earnings.ts";
 import {
   discountTotals,
+  moneyByMethod,
   paidOutTeacherShare,
   refundTotals,
   revenueTotals,
   teacherMoneyByClass,
   teacherMoneyByDay,
   type TeacherDayMoneyRow,
+  type TeacherWorkbookLine,
 } from "./analytics.ts";
 import { sumMoney } from "./money-sums.ts";
 import { teacherHistoryFloor } from "./visibility.ts";
@@ -45,7 +48,11 @@ import { ownedWorkspaceWhere } from "./workspaces.ts";
  *   refunds, the net collected, and — for the teacher only — the paid-out and
  *   not-yet-paid-out split. A workspace shows collected only: it is never
  *   settled (D-W24), so it has no paid-out figure and never adds to "not yet
- *   paid out". The only figure summed across both kinds is **collected**.
+ *   paid out". Across both kinds only **collected** is summed.
+ * - **Parts (BUG8, note 38, D-BUG8-9).** What the teacher earned is three parts —
+ *   classes and sessions at centers, private classes, workbooks and codes — and
+ *   **All together** is their sum, here and nowhere else (`earningsParts`), so the
+ *   parts can only add up.
  * - **No student data** (item 7): class and source names only.
  */
 
@@ -302,6 +309,59 @@ export function summarizeEarnings(sources: SourceEarnings[]): EarningsSummary {
     trend: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
     clampedFrom: clamps.length > 0 ? new Date(Math.max(...clamps.map((floor) => floor.getTime()))) : null,
   };
+}
+
+// ── The parts (BUG8, note 38, D-BUG8-9) ─────────────────────────────────────
+
+/** Integer piastres, refunds taken off. A part the reader has nothing to see in is null; `all` is the sum of the others. */
+export type EarningsParts = Record<Exclude<EarningsPart, "all">, number | null> & { all: number };
+
+/**
+ * What each part comes to. `workbooks` is the workbook line per place (centre id
+ * → line) for the teacher, already read over the same clamped days, or null for
+ * a reader who is shown none (an assistant).
+ */
+export function earningsParts(sources: SourceEarnings[], workbooks: Record<string, TeacherWorkbookLine> | null): EarningsParts {
+  const collected = (kind: EarningsSourceKind) => {
+    const own = sources.filter((entry) => entry.source.kind === kind);
+    return own.length > 0 ? sumMoney(own.map((entry) => entry.net)) : null;
+  };
+  const lines = Object.values(workbooks ?? {}).filter((line) => line.any);
+  const parts = {
+    centers: collected("BRANCH"),
+    private: collected("WORKSPACE"),
+    workbooks: lines.length > 0 ? sumMoney(lines.map((line) => line.earned)) : null,
+  };
+  return { ...parts, all: sumMoney([parts.centers ?? 0, parts.private ?? 0, parts.workbooks ?? 0]) };
+}
+
+/** The sources one part is about: a branch's sessions, a workspace's, or all of them. */
+export function partSources(sources: SourceEarnings[], part: EarningsPart): SourceEarnings[] {
+  if (part === "centers") return sources.filter((entry) => entry.source.kind === "BRANCH");
+  if (part === "private") return sources.filter((entry) => entry.source.kind === "WORKSPACE");
+  return part === "workbooks" ? [] : sources;
+}
+
+/**
+ * How the private classes were paid: what students paid by each method, less what
+ * was given back by it — the same frozen rows as the part's own total, so its
+ * `left` is that total (a workspace takes no cut). One workspace at a time, each
+ * over its own days, added up in memory. Its workbook sales are the other part's.
+ */
+export async function privateMoneyByMethod(db: Db, teacherId: string, sources: SourceEarnings[]): Promise<MethodMoney> {
+  const book = new MethodMoneyBook();
+  const perWorkspace = await Promise.all(
+    partSources(sources, "private").map(({ source, range }) =>
+      range ? moneyByMethod(db, source.centerId, { from: range.start, to: range.end }, source.timeZone, teacherId) : null,
+    ),
+  );
+  for (const money of perWorkspace) {
+    for (const row of money?.rows ?? []) {
+      book.add({ flow: "sessions", label: row.label, amount: row.sessions });
+      book.add({ flow: "refunds", label: row.label, amount: row.refunds });
+    }
+  }
+  return book.result();
 }
 
 /** Each source's Earnings, read one source at a time and unioned (never one query across centres). */

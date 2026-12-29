@@ -445,7 +445,6 @@ test("@write approvals: an edited class request waits for the teacher; saved unc
           lateThresholdMinutes: 10,
           requiresConfirmation: false,
           sessionBookingMode: "INSTANT",
-          maxBookingSeats: null,
           note: `e2e ${tag}`,
           contactPhone: "+201001112233",
         }) as never,
@@ -580,6 +579,8 @@ test("@write expense: add one, then void it with a reason", async ({ as, appLoca
   await page.getByRole("button", { name: msg("Expenses.add"), exact: true }).click();
   const row = page.getByRole("listitem").filter({ hasText: note }).first();
   await expect(row).toBeVisible();
+  // BUG1: the form starts on Cash, and the row says how it was paid.
+  await expect(row).toContainText("Cash");
   await row.getByRole("button", { name: msg("Expenses.void"), exact: true }).click();
   await row.getByLabel(msg("Expenses.voidReason"), { exact: true }).fill("e2e clean-up");
   await row.getByRole("button", { name: msg("Expenses.voidYes"), exact: true }).click();

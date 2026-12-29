@@ -35,7 +35,8 @@ export async function createWorkspaceJoinLinkAction(
   const user = await getCurrentUser();
   if (!user) return { error: "forbidden" };
   const parsed = workspaceJoinLinkCreateSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
+  // A page opened before BUG8 can still post the old "until it ends".
+  if (!parsed.success) return { error: parsed.error.issues.some((issue) => issue.path[0] === "duration") ? "duration" : "notFound" };
   const { locale, workspaceId, classId, sessionId, duration } = parsed.data;
   const result = await createWorkspaceJoinLink(
     prisma,

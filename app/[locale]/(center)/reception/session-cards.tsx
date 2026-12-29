@@ -252,6 +252,8 @@ export function SessionCards({
                               session: attending ? null : attendingId,
                               receipt: card.id,
                             }),
+                            // The receipt opens over the desk: the page behind stays where it is.
+                            { scroll: false },
                           )
                         }
                       />
@@ -267,6 +269,7 @@ export function SessionCards({
                     {card.canViewReceipt ? (
                       <LinkButton
                         href={receptionHref({ session: attendingId, receipt: card.id })}
+                        scroll={false}
                         className="w-full"
                       >
                         <Receipt className="size-4" aria-hidden />

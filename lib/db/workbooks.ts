@@ -22,7 +22,7 @@ import {
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { beginRecord, beginSale, recordSale, storeRecord, type SaleForm } from "./offline-mutations.ts";
-import { findActivePaymentMethod } from "./payment-methods.ts";
+import { findActivePaymentMethod, frozenMethod } from "./payment-methods.ts";
 import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
 import { WORKSPACE_CUT } from "./workspaces.ts";
 
@@ -1026,7 +1026,7 @@ export async function voidWorkbookSale(
 
 // ── Paying the teacher ──────────────────────────────────────────────────────
 
-export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed" | "workspaceNotSettled" | "formAlreadyUsed";
+export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed" | "workspaceNotSettled" | "formAlreadyUsed" | "invalidMethod";
 
 /**
  * The branch pays the teacher for one workbook: an ADVANCE (any positive
@@ -1050,6 +1050,8 @@ export async function payWorkbookTeacher(
     kind: WorkbookTeacherPaymentKind;
     amount: number;
     note: string | null;
+    /** BUG1 (D-BUG1-1): how it was paid. The form always sends one; absent (an older gate fixture) = "Not recorded". */
+    paymentMethodId?: string | null;
     actorUserId: string;
     /** The number of the Pay teacher form. Absent for the seed and the gates. */
     mutationId?: string | null;
@@ -1061,7 +1063,7 @@ export async function payWorkbookTeacher(
   }
   const note = input.note?.trim() || null;
   const form = input.mutationId
-    ? { kind: "TEACHER_PAYMENT" as const, centerId: input.centerId, mutationId: input.mutationId, content: [input.workbookId, input.kind, input.amount, note] }
+    ? { kind: "TEACHER_PAYMENT" as const, centerId: input.centerId, mutationId: input.mutationId, content: [input.workbookId, input.kind, input.amount, note, input.paymentMethodId ?? null] }
     : null;
   if (form) {
     const earlier = await beginRecord(tx, form);
@@ -1078,6 +1080,8 @@ export async function payWorkbookTeacher(
     if (input.amount > positionBefore) return { ok: false, error: "payoutExceedsOwed", owed: positionBefore };
   }
   const positionAfter = positionBefore - input.amount;
+  const method = input.paymentMethodId ? await frozenMethod(tx, input.centerId, input.paymentMethodId) : null;
+  if (input.paymentMethodId && !method) return { ok: false, error: "invalidMethod" };
 
   const payment = await tx.workbookTeacherPayment.create({
     data: {
@@ -1087,6 +1091,7 @@ export async function payWorkbookTeacher(
       kind: input.kind,
       amount: input.amount,
       note,
+      ...method,
       paidBy: input.actorUserId,
       ...(input.now ? { paidAt: input.now } : {}),
     },

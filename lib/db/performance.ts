@@ -39,7 +39,7 @@ export type PerformanceSession = {
 export type PerformanceResult = {
   id: string;
   title: string;
-  classGroup: StudentAssessmentListItem["classGroup"];
+  about: StudentAssessmentListItem["about"];
   closesAt: Date;
   score: number;
   maxScore: number;
@@ -83,7 +83,7 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
             id: item.id,
             type: item.type,
             title: item.title,
-            classGroup: item.classGroup,
+            about: item.about,
             closesAt,
             score: item.score.score,
             maxScore: item.score.maxScore,

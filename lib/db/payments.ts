@@ -977,6 +977,10 @@ export type ReceiptStudentLine = {
   status: AttendanceDisplay;
   /** What they paid, net of their discount: the payment that stands, else null. */
   paid: number | null;
+  /** The method's name frozen on that payment (BUG1). */
+  method: string | null;
+  /** Its method was corrected since (BUG1B): the receipt says so. */
+  methodCorrected: boolean;
 };
 
 /** Everyone on the session's roster, with what stands of their payment (AA7, T18). */
@@ -1002,7 +1006,11 @@ export async function sessionReceiptStudents(
           user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
         },
       },
-      payments: { where: { centerId, voided: false, refunded: false }, select: { amount: true }, take: 1 },
+      payments: {
+        where: { centerId, voided: false, refunded: false },
+        select: { amount: true, methodLabelSnapshot: true, _count: { select: { methodCorrections: true } } },
+        take: 1,
+      },
     },
   });
   return rows.map((row) => ({
@@ -1011,6 +1019,8 @@ export async function sessionReceiptStudents(
     studentName: localPersonName(row.studentProfile, row.studentProfile?.user),
     status: attendanceDisplay(row, closed),
     paid: row.payments[0]?.amount ?? null,
+    method: row.payments[0]?.methodLabelSnapshot ?? null,
+    methodCorrected: (row.payments[0]?._count.methodCorrections ?? 0) > 0,
   }));
 }
 
@@ -1023,7 +1033,11 @@ export async function actorNames(
   if (userIds.length === 0) return new Map();
   const [users, memberships] = await Promise.all([
     db.user.findMany({
-      where: { id: { in: userIds } },
+      // BUG4 (D-BUG4-13): someone of KayEdu's with no place at this branch is not named to it.
+      where: {
+        id: { in: userIds },
+        OR: [{ isPlatformAdmin: false }, { memberships: { some: { centerId } } }, { studentProfiles: { some: { centerId } } }],
+      },
       select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({

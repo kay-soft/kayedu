@@ -1,0 +1,1113 @@
+# Batch BUGS — the team's bugs
+
+- Started: 27 Dec 2026
+- Branch: dev
+
+The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the end of this log with the template below, and updates its row in "Summary". Decisions are recorded as D-BUG<n>-<k>, here in short and in full in `docs/00-master-product-spec.md` §5.1.
+
+## Summary
+
+| Prompt | Notes | What changed (one line) | Migration | Protected assertions changed | Status |
+|---|---|---|---|---|---|
+| BUG1 | 1, 6, 9 | Money that goes out keeps its payment method; Analytics, the receipt, the slip and the export show it | `20261229120000_bug1_payment_methods` | None | done |
+| BUG1B | Backlog 90 | A wrong payment method is corrected on any recorded money, with its history; nothing else on it moves | `20261230120000_bug1b_method_corrections` | None | done |
+| BUG2 | 2, 3, 4, 10 | Busy rooms are red and say when they are free; a changed joining option answers the waiting requests; warnings go when their cause is changed; no cap on bookings | None | The booking cap (allowed, OLD → NEW 1), and which declines start the 7-day wait (allowed by the founder's answer) | done |
+| BUG3 | 5, 7, 8, 11, 12, 13, 14, 15, 16 | Grade and system warnings for staff and students; a linked account takes the center's details; 2 parents; a one-time code is always shown; a faster desk | `20261231120000_bug3_students` | At most 3 parents → 2 (allowed, OLD → NEW 1) | done |
+| BUG4 | 17, 18, 19, 20, 21, 22, 23, 24 | Several catalog entries at once; a center asks KayEdu for a missing one; a new Owner by a link; Suspend as a button; Explore and Discover list the same branches; the Audit trail in words, without KayEdu's visits | `20270101120000_bug4_catalog_requests_owner_change` | ONBOARDING is listed (allowed, OLD → NEW 1); Discover shows an unlisted branch to its own students only (note 22, "After the review") | done |
+| BUG5 | 25, 26, 27, 28, 29, 30, 31, 32 | A teacher adds and removes students in their own classes, never with money; a session's own page for students and parents; the cut and both notes in a session's details; Sessions → Requested; a notice for every answer | `20270102090000_bug5_teacher_adds_students` | Staff no longer write the note for students (allowed, OLD → NEW 2); a third action registers students (allowed, OLD → NEW 1). Follow-up: the parent's schedule may hide a private class's room; the money rule is as strict (approved) | done |
+| BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3); then the three founder decisions in "BUG6 follow-up" | done |
+| BUG7 | 33, 34, 35 | Exam sessions beside revisions, with their own cut; an online exam only for whoever is checked in; orange exams on the calendars; an exam screen that keeps its time and its buttons in place | `20270104090000_bug7_session_kind_exam`, `20270104090100_bug7_exam_session` | A session may be an Exam; an attached exam opens by check-in, not enrolment (allowed, OLD → NEW 1, 2) | done |
+| BUG8 | 36, 37, 38 | Short session lists with a date and a class filter; a registration link for 1 or 7 days; a private student's own page; That's me and My child ask about private classes too, with no new invitations or share codes; Earnings in parts that add up | None | A private student also joins by That's me; a workspace asks too; a link lasts 1 or 7 days (allowed, OLD → NEW 1, 2, 3); and the test BUG1B proposed was renamed | done |
+| BUG9 | 42, 43, 44 | The final logo, chosen by its background, and every icon made from it; Add to home screen in Account for everyone; Account in tabs, with only the person's own | None | None. Only the logo's own checks in `check:design` (allowed, OLD → NEW 1) | done |
+| BUG10 | The founder's plan of 27 Dec 2026, in place of the offline desk | A page **Schedule** above Sessions: nine days, every room, every free time; a free time opens New session filled in; Find a free time and Copy free times; Things to look at; the week printed for the wall | None | The center menu gains Schedule (allowed, OLD → NEW 1) | done |
+
+## Needs your approval
+
+1. **BUG1B, a test's name that is no longer fully true. Approved and done** (at BUG8, 28 Dec 2026): only the name changed, the check itself is as it was.
+   - File and test: `scripts/workspaces-check.ts`, "The hidden method is listed nowhere: no workspace screen or action reads or offers payment methods (static)".
+   - Why: in a teacher's private workspace, a refund from before BUG1 says "Not recorded". It can now be given its method, so the dialog there offers Cash, the workspace's one method. Recording a payment, a sale or a refund still offers none.
+   - New name: "The hidden method is offered nowhere when money is recorded in a workspace; only Change payment method lists it (static)". The check itself stays as it is.
+
+2. **BUG4, another name that was no longer fully true. Approved and done** (27 Dec 2026): only the name changed, the check itself is as it was.
+   - File and test: `scripts/public-check.ts`, "a guest's teacher photo needs a listed class there (no probing who works where)".
+   - Why: a public profile now opens with no open class (note 23), and shows the teacher's photo. So a guest may load exactly that photo too, while the profile is not hidden. Any other photo still needs a listed class or revision there.
+   - New name: "a guest's teacher photo needs a listed class there, or is the one on the teacher's own public profile (static)". The new rule has its own tests in `check:student-portal`.
+
+3. **BUG5, a private class's room on the parent's pages. Approved and done** (28 Dec 2026): a parent sees that room nowhere now.
+   - File and test: `scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)", its last condition.
+   - What changed: the parent's schedule may ask "is this a private class?" to hide the room, and for nothing else. The money rule is as strict as before. The old and new text, and the proof, are in "BUG5 follow-up" at the end.
+   - Correction: this entry said that the student never sees that room. That is true for their own classes, not for number 4.
+
+4. **A student sees a private class's room on a single session they booked.** Nothing was changed; this is a proposal.
+   - What: on the student's own schedule and calendar, a booked single session in a private class shows the internal room's name. It is so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page hide it.
+   - Why it needs you: you asked that nothing else changes. No test forbids the fix.
+   - Proposed: hide it there too, on both pages, with a case like the parent's.
+
+5. **BUG8, old code that no screen uses any more.** Nothing was removed; this is a proposal.
+   - What: the functions behind Invite again, Cancel invitation and Share code (`inviteWorkspaceStudentAgain`, `cancelWorkspaceInvitation`, `createWorkspaceShareCode`), and later the invitation card on the hub and the page `/workspace-join`.
+   - Why they are still there: codes and invitations already sent must work, and the tests use these functions to make such old ones. A share code lives 7 days; an invitation waits until it is answered.
+   - Proposed: remove the three functions in a small prompt a month after the release, and the card and the page once no invitation is waiting.
+
+6. **BUG4's new price name, in the browser tests.** Found at BUG10. Nothing was changed; this is a proposal.
+   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still look for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
+   - Why it needs you: a prompt may not change old tests without a line in its OLD → NEW list. BUG-FINAL runs these tests, and they will stop there.
+   - Proposed: in BUG-FINAL, look for the new name (`Cut.price`) on those six lines. What they check stays the same.
+
+## Log template (append one section per prompt)
+
+```
+## <ID> — <title>
+- Status: done | stopped (why)
+- Notes: <a table: note, done / partly / not done, the cause in one line, what to look at>
+- What changed: <3-8 bullets, in terms a user would see>
+- Decisions taken (D-<ID>): <numbered — every choice the prompt left to the agent>
+- Migration: <folder name> — applied to staging and dev | none
+- Seed: <what was added or changed> | none
+- Student pages: <questions to the database, before and after> | none changed
+- Checks run: <command -> result>. Not run: <list and why>
+- Tests written: <run, and "written, not run">
+- Assertions changed: <file: old -> new, and why> | none
+- Docs changed: <list>
+- Manual checks: <numbered, EN + AR, light + dark, 375px + 1366px>
+- For review: <anything to look at>
+```
+
+---
+
+## BUG1 — Where the money is, by payment method
+
+- Status: done.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 1. Where is my money, by payment method | Done | Only money that came in (payments, workbook sales) kept its method. A teacher's pay, a refund, an expense and a workbook payout had no place for one, so "what is left" could not be worked out | Analytics → Money by payment method; Pay teacher; the slip; a session's receipt |
+| 6. The same booklet three times on a receipt | Done | The receipt wrote one name for each sale, and three copies bought one by one are three sales | A session's receipt, on screen and printed |
+| 9. Price arrows move by 0.01 | Done | The fields had `step="0.01"`, written so that 250.50 is accepted; the browser also uses it for the arrows | Any price field: New class, New session, Add expense, the branch's cut |
+
+- What changed:
+  - **Pay teacher, Pay all and Mark paid ask how the teacher was paid.** One method for all of it (Cash to start), or a split. With two methods, typing one amount fills the other. Parts that do not make the exact amount are refused, on the screen and again on the server.
+  - **The slip shows it**, the branch's and the teacher's own: "Cash 10,000 + InstaPay 20,000".
+  - **Refund, Add expense and Pay teacher on a workbook ask for one method**, on Cash to start. Their lists show it.
+  - **Analytics has "Money by payment method"**, for whoever sees profit today: each method's money in, money out and what is left, with a total that equals the figures above it. It follows the period, the teacher and Whole Management.
+  - **A session's receipt shows each student's method** beside what they paid, on screen and on paper.
+  - **"Physics booklet (3)"** instead of the name three times. The same booklet at another price is its own line, with the price.
+  - **Price arrows move by 1 EGP** and stop at 0. 250.50 can still be typed.
+  - **The owner's export** shows the method of every settlement, expense and refund, and has two new sheets: what teachers were paid for workbooks, and money by method.
+  - What was recorded before today says **"Not recorded"**. No existing row was changed.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: a settlement has parts, also when it is one method; the others have one method. Empty means "Not recorded".
+  - 2: exact to the piastre; no method twice, no part of 0, ten at most.
+  - 3: Pay all fills the sessions oldest first and uses the methods up in the order typed. No rounding.
+  - 4: the forms start on Cash. The server never chooses. Mark paid on an older settlement asks too. A teacher's workspace refunds in Cash, its only method.
+  - 5: a receipt line is one buyer, one product, one price. Voided sales and people who are not students are never joined. The session's student list keeps a line per sale, because each has its own Void.
+  - 6: each kind of money counts on the day it already has on Analytics.
+  - 7: a line is the name as it was at the time. After a rename there are two lines.
+  - 8: the same form sent twice pays once; with another method it is refused.
+  - 9: a paid settlement's parts are final. The audit rows did not change.
+  - 10: the export's two new sheets. Its "Settlements paid" total keeps its old rule.
+  - 11: one component for every money field.
+- Migration: `20261229120000_bug1_payment_methods`, applied to **staging, then dev**. One new table (row-level security on), and two empty columns on three tables. No row was changed, so there are no counts to give. Afterwards both databases equal the schema. The code now on Vercel does not know the new columns and keeps working: its `check:settlements` and `check:analytics` passed on the new structure. What the team records there until the next merge will read "Not recorded".
+- Seed (updated, not run): workbook payouts, expenses and the last three weeks of settlements have methods, some of them split. Older ones have none, to show "Not recorded".
+- Student pages: none changed. Analytics asks one more question per branch.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass.
+  - On a throwaway local database, the gates of the prompt: `check:payments` 137, `check:settlements` 116, `check:analytics` 88, `check:payment-methods` 45, `check:workbooks` 181, `check:workspaces` 550, `check:permissions` 149, `check:security` 96, `check:export` 89: none failed.
+  - Also, because this touches them: `check:rls`, `check:isolation` 64, `check:session-lifecycle` 183, `check:branches` 68, `check:visibility` 68, `check:admin` 409, `check:approvals` 205, `check:phone-match` 139, `check:class-periods` 152, `check:assistants` 196, `check:teacher-portal` 85, `check:account` 149, `check:public`, `check:timezone` 84, `check:audit-retention`, `check:gate-fixtures`: none failed.
+  - **The new tests catch what they are for:** eight rules were broken on purpose, one at a time (the sum not checked, the wrong order in Pay all, voided money counted, and so on). A test failed each time.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug1-cases.ts`, used by five gates, with every case the prompt asks for: the export's method totals equal Analytics; parts a piastre off are refused; Pay all divides to the piastre; the method totals equal the page's; an old row reads "Not recorded"; the same form sent twice pays once. Three new lines in `check:design` for the arrows.
+  - **Written, not run:** `e2e/manager.spec.ts` (a new expense says Cash), `e2e/accountant.spec.ts` (the new section is there), `e2e/receipt.spec.ts` (ten students, ten methods; the slip of an old payout says "Not recorded"). No existing spec became wrong: every form starts on Cash.
+- Assertions changed, old → new:
+  - `check:export`: "every sheet is there" 11 → 13 sheets. The prompt asks for the new ones. Not a protected one.
+  - `check:security` SEC-50: the sample expense now has a method, so that the wrong **date** is still what refuses it. The assertion is the same.
+- Docs changed: `docs/00` (§4, §5.1), `01`, `02` (§2, §4, §13), `03`, `04` (§5, §11.43, §14.4), `05` (89 and 90 new), `CLAUDE.md` (rules 2 and 10), this log (new). The Privacy page and `docs/13` did not change: nothing new is kept about a person.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As an owner, open Settlements → **Pay teacher** on a session. Expected: "Paid with" on Cash. Press **Split over several methods**, type an amount for one. Expected: the other fills itself, and the line says "Adds up to …".
+  2. Change one amount by 0.01 and confirm. Expected: refused, and the dialog keeps what you typed. Correct it and confirm. Expected: Settled.
+  3. **Print slip**. Expected: both methods with their amounts. Open the same slip as the teacher. Expected: the same.
+  4. **Not settled only → Pay all** for a teacher with several sessions, with a split. Expected: all are settled, and the slips' parts add up to what you typed.
+  5. In a live session, refund a student who paid by InstaPay. Expected: "Given back with" starts on Cash. On Refunds the row says how it was given back.
+  6. Add an expense by InstaPay, and pay a teacher from a workbook's page. Expected: both rows show the method.
+  7. Open **Analytics** for that day. Expected: "Money by payment method", below the money cards and the workbooks. Add up the Left column by hand. Expected: the Total. Sessions less refunds is the Collected card.
+  8. Choose last month. Expected: a last line "Not recorded", with the teacher pay, refunds and expenses from before today.
+  9. As a manager without the profit permission, open Analytics. Expected: no such section.
+  10. Sell a student the same booklet three times in one session, and once more after changing its price. Open the receipt and print it. Expected: "(3)" once, and one line with the other price. Beside each amount, the method.
+  11. In New session and Add expense, press the arrows of the price. Expected: 1 EGP a press, never below 0. Type 250.50 and save. Expected: accepted.
+  12. Settings → **Data export**, last week. Expected: the "Money by method" sheet equals Analytics for the same week.
+- For review:
+  1. **The day.** Teacher pay counts on the **session's** day, not the day you handed it over, because every figure on Analytics works that way and the totals must be equal. If you pay Thursday's teacher on Saturday, it shows on Thursday. A second view by the day money moved is backlog 89.
+  2. **A wrong method on a paid teacher cannot be corrected**, because a paid settlement is final. Backlog 90 has the correction, if you want it. A wrong expense can be voided and added again.
+  3. **Renaming a method makes two lines** on Analytics for a period that has both names.
+  4. For whoever runs the gates locally: the throwaway database must be on UTC, like Supabase (`ALTER SYSTEM SET timezone='UTC'`). On Cairo time, two cases of `check:payments` and one of `check:export` fail, with the old code too.
+
+---
+
+## BUG1B — Correct a wrong payment method
+
+- Status: done. BUG1 was already committed (`f230ad8`) when this started, and the tree was clean.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| Backlog 90: a wrong method on recorded money could not be corrected | Done, for all six kinds of money | BUG1 froze the method with the amount, and a closed session and a paid settlement refused every change | **Change payment method** on a session's student list, Refunds, Expenses, Settlements and a workbook's page; the line under "Money by payment method" on Analytics |
+
+- What changed:
+  - **Change payment method** on every recorded amount: a student's payment, a workbook or codes sale, a teacher's pay (one method or a split), a refund, an expense, a workbook payout. Also after the session is closed and the teacher is paid. Not on a voided one.
+  - **Only the method moves.** The amount is shown and cannot be typed. A teacher's new split must make the same total, to the piastre.
+  - **"Not recorded" can be given its method** the same way. Nothing is chosen for you.
+  - **A short reason is required**, and every change stays on the record: "Corrected: Cash → InstaPay", who, when and why.
+  - **Receipts and slips**, the teacher's own too, print the method it has now and "(Corrected)".
+  - **Analytics** says under "Money by payment method" how many methods were corrected in that money, and opens the list. No total changes.
+  - **The Audit trail** shows each correction with both methods. **The owner's export** has a sheet with all of them.
+  - **A new permission, "Correct a payment method"**, on for Owner, Manager, Accountant and Receptionist at every branch, old and new. An Owner can switch it off for the others.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the record itself always says the method it has now, so every screen, print, sum and export reads one answer. What it said before is in its corrections. The database writes the old method into a correction by itself.
+  - 2: the database refuses a method changed without a correction, any recorded amount changed, any change to a paid settlement, and a correction edited or deleted.
+  - 3: the same form sent twice corrects once. If someone else was faster, yours is refused and shows the method it has now.
+  - 4: the new permission is never enough alone. By default a receptionist corrects payments and sales, an accountant only expenses, an Owner and a manager all six. A record outside your data window is not found.
+  - 5: the reason is up to 200 characters, on the correction only. The audit row has ids and amounts, and is kept 5 years.
+  - 6: staff see the history on the record. A branch's teacher, a student or a parent does not.
+  - 7: when a new branch cut records a payment again (AA6), its corrections go with it. Without this it would have gone back to the wrong method.
+  - 8: Analytics counts the corrections of the money it shows, on that money's own day, without voided money.
+  - 9: one new sheet in the export.
+  - 10: a refunded payment is corrected on Refunds, where both methods are side by side. An old settlement for a whole period is corrected under Older settlements.
+- Migration: `20261230120000_bug1b_method_corrections`, applied to **staging, then dev**. Two new tables (row-level security on), no new column on an older table. **No money row changed:** the counts and a fingerprint of every payment, sale, refund, expense, payout, settlement and claim are the same before and after, on both. The only rows it added are the new permission's:
+
+| | Permission rows before | After | Added |
+|---|---|---|---|
+| Staging | 2,200 | 2,300 | 100 (25 branches × 4 roles) |
+| Dev | 528 | 552 | 24 (6 branches × 4 roles) |
+
+  Afterwards both databases equal the schema.
+- **The code now on Vercel keeps working with it.** The code of `main` was run with its own database client against the new structure, 11 gates: payments, settlements, analytics, payment methods, workbooks, permissions, session lifecycle, assistants, export, admin and workspaces. None failed.
+- Seed: none needed. A new branch gets the permission from the code's own list.
+- Student pages: none changed. Analytics asks one more question per branch; a session, Refunds, Expenses, Settlements and a workbook's page ask one to three more each.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass.
+  - On a throwaway local database, the gates of the prompt: `check:payments` 150, `check:settlements` 128, `check:analytics` 100, `check:payment-methods` 52, `check:workbooks` 186, `check:workspaces` 555, `check:permissions` 162, `check:security` 96, `check:isolation` 68, `check:session-lifecycle` 190, `check:assistants` 196, `check:export` 96, `check:audit-retention` 26: none failed.
+  - Also, because this touches them: `check:admin` 410, `check:rls`, `check:branches` 68, `check:visibility` 68, `check:approvals` 205, `check:timezone` 84, `check:teacher-portal` 85, `check:assessments` 563: none failed.
+  - **The new tests catch what they are for:** eight rules were broken on purpose, one at a time (two people at once, the data window, a voided row, the history lost on a new cut, the reason in the audit row, and so on). A gate failed each time.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug1b-cases.ts`, used by ten gates, with every case the prompt asks for: each kind of money before and after closing; a split pay changed to one method and back; parts a piastre off; every amount identical before and after; Analytics and the export agree and their totals do not move; a voided row; another branch's row and another branch's method; a receptionist with the permission off, by page and by direct call; support mode; two at once; the same form twice.
+  - Written, not run: none. No e2e spec became wrong: the button is new, and the receipt keeps its shape.
+- Assertions changed, old → new:
+  - `check:export`: "every sheet is there" 13 → 14 sheets. The prompt asks for the new one. Not a protected one.
+  - `check:admin`: the list of money refused in support mode is read from this migration, where the database function was last replaced, not from AA6's. The assertion is the same.
+- Docs changed: `docs/00` (§3, §4, §5, §5.1, §7), `01`, `02` (§2, §4, §6, §11, §13), `03`, `04` (§5, §11.43, §11.66 new, §14.4), `05` (90 closed; 89 stays), `06`, `13` (one line of the table), `CLAUDE.md` (rules 2 and 7), this log. The Privacy page did not change: it already says that payments are kept, how one was paid is part of it, and nobody new sees it.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As a receptionist, open a **closed** session where someone paid in cash → the student's ⋮ menu → **Change payment method**. Expected: "Recorded now: Cash", no method chosen, the amount not editable. Choose InstaPay, write a reason, confirm. Expected: InstaPay on the row, and under it "Corrected: Cash → InstaPay", with your name, the time and the reason.
+  2. Print that session's receipt. Expected: "InstaPay (Corrected)", the same totals.
+  3. As an owner, **Settlements** → a Settled session → **Change payment method** → split it over two methods, one amount 0.01 off. Expected: refused, and nothing you typed is lost. Correct it. Expected: saved, still Settled. Open the slip, then the same slip as the teacher. Expected: both parts and "(Corrected)".
+  4. Change that split back to one method. Expected: two lines of history, the older first.
+  5. On **Expenses**, an old expense that says "Not recorded": give it its method. Expected: "Corrected: Not recorded → …".
+  6. On **Refunds**, change the method of a refund, then of the payment it returned. Expected: each has its own history.
+  7. On a workbook's page, change a sale's method and a teacher payment's. Expected: the same. A voided sale has no button.
+  8. Open **Analytics** for those days, before and after one correction. Expected: every total is the same, and only two lines of "Money by payment method" moved. Under it, the number of corrections. Open the list. Expected: the same number.
+  9. Open the same payment in two windows, change it in one, then in the other. Expected: the second is refused and shows the new method.
+  10. As the Owner, Settings → **Permissions**: switch "Correct a payment method" off for Receptionist. Expected: the button is gone for them, and the history stays.
+  11. As an accountant, open Expenses. Expected: the button is there. On a workbook's page they have none.
+  12. Settings → **Data export**. Expected: the sheet "Corrected payment methods", and "Money by method" equal to Analytics.
+- For review:
+  1. **Which corrections Analytics counts.** The line counts the corrections of the money in the table, on that money's day. If you change a December payment in January, it is on December's page. By the day it was made, it is on the Audit trail. Tell me if you want the line by that day instead.
+  2. **A branch created on Vercel before the merge** does not get the new permission, because the old code does not know it. Its Owner can switch it on under Settings → Permissions. No branch that existed today is affected.
+  3. **A workbook sale can still be voided after its session is closed**, from the workbook's page. It was like this before, and I did not change it. The session's page does not offer it.
+  4. **A receptionist can read the reason** a manager wrote for a correction, if they can open that record.
+
+## BUG2 — Sessions, rooms and joining
+
+- Status: done. BUG1B was already committed (`d98aa58`) when this started, and the tree was clean. BUG2 is committed (`fc1bb7f`); the founder's answer on the 7-day wait came after it and is a second change, marked "(after)" below.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 2. Busy rooms in red | Done, on the staff and the teacher side | Only the teacher's room list said which rooms are busy. Staff were told after choosing a room, and nobody was told when it is free again | The room field in New session, Reschedule, Edit rooms, New class, Edit class, and a teacher's Request a class, Request a session and Reschedule |
+| 3. Changing the joining options clears the waiting requests | Done, for a class and for a revision | The options were only read when a student asked. Nothing looked at the requests already waiting | **Edit class** → Joining; **Online booking** on a revision's page |
+| 4. A warning that stays after the problem is fixed | Done, in every form that warns | A form kept showing the last answer until the next Send, whatever was changed in between. A slow check could also replace a newer one | Any form with a clash, hours, seats or grade warning |
+| 10. Remove the two booking caps | Done | Not a bug | Edit class → Joining; New session → a revision |
+| (after) Switching an option off starts no 7-day wait | Done, for a class, a single session and a revision | The option declined each request with the same function as a person, and that function always starts the wait | A student's notifications and My requests, after an option is switched off |
+| (after) Two answers to one request at the same moment | Fixed | An answer checked that the request was waiting, and then wrote without looking again, so the second one could replace the first: a wait started on a request that was only closed, or a declined student enrolled | Nothing to see; the tests force it |
+
+- What changed:
+  - **Every busy room is red before you choose one**, and again when the date, a time or the length changes. The session itself does not count, and rooms used together do.
+  - **A red room says when it is free:** "Free from 3:00 PM", today with "in 2 h", or "Not free for the rest of the day". **Use this time** puts that time in the form and keeps the length.
+  - **Changing how students join answers the waiting requests**, after one confirmation: "This will approve 5 requests to join the class." Needs approval → Instant approves, the oldest first. Off declines. What cannot be approved stays waiting, and you see how many and why. Each student gets a notice.
+  - **(after) A request declined because an option was switched off starts no wait.** The student can ask again as soon as it is on. Their notice says that new requests are closed for now, and My requests says "Requests closed", not "Declined". When a person declines a request, the 7 days are as before, and switching an option off and on does not shorten them.
+  - **A warning goes as soon as you change what it was about**, and the form checks again. An answer that comes late is ignored.
+  - **"Max single-session seats per session" and "Most bookings online" are gone.** Only the seats of the room or the session count.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: "free from" looks from the session's own start on, inside opening hours, never in the past. An earlier free time is not suggested.
+  - 2: staff and teachers read one answer, and a teacher still never sees who has the room. **The clash setting "Deny" is not there any more** (removed at Z3), so no room is disabled: a red one is saved with today's confirmation.
+  - 3: the requests are answered together with the change, or not at all. If a student asks between the question and your answer, you are asked again with the new number.
+  - 4: to answer requests this way you also need the right to approve them. Without it, the change is refused and says how many are waiting.
+  - 5: a revision's online booking could not be changed after it was made. Now it can, until it starts, so that note 3 has something to act on.
+  - 6: "Accept new students" off declines only requests to join the class. A request for a session that has started is not counted. An inactive class approves nobody.
+  - 7: the forms of a private workspace and a teacher's requests now also check while you type. Before, they warned only after Send. An assistant is not shown the teacher's own clashes while typing, as before.
+  - 8: the two caps are marked DEPRECATED in the database. The old numbers stay there and nothing reads them.
+  - 9 (after, the founder's): only a decline by a person starts the 7-day wait. Single sessions and revisions never had a wait, so for them only the notice and the badge changed. Mine: the badge on My requests, because the notice opens that page and it said "Declined" in red; and the platform admin's Watch page no longer counts a booking closed this way as rejected.
+- Migration: none. Nothing was run on staging or dev.
+- Seed: the seed files no longer write the two caps. Not run.
+- Student pages: no query added. A student's request reads the class's option once more, only when it is about to wait.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass.
+  - On a throwaway local database, the gates of the prompt: `check:rooms` 124, `check:one-off-sessions` 117, `check:enrollment` 109, `check:approvals` 215, `check:class-periods` 152, `check:session-lifecycle` 190, `check:student-portal` 249, `check:teacher-portal` 86, `check:notifications` 310: none failed.
+  - Also, because this touches them: `check:workspaces` 555, `check:people` 255, `check:class-creation` 198, `check:assistants` 196, `check:permissions` 162, `check:reception` 129, `check:security` 96, `check:export` 96, `check:timezone` 84, `check:isolation` 68, `check:visibility` 68, `check:classes` 63, `check:audit-retention` 26, `check:gate-fixtures` 14, `check:performance` 6: none failed.
+  - **(after)** `check:enrollment` 118, `check:approvals` 218, `check:one-off-sessions` 120, `check:student-portal` 250, `check:notifications` 314, and `check:admin` 410 because of the Watch page; also `check:session-lifecycle` 190, `check:assistants` 196, `check:teacher-portal` 86 and `check:isolation` 68: none failed. The static checks and the build passed again. Eleven more rules were broken on purpose, one at a time, and a test failed each time.
+  - **The new tests catch what they are for:** twelve rules were broken on purpose, one at a time (the length of the gap, closing time, the session counting as its own clash, the numbers confirmed, the approval right, the oldest first, the locks, a warning that stays, and so on). A gate failed each time.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug2-cases.ts`, used by `check:rooms`, `check:one-off-sessions`, `check:enrollment` and `check:approvals`, with every case the prompt asks for: the example of note 2; rooms used together; a room free only after closing time; approve-all stops at the last seat; two staff change the option at the same moment. Also a student asking at that same moment, and each form that warns.
+  - Run (after): the three cases asked for, for a class, a single session and a revision: off then on again the next minute; a personal decline followed by off and on (the wait is the same to the second); two staff at the same moment, both switching it off, and one switching it off while the other declines or approves. Also a student withdrawing at the moment a person declines, and the notice's words in both languages. In `check:enrollment`, `check:approvals`, `check:one-off-sessions`, `check:notifications` and `check:student-portal`.
+  - Written, not run: `e2e/teacher.spec.ts` and `e2e/manager.spec.ts` read the new words of a busy room and no longer look for the cap.
+- Assertions changed, old → new:
+  - **OLD → NEW 1**, in `check:student-portal` and `check:one-off-sessions`: "a booking is refused when the booking cap is reached" → "only the seats limit it".
+  - **(after) Allowed by the founder's answer**, in `check:enrollment`: "every declined request starts the 7-day wait" → "only one that a person declined". The older tests of a person's decline did not change.
+  - Not protected, the same meaning: `check:teacher-portal` (the room list is read through the shared live check), `check:design` ("every form reports its answer" also follows an answer a shared hook hands back), and the list of what a teacher may read about a room, which now has the free time. It still has no name and no id of a booking.
+- Docs changed: `docs/00` (§5.1), `01`, `02` (§2, §11), `03`, `04` (§11.14, §11.15, §11.25, §18.3, §18.7 and §18.8 new), `dev-accounts.md`, `CLAUDE.md` (rule 10 and the conventions), this log. The Privacy page did not change: nothing new is kept, and nobody sees more.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. In one room make two sessions on the same day, 1:00 to 1:30 and 2:00 to 3:00. Then **New session**, that day, 1:00 to 3:00. Expected: the room is red in the list before you choose it, with "Free from 3:00 PM". Choose it and press **Use this time**. Expected: 3:00 to 5:00, and nothing red.
+  2. The same with today's date and a later time. Expected: "in … h … min", and it counts down while you watch.
+  3. Ask for a time so late that nothing fits before closing. Expected: "Not free for the rest of the day".
+  4. Open **Reschedule** and **Edit rooms** on one of those sessions. Expected: its own room is not red because of itself.
+  5. New class with two weekly rows, one of them on a busy time. Expected: the room says on how many dates it is busy, and one line for that day only.
+  6. As a teacher, **Request a session** at a busy time. Expected: the same red and the same free time, and no name anywhere.
+  7. As a teacher, choose a time when you already have a session, press Send, then change the time. Expected: "You already have something at this time" is gone at once.
+  8. The same with an hours warning and a seats warning in **New session** and **Edit class**. Expected: each goes when you change the time, or the room.
+  9. A class that needs approval, with three waiting requests and two seats left: **Edit class** → Enrolment → Instant → Save. Expected: one question with "This will approve 3 requests". **Go back** keeps the form as it was. Save. Expected: "2 waiting requests approved", "1 request could not be approved… the class is full", and it is still in Approvals.
+  10. The same class: switch **Accept new students** off. Expected: it asks, then declines the last one. The question says nothing about 7 days. Look at that student's notifications, in English and Arabic. Expected: "New requests to join … are closed for now…", with a blue clock. On **My requests**: "Requests closed".
+  11. A revision with a waiting booking: **Online booking** in the header of its page → Off. Expected: the same question, and the booking is closed. After the revision starts, the button is gone.
+  12. Switch **Accept new students** on again and, as that student, ask for the class. Expected: accepted as a new request, at once. Decline it in Approvals and ask again. Expected: refused with a date 7 days later. Switch the option off and on. Expected: the same date.
+  13. As someone who may edit classes but not approve requests, try number 9. Expected: refused, with the number that is waiting, and nothing saved.
+  14. Edit class, and New session → a revision. Expected: no field for the most single-session seats or the most bookings.
+- For review:
+  1. **The 7-day wait: answered** (decision 9). A request that the first version of BUG2 declined this way, on a developer's computer, keeps the wait it was given; that version was never on Vercel.
+  2. **Closing wins over Instant.** If someone turns "Accept new students" off and chooses Instant in one save, the waiting requests are declined, not approved.
+  3. **"Free from" for a class** is a time that is free on every date of that weekly row. With one busy date in the middle of a term, the time it suggests can be later than on most weeks.
+  4. **A branch still on the old code on Vercel** keeps reading the two caps until the merge. The numbers were not touched.
+
+## BUG3 — The desk, students and parents
+
+- Status: done. BUG2 was committed (`08d69da`) and the tree was clean when this started. BUG4 was not started. BUG3 is committed (`8fb9569`); **"After the review" at the end of this section is a second change on top of it.**
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 5. Selling a workbook | Done, on a session's page, on a workbook's page, and in a private workspace | Not a bug: the dialog had only a search | **Sell workbook** on a session; **Sell** on a workbook's page |
+| 7. A student was not found | Done, in the desk, sessions, classes and the Students page | "Add as new" opened an empty form | Search a new number, then add them |
+| 8. The page jumps to the top | Fixed in the shared search field, so everywhere | Choosing a student opened a new address without "keep the scroll", and the click took the focus away | A long class page: the roster's search |
+| 11. Contact shows the parent's phone | Fixed | The column read "the parent's phone, or else the student's" | Students → Contact |
+| 12. Education system warnings | Done, in every place of the note | Only the grade was compared, and the student was never asked | Enrol, check in, add to a session; Discover and Explore |
+| 13. A linked account takes the center's details | Done, for "That's me", by email and by staff | A link moved the record and left the account's own grade and system empty | Account → Study details, after a link |
+| 14. At most 2 parents | Done; a student with 3 keeps them | Not a bug | Account → Family; a student's page → Parent access |
+| 15. A new parent code shows nothing | Fixed, for every one-time code | The answer with the code redraws the page. "New code" replaces the invitation, so its row left the page together with the window that held the code | Account → Family → New code |
+| 16. Default subject for a teacher | Done | Only the Excel import had it | Add teacher (Teachers, and New class → New teacher); Edit teacher |
+
+- What changed:
+  - **"Sara is in American. This class is IG. Continue?"** Staff are asked when the grade or the education system differs, wherever a student is added: enrol, check in, add to a session, a single-session booking, the student's own page, a new student, and a line in the import's preview. It never blocks.
+  - **The student is asked too**, on Discover and Explore, for a class and for a session: "You're in American. This class is IG." with **Continue anyway**.
+  - **Discover opens on the student's own grade and system**, on Classes and on Revisions. They are shown as chosen filters, and Reset filters clears them.
+  - **A new student added from a class or a session** starts with its grade and system, and with the phone or the name that was just typed.
+  - **Every one-time code opens in one window that nothing on the page can close**: the code, Copy, Share on WhatsApp, Print.
+  - **At most 2 parents.** Nobody is removed. A student with 3 reads "The limit is now 2. Everyone already linked stays."
+  - **Sell lists the session's students**, those who attended first, and filters as you type. Any student code of the branch still works.
+  - **Choosing a student no longer moves the page.** On a class page the students found are now directly under the search, not under the roster.
+  - **A teacher has a default subject at the branch.** It is chosen first on new classes and sessions, and limits nothing.
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: when only the system differs there are two answers, Cancel and Continue anyway. "Change their grade" is for grades.
+  - 2: someone known only outside this center is not compared before they are linked, so the branch learns nothing about their account.
+  - 3: for the student, what they say themselves counts; a center's record is used only where their account is empty. An approval, a registration link and a private workspace ask nothing new.
+  - 4: from a class, a new student is registered and enrolled together, or not at all. *(Replaced by 13, below.)*
+  - 5: a student code, a scanned card or mixed text fills nothing in the new form.
+  - 6: a press outside the code's window does not close it. A parent code made by a branch's staff, or by a teacher in their own private workspace, now has Share on WhatsApp too.
+  - 7: at the desk, a student who was just registered opens for check-in at once.
+  - 8: when a record has no phone and no email of the student, the parent's phone is shown as "Parent: …".
+  - 9: a workbook's page offers today's open sessions that sell it, and chooses none. Prices, stock and who may buy did not change.
+  - 10: a grade KayEdu took off the list is not copied, and a private workspace gives nothing.
+  - 11: a record that moves to another account keeps up to 3 parents. "New code" in place of a waiting one needs no free place.
+  - 12: the default subject is the branch's own. Without it, the one in the teacher's account is used, as before.
+- Migration: `20261231120000_bug3_students`, one empty column (a teacher's default subject at a branch). Applied to staging and then dev. Both match the schema. The code on Vercel does not know the column and is not affected; it keeps allowing 3 parents until the merge.
+- Seed: Mona's default subject at Downtown is Arabic, and `seed:verify` checks it. No seeded child has more than 2 parents. Not run.
+- Student pages, questions to the database before → after, on a local database (12 classes and 12 revisions at two branches):
+
+| Page | Before | After |
+|---|---|---|
+| Discover, as it opens | 86 | 83 |
+| Discover, All chosen | 86 | 84 |
+| Discover → Revisions, as it opens | 85 | 82 |
+| Discover, an account with no grade | 80 | 79 |
+| A class of the student's own system | 75 | 72 |
+| A class of another system | 77 | 73 |
+| Onboarding | 59 | 59 |
+| Account | 85 | 83 |
+| Explore, a class of another system, signed in | 19 | 20 |
+
+  The new question costs one or two reads. It is paid for by reading the student's private-class list once per page instead of four times; that also helps the student pages that did not change here. Explore asks one more, only when there is something to say.
+- Checks run:
+  - `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:reception` 129, `check:people` 281, `check:parent` 233, `check:enrollment` 135, `check:workbooks` 206, `check:phone-match` 153, `check:account` 149, `check:student-portal` 274, `check:class-creation` 211: none failed.
+  - Also, because this touches them: `check:security` 96, `check:isolation` 68, `check:export` 96, `check:permissions` 162, `check:workspaces` 556, `check:assistants` 196, `check:notifications` 314, `check:phone-verification` 135, `check:assessments` 563, `check:admin` 410, `check:approvals` 218, `check:session-lifecycle` 190, `check:catalog` 186, `check:public` 125, `check:one-off-sessions` 120, `check:teacher-portal` 86, `check:visibility` 68, `check:classes` 63, `check:audit-retention` 26, `check:gate-fixtures` 14, `check:performance` 6: none failed.
+  - **The new tests catch what they are for:** 51 rules were broken on purpose, one at a time, in copies of the code. A gate failed for 48. Two of the others were the two halves of one double protection: with both broken, a gate fails. The last one was a gap in `check:reception` (it looked at one of two buttons), closed now.
+  - To count the questions, the student pages above were opened once each on the local database with a made-up sign-in. "You're in American. This class is IG." was there where it should be, and nowhere else.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug3-cases.ts`, used by seven gates, with every case the prompt asks for: every place of note 12, by page and by direct call; "That's me" never replaces a chosen grade; a third parent is refused and an existing third stays. Also the list of every action that makes a one-time code: a new one that does not use the window fails.
+  - Written, not run: `e2e/parent.spec.ts` (new: a student invites a parent, then asks for a new code, and sees both), `e2e/student.spec.ts` (Revisions opens filtered; "Continue anyway"), `e2e/legal.spec.ts`.
+- Assertions changed, old → new:
+  - **OLD → NEW 1**, in `check:parent` (`parent-check.ts`, `aa9-cases.ts`, `go3b-cases.ts`): "at most 3 parents" → "at most 2; a student who has more keeps them". `check:workspaces` asked for a third parent code in its setup, so a place is freed first, and the refusal is now a test of its own.
+  - Not protected, the same meaning: `check:reception` (clearing the search also keeps the scroll), `check:design` (Add student's button also waits for the new question), `check:enrollment` (a function takes one more value).
+  - **The list of code that may write to a person's account (`check:security`) did not change.** The first version of the default subject would have needed a new name on it, so the code was changed instead.
+- Docs changed: `docs/00` (§4.3, §5.1), `01`, `02` (§2, §3, §7, §11, §14), `03`, `04` (§11.22, §14.5, §18.9 to §18.12 new), `13` (note 13, WhatsApp, 2 parents), `dev-accounts.md`, `CLAUDE.md` (rule 4 and the conventions), this log. **The Privacy page changed in both languages** (note 13).
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. As a student with one waiting invitation: Account → Family → **New code** → confirm. Expected: a window with the new code, Copy, Share on WhatsApp and Print. A press outside does not close it. The old code stops working.
+  2. The same on a student's page at the branch (**Generate parent code**, then **Replace the code**), and in a teacher's private workspace. Expected: the same window each time.
+  3. In a class with a long roster, scroll down and search for a student to add. Expected: the page does not move, and the result is under the search field. Do the same in a session and for a teacher's blocked students.
+  4. Search for a mobile number nobody has, in the desk, a session and a class, and choose to add a new student. Expected: the number is in the phone field. With an Arabic name: it is in the Arabic name fields.
+  5. From an IG · Grade 11 class, add a new student. Expected: IG and Grade 11 are already chosen. Change the system to American and save. Expected: "… is in American. This class is IG." Cancel: nothing is saved. Again, with Continue anyway: they are registered and in the class.
+  6. Take a student whose system here is American and enrol them in an IG class, from the class, from their own page, at the desk, and into one session. Expected: the same question each time.
+  7. Import a file with a student who has an account in another system. Expected: a line under their name in the preview, and the row can still be imported.
+  8. As a student in American · Grade 11, open Discover. Expected: both filters are chosen on Classes and on Revisions, and Reset filters shows everything. Join an IG class. Expected: "You're in American. This class is IG." and **Continue anyway**. The same on Explore.
+  9. A student's record with a grade and a system, and a new account with that phone and no grade: press **That's me**. Expected: Account → Study details has both, and nothing asks for them. With a grade chosen before: it stays.
+  10. A student with 2 parents: **Invite a parent** is off, with the reason. A student who has 3: all three are still there, with "The limit is now 2".
+  11. Students page: a student with their own phone and a parent's. Expected: Contact is the student's. A student with only a parent's phone: "Parent: …".
+  12. In a session with some students present: **Sell workbook**. Expected: those who attended come first. Type part of a name: the list gets shorter. Type the code of a student who is not in the session, and press Enter. Expected: that student.
+  13. On a workbook's page, **Sell** on a day its class has an open session. Expected: "At a session", with "No session" chosen.
+  14. Add a teacher with a default subject, then New class and New session with that teacher. Expected: the subject is already chosen and can be changed. Change it on Edit teacher.
+- For review:
+  1. *Fixed after the review, below:* a new student whose place in a session was refused was missing from the Audit trail.
+  2. **Branch staff, and a teacher in their own private workspace, can now send a parent code on their own WhatsApp.** A teacher at a branch cannot (below). The message has the student's name. Before, only the student had this button. It is in the lawyer's document.
+  3. **Nothing lists the students who still have 3 parents.** They keep them, and each one's page shows it. A list was not asked for and is not built.
+  4. **A parent whom every branch removed still takes a place** when the student invites someone. This is how GO3B counts, and I kept it.
+
+### After the review — a refused place, and who can make a parent code
+
+**1. A new student whose place is refused**
+
+- Cause: the session form saved the student first and wrote the audit row last, after the session had answered. A refusal ended the action before that row.
+- Now: the student and the audit row are saved together, then the place is asked for. Staff read "The student was added, but not to this session." with the reason, then **Try again**, **Open the student's page** or **Close**.
+- One form adds one student. Sent twice at once, or again after a refusal, it goes on with the student it already added.
+- Every place that adds a student together with something else:
+
+| Place | Before | Now |
+|---|---|---|
+| A session, today or later: this session only, or enrolled in the class | Student kept, **no audit row**; trying again did not continue with that student | Student and audit row kept, with the message; trying again places the same student |
+| A class → New student | Refused: nobody was registered | **Changed:** the student is kept, with "…but not to this class." |
+| The desk: register, then check in | Student and audit row kept; the refusal did not say so | The same message, and one student for one form |
+| Students → Add student | No place is asked for; the same form sent twice could add two | One student |
+| A private workspace | Correct, but two presses at the same moment could add two | One student |
+| Joins, approvals, registration links | Student and place are one save, so a refusal leaves nobody | Not changed |
+| Excel import | Student and audit row are one save, and it gives no place | Not changed |
+
+- Decision 13 (`docs/00`, D-BUG3-13): the class now works like the session and the desk. This replaces decision 4.
+- Found on the way and fixed: the old code also wrote "student created" when the person was already a student here and was only added to the session.
+
+**2. Who can make or see a parent code: a branch's teacher cannot.** Nothing had to be removed. A test was added.
+
+- At a branch, the code is made in `app/[locale]/(center)/students/actions.ts:818`, behind `parentAccessContext` (lines 811 to 815). It asks for a staff role at the branch and the right `parent.link.manage`. For someone who is only a teacher there, `lib/auth/relations.ts:262` answers "no role", and `lib/auth/permissions.ts:248` then refuses every right, even one the Owner switched on for teachers.
+- In a private workspace, it is `app/[locale]/(teacher)/teacher/workspaces/student-actions.ts:185` → `lib/db/workspace-students.ts:320`. `lib/db/workspaces.ts:131` finds the workspace only for the teacher who owns it. Assistants have no such action.
+- Someone who is a teacher **and** staff at the same branch has what their staff role gives, as before.
+
+- Tests written (added only, in `scripts/lib/bug3-cases.ts`; they run the pages' own actions through the new `scripts/lib/real-actions.ts`):
+  - `check:people`: for each place, a refusal keeps the student with one audit row and says why; the same form again, and twice at the same moment, gives one student, one audit row and one place; a payment refused for someone who is in the session is only that.
+  - `check:workspaces`: four sends at the same moment, one student.
+  - `check:parent`: a branch's teacher is refused, with the right switched on for teachers and by naming the branch as a workspace; the Owner is given a code.
+  - Eight rules were broken on purpose in copies of the code, and a gate failed for each. The workspace case missed its rule at first (its two sends did not overlap), so it was made stronger.
+- Assertions changed: **none**.
+- Checks run: `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: pass. On a throwaway local database: `check:reception` 129, `check:people` 327, `check:parent` 238, `check:enrollment` 135, `check:audit-retention` 26, `check:permissions` 162, `check:workspaces` 557; also `check:security`, `check:isolation`, `check:phone-match`, `check:phone-verification`, `check:student-portal`, `check:class-creation`, `check:gate-fixtures`, `check:approvals`, `check:workbooks`, `check:payments`, `check:session-lifecycle` and `check:export`: none failed. Not run: `check:all`, e2e, the seed, any gate on staging or dev, a browser. No migration.
+- Docs changed: `docs/00` (D-BUG3-4, D-BUG3-13), `02` (§2, §11), `03`, `04` (§18.9), `13` (who has Share on WhatsApp), `CLAUDE.md` (conventions), this log.
+- Manual checks (English and Arabic, 375 and 1366 wide):
+  1. In a class with one place left, open **Add a new student** in two tabs and save both. Expected: the second says "The student was added, but not to this class." with "full" under it. The student is on the Students page, and the Audit trail has the registration.
+  2. There, make a place free and press **Try again**. Expected: the same student is now in the class, once.
+  3. The same from a session with **Enrol in the class**, and at the desk. Expected: "…but not to this session."
+  4. Sign in as a teacher at a branch. Expected: no parent code anywhere. In that teacher's own private workspace: **Parent code** is on each student.
+- For review:
+  1. **Importing the same Excel file twice** adds again the rows that have neither a phone nor an email, because nothing says it is the same person. It was like this before, and I did not change it.
+  2. **Earlier registrations that are missing from the Audit trail stay missing.** Nothing was written for them after the fact.
+
+## BUG4 — The catalog and KayEdu's admin
+
+- Status: done. BUG3 and its follow-up were committed (`8fb9569`, `72376f6`) and the tree was clean when this started. BUG5 was not started.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 17. Several catalog entries at once | Done | Not a bug: the form took one | Settings → Academic catalog → **Add from the catalog** |
+| 18. Ask KayEdu for a missing entry | Done | The old suggestion queue was removed at R8; "contact us" was all that was left | The same page → **Requests to KayEdu**; `/admin/catalog` → **Requests** |
+| 19. Price per session, or per student? | Done, in all six places that set a cut | Two short labels, "Default price per session" and "Branch cut", said neither who pays nor of what | Any price: the catalog, New class, New session, a session's new cut, New workbook, codes |
+| 20. Change a center's Owner | Done | It did not exist | `/admin/organizations/[id]` → **Owner** |
+| 21. Suspend a center | Done; no move was missing | Suspend was one line of a "Move to" list | `/admin/centers/[id]`; the state filter on `/admin/centers` |
+| 22. A guest does not see a new branch | Fixed, one rule for both | **Proven:** Explore asked for ACTIVE or GRACE, and a new branch starts as ONBOARDING. Discover did not look at the listing at all. No cache delayed it: only pictures are kept, for 5 minutes | Explore signed out; Discover as a student |
+| 23. "View my public profile" fails | Fixed | **Proven:** with no open class at any branch the page answered 404 on purpose | A new teacher → Profile → **View public profile** |
+| 24. Audit trail | Done, for every action the app writes | The page showed the action's name; the ids were never looked up. The visit to the admin page (`platform.support.access`) was written as an ordinary row of the branch | Audit trail; `/admin/audit` |
+
+- What changed:
+  - **Tick many entries and add them together.** The ones already there are marked. If one cannot be added, the others are.
+  - **A center asks KayEdu for a missing entry** and sees the answer: Added, Rejected, or Changes asked, which it edits and sends again. Everything said stays on the request. Both sides get a notice.
+  - **"Price a student pays for one session"** and **"The branch's part of each student's payment"**, with a line that follows what you type: "Student pays EGP 100. Branch EGP 20, teacher EGP 80." No calculation changed.
+  - **KayEdu can change the Owner of a center** with a link. Nothing happens until the new Owner accepts. Until then it can be cancelled, or the link replaced.
+  - **Suspend** and **Reactivate** are buttons, with a reason and a list of what stops.
+  - **Explore and Discover show the same branches:** listed, and being set up, active or in grace.
+  - **A teacher's profile opens with "No open classes yet".** A hidden one opens only for its own teacher, with a line that says it is hidden.
+  - **The Audit trail speaks:** "Mona changed the price of Physics · Grade 10 from EGP 80 to EGP 100", with a link to the class. **A branch never sees that KayEdu came in.**
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the answer says how many entries were added, and how many could not be.
+  - 2: one component types a cut everywhere, so the words cannot differ again. The line starts with "For example" until a price and a part are typed.
+  - 3: at most 10 open requests **for each branch**, because each branch has its own catalog. The number is on `/admin/limits`.
+  - 4: a name that is already in the catalog, or already asked for, is refused at once. "Added" only warns when nothing has that name. A center cannot withdraw a request.
+  - 5: the link is KayEdu's. No branch sees it or can revoke it. One change can wait for each center.
+  - 6: every Owner is told, the one before too.
+  - 7: an Owner who also teaches there stays a teacher. With two Owners, you choose which one is replaced.
+  - 8: when no Owner ever joined, the new link replaces the first invitation. If you cancel it, start again.
+  - 9: Reactivate always makes the branch Active. The reason is for KayEdu only. Billing's own Suspend asks for none, and the page says so.
+  - 10: a branch that turns its listing off stays on Discover for its own students only (your decision; see "After the review").
+  - 11: a profile with nothing open names no branch.
+  - 12: a class edit now stores the values before and after (ids, numbers, yes or no; never a typed text). The shares of a payment show only to who may see profit. An invited person's email is never shown.
+  - 13: what KayEdu decided about a branch (suspended it, renamed it) stays on the branch's trail, by "KayEdu", never by a person's name.
+- Migration: `20270101120000_bug4_catalog_requests_owner_change`: four new tables with RLS on, five kinds of notice. No table that existed gained a column, and no row was changed. Applied to staging and then dev. Both match the schema. The code on Vercel does not know the tables and is not affected.
+- Seed: none needed. Not run.
+- Student pages, questions to the database before → after, on a local database (two branches with 12 classes and 12 revisions each):
+
+| Page | Before | After |
+|---|---|---|
+| Discover → Classes | 28 | 28 |
+| Discover → Revisions | 28 | 28 |
+| Discover, one branch | 35 | 35 |
+| A teacher's profile | 72 | 72 |
+| My requests | 12 | 12 |
+
+  These are the questions of the page's own data, without the menu and the bell, which did not change. So they cannot be compared with BUG3's table.
+- Checks run:
+  - `tsc`, `eslint` (0 errors; 1 old warning in a file BUG4 did not change, and those of the scratch files in `tmp/ui1`, which git ignores), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:catalog` 221, `check:branches` 68, `check:notifications` 314, `check:admin` 429, `check:permissions` 211, `check:security` 96, `check:isolation` 72, `check:public` 129, `check:student-portal` 295, `check:audit-retention` 43, `check:people` 327: none failed.
+  - Also, because this touches them: `check:workspaces` 557, `check:assessments` 563, `check:parent` 238, `check:approvals` 218, `check:class-creation` 211, `check:workbooks` 206, `check:assistants` 196, `check:session-lifecycle` 190, `check:phone-match` 153, `check:class-periods` 152, `check:payments` 150, `check:account` 149, `check:enrollment` 135, `check:phone-verification` 135, `check:reception` 129, `check:settlements` 128, `check:rooms` 124, `check:one-off-sessions` 120, `check:analytics` 100, `check:export` 98, `check:teacher-portal` 86, `check:timezone` 84, `check:visibility` 68, `check:classes` 63, `check:payment-methods` 52, `check:ratings` 22, `check:config` 22, `check:filters` 18, `check:gate-fixtures` 14, `check:rls`: none failed.
+  - **The new tests catch what they are for:** 18 rules were broken on purpose, one at a time, in copies of the code. A gate failed for 17. The last was a gap in a test (it did not look at the invitation after a cancel), closed now.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug4-cases.ts` and `scripts/lib/bug4-audit-cases.ts`, used by eight gates, with every case the prompt asks for: an owner change accepted twice and at the same moment, and accepted while it is cancelled; a center never without an Owner; every audit action with its own sentence in English and Arabic, and nothing stored that no sentence says; no support row on the branch's pages, notices or export. A new audit action with no sentence now fails `check:audit-retention`.
+  - Written, not run: `e2e/admin.spec.ts` (Suspend and Reactivate with a reason; the audit in words), `e2e/owner.spec.ts`, `e2e/reception.spec.ts`, `e2e/workspaces.spec.ts` (the new cut field).
+- Assertions changed, old → new:
+  - **OLD → NEW 1**, in `check:public` and `check:student-portal`: "only ACTIVE and GRACE are listable" → "only ONBOARDING, ACTIVE and GRACE"; an ONBOARDING branch is now in the list, in the filter, opens by its address and shows its logo.
+  - **Note 22, "one rule for both"**, in `check:student-portal`: "Discover's branch page reads an accessible branch's location, listed on Explore or not" → "reads a listed branch's location, and nothing of an unlisted one". The note asks for it, but the OLD → NEW list does not name this line. See For review 1.
+  - Not protected, the same meaning: `check:catalog` counts 6 admin actions, not 5 (the new one also asks "is this a KayEdu admin?" first); `check:workspaces` and `check:branches` use the new name of Discover's list, and the one about the teacher's directory now reads the list the directory really uses.
+  - OLD → NEW 2, 3 and 4 needed no change to a test: none tested the old rule. The new rules have tests of their own.
+- Docs changed: `docs/00` (§2, §4.1, §4.3, §4.4, §4.7, §5.1), `01`, `02`, `03`, `04` (§24 new), `13`, `dev-accounts.md`, `CLAUDE.md` (working rule 7; rules 3, 6, 7 and 13), this log. **The Privacy page changed in both languages:** what a branch writes to KayEdu, a change of Owner, a suspension, that KayEdu may look at a branch without telling it, and when a teacher's profile is public.
+- Manual checks (English and Arabic, light and dark, 375 and 1366 wide):
+  1. Settings → Academic catalog → **Add from the catalog** on Subjects: tick three and add. Expected: one message, "3 entries added", and the ones already there are ticked and marked.
+  2. **Ask for a missing entry**: a subject, both names, why. Expected: "Waiting for KayEdu". As the KayEdu admin: a notice, and **Requests (1)** on Catalog. Press **Ask for changes** with a message. Back at the center: a notice, the message, **Edit and send again**. Then answer **Added**. Expected: the whole exchange is there, on both sides.
+  3. Ask for a subject that is already in the catalog. Expected: refused, next to the name.
+  4. New class: type a price of 100 and an amount of 20. Expected: "Student pays EGP 100. Branch EGP 20, teacher EGP 80." Change to a percent, 25. Expected: 25 and 75. Look at the same words in New session, New workbook (one copy) and codes (one card).
+  5. `/admin/organizations/[id]` → **Change Owner**, with a second email of yours, "Stays with another role", Manager, one branch, a reason. Expected: a link, and nothing changed at the center. Open the link with that email and accept. Expected: the new Owner is in; the old one is signed out, comes back as Manager at that branch only, and has a notice.
+  6. The same with **Cancel the change** before accepting. Expected: the link says it is no longer valid, and nothing changed.
+  7. As the center's Owner, while a change waits: Users & Roles. Expected: nothing about it.
+  8. `/admin/centers/[id]` → **Suspend branch**. Expected: a list of what stops, and it asks why. Then `/admin/centers` → **Suspended (n)**. Expected: the branch is there. **Reactivate branch**. Expected: Active.
+  9. Create a new center and open Explore signed out. Expected: its branch is there at once. Turn off "List this branch on Explore". Expected: gone from Explore, and from Discover for everyone but its own students (see "After the review").
+  10. Add a teacher with a login and no class, sign in as them → Profile → **View public profile**. Expected: the page, with "No open classes yet". Hide the profile and open it again. Expected: a line says it is hidden. Signed out: page not found.
+  11. Change a class's price, then open the Audit trail. Expected: who, the class as a link, and from what to what. Do the same for a void, an attendance correction, a role and a permission.
+  12. As the KayEdu admin, open a branch's page, and once in support mode. Then as its Owner: the Audit trail, the notices, the dashboard. Expected: nothing about it. `/admin/audit`: both are there.
+- For review:
+  1. **An unlisted branch and its own students:** answered. They keep it on Discover; see "After the review" below.
+  2. **After the merge, branches still being set up appear on Explore.** On dev that is one branch (on staging, three). Turn off the listing of any that should wait.
+  3. **The branch is not told when KayEdu looks at it.** The Privacy page and the lawyer's document (question 14) now say so openly.
+  4. **Older audit rows say less.** They hold less, and nothing is guessed: "changed the class", with the names of the fields. New rows say from what to what.
+  5. **The center's requests to KayEdu are not in the Owner's Excel file.** They are a conversation with KayEdu, not the branch's records.
+  6. **The link for a new Owner is sent by you.** The app sends no email yet.
+
+### After the review — an unlisted branch and its own students (27 Dec 2026)
+
+- Status: done. BUG4 was already committed (`fc77b61`), so this is a second change on top of it, staged. BUG5 was not started.
+- What changed:
+  - **With "List this branch on Explore" off, the branch stays on Discover for its own students:** anyone with an active student record there. Its page, classes, teachers and revisions work as before BUG4, with the same blocks, and they can request a class or book a session. "Book again" in My requests works for them too.
+  - **For everyone else it does not exist:** a guest, another branch's student, a student whose record there is no longer active, a parent of its student. A direct address is "page not found". **A direct request or booking now answers "not found" too**; before, someone who knew the ids could still send one.
+  - A suspended, archived or deleted branch is hidden from everyone, its own students too.
+  - The setting says: "On by default, also while the branch is still being set up. Off: only your own students see this branch in KayEdu." In English and Arabic.
+  - The line a teacher sees on their own profile when no branch of theirs is listed no longer says "Only you": those branches' own students can open it now.
+- One rule, one place: `discoverableBy`, beside `LISTED_BRANCH` in `lib/db/platform.ts`. Explore's rule did not change.
+- Student pages, questions to the database, on a local database (two branches with 12 classes and 12 revisions each):
+
+| Page | Before this fix | After | After, one branch unlisted, asked by its own student |
+|---|---|---|---|
+| Discover → Classes | 28 | 28 | 28 |
+| Discover → Revisions | 28 | 28 | 28 |
+| Discover, one branch | 35 | 35 | 35 |
+| A teacher's profile | 72 | 72 | 72 |
+| My requests | 12 | 12 | 12 |
+
+  The two buttons (request a class, book a session) ask the rule first, which is two more questions on the press, not on the page.
+- Migration: none. Seed: none.
+- Tests: new cases in `scripts/lib/bug4-cases.ts` (`ownStudentListingCases`, run by `check:student-portal`). For each person (own student, another branch's student, a student with an inactive record, a parent, someone with no record, a guest) they ask what every Discover page reads, and run the two real actions by direct call. Also: blocks, suspended, archived, deleted, a private workspace, and a record that stops being active. `check:public` gained three: the setting's text, that every Discover page and action says who is asking, and that no student page writes the rule again.
+  - The rule was broken on purpose in 8 ways, in copies of the code. A gate failed for each.
+- **Protected assertions: none changed.** One test changed only its person: "My requests offers no link that leads nowhere" was asked for the branch's own student, whose link now works. It is asked for someone with a booking and no record there. Its words and its expected answer are the same, and a new test next to it says the own student keeps the link.
+- The test name you approved is changed in `scripts/public-check.ts`; the check itself is not.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 434, `check:rtl` 7, `check:messages` 87. On a local database: `check:public` 132, `check:student-portal` 317, `check:isolation` 72, `check:enrollment` 135, `check:security` 96, and, because they read the same functions, `check:branches` 68, `check:workspaces` 557, `check:approvals` 218, `check:parent` 238. None failed.
+- Not run: `check:all`, e2e. Nothing was looked at in a browser.
+- Docs changed: `docs/00` (§4.3, §4.7, §5.1), `01`, `02`, `03`, `04`, `13`, `dev-accounts.md`, `CLAUDE.md` (rule 13), this log. The Privacy page gained one sentence in both languages: an unlisted branch shows its classes and teachers only to its own students.
+- Manual checks (English and Arabic):
+  1. Settings → General: turn off **List this branch on Explore**. Expected: the text under it says who still sees the branch.
+  2. Sign in as a student of that branch → Discover. Expected: the branch, its classes, its revisions and its teachers are there. Request a class and book a session. Expected: both work.
+  3. Copy the address of the branch's page and open it as a student of another branch, then as a parent. Expected: page not found.
+  4. Open Explore signed out. Expected: the branch is not there.
+- For review:
+  1. **Pictures, unchanged:** a signed-in person who already knows a branch's internal id can still load its logo, a class cover or a teacher's photo by its address, listed or not. It was so before BUG4 and staff pages use it. No page gives them that id.
+
+---
+
+## BUG5 — Teachers and students, day to day
+
+- Status: done. BUG4 and its follow-up were committed (`fc77b61`, `b1900d0`) and the tree was clean when this started. BUG6 was not started.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 25. A teacher adds students to their own class or session | Done | It did not exist | A class or a session as a teacher → **Add a student**; Settings → Permissions → Teacher |
+| 26. A student's page, for the teacher | Done | The page listed sessions only | Students → a student → **Classes with you** |
+| 27. The cut, in the session's details | Done | The teacher's page showed only their total | A session as its teacher; the same session as the Owner |
+| 28. Both notes, only the teacher writes | Done | The branch's page showed one note, and staff could write the other | The branch's session page → **Notes** |
+| 29. A student opens a session | Done, the parent too | A session on the schedule was not a link | My schedule, Calendar, a class → a session's title |
+| 30. Sessions tab: Requested | Done | Session requests were only among "My requests" under Classes | Sessions → **Requested** |
+| 31. Tell whoever asked | Done, five were missing | **Proven:** the writers that answer a teacher's request told nobody | The bell, after a request is accepted or declined |
+| 32. Requests in a pop-up | Done | The Branches page drew the whole form inside the card | Branches → **Request a class** |
+
+- What changed:
+  - **A teacher adds a student** by the whole code or the whole phone, or by name among the students they already teach there. Or registers a new one: both names, phone, grade and system. The branch gets a notice. The student shows as not paid.
+  - **Never money.** No payment, price or attendance can be written from these screens. A test follows every file they use.
+  - **Remove from class** ends the enrolment from now on. Past attendance and payments stay. The branch and the student get a notice.
+  - **The price, the branch's part and the teacher's part**, for each student, in a session's details: for its teacher, and for staff who may see profit.
+  - **A session has its own page** for the student and the parent: when, where, who, the note for students, the student's status, the check-in time and what was paid.
+  - **Every answer to a teacher's request sends a notice**, and pressing it opens the list with that request.
+  - Requesting a class or a session at another branch opens a pop-up. What was typed survives a language or theme switch.
+- Note 31, who was told already and who is now:
+
+| Request | Accepted | Declined |
+|---|---|---|
+| Student: join a class | Already | Already |
+| Student: a single session | Already | Already |
+| Student: a revision | Already | Already |
+| Teacher: a new class | **Added** | **Added** |
+| Teacher: a new session, a revision too | **Added** | **Added** |
+| Teacher: move a session | **Added** | **Added** |
+| Teacher: cancel a session | **Added** | **Added** |
+| Teacher: end a class | **Added** | **Added** |
+| The branch changed something (AA14) | Already, with the confirm step | Already |
+
+- Decisions taken (the full text is in `docs/00` §5.1):
+  - 1: the permission is on for the Teacher role at every branch, and is not one of an assistant's rights.
+  - 2: finding needs a press on **Find**, not typing alone. 60 codes or numbers an hour for each teacher; 120 adds and removals an hour. Both are on `/admin/limits`. The result never shows a phone.
+  - 3: for a new student everything is required. A phone that is already on a student of that branch shows that student instead.
+  - 4: a student added to one session gets a confirmed booking. The desk checks them in and takes the money. It works until the session ends, also while it runs.
+  - 5: a clash with the student's other classes is not asked. **Staff are not asked either when they add a student,** so the rule is the same.
+  - 6: the student who is added is not told; the class is on their schedule at once. The one who is removed is told.
+  - 7: the parts are of the full price. A discount shows on the payment. A session that has ended shows what its payments froze.
+  - 8: notes that staff wrote before stay as they are.
+  - 9: a teacher who accepts the branch's changed version is not told about their own answer. A decline does not say that they were blocked.
+  - 10: a correction from Present to Late does not move the check-in time. A session the branch added after its day shows none. In a private class a student sees no money, as before.
+  - 11: requests about a class stay under Classes → My requests.
+  - 12: after a removal, the teacher keeps the student's page only while there is a class or a past session together.
+  - 13: each branch keeps its own draft.
+- Migration: `20270102090000_bug5_teacher_adds_students`: seven kinds of notice, and one permission row for each existing branch. Applied to staging and then dev; both match the schema.
+
+| Database | Branches | Rows of the new permission, before → after | All permission rows, before → after |
+|---|---|---|---|
+| Staging | 25 | 0 → 25 | 2300 → 2325 |
+| Dev | 6 | 0 → 6 | 552 → 558 |
+
+  No other row changed, and no private workspace got one. The code on Vercel ignores a permission it does not know, and no notice of a new kind exists until this code runs.
+- Seed: nothing to add. A new branch gets the permission with the others, and the seeded requests (Mona's move, Hesham's changed session) fill the new tab. `docs/dev-accounts.md` says what to try. Not run.
+- Student pages, questions to the database before → after, on a local database (two branches with 6 classes and 36 sessions each). These are the page's own, without the menu and the bell:
+
+| Page | Before | After |
+|---|---|---|
+| My schedule | 52 | 52 |
+| My schedule, one day | 52 | 52 |
+| Calendar | 41 | 41 |
+| My classes, one class | 18 | 18 |
+| A session (new) | none | 23 |
+| Parent: schedule | 41 | 41 |
+| Parent: calendar | 23 | 23 |
+| Parent: a class | 14 | 14 |
+| Parent: a session (new) | none | 20 |
+
+- Checks run:
+  - `tsc`, `eslint` (0 errors; one old warning in a file BUG5 did not change, and those of the scratch files in `tmp/ui1`, which git ignores), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87: pass.
+  - On a throwaway local database, the gates of the prompt: `check:permissions` 222, `check:security` 105, `check:isolation` 83, `check:teacher-portal` 143, `check:student-portal` 345, `check:enrollment` 144, `check:approvals` 237, `check:notifications` 314, `check:parent` 247, `check:assistants` 199: none failed.
+  - Also, because this touches them: `check:workspaces` 557, `check:admin` 429, `check:people` 327, `check:reception` 129, `check:class-creation` 211, `check:session-lifecycle` 190, `check:export` 98, `check:account` 149, `check:public` 132, `check:assessments` 563, `check:one-off-sessions` 120, `check:classes` 63, `check:audit-retention` 43, `check:filters` 18, `check:gate-fixtures` 14, `check:timezone` 84, `check:visibility` 68, `check:performance` 6, `check:settlements` 128, `check:payments` 150, `check:catalog` 221, `check:branches` 68, `check:class-periods` 152, `check:phone-verification` 135, `check:phone-match` 153, `check:workbooks` 206, `check:analytics` 100, `check:ratings` 22, `check:config` 22, `check:rooms` 124, `check:card-layout` 136: none failed.
+  - **The new tests catch what they are for:** 18 rules were broken on purpose, one at a time, in copies of the code. At first two got through because a case was missing (**Find** on another teacher's session, and another student's attendance), and a third because the database rows already protect it twice. All three have a test now, and a gate fails for each of the 18.
+  - The server code of each changed page of the student, the parent, the teacher and the branch was run once on the local database, with the texts replaced by their keys: no error.
+- Not run: `check:all`, e2e, the seed, and no gate on staging or dev (the rules of the batch). Nothing was looked at in a browser: that is the list below.
+- Tests written:
+  - Run: `scripts/lib/bug5-cases.ts`, used by nine gates, with the three cases the prompt asks for: a teacher cannot reach a student by part of a name, another branch's code or another teacher's class; no money writer is reachable; a parent opens a session only where GO3B allows.
+  - Written, not run: `e2e/teacher.spec.ts` (the Requested tab; the two pop-ups; new: a teacher adds a student by code, and the student opens the session), `e2e/student-notes-parents.spec.ts` (the note on the session's own page).
+- Assertions changed:
+  - `scripts/student-portal-check.ts`, two about the note for students: "for everyone (the teacher and branch staff alike)" → "for the session's own teacher too", and the wrong-branch case now has a teacher. Staff no longer write it (OLD → NEW 2).
+  - `scripts/lib/bug3-cases.ts`, "every action that registers one does it once for each form": two actions → three, each by name (OLD → NEW 1).
+  - `scripts/design-check.ts`, not a protected one: a draft's name can be a prop, and a page that only redirects needs no title and no Back.
+  - "A teacher never sees the branch's part" (OLD → NEW 3) had no test. There are new ones for who sees it.
+- Docs changed: `CLAUDE.md`, `docs/00` (§3, §4.2, §4.3, §5.1), `docs/01`, `docs/02` (§2, §6, §11.2), `docs/03`, `docs/04` (§11.65, §25 new), `docs/06`, `docs/13`, `docs/dev-accounts.md`. **The Privacy page, in both languages:** what a teacher can find and register, and what a student and a parent now see. The Owner's export needs nothing new: BUG5 keeps no new kind of record.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `teacher.downtown@…`, open a class → **Add a student**. Type a student's whole code. Expected: name, code, grade and system, no phone. **Add**. Expected: "Added", and the student is in the class.
+  2. The same with one digit less. Expected: a line asks for the whole code or number. Type the name of a student Mona does not teach. Expected: "No student found".
+  3. **Register a new student**, with the phone of a student of this branch. Expected: that student is shown, and nobody is registered. Then a new phone. Expected: registered and added.
+  4. As `manager.downtown@…`, open the bell. Expected: one notice for each act above. Open the class: the student is there, not paid.
+  5. Open one of Mona's sessions → **Add a student**. As `receptionist.downtown@…`, open it at the desk. Expected: the student is under booked, not arrived. Check them in and take the payment.
+  6. As Mona, open that student → **Remove from class**. Expected: a question that says what stays; then the class is gone from the card and the past sessions are still there. Sign in as the student. Expected: a notice.
+  7. As `owner.center60@…`, Settings → Permissions: switch off **Add and remove students in own classes**. Expected: Mona has neither button.
+  8. A session as its teacher, then as the Owner, then as a receptionist. Expected: price, the branch's part, the teacher's part for the first two, nothing for the third. A session with a paid student that has ended shows the same numbers as its receipt.
+  9. As `teacher.downtown@…`, write both notes on a session to come. As the manager, open it. Expected: both notes, no field to write in.
+  10. As `student.downtown@…`, open a session to come and a past one, from the schedule, the calendar and the class. Expected: the note for students, the status, the check-in time and the payment; never the other note.
+  11. The same as `parent.family@…`. Then change the `child` in the address to another id. Expected: page not found.
+  12. As `teacher.shared@…`, Sessions → **Requested**. Expected: the session Downtown changed is first. Decline a request of Mona's as the manager. Expected: Mona gets a notice, and pressing it opens the list.
+  13. As `teacher.downtown@…`, Branches → **Request a class** at Nasr City. Expected: a pop-up. Type something and switch the language. Expected: it opens again with what was typed.
+- For review:
+  1. **A teacher can check whether a phone number belongs to a student of their branch.** They then see the name, code, grade and system. That is what note 25 asks for, with a limit of 60 an hour and a switch for the Owner. The lawyer's paper (`docs/13`, section 7) now asks whether a phone should be allowed at all, or only a code.
+  2. **A confirmed place on a one-time session now shows on the student's schedule**, whoever made it. Before, only a class's session or a revision did, and note 25 would have been invisible to the student.
+  3. Number 3 of "Needs your approval": approved and done, see the follow-up below.
+
+### BUG5 follow-up (28 Dec 2026) — a parent never sees a private class's room
+
+- Status: done. BUG5 itself is committed (`f33fd8b`). BUG6 was not started.
+- Asked by the founder: answer to number 3 of "Needs your approval". Decision D-BUG5-14.
+- Where a parent could see it, and now:
+
+| Place | Before | Now |
+|---|---|---|
+| Schedule | The room's name | No room |
+| Calendar, the list of a day | The room's name | No room |
+| Session page | No room (BUG5) | The same |
+| Classes and a class page | Never had a room, at a branch either | The same |
+| Notices | No text or data of a notice has a room | The same |
+| Prints | A session's two prints have a room, and do not open for a parent | The same |
+
+- The name is left out on the server, so it is not in the data sent to the browser either. A branch's rooms show as before. No question to the database was added.
+- Migration, seed, texts: none.
+- **The protected test, OLD -> NEW** (`scripts/workspaces-check.ts`, "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)"). Its name and its three checks on real payments did not change. Only the last condition did:
+  - Old: `!/selected\.workspace/.test(read("app/[locale]/(parent)/parent/page.tsx"))`. The parent's schedule never asks whether the place is a private class.
+  - New: `!/selected\.workspace|hideRoom/.test(moneyPart)`. `moneyPart` is the same file without three exact pieces of code, the ones that hide the room: `{ hideRoom: selected.workspace }`, `{ hideRoom }: { hideRoom: boolean }`, and `roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),`. The schedule may ask it for the room alone. The question anywhere else, by the old name or the new one, still fails.
+- **Proof that it is as strict.** The money rule was broken on purpose, one way at a time, in copies of the code. Old test: on the code as it was. New test: on the code as it is.
+
+| What was broken | Old test | New test |
+|---|---|---|
+| The paid amount hidden on a private class | Fails | Fails |
+| The purchases hidden for a private class | Fails | Fails |
+| Another student's payment is read | Fails | Fails |
+| The payment is read without its branch or workspace | Fails | Fails |
+| A share goes out with the amount (caught by the test just before it) | Fails | Fails |
+| The amount hidden through the new `hideRoom`, on a session to come | Not possible before | Fails |
+| The same, on a past session | Not possible before | Fails |
+| `selected.workspace` read under another name | Not run | Fails |
+
+- **Case added:** `parentRoomCases` in `scripts/lib/bug5-cases.ts`, run by `check:parent` (13 checks, English and Arabic). It runs the real parent pages and searches **everything they send to the browser** (`scripts/lib/page-output.ts`, new). A parent of a private class's student gets no room name; a parent of a branch's student sees the class's room and a session's own; both see what the child paid. On the code before the fix it failed, and named the schedule and the calendar only. With the fix removed from the schedule or from the calendar, or with a branch's room hidden too, it fails again. The session page has two guards since BUG5: with one off nothing reaches the parent and this case still passes (`check:student-portal` fails for the reader's own), with both off it fails.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87. On a throwaway local database: `check:parent` 260, `check:workspaces` 557, `check:student-portal` 345, `check:isolation` 83, `check:notifications` 314: none failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev; nothing looked at in a browser.
+- Docs changed: `docs/00` (§4.5, D-BUG5-14), `docs/02` (§11), `docs/03`, `docs/04` (§25.4). The Privacy page and `docs/13` never said that a parent sees a room, so they stay as they are.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As a parent whose child is in a teacher's private class, choose that class's place. Schedule, then Calendar and a day with a session. Expected: teacher, time and what was paid; no room.
+  2. Choose a branch of the same child. Expected: the room shows as before.
+- For review: number 4 of "Needs your approval", found while testing this.
+
+---
+
+## BUG6 — Plans, contact, premium exams, workspace limits
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 39. Plans and contact | Done | The premium price was a number typed in Billing, and nothing in the app said how to reach KayEdu | `/en/kayedu#plans`, `/en/contact`, `/en/admin/billing` |
+| 40. Exams and homework are premium | Done | Only private workspaces asked for premium | `/en/teacher/assessments` as `teacher.downtown@…` |
+| 41. 25 workspaces, 100 with a yearly plan | Done | One limit for everybody | `/en/teacher/workspaces`, `/en/admin/limits` |
+
+- What changed:
+  - **What is KayEdu has a Plans section**: Center, EGP 1,000 for 1 month and EGP 5,000 for 6, with the first month free; Premium teacher, EGP 180, 800 and 1,500 for 1, 6 and 12 months. Each has **Contact KayEdu to buy**.
+  - **A Contact us page**, linked from the footer of every public page beside Terms and Privacy. A short form writes the message; **Open my email app**, **Open in Gmail** or **Copy the message** sends it to kayyalisoft@gmail.com. KayEdu's server receives nothing and stores nothing, and the page says so.
+  - Every place that says to contact KayEdu about premium now has a button that opens that page with the premium package chosen.
+  - **Billing:** a premium payment is 1, 6 or 12 months, with the price filled in and still editable. The old "Premium price per month" setting is gone. Payments already recorded did not change.
+  - **Making an exam or homework needs premium**, at a center too, for the teacher and for their assistant. The page explains it. Nothing is lost: published ones run to their end, a student in the middle of one finishes it, results and marking stay open to the teacher, and drafts wait, locked.
+  - **25 active workspaces with premium, 100 with a yearly plan.** Whoever is over keeps them all and cannot add more. The message says how to get 100.
+  - **A yearly plan** comes from a 12-month payment, or from a tick when an admin gives premium. It shows as a Yearly badge in Billing and Account.
+- Decisions taken (D-BUG6, in full in `docs/00` §5.1):
+  1. **D-BUG6-1.** All prices are in `lib/plans.ts`. Any number of months but 1, 6 or 12 is refused on the server. The database's price setting is left there, unused. "Expected per month" counts a yearly account at EGP 125 and any other at EGP 180.
+  2. **D-BUG6-2.** "Yearly" is a date of its own beside the premium's end, so a month added later does not end the yearly part early. A new grant starts again; a revoke ends it; voiding a payment changes nothing.
+  3. **D-BUG6-3.** One check, inside each write's own transaction, for create, save, publish, take back, extend and delete. Marking needs no premium, in a private workspace too. An assistant's access ends with the premium, as before, marking too.
+  4. **D-BUG6-4.** Opening an archived workspace counts as adding one. What is KayEdu states 25 and 100 from the code, because that page is made ahead of time: if you change the limits in the admin, change `lib/plans.ts` too.
+  5. **D-BUG6-5.** Name and phone are needed; the center's name for a center's package; the email only if they want an answer there. A message too long for an email app is copied, and the email opens with "paste it here".
+  6. **D-BUG6-6.** One address (`lib/legal.ts`) and one button. The two notices about premium ending open Account, which has the button.
+  7. **D-BUG6-7.** The Privacy page now says that emails reach a Gmail mailbox and are kept there.
+  - **There is no "copy an exam" in the app**, so the "copy" of note 40 had nothing to lock.
+- Migration: `20270103090000_bug6_premium_plan`, one nullable column, applied to staging and dev. Counts, before and after:
+
+| | Accounts | With premium | Premium payments | Yearly after |
+|---|---|---|---|---|
+| Staging | 244, 244 | 1, 1 | 1, 1 | 1 (its payment is for 12 months) |
+| Dev | 221, 221 | 3, 3 | 3, 3 | 1 (the one with a 12-month payment) |
+
+  The code now on the Vercel site does not know the column and works as before. On both databases every teacher who has an exam already has premium, and nobody has more than 25 workspaces, so nothing locks for anyone today.
+- Seed: files updated, not run. `teacher.premium`'s payment is the 12-month package, EGP 1,500. Every seeded exam was already hers, so none moved. **Staging and dev need no reseed.** Only `seed:verify` will ask for the new price until the next one.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl`, `check:messages`: passed. On a throwaway local database: `check:assessments` 581, `check:assistants` 199, `check:workspaces` 567, `check:admin` 451, `check:permissions` 228, `check:security` 105, `check:account` 153, `check:public` 163; also, because the change touches them, `check:notifications` 314, `check:audit-retention` 43, `check:student-portal` 345, `check:export` 98, `check:config` 22, `check:gate-fixtures` 14 and `check:rls`: none failed.
+- **The three contact buttons were tested in a headless browser**, on a local production build with the security policy on: English and Arabic, 1366 and 375, light and dark, 60 checks, none failed. Email app: the link is right and nothing stops it (no real email app was opened). Gmail: the new tab gets the whole message (Gmail itself was not contacted). Copy: the clipboard has it. The page sent no request with anything typed in it.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. No other page was looked at in a browser.
+- Tests written, and run: `scripts/lib/bug6-cases.ts`. The exam cases run the pages' own Server Actions, as the teacher and as the assistant, with premium ended and with none; a student in the middle of an attempt saves and hands in after it ends. The 26th and the 101st workspace are in `check:workspaces`. The rules were broken on purpose, one at a time (the premium check, the workspace limit, the yearly date, a request added to the form), and the tests failed each time.
+- Written, not run: `e2e/contact.spec.ts` (new); a free teacher's locked page in `assessments.spec.ts`; the Plans section in `kayedu.spec.ts`; Contact us in the footer in `legal.spec.ts`; the filled-in price in `admin.spec.ts`. The e2e exams are now `teacher.premium`'s (`assessments`, `assessment-essays`, `assessment-results`).
+- Assertions changed, OLD → NEW, all three allowed by the prompt:
+  1. **Exams in center classes are free → need premium.** `check:admin`, "requirePremium is called only from the assistant and workspace actions": exams join the list. The teachers of `check:assessments` and `check:notifications` are given premium; their assertions did not change. `check:assistants` and `check:permissions` needed no change of an old assertion.
+  2. **100 workspaces with premium → 25, or 100 with a yearly plan.** `check:workspaces` §9: the 100 and 101 cases now run on a yearly plan, and the 25 and 26 cases are new.
+  3. **One price times months → the packages.** `check:admin`: the price setting's own test became the packages; the second payment is 6 months, not 2; "Expected per month" is EGP 180; Billing has 5 actions, not 6; the removed price writer left the list of actions refused to others. `seed:verify`: EGP 1,500.
+  - Not an old assertion: `check:audit-retention`'s list of values already said elsewhere gained the yearly date, for the revoke row, beside the premium's own two dates.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04` (§20.1 new), `06`, `13`, `dev-accounts.md`, `staging.md`, `CLAUDE.md` (rules 6 and 10, conventions). The Privacy page in both languages. The backlog has nothing new.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. Signed out, open **What is KayEdu** and press **Plans**. Expected: two cards, five prices, "First month free" on Center only.
+  2. **Contact KayEdu to buy** on Center, 6 months. Expected: Contact us with that package chosen and a field for the center's name. Press a button with nothing filled in. Expected: it says what is missing.
+  3. Fill it in and press each of the three buttons, on a computer and on a phone. Expected: your email app, Gmail in a new tab, and a copied message, each with the subject and every detail. Send yourself one in Arabic.
+  4. As `teacher.downtown@…`, open **Exams & homework**. Expected: why it is locked, **Contact KayEdu** and **See plans**, no button to make one. Open a session of hers. Expected: the same on its exams card.
+  5. As `teacher.premium@…`, make an exam and publish it. Expected: as before.
+  6. As the admin, end that premium in **Teachers**, while a student has the exam open. Expected: the student goes on and hands in; the teacher opens Results and can mark; her draft opens but cannot be changed. Give the premium back.
+  7. **Billing → Record premium payment.** Expected: 1, 6 and 12 months; the amount follows; it can be changed. Record 12 months for a teacher without premium. Expected: a **Yearly** badge, and up to 100 workspaces on their Workspaces page.
+  8. **Teachers**: give premium with **Yearly plan** ticked. Expected: the same badge. **Limits**: two numbers, 25 and 100.
+  9. Account → Premium as any teacher. Expected: exams and homework first in the list of what premium adds.
+- For review:
+  1. *Decided and done, see "BUG6 follow-up".* **A yearly plan can be renewed only in its last month or so.** Premium cannot reach more than 400 days ahead (an old rule), so a 12-month payment is refused while more than about 35 days are left. Tell me if a teacher should be able to renew earlier.
+  2. **The site your team uses still runs the old code** on the dev database. Until `dev` is merged, exams stay free there, and a 12-month payment recorded there is not marked yearly. Mark it after the merge, in **Teachers**.
+  3. *Decided and done, see "BUG6 follow-up".* **Deleting a draft is locked too.** Note 40 says "create, edit, publish or copy"; I counted deleting and extending the closing time as editing. The teacher sees the draft, and nothing else.
+  4. **A Gmail mailbox will hold names and phone numbers** of people who write to you. The lawyer's paper has the question (section 6, 10b).
+
+### BUG6 follow-up (28 Dec 2026) — early renewal, and two things that still work without premium
+
+- Status: done. BUG6 was already committed (`343915a`) when this started, so this is a commit of its own. BUG7 was not started.
+- What changed:
+  - **Any plan can be renewed early.** The new months start the day after the current ones end. With a full year left, 1, 6 or 12 more months are accepted; anything past two years from today is refused, and nothing is written.
+  - **The 100 workspaces stay to the last minute of the paid year**, also when a shorter plan was added after it. It already worked so; it now has its own tests.
+  - **Without premium a teacher can still give more time** to a published exam or homework that is open. Nothing else about it can change, and a closed one stays closed.
+  - **Without premium a teacher can delete a draft.** A published one follows the old rules.
+  - **The assistant can do the same two things**, if they may manage exams. They see only drafts and open published ones, and no other page.
+- Decisions taken (in full in `docs/00` §5.1; the three rules are the founder's, the rest is mine):
+  1. **D-BUG6-8.** 400 days became 24 months from today: a yearly plan and one more full plan exactly. The same limit holds for a date you pick by hand in Teachers.
+  2. **D-BUG6-9, D-BUG6-10.** The same single check, asked without premium by these two only. Deleting reads the status under the row's lock and asks for premium again unless it is a draft. An archived workspace still takes neither.
+  3. **D-BUG6-11.** An assistant's whole access ended with the premium, so "the same for his assistant" needed an opening. It gives the exam right alone, whatever else the assistant holds. No results, no marking, no preview. The teacher's name is in the assistant's role list only while something is left to extend or delete.
+- Migration: none. Seed: none. Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 437, `check:rtl` 7, `check:messages` 87: passed. On a throwaway local database: `check:assessments` 600, `check:assistants` 199, `check:workspaces` 572, `check:admin` 464, `check:permissions` 230; also, because the change touches them, `check:security` 105, `check:account` 153, `check:notifications` 314, `check:student-portal` 345, `check:audit-retention` 43: none failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev; no page was looked at in a browser. "By page" in the tests means the page's own Server Actions, and what the real page sends to the browser.
+- Tests written, and run (`scripts/lib/bug6-cases.ts`, `check:workspaces` §9 and §17f): a renewal on the last day and with a full year left, each with 1, 6 and 12 months; two years left and 13 months left; leap years; the billing page's own action; each of the two writes and every refused one, by the teacher and the assistant, by page and by direct call, with premium ended and with none; an assistant who can only review, who was removed, or at a branch that allows none. The rules were then broken on purpose, and the tests failed for each.
+- Written, not run: a free teacher extends and deletes in `e2e/assessments.spec.ts`.
+- Assertions changed, OLD → NEW, only the lines about these rules:
+  1. **At most 400 days → 24 months.** `check:admin` §9 and §12g: 400 allowed and 401 refused became the last day of the two years and the day after; the payment refused as too far is now one with over 13 months left.
+  2. **Extending is refused without premium → allowed while it is open.** The BUG6 cases, and `check:workspaces` §17f.
+  3. **Deleting is refused without premium → allowed for a draft.** The same two. In their place, deleting a published one is still refused.
+  4. The two source checks that counted six writers asking for premium (`check:assessments`, `check:workspaces`): four, and two without.
+  - The old checks that an assistant loses the experience when premium ends pass unchanged.
+- Docs changed: `docs/00`, `02`, `03`, `04`, `dev-accounts.md`, `CLAUDE.md` rule 6. The Privacy page stays true and did not change. On the teacher's Assistants page, the line about ended premium says what is left.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As the admin, **Billing → teacher.premium → Record premium payment**, 12 months. Expected: it is accepted and starts when her year ends. Once more. Expected: refused, "at most 2 years from today".
+  2. End that premium in **Teachers**. As `teacher.premium@…`, open a published exam that is open. Expected: the notice, **Extend**, no Unpublish. Give it more time.
+  3. Open a draft of hers. Expected: read only, with **Delete draft**. Delete it.
+  4. As `assistant.premium@…`. Expected: only **Exams & homework** in the menu, only drafts and open ones, no New exam and no Results. Extend one and delete one.
+  5. Give the premium back. Expected: everything as before, for both.
+- For review: a premium given by hand in Teachers may now also run up to two years, not 400 days.
+
+## BUG7 — Exam sessions and taking an exam
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 33. Exam session | Done | A session could only be regular or a revision, and a revision on a class could not have its own cut | `/en/sessions` → New session; `/en/teacher/sessions` → an exam session; `/en/student/discover?view=revisions` |
+| 34. Calendar colours | Done | Exams had the branch's own colour, close to the blue of Upcoming | `/en/student/calendar`, `/en/teacher/calendar`, `/en/parent/calendar` |
+| 35. Taking an exam | Done | The bar with Previous and Next stopped under the question, so on a short question it was in the middle of the screen | `/en/student/assessments`, start any exam |
+
+- What changed:
+  - **A new session is Regular, Revision or Exam**, one choice, in New session, in the teacher's request and in the approval. An exam session does everything a revision does: length, seats, booking, its own price, and nobody is marked Absent.
+  - **Its own cut.** A revision or an exam on a class can have its own branch cut. Blank means the class's. Before, only a one-time session had one.
+  - **An Exam badge**, orange, with an icon, everywhere a revision has its badge. The tab on Discover and Explore is **Revisions and exams**.
+  - **One online exam can be attached** to an exam session by its teacher, or their assistant, with premium: a new one, or a draft. Only the students checked in to that session can open it, enrolled in the class or not. The server asks at every step.
+  - **Orange on the three calendars** for an exam that is ahead, as a diamond, and with the word. Upcoming stays blue. What is over keeps its status colour.
+  - **The exam screen:** the time and the progress stay at the top, Previous and Next at the bottom of the screen. Answers are larger, the list of questions shows which are answered, and the last step says what is missing before Submit.
+  - **The owner's Excel file** says "Exam", and a session's own cut.
+- Decisions taken (D-BUG7, in full in `docs/00` §5.1):
+  1. **D-BUG7-1.** One rule for a revision and an exam, so they cannot drift apart. Requests sent before this still read as what they were.
+  2. **D-BUG7-2.** The own cut is for revisions too, since note 33 says "as for a revision". If the branch approves a request with a cut of its own, the teacher confirms it first.
+  3. **D-BUG7-3.** The session's own teacher attaches, a substitute too. Only a draft is attached, moved or taken off. On a one-time session the exam has no class to go back to, so it is moved or deleted.
+  4. **D-BUG7-4.** Checked in means Present or Late. If staff take a check-in back, the exam closes for that student, also in the middle of it. What was saved stays and is graded at the end.
+  5. **D-BUG7-5.** The student's and the parent's session page says there is an online exam, before the check-in too, without its name. No notice is sent at check-in.
+  6. **D-BUG7-6.** A rescheduled session takes its exam with it, and the exam's times move by as much, unless a student has started.
+  7. **D-BUG7-7 … -9.** The orange, and the layout of the exam screen.
+- Migration: `20270104090000_bug7_session_kind_exam` (the enum value alone), then `20270104090100_bug7_exam_session` (one nullable column with a unique index, one column made nullable, two CHECKs, and one CHECK stated again for the new kind). Applied to staging and dev. No row changed:
+
+| | Sessions | Revisions | Exams and homework | Without a class |
+|---|---|---|---|---|
+| Staging, before and after | 694, 694 | 2, 2 | 9, 9 | 0, 0 |
+| Dev, before and after | 688, 688 | 3, 3 | 14, 14 | 0, 0 |
+
+- Seed: the seeded requests are written in the new shape; no exam session was added. Not run, and **no reseed is needed**.
+- Student pages: questions to the database, before → after, on a local database with one class, four sessions and one exam:
+
+| Page | No exam session | With an online exam attached |
+|---|---|---|
+| Exams & homework | 13 → 13 | 14 → 16 |
+| One exam | 14 → 14 | 14 → 14 |
+| My schedule | 28 → 28 | 28 → 28 |
+| Calendar | 26 → 26 | 27 → 29 |
+| My requests | 6 → 6 | 6 → 6 |
+| Discover (either tab) | 24 → 24 | 24 → 24 |
+| A revision or exam on Discover | 32 → 32 | 32 → 32 |
+| A session | 21 → 21 | 22 (new) |
+| Parent: schedule | 38 → 38 | 39 → 41 |
+| Parent: exams and homework | 13 → 13 | 14 → 16 |
+| Parent: calendar, a session, one exam | 21, 19, 14, unchanged | unchanged |
+
+  The two more are the exam session and the student's own check-in. They are asked once, however many exams there are, and only when one is attached.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. On a throwaway local database, the named ones: `check:one-off-sessions` 136, `check:assessments` 646, `check:assistants` 204, `check:student-portal` 359, `check:teacher-portal` 143, `check:approvals` 244, `check:public` 163, `check:settlements` 131, `check:export` 99. Also, because the change touches them: `check:parent` 260, `check:workspaces` 572, `check:notifications` 314, `check:permissions` 230, `check:session-lifecycle` 190, `check:enrollment` 144, `check:reception` 129, `check:isolation` 83, `check:security` 105, `check:class-periods` 152, `check:audit-retention` 43, `check:gate-fixtures` 14, `check:payments` 150, `check:catalog` 221, `check:analytics` 100, `check:people` 327, `check:performance` 6, `check:rooms` 124, `check:class-creation` 211, `check:timezone` 84. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser**, so the exam screen's layout is checked from its code only. Please do manual checks 6 to 9 yourself.
+- Tests written, and run (`scripts/lib/bug7-cases.ts`):
+  - An attached exam refuses a student who is enrolled and not checked in, marked Absent, checked in to another exam session, neither enrolled nor checked in, or of another branch: on the list, the page, start, save, "still here", hand in, essays and result, by the page's own actions and by direct call.
+  - A checked-in student who is not in the class takes it to the end. A check-in taken back closes it, and the attempt still ends by itself.
+  - No page and no answer says what is correct before it closes. The same search then finds it on the same page once it has closed.
+  - Two exams attached at once: one wins. The database refuses every wrong shape.
+  - An exam session with its own cut, fixed or a percentage, on a class and one-time, pays the teacher the right amount, also when the class's cut changes later.
+  - A teacher's request, an approval with its own cut, an assistant with and without the right, a reschedule, a delete.
+  - Eight rules were then broken on purpose, one at a time, in copies of the code: the tests failed for each.
+- Written, not run: `e2e/assessments.spec.ts` measures the exam screen at 375, held sideways, on a tablet and on a PC. No other spec needed a change.
+- Assertions changed, OLD → NEW:
+  1. **A session is Regular or a Revision → or an Exam** (allowed 1). `check:reception`: "Enrol in the class" is hidden for an exam too. `check:one-off-sessions`: an old page that ticks "revision" still makes a revision. The request cases (AA14, BUG5) and `seed:verify` say `kind` where they said `revision`. `check:student-portal`: the public list of what a revision's card may show gains one word, which of the two it is.
+  2. **Six writers of exams → seven.** `check:assessments` and `check:workspaces` count the writers that ask for premium: 4 → 5, the new one attaches. It is as strict as before.
+  - "An exam opens for enrolled students" (allowed 2) needed no old assertion changed: an exam that is not attached works as before, and those tests pass as they were.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04`, `05` (entry 29), `13`, `dev-accounts.md`, `CLAUDE.md` (rules 6 and 8, conventions). The Privacy page in both languages: teachers see the students in their classes **and sessions**.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). **Do them on staging or locally, not on the dev database, until `dev` is merged** (see "For review" 1):
+  1. As a manager, **Sessions → New session**, on a class. Expected: Kind of session with three choices. Choose Exam, give it 150 as a price and 60 as the branch's part. Expected: the example under the cut shows 60 and 90.
+  2. Open that session. Expected: an orange **Exam** badge. Check a student in, take the payment, end the session. Expected: nobody is Absent, and Pay teacher gives 90 for each payment.
+  3. As a student, **Discover → Revisions and exams**. Expected: the exam session with an Exam badge; book it.
+  4. As the teacher, with premium, open the session → **New online exam**. Expected: its times are filled in. Publish it. Then as a student who is enrolled and not checked in. Expected: the exam is not in Exams & homework; the session's page says it opens only for students who are checked in. Check them in at the desk. Expected: it is there, and opens.
+  5. Take the check-in back while they are in it. Expected: their next answer is refused, and the exam is gone from their list.
+  6. Take any exam on a phone, upright. Expected: the time at the top and Previous and Next at the bottom of the screen, also on a short question; the button between them opens the list of questions.
+  7. An essay question on a phone, with the keyboard open. Expected: the time is still visible, the page does not zoom, and the bar does not cover what you type.
+  8. The same phone held sideways. Expected: thinner bars, answers two across, nothing hidden.
+  9. A tablet and a PC. Expected: the question in a comfortable width; from a laptop's width the list stands beside it. Go to the last step. Expected: how many are answered and not, then Submit, then a confirmation.
+  10. The three calendars in a month with an exam session. Expected: an orange diamond ahead, "Exam" in the day's list and under the grid; a past one in green, amber or red.
+  11. As a teacher, ask a branch for an exam session with your own price. As the branch, approve it with a cut of its own. Expected: the teacher is asked to confirm.
+  12. As `assistant.premium@…`, open a draft exam of hers. Expected: the same Exam session card.
+- For review:
+  1. **Do not make an exam session on the dev database until `dev` is merged.** The site your team uses runs the old code there, and it cannot read the new kind: pages that list that session would fail. Nothing I ran created one.
+  2. **A revision can now have its own cut** (D-BUG7-2). Tell me if you want that for exams only.
+  3. **Not checked in, the student is told that an online exam exists** (D-BUG7-5), without its name or times. It can be hidden if you prefer a surprise.
+  4. **Change hours on the day does not move the exam's times** (D-BUG7-6). If a session starts late, the teacher gives the exam more time.
+
+---
+
+## BUG8 — Private classes and the teacher's lists
+
+- Status: done
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 36. Long session lists | Done | A private class listed every session of its whole period, and the teacher's Sessions had three long tabs and no date filter | `/en/teacher/sessions`; a workspace → Sessions; a workspace class |
+| 36. Registration link | Done | The link worked until the class ended, and its card was under the students | A workspace class; a workspace session |
+| 37. Workspace students | Done | Each student had up to five buttons, and linking needed an invitation or a code | A workspace → Students → any student; `/en/your-centers` as the student |
+| 38. Earnings in parts | Done | One total mixed everything a teacher earns | `/en/teacher/earnings` |
+
+- What changed:
+  - **Sessions are short.** The teacher's Sessions and a workspace's Sessions open on the next 6 and the last 3 that ended or were cancelled. A private class opens on its next 3 and its last finished one. Each has a from-to filter, and Sessions has a class filter too. The filters stay in the address.
+  - **The registration link** stands above the students, and works for 1 day or 7 days. A link already out keeps its date.
+  - **The students' list has no buttons.** A row opens the student's page: details with Edit, classes, sessions, payments, homework and exams, the parent. Parent code is in a small More menu there.
+  - **Linking is by the phone.** The student confirms the number and presses **That's me**; the parent presses **My child**. The question names the workspace and the teacher. The teacher sees **Linked** after a yes, and nothing before it.
+  - **Edit can change a student's phone now.** It asks the same question as at a branch when the student is already linked.
+  - **Earnings has four parts**, each with its total. The three add up to All together, always. Private classes also shows the money by payment method.
+- Decisions taken (D-BUG8, in full in `docs/00` §5.1):
+  1. **D-BUG8-1.** A workspace asks by the same rules, limits and switches as a branch. A teacher is never asked about their own students. An archived workspace still asks. That's me there gives the account no grade or system.
+  2. **D-BUG8-2.** Nobody is invited and no share code is made any more. An add and an edit do not even look for an account, so the answer cannot give one away.
+  3. **D-BUG8-3.** Edit follows the branch's phone rule: Same student or Wrong person, three changes an hour. A new number also counts on the add limit.
+  4. **D-BUG8-4.** What was already sent still works. A yes, or the record changing hands, ends it. A no declines the invitation.
+  5. **D-BUG8-5, -6.** What the student's page shows, and Parent code in More. The page is the teacher's alone; an assistant has none.
+  6. **D-BUG8-7.** A live session comes first. A session cancelled for a later day is not in "Last": the date filter finds it. Chosen days are listed oldest first, 25 a page. The assistant's copies follow.
+  7. **D-BUG8-8.** 7 days is the default. A link never outlives its session's start or its class's end, as before.
+  8. **D-BUG8-9.** A part with nothing to see reads None, not 0. An assistant still sees no workbooks and no payment methods.
+- Migration: none.
+- Seed: the two invitations it needs are now written as old ones, because an add no longer makes them. Not run, and **no reseed is needed**.
+- Student pages: questions to the database, before → after, for a student whose number is on a center's record, and then on a private teacher's too:
+
+| Page | A center's record only | With a private teacher's record too |
+|---|---|---|
+| Your centers | 18 → 18 | 18 → 22 |
+| After sign-in (select-center) | 10 → 10 | 10 → 10 |
+| My schedule | 29 → 29 | 29 → 33 |
+| Discover | 32 → 32 | 32 → 36 |
+| Notifications | 56 → 56 | 56 → 60 |
+| Account | 106 → 103 | 106 → 114 |
+
+  The four more read the teacher's name. They are asked only while a private teacher's record waits for an answer, and stop once it is answered. Account reads the questions more than once; I did not look into why it now asks 3 fewer in the first case.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. On a throwaway local database, the named ones: `check:workspaces` 604, `check:phone-match` 179, `check:parent` 267, `check:analytics` 107, `check:teacher-portal` 153, `check:assistants` 204, `check:isolation` 87, `check:security` 109. Also, because the change touches them: `check:people` 327, `check:student-portal` 359, `check:notifications` 314, `check:account` 153, `check:public` 163, `check:phone-verification` 135, `check:admin` 464, `check:permissions` 230, `check:approvals` 244, `check:one-off-sessions` 136, `check:class-periods` 152, `check:workbooks` 206, `check:payment-methods` 52, `check:export` 99, `check:rls`, `check:performance` 6, `check:audit-retention` 43, `check:gate-fixtures` 14, `check:filters` 36, `check:timezone` 84. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser.** The new pages were opened by the tests in English and Arabic, which proves what is on them, not how they look.
+- Tests written, and run (`scripts/lib/bug8-cases.ts`):
+  - **GO3's attacks with a private teacher as the attacker, all refused.** They type someone's number as a student's, as a parent's, then edit it: they see their own record only, that person's center is unchanged row by row, and no page of the parent portal shows it to them.
+  - **The same answer either way:** adding and editing a number with an account and one without give the same answer, page and audit rows, by the lib and by the page's own action, also after a "Not me".
+  - That's me moves one record with its class, attendance and payment as they were. My child opens the workspace alone. Two places for parents, by the question and by a code.
+  - Invitations, share codes and parent codes sent before still work; what ends them.
+  - The page: another teacher, another workspace's student and an id that does not exist all get "not found". It holds nothing of the account.
+  - The lists: 6 and 3, 3 and 1, a live one first, the filters, the pages, "how far back", nobody else's class.
+  - The link: 1 day, 7 days, nothing else; one already out works past a week.
+  - The parts add up to All, with refunds and voids; the methods add up to Private classes.
+  - **14 rules were then broken on purpose**, one or two at a time, in copies of the code. The tests failed for each: a teacher asked about their own students, old offers not withdrawn, an invitation not declined, an invitation to the old number left waiting, an add that invites, a parent link that opens everything, seven sessions, a 30-day link, a cancelled session in a class, a voided payment on the page, a total without workbooks, a student of another workspace, a share code made by an action, a colleague's class in the address.
+- Found and fixed on the way: a first version asked 17 more questions of the database on every sign-in, to hide a second card for the same record. It now asks only when an invitation is waiting.
+- Written, not run: `e2e/workspaces.spec.ts` (That's me instead of the invitation, the student's page, an old share code, the short lists, Earnings), `e2e/teacher.spec.ts` (My sessions, the date filter), `e2e/assistants.spec.ts` (Earnings).
+- Assertions changed, OLD → NEW:
+  1. **A workspace student joins by invitation or share code → also by That's me** (allowed 1). `check:workspaces`: "an add invites the account" → "an add writes no invitation and no notice, whoever holds the number"; the invitations its older sections need are sent as before BUG8. There are 8 student and invitation actions in place of 10, and 3 share-code actions in place of 4, so the counts that prove each one takes the person from the sign-in went down with them. `scripts/lib/bug3-cases.ts`: the list of places that make a one-time code has no share code.
+  2. **A workspace is never asked about → it asks too** (allowed 2): `check:phone-match` 1, `scripts/lib/go3b-cases.ts` 1 (`check:parent`), both now checking that it answers for its own record alone. The founder's sentence below, as quoted there.
+  3. **A link lasts until the class ends → 1 or 7 days** (allowed 3): `check:workspaces`.
+  4. **The test BUG1B proposed**, renamed as approved. The check is the same.
+  - Not protected, changed with the screens: `check:teacher-portal`, `check:assistants` and `check:filters` name the new tabs, list and filter. `check:assistants` also forbids the new writers and the new page to an assistant.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04`, `05` (58 delivered, 91 and 92 new), `06`, `13`, `GO-batch.md`, `dev-accounts.md`, `staging.md`, `CLAUDE.md` (rule 4, conventions). The Privacy page in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts. Workspaces: `teacher.premium@…` → **Premium Physics**.
+  1. **Sessions** in the sidebar. Expected: Next sessions (up to 6), Last sessions (up to 3), and the filters above. Choose a from-to and a class. Expected: one list, oldest first; open a session and go back: the filters are still there.
+  2. The workspace → **Sessions**, then a class. Expected: 6 and 3; then 3 and 1. The **Registration link** card is above Students, with For 1 day and For 7 days.
+  3. The workspace → **Students**. Expected: a plain list, no buttons. Open one. Expected: Edit, More, and the sections. More has Parent code.
+  4. **Edit**, change the phone of a linked student (`student.workspace@…`). Expected: Same student or Wrong person is asked, and nothing is saved until you answer.
+  5. Add a student with your own test number, then sign up with it as a student. Expected: "Is this you?" with the workspace, "With …" and Private class. Press That's me. Expected: the classes are on your schedule, and the teacher sees Linked.
+  6. Add another student with a parent's number, and sign in as that parent. Expected: only this workspace's child and classes.
+  7. As `student.invited@…`, the hub. Expected: one question or one invitation card for the record, never both.
+  8. **Earnings.** Expected: four buttons with totals; the last three add up to the first. Private classes ends with By payment method. On a phone, two buttons in a row, nothing cut.
+  9. As `assistant.premium@…`, Earnings. Expected: no Workbooks and codes, no payment methods.
+- For review:
+  1. **While "Is this you?" and "Is this your child?" are off on production, a private student cannot link by phone.** They are off until the WhatsApp keys are in (`docs/14`, `docs/16`). Until then a new private student links only through a registration link, and the Add window says so. A registration link makes a record of its own: it never joins the one the teacher typed.
+  2. **Your sentence on the phone screens changed**, because it named centers only. Now: "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it. You choose which records are yours. They cannot see each other's records."
+  3. **A session cancelled for a later day is not in the short list.** Right after cancelling, it is found with the date filter.
+  4. **By payment method is usually one line.** A workspace has one method, Cash, until a payment is corrected.
+  5. **Not built, in the backlog:** sending a student's new number to a private teacher (91), and a list of linked parents with Remove on the page (92).
+  6. Number 5 of "Needs your approval": old code to remove later.
+
+---
+
+## BUG9 — Logo, home screen and account tabs
+
+- Status: done.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 42. Logo | Done | There was no version for light pages, so the logo sat on a navy plate; it was drawn small everywhere | `/en/explore`, top left; the admin and a student's sidebar; the browser tab |
+| 43. Home screen | Done | The app had no web manifest, and no page explained how | Account → **App** |
+| 44. Account in tabs | Done | Every section was on one long page | `/en/account`, as each role |
+
+- What changed:
+  - **The logo follows its background.** White and blue letters on navy, dark letters on white. The navy plate is gone.
+  - **It is bigger.** On Explore it fills the bar (40 → 72px, 36 → 56 on a phone). In the admin and every menu with no branch, the side-by-side logo is across the top of the sidebar.
+  - **Every icon is the whole logo** on its own dark navy: the browser tab, the phone's home screen, "Powered by KayEdu".
+  - **Account → App → Add to home screen**, for every role. Chrome, Edge and Android open their own install window. iPhone and iPad show three short steps. A device that has it says so. Other browsers get their own steps or a plain sentence.
+  - **Account has tabs**: Profile, Security, Family, Study, Teacher, Assistant roles, Signature, Premium, App. Each person sees only their own. On a phone they are a menu.
+  - **The tab is in the address.** Back walks the tabs, and an old link such as `/account#premium` opens the right one.
+  - **Something typed is asked about** before another tab opens, and before the browser's Back.
+- Decisions taken (D-BUG9, in full in `docs/00` §5.1):
+  1. **D-BUG9-1.** The background decides, never the theme alone: the sidebar is navy in light mode too.
+  2. **D-BUG9-2.** Icons sit on `#010824`, the colour of your own picture. The tab icon is a small navy tile, so its white letters show on a light tab.
+  3. **D-BUG9-3.** The other bars go to 56px, "Powered by KayEdu" to 24 and the footer to 32, because the whole logo cannot be read smaller.
+  4. **D-BUG9-4.** The card is only in Account. No banner and no reminder. No service worker, nothing offline.
+  5. **D-BUG9-5.** English and Arabic have a manifest each, but they are one app: changing the language later does not make a second one. It opens at the person's own home.
+  6. **D-BUG9-6.** "Assistant roles", not "Assistants": a premium teacher already has a page called Assistants. Signature and App are tabs of their own. Join a private class is in Study, or in Family for a parent. A tab that is not theirs goes to Profile.
+  7. **D-BUG9-7.** A section's anchor is never renamed. Notices now name the tab, so they do not open Profile first.
+  8. **D-BUG9-8.** Leaving Account for another page does not ask, as before.
+- Migration: none.
+- Seed: none.
+- Student pages: Account only. Questions to the database, before → after, for a student at one center, as rendered by the tests (the sign-in check is not in it, so the numbers are lower than BUG8's for the same page):
+
+| Tab | Before (one page) | After |
+|---|---|---|
+| Profile | 70 | 52 |
+| Family | 70 | 61 |
+| Study | 70 | 42 |
+| Assistant roles, Premium | 70 | 39 |
+| Security, App | 70 | 38 |
+
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 445, `check:rtl`, `check:messages`: passed. The named ones: `check:account` 182, `check:public` 171, `check:permissions` 236 (on a throwaway local database). Also, because the change touches them, each on a local database: `check:notifications` 314, `check:phone-verification` 135, `check:admin` 464, `check:parent` 267, `check:teacher-portal` 153, `check:phone-match` 179, `check:security` 109, `check:isolation` 87, `check:assistants` 204, `check:student-portal` 359, `check:people` 327, `check:gate-fixtures` 14. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser, and nothing was installed on a real phone.** The logo files were looked at, on light, navy and dark.
+- Tests written, and run (`scripts/lib/bug9-cases.ts`):
+  - **Every old link opens the right tab**, and the page has every anchor the list names.
+  - **Nobody sees or opens a tab that is not theirs.** The real page is opened with every tab, as a student, a student under 15, a parent, a teacher, an Owner, a former manager, a teacher who also studies, a KayEdu admin and a new account; their own ones in both languages. Each open tab holds nothing of another.
+  - Back and Forward, with and without something typed, on a stand-in for the browser's history.
+  - Twelve browsers, each with its own way; every step has its words in both languages.
+  - The manifest: its icons exist at the size it says; no sign-in check, language redirect or security rule stops it; no service worker anywhere.
+  - **Seven rules were then broken on purpose**, and the tests failed for each one: a tab opened without asking whose it is, a tab given to everybody, an old link to the wrong tab, Back without the question, a tab without the question, an app that opens on another page, and a security policy that refuses the manifest.
+- Written, not run: `e2e/account-tabs.spec.ts` (new: old links, tabs that are not theirs, Back, the question, the manifest as a guest). Changed to open the right tab: `account`, `admin`, `assistants`, `owner`, `parent`, `receipt` and `teacher` specs.
+- Assertions changed, OLD → NEW:
+  1. **The logo's files, sizes and plate** (allowed 1), in `check:design`: a white or navy plate → no plate, the background decides; three files → five; `icon.png` 512 → 192; the favicon now has 16, 32 and 48; the top bar with no branch has the full logo at every width; new lines for the phone icons and the sidebar.
+  - Not protected, changed with the screens: two lines of `check:notifications` (`/account#study-details` → `/account?tab=study#study-details`, and the same for premium).
+- Docs changed: `docs/00`, `02` (§19 new), `03`, `04`, `11` (rewritten, with new example pictures), `brand-source/README.md`, `CLAUDE.md`. The Privacy page did not change: nothing new is kept.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. `/en/explore`. Expected: a big logo that fills the bar; dark letters in light mode, white in dark mode. On a phone, nothing touches or wraps beside it.
+  2. Sign in as the admin, then as `student.downtown@…`. Expected: the side-by-side logo across the top of the navy sidebar. Make the sidebar narrow. Expected: the small one.
+  3. The browser tab, in a light and in a dark browser. If you still see the old icon, close the tab and reload with Ctrl+F5.
+  4. As `manager.downtown@…`. Expected: your branch's own logo at the top, and "Powered by KayEdu" at the foot, readable.
+  5. Print a receipt. Expected: the logo with dark letters at the foot, in dark mode too. The student ID card has none.
+  6. **Account → App**, on a computer in Chrome or Edge. Expected: a button; press it; the browser's window opens; install. Expected: KayEdu opens in its own window, at your home. Back in the browser, the card says it is on this device.
+  7. The same on an Android phone in Chrome, and on an iPhone in Safari with the three steps. This needs a deployed site (https). Expected: the icon is the whole logo and is not cut. On the iPhone you may have to sign in once more.
+  8. **Account** as a student, a parent, a teacher, an Owner and the admin. Expected: only their own tabs. On a phone, a menu.
+  9. Open `/en/account#premium`, then `/en/account#security` in a new tab. Expected: the right tab each time.
+  10. In Profile, change your name without saving, then press another tab. Expected: "Leave without saving?". Keep editing keeps it. Press the browser's Back. Expected: the same question, and the page does not move.
+  11. Open three tabs one after the other, then press Back twice. Expected: each one again, in order.
+- For review:
+  1. **The browser's Back and the install window are proved by tests only.** Please try numbers 6, 7 and 10 on real devices before the merge.
+  2. **At 16 and 32px the name in the icon is too small to read**, as with any whole logo. The cap and the globe are clear.
+  3. **In `KAYEDU-horizontal-transparent` the globe is an oval.** It is so in the file you sent (1502 x 720 after trimming); the app draws it in the same shape. If you did not mean it, ask the designer for a round one and run `npm run brand:import` again.
+  4. **Two files in `brand-source/` are not used any more**: `icon.png` (the cap alone) and `logo-full-on-dark.png` (a copy of `KAYEDU-logo-transparent.png`). I did not delete them; you can.
+
+## BUG10 — The center's Schedule: when are we free?
+
+- Status: done.
+- Notes: none of the 44. It is the founder's plan of 27 Dec 2026, in place of the offline desk.
+- What changed:
+  - **Schedule** is in the menu, just above Sessions, for the Owner, managers and the receptionist.
+  - **The week on top**: yesterday, today and the next seven days, all on one screen. Each day is one bar that fills as the rooms fill, and says "Full" where nothing is left. Point at any part for its time and the free rooms by name.
+  - **The day under it**, room by room: every session with its time, class, teacher and "18 of 24", and every free time between them. On a phone it is a list.
+  - **Press a free time and New session opens**, with the day, the time and the room already chosen. **See the week** on the Dashboard brings you here.
+  - **Find a free time**: how long, how many students, which teacher. It joins rooms that can be joined. **Copy free times** makes a text to send, with days, times and seats only.
+  - **Things to look at**: a room or a teacher booked twice, a session with no room, one outside the opening hours. Each has its link.
+  - **Requests** waiting for an answer are drawn with a dashed line and never make a room busy. **Print the week** is for the wall, on A4 paper.
+  - **The offline desk is not planned** now, in `docs/00`, `03`, `05` (entry 93) and `10`.
+- Decisions taken (D-BUG10, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-BUG10-2.** The bars use the branch's own colour, never green, amber or red: a busy room is neither good nor bad.
+  2. **D-BUG10-4.** A holiday offers no free time, although New session only mentions it. While the branch is paused today, no day offers any.
+  3. **D-BUG10-5.** After you press a free time, choosing a class fills only its teacher. The time and the room stay as you pressed them.
+  4. **D-BUG10-6 (own idea).** In a long gap, where you press is when the session starts, on the half hour. The page shows it before you press.
+  5. **D-BUG10-8.** The copied text has the branch's name as its title.
+  6. **D-BUG10-9.** Only the line at the time now moves by itself. After midnight the page says that a new day has started.
+  7. **D-BUG10-10.** The printed week is today and the next six days, with no students, numbers, phones or amounts.
+  8. **D-BUG10-11.** Only requests for a new class or a new session are drawn. A request to move a session is on Approvals, as before.
+  9. **D-BUG10-12 (own idea).** An amber mark in the week shows which days have something to look at. Sessions that run into one another are one line; three lines show, then **Show all**.
+  10. **D-BUG10-13.** With one teacher chosen, another teacher's session says "Taken", so its room never looks free.
+  11. **D-BUG10-14.** On a phone the nine days are tiles, five and four, and the tenth is Refresh.
+  12. **D-BUG10-15.** Rooms are joined only when no single room is big enough.
+- Migration: none.
+- Seed: none.
+- Student pages: none changed.
+- Questions to the database: the page asks **17**, or **23** for who answers requests. The number is the same for 1 session and for 43, for 1 room and for 8. Choosing another day asks nothing: not one request leaves the browser.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 446, `check:rtl`, `check:messages`: passed. The named ones, each on a throwaway local database: `check:schedule` 103 (new), `check:rooms` 124, `check:one-off-sessions` 136, `check:permissions` 236, `check:isolation` 87, `check:visibility` 68, `check:branches` 68, `check:approvals` 244. Also, because the change touches them: `check:class-creation` 211, `check:session-lifecycle` 190, `check:enrollment` 144, `check:student-portal` 359, `check:reception` 129, `check:security` 109, `check:public` 171, `check:timezone` 84, `check:filters` 36, `check:audit-retention` 43, `check:gate-fixtures` 14. None failed at the end. Two did once on the way (`check:security` and `check:class-creation` read the Sessions page's own teacher list, which I had moved): I put the list back, and changed neither test.
+- **Looked at**, on the built app with a local database and made-up branches (1, 5 and 12 rooms, an empty week, a very busy one, a branch with no rooms), in a headless browser: 375, 768, 1366 and 1920 in English; 375 and 1366 in Arabic and in dark. No page scrolls sideways, no error on any page. What looked wrong was fixed and looked at again: words cut in narrow blocks and gaps, bars too pale, English titles on the wrong side in Arabic, the chosen day hard to see in dark, too many lines in Things to look at.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. Dev and staging were not touched. Nothing was tried on a real phone, and nothing was printed on paper.
+- Tests written, and run (`npm run check:schedule`, new, and in CI):
+  - **The page and New session agree.** Every half hour of a week is asked of the real New session check, 915 of them: a time that the page calls free saves with no warning, and a busy one gives one. A free time made five minutes longer gives a warning too.
+  - The two days when Egypt moves its clock, a day with no opening hours, a closed day, a holiday, a pause, a session in two rooms, joined rooms, back-to-back sessions.
+  - The questions to the database, counted in a small and a big branch.
+  - **Another branch is never read or named**, also when a teacher is busy there.
+  - The real page, opened as an Owner, a manager, a receptionist and an accountant: each gets only what they may. No student name, phone or amount is in it.
+  - **Seven rules were then broken on purpose**, and the test failed for each one: a gap that ignores the next session, a paused branch that offers times, a finder that forgets the teacher, a cancelled session that takes a room, requests sent to everybody, a page with no permission, and a double booking that is not said.
+- Written, not run: `e2e/schedule.spec.ts` (new): a manager finds a free time on another day and creates the session from it. The same steps were walked by hand-written script on the local copy, in English at 1280 and in Arabic at 375, and both saved a session.
+- Assertions changed, OLD → NEW:
+  1. **The center menu gains Schedule** (allowed 1), just above Sessions, for every role that has Sessions: `scripts/lib/expected-nav.ts`, read by `check:permissions` and the browser tests of the menu.
+- Docs changed: `docs/00`, `02` (§20 new), `03`, `04` (§26 new), `05` (entry 93), `06`, `10`, `dev-accounts.md`, `CLAUDE.md`. The Privacy page did not change: nothing new is kept.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. As `manager.downtown@…`, press **Schedule**. Expected: nine days on one screen, today marked, with a line at the time now. Somebody asks "Are you free on Sunday at 5?": you can answer without pressing anything but Sunday.
+  2. Point at parts of a bar. Expected: the time and the free rooms by name.
+  3. Press another day. Expected: it opens at once, and the day is in the address. Reload: the same day.
+  4. Move the pointer along a long free time, then press. Expected: New session, with that day, time and room. Choose a class and save. Expected: no warning, and the session is on the page.
+  5. **Find a free time**: 2 hours, then a number of students bigger than your biggest room. Expected: rooms together, such as "Room A + Room B", or nothing if they cannot be joined. Choose a teacher. Expected: the hours of that teacher's sessions go.
+  6. **Copy the week**, and paste it in WhatsApp. Expected: days, times and seats; no class, teacher or room.
+  7. Press a session. Expected: a small card, and **Open session**.
+  8. Choose one teacher in the filters. Expected: the other sessions say "Taken", and the free times do not change.
+  9. On a day with a waiting request, switch **Requests** off and on. Expected: the dashed block goes and comes, and the free times stay the same.
+  10. **Print the week**, on A4 paper. Expected: a page or two for a branch with a few rooms, easy to read on a wall, with the days at the top of each page.
+  11. As `receptionist.downtown@…`. Expected: the same page, free times as words with no plus sign, and no requests.
+  12. On a phone: the nine tiles, the list, and **Find a free time** at the bottom. In Arabic, time runs from right to left.
+  13. With the keyboard: Tab to the week, then the arrows, then Enter.
+- For review:
+  1. **A holiday offers no free time** (decision 2). If you do teach on some holidays, tell me: it is one line.
+  2. **Requests to move a session are not drawn** (decision 8). They can be added later if you want to see them here.
+  3. **A very busy branch prints on several pages.** With five rooms it was 2 pages, with twelve full rooms 6 (made into a PDF, not printed). Smaller letters would save pages and be harder to read from a distance.
+  4. **Number 6 in "Needs your approval"**: six old browser-test lines from BUG4, before BUG-FINAL.

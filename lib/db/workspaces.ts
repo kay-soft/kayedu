@@ -25,6 +25,7 @@ import {
 } from "./class-sessions.ts";
 import { LIVE_WORKSPACE, createPersonalWorkspace } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import type { SessionSource } from "./session-overview.ts";
 import { changeSessionHours } from "./session-hours.ts";
 import { cancelSession, rescheduleSession } from "./sessions.ts";
 
@@ -60,11 +61,35 @@ type Tx = Prisma.TransactionClient;
 const TEACHER: Role = "TEACHER";
 
 /**
- * D-W21: at most this many ACTIVE (not archived) workspaces per teacher — the
- * **default** (Z11, D-Z11: registry key `workspaceActive` in `lib/limits.ts`;
- * the writers and pages read the value in force). Kept for the gates.
+ * D-W21, re-decided at BUG6 (D-BUG6-4): at most this many ACTIVE (not
+ * archived) workspaces per teacher — 25 with premium, 100 on a yearly plan.
+ * These are the **defaults** (`workspaceActive` and `workspaceActiveYearly` in
+ * `lib/limits.ts`); every writer and page asks `workspaceCap`. Kept for the gates.
  */
 export const WORKSPACE_ACTIVE_CAP = LIMITS.workspaceActive.default;
+export const WORKSPACE_ACTIVE_CAP_YEARLY = LIMITS.workspaceActiveYearly.default;
+
+/**
+ * How many active workspaces this premium allows now. A limit only stops a new
+ * one: someone above it keeps every workspace they have, usable as before.
+ */
+export async function workspaceCap(yearly: boolean): Promise<number> {
+  return yearly ? limitValue("workspaceActiveYearly") : limitValue("workspaceActive");
+}
+
+/**
+ * At the cap: how many there are, the limit in force, and — for a premium that
+ * is not yearly, when a yearly plan allows more — that limit (`yearlyMax`), so
+ * the refusal can say how to get it.
+ */
+export type WorkspaceCapRefusal = { ok: false; error: "workspaceCapReached"; active: number; max: number; yearlyMax: number | null };
+
+async function workspaceCapRefusal(tx: Tx, userId: string, yearly: boolean): Promise<WorkspaceCapRefusal | null> {
+  const [active, max] = [await countActiveWorkspaces(tx, userId), await workspaceCap(yearly)];
+  if (active < max) return null;
+  const yearlyMax = yearly ? null : await workspaceCap(true);
+  return { ok: false, error: "workspaceCapReached", active, max, yearlyMax: yearlyMax !== null && yearlyMax > max ? yearlyMax : null };
+}
 
 /** A workspace name's length, trimmed. */
 export const WORKSPACE_NAME_MAX = 80; // = WORKSPACE_NAME_MAX_LENGTH (lib/validation/workspaces.ts)
@@ -264,7 +289,7 @@ export function normalizeWorkspaceName(raw: string): string | null {
 export type CreateWorkspaceResult =
   | { ok: true; workspaceId: string }
   | { ok: false; error: "invalidName" | "invalidColor" | "notFound" | "premiumRequired" }
-  | { ok: false; error: "workspaceCapReached"; active: number };
+  | WorkspaceCapRefusal;
 
 /**
  * A premium teacher creates a workspace (D-W38 items 2, 4, 5). One
@@ -290,9 +315,10 @@ export async function createWorkspace(
   return db.$transaction(async (tx): Promise<CreateWorkspaceResult> => {
     const owner = await lockTeacher(tx, actorUserId);
     if (!owner) return { ok: false, error: "notFound" };
-    if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
-    const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
+    const premium = await requirePremium(tx, actorUserId, now);
+    if (!premium.ok) return { ok: false, error: "premiumRequired" };
+    const full = await workspaceCapRefusal(tx, actorUserId, premium.yearly);
+    if (full) return full;
     const rows = await createPersonalWorkspace(tx, { owner, name });
     const color =
       posted ??
@@ -443,7 +469,7 @@ export async function archiveWorkspace(
 export type UnarchiveWorkspaceResult =
   | { ok: true }
   | { ok: false; error: "notFound" | "forbidden" | "premiumRequired" | "notArchived" }
-  | { ok: false; error: "workspaceCapReached"; active: number };
+  | WorkspaceCapRefusal;
 
 /**
  * Unarchive (D-W28): premium now, and refused at the cap with the count —
@@ -461,10 +487,11 @@ export async function unarchiveWorkspace(
     const access = await resolveWorkspaceAccess(tx, actorUserId, workspaceId);
     if (!access) return { ok: false, error: "notFound" };
     if (!workspaceCan({ workspace: access }, "workspace.archive")) return { ok: false, error: "forbidden" };
-    if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
+    const premium = await requirePremium(tx, actorUserId, now);
+    if (!premium.ok) return { ok: false, error: "premiumRequired" };
     if (!access.archivedAt) return { ok: false, error: "notArchived" };
-    const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
+    const full = await workspaceCapRefusal(tx, actorUserId, premium.yearly);
+    if (full) return full;
     await tx.center.update({ where: { id: access.centerId }, data: { archivedAt: null, archivedByUserId: null } });
     await writeAuditRow(tx, {
       centerId: access.centerId,
@@ -553,7 +580,6 @@ function forcedClassFields(ownerUserId: string, roomId: string) {
     acceptsNewStudents: false,
     requiresConfirmation: false,
     sessionBookingMode: "OFF" as const,
-    maxBookingSeats: null,
   };
 }
 
@@ -979,20 +1005,43 @@ export async function workspaceClass(db: Db, centerId: string, classId: string, 
   return rows[0] ?? null;
 }
 
+type WorkspaceSessionFilter = {
+  /** The teacher's own window floor (`teacherPortalHistoryFloor`), when set. */
+  from: Date | null;
+  classId?: string | null;
+  /** Narrows further (BUG8) — never the workspace: `centerId` stands beside it. */
+  where?: Prisma.SessionWhereInput;
+};
+
+function workspaceSessionWhere(centerId: string, filter: WorkspaceSessionFilter): Prisma.SessionWhereInput {
+  return {
+    centerId,
+    rescheduledToId: null,
+    ...(filter.from ? { date: { gte: filter.from } } : {}),
+    ...(filter.classId ? { classGroupId: filter.classId } : {}),
+    ...(filter.where ? { AND: [filter.where] } : {}),
+  };
+}
+
+/** How many sessions `workspaceSessions` would list (BUG8 — the pager of a from-to list). */
+export function countWorkspaceSessions(db: Db, centerId: string, filter: WorkspaceSessionFilter): Promise<number> {
+  return db.session.count({ where: workspaceSessionWhere(centerId, filter) });
+}
+
 /**
- * The workspace's sessions from `from` on (the teacher's own window floor,
- * `teacherPortalHistoryFloor`, when set), oldest first, a session moved away
- * left out (U2). `classId` narrows to one class.
+ * The workspace's sessions from `from` on, oldest first unless `order` says
+ * otherwise, a session moved away left out (U2). `classId` narrows to one class.
  */
-export function workspaceSessions(db: Db, centerId: string, options: { from: Date | null; classId?: string; take?: number }) {
+export function workspaceSessions(
+  db: Db,
+  centerId: string,
+  options: WorkspaceSessionFilter & { order?: "asc" | "desc"; take?: number; skip?: number },
+) {
+  const order = options.order ?? "asc";
   return db.session.findMany({
-    where: {
-      centerId,
-      rescheduledToId: null,
-      ...(options.from ? { date: { gte: options.from } } : {}),
-      ...(options.classId ? { classGroupId: options.classId } : {}),
-    },
-    orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    where: workspaceSessionWhere(centerId, options),
+    orderBy: [{ date: order }, { startTime: order }, { id: "asc" }],
+    skip: options.skip ?? 0,
     take: options.take ?? 500,
     select: {
       id: true,
@@ -1023,3 +1072,15 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
 }
 
 export type WorkspaceSessionRow = Awaited<ReturnType<typeof workspaceSessions>>[number];
+
+/** One workspace's sessions — or one class's there — as a session list reads them (BUG8, `sessionListAt`). */
+export function workspaceSessionSource(
+  db: Db,
+  centerId: string,
+  filter: { from: Date | null; classId?: string | null },
+): SessionSource<WorkspaceSessionRow> {
+  return {
+    read: (page) => workspaceSessions(db, centerId, { ...filter, ...page }),
+    count: (where) => countWorkspaceSessions(db, centerId, { ...filter, where }),
+  };
+}

@@ -210,11 +210,11 @@ export async function createExpenseAction(
   const parsed = expenseCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { categoryId, amount, date, note, locale, mutationId } = parsed.data;
+  const { categoryId, amount, date, note, paymentMethodId, locale, mutationId } = parsed.data;
   // One form, one expense (UI1, docs/05 entry 82): what this form already
   // recorded is the answer, before the date or the category is looked at.
   if (!mutationId) return { error: "formOutdated" };
-  const input = { centerId: scope.ctx.center.id, categoryId, amount, date, note, mutationId };
+  const input = { centerId: scope.ctx.center.id, categoryId, amount, date, note, paymentMethodId, mutationId };
   const earlier = await earlierExpense(prisma, input);
   if (earlier === "formAlreadyUsed") return { error: earlier };
   if (earlier) {
@@ -227,7 +227,11 @@ export async function createExpenseAction(
   // A financial change — audited (CLAUDE.md rule 7) in the same transaction
   // as the row (SEC-60), even though Expense carries no snapshot machinery.
   const result = await runInTransaction(prisma, (tx) => recordExpense(tx, { ...input, actorUserId: scope.ctx.user.id }));
-  if (!result.ok) return result.error === "notFound" ? { fieldErrors: { categoryId: "notFound" } } : { error: result.error };
+  if (!result.ok) {
+    if (result.error === "notFound") return { fieldErrors: { categoryId: "notFound" } };
+    if (result.error === "invalidMethod") return { fieldErrors: { paymentMethodId: "invalidMethod" } };
+    return { error: result.error };
+  }
 
   revalidateExpenses(locale);
   return { status: "created" };

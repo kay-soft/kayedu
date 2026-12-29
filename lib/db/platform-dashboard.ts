@@ -2,10 +2,11 @@ import { Prisma, type CenterLifecycleState, type PrismaClient } from "@prisma/cl
 
 // Relative imports on purpose: `check:admin` exercises this module directly,
 // outside the Next.js runtime.
-import { premiumNowWhere } from "../auth/premium.ts";
+import { premiumNowWhere, yearlyPremiumNowWhere } from "../auth/premium.ts";
 import { BILLING_TIMEZONE, addMonthsToDay, billingMonthRange, billingToday, owedThrough, shiftDay } from "../billing.ts";
+import { premiumMonthlyValue } from "../plans.ts";
 import { dateKey, dayMarker, weekRangeUtc, zonedDateTimeToUtc } from "../scheduling.ts";
-import { activePlansMonthly, organizationStandings, premiumMonthlyPrice } from "./billing.ts";
+import { activePlansMonthly, organizationStandings } from "./billing.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber, sumMoney } from "./money-sums.ts";
 import { phoneCodeCounts } from "./phone-codes.ts";
@@ -74,13 +75,14 @@ export type PlatformDashboard = {
   phoneCodes: { today: number; month: number; failedMonth: number };
   /** Non-voided platform payments by the Cairo month they were paid in. */
   revenue: RevenueMonth[];
-  /** Active plans (an organization with a live branch) at their monthly price, plus premium accounts × the premium price. */
+  /** Active plans (an organization with a live branch) at their monthly price, plus each premium account at its package's month (lib/plans.ts). */
   expectedMonthly: {
     organizations: number;
     plans: number;
     premium: number;
     premiumAccounts: number;
-    premiumPrice: number | null;
+    /** Those on a yearly plan (BUG6). */
+    premiumYearly: number;
     total: number;
   };
   /** What overdue organizations owe today: every started, unpaid period (`owedThrough`). */
@@ -137,13 +139,13 @@ async function revenueByMonth(db: Db, months: readonly string[]): Promise<Revenu
 }
 
 async function expectedMonthly(db: Db, now: Date): Promise<PlatformDashboard["expectedMonthly"]> {
-  const [plans, premiumAccounts, premiumPrice] = await Promise.all([
+  const [plans, premiumAccounts, premiumYearly] = await Promise.all([
     activePlansMonthly(db),
     db.user.count({ where: premiumNowWhere(now) }),
-    premiumMonthlyPrice(db),
+    db.user.count({ where: yearlyPremiumNowWhere(now) }),
   ]);
-  const premium = premiumPrice === null ? 0 : premiumPrice * premiumAccounts;
-  return { organizations: plans.total, plans: plans.plans, premium, premiumAccounts, premiumPrice, total: sumMoney([plans.total, premium]) };
+  const premium = premiumMonthlyValue(true) * premiumYearly + premiumMonthlyValue(false) * (premiumAccounts - premiumYearly);
+  return { organizations: plans.total, plans: plans.plans, premium, premiumAccounts, premiumYearly, total: sumMoney([plans.total, premium]) };
 }
 
 async function overdueTotal(db: Db, now: Date): Promise<PlatformDashboard["overdue"]> {

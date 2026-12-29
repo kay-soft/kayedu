@@ -21,17 +21,20 @@ import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { AlsoStudiesButton, UndoNotMeButton } from "@/components/phone-records/account-controls";
 import { PhoneQuestionsList } from "@/components/phone-records/phone-questions-list";
 import { PhoneShareForm } from "@/components/phone-records/phone-share-form";
+import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageSection } from "@/components/shared/page-section";
 import { SignatureControls } from "@/components/shared/signature-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { premiumStatus } from "@/lib/auth/premium";
+import { isYearlyPremium, premiumStatus } from "@/lib/auth/premium";
 import { branchName, orgName } from "@/lib/branch-name";
 import { hasDefaultSubject, hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
+import { workspaceCap } from "@/lib/db/workspaces";
 import { showsStudyDetails } from "@/lib/db/account-study";
 import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
 import { schoolYearLabel } from "@/lib/school-year";
@@ -45,26 +48,29 @@ import { askedAbout, centerList, phoneQuestionViews } from "@/lib/phone-question
 import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
-import { formatDate } from "@/lib/format";
+import { parentCodeSlipTexts } from "@/lib/family-slip";
+import { formatDate, formatNumber } from "@/lib/format";
+import { DEFAULT_PREMIUM_PLAN } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 import { catalogLabel } from "@/lib/catalog";
 
 /**
  * Account settings' two named extension points (F2). Each renders **nothing**
- * until the prompt that owns it fills it in — no heading, no empty card:
+ * for a person it is not for — no heading, no empty card:
  *
  * - `StudyDetailsSection` — a student's own study details (F4, filled: the
  *   account grade and education system);
  * - `FamilySection` — family links (F3, filled: parent onboarding, OD-6).
  *
- * They take the signed-in `User` and live on the page between Profile and
- * Sign-in & security, so a later section slots in without moving the others.
+ * They take the signed-in `User`. BUG9: each section stands in one tab
+ * (`ACCOUNT_SECTIONS`, lib/account-tabs.ts), and its condition is the tab's too
+ * (`accountTabsFor`) — change them together.
  */
 export type AccountSectionProps = { user: User };
 
 /**
- * Account → "Centers with your number" (GO3, D-GO3-2/-4/-8/-9): the records this
+ * Account → "Records with your number" (GO3, D-GO3-2/-4/-8/-9): the records this
  * account is asked about, the "Not me" answers that can still be undone, "Send
  * it to your centers?", and a parent's "I also study at a center". Nothing while
  * none of the four applies.
@@ -113,6 +119,7 @@ export async function PhoneRecordsSection({ user }: AccountSectionProps) {
                 <li key={answer.answerId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <p className="text-sm font-medium break-words text-text-primary">{branchName(answer.branch, locale)}</p>
+                    {answer.teacher ? <p className="text-sm break-words text-text-secondary">{t("privateWith", { teacher: displayName(answer.teacher, locale) })}</p> : null}
                     <p className="text-sm break-words text-text-secondary">{displayName(answer.person, locale)}</p>
                     <p className="text-xs text-text-muted">{t("account.until", { date: formatDate(answer.until, locale) })}</p>
                   </div>
@@ -213,17 +220,18 @@ export async function FamilySection({ user }: AccountSectionProps) {
   const family = await familyForAccount(prisma, user.id);
   if (!family.showParentView && !family.showStudentView) return null;
 
-  const [t, tStudent, tParent, locale] = await Promise.all([
+  const [t, tStudent, tParent, locale, slip] = await Promise.all([
     getTranslations("Family.section"),
     getTranslations("Family.student"),
     getTranslations("Family.parent"),
     getLocale(),
+    parentCodeSlipTexts(),
   ]);
-  const studentName = displayName(user, locale);
+  const copy = { branchName: null, studentName: displayName(user, locale), ...slip };
   const slotsFull = family.slotsUsed >= FAMILY_LIMITS.slotsPerStudent;
 
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="family" title={t("title")} description={t("description")}>
       <div className="grid items-start gap-4">
         {family.showStudentView ? (
           <Card>
@@ -233,7 +241,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <p className="text-sm text-text-secondary">
-                {tStudent("slots", { used: family.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
+                {tStudent(family.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", { used: family.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
               </p>
 
               {family.parents.length === 0 ? (
@@ -279,7 +287,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                         </div>
                         {invitation.source === "STUDENT_INVITE" ? (
                           <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-                            <RegenerateInvitationButton invitationId={invitation.id} studentName={studentName} />
+                            <RegenerateInvitationButton invitationId={invitation.id} copy={copy} />
                             <CancelInvitationButton invitationId={invitation.id} />
                           </div>
                         ) : null}
@@ -292,7 +300,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
               <InviteParentButton
                 disabled={slotsFull}
                 disabledReason={tStudent("slotsFull", { max: FAMILY_LIMITS.slotsPerStudent })}
-                studentName={studentName}
+                copy={copy}
               />
             </CardContent>
           </Card>
@@ -392,7 +400,7 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
   const tHistory = await getTranslations("Account.teacherHistory");
 
   return (
-    <PageSection title={tHistory("title")} description={tHistory("description")}>
+    <PageSection id="teacher-history" title={tHistory("title")} description={tHistory("description")}>
       <div className="grid items-start gap-4">
         <Card>
           <CardContent>
@@ -414,9 +422,10 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
  * `User.premiumUntil` on this request (`premiumStatus`), never stored.
  */
 export async function PremiumSection({ user }: AccountSectionProps) {
-  const [t, locale] = await Promise.all([getTranslations("Account.premium"), getLocale()]);
-  const status = premiumStatus(user, new Date());
-  const features = ["assistants", "workspaces", "assessments"] as const;
+  const [t, locale, cap, yearlyCap] = await Promise.all([getTranslations("Account.premium"), getLocale(), workspaceCap(false), workspaceCap(true)]);
+  const now = new Date();
+  const status = premiumStatus(user, now);
+  const features = ["assessments", "assistants", "workspaces"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (
@@ -427,6 +436,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
           <CardTitle as="h3" className="flex flex-wrap items-center gap-2">
             <span>{t("cardTitle")}</span>
             <PremiumStatusBadge status={status} />
+            {isYearlyPremium(user, now) ? <Badge variant="brand">{t("yearly")}</Badge> : null}
           </CardTitle>
           <CardDescription>
             {status.kind === "active"
@@ -445,12 +455,13 @@ export async function PremiumSection({ user }: AccountSectionProps) {
               {features.map((feature) => (
                 <li key={feature} className="flex items-start gap-2 text-sm text-text-secondary">
                   <Check className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
-                  <span>{t(`adds.${feature}`)}</span>
+                  <span>{t(`adds.${feature}`, { workspaces: formatNumber(cap, locale), yearly: formatNumber(yearlyCap, locale) })}</span>
                 </li>
               ))}
             </ul>
           </div>
           <p className="text-sm text-text-secondary">{t("contact")}</p>
+          <ContactKayEduLink plan={DEFAULT_PREMIUM_PLAN} plans />
         </CardContent>
       </Card>
       </div>
@@ -468,7 +479,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
 export async function PrivateClassSection() {
   const tPrivate = await getTranslations("Account.privateClass");
   return (
-    <PageSection title={tPrivate("title")} description={tPrivate("description")}>
+    <PageSection id="private-classes" title={tPrivate("title")} description={tPrivate("description")}>
       <div className="grid items-start gap-4">
         <Card size="sm">
           <CardHeader>
@@ -501,7 +512,7 @@ export async function AssistantSection({ user }: AccountSectionProps) {
   const [t, links] = await Promise.all([getTranslations("Account.assistant"), effectiveAssistantLinks(prisma, user.id, new Date(), locale)]);
 
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="assistant-roles" title={t("title")} description={t("description")}>
       <div className="grid items-start gap-4">
         {links.map((link) => (
           <Card key={link.linkId} size="sm">

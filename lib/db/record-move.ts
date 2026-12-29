@@ -110,8 +110,8 @@ export async function removeEmptiedPerson(tx: Tx, userId: string): Promise<boole
  *   their login, or another branch's record stays with them — stays, and the
  *   new person gets a link of its own (`family.link.create`);
  * - the parent **is** the new person ("That's me" on her child's record), had
- *   ended the link to them with KayEdu or a branch, or the record is past its 3
- *   places: it closes (`family.link.revoke`).
+ *   ended the link to them with KayEdu or a branch, or the record would hold more
+ *   than the 3 a move keeps (`FAMILY_LIMITS.keptOnMove`): it closes (`family.link.revoke`).
  *
  * `all`: the person it leaves keeps no record and has no login, so no link stays
  * behind on them — a parent would see a child who is nobody. Call it once the
@@ -146,7 +146,7 @@ export async function moveFamily(tx: Tx, move: RecordMove, options: { all: boole
   }
 
   for (const code of codes) {
-    if ((await recordSlotsInUse(tx, await read())) >= FAMILY_LIMITS.slotsPerStudent) break;
+    if ((await recordSlotsInUse(tx, await read())) >= FAMILY_LIMITS.keptOnMove) break;
     await tx.familyInvitation.update({ where: { id: code.id }, data: { studentUserId: toUserId } });
   }
 }
@@ -187,7 +187,7 @@ async function settleParent(
   const isThem = parentUserId === toUserId;
   // Unlinked by the parent themself: this record was opened to them since, so the pair may stand again. Ended by anyone else: only a new code.
   const ended = pair?.status === "REVOKED" && pair.revokedBy !== parentUserId;
-  const full = open && parentsBeside(record, parentUserId) >= FAMILY_LIMITS.parentsPerStudent;
+  const full = open && parentsBeside(record, parentUserId) >= FAMILY_LIMITS.keptOnMove;
   const crowded =
     open && !pair && stays && (await tx.familyLink.count({ where: { parentUserId, status: "ACTIVE" } })) >= FAMILY_LIMITS.childrenPerParent;
 
@@ -257,6 +257,25 @@ async function moveRowsOfUser(tx: Tx, { centerId, fromUserId, toUserId }: Record
 }
 
 /**
+ * BUG8 (D-BUG8-4): what a workspace once handed out for this record — an
+ * invitation still waiting, a share code not used — was meant for whoever held
+ * the record then. It ends when the record changes hands, so "Wrong person"
+ * cannot be answered with an old code. The new holder has a record here now, so
+ * an invitation to them ends too (the W8b move's own rule). A branch has neither.
+ */
+async function withdrawWorkspaceOffers(tx: Tx, { centerId, studentProfileId, toUserId }: RecordMove): Promise<void> {
+  const now = new Date();
+  await tx.workspaceInvitation.updateMany({
+    where: scopedWhere(centerId, { status: "PENDING" as const, OR: [{ studentProfileId }, { targetUserId: toUserId }] }),
+    data: { status: "CANCELLED", respondedAt: now },
+  });
+  await tx.workspaceShareCode.updateMany({
+    where: scopedWhere(centerId, { studentProfileId, usedAt: null, revokedAt: null }),
+    data: { revokedAt: now },
+  });
+}
+
+/**
  * Moves one branch's student record to another person, on the caller's
  * transaction, **only if it still sits on `fromUserId`** (a concurrent move
  * finds nothing: false, and the caller stops). Its own columns are untouched —
@@ -268,6 +287,7 @@ export async function moveStudentRecord(tx: Tx, move: RecordMove, options: { act
     data: { userId: move.toUserId },
   });
   if (moved.count !== 1) return false;
+  await withdrawWorkspaceOffers(tx, move);
   await moveRowsOfUser(tx, move);
   const left = await tx.user.findUniqueOrThrow({
     where: { id: move.fromUserId },

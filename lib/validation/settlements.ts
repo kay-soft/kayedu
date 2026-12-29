@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { localeSchema } from "./auth.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { PAID_WITH_FIELD, paidWithField } from "./paid-with.ts";
 import { addDays, dateKey } from "../scheduling.ts";
 
 /**
@@ -36,6 +37,8 @@ export const createSessionSettlementSchema = z.object({
   locale: localeSchema,
   sessionId: recordId,
   expectedTotal: expectedTotal.optional(),
+  // BUG1: how it was paid. Required on every form that pays a teacher.
+  [PAID_WITH_FIELD]: paidWithField,
 });
 
 /**
@@ -55,6 +58,7 @@ export const payAllForTeacherSchema = z.object({
     .transform((value) => value.split(",").map((id) => id.trim()).filter(Boolean))
     .pipe(z.array(recordId).min(1, "notFound").max(MAX_PAY_ALL_SESSIONS, "tooManySessions")),
   expectedTotal,
+  [PAID_WITH_FIELD]: paidWithField,
 });
 
 /**
@@ -82,6 +86,18 @@ export const settlementIdSchema = z.object({
   locale: localeSchema,
   id: recordId,
 });
+
+/** Mark paid on an older settlement: which one, and how it was paid (BUG1). */
+export const paySettlementSchema = settlementIdSchema.extend({ [PAID_WITH_FIELD]: paidWithField });
+
+/**
+ * What a refused payout form says: the method when only that is wrong, else
+ * the row that is not there ("notFound"), as before BUG1.
+ */
+export function payoutFormError(error: z.ZodError): string {
+  const { issues } = error;
+  return issues.every((issue) => issue.path[0] === PAID_WITH_FIELD) ? (issues[0]?.message ?? "invalidParts") : "notFound";
+}
 
 export type SettlementActionState = {
   error?: string;
