@@ -31,8 +31,10 @@ import {
   AVATARS_BUCKET,
   ID_CARDS_BUCKET,
   LOGOS_BUCKET,
+  PAYMENT_PROOFS_BUCKET,
   SIGNATURES_BUCKET,
   isPathInCenter,
+  isPaymentProofPath,
   sniffImageType,
   studentIdCardPath,
   type StorageBucket,
@@ -109,6 +111,12 @@ async function collect(): Promise<Item[]> {
   for (const row of await prisma.studentProfile.findMany({ select: { id: true, centerId: true, photoUrl: true } })) {
     add("student photos", AVATARS_BUCKET, row.centerId, row.photoUrl);
     add("ID cards", ID_CARDS_BUCKET, row.centerId, studentIdCardPath(row.centerId, row.id), true);
+  }
+  // KayEdu's own, in no branch's folder (D-SUB-8).
+  for (const row of await prisma.platformPaymentProof.findMany({ where: { imageKey: { not: null } }, select: { paymentId: true, imageKey: true } })) {
+    counts["payment proofs"] ??= zero();
+    if (isPaymentProofPath(row.paymentId, row.imageKey!)) items.push({ label: "payment proofs", bucket: PAYMENT_PROOFS_BUCKET, key: row.imageKey!, card: false });
+    else counts["payment proofs"].refused++;
   }
   return items;
 }

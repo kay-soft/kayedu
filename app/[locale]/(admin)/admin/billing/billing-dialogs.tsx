@@ -12,14 +12,17 @@ import {
   suspendOrganizationAction,
   voidPlatformPaymentAction,
 } from "@/app/[locale]/(admin)/admin/billing/actions";
+import { ProofFields, useProofSubmit } from "@/app/[locale]/(admin)/admin/billing/payment-proof";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { notify } from "@/components/ui/toast";
 import {
   BILLING_CYCLES,
   BILLING_DEFAULT_GRACE_DAYS,
@@ -28,9 +31,11 @@ import {
   premiumPaymentPeriod,
   type BillingPlan,
 } from "@/lib/billing";
+import { markFormsSaved } from "@/lib/client/unsaved-forms";
 import { formatDay, formatMoney, formatNumber } from "@/lib/format";
+import { useRouter } from "@/lib/i18n/navigation";
 import { piastresToInputValue } from "@/lib/money";
-import { PREMIUM_PACKAGE_MONTHS, YEARLY_PLAN_MONTHS, premiumPackagePrice } from "@/lib/plans";
+import { PREMIUM_PACKAGE_MONTHS, YEARLY_PLAN_MONTHS, premiumPackagePrice, type Plans } from "@/lib/plans";
 import { dayMarker } from "@/lib/scheduling";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
@@ -62,6 +67,25 @@ function useCloseOnSuccess(state: BillingActionState, onOpenChange: (open: boole
   useEffect(() => {
     if (state.status) onOpenChange(false);
   }, [state, onOpenChange]);
+}
+
+/**
+ * Records a payment, says so, and opens its own page: the receipt to send, and
+ * what is kept with it (D-SUB-7). Done as the answer arrives, not in an effect:
+ * on a list filtered by status the paid row, and this dialog in it, are gone by
+ * the next render (`useDepartingActionState`'s reason).
+ */
+function useRecordPayment(action: typeof recordOrganizationPaymentAction, recorded: string) {
+  const router = useRouter();
+  return useGuardedActionState(async (previous: BillingActionState, formData: FormData) => {
+    const answer = await action(previous, formData);
+    if (answer.status === "recorded") {
+      notify("success", recorded);
+      markFormsSaved();
+      if (answer.href) router.push(answer.href);
+    }
+    return answer;
+  }, IDLE_BILLING_STATE);
 }
 
 /** A trigger sized for a row (compact from md) or a page header. */
@@ -164,6 +188,16 @@ function BillingPlanDialog({
               <Input id="plan-custom" name="customMonths" inputMode="numeric" autoComplete="off" defaultValue={plan?.customMonths ?? ""} />
             </Field>
           ) : null}
+          {cycle !== "MONTHLY" ? (
+            <Field id="plan-period-price" label={t("periodPrice")} optional hint={t("periodPriceHint")} error={err("periodPrice")}>
+              <MoneyInput
+                id="plan-period-price"
+                name="periodPrice"
+                autoComplete="off"
+                defaultValue={plan?.periodPrice ? piastresToInputValue(plan.periodPrice) : ""}
+              />
+            </Field>
+          ) : null}
           <Field id="plan-day" label={t("billingDay")} hint={t("billingDayHint")} error={err("billingDay")}>
             <Select id="plan-day" name="billingDay" defaultValue={String(plan?.billingDay ?? 1)}>
               {billingDays.map((value) => (
@@ -173,7 +207,7 @@ function BillingPlanDialog({
               ))}
             </Select>
           </Field>
-          <Field id="plan-start" label={t("startDate")} error={err("startDate")}>
+          <Field id="plan-start" label={t("startDate")} hint={plan?.trialFrom ? t("trialHint") : undefined} error={err("startDate")}>
             <DatePicker id="plan-start" name="startDate" defaultValue={plan?.startDate ?? todayIso} todayIso={todayIso} />
           </Field>
           <Field id="plan-upfront" label={t("upfrontMonths")} optional hint={t("upfrontHint")} error={err("upfrontMonths")}>
@@ -205,9 +239,13 @@ function PaymentFields({
   defaultAmount,
   amount,
   onAmountChange,
+  pictures,
+  proofError,
   fieldErrors,
 }: {
   prefix: string;
+  pictures: boolean;
+  proofError: string | null;
   todayIso: string;
   defaultAmount?: string;
   amount?: string;
@@ -235,7 +273,7 @@ function PaymentFields({
         <DatePicker id={`${prefix}-paid`} name="paidAt" defaultValue={todayIso} todayIso={todayIso} />
       </Field>
       <Field id={`${prefix}-method`} label={t("method")} error={err("method")}>
-        <Select id={`${prefix}-method`} name="method" defaultValue="BANK_TRANSFER">
+        <Select id={`${prefix}-method`} name="method" defaultValue={PLATFORM_PAYMENT_METHODS[0]}>
           {PLATFORM_PAYMENT_METHODS.map((value) => (
             <option key={value} value={value}>
               {tMethod(value)}
@@ -246,6 +284,7 @@ function PaymentFields({
       <Field id={`${prefix}-reference`} label={t("reference")} optional hint={t("referenceHint")} error={err("reference")}>
         <Input id={`${prefix}-reference`} name="reference" autoComplete="off" maxLength={BILLING_LIMITS.referenceMax} />
       </Field>
+      <ProofFields prefix={prefix} pictures={pictures} proofError={proofError} fieldErrors={fieldErrors} />
     </>
   );
 }
@@ -257,12 +296,15 @@ export function RecordOrganizationPaymentButton({
   organizationName,
   next,
   todayIso,
+  pictures,
   compact,
 }: {
   organizationId: string;
   organizationName: string;
   next: { from: string; to: string; months: number; amount: number };
   todayIso: string;
+  /** A picture of the transfer can be kept (file storage is on). */
+  pictures: boolean;
   compact?: boolean;
 }) {
   const t = useTranslations("AdminBilling.payment");
@@ -275,7 +317,7 @@ export function RecordOrganizationPaymentButton({
         </Button>
       )}
       render={(dialog) => (
-        <OrganizationPaymentDialog {...dialog} organizationId={organizationId} organizationName={organizationName} next={next} todayIso={todayIso} />
+        <OrganizationPaymentDialog {...dialog} organizationId={organizationId} organizationName={organizationName} next={next} todayIso={todayIso} pictures={pictures} />
       )}
     />
   );
@@ -288,13 +330,20 @@ function OrganizationPaymentDialog({
   organizationName,
   next,
   todayIso,
-}: Dialog & { organizationId: string; organizationName: string; next: { from: string; to: string; months: number; amount: number }; todayIso: string }) {
+  pictures,
+}: Dialog & {
+  organizationId: string;
+  organizationName: string;
+  next: { from: string; to: string; months: number; amount: number };
+  todayIso: string;
+  pictures: boolean;
+}) {
   const t = useTranslations("AdminBilling.payment");
   const tShared = useTranslations("Shared");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(recordOrganizationPaymentAction, IDLE_BILLING_STATE);
-  useActionFeedback(state, { success: () => t("recorded", { name: organizationName }) });
+  const [state, formAction, pending] = useRecordPayment(recordOrganizationPaymentAction, t("recorded", { name: organizationName }));
+  const { onSubmit, preparing, proofError } = useProofSubmit(formAction);
   useCloseOnSuccess(state, onOpenChange);
   const err = (key: string) => errorText(state.fieldErrors?.[key]);
   return (
@@ -308,10 +357,10 @@ function OrganizationPaymentDialog({
         from: day(next.from, locale),
         to: day(next.to, locale),
       })}
-      formProps={{ onSubmit: submitWith(formAction), noValidate: true }}
+      formProps={{ onSubmit, noValidate: true }}
       cancelLabel={tShared("cancel")}
       submitLabel={t("submit")}
-      submitPending={pending}
+      submitPending={pending || preparing}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="organizationId" value={organizationId} />
@@ -324,7 +373,14 @@ function OrganizationPaymentDialog({
           <Field id="org-pay-to" label={t("periodTo")} error={err("periodTo")}>
             <DatePicker id="org-pay-to" name="periodTo" defaultValue={next.to} todayIso={todayIso} />
           </Field>
-          <PaymentFields prefix="org-pay" todayIso={todayIso} defaultAmount={piastresToInputValue(next.amount)} fieldErrors={state.fieldErrors} />
+          <PaymentFields
+            prefix="org-pay"
+            todayIso={todayIso}
+            defaultAmount={piastresToInputValue(next.amount)}
+            pictures={pictures}
+            proofError={proofError}
+            fieldErrors={state.fieldErrors}
+          />
         </div>
       </div>
     </DialogShell>
@@ -338,12 +394,18 @@ export function RecordPremiumPaymentButton({
   teacherName,
   premiumUntilIso,
   todayIso,
+  plans,
+  pictures,
   compact,
 }: {
   userId: string;
   teacherName: string;
   premiumUntilIso: string | null;
   todayIso: string;
+  /** The packages at the prices in force. */
+  plans: Plans;
+  /** A picture of the transfer can be kept (file storage is on). */
+  pictures: boolean;
   compact?: boolean;
 }) {
   const t = useTranslations("AdminBilling.premiumPayment");
@@ -356,7 +418,7 @@ export function RecordPremiumPaymentButton({
         </Button>
       )}
       render={(dialog) => (
-        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} todayIso={todayIso} />
+        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} todayIso={todayIso} plans={plans} pictures={pictures} />
       )}
     />
   );
@@ -369,18 +431,20 @@ function PremiumPaymentDialog({
   teacherName,
   premiumUntilIso,
   todayIso,
-}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; todayIso: string }) {
+  plans,
+  pictures,
+}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; todayIso: string; plans: Plans; pictures: boolean }) {
   const t = useTranslations("AdminBilling.premiumPayment");
   const tShared = useTranslations("Shared");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(recordPremiumPaymentAction, IDLE_BILLING_STATE);
+  const [state, formAction, pending] = useRecordPayment(recordPremiumPaymentAction, t("recorded", { name: teacherName }));
   const [months, setMonths] = useState("1");
-  // The package's price (lib/plans.ts), until the admin types what was really paid.
-  const packageAmount = (value: string) => piastresToInputValue(premiumPackagePrice(Number(value)) ?? 0);
+  // The package's price in force, until the admin types what was really paid.
+  const packageAmount = (value: string) => piastresToInputValue(premiumPackagePrice(plans, Number(value)) ?? 0);
   const [amount, setAmount] = useState(packageAmount("1"));
   const [edited, setEdited] = useState(false);
-  useActionFeedback(state, { success: () => t("recorded", { name: teacherName }) });
+  const { onSubmit, preparing, proofError } = useProofSubmit(formAction);
   useCloseOnSuccess(state, onOpenChange);
 
   // A preview only: the server works the period out again from the stored premium.
@@ -392,10 +456,10 @@ function PremiumPaymentDialog({
       onOpenChange={onOpenChange}
       title={t("title", { name: teacherName })}
       description={t("description")}
-      formProps={{ onSubmit: submitWith(formAction), noValidate: true }}
+      formProps={{ onSubmit, noValidate: true }}
       cancelLabel={tShared("cancel")}
       submitLabel={t("submit")}
-      submitPending={pending}
+      submitPending={pending || preparing}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="userId" value={userId} />
@@ -417,7 +481,7 @@ function PremiumPaymentDialog({
                   {t("monthsOption", {
                     count: value,
                     formatted: formatNumber(value, locale),
-                    price: formatMoney(premiumPackagePrice(value) ?? 0, locale),
+                    price: formatMoney(premiumPackagePrice(plans, value) ?? 0, locale),
                   })}
                 </option>
               ))}
@@ -431,6 +495,8 @@ function PremiumPaymentDialog({
               setEdited(true);
               setAmount(value);
             }}
+            pictures={pictures}
+            proofError={proofError}
             fieldErrors={state.fieldErrors}
           />
         </div>

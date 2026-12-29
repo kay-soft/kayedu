@@ -1,54 +1,26 @@
+import { Paperclip, ReceiptText } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { VoidPaymentButton } from "@/app/[locale]/(admin)/admin/billing/billing-dialogs";
+import { BillingStatusBadge, DueDistance, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-status";
+import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
 import { Badge } from "@/components/ui/badge";
-import type { BillingStanding, BillingStatus } from "@/lib/billing";
+import { receiptNumber } from "@/lib/billing";
 import type { PlatformPaymentRow } from "@/lib/db/billing";
-import { formatDateTime, formatDay, formatMoney } from "@/lib/format";
-import { DEFAULT_TIMEZONE, dayMarker } from "@/lib/scheduling";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { ROUTES } from "@/lib/routes";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import { displayName } from "@/lib/person-name";
 
-/**
- * Shared pieces of the billing pages (Y21, D-Y21). The status colours follow
- * the fixed semantics (docs/04 §2): paid up green; due soon blue (upcoming);
- * due amber (pending); overdue red; no plan neutral. The status is always a
- * word, never colour alone.
- */
-const STATUS_VARIANT: Record<BillingStatus | "NO_PLAN", "success" | "info" | "warning" | "danger" | "neutral"> = {
-  PAID_UP: "success",
-  DUE_SOON: "info",
-  DUE: "warning",
-  OVERDUE: "danger",
-  NO_PLAN: "neutral",
-};
-
-export function BillingStatusBadge({ standing }: { standing: BillingStanding | null }) {
-  const t = useTranslations("AdminBilling.status");
-  const status = standing?.status ?? "NO_PLAN";
-  return <Badge variant={STATUS_VARIANT[status]}>{t(status)}</Badge>;
-}
-
-/** "in 4 days" / "today" / "8 days ago" — beside a due day. */
-export function DueDistance({ standing }: { standing: BillingStanding }) {
-  const t = useTranslations("AdminBilling");
-  const days = standing.daysUntilDue;
-  return (
-    <span className="text-xs text-text-muted">
-      {days === 0 ? t("dueToday") : days > 0 ? t("dueIn", { count: days }) : t("dueAgo", { count: -days })}
-    </span>
-  );
-}
-
-export function billingDayLabel(value: string, locale: string): string {
-  return formatDay(dayMarker(value), locale);
-}
+export { BillingStatusBadge, DueDistance, billingDayLabel };
 
 /**
  * A payer's payment history, newest period first: each payment's period,
  * amount, method and reference, the day paid, who recorded it; a voided one
- * struck through with its reason, who and when. Void on the live ones.
+ * struck through with its reason, who and when. Its receipt and what is kept with
+ * it are one press away (D-SUB-7, D-SUB-8). Void on the live ones.
  * Cards below md, a row from md (docs/04 §6).
  */
 export function PaymentHistory({ payments, premium }: { payments: PlatformPaymentRow[]; premium: boolean }) {
@@ -63,7 +35,7 @@ export function PaymentHistory({ payments, premium }: { payments: PlatformPaymen
         <span className="w-32 shrink-0 text-end">{t("amount")}</span>
         <span className="min-w-0 flex-1">{t("method")}</span>
         <span className="min-w-0 flex-1">{t("recorded")}</span>
-        <span className="w-28 shrink-0" />
+        <span className="w-56 shrink-0" />
       </li>
       {payments.map((payment) => {
         const voided = payment.voidedAt !== null;
@@ -103,13 +75,23 @@ export function PaymentHistory({ payments, premium }: { payments: PlatformPaymen
                   <Ltr>{payment.reference}</Ltr>
                 </span>
               ) : null}
+              {payment.proofs > 0 ? (
+                <span className="inline-flex items-center gap-1 text-xs text-text-muted">
+                  <Paperclip className="size-3" aria-hidden />
+                  {t("kept", { count: payment.proofs })}
+                </span>
+              ) : null}
             </div>
             <div className="flex min-w-0 flex-col md:flex-1">
               <span className="text-xs text-text-secondary md:sr-only">{t("recorded")}</span>
               <span className="text-sm text-text-secondary">{t("paidOn", { date: billingDayLabel(payment.paidAt, locale) })}</span>
               <span className="text-xs text-text-muted">{t("recordedBy", { name: displayName(payment.recordedBy, locale) })}</span>
             </div>
-            <div className="md:flex md:w-28 md:shrink-0 md:justify-end">
+            <div className="grid grid-cols-2 gap-2 md:flex md:w-56 md:shrink-0 md:justify-end">
+              <LinkButton href={ROUTES.adminBillingPayment(payment.id)} className="w-full md:h-10 md:w-auto" aria-label={t("openReceipt", { number: receiptNumber(payment.receiptNo) })}>
+                <ReceiptText className="size-4" aria-hidden />
+                {t("receipt")}
+              </LinkButton>
               {voided ? null : <VoidPaymentButton paymentId={payment.id} amount={payment.amount} premium={premium} />}
             </div>
           </li>

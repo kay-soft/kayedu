@@ -51,7 +51,7 @@ import { createPerson } from "../../lib/db/identity.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
 import { recordPremiumPayment } from "../../lib/db/billing.ts";
-import { premiumPackagePrice } from "../../lib/plans.ts";
+import { PLAN_PACKAGES, premiumPackagePrice } from "../../lib/plans.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
@@ -161,7 +161,7 @@ async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
     userId,
     payment: {
       months: DEV_Y_BILLING.premiumMonths,
-      amount: premiumPackagePrice(DEV_Y_BILLING.premiumMonths)!,
+      amount: premiumPackagePrice(PLAN_PACKAGES, DEV_Y_BILLING.premiumMonths)!,
       method: "BANK_TRANSFER",
       reference: null,
       paidAt: dateKey(paidOn),

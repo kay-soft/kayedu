@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Tags,
   Ticket,
   UserCog,
   UserPlus,
@@ -35,10 +36,12 @@ import {
 } from "lucide-react";
 
 import { ClassCardMock, DeskMock, ParentMock, PaymentMock, TeacherMock } from "@/components/landing/mockups";
-import { PlanCards } from "@/components/landing/plans-section";
+import { SessionSwitch } from "@/components/explore/session-switch";
+import { FreeRoles, PlanCards } from "@/components/landing/plans-section";
 import { LinkButton } from "@/components/shared/link-button";
 import { Badge } from "@/components/ui/badge";
 import { formatNumber } from "@/lib/format";
+import type { Plans as PlanList } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -53,15 +56,31 @@ import { cn } from "@/lib/utils";
 
 const AUDIENCES = ["centres", "teachers", "students", "parents"] as const;
 
-/** The navy band's two calls to action — the hero's and the closing band's. */
-function CallsToAction({ className }: { className?: string }) {
+/** The navy band's calls to action. The hero offers an account too; at the foot of the page the header already does. */
+function CallsToAction({ account = false, className }: { account?: boolean; className?: string }) {
   const t = useTranslations("Landing.hero");
   return (
-    <div className={cn("flex flex-col gap-3 sm:flex-row", className)}>
-      <LinkButton href={ROUTES.register} variant="default" size="lg">
-        {t("register")}
-        <ArrowRight aria-hidden className="rtl:-scale-x-100" />
+    <div className={cn("flex flex-col gap-3 sm:flex-row sm:flex-wrap", className)}>
+      <LinkButton href={ROUTES.plans} variant="default" size="lg">
+        <Tags aria-hidden />
+        {t("seePlans")}
       </LinkButton>
+      {account ? (
+        <SessionSwitch
+          guest={
+            <LinkButton href={ROUTES.register} variant="outline" size="lg" className="text-text-primary">
+              {t("register")}
+              <ArrowRight aria-hidden className="rtl:-scale-x-100" />
+            </LinkButton>
+          }
+          member={
+            <LinkButton href="/" variant="outline" size="lg" className="text-text-primary">
+              {t("dashboard")}
+              <ArrowRight aria-hidden className="rtl:-scale-x-100" />
+            </LinkButton>
+          }
+        />
+      ) : null}
       <LinkButton href={ROUTES.explore} variant="outline" size="lg" className="text-text-primary">
         {t("explore")}
       </LinkButton>
@@ -95,7 +114,7 @@ export function Hero() {
             {t("title")}
           </h1>
           <p className="max-w-xl text-base leading-relaxed text-pretty text-text-on-dark-muted sm:text-lg">{t("lead")}</p>
-          <CallsToAction />
+          <CallsToAction account />
           <nav aria-label={t("audiencesLabel")} className="pt-2">
             <ul className="flex flex-wrap gap-2">
               {AUDIENCES.map((audience) => (
@@ -108,14 +127,16 @@ export function Hero() {
                   </a>
                 </li>
               ))}
-              <li>
-                <a
-                  href="#plans"
-                  className="inline-flex min-h-11 items-center rounded-full border border-sidebar-border bg-sidebar-accent/60 px-4 text-sm font-medium text-text-on-dark transition-ui hover:bg-sidebar-accent focus-ring-inverse"
-                >
-                  {t("plans")}
-                </a>
-              </li>
+              {(["center", "premium"] as const).map((audience) => (
+                <li key={audience}>
+                  <a
+                    href={`#plans-${audience}`}
+                    className="inline-flex min-h-11 items-center rounded-full border border-sidebar-border bg-sidebar-accent/60 px-4 text-sm font-medium text-text-on-dark transition-ui hover:bg-sidebar-accent focus-ring-inverse"
+                  >
+                    {t(audience === "center" ? "plansCenter" : "plansTeacher")}
+                  </a>
+                </li>
+              ))}
             </ul>
           </nav>
         </div>
@@ -249,6 +270,7 @@ export function ForTeachers() {
                   { key: "assessments", icon: ClipboardCheck },
                   { key: "privateClasses", icon: Wallet },
                   { key: "assistants", icon: UsersRound },
+                  { key: "workbooks", icon: BookOpen },
                 ] as const
               ).map(({ key, icon: Icon }) => (
                 <li key={key} className="flex gap-3">
@@ -260,6 +282,9 @@ export function ForTeachers() {
                 </li>
               ))}
             </ul>
+            <LinkButton href={ROUTES.plans} variant="outline" className="w-full sm:w-auto sm:self-start">
+              {t("premium.plans")}
+            </LinkButton>
           </div>
         </div>
         <MockPlate className="lg:order-first">
@@ -304,6 +329,8 @@ export function ForParents() {
     { key: "parents.features.code", icon: KeyRound },
     { key: "parents.features.schedule", icon: CalendarDays },
     { key: "parents.features.attendance", icon: CalendarCheck },
+    { key: "parents.features.payments", icon: Wallet },
+    { key: "parents.features.results", icon: ClipboardCheck },
     { key: "parents.features.children", icon: Users },
   ];
 
@@ -357,8 +384,8 @@ export function Pillars() {
   );
 }
 
-/** BUG6 (D-BUG6-1): what KayEdu costs. `#plans` is where the app's "See plans" links end. */
-export function Plans() {
+/** BUG6 (D-BUG6-1): what KayEdu costs, and what each person gets. `#plans` is where the app's "See plans" links end. */
+export function Plans({ plans }: { plans: PlanList }) {
   const t = useTranslations("Landing.plans");
   return (
     <Band id="plans" labelledBy="plans-title" tone="surface">
@@ -366,8 +393,11 @@ export function Plans() {
         <div className="reveal-on-scroll">
           <SectionHeading id="plans-title" kicker={t("kicker")} title={t("title")} lead={t("lead")} />
         </div>
-        <PlanCards />
-        <p className="text-sm leading-relaxed text-pretty text-text-secondary">{t("howToPay")}</p>
+        <PlanCards plans={plans} />
+        <p className="text-sm leading-relaxed text-pretty text-text-secondary">
+          {t("crossedOut")} {t("howToPay")}
+        </p>
+        <FreeRoles />
       </div>
     </Band>
   );

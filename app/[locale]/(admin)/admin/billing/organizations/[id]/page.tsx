@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Gift } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -8,6 +9,8 @@ import {
   SuspendOrganizationButton,
 } from "@/app/[locale]/(admin)/admin/billing/billing-dialogs";
 import { BillingStatusBadge, DueDistance, PaymentHistory, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
+import { loadAllPayerWords } from "@/app/[locale]/(admin)/admin/billing/payer-words";
+import { RemindCenter } from "@/app/[locale]/(admin)/admin/billing/remind";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { LinkButton } from "@/components/shared/link-button";
 import { RowActions } from "@/components/shared/action-bar";
@@ -16,12 +19,14 @@ import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
-import { billingToday, cycleMonths } from "@/lib/billing";
+import { billingToday, cycleMonths, trialEndDay } from "@/lib/billing";
 import { branchName } from "@/lib/branch-name";
-import { organizationBillingDetail, suspendable } from "@/lib/db/billing";
+import { billingContacts, organizationBillingDetail, suspendable } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
 import { formatMoney, formatNumber } from "@/lib/format";
+import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
+import { storageConfigured } from "@/lib/storage";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminBilling");
@@ -42,22 +47,27 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
   if (!result.ok || !result.detail) notFound();
   const { row, notes, payments } = result.detail;
 
-  const [locale, t, tCycle, tLifecycle] = await Promise.all([
+  const [locale, t, tCycle, tLifecycle, words, contacts] = await Promise.all([
     getLocale(),
     getTranslations("AdminBilling"),
     getTranslations("AdminBilling.cycles"),
     getTranslations("AdminCenters.lifecycle"),
+    loadAllPayerWords(),
+    billingContacts(prisma, { actorUserId: admin.id, organizationIds: [row.organizationId], userIds: [] }),
   ]);
+  const trialEnd = row.plan ? trialEndDay(row.plan, todayIso) : null;
   const name = branchName(row, locale);
 
   const facts: { label: string; value: string }[] = row.plan
     ? [
         { label: t("plan.monthlyPrice"), value: formatMoney(row.plan.monthlyPrice, locale) },
+        ...(row.plan.periodPrice ? [{ label: t("plan.periodPrice"), value: formatMoney(row.plan.periodPrice, locale) }] : []),
         {
           label: t("plan.cycle"),
           value: `${tCycle(row.plan.cycle)} · ${t("monthsCount", { count: cycleMonths(row.plan.cycle, row.plan.customMonths) })}`,
         },
         { label: t("plan.billingDay"), value: formatNumber(row.plan.billingDay, locale) },
+        ...(trialEnd ? [{ label: t("status.TRIAL"), value: t("trialUntil", { date: billingDayLabel(trialEnd, locale) }) }] : []),
         { label: t("plan.startDate"), value: billingDayLabel(row.plan.startDate, locale) },
         { label: t("plan.upfrontMonths"), value: row.plan.upfrontMonths ? t("monthsCount", { count: row.plan.upfrontMonths }) : "—" },
         { label: t("plan.graceDays"), value: t("daysCount", { count: row.plan.graceDays }) },
@@ -72,7 +82,12 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
         back={{ href: ROUTES.adminBilling, label: t("back") }}
         action={
           <RowActions>
-            {row.next ? <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} /> : null}
+            <LinkButton href={ROUTES.adminBillingNewCenter(row.organizationId)} className="w-full sm:w-auto">
+              <Gift className="size-4" aria-hidden />
+              {row.plan ? t("give.renew") : t("give.open")}
+            </LinkButton>
+            {row.next ? <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} pictures={mediaUploadsEnabled() && storageConfigured()} /> : null}
+            <RemindCenter row={row} contact={contacts.get(row.organizationId)} words={words} todayIso={todayIso} className="sm:w-auto" />
             <BillingPlanButton organizationId={row.organizationId} organizationName={name} plan={row.plan} notes={notes} todayIso={todayIso} />
             {row.standing?.status === "OVERDUE" ? (
               <SuspendOrganizationButton
@@ -90,7 +105,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
           <CardHeader>
             <CardTitle as="h2" className="flex flex-wrap items-center gap-2">
               <span>{t("organizationPage.standing")}</span>
-              <BillingStatusBadge standing={row.standing} />
+              <BillingStatusBadge standing={row.standing} trial={trialEnd !== null} />
             </CardTitle>
           </CardHeader>
           <CardContent>

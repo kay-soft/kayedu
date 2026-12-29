@@ -5,6 +5,7 @@ import { LegalLinks } from "@/components/legal/legal-links";
 import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
+import { PlansLinks } from "@/components/shared/plans-links";
 import { branchName } from "@/lib/branch-name";
 import { parentPhoneAutoLinkEnabled, signupPhoneAutoLinkEnabled } from "@/lib/auth/auth-config";
 import { phoneVerificationOn } from "@/lib/auth/phone-verification";
@@ -73,6 +74,7 @@ export default async function RegisterPage({
         />
       </AuthCard>
       {/* Z14 (D-Z14): an invited Owner already knows; everyone else may not. */}
+      {joining ? null : <PlansLinks />}
       {joining ? null : <AboutKayEduLink />}
       <LegalLinks className={joining ? "mt-4" : undefined} />
     </>

@@ -40,6 +40,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Teacher's assistant | Which teacher, and what they are allowed to do | The teacher | |
 | Branch staff | Role, permissions, and a log of important actions | The branch | Signature picture, at Cloudinary |
 | Center and branch | Name, address, phone, logo, opening hours, prices, expenses, what they pay to KayEdu | The branch, KayEdu | Logo and class pictures, at Cloudinary |
+| Owner of a center, teacher with Premium | Each payment to KayEdu: amount, day, period and method. What KayEdu keeps to remember it by: a transfer number, a picture of the transfer (it can show a name, a phone or an account number), a note | KayEdu staff. The payer gets the receipt, without the number, the picture or the note | The picture of the transfer, at Cloudinary |
 | Any account | KayEdu's own private notes, a suspension and its reason | KayEdu staff | |
 | Branch staff | What a branch writes to KayEdu to ask for a missing subject, grade or education system, KayEdu's answers, and which person wrote each line. The branch reads "KayEdu" and KayEdu reads the branch's name, not a person's | The branch, KayEdu staff | |
 | Owner of a center | When KayEdu changes who owns a center: the new owner's email, the owner before and what was chosen for them, the reason, who started it, and when it was accepted or cancelled | KayEdu staff | |
@@ -81,9 +82,10 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 |---|---|---|---|
 | Supabase | Database and sign-in; files, if Cloudinary is not connected | Frankfurt, Germany | Yes |
 | Vercel | Runs the website | Frankfurt, Germany; pages are delivered from servers in other countries too | Yes |
-| Cloudinary | Photos, logos, signatures, class pictures, student cards. Private files, opened by links that stop working after 10 minutes | Outside Egypt. The exact place still has to be confirmed in our account | Yes |
+| Cloudinary | Photos, logos, signatures, class pictures, student cards, pictures of transfers to KayEdu. Private files, opened by links that stop working after 10 minutes | Outside Egypt. The exact place still has to be confirmed in our account | Yes |
 | Resend | Sending emails | To be confirmed | Not yet |
 | Google (Gmail) | KayEdu's own mailbox, kayyalisoft@gmail.com. It holds the emails people send us and our answers: names, phone numbers, center names, and whatever they write | Not known to us. Outside Egypt | Yes |
+| Meta (WhatsApp), KayEdu's own chats | A receipt or a reminder that KayEdu's admin sends by hand to a center's owner or a teacher with Premium: their mobile number and the message. The app only opens it | To be confirmed | Yes, when KayEdu writes |
 | Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
 | Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |

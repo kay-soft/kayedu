@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import { Gift } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { RecordPremiumPaymentButton } from "@/app/[locale]/(admin)/admin/billing/billing-dialogs";
 import { BillingStatusBadge, DueDistance, PaymentHistory, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
+import { loadAllPayerWords } from "@/app/[locale]/(admin)/admin/billing/payer-words";
+import { RemindTeacher } from "@/app/[locale]/(admin)/admin/billing/remind";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
 import { RowActions } from "@/components/shared/action-bar";
@@ -15,10 +18,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isYearlyPremium, premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { billingToday } from "@/lib/billing";
-import { teacherBillingDetail } from "@/lib/db/billing";
+import { billingContacts, teacherBillingDetail } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
+import { loadPlans } from "@/lib/db/plan-prices";
+import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
+import { storageConfigured } from "@/lib/storage";
 import { displayName } from "@/lib/person-name";
+import { planMonthPrice } from "@/lib/plans";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminBilling");
@@ -27,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * One account's premium billing (Y21, D-Y21): premium today, paid through,
- * Record premium payment (a package of lib/plans.ts, which extends premium
+ * Record premium payment (a package at its price in force, which extends premium
  * through the W6 writer), and every premium payment — voided ones kept and
  * marked. Platform admin only.
  */
@@ -39,7 +46,13 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
   const result = await teacherBillingDetail(prisma, { actorUserId: admin.id, userId: id, now });
   if (!result.ok || !result.detail) notFound();
   const { row, payments } = result.detail;
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("AdminBilling")]);
+  const [locale, t, plans, words, contacts] = await Promise.all([
+    getLocale(),
+    getTranslations("AdminBilling"),
+    loadPlans(prisma),
+    loadAllPayerWords(),
+    billingContacts(prisma, { actorUserId: admin.id, organizationIds: [], userIds: [row.userId] }),
+  ]);
   const name = displayName(row, locale);
 
   return (
@@ -57,12 +70,19 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
         }
         action={
           <RowActions>
+            <LinkButton href={ROUTES.adminBillingNewTeacher(row.userId)} className="w-full sm:w-auto">
+              <Gift className="size-4" aria-hidden />
+              {t("give.open")}
+            </LinkButton>
             <RecordPremiumPaymentButton
               userId={row.userId}
               teacherName={name}
               premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
               todayIso={todayIso}
+              plans={plans}
+              pictures={mediaUploadsEnabled() && storageConfigured()}
             />
+            <RemindTeacher row={row} contact={contacts.get(row.userId)} words={words} monthPrice={planMonthPrice(plans, "premium")} className="sm:w-auto" />
             <LinkButton href={ROUTES.adminUser(row.userId)} className="w-full sm:w-auto">
               {t("teacherPage.openUser")}
             </LinkButton>

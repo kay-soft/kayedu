@@ -8,17 +8,20 @@ import { ContactForm, ContactFormFromLink } from "@/components/landing/contact-f
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { publicPlans } from "@/lib/db/public-plans";
 import { CONTACT_EMAIL } from "@/lib/legal";
 import { ROUTES } from "@/lib/routes";
 
 /**
  * Contact us (BUG6, D-BUG6-5; docs/04 §20.1) — every "contact KayEdu" in the
  * app ends here, with the package chosen by the link (`?plan=`). Static, like
- * the rest of `(landing)`: it reads no data and no session, and it has no
- * action. The form writes an email that the person sends themselves; KayEdu
+ * the rest of `(landing)`: it reads the public prices, no session, and it has
+ * no action. The form writes an email that the person sends themselves; KayEdu
  * stores nothing from it, and the page says so.
  */
 export const dynamic = "error";
+/** The prices are the one thing it reads (`publicPlans`, D-SUB-1): a saved price makes it again at once, and this is the backstop. */
+export const revalidate = 300;
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -35,15 +38,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ContactPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations("ContactPage");
+  const [t, plans] = await Promise.all([getTranslations("ContactPage"), publicPlans()]);
 
   return (
     <PublicShell signedIn={null}>
       <PageHeader title={t("title")} description={t("description")} />
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {/* The package comes from the address, which only the browser knows: the page itself is made ahead of time. */}
-        <Suspense fallback={<ContactForm plan={null} />}>
-          <ContactFormFromLink />
+        <Suspense fallback={<ContactForm plan={null} plans={plans} />}>
+          <ContactFormFromLink plans={plans} />
         </Suspense>
         <aside className="flex flex-col gap-4">
           <Card>

@@ -20,6 +20,8 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG8 | 36, 37, 38 | Short session lists with a date and a class filter; a registration link for 1 or 7 days; a private student's own page; That's me and My child ask about private classes too, with no new invitations or share codes; Earnings in parts that add up | None | A private student also joins by That's me; a workspace asks too; a link lasts 1 or 7 days (allowed, OLD → NEW 1, 2, 3); and the test BUG1B proposed was renamed | done |
 | BUG9 | 42, 43, 44 | The final logo, chosen by its background, and every icon made from it; Add to home screen in Account for everyone; Account in tabs, with only the person's own | None | None. Only the logo's own checks in `check:design` (allowed, OLD → NEW 1) | done |
 | BUG10 | The founder's plan of 27 Dec 2026, in place of the offline desk | A page **Schedule** above Sessions: nine days, every room, every free time; a free time opens New session filled in; Find a free time and Copy free times; Things to look at; the week printed for the wall | None | The center menu gains Schedule (allowed, OLD → NEW 1) | done |
+| SUB | Asked for in the chat, 29 Dec 2026 | Prices the admin sets, one kind of offer, Give a subscription, plan buttons, no more false "Sign in" | `20270105090000_plan_prices` | The free first month and "prices in a file only" are gone (asked for, OLD → NEW 1) | done, committed `516b4ca` |
+| SUB2 | Asked for in the chat, 29 Dec 2026 | A receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon, a free trial for one center | `20270106090000_payment_receipts_proofs_trial` | None. Only the count of billing actions, 8 → 10 | done |
 
 ## Needs your approval
 
@@ -1111,3 +1113,82 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **Requests to move a session are not drawn** (decision 8). They can be added later if you want to see them here.
   3. **A very busy branch prints on several pages.** With five rooms it was 2 pages, with twelve full rooms 6 (made into a PDF, not printed). Smaller letters would save pages and be harder to read from a distance.
   4. **Number 6 in "Needs your approval"**: six old browser-test lines from BUG4, before BUG-FINAL.
+
+---
+
+## SUB — Prices, offers and giving a subscription
+
+- Status: done. Committed as `516b4ca` (29 Dec 2026), after BUG10.
+- Notes: none of the 44. Asked for in the chat, in two messages, after the review of BUG10.
+- What changed:
+  - **The footer has no Create account**: it is already at the top.
+  - **The offer is shown as an offer.** On What is KayEdu, 6 months for a center shows EGP 6,000 crossed out, EGP 5,000 in green and "1 month free". A teacher's 6 and 12 months show what they save. Each role has its list of what it gets, and what Premium adds.
+  - **No free first month**, anywhere. The free month is the sixth, when six are paid at once.
+  - **You change the prices yourself**: Subscriptions → Prices → Edit prices. The website and the contact form follow at once. Nothing already recorded or agreed changes.
+  - **Give a subscription**, one page: a center or a teacher, the package, a special price, paid or not yet (or free, for a teacher), and a summary before you save.
+  - **Subscriptions has a search and a tab for each status**, with its count.
+  - **The "it signs me out" bug.** Nobody was signed out. What is KayEdu is one copy for everybody, so its header said Sign in to a teacher who was signed in. It now says **Go to my dashboard**. The same on Contact us, Terms and Privacy.
+  - **Ways to the plans**: Plans in the header, buttons at the top of What is KayEdu, "For centers" and "For teachers" under Create account.
+- Decisions taken (D-SUB-1 … -6, in full in `docs/00` §5.1). The ones that were mine:
+  1. A longer package can not cost more than its months one by one.
+  2. "Month free" is said only when the saving is whole months; otherwise "Save EGP …".
+  3. A center's plan has a price for its whole period, so 6 months owe EGP 5,000 and not 6 × EGP 1,000.
+  4. Free of charge gives a teacher the days and records no payment.
+- Migration: `20270105090000_plan_prices` (adds only). Applied to dev; **not yet to staging or production**.
+- Seed: none.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, the seed and `seed:verify`: passed. On the built app, a price saved in the database reached the ready-made page after its 5 minutes. Not run: e2e, `check:all`; no gate on dev or staging.
+- Tests written: `scripts/lib/subscription-cases.ts`, run by `check:admin`: who may change a price, the offers, the period price, Give for a center and a teacher, the search and the counts. Written, not run: the billing test of `e2e/admin.spec.ts`.
+- Assertions changed, OLD → NEW:
+  1. **Prices live only in `lib/plans.ts`, and the first month is free → the admin's prices over that file, and no free first month** (asked for): `check:public`, `check:admin`.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04` (§27 new), `06`, `CLAUDE.md`.
+- Manual checks:
+  1. As a teacher, Account → Premium → See plans. Expected: **Go to my dashboard** at the top, not Sign in.
+  2. As the admin, Subscriptions → Edit prices: change one, save, open the website. Expected: the new price.
+  3. Give a subscription to a center: 6 months, a special price. Expected: the summary says the days and the amount before you save.
+- For review: none open.
+
+## SUB2 — Receipts, proof, reminders, ending soon, a free trial
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The four things I recommended after SUB, and your request for a receipt with the transfer attached.
+- What changed:
+  - **A receipt for every payment.** Record a payment, or give one that is paid, and its receipt opens: a number (KE-000123), who paid, for what, the days, the method and the amount, in the payer's language. **Send on WhatsApp**, **Share as a picture** or **Print**. The payments you already had are numbered too.
+  - **Proof and notes.** While you record a payment, or later, attach the InstaPay or Vodafone Cash screenshot, or write a note for cash ("the owner paid, at the branch"). Up to 6 for a payment. Only KayEdu sees them; they are never on the receipt. In the history a paperclip shows which payments have some.
+  - **The methods start with InstaPay, then Vodafone Cash or other wallet, then Cash.**
+  - **Remind on WhatsApp**, beside every center or teacher who is due soon, due or overdue. It opens a message already written, in their language, with the day and the amount. You read it and send it: the app sends nothing by itself.
+  - **Ending soon**, at the top of the admin's dashboard: everybody whose subscription, trial or Premium ends within 7 days or has ended, the latest first, each with its reminder.
+  - **A free trial for one center**: Give a subscription → **Free trial first** → 7, 14 or 30 days, then the package. The website never mentions it.
+- Decisions taken (D-SUB-7 … -11, in full in `docs/00` §5.1). The ones that were mine:
+  1. The receipt says **"It is not a tax invoice"**, because KayEdu has no tax registration in the app.
+  2. The transfer number, the picture and the note stay out of the receipt.
+  3. If the picture can not be stored, the payment is still recorded, and its page asks for the picture again.
+  4. A picture or a note can be removed for good. The payment itself still changes only by a void.
+  5. A reminder goes to the number of the center's Owner. With no number, WhatsApp asks you for the chat.
+  6. A center gets one trial, only before its first subscription. To make it longer, move the plan's start date.
+  7. A center on trial does not count in the expected month until its first paid day.
+  8. A voided payment can be printed, marked, but not sent.
+- Fixed on the way, before it reached you: on a list with one status open, recording a payment took the row away, and the receipt would not have opened.
+- Migration: `20270106090000_payment_receipts_proofs_trial` (adds only). Applied to dev; **not yet to staging or production**.
+- Seed: none.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, `check:isolation`, `check:export`, the seed and `seed:verify`: passed. The database matches the schema with no difference.
+- Not run: e2e and `check:all`; no gate on dev or staging. No page was opened in a browser, no picture was sent to Cloudinary, and no WhatsApp message was opened: see the manual checks.
+- Tests written, and run by `check:admin` (`scripts/lib/receipt-cases.ts`): the number never changes, even with a void; only a platform admin reads a payment, a proof or a phone; at most 6 proofs; the audit never says what a note says; the list, day by day; the trial, its end, a second one refused; the receipt and the five reminders in both languages with nothing left unfilled. Written, not run: the billing test of `e2e/admin.spec.ts`, which now goes through the receipt's page.
+- Assertions changed, OLD → NEW:
+  1. The number of billing actions that must ask for the platform admin: 8 → 10 (`check:admin`). Each still must.
+- Docs changed: `docs/00`, `01`, `02`, `03`, `04` (§27.5, §27.6 new), `06`, `13`, `CLAUDE.md`, and the **Privacy page** in both languages: what KayEdu keeps about a payment, the pictures at Cloudinary, and WhatsApp.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), as the platform admin:
+  1. Subscriptions → **Record payment** on a center. Choose InstaPay, attach a screenshot, save. Expected: the receipt opens, with the picture under Proof and notes.
+  2. **Send on WhatsApp**. Expected: WhatsApp opens on the Owner's chat with the receipt written. Do not send it to a real person from a test center.
+  3. **Share as a picture**, on a phone and on a computer. Expected: the phone's share window; a PNG in Downloads. Try it in Arabic: the text starts on the right.
+  4. **Print**. Expected: one small page, light also in dark mode.
+  5. Switch the receipt's language. Expected: the preview, the message, the picture and the print all follow.
+  6. Add a note, then remove it. Expected: a message each time, and the payment stays the same.
+  7. Open a filter such as Overdue and record a payment there. Expected: the receipt still opens.
+  8. Give a subscription to a center that has none → **Free trial first**, 14 days. Expected: "Free until …" in the summary, then a **Free trial** badge and no payment.
+  9. Dashboard → **Ending soon** → Remind on WhatsApp. Expected: a message with the right name, day and amount.
+- For review:
+  1. **Read the ten WhatsApp messages** (five in each language) under `AdminBilling.messages` in `messages/ar.json` and `en.json`. They are in KayEdu's voice, so the wording is yours.
+  2. **A screenshot of a transfer can show a name, a phone or an account number.** How long to keep it is one more question for the lawyer (`docs/13`).
+  3. **The receipt is not a tax invoice.** When KayEdu is registered, an accountant should say what it must carry.

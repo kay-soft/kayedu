@@ -686,6 +686,7 @@ model User {
   platformPayments          PlatformPayment[] @relation("PlatformPaymentTeacher")
   platformPaymentsRecorded  PlatformPayment[] @relation("PlatformPaymentRecordedBy")
   platformPaymentsVoided    PlatformPayment[] @relation("PlatformPaymentVoidedBy")
+  platformPaymentProofs     PlatformPaymentProof[] @relation("PlatformPaymentProofAddedBy")
   // Y22 (D-Y22) — announcements this admin published or unpublished, KayEdu's
   // internal notes about this person, and the notes this admin wrote.
   announcementsPublished    PlatformAnnouncement[] @relation("PlatformAnnouncementPublishedBy")
@@ -4031,10 +4032,16 @@ model OrganizationBilling {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   monthlyPrice   Int
+  // One price for the whole period (six months at once), when it is not the
+  // monthly price times the months. Never on a MONTHLY plan (CHECK).
+  periodPrice    Int?
   cycle          BillingCycle
   customMonths   Int?
   billingDay     Int
   startDate      DateTime     @db.Date
+  // A free trial's first day (D-SUB-11): it runs to the day before startDate,
+  // the first paid day. Null = no trial (CHECK: before startDate).
+  trialFrom      DateTime?    @db.Date
   upfrontMonths  Int?
   graceDays      Int          @default(7)
   // KayEdu's internal notes — never shown to the organization, never audited (D-20).
@@ -4054,6 +4061,8 @@ model OrganizationBilling {
 // `paidAt` is the calendar day the money arrived (Cairo).
 model PlatformPayment {
   id             String                @id @default(uuid())
+  // The number on its receipt (D-SUB-7), given by the database; may have gaps.
+  receiptNo      Int                   @unique @default(autoincrement())
   organizationId String?
   organization   Organization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   teacherUserId  String?
@@ -4073,9 +4082,30 @@ model PlatformPayment {
   voidedById     String?
   voidedBy       User?                 @relation("PlatformPaymentVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
 
+  proofs PlatformPaymentProof[]
+
   @@index([organizationId, periodTo])
   @@index([teacherUserId, periodTo])
   @@index([paidAt])
+}
+
+// What KayEdu keeps to remember a payment by (D-SUB-8): the picture of a
+// transfer, a note, or both (CHECK). KayEdu's own: never on the receipt, never
+// shown to the payer. The payment itself stays append-only; one of these may be
+// added or removed at any time, audited `platform.payment.proof.*`. Written
+// only by lib/db/payment-proofs.ts.
+model PlatformPaymentProof {
+  id        String          @id @default(uuid())
+  paymentId String
+  payment   PlatformPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  // A key in the private `payment-proofs` bucket, under `platform/{paymentId}/`.
+  imageKey  String?
+  note      String?
+  addedById String
+  addedBy   User            @relation("PlatformPaymentProofAddedBy", fields: [addedById], references: [id], onDelete: Restrict)
+  createdAt DateTime        @default(now())
+
+  @@index([paymentId])
 }
 
 // Y21 (D-Y21): platform-wide settings — one row (id = 1, CHECK). Today only
@@ -4083,11 +4113,24 @@ model PlatformPayment {
 // "Record premium payment" (months × price, the amount editable).
 model PlatformSetting {
   id                  Int      @id @default(1)
-  // DEPRECATED since BUG6 (D-BUG6-1): the packages live in lib/plans.ts. Kept
-  // for the rows older audit entries describe; nothing reads or writes it.
+  // DEPRECATED since BUG6 (D-BUG6-1): each package's price is lib/plans.ts and
+  // PlanPrice now. Kept for the rows older audit entries describe; nothing
+  // reads or writes it.
   premiumMonthlyPrice Int?
   updatedById         String?
   updatedAt           DateTime @updatedAt
+}
+
+// A package's price the platform admin changed (D-SUB-1): the key is the one in
+// lib/plans.ts, the price is piastres for the whole period. No row = the
+// default in lib/plans.ts. Written only by lib/db/plan-prices.ts, audited
+// `platform.billing.price.set`. A new price never changes a payment or a
+// subscription already given.
+model PlanPrice {
+  key         String   @id
+  price       Int
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }
 
 // ─────────────────────────────────────────────────────────────

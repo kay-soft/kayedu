@@ -14,6 +14,7 @@ import {
   Pillars,
   Plans,
 } from "@/components/landing/landing-sections";
+import { publicPlans } from "@/lib/db/public-plans";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -21,13 +22,15 @@ import { ROUTES } from "@/lib/routes";
  * link: what KayEdu does for centres, teachers, students and parents, and the
  * way to sign up or explore. Public, signed in or not.
  *
- * **Static.** It reads no data and no session (`check:public`): rendered once
+ * **Static.** It reads the public prices and nothing else, and no session (`check:public`): rendered once
  * per locale at build (`dynamic = "error"` fails the build if anything here
  * ever reads a request), so it is served from the edge cache. That is why it
  * is not in the `(public)` group, whose layout reads the session for its
  * header — this page's shell shows the guest links to everyone.
  */
 export const dynamic = "error";
+/** The prices are the one thing it reads (`publicPlans`, D-SUB-1): a saved price makes it again at once, and this is the backstop. */
+export const revalidate = 300;
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -57,6 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function KayEduPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
+  const plans = await publicPlans();
 
   return (
     <PublicShell signedIn={null} bleed onKayEdu>
@@ -66,7 +70,7 @@ export default async function KayEduPage({ params }: Props) {
       <ForStudents />
       <ForParents />
       <Pillars />
-      <Plans />
+      <Plans plans={plans} />
       <HowItWorks />
       <Faq />
       <Closing />

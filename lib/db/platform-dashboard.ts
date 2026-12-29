@@ -5,6 +5,7 @@ import { Prisma, type CenterLifecycleState, type PrismaClient } from "@prisma/cl
 import { premiumNowWhere, yearlyPremiumNowWhere } from "../auth/premium.ts";
 import { BILLING_TIMEZONE, addMonthsToDay, billingMonthRange, billingToday, owedThrough, shiftDay } from "../billing.ts";
 import { premiumMonthlyValue } from "../plans.ts";
+import { loadPlans } from "./plan-prices.ts";
 import { dateKey, dayMarker, weekRangeUtc, zonedDateTimeToUtc } from "../scheduling.ts";
 import { activePlansMonthly, organizationStandings } from "./billing.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
@@ -139,12 +140,13 @@ async function revenueByMonth(db: Db, months: readonly string[]): Promise<Revenu
 }
 
 async function expectedMonthly(db: Db, now: Date): Promise<PlatformDashboard["expectedMonthly"]> {
-  const [plans, premiumAccounts, premiumYearly] = await Promise.all([
-    activePlansMonthly(db),
+  const [prices, plans, premiumAccounts, premiumYearly] = await Promise.all([
+    loadPlans(db),
+    activePlansMonthly(db, now),
     db.user.count({ where: premiumNowWhere(now) }),
     db.user.count({ where: yearlyPremiumNowWhere(now) }),
   ]);
-  const premium = premiumMonthlyValue(true) * premiumYearly + premiumMonthlyValue(false) * (premiumAccounts - premiumYearly);
+  const premium = premiumMonthlyValue(prices, true) * premiumYearly + premiumMonthlyValue(prices, false) * (premiumAccounts - premiumYearly);
   return { organizations: plans.total, plans: plans.plans, premium, premiumAccounts, premiumYearly, total: sumMoney([plans.total, premium]) };
 }
 

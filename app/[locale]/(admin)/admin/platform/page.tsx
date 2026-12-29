@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { notFound } from "next/navigation";
 
+import { EndingSoon } from "@/app/[locale]/(admin)/admin/billing/ending-soon";
 import { LinkButton } from "@/components/shared/link-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -59,7 +60,8 @@ function BarList({ rows }: { rows: readonly Bar[] }) {
  * premium, students, parents, sign-ups per week), what happens on it (sessions
  * held and payments recorded per month, the most active branches) and the
  * adoption trend. Every figure is a count or a sum (`lib/db/platform-dashboard.ts`,
- * branches only — rule 13); nothing names a person.
+ * branches only — rule 13) and names no person. The one list, at the top, is
+ * whom to call about a subscription (`EndingSoon`, D-SUB-10).
  */
 export default async function AdminPlatformPage() {
   const admin = await requirePlatformAdmin();
@@ -81,6 +83,8 @@ export default async function AdminPlatformPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
+
+      <EndingSoon adminId={admin.id} />
 
       <PageSection title={t("money.title")} description={t("money.description")}>
         <div className="flex flex-col gap-4">

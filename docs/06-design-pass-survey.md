@@ -616,7 +616,16 @@ KayEdu's audit: the list pattern — `ListFilters` (Who, Branch, Action, From / 
 The same list for one branch (no Branch filter or column), with a back link to the branch's admin page. §11.51.
 
 ### `app/[locale]/(admin)/admin/billing/page.tsx` — **Y21 (new)**
-`PageHeader`; **Collected in <month>** (soft previous / this month / next) over a three-card `StatGrid`; the premium price card with Set/Edit price; `ListFilters` (Status; a sheet below `md`); then **Centers** and **Premium teachers**, each one card of rows (stacked cards below `md`, rows with a `ListHeader` from `md`): status badges in the fixed semantics, Record payment / Set plan / Suspend (overdue only) and Record premium payment, full width below `md`. §11.52.
+`PageHeader` with **Give a subscription**; **Collected in <month>** (soft previous / this month / next) over a three-card `StatGrid`; **Prices** (D-SUB-1: every package as `PlanPrice`, See it on the website, Edit prices); search by name and `QueueTabs` by status with counts; then **Centers** and **Premium teachers**, each one card of rows (stacked cards below `md`, rows with a `ListHeader` from `md`): status badges in the fixed semantics, Record payment / Set plan / Suspend (overdue only) and Record premium payment, full width below `md`. §11.52.
+
+### `app/[locale]/(admin)/admin/billing/new/page.tsx` — **SUB (new)**
+Give a subscription (D-SUB-4): Who, Package and Was it paid as three cards, the summary with the one button beside them from `lg` (sticky) and under them below. The packages and the paid/not-paid choice are whole-card radios. §27.3.
+
+### `app/[locale]/(admin)/admin/billing/payments/[id]/page.tsx` — **SUB (new)**
+One payment (D-SUB-7, D-SUB-8): `PageHeader` with **Send on WhatsApp** (the primary), Share as a picture, Print and Void as `RowActions`; two columns from `lg`: what the payer gets, in their language with an Arabic / English switch, and beside it Proof and notes (KayEdu only) over On record. A voided one keeps only Print. §27.6.
+
+### `app/[locale]/(print)/admin/billing/payments/[id]/receipt/page.tsx` — **SUB (new)**
+The receipt on A6 paper, in the payer's language, always light: KayEdu's logo, the number, the lines, the amount in a frame, "not a tax invoice" and KayEdu's email. §27.6.
 
 ### `app/[locale]/(admin)/admin/billing/organizations/[id]/page.tsx` — **Y21 (new)**
 `PageHeader` (Back to billing; Record payment, Set/Edit plan, Suspend when overdue — full width below `sm`); Standing and Plan cards side by side from `lg`; the branches with lifecycle badges; Payments — rows stacked below `md`, a voided one struck through with its badge, who and reason, Void on live ones. §11.52.
@@ -731,7 +740,7 @@ Every page was read against the Y4 density rules (docs/04 §15) and the brand pl
 - **`(center)/sessions/[id]`, `students/[id]`, `teachers/[id]`**, and the two **workspace session** pages (teacher, assistant) — `DetailLayout` now splits at `xl`; below it the side cards sit under the main column, two up.
 - **`(center)/workbooks/[id]`** — the details card is a third beside the stock movements from `xl`.
 - **`(admin)/admin/centers/[id]`** — the six form sections are a `dense` two-across grid from `xl`.
-- **`(admin)/admin/platform`** — Most active branches beside the Adoption trend from `xl`.
+- **`(admin)/admin/platform`** — (D-SUB-10) Ending soon is its first section, §27.5. Most active branches beside the Adoption trend from `xl`.
 - **`(admin)/admin/announcements`** — two across from `xl`.
 - **`(teacher)/teacher/workspaces/[id]/settings`** — a `dense` page, the two cards side by side from `xl`.
 - **`(print)/settlements/[sessionId]/slip`, `(print)/workbooks/[id]/sales/[saleId]/receipt`, `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print`** — "Powered by KayEdu" in the footer. **`(print)/students/[id]/card`** carries none (the ID card is the branch's).
