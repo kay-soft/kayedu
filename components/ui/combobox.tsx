@@ -55,6 +55,7 @@ export function Combobox({
   required,
   disabled,
   className,
+  "aria-label": ariaLabel,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }: {
@@ -75,6 +76,8 @@ export function Combobox({
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Its name where no label is shown beside it (a filter bar). */
+  "aria-label"?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }) {
@@ -108,6 +111,7 @@ export function Combobox({
         <ComboboxPrimitive.Input
           id={id}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           className={cn(

@@ -199,6 +199,8 @@ function revalidateSessionDetail(locale: string, sessionId: string): void {
 
 function revalidateSessionList(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerSessions}`);
+  // BUG10: the week's rooms are the same sessions.
+  revalidatePath(`/${locale}${ROUTES.centerSchedule}`);
 }
 
 function revalidateReceptionDesk(locale: string): void {

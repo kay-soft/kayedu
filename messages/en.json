@@ -2034,6 +2034,136 @@
       "none": "No note."
     }
   },
+  "Schedule": {
+    "title": "Schedule",
+    "subtitle": "When the rooms are free, from yesterday to a week from now.",
+    "updated": "Updated at {time}",
+    "refresh": "Refresh",
+    "newDay": "A new day has started. Refresh to see it.",
+    "print": "Print the week",
+    "pausedUntil": "This branch is paused until {day}. New sessions can be added after that, so no free times are shown.",
+    "noRooms": {
+      "title": "No rooms yet",
+      "hint": "Add your rooms and this page shows when each one is free.",
+      "ask": "Ask your Owner to add the rooms in Settings.",
+      "action": "Add rooms"
+    },
+    "text": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "seats": "{count, plural, one {{formatted} seat} other {{formatted} seats}}",
+      "noLimit": "No seat limit",
+      "seatsTaken": "{taken} of {of}",
+      "students": "{count, plural, =0 {No students yet} one {{formatted} student} other {{formatted} students}}",
+      "sessions": "{count, plural, =0 {No sessions} one {{formatted} session} other {{formatted} sessions}}",
+      "noneFree": "Full",
+      "freeOf": "{count, plural, one {The room is free} other {{free} of {of} rooms free}}",
+      "noHours": "No hours set",
+      "closed": "Closed",
+      "holiday": "Holiday",
+      "holidayNamed": "Holiday: {name}",
+      "paused": "Paused",
+      "allFree": "{count, plural, one {The room is free} other {All {formatted} rooms free}}",
+      "atLeast": "At least {free} of {of} free",
+      "full": "Full {time}",
+      "fullTimes": "{count, plural, one {Full at {formatted} time} other {Full at {formatted} times}}",
+      "fullAllDay": "Full all day",
+      "over": "Over for today"
+    },
+    "week": {
+      "label": "The week",
+      "legendFree": "Free",
+      "legendFull": "Full",
+      "attention": "{count, plural, one {{formatted} thing to look at} other {{formatted} things to look at}}",
+      "short": {
+        "closed": "Closed",
+        "holiday": "Holiday",
+        "paused": "Paused"
+      }
+    },
+    "day": {
+      "gridLabel": "Rooms on {day}",
+      "barLabel": "How busy the rooms are on {day}",
+      "room": "Room",
+      "allRooms": "All rooms",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "showCancelled": "Cancelled ({count})",
+      "showRequests": "Requests ({count})",
+      "noRoomLane": "No room yet",
+      "noRoomHint": "Choose one on the session",
+      "noRoom": "No room yet",
+      "anyRoom": "Any room",
+      "roomOff": "Not in use",
+      "taken": "Taken",
+      "free": "Free {time}",
+      "freeShort": "<free>Free</free> {time}",
+      "addHere": "Add a session",
+      "asked": "Asked for",
+      "askedFor": "Asked for: {name}",
+      "askedHint": "Nobody has answered yet, so the room is still free.",
+      "openRequest": "Open requests",
+      "openSession": "Open session",
+      "nothingBooked": "{count, plural, one {Nothing booked. The room is free.} other {Nothing booked. All {formatted} rooms are free.}}",
+      "nothingWas": "Nothing took place.",
+      "nothingLeft": "Nothing to show here.",
+      "shut": {
+        "closed": "The branch is closed on this day, so no free times are offered.",
+        "holiday": "No classes are held on a holiday, so no free times are offered.",
+        "paused": "No sessions can be added while the branch is paused."
+      }
+    },
+    "lookAt": {
+      "title": "Things to look at",
+      "all": "{count, plural, other {Show all {formatted}}}",
+      "room": "{count, plural, =2 {{room} is booked twice, {time}:} other {{room} has {formatted} sessions that overlap, {time}:}}",
+      "teacher": "{count, plural, =2 {{name} has two sessions at the same time, {time}:} other {{name} has {formatted} sessions that overlap, {time}:}}",
+      "noRoom": "{time} has no room yet:",
+      "hours": "{time} is outside the opening hours:"
+    },
+    "find": {
+      "title": "Find a free time",
+      "hint": "The free times from now until a week from today.",
+      "close": "Close",
+      "howLong": "How long?",
+      "howMany": "How many students?",
+      "whichTeacher": "Which teacher?",
+      "anyNumber": "Any number",
+      "anyTeacher": "Any teacher",
+      "length": {
+        "half": "30 minutes",
+        "hours": "{count, plural, one {{formatted} hour} other {{formatted} hours}}",
+        "hoursAndHalf": "{count, plural, one {{formatted} and a half hours} other {{formatted} and a half hours}}"
+      },
+      "results": "Free times",
+      "found": "{count, plural, =0 {No free times} one {{formatted} free time} other {{formatted} free times}}",
+      "none": "No free time found",
+      "noneHint": "Try a shorter session, fewer students or another teacher.",
+      "paused": "No sessions can be added while the branch is paused.",
+      "addHere": "Add a session",
+      "moreRooms": "{count, plural, other {{formatted} more}}"
+    },
+    "copy": {
+      "hint": "Copy free times: days, times and seats only.",
+      "day": "Copy {day}",
+      "week": "Copy the week",
+      "copied": "Copied",
+      "failed": "The browser did not allow copying. Try again.",
+      "title": "Free times at {branch}",
+      "line": "{count, plural, one {{time}, {seats} seat} other {{time}, up to {seats} seats}}"
+    }
+  },
+  "SchedulePrint": {
+    "title": "The week at {branch}",
+    "toolbar": "Print the week",
+    "hint": "A4, landscape: today and the next six days, for the wall.",
+    "print": "Print",
+    "back": "Schedule",
+    "room": "Room",
+    "noRoom": "No room yet",
+    "printed": "Printed {time}",
+    "empty": "No sessions this week."
+  },
   "Reception": {
     "title": "Reception Desk",
     "subtitle": "Search a student, pick their session, and record attendance and payment together.",
@@ -3304,7 +3434,8 @@
       "empty": "No sessions scheduled today.",
       "viewClasses": "Manage classes",
       "checkedInOf": "{count} / {total} checked in",
-      "checkedIn": "{count} checked in"
+      "checkedIn": "{count} checked in",
+      "seeWeek": "See the week"
     },
     "center": {
       "title": "Branch"

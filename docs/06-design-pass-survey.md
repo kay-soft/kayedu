@@ -158,6 +158,9 @@ As students. **R10a:** `ListHeader`.
 ### `app/[locale]/(center)/classes/page.tsx`
 Filters were a `grid sm:grid-cols-3` of hand-labelled selects; hand-copied list-header row. **R10a:** `FilterField`, `ListHeader`.
 
+### `app/[locale]/(center)/schedule/page.tsx` — **BUG10 (new)**
+The branch's nine days: the week's bars, the chosen day room by room (a list on a phone) and Find a free time (a sheet below `xl`). `session.view`; New session opens from a free time for `session.manage`. Its own section: docs/04 §26.
+
 ### `app/[locale]/(center)/sessions/page.tsx`
 "Live now" (green) and "Collected" (blue) KPI borders; hand-labelled filter grid; hand-copied list header. **R10a:** neutral KPIs, `FilterBar`/`FilterField`, `ListHeader`.
 
@@ -677,6 +680,9 @@ The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the
 Print sheet — outside the shell by design. No change.
 
 **DES:** the shared `PrintToolbar` (`components/shared/print-toolbar.tsx`); the roster prints as a sorted table (docs/04 §14.10).
+
+### `app/[locale]/(print)/schedule/print/page.tsx` — **BUG10 (new)**
+Print sheet: the week for the wall, A4 landscape, rooms down and seven days across, with the shared `PrintToolbar`. No students, amounts, requests or cancelled sessions. docs/04 §26.5.
 
 ### `app/[locale]/(print)/students/[id]/card/page.tsx`
 Print sheet. No change.

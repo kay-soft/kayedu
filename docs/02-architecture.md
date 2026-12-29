@@ -43,6 +43,7 @@ app/
       teachers/  teachers/[id]/
       classes/   classes/[id]/     # CRUD + class period, Schedule Builder, roster, sessions/kept panel (M4, R4)
       students/  students/[id]/
+      schedule/                      # BUG10: the branch's nine days, free rooms and free times (§20)
       sessions/  sessions/[id]/     # Today's Sessions dashboard, roster, attendance, receipt (M5)
       reception/                 # search/scan, live rail, one-flow check-in (M5)
       analytics/                 # date filters + by-teacher breakdown, reads lib/db/analytics.ts (M6)
@@ -292,6 +293,7 @@ lib/
     workspace-students.ts         # W8b: workspace students — add / copy by phone, the one-statement match + invitation, accept / decline / cancel, enrolment, the teacher's and the student's reads; W10: moveWorkspaceProfileToAccount, the one move *(BUG8: an add invites nobody; updateWorkspaceStudent = Edit, the phone through changeStudentPhone)*
     workspace-share-codes.ts      # W10: workspace share codes — Share code / Revoke code, preview / redeem (the W8b move), the teacher's expiry read (D-W43)
     workspace-student-page.ts     # BUG8 (D-BUG8-5): one workspace student's page — classes, sessions, payments, purchases, exams; this workspace's record only
+    schedule-week.ts              # BUG10 (D-BUG10-3, -7): the center's nine days read once — rooms, hours, holidays, sessions, seats, requests (§20)
     session-overview.ts           # BUG8 (D-BUG8-7): a teacher's session list — the last few and the next few, or every one between two days; one place at a time, joined in memory
     workspace-session-list.ts     # BUG8: that list for a workspace, or one class of it
     workspace-join-links.ts       # AA10: registration links — create / revoke, preview / join (the account's own profile, a booking or an enrolment), WORKSPACE_JOINED (D-AA10-5 … 9)
@@ -379,6 +381,7 @@ lib/
   guardian-consent.ts           # GO1 (D-GO1-7): guardianConsentState — received / missing / not needed / unknown (pure);
                                 #   its writer is db/guardian-consent.ts; db/terms-acceptance.ts writes the person's own agreement
   account-tabs.ts               # BUG9 (D-BUG9-6): Account's tabs, which section stands in which, their addresses (pure)
+  schedule-week.ts              # BUG10: when a branch is free, every rule of the Schedule page (pure, §20)
   home-screen.ts                # BUG9 (D-BUG9-4): which way this browser adds KayEdu to the home screen (pure)
   web-manifest.ts               # BUG9 (D-BUG9-5): what the manifest says, per language (pure)
   csp.ts                        # GO4: the Content-Security-Policy, with or without a nonce — the only place it is written
@@ -502,6 +505,7 @@ scripts/
                                  #   teacher, Sell at (chosen sessions), code cards by quantity (never at a session, no code text), the
                                  #   two CHECKs, the teacher's global view (section 14)
   enrollment-check.ts            # block scopes, 7-day cooling-off, capacity cap vs. uncapped attendance, full-window reschedule (M15)
+  schedule-check.ts              # BUG10: the Schedule page's free times against the real New session check, both ways; who is sent what; the number of questions
   parent-check.ts                # family links (F3): hash-only codes, single use under concurrency, every refusal,
                                  #   revocation (never by the student), rate limit, never a superset, no write path
   ratings-check.ts               # average-only aggregate, rater identity never exposed, 7-day window (delivered M17)
@@ -1127,9 +1131,11 @@ Vercel (Frankfurt — pinned in `vercel.json`, SEC-69) + Supabase (Frankfurt). P
 
 ---
 
-## 15. Offline resilience for the reception loop (M21, post-pilot)
+## 15. Offline resilience for the reception loop (M21) — not planned
 
-Not built, and deliberately not started before the pilot produces evidence — **OD-7** in `00-master-product-spec.md` §2.2 is whether Center 60's real connectivity justifies it at all. Recorded here so the design constraints are settled before anyone writes the first line, because this is the milestone most likely to be built badly under time pressure.
+**Not planned (founder, 27 Dec 2026):** `05-phase-2-backlog.md` entry 93. What follows is kept as the design's constraints, in case the decision is ever taken again. `OfflineMutation` ("one form, one record", §4 "One form, one sale") is not part of it: it is used by every sale and every new student today.
+
+Not built. Recorded here so the design constraints are settled before anyone writes the first line, because this is the milestone most likely to be built badly under time pressure.
 
 **OF0 (24 Dec 2026):** the design that answers these constraints is `10-offline-discovery.md`. It is a proposal until its §11 is answered.
 
@@ -1373,10 +1379,19 @@ The decisions are `00-master-product-spec.md` §5.1 "W-batch" (D-W01…D-W26), a
 
 ## 19. Add to home screen (BUG9)
 
-KayEdu can be added to a phone's home screen or a computer's apps. It opens in its own window and needs the internet as the website does: **there is no service worker and nothing is cached for offline use** (`check:public` fails on one). The offline desk is M21's question, not this one's.
+KayEdu can be added to a phone's home screen or a computer's apps. It opens in its own window and needs the internet as the website does: **there is no service worker and nothing is cached for offline use** (`check:public` fails on one). The offline desk is not planned (§15).
 
 - **The manifest** is `/{locale}/manifest.webmanifest` (`app/[locale]/manifest.webmanifest/route.ts`, `force-static`), one per language, built by `webManifest` in `lib/web-manifest.ts`. Both have `id` and `start_url` `/`: they are one app, and `/` already takes each person to their own home in their own language. `MANIFEST_LANGUAGES` must equal next-intl's list (the gate compares them). The root layout names the page's own language's manifest.
 - **Nothing stands before it.** The proxy's matcher leaves out every path with a dot, so the manifest and the icons see no language redirect and no sign-in check; the Content-Security-Policy has `manifest-src 'self'`. A browser reads the manifest without cookies, so it must stay the same for everybody.
 - **Which way** (`homeScreenWay`, `lib/home-screen.ts`, pure): already installed · the browser's own window · its menu · Safari's steps on an iPhone or iPad · "open it in Safari" · a Mac's Dock · "this browser cannot". Chrome and Edge announce their window once, early, with `beforeinstallprompt`, often before Account is open, so `lib/client/home-screen.ts` listens from the root layout (`HomeScreenWatcher`) and keeps the offer. The offer is good for one press.
 - **iPhone and iPad have no such window**: only their own Share menu can add it. There the app has cookies of its own, so the first opening may ask to sign in again.
 - **Icons and colours**: `docs/11-logo-placement.md`. The icons are named without a version, so a new logo reaches an installed app when the browser next looks, which can take days.
+
+## 20. The center's Schedule (BUG10)
+
+- **One read, then no more.** `loadScheduleWeek` (`lib/db/schedule-week.ts`) reads nine days of one branch: 17 questions, 23 for who answers requests, whatever the number of days, rooms, sessions or requests. Every read has the `centerId` and starts at the data window's floor (rule 9), so a branch with a window of one day has no yesterday. The page keeps the answer and changes day, room, teacher and switches with `history.replaceState`, which asks nobody. **Refresh** is `router.refresh()`; there is no polling.
+- **One rule for free.** `lib/schedule-week.ts` is pure and decides nothing twice: what takes a room is `loadSessionOccupancy` (`holds`), the read that the New session check makes; a free stretch is `freeRanges` (`lib/room-times.ts`), built on `nextFreeStart`; the hours are `lib/branch-hours.ts`. A new screen that asks "when is this room free?" uses these and never compares times itself.
+- **Time is the branch's wall clock**: "HH:mm" and minutes since midnight. No day is ever a number of hours long, so the two days when Egypt moves its clock need nothing special (tested on both).
+- **What is sent.** No student, phone, amount or note. Requests are read only for `approvals.manage`, and New session's classes, teachers and rooms only for `session.manage`. A teacher who is busy at another branch is never mentioned: only this branch's sessions are read.
+- **New session is one dialog with one builder** (`sessions/new-session-data.ts`), opened from Sessions and from Schedule. The Schedule passes a `slot`; the server checks everything again as always.
+- The gate is `check:schedule`.

@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 
+import { RowActions } from "@/components/shared/action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -187,9 +188,15 @@ export default async function CenterDashboardPage() {
         title={t("today.sessionsListTitle")}
         action={
           canOpenSessions ? (
-            <LinkButton href={ROUTES.centerSessions} variant="ghost">
-              {t("today.viewAll")}
-            </LinkButton>
+            <RowActions>
+              {/* BUG10: the same sessions, with the rooms and the days after today. */}
+              <LinkButton href={ROUTES.centerSchedule} variant="ghost">
+                {t("today.seeWeek")}
+              </LinkButton>
+              <LinkButton href={ROUTES.centerSessions} variant="ghost">
+                {t("today.viewAll")}
+              </LinkButton>
+            </RowActions>
           ) : undefined
         }
       >

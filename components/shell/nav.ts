@@ -78,6 +78,8 @@ export type NavDef = ShellNavItem & { permission?: Permission };
 export const CENTER_NAV: NavDef[] = [
   { href: ROUTES.centerDashboard, labelKey: "dashboard", icon: "dashboard" },
   { href: ROUTES.centerReception, labelKey: "reception", icon: "reception", permission: "reception.use", group: "frontDesk" },
+  // BUG10 (D-BUG10-1): when the rooms are free — whoever sees the Sessions sees the week.
+  { href: ROUTES.centerSchedule, labelKey: "schedule", icon: "schedule", permission: "session.view", group: "frontDesk" },
   { href: ROUTES.centerSessions, labelKey: "sessions", icon: "sessions", permission: "session.view", group: "frontDesk" },
   { href: ROUTES.centerApprovals, labelKey: "approvals", icon: "approvals", permission: "approvals.manage", group: "frontDesk" },
   { href: ROUTES.centerClasses, labelKey: "classes", icon: "classes", permission: "class.manage", group: "academics" },

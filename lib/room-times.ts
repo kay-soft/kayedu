@@ -18,7 +18,8 @@ export const END_OF_DAY = "23:59";
 /** On the day itself, the next start offered is on a 5-minute step. */
 const STEP_MINUTES = 5;
 
-const timeOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+/** Minutes since midnight as "HH:mm". */
+export const timeOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export function minutesOf(slot: TimeRange): number {
   return parseTimeToMinutes(slot.endTime) - parseTimeToMinutes(slot.startTime);
@@ -59,6 +60,36 @@ export function nextFreeStart({ slot, taken, opensAt, closesAt, nowMinutes }: Fr
     start = range.to;
   }
   return start + length <= until ? timeOf(start) : null;
+}
+
+/**
+ * BUG10 (D-BUG10-3) — every free stretch of a room set on one day, each at least
+ * `atLeast` minutes long: from a start `nextFreeStart` gives, until the next
+ * booking or closing time. So a room the Schedule page calls free from 3:00 is
+ * the room the New session form calls free from 3:00: one rule, asked again
+ * after each booking.
+ */
+export function freeRanges({
+  taken,
+  opensAt,
+  closesAt,
+  nowMinutes,
+  atLeast,
+}: Omit<FreeSearch, "slot"> & { atLeast: number }): TimeRange[] {
+  const until = parseTimeToMinutes(closesAt ?? END_OF_DAY);
+  const starts = taken.map((range) => parseTimeToMinutes(range.startTime));
+  const ranges: TimeRange[] = [];
+  let from = opensAt ? parseTimeToMinutes(opensAt) : 0;
+  while (from + atLeast <= until) {
+    const slot = { startTime: timeOf(from), endTime: timeOf(from + atLeast) };
+    const startTime = nextFreeStart({ slot, taken, opensAt, closesAt, nowMinutes });
+    if (startTime === null) break;
+    const start = parseTimeToMinutes(startTime);
+    const end = Math.min(until, ...starts.filter((minute) => minute > start));
+    ranges.push({ startTime, endTime: timeOf(end) });
+    from = end;
+  }
+  return ranges;
 }
 
 /** Whether the room set is taken at any moment of the session. */

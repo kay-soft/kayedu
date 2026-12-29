@@ -95,6 +95,21 @@ export type SessionRequestPrefill = {
   kind: SessionKindValue;
 };
 
+/**
+ * BUG10 (D-BUG10-5) — the free time pressed on the Schedule page: the dialog
+ * opens with its day, times and rooms (and the teacher it was looked for).
+ * Choosing a class then fills in the class's teacher and nothing else — the
+ * time and the room are what the person came with.
+ */
+export type NewSessionSlot = {
+  date: string;
+  startTime: string;
+  endTime: string;
+  roomId: string;
+  extraRoomIds: string[];
+  teacherId: string | null;
+};
+
 /** Errors the conflict notice already explains — never shown twice. */
 const CONFLICT_ERRORS = new Set(["conflict", "conflictsNeedConfirmation"]);
 
@@ -107,7 +122,7 @@ function slotFor(option: NewSessionClassOption | undefined, isoDate: string) {
   return option.slots.find((slot) => slot.dayOfWeek === weekday) ?? option.slots[0];
 }
 
-type NewSessionProps = {
+export type NewSessionProps = {
   classes: NewSessionClassOption[];
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects; a one-time session stores all three (AA4). */
@@ -173,11 +188,14 @@ export function NewSessionDialogContent({
   earliestIso,
   noneLabel,
   request,
+  slot: pressedSlot,
 }: NewSessionProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Y9 — approve a teacher's request with this session (see `SessionRequestPrefill`). */
   request?: SessionRequestPrefill;
+  /** BUG10 — the free time this session is for (see `NewSessionSlot`). */
+  slot?: NewSessionSlot;
 }) {
   const t = useTranslations("Sessions.newSession");
   const tPickers = useTranslations("Pickers.class");
@@ -195,22 +213,27 @@ export function NewSessionDialogContent({
   );
 
   const hasClasses = classes.length > 0;
+  // Kept with the draft: after a language switch the page no longer knows which time was pressed.
+  const [slot] = useDraftState<NewSessionSlot | null>("slot", pressedSlot ?? null);
   // AA3: every choice below survives a language switch (`useDraftState`, docs/02 §8).
   const [mode, setMode] = useDraftState<Mode>("mode", request?.mode ?? (hasClasses ? "class" : "oneOff"));
   const [classGroupId, setClassGroupId] = useDraftState("classGroupId", request?.classGroupId ?? "");
   // Y9: a request's teacher is the requester. A non-member has no booking
   // here yet; the live preview then checks nothing for them (the save, which
   // adds them first, still checks the rooms and refuses with the list).
-  const [teacherId, setTeacherId] = useDraftState("teacherId", request?.teacher.userId ?? "");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", request?.teacher.userId ?? slot?.teacherId ?? "");
   // Z3 (D-Z03 item 3): a teacher *picked in the Teacher field* narrows the class
   // list to their classes; a class picked first fills the teacher in without
   // narrowing anything (as before), and clearing the teacher shows every class.
-  const [teacherFilters, setTeacherFilters] = useDraftState("teacherFilters", false);
-  const [date, setDate] = useDraftState("date", request?.date || todayIso);
-  const [time, setTime] = useDraftState("time", { start: request?.startTime ?? "", end: request?.endTime ?? "" });
+  const [teacherFilters, setTeacherFilters] = useDraftState("teacherFilters", Boolean(slot?.teacherId));
+  const [date, setDate] = useDraftState("date", request?.date || slot?.date || todayIso);
+  const [time, setTime] = useDraftState("time", {
+    start: request?.startTime ?? slot?.startTime ?? "",
+    end: request?.endTime ?? slot?.endTime ?? "",
+  });
   const [roomSet, setRoomSet] = useDraftState<{ roomId: string | null; extraRoomIds: string[] }>("roomSet", {
-    roomId: request?.roomId ?? null,
-    extraRoomIds: request?.extraRoomIds ?? [],
+    roomId: request?.roomId ?? slot?.roomId ?? null,
+    extraRoomIds: request?.extraRoomIds ?? slot?.extraRoomIds ?? [],
   });
   // Bumped whenever a class fills the room set, so the picker remounts on it.
   const [roomKey, setRoomKey] = useState(0);
@@ -265,10 +288,11 @@ export function NewSessionDialogContent({
     const option = classes.find((row) => row.id === id);
     if (!option) return;
     setTeacherId(option.teacherId);
+    if (slot) return;
     setRoomSet({ roomId: option.roomId || null, extraRoomIds: option.extraRoomIds });
     setRoomKey((key) => key + 1);
-    const slot = slotFor(option, date);
-    if (slot) setTime({ start: slot.startTime, end: slot.endTime });
+    const usual = slotFor(option, date);
+    if (usual) setTime({ start: usual.startTime, end: usual.endTime });
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -587,7 +611,7 @@ export function NewSessionDialogContent({
               <DatePicker
                 id="new-session-date"
                 name="date"
-                defaultValue={request?.date || todayIso}
+                defaultValue={request?.date || slot?.date || todayIso}
                 todayIso={todayIso}
                 minIso={request ? todayIso : (earliestIso ?? todayIso)}
                 onValueChange={setDate}

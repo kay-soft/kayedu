@@ -19,6 +19,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG7 | 33, 34, 35 | Exam sessions beside revisions, with their own cut; an online exam only for whoever is checked in; orange exams on the calendars; an exam screen that keeps its time and its buttons in place | `20270104090000_bug7_session_kind_exam`, `20270104090100_bug7_exam_session` | A session may be an Exam; an attached exam opens by check-in, not enrolment (allowed, OLD → NEW 1, 2) | done |
 | BUG8 | 36, 37, 38 | Short session lists with a date and a class filter; a registration link for 1 or 7 days; a private student's own page; That's me and My child ask about private classes too, with no new invitations or share codes; Earnings in parts that add up | None | A private student also joins by That's me; a workspace asks too; a link lasts 1 or 7 days (allowed, OLD → NEW 1, 2, 3); and the test BUG1B proposed was renamed | done |
 | BUG9 | 42, 43, 44 | The final logo, chosen by its background, and every icon made from it; Add to home screen in Account for everyone; Account in tabs, with only the person's own | None | None. Only the logo's own checks in `check:design` (allowed, OLD → NEW 1) | done |
+| BUG10 | The founder's plan of 27 Dec 2026, in place of the offline desk | A page **Schedule** above Sessions: nine days, every room, every free time; a free time opens New session filled in; Find a free time and Copy free times; Things to look at; the week printed for the wall | None | The center menu gains Schedule (allowed, OLD → NEW 1) | done |
 
 ## Needs your approval
 
@@ -46,6 +47,11 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - What: the functions behind Invite again, Cancel invitation and Share code (`inviteWorkspaceStudentAgain`, `cancelWorkspaceInvitation`, `createWorkspaceShareCode`), and later the invitation card on the hub and the page `/workspace-join`.
    - Why they are still there: codes and invitations already sent must work, and the tests use these functions to make such old ones. A share code lives 7 days; an invitation waits until it is answered.
    - Proposed: remove the three functions in a small prompt a month after the release, and the card and the page once no invitation is waiting.
+
+6. **BUG4's new price name, in the browser tests.** Found at BUG10. Nothing was changed; this is a proposal.
+   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still look for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
+   - Why it needs you: a prompt may not change old tests without a line in its OLD → NEW list. BUG-FINAL runs these tests, and they will stop there.
+   - Proposed: in BUG-FINAL, look for the new name (`Cut.price`) on those six lines. What they check stays the same.
 
 ## Log template (append one section per prompt)
 
@@ -1041,3 +1047,67 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **At 16 and 32px the name in the icon is too small to read**, as with any whole logo. The cap and the globe are clear.
   3. **In `KAYEDU-horizontal-transparent` the globe is an oval.** It is so in the file you sent (1502 x 720 after trimming); the app draws it in the same shape. If you did not mean it, ask the designer for a round one and run `npm run brand:import` again.
   4. **Two files in `brand-source/` are not used any more**: `icon.png` (the cap alone) and `logo-full-on-dark.png` (a copy of `KAYEDU-logo-transparent.png`). I did not delete them; you can.
+
+## BUG10 — The center's Schedule: when are we free?
+
+- Status: done.
+- Notes: none of the 44. It is the founder's plan of 27 Dec 2026, in place of the offline desk.
+- What changed:
+  - **Schedule** is in the menu, just above Sessions, for the Owner, managers and the receptionist.
+  - **The week on top**: yesterday, today and the next seven days, all on one screen. Each day is one bar that fills as the rooms fill, and says "Full" where nothing is left. Point at any part for its time and the free rooms by name.
+  - **The day under it**, room by room: every session with its time, class, teacher and "18 of 24", and every free time between them. On a phone it is a list.
+  - **Press a free time and New session opens**, with the day, the time and the room already chosen. **See the week** on the Dashboard brings you here.
+  - **Find a free time**: how long, how many students, which teacher. It joins rooms that can be joined. **Copy free times** makes a text to send, with days, times and seats only.
+  - **Things to look at**: a room or a teacher booked twice, a session with no room, one outside the opening hours. Each has its link.
+  - **Requests** waiting for an answer are drawn with a dashed line and never make a room busy. **Print the week** is for the wall, on A4 paper.
+  - **The offline desk is not planned** now, in `docs/00`, `03`, `05` (entry 93) and `10`.
+- Decisions taken (D-BUG10, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-BUG10-2.** The bars use the branch's own colour, never green, amber or red: a busy room is neither good nor bad.
+  2. **D-BUG10-4.** A holiday offers no free time, although New session only mentions it. While the branch is paused today, no day offers any.
+  3. **D-BUG10-5.** After you press a free time, choosing a class fills only its teacher. The time and the room stay as you pressed them.
+  4. **D-BUG10-6 (own idea).** In a long gap, where you press is when the session starts, on the half hour. The page shows it before you press.
+  5. **D-BUG10-8.** The copied text has the branch's name as its title.
+  6. **D-BUG10-9.** Only the line at the time now moves by itself. After midnight the page says that a new day has started.
+  7. **D-BUG10-10.** The printed week is today and the next six days, with no students, numbers, phones or amounts.
+  8. **D-BUG10-11.** Only requests for a new class or a new session are drawn. A request to move a session is on Approvals, as before.
+  9. **D-BUG10-12 (own idea).** An amber mark in the week shows which days have something to look at. Sessions that run into one another are one line; three lines show, then **Show all**.
+  10. **D-BUG10-13.** With one teacher chosen, another teacher's session says "Taken", so its room never looks free.
+  11. **D-BUG10-14.** On a phone the nine days are tiles, five and four, and the tenth is Refresh.
+  12. **D-BUG10-15.** Rooms are joined only when no single room is big enough.
+- Migration: none.
+- Seed: none.
+- Student pages: none changed.
+- Questions to the database: the page asks **17**, or **23** for who answers requests. The number is the same for 1 session and for 43, for 1 room and for 8. Choosing another day asks nothing: not one request leaves the browser.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 446, `check:rtl`, `check:messages`: passed. The named ones, each on a throwaway local database: `check:schedule` 103 (new), `check:rooms` 124, `check:one-off-sessions` 136, `check:permissions` 236, `check:isolation` 87, `check:visibility` 68, `check:branches` 68, `check:approvals` 244. Also, because the change touches them: `check:class-creation` 211, `check:session-lifecycle` 190, `check:enrollment` 144, `check:student-portal` 359, `check:reception` 129, `check:security` 109, `check:public` 171, `check:timezone` 84, `check:filters` 36, `check:audit-retention` 43, `check:gate-fixtures` 14. None failed at the end. Two did once on the way (`check:security` and `check:class-creation` read the Sessions page's own teacher list, which I had moved): I put the list back, and changed neither test.
+- **Looked at**, on the built app with a local database and made-up branches (1, 5 and 12 rooms, an empty week, a very busy one, a branch with no rooms), in a headless browser: 375, 768, 1366 and 1920 in English; 375 and 1366 in Arabic and in dark. No page scrolls sideways, no error on any page. What looked wrong was fixed and looked at again: words cut in narrow blocks and gaps, bars too pale, English titles on the wrong side in Arabic, the chosen day hard to see in dark, too many lines in Things to look at.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. Dev and staging were not touched. Nothing was tried on a real phone, and nothing was printed on paper.
+- Tests written, and run (`npm run check:schedule`, new, and in CI):
+  - **The page and New session agree.** Every half hour of a week is asked of the real New session check, 915 of them: a time that the page calls free saves with no warning, and a busy one gives one. A free time made five minutes longer gives a warning too.
+  - The two days when Egypt moves its clock, a day with no opening hours, a closed day, a holiday, a pause, a session in two rooms, joined rooms, back-to-back sessions.
+  - The questions to the database, counted in a small and a big branch.
+  - **Another branch is never read or named**, also when a teacher is busy there.
+  - The real page, opened as an Owner, a manager, a receptionist and an accountant: each gets only what they may. No student name, phone or amount is in it.
+  - **Seven rules were then broken on purpose**, and the test failed for each one: a gap that ignores the next session, a paused branch that offers times, a finder that forgets the teacher, a cancelled session that takes a room, requests sent to everybody, a page with no permission, and a double booking that is not said.
+- Written, not run: `e2e/schedule.spec.ts` (new): a manager finds a free time on another day and creates the session from it. The same steps were walked by hand-written script on the local copy, in English at 1280 and in Arabic at 375, and both saved a session.
+- Assertions changed, OLD → NEW:
+  1. **The center menu gains Schedule** (allowed 1), just above Sessions, for every role that has Sessions: `scripts/lib/expected-nav.ts`, read by `check:permissions` and the browser tests of the menu.
+- Docs changed: `docs/00`, `02` (§20 new), `03`, `04` (§26 new), `05` (entry 93), `06`, `10`, `dev-accounts.md`, `CLAUDE.md`. The Privacy page did not change: nothing new is kept.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. As `manager.downtown@…`, press **Schedule**. Expected: nine days on one screen, today marked, with a line at the time now. Somebody asks "Are you free on Sunday at 5?": you can answer without pressing anything but Sunday.
+  2. Point at parts of a bar. Expected: the time and the free rooms by name.
+  3. Press another day. Expected: it opens at once, and the day is in the address. Reload: the same day.
+  4. Move the pointer along a long free time, then press. Expected: New session, with that day, time and room. Choose a class and save. Expected: no warning, and the session is on the page.
+  5. **Find a free time**: 2 hours, then a number of students bigger than your biggest room. Expected: rooms together, such as "Room A + Room B", or nothing if they cannot be joined. Choose a teacher. Expected: the hours of that teacher's sessions go.
+  6. **Copy the week**, and paste it in WhatsApp. Expected: days, times and seats; no class, teacher or room.
+  7. Press a session. Expected: a small card, and **Open session**.
+  8. Choose one teacher in the filters. Expected: the other sessions say "Taken", and the free times do not change.
+  9. On a day with a waiting request, switch **Requests** off and on. Expected: the dashed block goes and comes, and the free times stay the same.
+  10. **Print the week**, on A4 paper. Expected: a page or two for a branch with a few rooms, easy to read on a wall, with the days at the top of each page.
+  11. As `receptionist.downtown@…`. Expected: the same page, free times as words with no plus sign, and no requests.
+  12. On a phone: the nine tiles, the list, and **Find a free time** at the bottom. In Arabic, time runs from right to left.
+  13. With the keyboard: Tab to the week, then the arrows, then Enter.
+- For review:
+  1. **A holiday offers no free time** (decision 2). If you do teach on some holidays, tell me: it is one line.
+  2. **Requests to move a session are not drawn** (decision 8). They can be added later if you want to see them here.
+  3. **A very busy branch prints on several pages.** With five rooms it was 2 pages, with twelve full rooms 6 (made into a PDF, not printed). Smaller letters would save pages and be harder to read from a distance.
+  4. **Number 6 in "Needs your approval"**: six old browser-test lines from BUG4, before BUG-FINAL.

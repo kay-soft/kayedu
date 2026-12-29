@@ -106,6 +106,9 @@ export const ROUTES = {
   centerClasses: "/classes",
   centerClass: (id: string) => `/classes/${id}`,
   // The daily loop: sessions, attendance & payments (M5).
+  // BUG10 (D-BUG10): the branch's nine days, rooms and free times — and the week on paper.
+  centerSchedule: "/schedule",
+  centerSchedulePrint: "/schedule/print",
   centerSessions: "/sessions",
   centerSession: (id: string) => `/sessions/${id}`,
   centerSessionPrint: (id: string) => `/sessions/${id}/print`,

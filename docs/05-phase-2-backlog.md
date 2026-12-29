@@ -888,6 +888,16 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 93. An offline desk — not planned (founder, 27 Dec 2026)
+
+**What it is.** A reception desk that keeps checking in and taking payments without internet, and sends them when it returns (the former milestone M21 and decision OD-7). Studied in `10-offline-discovery.md`: six prompts, a second desk that runs in the browser.
+
+**Why it is not planned.** The founder's decision of 27 Dec 2026. It is the largest single piece since the money ledger, and two desks without internet cannot see each other's payments.
+
+**Depends on.** A new decision by the founders, with real numbers on how often a center loses its internet. The constraints are in `02-architecture.md` §15. **No code goes away:** the "one form, one record" table (`OfflineMutation`, OF-FIX1) is used by every sale and every new student today.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

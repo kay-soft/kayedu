@@ -2034,6 +2034,136 @@
       "none": "لا توجد ملاحظة."
     }
   },
+  "Schedule": {
+    "title": "الجدول",
+    "subtitle": "متى تكون القاعات متاحة، من أمس وحتى أسبوع من الآن.",
+    "updated": "آخر تحديث {time}",
+    "refresh": "تحديث",
+    "newDay": "بدأ يوم جديد. حدّث الصفحة لتراه.",
+    "print": "طباعة الأسبوع",
+    "pausedUntil": "هذا الفرع متوقف مؤقتًا حتى {day}. يمكن إضافة حصص جديدة بعد ذلك، لذلك لا تظهر أوقات متاحة.",
+    "noRooms": {
+      "title": "لا توجد قاعات بعد",
+      "hint": "أضف قاعاتك لتعرض هذه الصفحة متى تكون كل قاعة متاحة.",
+      "ask": "اطلب من المالك إضافة القاعات في الإعدادات.",
+      "action": "إضافة قاعات"
+    },
+    "text": {
+      "today": "اليوم",
+      "yesterday": "أمس",
+      "seats": "{count, plural, one {مقعد واحد} two {مقعدان} few {{formatted} مقاعد} many {{formatted} مقعدًا} other {{formatted} مقعد}}",
+      "noLimit": "بلا حد للمقاعد",
+      "seatsTaken": "{taken} من {of}",
+      "students": "{count, plural, =0 {لا طلاب بعد} one {طالب واحد} two {طالبان} few {{formatted} طلاب} many {{formatted} طالبًا} other {{formatted} طالب}}",
+      "sessions": "{count, plural, =0 {لا حصص} one {حصة واحدة} two {حصتان} few {{formatted} حصص} many {{formatted} حصة} other {{formatted} حصة}}",
+      "noneFree": "ممتلئ",
+      "freeOf": "{count, plural, one {القاعة متاحة} other {{free} من {of} قاعات متاحة}}",
+      "noHours": "لم تُحدد مواعيد",
+      "closed": "مغلق",
+      "holiday": "إجازة",
+      "holidayNamed": "إجازة: {name}",
+      "paused": "متوقف مؤقتًا",
+      "allFree": "{count, plural, one {القاعة متاحة} two {القاعتان متاحتان} few {كل القاعات متاحة ({formatted})} many {كل القاعات متاحة ({formatted})} other {كل القاعات متاحة ({formatted})}}",
+      "atLeast": "متاح على الأقل {free} من {of}",
+      "full": "ممتلئ {time}",
+      "fullTimes": "{count, plural, one {ممتلئ في وقت واحد} two {ممتلئ في وقتين} few {ممتلئ في {formatted} أوقات} many {ممتلئ في {formatted} وقتًا} other {ممتلئ في {formatted} وقت}}",
+      "fullAllDay": "ممتلئ طوال اليوم",
+      "over": "انتهى اليوم"
+    },
+    "week": {
+      "label": "الأسبوع",
+      "legendFree": "متاح",
+      "legendFull": "ممتلئ",
+      "attention": "{count, plural, one {أمر واحد يحتاج نظرة} two {أمران يحتاجان نظرة} few {{formatted} أمور تحتاج نظرة} many {{formatted} أمرًا يحتاج نظرة} other {{formatted} أمر يحتاج نظرة}}",
+      "short": {
+        "closed": "مغلق",
+        "holiday": "إجازة",
+        "paused": "متوقف"
+      }
+    },
+    "day": {
+      "gridLabel": "القاعات يوم {day}",
+      "barLabel": "مدى انشغال القاعات يوم {day}",
+      "room": "القاعة",
+      "allRooms": "كل القاعات",
+      "teacher": "المدرس",
+      "allTeachers": "كل المدرسين",
+      "showCancelled": "الملغاة ({count})",
+      "showRequests": "الطلبات ({count})",
+      "noRoomLane": "بلا قاعة بعد",
+      "noRoomHint": "اختر قاعة من صفحة الحصة",
+      "noRoom": "بلا قاعة بعد",
+      "anyRoom": "أي قاعة",
+      "roomOff": "غير مستخدمة",
+      "taken": "محجوزة",
+      "free": "متاح {time}",
+      "freeShort": "<free>متاح</free> {time}",
+      "addHere": "إضافة حصة",
+      "asked": "مطلوب",
+      "askedFor": "مطلوب: {name}",
+      "askedHint": "لم يرد أحد بعد، لذلك القاعة ما زالت متاحة.",
+      "openRequest": "فتح الطلبات",
+      "openSession": "فتح الحصة",
+      "nothingBooked": "{count, plural, one {لا حجوزات. القاعة متاحة.} two {لا حجوزات. القاعتان متاحتان.} few {لا حجوزات. كل القاعات متاحة ({formatted}).} many {لا حجوزات. كل القاعات متاحة ({formatted}).} other {لا حجوزات. كل القاعات متاحة ({formatted}).}}",
+      "nothingWas": "لم تُعقد أي حصة.",
+      "nothingLeft": "لا شيء للعرض هنا.",
+      "shut": {
+        "closed": "الفرع مغلق في هذا اليوم، لذلك لا تُعرض أوقات متاحة.",
+        "holiday": "لا حصص في الإجازات، لذلك لا تُعرض أوقات متاحة.",
+        "paused": "لا يمكن إضافة حصص والفرع متوقف مؤقتًا."
+      }
+    },
+    "lookAt": {
+      "title": "أمور تحتاج نظرة",
+      "all": "{count, plural, other {عرض الكل ({formatted})}}",
+      "room": "{count, plural, =2 {{room} محجوزة مرتين، {time}:} few {{room} فيها {formatted} حصص متداخلة، {time}:} many {{room} فيها {formatted} حصة متداخلة، {time}:} other {{room} فيها {formatted} حصة متداخلة، {time}:}}",
+      "teacher": "{count, plural, =2 {{name}: حصتان في الوقت نفسه، {time}:} few {{name}: {formatted} حصص متداخلة، {time}:} many {{name}: {formatted} حصة متداخلة، {time}:} other {{name}: {formatted} حصة متداخلة، {time}:}}",
+      "noRoom": "{time} بلا قاعة بعد:",
+      "hours": "{time} خارج مواعيد العمل:"
+    },
+    "find": {
+      "title": "البحث عن وقت متاح",
+      "hint": "الأوقات المتاحة من الآن وحتى أسبوع من اليوم.",
+      "close": "إغلاق",
+      "howLong": "كم المدة؟",
+      "howMany": "كم عدد الطلاب؟",
+      "whichTeacher": "أي مدرس؟",
+      "anyNumber": "أي عدد",
+      "anyTeacher": "أي مدرس",
+      "length": {
+        "half": "٣٠ دقيقة",
+        "hours": "{count, plural, one {ساعة واحدة} two {ساعتان} few {{formatted} ساعات} many {{formatted} ساعة} other {{formatted} ساعة}}",
+        "hoursAndHalf": "{count, plural, one {ساعة ونصف} two {ساعتان ونصف} few {{formatted} ساعات ونصف} many {{formatted} ساعة ونصف} other {{formatted} ساعة ونصف}}"
+      },
+      "results": "الأوقات المتاحة",
+      "found": "{count, plural, =0 {لا أوقات متاحة} one {وقت واحد متاح} two {وقتان متاحان} few {{formatted} أوقات متاحة} many {{formatted} وقتًا متاحًا} other {{formatted} وقت متاح}}",
+      "none": "لا يوجد وقت متاح",
+      "noneHint": "جرّب مدة أقصر أو عددًا أقل من الطلاب أو مدرسًا آخر.",
+      "paused": "لا يمكن إضافة حصص والفرع متوقف مؤقتًا.",
+      "addHere": "إضافة حصة",
+      "moreRooms": "{count, plural, other {{formatted} أخرى}}"
+    },
+    "copy": {
+      "hint": "نسخ الأوقات المتاحة: أيام وأوقات ومقاعد فقط.",
+      "day": "نسخ {day}",
+      "week": "نسخ الأسبوع",
+      "copied": "تم النسخ",
+      "failed": "لم يسمح المتصفح بالنسخ. حاول مرة أخرى.",
+      "title": "الأوقات المتاحة في {branch}",
+      "line": "{count, plural, one {{time}، مقعد واحد} two {{time}، مقعدان} few {{time}، حتى {seats} مقاعد} many {{time}، حتى {seats} مقعدًا} other {{time}، حتى {seats} مقعد}}"
+    }
+  },
+  "SchedulePrint": {
+    "title": "الأسبوع في {branch}",
+    "toolbar": "طباعة الأسبوع",
+    "hint": "ورقة A4 بالعرض: اليوم والأيام الستة التالية، لتعليقها على الحائط.",
+    "print": "طباعة",
+    "back": "الجدول",
+    "room": "القاعة",
+    "noRoom": "بلا قاعة بعد",
+    "printed": "طُبعت {time}",
+    "empty": "لا حصص هذا الأسبوع."
+  },
   "Reception": {
     "title": "مكتب الاستقبال",
     "subtitle": "ابحث عن طالب، اختر حصته، وسجّل الحضور والدفع معًا.",
@@ -3304,7 +3434,8 @@
       "empty": "لا توجد حصص مجدولة اليوم.",
       "viewClasses": "إدارة المجموعات",
       "checkedInOf": "سجّل {count} من {total}",
-      "checkedIn": "سجّل {count}"
+      "checkedIn": "سجّل {count}",
+      "seeWeek": "عرض الأسبوع"
     },
     "center": {
       "title": "الفرع"

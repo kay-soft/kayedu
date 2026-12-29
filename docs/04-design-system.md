@@ -1765,3 +1765,37 @@ A **Classes with you** card: each class the student is in now, with the day they
 
 - **Sessions → Requested**: a fourth pill with its count. A card for each request: its kind, the class, what was asked, the state badge (`REQUEST_STATUS_BADGE`: waiting warning, accepted success, declined danger, the rest neutral), then **See the changes** or **Withdraw**. A request the branch changed has an amber border.
 - **Branches**: **Request a class** and **Request a session** open the request form in a `DialogShell`; the card keeps its size.
+
+## 26. Schedule (BUG10)
+
+`/schedule`, above Sessions. It answers one question on the phone: "Are you free on Sunday at 5?". Three parts: the week, the chosen day, and Find a free time beside the week from `xl`, in a `DialogShell` below it. The code is in `app/[locale]/(center)/schedule/`.
+
+### 26.1 The week (D-BUG10-2)
+
+- Nine rows of 44px, so all nine are on one screen at 1366 x 768. Each row: the day and its hours, one bar, and words. The three columns are one grid (`ROW` in `week-view.tsx`), shared with the axis above.
+- **The bar stands on a baseline and fills upward** as rooms fill. Height and strength say the same thing: `bg-brand` at 45, 60, 80 and 100%. No room left is a full block with the word "Full" in `text-brand-foreground`. A day or an hour that has gone is 25 to 40%. It is one hue on purpose: never the four status colours, because busy has no good or bad.
+- Outside the opening hours is `bg-surface-hover`; hours that have gone are `bg-surface-subtle`; the time now is a 2px line in `text-primary` with a dot on top.
+- **Words back every colour**: "10 sessions", "At least 2 of 5 free", "Full 6:00 – 8:00 PM", or "Closed", "Holiday: …", "Paused" in the row. Yesterday is `text-muted`, still AA.
+- Pointing at a part, focusing it or tapping it shows a small card: its time, how many rooms, and their names. It stays inside the bar's two ends.
+- The chosen row has `bg-brand/10` and a thin inset ring, so it shows in dark mode too. An amber triangle stands in the row of a day with something to look at.
+
+### 26.2 The chosen day (D-BUG10-4, -6, -11, -13)
+
+- From `md`, a lane for each room, time across, the axis sticky under the top bar. A lane is 68px. Two sessions at once in one room stand one under the other. Requests have a thin line of 32px under their lane. **No room yet** is the last lane, and is there only when it is needed.
+- **A block** (`session-block.tsx`): a 3px edge and a tint. Regular ahead is info, a revision is the branch's colour, an exam is `--exam`, live is success, finished is neutral, cancelled is neutral and struck through. Each kind has its icon and, where there is width, its word. A narrow block drops the end of its time, then the seats and the teacher, then the time; pressing it always opens a card with everything and **Open session**.
+- **A gap** says "Free 2:00 – 5:00 PM" on a plate of the lane's own colour. A narrow one keeps the plus sign and the time. The pointer turns it into the session that would start there, outlined in the branch's colour.
+- A session in two rooms is in both lanes; pointing at one marks the other.
+- **On a phone** there is no grid: the day's bar, then a list by time. A free line has a button for each room.
+- Nothing scrolls sideways at any width.
+
+### 26.3 Find a free time (D-BUG10-5, -8, -15)
+
+Three fields (`dense`), then the answers by day: the time, and a chip for each room with its seats. The panel is as tall as the week beside it, and its list scrolls. Under it, **Copy Wed** and **Copy the week**.
+
+### 26.4 Keyboard and screen reader
+
+Each of the two charts is one Tab stop (`useTimeGrid`). Left and Right go by time, so in Arabic, where time runs right to left, Left is later. Up and Down go to whatever is at that time in the next row. Home and End go to the row's ends. Enter presses. Every part, block and gap has its whole meaning in its name.
+
+### 26.5 The wall (D-BUG10-10)
+
+`/schedule/print`: A4 landscape, a row for each room and a column for each of seven days, black on white, the shared `PrintToolbar`. A session never breaks across two pages, and the days are repeated at the top of each page.

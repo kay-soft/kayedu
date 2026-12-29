@@ -244,6 +244,35 @@ export function formatWeekday(dayOfWeek: number, locale: string): string {
   }).format(new Date(Date.UTC(2026, 0, 4 + dayOfWeek)));
 }
 
+/** A weekday's short name, for a tile or a narrow row: "Sun" / "الأحد" (BUG10). */
+export function formatWeekdayShort(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { weekday: "short", timeZone: "UTC" }).format(value);
+}
+
+/** A day of the week in view, with no year: "Jan 3" / "٣ يناير" (BUG10). */
+export function formatShortDay(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { day: "numeric", month: "short", timeZone: "UTC" }).format(value);
+}
+
+/** A near day as a person says it, with no year: "Sunday, January 3" / "الأحد، ٣ يناير" (BUG10). */
+export function formatLongDay(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(value);
+}
+
+/** A whole hour on a time axis: "2 PM" / "٢ م"; 24 is midnight (BUG10). */
+export function formatHour(hour: number, locale: string): string {
+  return timeSpaces(
+    new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { hour: "numeric", hour12: true, timeZone: "UTC" }).format(
+      new Date(Date.UTC(1970, 0, 1, hour % 24)),
+    ),
+  );
+}
+
 /** A bare day-of-month number for a calendar cell. */
 export function formatDayOfMonth(value: Date, locale: string): string {
   return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", {

@@ -1,11 +1,9 @@
 import { CalendarClock, CalendarSearch, ClipboardCheck, Radio, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
-import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
+import { buildCatalogFilter } from "@/lib/catalog-picker";
 
-import {
-  NewSessionDialog,
-  type NewSessionClassOption,
-} from "@/app/[locale]/(center)/sessions/new-session-dialog";
+import { loadNewSession, newSessionProps } from "@/app/[locale]/(center)/sessions/new-session-data";
+import { NewSessionDialog } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { SessionFilters } from "@/app/[locale]/(center)/sessions/session-filters";
 import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
 import { SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
@@ -28,20 +26,18 @@ import {
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { systemDefaultsById } from "@/lib/catalog";
 import { revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere } from "@/lib/db/sessions";
 import { classDisplayName, sessionDisplayName, sessionKind } from "@/lib/session-label";
-import { DEFAULT_CENTER_VISIBILITY_DAYS, clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
+import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
   dateKey,
   resolveSharedDateFilter,
-  earliestBackdate,
   todayInTimezone,
 } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
@@ -142,32 +138,7 @@ export default async function SessionsPage({
     // A 64-bit sum, net of refunds — the same figure the receipt and
     // Analytics show (SEC-2b: SEC-19, SEC-24).
     revenueTotals(prisma, ctx.center.id, { from, to }),
-    canCreate
-      ? Promise.all([
-            db.classGroups.listForNewSession(),
-            db.rooms.list(),
-            db.roomLinks.list(),
-          ]).then(([activeClasses, rooms, roomLinks]) => ({
-            classes: activeClasses.map((classGroup): NewSessionClassOption => {
-              const label = sessionDisplayName(locale, { classGroup });
-              return {
-                id: classGroup.id,
-                label: label === "—" ? t("columns.untitled") : label,
-                teacherId: classGroup.teacherId,
-                roomId: classGroup.roomId ?? "",
-                extraRoomIds: classGroup.roomId ? classGroup.extraRooms.map((extra) => extra.roomId) : [],
-                slots: classGroup.schedules,
-              };
-            }),
-            rooms: rooms.map((room) => ({
-              id: room.id,
-              name: room.name,
-              capacity: room.capacity,
-              active: room.active,
-            })),
-            roomLinks,
-          }))
-      : null,
+    canCreate ? loadNewSession(db) : null,
   ]);
 
   const withStatus = rows.map((row) => ({
@@ -238,8 +209,7 @@ export default async function SessionsPage({
   // `scoped(ctx)`'s catalog lists already resolve `.name` to this centre's own
   // display-name override or the catalog entry's bilingual name. The filter
   // lists every pick; New session only what is on offer here.
-  const inactiveLabel = (name: string) => `${name} · ${tCommon("inactive")}`;
-  const filterCatalog = buildCatalogFilter({ systems, grades, subjects }, inactiveLabel);
+  const filterCatalog = buildCatalogFilter({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`);
   const classOptions = classes.map((classGroup) => ({
     value: classGroup.id,
     label: classDisplayName(locale, classGroup, t("columns.untitled")),
@@ -271,22 +241,7 @@ export default async function SessionsPage({
           newSession ? (
             // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
             <BottomActionBar>
-            <NewSessionDialog
-              classes={newSession.classes}
-              teachers={teacherOptions}
-              catalog={buildCatalogPicker({ systems, grades, subjects }, inactiveLabel)}
-              systemDefaults={systemDefaultsById(systems)}
-              rooms={newSession.rooms}
-              roomLinks={newSession.roomLinks}
-              todayIso={todayIso}
-              earliestIso={dateKey(
-                earliestBackdate(
-                  todayInTimezone(timeZone, now),
-                  ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
-                ),
-              )}
-              noneLabel={tCommon("none")}
-            />
+            <NewSessionDialog {...(await newSessionProps(ctx, { ...newSession, teachers: teacherOptions, systems, grades, subjects, now }))} />
             </BottomActionBar>
           ) : undefined
         }

@@ -46,6 +46,8 @@ export const GATE_FIXTURE_STEMS = [
   "ratings-check",
   "reception-check",
   "rooms-check",
+  // BUG10: the center Schedule page.
+  "schedule-check",
   "rush-performance-check",
   "security-check",
   "session-lifecycle-check",

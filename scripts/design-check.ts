@@ -1224,6 +1224,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(restricted)/accept-terms/page.tsx": "restricted screen (GO1) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/students/[id]/consent/page.tsx": "print sheet — no app chrome (GO1 guardian consent form)",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
+  "app/[locale]/(print)/schedule/print/page.tsx": "print sheet — no app chrome (BUG10, the week for the wall)",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
