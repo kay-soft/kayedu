@@ -152,7 +152,13 @@
     "pendingNavLabel": "{label}, {count} pending",
     "pendingCapped": "{max}+",
     "allBranches": "All branches",
-    "allBranchesHint": "{count, plural, one {# branch} other {# branches, together}}"
+    "allBranchesHint": "{count, plural, one {# branch} other {# branches, together}}",
+    "fullscreen": {
+      "enter": "Full screen",
+      "exit": "Exit full screen",
+      "useKey": "Full screen was opened with F11. Press F11 again to leave it.",
+      "failed": "This browser did not allow full screen. Press F11 instead."
+    }
   },
   "Experiences": {
     "title": "Switch role",

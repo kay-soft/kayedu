@@ -1148,6 +1148,17 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   3. Give a subscription to a center: 6 months, a special price. Expected: the summary says the days and the amount before you save.
 - For review: none open.
 
+## FULL — A full-screen button
+
+- Status: done. Asked for in the chat, 29 Dec 2026, after SUB2.
+- What changed: a button in the top bar, after light/dark, makes the page fill the screen; the same button, with another icon, goes back. Esc and F11 change the icon too. From tablet size up; not on phones, and hidden in a browser that can not do it.
+- Good to know: a full screen opened with the F11 key can only be left with F11 (a browser rule), so the button says that. A reload also ends full screen.
+- Migration, seed, student pages: none.
+- Checks run: `tsc`, `eslint`, `check:design`, `check:rtl`, `check:messages`, `npm run build`. Not opened in a browser.
+- Assertions changed: none.
+- Docs changed: `docs/04` §5.
+- Manual checks: press it, open another page, press it again; press it, then Esc; press F11, then the button. In both languages, light and dark.
+
 ## SUB2 — Receipts, proof, reminders, ending soon, a free trial
 
 - Status: done. Waiting for your review and commit.

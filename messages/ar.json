@@ -152,7 +152,13 @@
     "pendingNavLabel": "{label}، {count} قيد الانتظار",
     "pendingCapped": "{max}+",
     "allBranches": "كل الفروع",
-    "allBranchesHint": "{count, plural, one {فرع واحد} two {فرعان معًا} few {{count, number, arab} فروع معًا} many {{count, number, arab} فرعًا معًا} other {{count, number, arab} فرع معًا}}"
+    "allBranchesHint": "{count, plural, one {فرع واحد} two {فرعان معًا} few {{count, number, arab} فروع معًا} many {{count, number, arab} فرعًا معًا} other {{count, number, arab} فرع معًا}}",
+    "fullscreen": {
+      "enter": "ملء الشاشة",
+      "exit": "الخروج من ملء الشاشة",
+      "useKey": "فُتح ملء الشاشة بمفتاح F11. اضغط F11 مرة أخرى للخروج منه.",
+      "failed": "لم يسمح هذا المتصفح بملء الشاشة. اضغط F11 بدلًا من ذلك."
+    }
   },
   "Experiences": {
     "title": "تبديل الدور",
