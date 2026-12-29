@@ -905,7 +905,13 @@ export async function parentRoomCases(prisma: PrismaClient, check: Check): Promi
     check("a session's two prints, the only ones with a room, do not open for a parent", printed.every((page) => page.stopped.some((why) => /^(redirect|notFound)/.test(why)) && !has(page.output, [...ws.rooms, ...branch.rooms])), JSON.stringify(printed.map((page) => page.stopped)));
   });
   const withRoom = sources("app/[locale]/(print)").filter((path) => /\brooms?(Names?)?\b/i.test(code(path)));
-  check("…and no other print reads a room", withRoom.length === 2 && withRoom.every((path) => path.endsWith("/sessions/[id]/print/page.tsx")), withRoom.join(", "));
+  // Exactly these three, by name: a fourth, or a different one, fails (approval 7, 29 Dec 2026).
+  const roomPrints = [
+    "app/[locale]/(print)/schedule/print/page.tsx", // Print the week (BUG10): opens for no parent or student (FIX1's cases)
+    "app/[locale]/(print)/sessions/[id]/print/page.tsx",
+    "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx",
+  ];
+  check("…and no other print reads a room, but Print the week", JSON.stringify([...withRoom].sort()) === JSON.stringify(roomPrints), withRoom.join(", "));
   const noticeTexts = ["en", "ar"].map((locale) => JSON.stringify(JSON.parse(read(`messages/${locale}.json`)).Notifications));
   check(
     "no notice has a room to say: not in its texts, its kinds or what is read for it",

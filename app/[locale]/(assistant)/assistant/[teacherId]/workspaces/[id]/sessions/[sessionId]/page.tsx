@@ -1,5 +1,7 @@
-import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { assistantCheckHomeworkAction, assistantGiveHomeworkAction, saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
@@ -136,6 +138,16 @@ export default async function AssistantWorkspaceSessionPage({
   const newBase = assessmentRoutes({ kind: "assistant", teacherId }).newBase;
   const tAssessments = await getTranslations("TeacherAssessments");
 
+  // ADD1 (D-ADD1-4): the teacher's notebook homework, for a co-teacher assistant only.
+  const now = new Date();
+  const [given, check] = scopeCan(scope, "assessments.manage", centerId)
+    ? await Promise.all([
+        givenHomework(prisma, centerId, session.id, now),
+        homeworkToCheck(prisma, centerId, session.id, { floor: workspace.floor, now }),
+      ])
+    : [null, null];
+  const homeworkPlace = { teacherId, centerId, sessionId: session.id };
+
   return (
     <AssistantWorkbookScope teacherId={teacherId} workspaceId={centerId}>
     <div className="flex flex-col gap-6">
@@ -175,6 +187,7 @@ export default async function AssistantWorkspaceSessionPage({
       ) : null}
       <DetailLayout
         main={
+          <>
           <DetailCard title={t("rosterTitle")} description={session.classGroupId ? t("rosterDescription") : t("oneTimeNote")}>
             <WorkspaceSessionRoster
               workspaceId={centerId}
@@ -192,6 +205,9 @@ export default async function AssistantWorkspaceSessionPage({
               timeZone={timeZone}
             />
           </DetailCard>
+          {given ? <GiveHomeworkCard given={given} action={assistantGiveHomeworkAction} hidden={homeworkPlace} canWrite={writable} /> : null}
+          {check ? <CheckHomeworkCard check={check} action={assistantCheckHomeworkAction} hidden={homeworkPlace} canWrite={writable} /> : null}
+          </>
         }
         side={
           <>

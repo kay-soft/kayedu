@@ -6,10 +6,12 @@ import { DetailRow } from "@/components/shared/field";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { SessionNotebook } from "@/components/student/notebook-homework";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { branchName } from "@/lib/branch-name";
 import type { ChildPayment } from "@/lib/db/child-money";
+import type { NotebookItem } from "@/lib/db/notebook-homework";
 import type { StudentSessionDetail } from "@/lib/db/student-session";
 import { formatClockTime, formatDay, formatFullDate, formatTime, formatTimeRange } from "@/lib/format";
 import { optionalKind, sessionDisplayName } from "@/lib/session-label";
@@ -25,6 +27,7 @@ const PHASE_BADGE = { UPCOMING: "info", LIVE: "success", ENDED: "neutral" } as c
  */
 export async function StudentSessionView({
   detail,
+  notebook,
   teacherName,
   payment,
   showMoney,
@@ -33,6 +36,8 @@ export async function StudentSessionView({
   back,
 }: {
   detail: StudentSessionDetail;
+  /** ADD1: the notebook homework for this session and given in it, with their own tick. */
+  notebook: NotebookItem[];
   teacherName: string;
   /** Their own payment for this session; null when none is recorded. */
   payment: ChildPayment | null;
@@ -132,6 +137,17 @@ export async function StudentSessionView({
                     {t(childName ? "onlineExam.see" : "onlineExam.go")}
                   </LinkButton>
                 )}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {notebook.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("notebook")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <SessionNotebook items={notebook} sessionId={detail.sessionId} />
               </CardContent>
             </Card>
           ) : null}

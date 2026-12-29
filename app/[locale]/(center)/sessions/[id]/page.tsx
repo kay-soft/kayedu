@@ -22,6 +22,10 @@ import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-c
 import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
+import { checkHomeworkAsStaffAction } from "@/app/[locale]/(center)/sessions/homework-actions";
+import { CheckHomeworkCard } from "@/components/shared/notebook-cards";
+import { homeworkToCheck } from "@/lib/db/notebook-homework";
+import { centreReadFloor } from "@/lib/db/visibility";
 import { DetailRow } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
@@ -553,6 +557,13 @@ export default async function SessionDetailPage({
 
   // BUG5 (note 28): both of the teacher's notes, to read — only the teacher writes them.
   const noteCard = <SessionNotesCard forStudents={session.studentNote} forBranch={session.description} />;
+  // ADD1 (D-ADD1-4): "Check homework" — the session before's, inside the branch's window. Staff never write it.
+  const homework = ctxCan(ctx, "homework.check")
+    ? await homeworkToCheck(prisma, ctx.center.id, session.id, { floor: centreReadFloor(ctx), now: new Date() })
+    : null;
+  const homeworkCard = homework ? (
+    <CheckHomeworkCard check={homework} action={checkHomeworkAsStaffAction} hidden={{ sessionId: session.id }} />
+  ) : null;
   // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
   const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
@@ -780,9 +791,13 @@ export default async function SessionDetailPage({
         // column and the two end closer; a closed one has the long list of payments.
         main={
           rosterReadOnly ? (
-            receiptCard
+            <>
+              {receiptCard}
+              {homeworkCard}
+            </>
           ) : (
             <>
+              {homeworkCard}
               {receiptCard}
               {noteCard}
             </>

@@ -1,5 +1,9 @@
 import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher)/teacher/sessions/homework-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
@@ -144,6 +148,18 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     writable && (displayStatus === "SCHEDULED" || displayStatus === "LIVE") && workspaceCan(ctx, "workspace.sessions.manage");
   const priceLabel = formatMoney(session.priceSnapshot, locale);
 
+  // ADD1 (D-ADD1-2): notebook homework is free, so only an archived workspace is read-only here — not one whose premium ended.
+  const now = new Date();
+  const mayWriteHomework = !ctx.workspace.archivedAt && workspaceCan(ctx, "workspace.sessions.manage");
+  const [given, check, before] = await Promise.all([
+    givenHomework(prisma, centerId, session.id, now),
+    homeworkToCheck(prisma, centerId, session.id, { floor, now }),
+    displayStatus === "SCHEDULED" || displayStatus === "LIVE"
+      ? beforeSession(prisma, { centerId, sessionId: session.id, teacherUserId: ctx.user.id, assessments: true, floor, now })
+      : null,
+  ]);
+  const homeworkPlace = { centerId, sessionId: session.id };
+
   const receiptCard = (
     <DetailCard title={t("receiptTitle")} description={t("receiptDescription")}>
       {/* The workspace's workbook sales have their own card, so neither tab repeats them. */}
@@ -257,6 +273,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
       <DetailLayout
         main={
           <>
+            {before ? <BeforeSessionCard before={before} /> : null}
             {/* AA10 (T33, D-AA10-5): a registration link to this session. BUG8 (D-BUG8-8): above the students it brings. */}
             {canShareLink || joinLinks.length > 0 ? (
               <DetailCard title={t("joinLinkTitle")}>
@@ -286,6 +303,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 timeZone={timeZone}
               />
             </DetailCard>
+            {given ? <GiveHomeworkCard given={given} action={giveHomeworkAction} hidden={homeworkPlace} canWrite={mayWriteHomework} /> : null}
+            {check ? <CheckHomeworkCard check={check} action={checkHomeworkAction} hidden={homeworkPlace} canWrite={mayWriteHomework} /> : null}
             {/* W9 (D-W42 item 7): homework set from this session, as at a branch (D-W03); none while read-only. */}
             <LinkedAssessments
               ctx={ctx}

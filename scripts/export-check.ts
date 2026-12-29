@@ -344,9 +344,17 @@ async function main() {
   const settled = await prisma.$transaction((tx) => payTeacherForSession(tx, a.id, january.id, owner.id));
   if (!settled.ok) throw new Error(`payTeacherForSession: ${settled.error}`);
 
+  // ADD1: homework in a January session with a tick, and in a February one nobody was checked on — and the other branch's.
+  for (const [where, session, text] of [[a, january, "=Pages 20"], [a, february, "Pages 30"], [b, atB, "Bsidehomework"]] as const) {
+    await prisma.notebookHomework.create({ data: scopedData(where.id, { sessionId: session.id, text, givenBy: teacher.id }) });
+  }
+  const januaryHomework = await prisma.notebookHomework.findFirstOrThrow({ where: { sessionId: january.id } });
+  await prisma.notebookHomeworkMark.create({ data: scopedData(a.id, { homeworkId: januaryHomework.id, studentProfileId: sharedAtA.id, status: "PARTLY", markedBy: owner.id }) });
+
   const [all, feb, paged, arabic] = [await exportBook(a.id, "en", ALL), await exportBook(a.id, "en", FEB), await exportBook(a.id, "en", ALL, 1), await exportBook(a.id, "ar", ALL)];
   const sheetKeys = Object.keys(en.DataExportFile.sheets);
-  check("every sheet is there, in both languages", sheetKeys.length === 14 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
+  // OLD -> NEW (the ADD1 prompt): 14 sheets -> 15, with Notebook homework.
+  check("every sheet is there, in both languages", sheetKeys.length === 15 && sheetKeys.every((key) => table(all, key).headers.length > 0 && table(arabic, key, "ar").headers.length > 0), [...all.sheets.keys()].join(", "));
   check("no text is missing in either language", missing.size === 0, [...missing].join(", "));
   check("the Arabic file reads from the right", arabic.rightToLeft && !all.rightToLeft);
   check("read one row at a time or five hundred, the file holds the same rows", everything(paged) === everything(all));
@@ -354,10 +362,16 @@ async function main() {
   const words = everything(all) + everything(arabic);
   for (const [what, secret] of [
     ["the other branch's name for a shared student", "Sarabside"], ["the other branch's phone for them", "+201000000021"], ["the other branch's parent contact", "bside"],
-    ["the other branch's student", "Onlyatbside"], ["the other branch's student code", "EXB"], ["the other branch's workbook", "Bookbside"], ["the other branch's expense", "Bsidenote"],
+    ["the other branch's student", "Onlyatbside"], ["the other branch's student code", "EXB"], ["the other branch's workbook", "Bookbside"], ["the other branch's expense", "Bsidenote"], ["the other branch's homework", "Bsidehomework"],
     ["the other branch's session", atB.id], ["the other branch's id", b.id], ["the account's own phone", "+201000000099"], ["the account's own name", "Account"],
     ["the account's email", "export-check-shared"], ["the login's id", `export-check-auth-${shared.id}`], ["the person's KayEdu id", shared.id], ["a photo", "photosecret"],
   ] as const) check(`never in the file: ${what}`, !words.includes(secret));
+  const given = table(all, "homework");
+  check(
+    "notebook homework: a row for each tick, and one that says Not checked where nobody was — a period keeps its own sessions only",
+    column(given, "homework").join() === "'=Pages 20,Pages 30" && column(given, "tick").join() === "Partly,Not checked" && column(given, "studentCode")[0] === column(table(all, "students"), "studentCode")[0] && column(table(feb, "homework"), "homework").join() === "Pages 30",
+    JSON.stringify(given.rows),
+  );
   const students = table(all, "students");
   check("a student is the branch's own record: its phone, email and parent", students.rows.length === 2 && column(students, "phone")[0] === "+201000000011" && column(students, "email")[0] === "sara.aside@kayedu.test" && column(students, "parentPhone")[0] === "+201000000012");
   check("the teacher is named as this branch names them", column(table(all, "teachers"), "firstName").join() === "Tarekaside" && String(column(table(all, "sessions"), "teacher")[0]).startsWith("Tarekaside"));

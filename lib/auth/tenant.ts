@@ -409,6 +409,16 @@ export const getTeacherContexts = cache(
 );
 
 /**
+ * The student's own row for the two resolvers below. Every caller names the
+ * signed-in person, whose row this request has already read: it is not asked
+ * for again (ADD1). Any other id is read as before.
+ */
+async function studentUser(userId: string): Promise<User | null> {
+  const current = await getCurrentUser();
+  return current?.id === userId ? current : prisma.user.findUnique({ where: { id: userId } });
+}
+
+/**
  * Every center this user has an active `StudentProfile` at, each resolved
  * into its own full `TenantContext` — the student-portal mirror of
  * `getTeacherContexts` (M7), used for the Schedule page's per-center
@@ -424,7 +434,7 @@ export const getTeacherContexts = cache(
  */
 export const getStudentContexts = cache(
   async (userId: string): Promise<TenantContext[]> => {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const user = await studentUser(userId);
     if (!user) return [];
 
     const relations = await getUserCenterRelations(userId);
@@ -464,7 +474,7 @@ export const getStudentScheduleContexts = cache(
   async (userId: string): Promise<TenantContext[]> => {
     const [branchContexts, user, profiles] = await Promise.all([
       getStudentContexts(userId),
-      prisma.user.findUnique({ where: { id: userId } }),
+      studentUser(userId),
       studentWorkspaceProfilesOnce(userId),
     ]);
     if (!user || profiles.length === 0) return branchContexts;

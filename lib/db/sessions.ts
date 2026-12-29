@@ -39,6 +39,7 @@ import { resolveRoomSet, writeSessionExtraRooms, type RoomSetError } from "./roo
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import { cancelSessionBookings } from "./session-bookings.ts";
 import { moveOnlineExam } from "./assessments.ts";
+import { moveNotebookHomework } from "./notebook-homework.ts";
 import { notifySessionCancelled, notifySessionRescheduled } from "./notifications.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
@@ -470,6 +471,8 @@ export async function rescheduleSession(
         data: { rescheduledToId: created.id },
       });
       // BUG7 (D-BUG7-6): its online exam goes with it, by as much as it moved.
+      // ADD1 (D-ADD1-1): so does the notebook homework given in it.
+      await moveNotebookHomework(tx, centerId, sessionId, created.id);
       if (session.kind === "EXAM") await moveOnlineExam(tx, centerId, session, created, centreZone, options.actorUserId ?? null);
       // W1: enrolled students and confirmed bookers are told (old and new
       // time), in this transaction — before the bookings below are cancelled.

@@ -3297,6 +3297,7 @@
         "reception_use": "Use reception desk",
         "attendance_record": "Record attendance",
         "attendance_correct": "Correct attendance",
+        "homework_check": "Check homework",
         "payment_record": "Record payments",
         "payment_void": "Void payments",
         "payment_refund": "Refund payments",
@@ -9844,6 +9845,94 @@
       "workspaceArchived": "This workspace is archived, so it is read-only."
     }
   },
+  "NotebookHomework": {
+    "marks": {
+      "DONE": "Done",
+      "PARTLY": "Partly",
+      "NOT_DONE": "Not done",
+      "none": "Not checked"
+    },
+    "give": {
+      "title": "Homework for next time",
+      "has": "Has homework",
+      "hintAhead": "Students and their parents see it when the session starts. No notification is sent. You can change it until {date}, or until a student is ticked.",
+      "hintBegun": "Students and their parents see it on their schedule. No notification is sent. You can change it until {date}, or until a student is ticked.",
+      "locked": {
+        "ticked": "At least one student has been ticked, so the homework can no longer change.",
+        "tooLate": "More than 7 days have passed since the session, so the homework can no longer change.",
+        "notEditable": "This session was cancelled or moved, so the homework is read-only."
+      },
+      "readOnly": "What the students were asked to do.",
+      "label": "Homework in the notebook",
+      "placeholder": "For example: pages 20 to 25",
+      "limit": "Up to {max} characters.",
+      "save": "Save homework",
+      "saved": "Saved. You check it at the start of the next session.",
+      "unchanged": "Nothing changed.",
+      "errors": {
+        "forbidden": "You can't write the homework of this session.",
+        "notFound": "This session wasn't found.",
+        "workspaceArchived": "This workspace is archived, so it is read-only.",
+        "tooLong": "Keep the homework to 500 characters.",
+        "changed": "Something changed since you opened the page. Reload it and try again.",
+        "tooEarly": "It is too early for this.",
+        "tooLate": "More than 7 days have passed since the session, so the homework can't change.",
+        "ticked": "A student was ticked just now, so the homework can't change.",
+        "notEditable": "This session gives no homework: it was cancelled or moved, or it is not a class's regular session.",
+        "pickBranch": "Pick one branch first."
+      }
+    },
+    "check": {
+      "title": "Homework from last time",
+      "given": "Given on {date}. You can change the ticks for 7 days after this session.",
+      "tooEarly": "You can check it from {date}, the day of this session.",
+      "nobody": "None of the students who were in the class then is still in it.",
+      "counts": "{checked} of {all} checked. Done: {done}. Partly: {partly}. Not done: {notDone}.",
+      "everyone": "Everyone did it",
+      "wasAbsent": "Was absent",
+      "save": "Save",
+      "saved": "Saved.",
+      "unsaved": "{count, plural, one {{countText} student} other {{countText} students}} not saved yet",
+      "conflicts": "Somebody else ticked these students while you were working, and their tick stays: {names}. Look at them, and change them if you need to.",
+      "errors": {
+        "forbidden": "You can't check the homework of this session.",
+        "notFound": "This session wasn't found.",
+        "workspaceArchived": "This workspace is archived, so it is read-only.",
+        "tooLong": "This is too long.",
+        "changed": "The class's sessions or the homework changed since you opened the page. Reload it and look again.",
+        "tooEarly": "You can check it from the day of this session.",
+        "tooLate": "More than 7 days have passed since this session, so the ticks can't change.",
+        "ticked": "The homework can't change now.",
+        "notEditable": "This session can't be changed now.",
+        "pickBranch": "Pick one branch first."
+      }
+    },
+    "student": {
+      "title": "In your notebook",
+      "titleParent": "In the notebook",
+      "hint": "Homework your teachers give in class and check at the start of the next session.",
+      "hintParent": "Homework your child's teachers give in class and check at the start of the next session.",
+      "forThis": "Homework for this session",
+      "given": "Homework for next time",
+      "givenDue": "Homework for {date}",
+      "givenOn": "Given on {date}",
+      "dueOn": "For {date}",
+      "noNext": "For the next session",
+      "more": "{count, plural, one {Show # more} other {Show # more}}"
+    }
+  },
+  "BeforeSession": {
+    "title": "Before this session",
+    "todayTitle": "Before today's sessions",
+    "homework": "Homework from last time",
+    "check": "Check homework",
+    "toCheck": "Homework to check",
+    "online": "{count, plural, one {{countText} student} other {{countText} students}} did not do the online homework “{title}”",
+    "onlineShort": "{count, plural, one {{countText} student} other {{countText} students}} did not do the online homework",
+    "absent": "{count, plural, one {{countText} student was} other {{countText} students were}} absent last time",
+    "essays": "{count, plural, one {{countText} submission waits} other {{countText} submissions wait}} for an essay mark",
+    "mark": "Mark essays"
+  },
   "ScheduleNow": {
     "title": "Now",
     "titleParent": "Now",
@@ -9884,6 +9973,7 @@
     "paid": "Payment",
     "notPaid": "No payment recorded",
     "note": "Note for students",
+    "notebook": "Homework in the notebook",
     "noNote": "The teacher hasn't left a note.",
     "onlineExam": {
       "title": "Online exam",
@@ -9938,6 +10028,8 @@
     "examsTitle": "Last 5 exams",
     "homeworkTitle": "Last 5 homework",
     "resultsHint": "Graded results that are shown, newest first. The average is compared with the 5 before.",
+    "notebook": "Notebook homework: {done} of {checked} done{partly, plural, =0 {} other {, {partlyText} partly}}",
+    "notebookHint": "The last 10 the teacher checked. It is not part of any average.",
     "average": "Average",
     "percent": "{value}%",
     "noBefore": "Nothing before to compare with yet.",
@@ -10109,7 +10201,7 @@
               "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
               "Your classes, sessions, attendance, bookings and requests.",
               "Payments, discounts, refunds, and the workbooks and code cards you bought.",
-              "Your answers in exams and homework, your marks and your teacher's comments.",
+              "Your answers in exams and homework, your marks and your teacher's comments. For homework in your notebook: whether it was done, partly done or not done, as the teacher or the branch ticked it.",
               "The ratings you gave to sessions."
             ],
             "Parents, as well:",
@@ -10155,9 +10247,9 @@
           "blocks": [
             [
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
-              "Teachers see the students in their classes and sessions: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
+              "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
+              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
@@ -10524,7 +10616,7 @@
     "preparing": "Preparing the file…",
     "done": "The file is in your downloads. Keep it somewhere safe.",
     "aboutTitle": "What is in the file",
-    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
+    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, notebook homework, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
     "leftOut": "Not in the file:",
     "leftOutItems": {
       "accounts": "whether someone has a KayEdu account",
@@ -10556,6 +10648,7 @@
       "classes": "Classes",
       "sessions": "Sessions",
       "attendance": "Attendance",
+      "homework": "Notebook homework",
       "payments": "Payments",
       "expenses": "Expenses",
       "workbooks": "Workbooks",
@@ -10606,6 +10699,10 @@
       "student": "Student",
       "attendance": "Attendance",
       "dropIn": "Drop-in",
+      "homework": "Homework",
+      "tick": "Checked as",
+      "checkedAt": "Checked at",
+      "checkedBy": "Checked by",
       "recordedAt": "Recorded at",
       "recordedBy": "Recorded by",
       "state": "State",
@@ -10749,6 +10846,12 @@
         "refund": "Refund",
         "expense": "Expense",
         "workbookTeacherPayment": "Teacher's workbook pay"
+      },
+      "homework": {
+        "DONE": "Done",
+        "PARTLY": "Partly",
+        "NOT_DONE": "Not done",
+        "none": "Not checked"
       }
     }
   },
@@ -11163,6 +11266,10 @@
     "session_studentNote_update": "{who} wrote a note to the students of the session <a>{r}</a>",
     "session_studentNote_update__changed": "{who} changed the note to the students of the session <a>{r}</a>",
     "session_studentNote_update__removed": "{who} removed the note to the students of the session <a>{r}</a>",
+    "homework_notebook_give": "{who} gave notebook homework in the session <a>{r}</a>",
+    "homework_notebook_give__changed": "{who} changed the notebook homework of the session <a>{r}</a>",
+    "homework_notebook_give__removed": "{who} removed the notebook homework of the session <a>{r}</a>",
+    "homework_notebook_check": "{who} checked the notebook homework in the session <a>{r}</a>",
     "session_workbook_attach": "{who} put {workbook} on sale at the session <a>{r}</a>",
     "session_workbook_detach": "{who} stopped selling {workbook} at the session <a>{r}</a>",
     "settlement_create": "{who} drafted a payment of {amount} to the teacher <a>{r}</a> for {period}",
@@ -11424,6 +11531,10 @@
       "keptConflicts": "Kept cancelled because the time is taken",
       "keptOther": "Kept cancelled for another reason",
       "unitPrice": "Price of a copy",
+      "homeworkTicked": "Students ticked or changed",
+      "notebookDone": "Done",
+      "notebookPartly": "Partly",
+      "notebookNotDone": "Not done",
       "copiesHere": "Copies at the branch",
       "copiesSold": "Copies sold",
       "owedToTeacher": "Owed to the teacher",

@@ -261,6 +261,11 @@ export function useOnClient(): boolean {
   );
 }
 
+/** Whose tab this is: the person and the branch they are working in (`DraftOwner`). */
+export function useDraftOwner(): string {
+  return useContext(OwnerContext);
+}
+
 /** The form's draft on a page reached by the toggle; on any other arrival it is removed (A4). */
 function currentDraft({ key, page }: { key: string; page: string }): DraftRecord | null {
   if (reachedBySwitch(page)) return readDraft(window.sessionStorage, key);

@@ -973,6 +973,9 @@ model Center {
   attendees         SessionAttendee[]
   attendanceChanges SessionAttendanceChange[]
   sessionCutChanges SessionCutChange[]
+  // ADD1 — notebook homework and its ticks.
+  notebookHomework      NotebookHomework[]
+  notebookMarks         NotebookHomeworkMark[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -1845,6 +1848,8 @@ model StudentProfile {
   newNumber            StudentNewNumber?
   // GO3B (D-GO3B-1) — the parents this very record was opened for, or closed to.
   familyAccess         FamilyAccess[]
+  // ADD1 (D-ADD1-5) — this student's notebook homework, as it was checked.
+  notebookMarks        NotebookHomeworkMark[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -2162,6 +2167,8 @@ model Session {
   sessionWorkbooks  SessionWorkbook[]
   // AA10 (T33) — registration links to this (workspace) session.
   joinLinks         WorkspaceJoinLink[]
+  // ADD1 (D-ADD1-1) — the notebook homework given in this session, checked in the class's next one.
+  notebookHomework  NotebookHomework?
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -2280,6 +2287,54 @@ model SessionCutChange {
 
   @@index([centerId])
   @@index([centerId, sessionId])
+}
+
+// ADD1 (D-ADD1-1) — "Homework for next time": what the teacher gave in a class
+// session, to be done in the student's notebook. One per session, 1 to 500
+// characters (a hand-written CHECK). Which session checks it is worked out when
+// it is read, never stored: the class's next regular one that is neither
+// cancelled nor moved. A rescheduled session takes its row along. Written only
+// by lib/db/notebook-homework.ts.
+model NotebookHomework {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId String   @unique
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  text      String
+  givenBy   String
+  givenAt   DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  marks NotebookHomeworkMark[]
+
+  @@index([centerId])
+}
+
+// ADD1 (D-ADD1-5) — one student's tick. No row means **not checked**, which is
+// never shown, counted or exported as "Not done".
+model NotebookHomeworkMark {
+  id               String           @id @default(uuid())
+  centerId         String
+  center           Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  homeworkId       String
+  homework         NotebookHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile   @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           NotebookMark
+  markedBy         String
+  markedAt         DateTime         @default(now())
+
+  @@unique([homeworkId, studentProfileId])
+  @@index([centerId])
+  @@index([studentProfileId])
+}
+
+enum NotebookMark {
+  DONE
+  PARTLY
+  NOT_DONE
 }
 
 // The financial ledger. Money fields are FROZEN at record time. Never recompute.

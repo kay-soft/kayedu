@@ -23,6 +23,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | SUB | Asked for in the chat, 29 Dec 2026 | Prices the admin sets, one kind of offer, Give a subscription, plan buttons, no more false "Sign in" | `20270105090000_plan_prices` | The free first month and "prices in a file only" are gone (asked for, OLD → NEW 1) | done, committed `516b4ca` |
 | SUB2 | Asked for in the chat, 29 Dec 2026 | A receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon, a free trial for one center | `20270106090000_payment_receipts_proofs_trial` | None. Only the count of billing actions, 8 → 10 | done |
 | FIX1 | `docs/FINISH-batch.md`, items 1 to 5 (6 was empty) | Staging caught up; a student never sees a private class's room; new hours say that the online exam stays, and its teacher is told; adding a student warns about what they already have at that time | `20270107090000_fix1_exam_times_kept` | A clash with the student's other classes is asked, for this branch only; approvals 4 and 6 (allowed) | done |
+| ADD1 | `docs/FINISH-batch.md`, ADD1 | Notebook homework: given in a class session, checked in the next with one answer for each student; Before this session; the student and the parent see their own; a permission Check homework; free | `20270108090000_add1_notebook_homework` | The permission lists gain Check homework, the export one sheet (allowed); approval 7 | done |
 
 ## Needs your approval
 
@@ -52,11 +53,10 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 6. **BUG4's new price name, in the browser tests. Approved and done** (at FIX1, 29 Dec 2026): the six lines look for `Cut.price`, and what they check is the same. They are written, not run: BUG-FINAL runs them.
    - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still looked for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
 
-7. **BUG10's printed week, and a test that counts the prints with a room.** Found at FIX1. Nothing was changed; this is a proposal.
-   - File and test: `scripts/lib/bug5-cases.ts`, "…and no other print reads a room", run by `check:parent`. **It fails today**, and has since BUG10 (`06d5447`): it expects exactly two prints that read a room, a session's sheet for the branch and for its teacher. BUG10 added a third, **Print the week**. BUG10 did not run `check:parent`, so nobody saw it.
-   - Nobody sees a room they should not. FIX1 added a test that opens the printed week as a parent and as a student: it opens for neither, and no room is in what is sent. That test passes.
-   - Why it needs you: this test guards what a parent sees, and it is not in FIX1's OLD → NEW list. `check:all` in BUG-FINAL will stop there.
-   - Proposed: expect three prints, the two sheets and the printed week. A fourth one would still fail.
+7. **BUG10's printed week, and a test that counts the prints with a room. Approved and applied** (at ADD1, 29 Dec 2026): the test names the three prints that may show a room, and `check:parent` passes (269, none failed).
+   - File and test: `scripts/lib/bug5-cases.ts`, "…and no other print reads a room", run by `check:parent`. It had failed since BUG10 (`06d5447`): it expected exactly two prints that read a room, a session's sheet for the branch and for its teacher, and BUG10 added **Print the week**.
+   - Now: exactly these three files, by name: `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print` and `(print)/schedule/print`. A fourth, or a different one, fails.
+   - Nobody sees a room they should not: FIX1's test opens the printed week as a parent and as a student, and it opens for neither.
 
 ## Log template (append one section per prompt)
 
@@ -1271,3 +1271,73 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   3. **Number 7 in "Needs your approval"**: `check:parent` will stop BUG-FINAL until you answer it.
   4. **With a substitute, the exam's own teacher gets the notice** (decision 3). You wrote "the session's teacher". Only the exam's teacher can open it and change it, so a substitute would get a link that does not open.
   5. **A branch now reads the times of a published online exam** in the Change hours window. Before, a branch read nothing about it. It is the sentence you asked for, and no name goes with it.
+
+## ADD1 — Notebook homework
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. First, **approval 7 is applied**: `check:parent` names the three printed pages that may show a room, and a fourth or a different one fails (269 passed, 0 failed). Then the decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. Give it | done | Manual checks 1, 7 |
+| 2. Check it | done | Manual checks 2, 3 |
+| 3. Fast on a phone | done, by its code only: nobody has held it in a hand yet | Manual check 4 |
+| 4. Who ticks | done | Manual checks 5, 6 |
+| 5. Before this session | done | Manual check 2 |
+| 6. The student and the parent | done | Manual check 8 |
+| 7. Performance | done | Manual check 8 |
+| 8. The log and the export | done | Manual check 9 |
+
+- What changed:
+  - **On a class session's page the teacher writes "Homework for next time"**, up to 500 characters: before, during or up to 7 days after the session, until a student is ticked.
+  - **The class's next session shows "Homework from last time"**: the text, and Done, Partly or Not done for each student. "Everyone did it" fills whoever has no answer, then the exceptions are changed. One Save for all.
+  - **It is free**, at a branch and in a private workspace.
+  - **Staff can tick too**, on the branch's page of the session, with a new permission **Check homework**: on for the Owner and the Manager, off for the Receptionist until the Owner switches it on, never for an Accountant. Staff never write the homework.
+  - **A co-teacher assistant** writes and ticks for the teacher, and the log names both.
+  - **Before this session**: one card with the homework to check, who did not do the last online homework, who was absent last time, and essays that wait for a mark. The Dashboard has the short version for today.
+  - **The student and the parent** see the text and the student's own answer: on the schedule, on the session's page, and in Homework & exams under "In your notebook". Performance has one line.
+  - **The Owner's export** has a sheet "Notebook homework".
+- Decisions taken (D-ADD1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD1-1.** Which session checks the homework is worked out each time and not stored, so a cancelled, moved or added session needs no repair. The homework of a cancelled session shows nowhere to students. A session that has homework is never removed by the class's schedule, and Delete session refuses it.
+  2. **D-ADD1-2.** Free also in a private workspace whose premium has ended. Every other write there needs premium.
+  3. **D-ADD1-3.** Seven days end with the 7th day after. Ticking opens on the day of the checking session. Homework written ahead is seen by students when its session starts.
+  4. **D-ADD1-4.** The ticks belong to whoever teaches the session that checks them, so a substitute sees the list. An assistant is never wider than the teacher: where the branch switched off the teacher's own exams and homework, the assistant there has none of this, though the teacher has.
+  5. **D-ADD1-5.** A student reads "Not checked" only once the session that checks it has begun. The answer of a student who left stays stored.
+  6. **D-ADD1-6.** Where two people changed the same student, the first answer stays and the second person reads the name. What is not saved yet is kept in that browser tab, without names, until it is saved or the person signs out.
+  7. **D-ADD1-7.** "The last online homework" is the class's own that closed since the session before. The assistant has no such card.
+  8. **D-ADD1-8.** In the export, homework nobody was ticked on has one row, which says "Not checked".
+  9. **D-ADD1-9.** Performance counts the last 10 that were checked. In "7 of 9", the 9 are those checked, not those given.
+- Migration: `20270108090000_add1_notebook_homework` (one enum, two tables with RLS on, and the permission for the Owner and the Manager of each branch; adds only) — applied to staging, then dev. Compared with the schema afterwards, both have no difference. Permission rows: staging 2,325 → 2,375 (25 branches), dev 558 → 570 (6 branches). `check:rls` passes on staging (101 tables). **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data; notebook homework, some of it checked and some not, belongs in it.
+- Student pages, questions to the database, before → after: schedule 82 → 80; a session at a branch 26 → 26, in a workspace 25 → 25; Homework & exams 18 → 17; Performance 31 → 30; calendar 68 → 67; My classes 27 → 26. The new reading is paid for by no longer asking twice for the same rows. The parent's pages ask a little more: a session 21 → 22, Homework & exams 16 → 18, Performance 29 → 31, the schedule 52 → 52.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:homework` 96 (new, and in CI), `check:permissions` 242, `check:security` 109, `check:isolation` 91, `check:teacher-portal` 164, `check:student-portal` 367, `check:parent` 269, `check:assistants` 204, `check:workspaces` 606, `check:session-lifecycle` 190, `check:export` 101, `check:audit-retention` 43: passed. Also, because the change touches them: `check:assessments` 673, `check:people` 327, `check:notifications` 314, `check:approvals` 244, `check:class-creation` 211, `check:class-periods` 152, `check:schedule` 103, `check:visibility` 68, `check:filters` 36, `check:gate-fixtures` 14, `check:performance` 6, `check:account` 182, `check:public` 179: passed.
+- Five gates failed once on the way: `check:security`, `check:assistants`, `check:student-portal`, `check:audit-retention` and `check:rtl`. In each I changed my code, not the test.
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: the pages were checked by their code and by what they really send, not by eye, and not on a phone.
+- Tests written, and run (`scripts/homework-check.ts`):
+  - The next session is cancelled, moved, a revision or an exam; a student who joined or left between the two; two people at once, on different students and on the same one; a tick and a change of the text at once.
+  - By the app's own actions: a colleague, a teacher and a Manager of another branch, a student, a Receptionist before and after the switch, an Accountant with a stored row, a grader and a co-teacher, before and after being removed.
+  - A teacher without premium does all of it; so does the owner of a workspace whose premium has ended.
+  - The real pages of the student, the parent and the teacher, in both languages: "Not checked" and never "Not done", nothing about another student, and a parent of a closed branch.
+  - **Sixteen rules were then broken on purpose**, several at a time, and a test failed for each one. All were put back.
+- Written, not run: no browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW:
+  1. **The permission lists gain Check homework** (allowed): new lines in `scripts/permissions-check.ts`; the lists there grew by themselves.
+  2. **The export has 15 sheets, not 14** (allowed): `scripts/export-check.ts`, with new lines for the sheet.
+  3. **Three printed pages may show a room, each named** (approval 7): `scripts/lib/bug5-cases.ts`.
+  - The lists that must know a new audit action or a new gate gained theirs (`scripts/lib/bug4-audit-cases.ts`, `scripts/lib/gate-fixtures.ts`).
+- Docs changed: `docs/00` (§4 and §5.1), `01`, `02`, `03`, `04`, `13`, `CLAUDE.md`, and the **Privacy page** in both languages: what is kept, what a teacher sees and what a parent sees.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. As `teacher.downtown@…` (no premium), open a class session of today or of the last 7 days. Write "Pages 20 to 25" in **Homework for next time** and save. Expected: "Saved", and the day until which it can change.
+  2. Open the class's next session, on its day or later. Expected: **Homework from last time** with every student and nothing chosen, and **Before this session** above it. Whoever was absent has "Was absent" under the name.
+  3. Press **Everyone did it**, change two students, press **Save**. Expected: one save. Go back to the first session: its homework can no longer change, and it says why.
+  4. **On a real phone**, with a class of about 40: tick with one thumb, switch the internet off, press Save. Expected: a message and Retry, and nothing lost, also after you reload the page.
+  5. As `manager.downtown@…`, open the same session. Expected: the same card, and no place to write homework. As `receptionist.downtown@…`: the card is not there. As the Owner, Settings → Permissions, switch on **Check homework** for the Receptionist. Expected: now it is.
+  6. Open the list in two browsers, as the teacher and as the Manager. Tick the same student differently and save both. Expected: the first one stays, and the second person reads the name.
+  7. Reschedule a session that has homework. Expected: the homework is on the new one. Cancel the next session. Expected: the one after it shows the list.
+  8. As the student, open Schedule, the session, Exams & homework and Performance. Expected: the text and their own answer; "Not checked" where nobody ticked. The same as a parent of that child.
+  9. As the Owner, download the center's data. Expected: a sheet "Notebook homework". In the Audit trail: who gave and who checked, with numbers and no names.
+- For review:
+  1. **Production needs four migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`. All four only add.
+  2. **Free in a workspace whose premium has ended** (decision 2). You wrote "free for every teacher", so I took it literally. If a workspace should need premium for this too, it is one condition.
+  3. **An assistant follows the teacher's switch for exams** (decision 4). A branch that switched it off for its teachers will see that the teacher gives notebook homework and the assistant there can not.
+  4. **"Not done" is what the teacher pressed, and the parent reads it at once.** No notice is sent: that is ADD2.

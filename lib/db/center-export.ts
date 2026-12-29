@@ -19,7 +19,7 @@ import { workbookFigures } from "./workbooks.ts";
 /**
  * **An owner's copy of one branch's data (GO4, OD-4, D-GO4-1…6)** — one Excel
  * file: students with their parents' contacts, teachers, classes, sessions,
- * attendance, payments, expenses, workbooks, their sales and what their teachers
+ * attendance, notebook homework, payments, expenses, workbooks, their sales and what their teachers
  * were paid, settlements, the corrected payment methods, the money by payment
  * method, and a page of totals. The rules, here and nowhere else:
  *
@@ -384,6 +384,41 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           text(row.session.id),
         ],
       ),
+    );
+
+    // ADD1: the homework given in a class session, one row for each student ticked — and one for
+    // homework nobody was ticked on, which says "Not checked".
+    yield sheet(
+      "homework",
+      ["date", "startTime", "session", "homework", "studentCode", "student", "tick", "checkedAt", "checkedBy", "sessionRef"],
+      (async function* () {
+        // A class of ticks hangs on each, so fewer at a time.
+        const size = Math.min(take, 25);
+        let last: Prisma.NotebookHomeworkGetPayload<{ select: typeof notebookRow }> | null = null;
+        for (;;) {
+          const rows: Prisma.NotebookHomeworkGetPayload<{ select: typeof notebookRow }>[] = await db.notebookHomework.findMany({
+            where: { centerId, ...(sessionDays ? { session: { date: sessionDays } } : {}), ...after("createdAt", last) },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: size,
+            select: notebookRow,
+          });
+          if (rows.length === 0) return;
+          yield rows.flatMap((row) => {
+            const given = [day(row.session.date), text(row.session.startTime), text(sessionDisplayName(locale, row.session)), text(row.text)];
+            const line = (mark: (typeof row.marks)[number] | null): XlsxCell[] => [
+              ...given,
+              ...student(mark?.studentProfile ?? null),
+              label(`homework.${mark?.status ?? "none"}`),
+              when(mark?.markedAt),
+              mark ? staff(mark.markedBy) : null,
+              text(row.session.id),
+            ];
+            return row.marks.length > 0 ? row.marks.map(line) : [line(null)];
+          });
+          if (rows.length < size) return;
+          last = rows[rows.length - 1];
+        }
+      })(),
     );
 
     yield sheet(
@@ -784,6 +819,16 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     studentProfile: { select: studentSelect },
     session: { select: sessionSelect },
   } as const satisfies Prisma.SessionAttendeeSelect;
+  const notebookRow = {
+    id: true,
+    text: true,
+    createdAt: true,
+    session: { select: sessionSelect },
+    marks: {
+      select: { status: true, markedAt: true, markedBy: true, studentProfile: { select: studentSelect } },
+      orderBy: { studentProfile: { studentCode: "asc" } },
+    },
+  } as const satisfies Prisma.NotebookHomeworkSelect;
   const paymentRow = {
     id: true,
     teacherId: true,

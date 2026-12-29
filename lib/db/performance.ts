@@ -3,9 +3,11 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` and
 // `npm run check:parents` call this module outside the Next.js runtime.
 import { addDays, todayInTimezone } from "../scheduling.ts";
-import { resultSummary, sessionSummary, type MarkedStatus, type SessionSummary } from "../performance.ts";
+import { notebookCounts, type NotebookCounts } from "../notebook-homework.ts";
+import { PERFORMANCE_NOTEBOOK, resultSummary, sessionSummary, type MarkedStatus, type SessionSummary } from "../performance.ts";
 import type { SessionLabelSource } from "../session-label.ts";
 import { listStudentAssessments, type AssessmentStudent, type StudentAssessmentListItem } from "./assessment-attempts.ts";
+import { studentNotebook } from "./notebook-homework.ts";
 import { scheduleStatus, studentPastAttendance } from "./student-portal.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -52,6 +54,8 @@ export type Performance = {
   sessions: SessionSummary<PerformanceSession>;
   exams: SessionSummary<PerformanceResult>;
   homework: SessionSummary<PerformanceResult>;
+  /** Their own ticks on the last notebook homework that was checked; null when none was. "Not checked" never counts. */
+  notebook: NotebookCounts | null;
 };
 
 /** How many attendance rows each place contributes — enough for two windows of ten. */
@@ -61,9 +65,10 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
   const perPlace = await Promise.all(
     places.map(async (place) => {
       const today = todayInTimezone(place.zone, now);
-      const [attendance, assessments] = await Promise.all([
+      const [attendance, assessments, notebook] = await Promise.all([
         studentPastAttendance(db, place.centerId, place.student.studentProfileId, addDays(today, 1)),
         listStudentAssessments(db, place.student, now),
+        studentNotebook(db, place.centerId, place.student.studentProfileId, { now, checked: true, take: PERFORMANCE_NOTEBOOK }),
       ]);
       const sessions: PerformanceSession[] = [];
       for (const row of attendance) {
@@ -93,7 +98,7 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
           },
         ];
       });
-      return { sessions, results };
+      return { sessions, results, notebook };
     }),
   );
 
@@ -101,6 +106,10 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
     .flatMap((entry) => entry.sessions)
     .sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
   const results = perPlace.flatMap((entry) => entry.results).sort((a, b) => b.closesAt.getTime() - a.closesAt.getTime());
+  const checked = perPlace
+    .flatMap((entry) => entry.notebook)
+    .sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime))
+    .slice(0, PERFORMANCE_NOTEBOOK);
   const strip = (row: PerformanceResult & { type: string }): PerformanceResult => {
     const { type, ...rest } = row;
     void type;
@@ -110,5 +119,6 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
     sessions: sessionSummary(sessions),
     exams: resultSummary(results.filter((row) => row.type === "EXAM").map(strip)),
     homework: resultSummary(results.filter((row) => row.type === "HOMEWORK").map(strip)),
+    notebook: checked.length > 0 ? notebookCounts(checked.map((item) => item.mark)) : null,
   };
 }

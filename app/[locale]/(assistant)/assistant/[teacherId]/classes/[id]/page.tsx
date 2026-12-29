@@ -1,5 +1,8 @@
-import { MessageSquareText } from "lucide-react";
-import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { ListChecks, MessageSquareText, NotebookPen } from "lucide-react";
+import { CheckHomeworkBody, GiveHomeworkBody, givesNothing } from "@/components/shared/notebook-cards";
+import { givenHomeworkBySession, homeworkToCheck } from "@/lib/db/notebook-homework";
+import { hasNotebook, notebookCheckState } from "@/lib/notebook-homework";
+import { assistantCheckHomeworkAction, assistantGiveHomeworkAction, saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
 import { StudentNoteForm } from "@/components/shared/student-note-form";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { notFound } from "next/navigation";
@@ -81,6 +84,19 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const className = sessionDisplayName(locale, { classGroup });
   const ended = dateKey(classGroup.endDate) < todayIso;
   const canEnd = canRequest && classGroup.active && !ended && !pendingEnd;
+  // ADD1 (D-ADD1-4): the teacher's notebook homework, for a co-teacher assistant only — what each
+  // session gives, and the ticks of the ones that can be ticked now (the last week's).
+  const tHomework = await getTranslations("NotebookHomework");
+  const given = canManage ? await givenHomeworkBySession(prisma, branch.centerId, sessions.map((session) => session.id), now) : new Map();
+  const checks = new Map(
+    canManage
+      ? await Promise.all(
+          sessions
+            .filter((session) => hasNotebook(session) && notebookCheckState(session, branch.zone, now) === "open")
+            .map(async (session) => [session.id, await homeworkToCheck(prisma, branch.centerId, session.id, { floor: branch.floor, now })] as const),
+        )
+      : [],
+  );
   const slotOf = (date: string, start: string, end: string) =>
     `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(start, end, locale)}`;
 
@@ -133,7 +149,8 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
         </Card>
       ) : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <Card>
+        {/* Not clipped: Save sticks to the bottom of the screen inside it (ADD1). */}
+        <Card className="overflow-visible">
           <CardHeader>
             <CardTitle as="h2">{t("sessionsTitle")}</CardTitle>
             <CardDescription>{t("sessionsHint")}</CardDescription>
@@ -147,6 +164,9 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                   const display = deriveSessionDisplayStatus(session, now, branch.zone);
                   const open = display !== "CANCELLED" && display !== "RESCHEDULED";
                   const waiting = pendingBySession.get(session.id);
+                  const homework = given.get(session.id);
+                  const check = checks.get(session.id);
+                  const homeworkPlace = { teacherId, centerId: branch.centerId, sessionId: session.id };
                   const requestable =
                     canRequest &&
                     !waiting &&
@@ -242,6 +262,29 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                         </RowActions>
                       </div>
                       </div>
+                      {check ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-homework-check>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <ListChecks className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tHomework("check.title")}
+                          </summary>
+                          <div className="pb-3">
+                            <CheckHomeworkBody check={check} action={assistantCheckHomeworkAction} hidden={homeworkPlace} />
+                          </div>
+                        </details>
+                      ) : null}
+                      {homework && !givesNothing({ given: homework }) ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-homework-give>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <NotebookPen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tHomework("give.title")}
+                            {homework.text ? <span className="size-2 rounded-full bg-brand" role="img" aria-label={tHomework("give.has")} /> : null}
+                          </summary>
+                          <div className="pb-3">
+                            <GiveHomeworkBody given={homework} action={assistantGiveHomeworkAction} hidden={homeworkPlace} />
+                          </div>
+                        </details>
+                      ) : null}
                       {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, under assessments.manage, until the session starts. */}
                       {canManage && studentNoteLock(session, branch.zone, now) === null ? (
                         <details className="rounded-lg border border-border px-3 text-sm" data-assistant-student-note>

@@ -962,6 +962,20 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     record: entity("session"),
     variant: (row) => (row.after?.hasNote === false ? "removed" : row.before?.hadNote === true ? "changed" : null),
   },
+  "homework.notebook.give": {
+    record: entity("session"),
+    variant: (row) => (row.after?.hasHomework === false ? "removed" : row.before?.hadHomework === true ? "changed" : null),
+  },
+  "homework.notebook.check": {
+    record: entity("session"),
+    lines: (row, w) =>
+      holds(row.after, w, [
+        f("homeworkTicked", asNumber, "students"),
+        f("notebookDone", asNumber, "done"),
+        f("notebookPartly", asNumber, "partly"),
+        f("notebookNotDone", asNumber, "notDone"),
+      ]),
+  },
   "session.workbook.attach": { record: after("session", "sessionId"), names: { workbook: after("workbook", "workbookId") } },
   "session.workbook.detach": { record: before("session", "sessionId"), names: { workbook: before("workbook", "workbookId") } },
 

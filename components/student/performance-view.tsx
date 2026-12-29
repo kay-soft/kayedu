@@ -84,6 +84,26 @@ export async function PerformanceView({ performance, privateLabel }: { performan
         </CardContent>
       </Card>
 
+      {/* ADD1 (D-ADD1-9): one line, apart from the scores — a tick is no mark. */}
+      {performance.notebook ? (
+        <Card data-performance-notebook>
+          <CardContent className="flex items-start gap-3">
+            <NotebookPen className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-text-primary">
+                {t("notebook", {
+                  done: formatNumber(performance.notebook.done, locale),
+                  checked: formatNumber(performance.notebook.checked, locale),
+                  partly: performance.notebook.partly,
+                  partlyText: formatNumber(performance.notebook.partly, locale),
+                })}
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">{t("notebookHint")}</p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <Card>
           <CardHeader>

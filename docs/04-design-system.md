@@ -1770,6 +1770,14 @@ A **Classes with you** card: each class the student is in now, with the day they
 - **Sessions → Requested**: a fourth pill with its count. A card for each request: its kind, the class, what was asked, the state badge (`REQUEST_STATUS_BADGE`: waiting warning, accepted success, declined danger, the rest neutral), then **See the changes** or **Withdraw**. A request the branch changed has an amber border.
 - **Branches**: **Request a class** and **Request a session** open the request form in a `DialogShell`; the card keeps its size.
 
+### 25.6 Notebook homework (ADD1 — D-ADD1-6, -7, -8)
+
+- **The four words and their colours**, everywhere the same (`NOTEBOOK_BADGE`): Done `success`, Partly `warning`, Not done `danger`, **Not checked `neutral`**. Always the word, never the colour alone.
+- **Homework from last time** (`components/shared/homework-ticks.tsx`): the text, **Everyone did it**, then a row for each student in the roster's order. The name with "Was absent" under it, and three equal buttons, 44px high, one of which can be pressed (`aria-pressed`). Below 640px the buttons go under the name, across the whole width. **Save** sticks to the bottom of the card with "12 students not saved yet"; the card is not clipped, so that it can.
+- **Homework for next time**: a short text field with its limit and one line that says until when it can change. When it can not change any more, the text and the reason.
+- **Before this session** (`components/teacher/before-session.tsx`): one card, a line with an icon for each thing that has something, names under it. On the Dashboard, a row for each of today's sessions.
+- **The student**: on a schedule row, the text in one block with its label and the badge; on Exams & homework, a section **In your notebook** above the online ones.
+
 ## 26. Schedule (BUG10)
 
 `/schedule`, above Sessions. It answers one question on the phone: "Are you free on Sunday at 5?". Three parts: the week, the chosen day, and Find a free time beside the week from `xl`, in a `DialogShell` below it. The code is in `app/[locale]/(center)/schedule/`.

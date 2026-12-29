@@ -129,6 +129,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.workbook.detach",
   // AA12 (T36, D-AA12-1): the note for students — ids only, never the text.
   "session.studentNote.update",
+  // ADD1 (D-ADD1-8): notebook homework given and checked — ids and counts only.
+  "homework.notebook.",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",

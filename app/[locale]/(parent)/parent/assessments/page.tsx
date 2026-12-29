@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScoreDisplay } from "@/components/shared/score-display";
+import { NotebookSection, type NotebookRow } from "@/components/student/notebook-homework";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
@@ -18,6 +19,7 @@ import {
   type StudentAssessmentListItem,
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
+import { notebookOf, studentNotebook } from "@/lib/db/notebook-homework";
 import { workspaceTeacherNames } from "@/lib/db/notifications";
 import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -68,6 +70,19 @@ export default async function ParentAssessmentsPage({
       items: (await listStudentAssessments(prisma, place.student, now)).filter((item) => !sessionFilter || item.sessionId === sessionFilter),
     })),
   );
+  // ADD1 (D-ADD1-8): the child's notebook homework and own tick, at the places open to this parent (GO3B).
+  const notebook = (
+    await Promise.all(
+      places.map(async ({ option, student }) => {
+        const items = await studentNotebook(prisma, option.centerId, student.studentProfileId, { now });
+        return (sessionFilter ? notebookOf(items, sessionFilter) : items).map(
+          (item): NotebookRow => ({ ...item, place: option.centerName, privateLabel: option.workspace ? tPrivate("privateClass") : null }),
+        );
+      }),
+    )
+  )
+    .flat()
+    .sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
   const total = perPlace.reduce((sum, entry) => sum + entry.items.length, 0);
 
   const timeLine = (item: StudentAssessmentListItem, zone: string): string => {
@@ -94,7 +109,8 @@ export default async function ParentAssessmentsPage({
       </div>
       {sessionFilter ? <p className="text-sm text-text-secondary">{t("sessionOnly")}</p> : null}
 
-      {total === 0 ? (
+      <NotebookSection rows={notebook} reader="parent" />
+      {total === 0 && notebook.length > 0 ? null : total === 0 ? (
         <Card>
           <CardContent>
             <EmptyState icon={<FileQuestion />} title={sessionFilter ? t("emptySession") : t("empty")} description={sessionFilter ? undefined : t("emptyHint")} />

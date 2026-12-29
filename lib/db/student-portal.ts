@@ -332,15 +332,9 @@ export async function studentUpcomingSessions(
   centerId: string,
   studentProfileId: string,
   fromDate: Date,
-  options: { toDate?: Date; includeCancelled?: boolean } = {},
+  options: { toDate?: Date; includeCancelled?: boolean; known?: ScheduleBasis } = {},
 ) {
-  const [enrolments, settings] = await Promise.all([
-    db.enrollment.findMany({
-      where: scopedWhere(centerId, { studentProfileId, status: ACTIVE_ENROLLMENT, classGroup: { active: true } }),
-      select: { classGroupId: true, status: true, activeSince: true },
-    }),
-    db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
-  ]);
+  const { enrolments, centreZone } = options.known ?? (await scheduleBasis(db, centerId, studentProfileId));
   if (enrolments.length === 0) return [];
   const byClass = new Map(enrolments.map((row) => [row.classGroupId, row]));
   const rows = await db.session.findMany({
@@ -359,11 +353,27 @@ export async function studentUpcomingSessions(
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
     take: 100,
   });
-  const centreZone = settings?.timezone ?? DEFAULT_TIMEZONE;
   return rows.filter((session) => {
     const enrolment = session.classGroupId ? byClass.get(session.classGroupId) : undefined;
     return enrolment !== undefined && expectedAt(enrolment, session, session.timezone ?? centreZone);
   });
+}
+
+/** What every schedule read asks first. `studentScheduleAt` asks once and reads twice with it (ADD1). */
+type ScheduleBasis = { enrolments: { classGroupId: string; status: EnrollmentStatus; activeSince: Date }[]; centreZone: string };
+
+const activeEnrolments = (db: Db, centerId: string, studentProfileId: string) =>
+  db.enrollment.findMany({
+    where: scopedWhere(centerId, { studentProfileId, status: ACTIVE_ENROLLMENT, classGroup: { active: true } }),
+    select: { classGroupId: true, status: true, activeSince: true },
+  });
+
+async function scheduleBasis(db: Db, centerId: string, studentProfileId: string): Promise<ScheduleBasis> {
+  const [enrolments, settings] = await Promise.all([
+    activeEnrolments(db, centerId, studentProfileId),
+    db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
+  ]);
+  return { enrolments, centreZone: settings?.timezone ?? DEFAULT_TIMEZONE };
 }
 
 /** A booking that still holds (or asks for) a seat — the only ones a schedule shows. */
@@ -710,10 +720,11 @@ export async function studentScheduleAt(
   now: Date,
 ): Promise<{ upcoming: ScheduleSessionRow[]; started: StartedScheduleEntry[] }> {
   const today = todayInTimezone(centreZone, now);
+  const known = { enrolments: await activeEnrolments(db, centerId, studentProfileId), centreZone };
   // Two bounded reads, so the lookback never eats into the upcoming list's 100 rows.
   const [recent, fromToday, history] = await Promise.all([
-    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1) }),
-    studentUpcomingSessions(db, centerId, studentProfileId, today),
+    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1), known }),
+    studentUpcomingSessions(db, centerId, studentProfileId, today, { known }),
     studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1)),
   ]);
   const enrolled = [...recent, ...fromToday];

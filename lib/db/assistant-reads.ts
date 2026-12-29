@@ -77,6 +77,8 @@ export async function assistantClassDetail(
       }),
       select: {
         id: true,
+        classGroupId: true,
+        kind: true,
         date: true,
         startTime: true,
         endTime: true,

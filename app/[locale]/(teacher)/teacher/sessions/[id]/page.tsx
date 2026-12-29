@@ -16,7 +16,11 @@ import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
 import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher)/teacher/sessions/homework-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { sessionStartsAt } from "@/lib/expected-at";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
@@ -201,6 +205,23 @@ export default async function TeacherSessionDetailPage({
         (row) => row.target.sessionId === session.id,
       )
     : undefined;
+  // ADD1 (D-ADD1): the notebook homework given here and checked here, and what to know on the way in.
+  const now = new Date();
+  const history = { floor: teacherPortalHistoryFloor(ctx), now };
+  const [given, check, before] = await Promise.all([
+    givenHomework(prisma, ctx.center.id, session.id, now),
+    homeworkToCheck(prisma, ctx.center.id, session.id, history),
+    displayStatus === "SCHEDULED" || displayStatus === "LIVE"
+      ? beforeSession(prisma, {
+          centerId: ctx.center.id,
+          sessionId: session.id,
+          teacherUserId: ctx.user.id,
+          assessments: ctxCan(ctx, "assessment.manage.own"),
+          ...history,
+        })
+      : null,
+  ]);
+  const homeworkPlace = { centerId: ctx.center.id, sessionId: session.id };
   const requestContext = `${sessionDisplayName(locale, session)} — ${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
 
   return (
@@ -224,7 +245,11 @@ export default async function TeacherSessionDetailPage({
       />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <div className="flex flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-6">
+          {before ? <BeforeSessionCard before={before} /> : null}
+          {/* ADD1: the short one first — on a phone the list below it is a class long. */}
+          {given ? <GiveHomeworkCard given={given} action={giveHomeworkAction} hidden={homeworkPlace} /> : null}
+          {check ? <CheckHomeworkCard check={check} action={checkHomeworkAction} hidden={homeworkPlace} /> : null}
           <Card>
             <CardHeader>
               <CardTitle>{t("roster.title")}</CardTitle>

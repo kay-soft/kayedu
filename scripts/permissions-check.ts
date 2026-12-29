@@ -367,6 +367,7 @@ async function main() {
   checkBranchCreatePermission();
   checkDiscountPermissions();
   checkHoursPermission();
+  checkHomeworkPermission();
   checkWorkbookPermissions();
   await checkTeacherOnlyActions(centerA.id);
   await checkSupportMode(centerA.id, centerB.id);
@@ -745,6 +746,29 @@ function checkHoursPermission() {
   for (const locale of ["en", "ar"]) {
     const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
     check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.session_hours_change));
+  }
+}
+
+// ── ADD1 (D-ADD1-4): Check homework ─────────────────────────────────────────
+
+/** OLD -> NEW (the ADD1 prompt): the permission lists gain "Check homework". */
+function checkHomeworkPermission() {
+  console.log("");
+  console.log("ADD1 — homework.check");
+  const action = "homework.check" as const;
+  const holders = (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check("OWNER and MANAGER hold it by baseline, nobody else", PERMISSIONS.includes(action) && holders.join() === "MANAGER,OWNER", holders.join());
+  check("RECEPTIONIST has the cell, off until an Owner switches it on", editableActionsFor("RECEPTIONIST").includes(action) && !can("RECEPTIONIST", action, {}) && can("RECEPTIONIST", action, { [action]: true }));
+  check(
+    "ACCOUNTANT and TEACHER never hold it, even with a stray stored row",
+    (["ACCOUNTANT", "TEACHER"] as const).every((role) => !can(role, action, { [action]: true }) && !editableActionsFor(role).includes(action)),
+  );
+  const read = (...path: string[]) => readSource(join(ROOT, ...path));
+  const actions = read("app", "[locale]", "(center)", "sessions", "homework-actions.ts");
+  check("The staff action checks it server-side before anything is written", actions.indexOf('"homework.check"') > 0 && actions.indexOf('"homework.check"') < actions.indexOf("checkNotebookHomework(prisma"));
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
+    check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.homework_check));
   }
 }
 
