@@ -1,6 +1,6 @@
 # FINISH batch: a few last fixes, four useful additions, then the full check (29 Dec 2026)
 
-One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FINAL**. Commit on `dev` after each one. Merge to `main` after FINAL.
+One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> SEED -> FINAL**. Commit on `dev` after each one. Merge to `main` after FINAL.
 
 | Prompt | What it gives | Can be skipped? |
 |---|---|---|
@@ -9,6 +9,7 @@ One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> F
 | ADD2 | Parents are told: absent, homework not done, a result, a session moved | Yes |
 | ADD3 | Follow up: whom the center should call, and a Contact button (parent or student) wherever staff see a student | Yes |
 | ADD4 | A report for the parent, as a picture, on paper or by WhatsApp | Yes |
+| SEED | A full demo center: many sessions, students and teachers, nothing at 0 | No |
 | FINAL | The one full check. **It replaces BUG-FINAL in `docs/BUGS-batch.md`** | No |
 
 A prompt whose earlier one was skipped leaves that part out, and says so in the log.
@@ -166,10 +167,76 @@ At the end of the month a center hands every parent one clean page: did my child
 
 ---
 
+# SEED: a full demo center
+
+- **MODEL:** Opus · **EFFORT:** xhigh · **ID:** SEED
+
+## GOAL
+The founder signs in, opens any page of any role, and sees a busy, believable center. No empty list, and no card that says 0 unless 0 is the right answer.
+
+## READ FIRST
+`docs/dev-accounts.md`, `docs/staging.md` §7, `prisma/seed.ts`, `prisma/seed-data/*`, `scripts/seed-verify.ts`, `scripts/lib/expected-nav.ts`, and the log of every prompt since GO-FINAL.
+
+## DECISIONS
+1. **A new center, only for showing.** "Bright Path Center" (مركز الطريق المشرق), with two branches, Maadi and Heliopolis. The tests count on exact numbers at Center 60, Al Nokhba and the workspaces already there, so **that world does not change**. The seed adds beside it.
+2. **How much** (targets; log the real numbers):
+
+| | Maadi | Heliopolis |
+|---|---|---|
+| Rooms | 6, two of them linked | 4 |
+| Teachers | 12, two of them also at Heliopolis | 8 |
+| Active students | about 220, every grade the branch teaches, all 3 systems | about 90 |
+| Classes | about 24, small and nearly full, FIXED and PERCENTAGE cuts | about 12 |
+| Sessions on a normal day | 7 to 10, several at the same time | 3 to 5 |
+| History | 90 days, the last 30 the busiest | the same |
+
+   Then the next 3 weeks, planned. **Today** always has finished, running and coming sessions, at whatever hour of the opening day the seed runs.
+3. **It looks real.** Busy and quiet days, some teachers and subjects clearly ahead, and growth from month to month. About 80% present, 10% late, 10% absent, but not the same for every student: some never miss, some are slipping away. Set both branches' data window to the longest allowed, so that long ranges have something to show.
+4. **Everything has examples,** at Maadi unless it cannot be there:
+   - **Money:** every payment method, one of the branch's own, voids, refunds, discounts of each kind and bearer, corrected methods, a session whose cut was changed, expenses in every category in each month, teachers paid in one method and in several, and sessions not settled yet.
+   - **Workbooks and codes:** in stock, low, sold out, owed to a teacher, paid ahead, sold at check-in and to a walk-in.
+   - **Sessions:** regular, one-time, revision, exam, cancelled, moved, closed by the end of the day, in two rooms, with no room, a nearly full day, a holiday ahead and special hours.
+   - **Requests:** each kind that Approvals can hold, waiting, and some already answered. A branch's change waiting for the teacher, and catalog requests.
+   - **Learning:** exams and homework open, closed, with results shown and hidden, and essays waiting for a mark. Notebook homework given, done, partly, not done and not checked (ADD1).
+   - **People:** ratings for every teacher, families, guardian consent given and missing, a student with a new number, someone waiting for "Is this you?", inactive and blocked students.
+   - **Follow up (ADD3):** students for each reason, some contacted, with a history. **Notices** for every role, the parent's included (ADD2). A month that makes a good **report** (ADD4).
+   - **KayEdu's own admin:** several months of subscription payments with receipts, a proof waiting, a trial, a yearly premium, one that ends soon and one that ended.
+   Go through the BUGS log and this batch. Any feature that is missing from this list gets an example too.
+5. **Accounts that show the most,** on the seed's usual domain and passwords, all in English:
+
+| Account | Who |
+|---|---|
+| `owner.demo@` | Owner of both branches |
+| `manager.demo@`, `receptionist.demo@`, `accountant.demo@` | Maadi |
+| `teacher.demo@` | Premium (yearly), the busiest teacher, at both branches, with a full private workspace and two assistants |
+| `teacher.free@` | A teacher without premium, at Maadi |
+| `assistant.demo@` | Co-teacher of `teacher.demo` |
+| `student.demo@` | Four classes, results, homework, purchases |
+| `parent.demo@` | Three children: one doing well, one often absent, one at both branches |
+
+   `student.demo` has nothing left to rate and no year-end question, so no window blocks the first look.
+6. **The rules hold.** Money comes from `lib/money.ts` with its snapshots, methods, parts and audit rows. Only past sessions may be written in bulk, and `seed:verify` proves that every total equals its rows. Everyone is invented, with a name in both languages. Phones are made so that no real person is likely to have them, because the Contact button opens WhatsApp for real: say in the log how, and never open or call one.
+7. **Time.** Count the questions the seed asks the database and estimate the time from Cairo to Frankfurt. The whole seed should stay under 2 hours. If not, write more of the past in bulk first, then shorten the oldest history. It can be stopped and started again, as today.
+8. **Proof that nothing is empty.** `seed:verify` gets a section for this center. For each demo account, it runs the reads behind every page in its menu, for **today, this week, this month and last month**, and fails on an empty list or a 0 that is not on a short, explained list.
+
+## LOOK AT IT
+For this prompt only: seed a **throwaway local Postgres** twice (the second time must change nothing), and open the built app on it in a headless browser. Local accounts have no Supabase login, so use the way earlier prompts used to sign in locally. If that is not possible, say so and rely on decision 8. Look at every page of the demo accounts at 1366, and the main ones at 375 and in Arabic. A page that looks empty, repeated or false gets better data.
+
+## DOCS
+`docs/dev-accounts.md` starts with **"Demo tour"**: which account to open for which feature, page by page, with what to look at and real examples by name (which teacher, class, student and day). One table for a 10-minute demo to a center's owner, and one for testing everything. The account table and `docs/staging.md` are brought up to date.
+
+**OLD -> NEW allowed:** counts of the whole platform (admin totals, lists on Explore and Discover, the number of seeded accounts) and the order of such lists, because there is one more center. Nothing about money, permissions, isolation, reveal rules or audit. List each one in the log.
+**MIGRATION:** none.
+**NEVER:** seed, wipe or write to staging or dev in this prompt.
+**GATES (local):** the seed twice, `seed:verify`, `check:analytics`, `check:settlements`, `check:payments`, `check:isolation`, `check:schedule`, `check:follow-up`, `check:homework`, `check:report`, `check:permissions`, `check:admin`, `check:public`.
+**COMMIT:** `feat(seed): a full demo center with every feature`
+
+---
+
 # FINAL: one full check of everything since GO-FINAL
 
 - **MODEL:** Opus · **EFFORT:** high · **ID:** FINAL
-- It replaces BUG-FINAL. It covers BUG1 to BUG10, SUB, SUB2, FULL and this batch. **Nobody changes code while it runs.** Leave the PC on.
+- It replaces BUG-FINAL. It covers BUG1 to BUG10, SUB, SUB2, FULL and this batch, with SEED's new data. **Nobody changes code while it runs.** Leave the PC on.
 
 ## BEFORE YOU START THIS PROMPT (the founder)
 1. The prompt before it is committed, and no app or other Claude Code chat is running.
@@ -185,7 +252,7 @@ You may seed STAGING once. Before it, print the target and check that it is the 
 ## STEPS
 1. Clean tree. `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:messages`, `check:design`, `check:rtl`.
 2. **Every migration in the repository is on staging.** Prove it with the list, then `check:rls`, then a read-only comparison of staging and of dev with the schema.
-3. Seed, then `seed:verify`.
+3. Seed, then `seed:verify`, with SEED's section: nothing empty for the demo accounts. Log how long the seed took.
 4. `check:all`, alone. It must not cross midnight in Cairo. If it would, do step 5's read-only tests first and run it in the morning.
 5. e2e against a production build, one spec file at a time, the way `docs/staging.md` "Running it from Cairo (GO-FINAL)" says, with every spec written since GO-FINAL. Tests that write run before 22:30 Cairo; the read-only ones may run at night.
 6. For each failure decide: **app bug** (fix it), **old test** (fix it, and list OLD -> NEW if it is protected), or **connection** (run it again). Never loosen a test to make it pass.
@@ -196,10 +263,19 @@ You may seed STAGING once. Before it, print the target and check that it is the 
 
 ## REPORT, at the top of `docs/batch-BUGS-log.md`
 - Real numbers: passed, failed, skipped and why, not run.
-- One table: the 44 notes, BUG1B, BUG10, SUB, SUB2, FULL, FIX1 and ADD1 to ADD4: done, partly or not done.
+- One table: the 44 notes, BUG1B, BUG10, SUB, SUB2, FULL, FIX1, ADD1 to ADD4 and SEED: done, partly or not done.
 - Bugs found and fixed. Everything that needs approval.
 - The **20 most useful manual checks**, the money ones first.
 - `docs/16-go-live.md` brought up to date: what is still missing before a real center, in order, and who does it.
+- **Which accounts to open**: the "Demo tour" of `docs/dev-accounts.md`, checked against what was really seeded.
 - A plain answer: ready for a demo? Ready for a real center?
 
 **COMMIT:** `test: full check on staging, fixes`
+
+## AFTER FINAL (the founder)
+FINAL fills **staging**. The Vercel site reads **dev**, so the demo center is not there yet.
+1. Merge to `main` and wait for Vercel.
+2. Tell the team: everything they typed on dev will be erased.
+3. Wipe and seed dev yourself, by "Running it" at the end of `docs/dev-accounts.md`, with `KAYEDU_ENV` unset. Then `npm run seed:verify`.
+4. Test on Vercel with the Demo tour, within four days, because some examples depend on the date.
+5. **Clean the docs.** Put the final docs in the Claude Project first. The reviewer decides which finished prompts and logs go, and gives one command. A last small prompt then checks that no script reads a deleted file and turns links to them into plain text.
