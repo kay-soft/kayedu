@@ -9,8 +9,10 @@ import { branchName } from "@/lib/branch-name";
 import { billingOverview, teacherBillingDetail } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
 import { loadPlans } from "@/lib/db/plan-prices";
+import { mediaUploadsEnabled } from "@/lib/media";
 import { displayName } from "@/lib/person-name";
 import { ROUTES } from "@/lib/routes";
+import { storageConfigured } from "@/lib/storage";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminBilling");
@@ -68,6 +70,7 @@ export default async function GiveSubscriptionPage({ searchParams }: { searchPar
         teacher={teacher}
         plans={plans}
         todayIso={todayIso}
+        pictures={mediaUploadsEnabled() && storageConfigured()}
       />
     </div>
   );

@@ -7,13 +7,17 @@ import {
   MAX_COVER_BYTES,
   MAX_LOGO_BYTES,
   MAX_PHOTO_BYTES,
+  MAX_PROOF_BYTES,
   MAX_SIGNATURE_BYTES,
   MAX_SIGNATURE_EDGE,
+  PAYMENT_PROOFS_BUCKET,
   SIGNATURES_BUCKET,
   assertPathInCenter,
   centerLogoPath,
   classCoverPath,
+  isPaymentProofPath,
   membershipSignaturePath,
+  paymentProofPath,
   photoExtensionFor,
   pngSize,
   sniffImageType,
@@ -136,6 +140,28 @@ export async function storeMembershipSignature(
 ): Promise<string | null> {
   const path = membershipSignaturePath(centerId, membershipId, Date.now().toString(36));
   return (await storage().upload(SIGNATURES_BUCKET, path, bytes, "image/png")) ? path : null;
+}
+
+// ── KayEdu's own: the picture of a transfer (D-SUB-8) ──────────────────────
+// No branch's file, so no centerId: the caller is a platform admin (checked by
+// lib/db/payment-proofs.ts) and the key must be under the payment's own folder.
+
+/** Reads a transfer's picture before anything is recorded: PNG, JPEG or WebP by its bytes. */
+export function readPaymentProof(file: File) {
+  return readRasterImage(file, MAX_PROOF_BYTES);
+}
+
+export async function storePaymentProof(paymentId: string, image: { bytes: Uint8Array; type: string; extension: string }): Promise<string | null> {
+  const path = paymentProofPath(paymentId, image.extension, Date.now().toString(36));
+  return (await storage().upload(PAYMENT_PROOFS_BUCKET, path, image.bytes, image.type)) ? path : null;
+}
+
+export async function paymentProofUrl(paymentId: string, path: string): Promise<string | null> {
+  return isPaymentProofPath(paymentId, path) ? storage().signedUrl(PAYMENT_PROOFS_BUCKET, path, SIGNED_URL_TTL_SECONDS) : null;
+}
+
+export async function removePaymentProofObject(paymentId: string, path: string): Promise<void> {
+  if (isPaymentProofPath(paymentId, path)) await storage().remove(PAYMENT_PROOFS_BUCKET, [path]);
 }
 
 /** Writes the generated card. Deterministic path — regenerating replaces it. */

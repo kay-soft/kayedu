@@ -1,11 +1,12 @@
 "use client";
 
-import { startTransition, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Building2, Presentation } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { IDLE_BILLING_STATE } from "@/app/[locale]/(admin)/admin/billing/action-state";
 import { giveSubscriptionAction } from "@/app/[locale]/(admin)/admin/billing/actions";
+import { ProofFields, useProofSubmit } from "@/app/[locale]/(admin)/admin/billing/payment-proof";
 import { searchUsersTypeAheadAction } from "@/app/[locale]/(admin)/admin/users/actions";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { Field } from "@/components/shared/field";
@@ -26,7 +27,9 @@ import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import {
   BILLING_LIMITS,
+  DEFAULT_TRIAL_DAYS,
   PLATFORM_PAYMENT_METHODS,
+  TRIAL_DAYS,
   isBillingDay,
   organizationDue,
   organizationSubscription,
@@ -44,6 +47,8 @@ import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedba
 import { cn } from "@/lib/utils";
 
 export type SubscriptionCenter = { id: string; name: string; otherName: string | null; plan: BillingPlan | null; paidThrough: string | null };
+/** A center with no plan yet may also start with a free trial (D-SUB-11). */
+type Paying = "paid" | "unpaid" | "trial";
 export type SubscriptionTeacher = { id: string; name: string; email: string | null; premiumUntilIso: string | null };
 
 /**
@@ -58,6 +63,7 @@ export function GiveSubscription({
   teacher,
   plans,
   todayIso,
+  pictures,
 }: {
   kind: "center" | "teacher";
   centers: SubscriptionCenter[];
@@ -65,6 +71,8 @@ export function GiveSubscription({
   teacher: SubscriptionTeacher | null;
   plans: Plans;
   todayIso: string;
+  /** A picture of the transfer can be kept (file storage is on). */
+  pictures: boolean;
 }) {
   const t = useTranslations("AdminBilling.give");
   const tPay = useTranslations("AdminBilling.payment");
@@ -79,7 +87,9 @@ export function GiveSubscription({
   const [packageKey, setPackageKey] = useState<PlanKey>(offered[0].key);
   const [price, setPrice] = useState(piastresToInputValue(offered[0].price));
   const [startDay, setStartDay] = useState(todayIso);
-  const [paid, setPaid] = useState(true);
+  const [chosenPaying, setPaying] = useState<Paying>("paid");
+  const [trialLength, setTrialLength] = useState(String(DEFAULT_TRIAL_DAYS));
+  const { onSubmit, preparing, proofError } = useProofSubmit(formAction);
 
   useActionFeedback(state, { success: () => t("done") });
   useEffect(() => {
@@ -92,6 +102,10 @@ export function GiveSubscription({
 
   const center = kind === "center" ? (centers.find((row) => row.id === chosenCenter) ?? null) : null;
   const payer = center ?? teacher;
+  const mayTry = center !== null && center.plan === null;
+  const paying: Paying = chosenPaying === "trial" && !mayTry ? "unpaid" : chosenPaying;
+  const paid = paying === "paid";
+  const trialDays = paying === "trial" ? Number(trialLength) : null;
   const plan = planByKey(plans, packageKey);
   const charged = kind === "center" || paid;
   const amount = charged ? parseEgpToPiastres(price, MAX_PRICE_PIASTRES) : plan.price;
@@ -102,6 +116,7 @@ export function GiveSubscription({
     price: amount || plan.price,
     monthPrice: planMonthPrice(plans, "center"),
     startDay: isBillingDay(startDay) ? startDay : todayIso,
+    trialDays,
     current: center?.plan ? { plan: center.plan, latestPeriodTo: center.paidThrough } : null,
   });
   const premium = premiumPaymentPeriod(teacher?.premiumUntilIso ? new Date(teacher.premiumUntilIso) : null, plan.months);
@@ -121,6 +136,7 @@ export function GiveSubscription({
 
   const summary: { label: string; value: ReactNode }[] = [
     { label: t("for"), value: payer ? <bdi>{payer.name}</bdi> : t("choose") },
+    ...(trialDays ? [{ label: t("trialUntil"), value: day(shiftDay(given.firstDue, -1)) }] : []),
     ...(kind === "center" && !paid
       ? [{ label: center?.plan ? t("nextDue") : t("firstDue"), value: day(given.firstDue) }]
       : [{ label: t("covers"), value: t("coversValue", { from: day(period.from), to: day(period.to) }) }]),
@@ -203,16 +219,13 @@ export function GiveSubscription({
           id="give-form"
           noValidate
           className="flex min-w-0 flex-col gap-6"
-          onSubmit={(event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => formAction(formData));
-          }}
+          onSubmit={onSubmit}
         >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="payerId" value={payer?.id ?? ""} />
           <input type="hidden" name="paid" value={paid ? "yes" : "no"} />
+          <input type="hidden" name="trialDays" value={trialDays ?? ""} />
 
           <Card>
             <CardHeader>
@@ -253,18 +266,29 @@ export function GiveSubscription({
               <CardTitle as="h2">{t("paidTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <fieldset className="grid gap-3 sm:grid-cols-2">
+              <fieldset className={cn("grid gap-3 sm:grid-cols-2", mayTry && "xl:grid-cols-3")}>
                 <legend className="sr-only">{t("paidTitle")}</legend>
-                {[true, false].map((value) => {
-                  const words = value ? "paid" : kind === "center" ? "unpaid" : "free";
+                {(["paid", "unpaid", ...(mayTry ? (["trial"] as const) : [])] as const).map((value) => {
+                  const words = value === "unpaid" && kind === "teacher" ? "free" : value;
                   return (
-                    <Choice key={words} name="paidChoice" value={words} checked={paid === value} onChoose={() => setPaid(value)}>
+                    <Choice key={words} name="paidChoice" value={words} checked={paying === value} onChoose={() => setPaying(value)}>
                       <span className="text-sm font-semibold text-text-primary">{t(words)}</span>
                       <span className="text-sm text-text-secondary">{t(`${words}Hint`)}</span>
                     </Choice>
                   );
                 })}
               </fieldset>
+              {trialDays ? (
+                <Field id="give-trial" label={t("trialLength")} hint={t("trialLengthHint")} className="sm:max-w-xs">
+                  <Select id="give-trial" value={trialLength} onValueChange={setTrialLength}>
+                    {TRIAL_DAYS.map((value) => (
+                      <option key={value} value={String(value)}>
+                        {t("trialDays", { count: value })}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
               {charged ? (
                 <Field id="give-price" label={t("price")} hint={t(kind === "center" ? "priceHintCenter" : "priceHintTeacher")} error={err("price")}>
                   <MoneyInput id="give-price" name="price" autoComplete="off" className="sm:max-w-xs" value={price} onChange={(event) => setPrice(event.currentTarget.value)} />
@@ -275,7 +299,7 @@ export function GiveSubscription({
               {paid ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field id="give-method" label={tPay("method")} error={err("method")}>
-                    <Select id="give-method" name="method" defaultValue="CASH">
+                    <Select id="give-method" name="method" defaultValue={PLATFORM_PAYMENT_METHODS[0]}>
                       {PLATFORM_PAYMENT_METHODS.map((value) => (
                         <option key={value} value={value}>
                           {tMethod(value)}
@@ -289,6 +313,7 @@ export function GiveSubscription({
                   <Field id="give-reference" label={tPay("reference")} optional hint={tPay("referenceHint")} error={err("reference")}>
                     <Input id="give-reference" name="reference" autoComplete="off" maxLength={BILLING_LIMITS.referenceMax} />
                   </Field>
+                  <ProofFields prefix="give" pictures={pictures} proofError={proofError} fieldErrors={state.fieldErrors} />
                 </div>
               ) : null}
             </CardContent>
@@ -310,10 +335,10 @@ export function GiveSubscription({
               </div>
             ))}
           </dl>
-          {kind === "center" && !paid ? <p className="text-sm text-warning-fg">{t("waiting")}</p> : null}
+          {kind === "center" && paying === "unpaid" ? <p className="text-sm text-warning-fg">{t("waiting")}</p> : null}
           {state.error ? <FormMessage>{said(state.error)}</FormMessage> : null}
-          <Button type="submit" form="give-form" className="h-11 w-full" disabled={!payer || pending || state.status === "given"}>
-            {pending ? <Spinner /> : null}
+          <Button type="submit" form="give-form" className="h-11 w-full" disabled={!payer || pending || preparing || state.status === "given"}>
+            {pending || preparing ? <Spinner /> : null}
             {t("submit")}
           </Button>
         </CardContent>

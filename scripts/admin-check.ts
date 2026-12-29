@@ -157,6 +157,7 @@ import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
 import { premiumPlanCases } from "./lib/bug6-cases.ts";
 import { subscriptionCases } from "./lib/subscription-cases.ts";
+import { receiptCases } from "./lib/receipt-cases.ts";
 import { PLAN_PACKAGES, plansFor } from "../lib/plans.ts";
 import {
   BILLING_AUDIT_ACTIONS,
@@ -2221,6 +2222,7 @@ async function checkBilling(adminId: string) {
     detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
   await premiumPlanCases(prisma, check, { adminId, run: "admin-check-premium", now });
   await subscriptionCases(prisma, check, { adminId, teacherId: teacher.id, organizationId: bareOrganizationId, organizationName: Y21_BARE_ORG_NAME, now });
+  await receiptCases(prisma, check, { adminId, teacherId: teacher.id, organizationId: bareOrganizationId, now });
 
   // ── 12h. The collected total: live payments in the month, voided ones out ─
   const month = today.slice(0, 7);
@@ -2237,12 +2239,25 @@ async function checkBilling(adminId: string) {
   const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
   const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every billing action starts with requirePlatformAdmin()",
-    billingExports.length === 8 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.length === 10 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     billingExports.map(([, name]) => name).join(", "));
-  for (const page of ["billing/page.tsx", "billing/new/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
+  for (const page of ["billing/page.tsx", "billing/new/page.tsx", "billing/payments/[id]/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
     check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
   }
+  // D-SUB-7, D-SUB-8: the printed receipt is outside the admin shell, and a proof is a file: each asks for itself.
+  check("The printed receipt asks for the platform admin itself, and prints no reference, proof or note",
+    (() => {
+      const source = stripComments(readSource(join(process.cwd(), "app/[locale]/(print)/admin/billing/payments/[id]/receipt/page.tsx")));
+      return /await requirePlatformAdmin\(\)/.test(source) && !/reference|\.kept|\.note\b/.test(source);
+    })());
+  check("A proof's picture is served to a platform admin only, and never cached",
+    (() => {
+      const source = stripComments(readSource(join(process.cwd(), "app/api/payment-proofs/[proofId]/route.ts")));
+      return /if \(!user\?\.isPlatformAdmin\) return notFound/.test(source) && /private, no-store/.test(source);
+    })());
+  check("Only lib/db/payment-proofs.ts writes a proof",
+    sourceFiles("lib").concat(sourceFiles("app")).filter((file) => /platformPaymentProof\.(create|update|delete|upsert)/.test(readSource(join(process.cwd(), file)))).map((file) => file.replace(/\\/g, "/")).join() === "lib/db/payment-proofs.ts");
   const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
   const premiumWriters = files.filter((file) => /data:\s*\{[^}]*\bpremiumUntil\b/.test(stripComments(readSource(join(process.cwd(), file)))));
   check("lib/db/premium.ts is still the only writer of premiumUntil", premiumWriters.length === 1 && premiumWriters[0] === "lib/db/premium.ts", premiumWriters.join(", "));

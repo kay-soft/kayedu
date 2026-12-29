@@ -1,6 +1,7 @@
 import type { TenantRole } from "@/lib/auth/permissions";
 // Relative: the gate scripts import this file outside Next.
 import { appOrigin } from "./app-origin.ts";
+import { phoneWhatsAppNumber } from "./phone.ts";
 import type { PlanKey } from "./plans.ts";
 
 /**
@@ -299,6 +300,8 @@ export const ROUTES = {
   adminBillingNew: "/admin/billing/new",
   adminBillingNewCenter: (id: string) => `/admin/billing/new?center=${encodeURIComponent(id)}`,
   adminBillingNewTeacher: (id: string) => `/admin/billing/new?teacher=${encodeURIComponent(id)}`,
+  adminBillingPayment: (id: string) => `/admin/billing/payments/${encodeURIComponent(id)}`,
+  adminBillingReceipt: (id: string) => `/admin/billing/payments/${encodeURIComponent(id)}/receipt`,
   adminBillingOrganization: (id: string) => `/admin/billing/organizations/${encodeURIComponent(id)}`,
   adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
   // Y22 (D-Y22): KayEdu's announcements to the platform's people.
@@ -400,6 +403,12 @@ export function workspaceJoinUrl(origin: string, locale: "ar" | "en", code: stri
 /** AA10 (T33): a workspace registration link, absolute — `/{locale}/join/<token>` on this origin. */
 export function joinLinkUrl(origin: string, locale: "ar" | "en", token: string): string {
   return `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.joinLink(token)}`;
+}
+
+/** A WhatsApp message to one number, or, with none, one that asks whom to send it to (D-SUB-9). Opened by a person; the app sends nothing. */
+export function whatsAppMessageUrl(phone: string | null, text: string): string {
+  const number = phoneWhatsAppNumber(phone);
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : whatsAppShareUrl(text);
 }
 
 export function whatsAppShareUrl(text: string): string {

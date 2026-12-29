@@ -584,6 +584,8 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "AdminBilling.plan",
     "AdminBilling.premiumPayment",
     "AdminBilling.prices",
+    "AdminBilling.proof",
+    "AdminBilling.receipt",
     "AdminBilling.suspend",
     "AdminBilling.void",
     "PlanPrice",

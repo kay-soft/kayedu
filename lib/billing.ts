@@ -40,8 +40,12 @@ export const BILLING_TIMEZONE = DEFAULT_TIMEZONE;
 export const BILLING_CYCLES = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"] as const;
 export type BillingCycleValue = (typeof BILLING_CYCLES)[number];
 
-export const PLATFORM_PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "INSTAPAY", "MOBILE_WALLET", "CHEQUE", "OTHER"] as const;
+export const PLATFORM_PAYMENT_METHODS = ["INSTAPAY", "MOBILE_WALLET", "CASH", "BANK_TRANSFER", "CHEQUE", "OTHER"] as const;
 export type PlatformPaymentMethodValue = (typeof PLATFORM_PAYMENT_METHODS)[number];
+
+/** How long a center's free trial may be (D-SUB-11). The admin can move its end by editing the plan's start date. */
+export const TRIAL_DAYS = [7, 14, 30] as const;
+export const DEFAULT_TRIAL_DAYS = 14;
 
 export const BILLING_STATUSES = ["PAID_UP", "DUE_SOON", "DUE", "OVERDUE"] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
@@ -67,6 +71,9 @@ export const BILLING_LIMITS = {
   notesMax: 2000,
   referenceMax: 200,
   voidReasonMax: 500,
+  /** Pictures and notes kept with one payment (D-SUB-8). */
+  proofsMax: 6,
+  proofNoteMax: 500,
 } as const;
 
 export type BillingPlan = {
@@ -76,8 +83,10 @@ export type BillingPlan = {
   cycle: BillingCycleValue;
   customMonths: number | null;
   billingDay: number;
-  /** "YYYY-MM-DD". */
+  /** "YYYY-MM-DD": the first paid day. */
   startDate: string;
+  /** A free trial's first day (D-SUB-11); it runs to the day before `startDate`. */
+  trialFrom?: string | null;
   upfrontMonths: number | null;
   graceDays: number;
 };
@@ -125,6 +134,16 @@ export function daysFromTo(from: string, to: string): number {
 /** Cairo's today, "YYYY-MM-DD". */
 export function billingToday(now: Date = new Date()): string {
   return dateKey(todayInTimezone(BILLING_TIMEZONE, now));
+}
+
+/** The last day of a center's free trial, or null when it has none or it is over (D-SUB-11). */
+export function trialEndDay(plan: Pick<BillingPlan, "startDate" | "trialFrom">, today: string): string | null {
+  return plan.trialFrom && today < plan.startDate ? shiftDay(plan.startDate, -1) : null;
+}
+
+/** A receipt's number as people read it: `KE-000123` (D-SUB-7). */
+export function receiptNumber(receiptNo: number): string {
+  return `KE-${String(receiptNo).padStart(6, "0")}`;
 }
 
 /** The first day on or after `day` whose day of the month is `billingDay` (1–28, so every month has it). */
@@ -217,8 +236,9 @@ export function defaultOrganizationPeriod(plan: BillingPlan, due: OrganizationDu
  * The plan a center has once it is given a package (D-SUB-3), and what a
  * payment for it covers. A center that has a plan keeps its start, billing day,
  * grace days and upfront months, and pays from its next due day; a new one
- * starts on `startDay` and pays from there. The browser's summary and the
- * writer both read this, so they cannot disagree.
+ * starts on `startDay` and pays from there, or from the day its free trial
+ * ends (`trialDays`, D-SUB-11; never for one that has a plan). The browser's
+ * summary and the writer both read this, so they cannot disagree.
  */
 export function organizationSubscription(input: {
   months: number;
@@ -227,11 +247,13 @@ export function organizationSubscription(input: {
   /** The one-month price in force: what the plan calls its monthly price when the package is longer. */
   monthPrice: number;
   startDay: string;
+  trialDays?: number | null;
   current: { plan: BillingPlan; latestPeriodTo: string | null } | null;
 }): { plan: BillingPlan; from: string; to: string; firstDue: string } {
   const { months, price, current } = input;
   const single = months === 1;
-  const startDate = current?.plan.startDate ?? input.startDay;
+  const trialDays = current ? null : (input.trialDays ?? null);
+  const startDate = current?.plan.startDate ?? (trialDays ? shiftDay(input.startDay, trialDays) : input.startDay);
   const plan: BillingPlan = {
     monthlyPrice: single ? price : input.monthPrice,
     periodPrice: single ? null : price,
@@ -239,6 +261,7 @@ export function organizationSubscription(input: {
     customMonths: single ? null : months,
     billingDay: current?.plan.billingDay ?? Math.min(Number(startDate.slice(8)), BILLING_LIMITS.billingDayMax),
     startDate,
+    trialFrom: current ? (current.plan.trialFrom ?? null) : trialDays ? input.startDay : null,
     upfrontMonths: current?.plan.upfrontMonths ?? null,
     graceDays: current?.plan.graceDays ?? BILLING_DEFAULT_GRACE_DAYS,
   };

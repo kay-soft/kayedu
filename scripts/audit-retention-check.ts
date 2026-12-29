@@ -102,6 +102,7 @@ const fiveYear = [
   "attendance.correct",
   "user.sessions.cutoff", "platform.user.ban", "platform.user.unban", "platform.support.start", "platform.support.access",
   "platform.billing.plan.set", "platform.billing.price.set", "platform.payment.record", "platform.payment.void", "platform.premium.grant",
+  "platform.payment.proof.add", "platform.payment.proof.remove",
   "audit.prune",
 ];
 const thirtyDay = [

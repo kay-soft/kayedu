@@ -226,6 +226,7 @@ const PLAN_FIELDS: FieldSpec[] = [
   f("cycle", asWord),
   f("customMonths", asNumber),
   f("billingDay", asNumber),
+  f("trialFrom", asDay),
   f("startDate", asDay),
   f("upfrontMonths", asNumber),
   f("graceDays", asDays),
@@ -317,6 +318,8 @@ const platformCatalog: Spec = { record: (row) => ref(catalogKind(row.entityType)
 
 const payer = (row: AuditFacts): AuditRef | null =>
   ref("organization", text(row.after, "organizationId")) ?? ref("person", text(row.after, "teacherUserId"));
+
+const keptWithPayment = (row: AuditFacts, w: AuditWords) => holds(row.after, w, [f("picture", asWord, "hasImage"), f("note", asWord, "hasNote")]);
 
 const ownerOutcome = (row: AuditFacts, w: AuditWords): AuditLine[] => {
   const previous = text(row.after, "currentOwnerUserId");
@@ -843,6 +846,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     values: (row, w) => ({ amount: amountOf(row.after, w), from: asDay(row.after?.periodFrom, w, null), to: asDay(row.after?.periodTo, w, null) }),
     lines: (row, w) => holds(row.after, w, [f("paidWith", asWord, "method"), f("paidOn", asDay, "paidAt")]),
   },
+  "platform.payment.proof.add": { record: payer, lines: keptWithPayment },
+  "platform.payment.proof.remove": { record: payer, lines: keptWithPayment },
   "platform.payment.void": { record: payer, values: (row, w) => ({ amount: amountOf(row.after, w) }) },
   "platform.premium.grant": { record: entity("person"), variant: premiumEnd, values: premiumDays, lines: premiumStart },
   "platform.premium.extend": { record: entity("person"), variant: premiumEnd, values: premiumDays, lines: premiumStart },

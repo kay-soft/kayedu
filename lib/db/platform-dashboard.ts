@@ -142,7 +142,7 @@ async function revenueByMonth(db: Db, months: readonly string[]): Promise<Revenu
 async function expectedMonthly(db: Db, now: Date): Promise<PlatformDashboard["expectedMonthly"]> {
   const [prices, plans, premiumAccounts, premiumYearly] = await Promise.all([
     loadPlans(db),
-    activePlansMonthly(db),
+    activePlansMonthly(db, now),
     db.user.count({ where: premiumNowWhere(now) }),
     db.user.count({ where: yearlyPremiumNowWhere(now) }),
   ]);

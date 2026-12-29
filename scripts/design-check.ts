@@ -1231,6 +1231,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
   "app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (AA7, the teacher's own slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
+  "app/[locale]/(print)/admin/billing/payments/[id]/receipt/page.tsx": "print sheet — no app chrome (D-SUB-7 KayEdu's own receipt)",
   "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };
 

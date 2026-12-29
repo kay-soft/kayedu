@@ -1597,6 +1597,8 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 Asked for after BUG10, outside `docs/BUGS-batch.md`; decisions D-SUB-1…6 (`docs/00` §5.1). Migration `20270105090000_plan_prices` (adds only): apply it **before** the code. Gates: `check:admin` (`subscriptionCases`), `check:public`, `check:audit-retention`.
 
+**Then, the same day (D-SUB-7…11):** a receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon on the dashboard, and a free trial for one center. Migration `20270106090000_payment_receipts_proofs_trial` (adds only): apply it **before** the code. Gates: `check:admin` (`receiptCases`), `check:audit-retention`, `check:security`. Log: "SUB" in `docs/batch-BUGS-log.md`.
+
 #### BUG10 — The center's Schedule (29 Dec 2026)
 
 Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG10-1…15.

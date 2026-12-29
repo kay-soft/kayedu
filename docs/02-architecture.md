@@ -378,6 +378,8 @@ lib/
   validation/session-list.ts    # BUG8 (D-BUG8-7): how many sessions each list shows, and its date filter (pure)
   plans.ts                      # BUG6, D-SUB-1: KayEdu's packages, their default prices and the offer rule (pure);
                                 #   db/plan-prices.ts reads and writes the admin's prices, db/public-plans.ts reads them for the public pages
+  billing-messages.ts           # D-SUB-7, D-SUB-9: the receipt's lines and the WhatsApp texts, in the payer's language (pure);
+                                #   db/payment-proofs.ts keeps a payment's pictures and notes, app/api/payment-proofs/[proofId] serves one to a platform admin
   contact.ts                    # BUG6 (D-BUG6-5): the contact form's message, mailto and Gmail links (pure)
   guardian-consent.ts           # GO1 (D-GO1-7): guardianConsentState — received / missing / not needed / unknown (pure);
                                 #   its writer is db/guardian-consent.ts; db/terms-acceptance.ts writes the person's own agreement

@@ -8,6 +8,8 @@ import {
   addMonthsToDay,
   billingMonthRange,
   billingStatus,
+  PREMIUM_REMINDER_LOOKBACK_DAYS,
+  TRIAL_DAYS,
   billingToday,
   defaultOrganizationPeriod,
   isBillingDay,
@@ -23,6 +25,7 @@ import {
   type OrganizationDue,
   type PremiumBilling,
 } from "../billing.ts";
+import { confirmedPhoneWhere } from "../auth/phone-verification.ts";
 import { YEARLY_PLAN_MONTHS, isPlanKey, planAudience, planByKey, planMonthPrice, type PlanKey } from "../plans.ts";
 import { dateKey, dayMarker } from "../scheduling.ts";
 import { foldSearchText, matchesPerson } from "../search.ts";
@@ -89,6 +92,7 @@ export type BillingWriteError =
   | "alreadyVoided"
   | "invalidReason"
   | "invalidPackage"
+  | "trialOnlyNew"
   | "stale"
   | PremiumWriteError;
 
@@ -124,6 +128,7 @@ function toPlan(row: {
   customMonths: number | null;
   billingDay: number;
   startDate: Date;
+  trialFrom: Date | null;
   upfrontMonths: number | null;
   graceDays: number;
 }): BillingPlan {
@@ -134,6 +139,7 @@ function toPlan(row: {
     customMonths: row.customMonths,
     billingDay: row.billingDay,
     startDate: day(row.startDate),
+    trialFrom: row.trialFrom ? day(row.trialFrom) : null,
     upfrontMonths: row.upfrontMonths,
     graceDays: row.graceDays,
   };
@@ -156,6 +162,7 @@ export function billingPlanError(plan: BillingPlan): "invalidPlan" | null {
     return "invalidPlan";
   }
   if (!isBillingDay(plan.startDate)) return "invalidPlan";
+  if (plan.trialFrom != null && (!isBillingDay(plan.trialFrom) || plan.trialFrom >= plan.startDate)) return "invalidPlan";
   return null;
 }
 
@@ -183,6 +190,10 @@ export type BillingPlanInput = BillingPlan & { notes: string | null };
  * Creates or replaces an organization's billing plan. A centre organization
  * only (`PLATFORM_ORGANIZATION`). The audit row carries the plan's numbers and
  * dates — never the notes. An unchanged plan writes nothing.
+ *
+ * A plan given with no `trialFrom` keeps the center's free trial (D-SUB-11):
+ * moving the start date moves the trial's end, and a start on or before its
+ * first day ends it.
  */
 export function setOrganizationBillingPlan(
   db: Db,
@@ -192,14 +203,16 @@ export function setOrganizationBillingPlan(
     runInTransaction(db, async (tx): Promise<BillingWriteResult> => {
       if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
       const { notes, ...given } = input.plan;
-      const plan = { ...given, periodPrice: given.periodPrice ?? null };
-      if (billingPlanError(plan)) return { ok: false, error: "invalidPlan" };
+      if (billingPlanError(given)) return { ok: false, error: "invalidPlan" };
       if (notes !== null && notes.length > BILLING_LIMITS.notesMax) return { ok: false, error: "invalidPlan" };
       const organization = await tx.organization.findFirst({
         where: { id: input.organizationId, ...PLATFORM_ORGANIZATION },
         select: { id: true, billing: true },
       });
       if (!organization) return { ok: false, error: "organizationNotFound" };
+      const previous = organization.billing ? toPlan(organization.billing) : null;
+      const trialFrom = given.trialFrom === undefined ? (previous?.trialFrom ?? null) : given.trialFrom;
+      const plan = { ...given, periodPrice: given.periodPrice ?? null, trialFrom: trialFrom !== null && trialFrom < given.startDate ? trialFrom : null };
 
       const data = {
         monthlyPrice: plan.monthlyPrice,
@@ -208,10 +221,10 @@ export function setOrganizationBillingPlan(
         customMonths: plan.customMonths,
         billingDay: plan.billingDay,
         startDate: dayMarker(plan.startDate),
+        trialFrom: plan.trialFrom ? dayMarker(plan.trialFrom) : null,
         upfrontMonths: plan.upfrontMonths,
         graceDays: plan.graceDays,
       };
-      const previous = organization.billing ? toPlan(organization.billing) : null;
       const same =
         previous !== null &&
         (Object.keys(previous) as (keyof BillingPlan)[]).every((key) => previous[key] === plan[key]) &&
@@ -410,6 +423,8 @@ export function giveOrganizationSubscription(
     price: number;
     /** The first day, for a center with no plan yet. One that has a plan goes on from it. */
     startDay: string;
+    /** A free trial first (D-SUB-11): one of `TRIAL_DAYS`, for a center with no plan, and nothing paid now. */
+    trialDays?: number | null;
     payment: SubscriptionPayment | null;
     now?: Date;
   },
@@ -422,6 +437,8 @@ export function giveOrganizationSubscription(
       const amount = amountError(input.price);
       if (amount) return { ok: false, error: amount };
       if (!isBillingDay(input.startDay)) return { ok: false, error: "invalidDate" };
+      const trialDays = input.trialDays ?? null;
+      if (trialDays !== null && !(TRIAL_DAYS as readonly number[]).includes(trialDays)) return { ok: false, error: "invalidPlan" };
 
       // The same lock a payment takes, before the plan and the payments are read.
       await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${input.organizationId} FOR UPDATE`;
@@ -430,6 +447,7 @@ export function giveOrganizationSubscription(
         select: { id: true, billing: true },
       });
       if (!organization) return { ok: false, error: "organizationNotFound" };
+      if (trialDays !== null && (organization.billing || input.payment)) return { ok: false, error: "trialOnlyNew" };
       const latest = await tx.platformPayment.aggregate({ where: { organizationId: organization.id, voidedAt: null }, _max: { periodTo: true } });
 
       const plans = await loadPlans(tx);
@@ -438,6 +456,7 @@ export function giveOrganizationSubscription(
         price: input.price,
         monthPrice: planMonthPrice(plans, "center"),
         startDay: input.startDay,
+        trialDays,
         current: organization.billing
           ? { plan: toPlan(organization.billing), latestPeriodTo: latest._max.periodTo ? day(latest._max.periodTo) : null }
           : null,
@@ -584,12 +603,15 @@ export async function organizationStandings(
 /**
  * Y22 (D-Y22): the active plans' monthly total for the admin dashboard — every
  * centre organization's plan whose organization still has a live branch
- * (`ACCESSIBLE_CENTER`), at what it brings in a month (`planMonthlyValue`:
+ * (`ACCESSIBLE_CENTER`) and is not on a free trial (D-SUB-11), at what it brings in a month (`planMonthlyValue`:
  * the monthly price, or the period's own price over its months). Read here so this module stays the only reader of a plan.
  */
-export async function activePlansMonthly(db: Db): Promise<{ total: number; plans: number }> {
+export async function activePlansMonthly(db: Db, now: Date = new Date()): Promise<{ total: number; plans: number }> {
   const plans = await db.organizationBilling.findMany({
-    where: { organization: { ...PLATFORM_ORGANIZATION, centers: { some: ACCESSIBLE_CENTER } } },
+    where: {
+      organization: { ...PLATFORM_ORGANIZATION, centers: { some: ACCESSIBLE_CENTER } },
+      NOT: { trialFrom: { not: null }, startDate: { gt: dayMarker(billingToday(now)) } },
+    },
     select: { monthlyPrice: true, periodPrice: true, cycle: true, customMonths: true },
   });
   return { total: sumMoney(plans.map(planMonthlyValue)), plans: plans.length };
@@ -772,8 +794,88 @@ export async function billingOverview(
   };
 }
 
+// ── Ending soon (D-SUB-10) ─────────────────────────────────────────────────
+
+export type BillingAttentionRow =
+  | ({ kind: "center" } & OrganizationBillingRow & { due: OrganizationDue; standing: BillingStanding; next: NonNullable<OrganizationBillingRow["next"]> })
+  | ({ kind: "teacher" } & TeacherBillingRow & { premium: PremiumBilling });
+
+/**
+ * Whom to call now: every center and premium teacher whose status is Due soon,
+ * Due or Overdue, by the day it falls due, the latest first in line. A center
+ * whose every branch is archived is left out, and so is a premium that ended
+ * more than 30 days ago (the bell's own rule).
+ */
+export async function billingAttention(
+  db: Db,
+  input: { actorUserId: string | null | undefined; now?: Date },
+): Promise<{ ok: true; rows: BillingAttentionRow[] } | { ok: false; error: "forbidden" }> {
+  const now = input.now ?? new Date();
+  const found = await billingOverview(db, { ...input, status: null, month: billingToday(now).slice(0, 7), now });
+  if (!found.ok) return found;
+  const rows: BillingAttentionRow[] = [];
+  for (const row of found.overview.organizations) {
+    const { due, standing, next } = row;
+    if (!due || !standing || !next || standing.status === "PAID_UP" || row.branches.every((branch) => branch.lifecycleState === "ARCHIVED")) continue;
+    rows.push({ kind: "center", ...row, due, standing, next });
+  }
+  for (const row of found.overview.teachers) {
+    const { premium } = row;
+    if (!premium || premium.status === "PAID_UP" || -premium.daysUntilDue > PREMIUM_REMINDER_LOOKBACK_DAYS) continue;
+    rows.push({ kind: "teacher", ...row, premium });
+  }
+  const dueDay = (row: BillingAttentionRow) => (row.kind === "center" ? row.due.nextDue : row.premium.nextDue);
+  return { ok: true, rows: rows.sort((a, b) => dueDay(a).localeCompare(dueDay(b))) };
+}
+
+// ── Whom to write to (D-SUB-9) ─────────────────────────────────────────────
+
+/** The phone a message about a payment goes to, when there is one, and the language it is written in. */
+export type BillingContact = { phone: string | null; locale: "ar" | "en" };
+
+/**
+ * A center's contact is its Owner's: the phone on the Owner's own record at a
+ * branch, else their account's phone; a teacher's is their account's. An
+ * account's phone counts only when it may address its person
+ * (`confirmedPhoneWhere`). Nobody found = no phone: WhatsApp then asks whom to
+ * send it to. For the platform admin's screens only.
+ */
+export async function billingContacts(
+  db: Db,
+  input: { actorUserId: string | null | undefined; organizationIds: readonly string[]; userIds: readonly string[] },
+): Promise<Map<string, BillingContact>> {
+  const contacts = new Map<string, BillingContact>();
+  if (!(await isPlatformAdminUser(db, input.actorUserId))) return contacts;
+  const owners = input.organizationIds.length
+    ? await db.membership.findMany({
+        where: { role: "OWNER", active: true, center: { ...PLATFORM_CENTER, organizationId: { in: [...input.organizationIds] } } },
+        select: { userId: true, phone: true, center: { select: { organizationId: true } } },
+        orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+      })
+    : [];
+  const userIds = [...new Set([...input.userIds, ...owners.map((row) => row.userId)])];
+  const users = userIds.length ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, locale: true } }) : [];
+  const phones = userIds.length ? await db.user.findMany({ where: { id: { in: userIds }, ...confirmedPhoneWhere() }, select: { id: true, phone: true } }) : [];
+  const localeOf = new Map(users.map((row) => [row.id, row.locale === "ar" ? ("ar" as const) : ("en" as const)]));
+  const phoneOf = new Map(phones.map((row) => [row.id, row.phone]));
+  for (const owner of owners) {
+    const id = owner.center.organizationId;
+    const phone = owner.phone ?? phoneOf.get(owner.userId) ?? null;
+    const before = contacts.get(id);
+    if (!before || (!before.phone && phone)) contacts.set(id, { phone, locale: localeOf.get(owner.userId) ?? "ar" });
+  }
+  for (const id of input.userIds) contacts.set(id, { phone: phoneOf.get(id) ?? null, locale: localeOf.get(id) ?? "ar" });
+  return contacts;
+}
+
+// ── One payment, and its history ───────────────────────────────────────────
+
 export type PlatformPaymentRow = {
   id: string;
+  /** The number on its receipt (`receiptNumber`). */
+  receiptNo: number;
+  /** How many pictures and notes are kept with it. */
+  proofs: number;
   amount: number;
   periodFrom: string;
   periodTo: string;
@@ -789,6 +891,8 @@ export type PlatformPaymentRow = {
 
 const PAYMENT_SELECT = {
   id: true,
+  receiptNo: true,
+  _count: { select: { proofs: true } },
   amount: true,
   periodFrom: true,
   periodTo: true,
@@ -805,6 +909,8 @@ const PAYMENT_SELECT = {
 function toPaymentRow(row: Prisma.PlatformPaymentGetPayload<{ select: typeof PAYMENT_SELECT }>): PlatformPaymentRow {
   return {
     id: row.id,
+    receiptNo: row.receiptNo,
+    proofs: row._count.proofs,
     amount: row.amount,
     periodFrom: day(row.periodFrom),
     periodTo: day(row.periodTo),
@@ -816,6 +922,41 @@ function toPaymentRow(row: Prisma.PlatformPaymentGetPayload<{ select: typeof PAY
     voidedAt: row.voidedAt,
     voidReason: row.voidReason,
     voidedBy: row.voidedBy,
+  };
+}
+
+export type PlatformPaymentDetail = {
+  payment: PlatformPaymentRow;
+  payer:
+    | { kind: "center"; id: string; name: string; nameEn: string | null }
+    | { kind: "teacher"; id: string; firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null };
+  /** KayEdu's own, newest last: never on the receipt. */
+  kept: { id: string; hasImage: boolean; note: string | null; createdAt: Date }[];
+};
+
+/** One payment with who paid it and what is kept with it: its page and its receipt. */
+export async function platformPaymentDetail(
+  db: Db,
+  input: { actorUserId: string | null | undefined; paymentId: string },
+): Promise<{ ok: true; detail: PlatformPaymentDetail | null } | { ok: false; error: "forbidden" }> {
+  if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
+  const row = await db.platformPayment.findUnique({
+    where: { id: input.paymentId },
+    select: {
+      ...PAYMENT_SELECT,
+      organization: { select: { id: true, name: true, nameEn: true } },
+      teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+      proofs: { select: { id: true, imageKey: true, note: true, createdAt: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+    },
+  });
+  if (!row) return { ok: true, detail: null };
+  return {
+    ok: true,
+    detail: {
+      payment: toPaymentRow(row),
+      payer: row.organization ? { kind: "center", ...row.organization } : { kind: "teacher", ...row.teacher! },
+      kept: row.proofs.map((proof) => ({ id: proof.id, hasImage: proof.imageKey !== null, note: proof.note, createdAt: proof.createdAt })),
+    },
   };
 }
 

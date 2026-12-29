@@ -18,9 +18,11 @@ export const ID_CARDS_BUCKET = "id-cards";
 export const LOGOS_BUCKET = "logos";
 /** A staff member's signature at one branch (AA7) — private like the others, served signed. */
 export const SIGNATURES_BUCKET = "signatures";
+/** The picture of a transfer to KayEdu (D-SUB-8) — KayEdu's own, private, served signed. */
+export const PAYMENT_PROOFS_BUCKET = "payment-proofs";
 
 export type PeopleBucket = typeof AVATARS_BUCKET | typeof ID_CARDS_BUCKET;
-export type StorageBucket = PeopleBucket | typeof LOGOS_BUCKET | typeof SIGNATURES_BUCKET;
+export type StorageBucket = PeopleBucket | typeof LOGOS_BUCKET | typeof SIGNATURES_BUCKET | typeof PAYMENT_PROOFS_BUCKET;
 
 export class StoragePathError extends Error {
   readonly path: string;
@@ -202,6 +204,22 @@ export const MAX_SIGNATURE_EDGE = 2000;
  */
 export function membershipSignaturePath(centerId: string, membershipId: string, version: string): string {
   return centerObjectPath(centerId, `${membershipId}.${version}.png`);
+}
+
+/** A transfer's picture (D-SUB-8): under Next's 1 MB Server Action body with the payment's own fields beside it. */
+export const MAX_PROOF_BYTES = 900 * 1024;
+
+/**
+ * KayEdu's own files belong to no branch, so their folder is `platform/`, which
+ * is no branch's id: `assertPathInCenter` refuses one for every branch, and
+ * `isPaymentProofPath` refuses a branch's file here.
+ */
+export function paymentProofPath(paymentId: string, extension: string, version: string): string {
+  return ["platform", paymentId, `${version}.${extension}`].map(assertSafeSegment).join("/");
+}
+
+export function isPaymentProofPath(paymentId: string, path: string): boolean {
+  return Boolean(paymentId) && path.startsWith(`platform/${paymentId}/`) && !path.includes("..");
 }
 
 /** The object's file name — it carries the version suffix, so it busts the cache when replaced. */

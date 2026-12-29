@@ -615,8 +615,15 @@ test("@write billing: set a plan, record a payment (paid through moves), void it
     await row.getByRole("button", { name: msg("AdminBilling.payment.record"), exact: true }).click();
     dialog = openDialog(admin);
     await expect(dialog.getByLabel(field(msg("AdminBilling.payment.amount")))).toHaveValue("1500.00");
+    // D-SUB-8: what the payment is remembered by goes with it.
+    await dialog.getByLabel(field(msg("AdminBilling.proof.note"))).fill("Cash, handed over at the branch");
     await dialog.getByRole("button", { name: msg("AdminBilling.payment.submit"), exact: true }).click();
-    await expect(dialog).toBeHidden();
+    // D-SUB-7: the payment's own page opens, with its receipt and the note.
+    await expect(admin).toHaveURL(/\/admin\/billing\/payments\/[^/]+$/);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText("Cash, handed over at the branch", { exact: true })).toBeVisible();
+    await expect(admin.getByRole("link", { name: msg("AdminBilling.receipt.send"), exact: true })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    await admin.goto(`/${appLocale}/admin/billing`);
     row = rowWith(admin, orgName);
     await expect(row).toContainText(formatDay(dayMarker(to), appLocale));
     await expect(row).toContainText(msg("AdminBilling.status.PAID_UP"));
@@ -643,7 +650,8 @@ test("@write billing: set a plan, record a payment (paid through moves), void it
     await expect(amount).toHaveValue("180.00");
     await amount.fill("500");
     await dialog.getByRole("button", { name: msg("AdminBilling.premiumPayment.submit"), exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await expect(admin).toHaveURL(/\/admin\/billing\/payments\/[^/]+$/);
+    await admin.goto(`/${appLocale}/admin/billing`);
     const newEnd = shiftDay(addMonthsToDay(shiftDay(premiumEnd, 1), 1), -1);
     await expect(rowWith(admin, teacherLast)).toContainText(formatDay(dayMarker(newEnd), appLocale));
     await expect(rowWith(admin, teacherLast)).toContainText(msg("AdminBilling.status.PAID_UP"));

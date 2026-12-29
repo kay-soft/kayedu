@@ -9,7 +9,9 @@ import {
   SuspendOrganizationButton,
 } from "@/app/[locale]/(admin)/admin/billing/billing-dialogs";
 import { BillingStatusBadge, DueDistance, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
+import { loadAllPayerWords } from "@/app/[locale]/(admin)/admin/billing/payer-words";
 import { EditPricesButton } from "@/app/[locale]/(admin)/admin/billing/plan-prices";
+import { RemindCenter, RemindTeacher } from "@/app/[locale]/(admin)/admin/billing/remind";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -24,16 +26,18 @@ import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
 import { Card, CardContent } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
-import { addMonthsToDay, billingToday, cycleMonths } from "@/lib/billing";
+import { addMonthsToDay, billingToday, cycleMonths, trialEndDay } from "@/lib/billing";
 import { branchName } from "@/lib/branch-name";
-import { BILLING_STATUS_FILTERS, billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
+import { BILLING_STATUS_FILTERS, billingContacts, billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
 import { loadPlans } from "@/lib/db/plan-prices";
 import { formatMoney, formatMonthYear } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
-import { PLAN_AUDIENCES, plansFor } from "@/lib/plans";
+import { mediaUploadsEnabled } from "@/lib/media";
+import { PLAN_AUDIENCES, planMonthPrice, plansFor } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { dayMarker } from "@/lib/scheduling";
+import { storageConfigured } from "@/lib/storage";
 import { billingListParamsSchema } from "@/lib/validation/billing";
 import { displayName } from "@/lib/person-name";
 
@@ -76,6 +80,16 @@ export default async function AdminBillingPage({
   const result = await billingOverview(prisma, { actorUserId: admin.id, status: params.status ?? null, month, query, now });
   if (!result.ok) return null;
   const { organizations, teachers, counts, collected } = result.overview;
+  const [words, contacts] = await Promise.all([
+    loadAllPayerWords(),
+    billingContacts(prisma, {
+      actorUserId: admin.id,
+      organizationIds: organizations.flatMap((row) => (row.standing && row.standing.status !== "PAID_UP" ? [row.organizationId] : [])),
+      userIds: teachers.flatMap((row) => (row.premium && row.premium.status !== "PAID_UP" ? [row.userId] : [])),
+    }),
+  ]);
+  const pictures = mediaUploadsEnabled() && storageConfigured();
+  const trialOf = (row: OrganizationBillingRow) => (row.plan ? trialEndDay(row.plan, todayIso) : null);
 
   const href = (state: { status?: string | null; month?: string }) => {
     const search = new URLSearchParams();
@@ -93,7 +107,9 @@ export default async function AdminBillingPage({
   const Next = locale === "ar" ? ChevronLeft : ChevronRight;
 
   const planLine = (row: OrganizationBillingRow) =>
-    row.plan?.periodPrice
+    trialOf(row)
+      ? t("trialUntil", { date: billingDayLabel(trialOf(row)!, locale) })
+      : row.plan?.periodPrice
       ? t("planLinePeriod", { price: formatMoney(row.plan.periodPrice, locale), months: cycleMonths(row.plan.cycle, row.plan.customMonths) })
       : row.plan
       ? t("planLine", {
@@ -262,17 +278,18 @@ export default async function AdminBillingPage({
                           )}
                         </div>
                         <div className="col-span-2 flex items-center tbl:col-span-1 tbl:w-28 tbl:shrink-0">
-                          <BillingStatusBadge standing={row.standing} />
+                          <BillingStatusBadge standing={row.standing} trial={trialOf(row) !== null} />
                         </div>
                         <div className="col-span-2 flex flex-col gap-2 tbl:col-span-1 tbl:w-72 tbl:shrink-0 tbl:flex-row tbl:flex-wrap tbl:justify-end">
                           {row.next ? (
-                            <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} compact />
+                            <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} pictures={pictures} compact />
                           ) : (
                             <LinkButton href={ROUTES.adminBillingNewCenter(row.organizationId)} className="w-full md:h-10 md:w-auto">
                               <Gift className="size-4" aria-hidden />
                               {t("give.open")}
                             </LinkButton>
                           )}
+                          <RemindCenter row={row} contact={contacts.get(row.organizationId)} words={words} todayIso={todayIso} className="md:h-10" />
                           {row.standing?.status === "OVERDUE" ? (
                             <SuspendOrganizationButton
                               organizationId={row.organizationId}
@@ -343,15 +360,17 @@ export default async function AdminBillingPage({
                         <div className="col-span-2 flex items-center tbl:col-span-1 tbl:w-28 tbl:shrink-0">
                           <BillingStatusBadge standing={row.premium} />
                         </div>
-                        <div className="col-span-2 flex flex-col gap-2 tbl:col-span-1 tbl:w-72 tbl:shrink-0 tbl:flex-row tbl:justify-end">
+                        <div className="col-span-2 flex flex-col gap-2 tbl:col-span-1 tbl:w-72 tbl:shrink-0 tbl:flex-row tbl:flex-wrap tbl:justify-end">
                           <RecordPremiumPaymentButton
                             userId={row.userId}
                             teacherName={name}
                             premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
                             todayIso={todayIso}
                             plans={plans}
+                            pictures={pictures}
                             compact
                           />
+                          <RemindTeacher row={row} contact={contacts.get(row.userId)} words={words} monthPrice={planMonthPrice(plans, "premium")} className="md:h-10" />
                         </div>
                       </li>
                     );

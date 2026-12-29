@@ -1819,3 +1819,11 @@ Three cards: **who** (a segmented Center / Teacher, a `Combobox` of centers or a
 ### 27.4 The public header
 
 Explore and **Plans** at the start; Sign in and Create account at the end, or **Go to my dashboard** once the browser knows (`SessionSwitch`). The hero of What is KayEdu leads with **See plans**, and its row of links has the centers' and the teachers' plans.
+
+### 27.5 Whom to call, and a reminder
+
+**Ending soon** is the first section of the admin's dashboard: one card, a row for each payer (name as a link, one line on what ends and when, the status badge with the distance, **Remind on WhatsApp**), at most 8, then **See all**. Empty: "Nothing ends in the next 7 days". The reminder is an outline `AnchorButton` with the message icon; it stands in the row of anybody who is due, on Subscriptions and on their own page. **Free trial** is an `info` badge in place of Paid up.
+
+### 27.6 A payment and its receipt (`/admin/billing/payments/[id]`)
+
+**Send on WhatsApp** is the page's primary action; Share as a picture, Print and Void are beside it. Two columns from `lg`: the receipt as the payer gets it, in their language and direction with a segmented العربية / English, and beside it **Proof and notes**, which says that it is for KayEdu only, over **On record**. The picture is drawn in the browser from the light theme's tokens and the page's font, so it has no colours of its own. The print is A6, always light. In a payment form, the picture and the note come last and are optional; a payment history shows a paperclip with how many are kept, and **Receipt** beside Void.

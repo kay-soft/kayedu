@@ -26,6 +26,8 @@ import { ROUTES } from "@/lib/routes";
  * Z8 (D-Z08 item 2): the owner of a PERSONAL workspace may print too (a
  * workspace sale's receipt) — a workspace is never a centre relation, so a
  * workspace-only teacher has none; the receipt resolves the workspace itself.
+ * D-SUB-7: a platform admin prints KayEdu's own receipts, and may have no
+ * branch at all; that page asks for the platform admin itself.
  */
 export default async function PrintLayout({
   children,
@@ -39,7 +41,7 @@ export default async function PrintLayout({
   const printable = relations.some((relation) =>
     relation.roles.some((role) => role === "TEACHER" || isCenterStaffRole(role)),
   );
-  if (!printable && !(await ownsAnyWorkspace(prisma, user!.id))) redirect({ href: "/", locale });
+  if (!printable && !user!.isPlatformAdmin && !(await ownsAnyWorkspace(prisma, user!.id))) redirect({ href: "/", locale });
 
   return (
     // AA3: what is on this page is what comes out on paper, so it stays light in dark mode.

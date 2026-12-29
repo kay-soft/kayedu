@@ -8649,7 +8649,8 @@
       "DUE_SOON": "Due soon",
       "DUE": "Due",
       "OVERDUE": "Overdue",
-      "NO_PLAN": "No plan"
+      "NO_PLAN": "No plan",
+      "TRIAL": "Free trial"
     },
     "cycles": {
       "MONTHLY": "Monthly",
@@ -8661,7 +8662,7 @@
       "CASH": "Cash",
       "BANK_TRANSFER": "Bank transfer",
       "INSTAPAY": "InstaPay",
-      "MOBILE_WALLET": "Mobile wallet",
+      "MOBILE_WALLET": "Vodafone Cash or other wallet",
       "CHEQUE": "Cheque",
       "OTHER": "Other"
     },
@@ -8709,7 +8710,8 @@
       "save": "Save plan",
       "saved": "Plan saved for {name}.",
       "periodPrice": "Price for the whole period (EGP)",
-      "periodPriceHint": "Leave it empty to charge the monthly price times the months."
+      "periodPriceHint": "Leave it empty to charge the monthly price times the months.",
+      "trialHint": "The free trial ends the day before. Move this day to make it longer or shorter."
     },
     "payment": {
       "record": "Record payment",
@@ -8721,9 +8723,9 @@
       "paidAt": "Paid on",
       "method": "Method",
       "reference": "Reference",
-      "referenceHint": "A transfer number or receipt — KayEdu only.",
+      "referenceHint": "The transfer's number, for example. KayEdu only.",
       "submit": "Record payment",
-      "recorded": "Payment recorded for {name}."
+      "recorded": "Payment recorded for {name}. Its receipt is ready."
     },
     "premiumPayment": {
       "record": "Record premium payment",
@@ -8770,7 +8772,10 @@
       "voided": "Void",
       "voidedBy": "Voided by {name} · {date}",
       "paidOn": "Paid {date}",
-      "recordedBy": "Recorded by {name}"
+      "recordedBy": "Recorded by {name}",
+      "receipt": "Receipt",
+      "openReceipt": "Receipt {number}",
+      "kept": "{count, plural, one {# proof or note} other {# proofs and notes}}"
     },
     "organizationPage": {
       "description": "Plan, standing and every payment.",
@@ -8820,7 +8825,16 @@
       "invalidMonths": "Choose 1, 6 or 12 months.",
       "payerRequired": "Choose who it is for.",
       "invalidPackage": "Choose one of the packages.",
-      "aboveMonthly": "This is more than paying month by month. Lower it, or raise the one-month price."
+      "aboveMonthly": "This is more than paying month by month. Lower it, or raise the one-month price.",
+      "trialOnlyNew": "A free trial is only for a center that has no subscription yet. Reload and choose again.",
+      "proofRequired": "Choose a picture or write a note.",
+      "proofNoteTooLong": "The note can be up to 500 characters.",
+      "proofsFull": "A payment keeps up to 6 pictures and notes. Remove one to add another.",
+      "proofNotFound": "This was already removed. Reload the page.",
+      "proofTooLarge": "This picture is too large. Take a screenshot of it and choose that.",
+      "proofType": "Choose a PNG, JPG or WebP picture.",
+      "proofOff": "Pictures can't be stored now. Write a note instead.",
+      "storage": "The picture could not be stored. Try again."
     },
     "planLinePeriod": "{price} every {months, plural, one {# month} other {# months}}",
     "tabs": {
@@ -8896,7 +8910,84 @@
       "noCharge": "Free",
       "yearly": "This is a yearly plan: up to {count} private workspaces.",
       "submit": "Give subscription",
-      "done": "The subscription is given."
+      "done": "The subscription is given.",
+      "trial": "Free trial first",
+      "trialHint": "Nothing to pay until it ends. Only this center gets it; the website does not mention it.",
+      "trialLength": "Free for",
+      "trialLengthHint": "The first payment is due the day after.",
+      "trialDays": "{count, plural, one {# day} other {# days}}",
+      "trialUntil": "Free until"
+    },
+    "trialUntil": "Free trial until {date}",
+    "remind": {
+      "open": "Remind on WhatsApp",
+      "hint": "Opens a ready message. You read it and send it.",
+      "noNumber": "KayEdu has no number to write to here. WhatsApp will ask you whom to send it to."
+    },
+    "ending": {
+      "title": "Ending soon",
+      "description": "Subscriptions, free trials and premium that end within {days, plural, one {# day} other {# days}}, or already did.",
+      "all": "See all {count}",
+      "empty": "Nothing ends in the next {days, plural, one {# day} other {# days}}.",
+      "center": "Payment due {date} · {amount}",
+      "teacher": "Premium until {date}"
+    },
+    "proof": {
+      "title": "Proof and notes",
+      "description": "What reminds you how this was paid. For KayEdu only: it is not on the receipt and the payer never sees it.",
+      "empty": "Nothing kept yet.",
+      "picture": "Picture of the transfer",
+      "pictureHint": "The InstaPay or Vodafone Cash screenshot. PNG, JPG or WebP.",
+      "pictureAlt": "Proof of payment",
+      "note": "Note",
+      "noteHint": "For cash: who paid, who received it, and where.",
+      "add": "Keep with this payment",
+      "added": "Kept with this payment.",
+      "addedAt": "Added {date}",
+      "remove": "Remove",
+      "removeTitle": "Remove this from the payment?",
+      "removeDescription": "The picture and its note are deleted and can't be brought back. The payment stays as it is.",
+      "removed": "Removed.",
+      "notKept": "The payment is recorded, but its picture or note was not kept. Add it again below."
+    },
+    "receipt": {
+      "pageTitle": "Receipt",
+      "title": "Receipt {number}",
+      "description": "{name}, paid {date}",
+      "send": "Send on WhatsApp",
+      "picture": "Share as a picture",
+      "pictureSaved": "The picture is saved in your downloads.",
+      "pictureFailed": "The picture could not be made. Print the receipt instead.",
+      "print": "Print",
+      "printHint": "One small page. Save it as a PDF from the print window.",
+      "back": "Back to the payment",
+      "preview": "What the payer gets",
+      "language": "Language of the receipt",
+      "languages": {
+        "ar": "العربية",
+        "en": "English"
+      },
+      "record": "On record"
+    },
+    "messages": {
+      "receiptTitle": "KayEdu receipt {number}",
+      "receivedFrom": "Received from",
+      "for": "For",
+      "subscription": "KayEdu subscription",
+      "premium": "KayEdu Premium for a teacher",
+      "period": "Period",
+      "periodValue": "{from} to {to}",
+      "paidWith": "Paid with",
+      "paidOn": "Paid on",
+      "amount": "Amount paid",
+      "thanks": "Thank you.",
+      "notTax": "This is a receipt for a payment to KayEdu. It is not a tax invoice.",
+      "voided": "Cancelled",
+      "remindCenter": "Hello, this is KayEdu. The subscription of {payer} is due on {day}: {amount}. Reply here and we will renew it with you. Thank you.",
+      "remindCenterPast": "Hello, this is KayEdu. The subscription of {payer} was due on {day}: {amount}. Reply here and we will renew it with you. If you already paid, please send us the transfer. Thank you.",
+      "remindTrial": "Hello, this is KayEdu. The free trial of {payer} ends on {day}. To continue, the subscription is {amount}. Reply here with any question. Thank you.",
+      "remindTeacher": "Hello {payer}, this is KayEdu. Your Premium ends on {day}. One more month is {amount}, and longer packages cost less for each month. Reply here to renew. Thank you.",
+      "remindTeacherPast": "Hello {payer}, this is KayEdu. Your Premium ended on {day}. One month is {amount}, and longer packages cost less for each month. Reply here to have it again. Thank you."
     }
   },
   "PersonName": {
@@ -10026,6 +10117,11 @@
               "Your role and permissions, your signature if you add one, and a log of important actions: who did what, and when.",
               "What your branch writes to KayEdu to ask for a missing subject, grade or education system, and KayEdu's answers."
             ],
+            "Center owners and teachers with Premium, as well:",
+            [
+              "What was paid to KayEdu: the amount, the day, the period and how it was paid.",
+              "What KayEdu keeps to remember that payment by: a transfer number, a picture of the transfer, or a note. Only KayEdu staff see these."
+            ],
             "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day.",
             "If you email KayEdu: your email address and what you wrote. The Contact us page itself keeps nothing: it writes the message in your browser, and you send it from your own email."
           ]
@@ -10086,8 +10182,9 @@
             [
               "Supabase: the database and sign-in, in Frankfurt, Germany.",
               "Vercel: runs the website, in Frankfurt, Germany, and delivers its pages from servers in other countries too.",
-              "Cloudinary: photos, logos, signatures and student cards, on its own servers outside Egypt.",
-              "Google (Gmail): KayEdu's own mailbox. It receives the email you send us, and our answer."
+              "Cloudinary: photos, logos, signatures, student cards and pictures of transfers to KayEdu, on its own servers outside Egypt.",
+              "Google (Gmail): KayEdu's own mailbox. It receives the email you send us, and our answer.",
+              "WhatsApp (Meta): when KayEdu writes to a center's owner or a teacher with Premium about a payment, their mobile number and the message."
             ],
             "We plan to use these later. They receive nothing today:",
             [
@@ -10107,6 +10204,7 @@
               "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
               "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted.",
+              "Payments to KayEdu, with the pictures and notes kept with them: how long is under legal review.",
               "The emails you send to KayEdu: how long is under legal review."
             ]
           ]
@@ -11394,7 +11492,10 @@
       "premiumYearlyUntil": "Yearly plan until",
       "windowStart": "Opens",
       "windowEnd": "Closes",
-      "periodPrice": "Price for the whole period"
+      "periodPrice": "Price for the whole period",
+      "picture": "Picture",
+      "note": "Note",
+      "trialFrom": "Free trial from"
     },
     "inText": {
       "price": "the price",
@@ -11455,7 +11556,9 @@
     "assessment_publish__examSession": "{who} published <a>{r}</a> for the exam session {session}",
     "assessment_attach": "{who} put <a>{r}</a> on the exam session {session}",
     "assessment_attach__moved": "{who} moved an exam session, and its online exam <a>{r}</a> moved with it to {session}",
-    "assessment_detach": "{who} took <a>{r}</a> off the exam session {session}"
+    "assessment_detach": "{who} took <a>{r}</a> off the exam session {session}",
+    "platform_payment_proof_add": "{who} kept a proof or a note with a payment to KayEdu by <a>{r}</a>",
+    "platform_payment_proof_remove": "{who} removed a proof or a note from a payment to KayEdu by <a>{r}</a>"
   },
   "TeacherAddStudent": {
     "button": "Add a student",

@@ -3,7 +3,7 @@ import { z } from "zod";
 // Relative imports on purpose — `check:admin` parses through the real schemas
 // outside the Next.js runtime (the lib/validation/admin.ts reasoning).
 import { localeSchema } from "./auth.ts";
-import { BILLING_CYCLES, BILLING_LIMITS, PLATFORM_PAYMENT_METHODS, isBillingDay, isBillingMonth, isPremiumPaymentMonths } from "../billing.ts";
+import { BILLING_CYCLES, BILLING_LIMITS, PLATFORM_PAYMENT_METHODS, TRIAL_DAYS, isBillingDay, isBillingMonth, isPremiumPaymentMonths } from "../billing.ts";
 import { PLAN_PACKAGES, isPlanKey, planAudience, type PlanKey } from "../plans.ts";
 import { MAX_PIASTRES, MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 
@@ -102,8 +102,17 @@ export const billingPlanSchema = z
     periodPrice: value.cycle === "MONTHLY" ? null : value.periodPrice,
   }));
 
+/** What is kept to remember a payment by (D-SUB-8); its picture is a file, read by the action. */
+const proofNote = z
+  .string()
+  .trim()
+  .max(BILLING_LIMITS.proofNoteMax, "proofNoteTooLong")
+  .default("")
+  .transform((value) => (value.length > 0 ? value : null));
+
 const paymentFields = {
   locale: localeSchema,
+  proofNote,
   amount: egp(MAX_PIASTRES),
   method: z.enum(PLATFORM_PAYMENT_METHODS, { error: "required" }),
   reference: optionalText(BILLING_LIMITS.referenceMax),
@@ -138,6 +147,12 @@ export const billingSubscriptionSchema = z
     price: egp(MAX_PRICE_PIASTRES),
     startDay: day,
     paid: z.enum(["yes", "no"], { error: "required" }),
+    // A free trial first (D-SUB-11); empty = none.
+    trialDays: z
+      .enum(["", ...TRIAL_DAYS.map(String)], { error: "invalidPlan" })
+      .default("")
+      .transform((value) => (value ? Number(value) : null)),
+    proofNote,
     method: z.enum(PLATFORM_PAYMENT_METHODS, { error: "required" }).optional(),
     reference: optionalText(BILLING_LIMITS.referenceMax),
     paidAt: day.optional(),
@@ -148,6 +163,10 @@ export const billingSubscriptionSchema = z
     if (value.paid === "yes" && !value.method) ctx.addIssue({ code: "custom", path: ["method"], message: "required" });
     if (value.paid === "yes" && !value.paidAt) ctx.addIssue({ code: "custom", path: ["paidAt"], message: "required" });
   });
+
+/** A picture or a note added to a payment later (D-SUB-8). */
+export const billingProofAddSchema = z.object({ locale: localeSchema, paymentId: id, proofNote });
+export const billingProofRemoveSchema = z.object({ locale: localeSchema, proofId: id });
 
 /** Every package's price, saved together: one field for each, named by its key. */
 export const planPricesSchema = z.object({
