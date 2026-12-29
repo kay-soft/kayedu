@@ -835,6 +835,7 @@ export async function enrollStudentAction(
     studentProfileId,
     target: classGroup,
     targetKind: "class",
+    place: { kind: "class", id: classGroupId },
     decision: gradeDecision,
     moveClassIds,
     locale,

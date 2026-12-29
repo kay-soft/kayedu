@@ -40,7 +40,7 @@ import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
 import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
-import type { GradeChanged } from "@/lib/grade-warning";
+import { NO_STUDY, type GradeChanged } from "@/lib/grade-warning";
 import { formatClockTime, formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -446,21 +446,20 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    let enrolGradeChanged: GradeChanged | null = null;
-    let enrolMove: GradeStepMove | null = null;
-    if (!attendee) {
-      const step = await runGradeStep(ctx, {
-        studentProfileId,
-        target: session,
-        targetKind: "class",
-        decision: gradeDecision,
-        moveClassIds,
-        locale,
-      });
-      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-      enrolGradeChanged = step.changed;
-      enrolMove = step.move;
-    }
+    // On the list already ("Not arrived"): their grade was asked about when they
+    // were added to this session. The class's other days were not (FIX1).
+    const step = await runGradeStep(ctx, {
+      studentProfileId,
+      target: attendee ? NO_STUDY : session,
+      targetKind: "class",
+      place: { kind: "class", id: session.classGroupId },
+      decision: gradeDecision,
+      moveClassIds,
+      locale,
+    });
+    if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+    let enrolGradeChanged: GradeChanged | null = step.changed;
+    const enrolMove: GradeStepMove | null = step.move;
     // Z4 (D-Z04) — with "Move them up", the move runs first on the same
     // transaction as the enrolment, check-in and payment: any refusal rolls
     // all of it back.
@@ -555,6 +554,7 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
         studentProfileId,
         target: session,
         targetKind: session.classGroupId ? "class" : "session",
+        place: { kind: "session", id: sessionId },
         decision: gradeDecision,
         moveClassIds,
         locale,

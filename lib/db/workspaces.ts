@@ -24,6 +24,7 @@ import {
   type ClassSlot,
 } from "./class-sessions.ts";
 import { LIVE_WORKSPACE, createPersonalWorkspace } from "./platform.ts";
+import { openExamsOf } from "./session-exams.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import type { SessionSource } from "./session-overview.ts";
 import { changeSessionHours } from "./session-hours.ts";
@@ -1035,7 +1036,7 @@ export function countWorkspaceSessions(db: Db, centerId: string, filter: Workspa
 export function workspaceSessions(
   db: Db,
   centerId: string,
-  options: WorkspaceSessionFilter & { order?: "asc" | "desc"; take?: number; skip?: number },
+  options: WorkspaceSessionFilter & { order?: "asc" | "desc"; take?: number; skip?: number; now?: Date },
 ) {
   const order = options.order ?? "asc";
   return db.session.findMany({
@@ -1067,6 +1068,8 @@ export function workspaceSessions(
       rescheduledFrom: { select: { date: true, startTime: true } },
       // AA6 — payments standing on it: what Change hours asks about.
       _count: { select: { payments: { where: { voided: false, refunded: false } } } },
+      // FIX1 — its online exams that are not over, drafts too: they are the teacher's own.
+      assessments: openExamsOf(options.now ?? new Date(), { drafts: true }),
     },
   });
 }

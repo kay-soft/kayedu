@@ -26,6 +26,8 @@ export type PageOutput = {
   output: string;
   /** What the page answered instead: "notFound", "redirect …", or an error. Empty for a page that opened. */
   stopped: string[];
+  /** How many questions the page asked the database. */
+  queries: number;
 };
 
 export function pageOutputs(pages: PageRequest[]): PageOutput[] {

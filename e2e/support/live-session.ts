@@ -43,7 +43,7 @@ export async function createLiveOneOff(page: Page, locale: AppLocale, title: str
   await end.fill(cairoTime(45));
   await end.press("Tab");
   await choose(dialog, tr("RoomSets.room"), /.+/);
-  await dialog.getByLabel(tr("Classes.fields.price"), { exact: true }).fill("100");
+  await dialog.getByLabel(tr("Cut.price"), { exact: true }).fill("100");
   await submitConfirmingConflicts(dialog, locale, tr("Sessions.newSession.submit"));
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
   return page.url();

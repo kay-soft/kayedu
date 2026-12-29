@@ -86,6 +86,7 @@ import { parseExploreFilters } from "../lib/validation/explore.ts";
 import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
 import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
 import { sessionNoteReaderCases, studentSessionCases } from "./lib/bug5-cases.ts";
+import { studentRoomCases } from "./lib/fix1-cases.ts";
 import { examScreenCases, examStudentPageCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
@@ -2552,6 +2553,7 @@ G1 — the centre's day at 00:30 Cairo`);
   await ownStudentListingCases(prisma, check);
   await teacherProfileCases(prisma, check);
   await studentSessionCases(prisma, check);
+  await studentRoomCases(prisma, check);
   sessionNoteReaderCases(check);
   await examStudentPageCases(prisma, check);
   examScreenCases(check);

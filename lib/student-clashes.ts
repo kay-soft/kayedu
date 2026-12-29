@@ -10,7 +10,8 @@ import { dateKey, timeRangesOverlap, type WeeklySlotRow } from "./scheduling.ts"
  * are already committed to: their ACTIVE enrolments (branch and private
  * classes, read through their own profiles) and their CONFIRMED single-session
  * bookings. It only ever **warns** — nothing here refuses, and no staff flow
- * calls it. Nothing of it is shown to a branch.
+ * calls it. Nothing of it is shown to a branch. What a branch is asked when it
+ * adds a student is its own, narrower question (FIX1, `lib/db/add-clashes.ts`).
  *
  * Times are compared as wall-clock times (each branch stores its own local
  * "16:00"); every branch in the product is on Cairo time today, and a student

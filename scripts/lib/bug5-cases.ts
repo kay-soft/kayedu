@@ -87,7 +87,7 @@ type StudentActions = { findOwnStudentAction: Action; addOwnStudentAction: Actio
 const said = (answer: Answer) => answer.status ?? answer.error ?? (answer.fieldErrors ? Object.values(answer.fieldErrors).join("+") : "?");
 
 /** A branch with an Owner, a Manager, two teachers and one class each; the permission on, as the migration leaves it. */
-async function schoolAt(prisma: PrismaClient, w: FamilyWorld, tag: string, study: StudyCatalog | null = null) {
+export async function schoolAt(prisma: PrismaClient, w: FamilyWorld, tag: string, study: StudyCatalog | null = null) {
   const at = await w.place(tag);
   await prisma.centerSettings.upsert({ where: { centerId: at.id }, update: { timezone: TZ }, create: { centerId: at.id, timezone: TZ } });
   if (study) await study.offer(at.id);
@@ -323,7 +323,11 @@ export async function teacherAddsStudentsCases(prisma: PrismaClient, check: Chec
     check("…the Owner, the Manager and the student are told", sameJson(gone.map((item) => `${item.kind}:${item.userId}`).sort(), [`CLASS_REMOVED:${known.userId}`, `TEACHER_REMOVED_FROM_CLASS:${s.owner.id}`, `TEACHER_REMOVED_FROM_CLASS:${s.manager.id}`].sort()), JSON.stringify(gone));
     check("…twice is refused, and tells nobody again", (await remove(s.mine.id, known)).error === "notEnrolled" && (await notices(prisma, s.at.id, ["CLASS_REMOVED"])).length === 1);
     check("a page nobody may open any more leads back to the list, only for a student once in a class of theirs", (await onceEnrolledWithTeacher(prisma, s.at.id, s.teacher.id, known.id)) && !(await onceEnrolledWithTeacher(prisma, s.at.id, s.teacher.id, guest.id)));
-    const back = await add(known, known.studentCode);
+    // FIX1, OLD -> NEW (D-BUG5-5): "a clash with the student's other classes is not asked" -> it is asked, for this
+    // branch only. The other teacher's class meets on the same day at the same time.
+    const asks = await add(known, known.studentCode);
+    check("their other class at the same time is asked about first, without its name", asks.error === "gradeMismatch" && sameJson((asks.gradeWarning as { clashes?: unknown }).clashes, { named: [], unnamed: true }), JSON.stringify(asks));
+    const back = await add(known, known.studentCode, inClass, { gradeDecision: "continue" });
     const again = await prisma.enrollment.findUniqueOrThrow({ where: { id: row!.id } });
     check("added again later, the same enrolment starts a new period", said(back) === "added" && again.status === "ACTIVE" && again.activeSince.getTime() > row!.activeSince.getTime());
   });
@@ -797,6 +801,47 @@ export function assistantCases(check: Check): void {
 // ── check:parent — a private class's room (28 Dec 2026, the founder's decision) ──
 
 /**
+ * One student at one place with **two rooms**: a class whose sessions take its
+ * room (one past and paid, one to come) or have their own, and a session of
+ * another class that they only booked. `workspace`: a teacher's private one.
+ * Used by `parentRoomCases` and FIX1's `studentRoomCases`.
+ */
+export async function studyWithRooms(prisma: PrismaClient, w: FamilyWorld, child: { id: string }, tag: string, workspace: boolean) {
+  const at = await w.place(tag, { workspace });
+  await prisma.centerSettings.upsert({ where: { centerId: at.id }, update: { timezone: TZ }, create: { centerId: at.id, timezone: TZ } });
+  const [desk, teacher] = [await w.staff(at, "OWNER"), await w.staff(at, "TEACHER")];
+  const record = await w.studentAt(at, { userId: child.id });
+  const subjectName = `${w.run} ${tag} subject`;
+  const subject = await prisma.catalogSubject.create({ data: { nameEn: subjectName, nameAr: `${subjectName} عربي` } });
+  // Two rooms: a session takes its class's room, or has its own.
+  const [ofClass, own] = await Promise.all(["Alpha", "Beta"].map((name) => prisma.room.create({ data: scopedData(at.id, { name: `Room${name}-${w.run}-${tag}`, capacity: 0 }) })));
+  const klass = () =>
+    prisma.classGroup.create({
+      data: scopedData(at.id, {
+        startDate: dayOf(-30), endDate: dayOf(120), teacherId: teacher.id, subjectId: subject.id, price: 12_300, roomId: ofClass!.id,
+        ...(workspace ? { centerShareType: "PERCENTAGE" as const, centerShareValue: 0 } : { centerShareType: "FIXED" as const, centerShareValue: 2_500 }),
+      }),
+    });
+  const [mine, other] = [await klass(), await klass()];
+  await prisma.enrollment.create({ data: scopedData(at.id, { classGroupId: mine.id, studentProfileId: record.id, status: "ACTIVE" as const, enrolledAt: dayOf(-20), activeSince: dayOf(-20) }) });
+  const session = (classGroupId: string, offset: number, more: Partial<Prisma.SessionUncheckedCreateInput> = {}) =>
+    prisma.session.create({ data: scopedData(at.id, { classGroupId, teacherId: teacher.id, date: dayOf(offset), startTime: "16:00", endTime: "18:00", timezone: TZ, priceSnapshot: 12_300, ...more }) });
+  const [past, next, nextOwn, booked] = [await session(mine.id, -7), await session(mine.id, 2), await session(mine.id, 3, { roomId: own!.id }), await session(other.id, 4, { roomId: own!.id })];
+  await prisma.sessionBooking.create({ data: scopedData(at.id, { sessionId: booked.id, studentId: child.id, status: "CONFIRMED" as const }) });
+  const attendee = await createAttendance(
+    prisma,
+    { centerId: at.id, sessionId: past.id, studentProfileId: record.id, enrollmentId: null, isDropIn: false, recordedBy: desk.id },
+    { historicalBackfill: true, status: "PRESENT" },
+  );
+  await ensureDefaultPaymentMethods(prisma, at.id);
+  const [method] = await listActivePaymentMethods(prisma, at.id);
+  const paid = await prisma.$transaction((tx) => recordPayment(tx, at.id, attendee.id, method!.id, desk.id, { historicalBackfill: true }));
+  if (!paid.ok) throw new Error(`fixture: payment ${JSON.stringify(paid)}`);
+  return { at, record, subjectName, mine, sessions: { past, next, nextOwn, booked }, rooms: [ofClass!.name, own!.name] };
+}
+export type StudyWithRooms = Awaited<ReturnType<typeof studyWithRooms>>;
+
+/**
  * A parent of a workspace student is told no room, on any page; a parent of a
  * branch student sees it as before. The real pages run, and what is searched is
  * the payload they send (`page-output.ts`), so a room that is only not drawn
@@ -810,41 +855,8 @@ export async function parentRoomCases(prisma: PrismaClient, check: Check): Promi
     // The student's own invitation: every place the child studies at (GO3B).
     await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.id, source: "STUDENT_INVITE" } });
 
-    const studyAt = async (tag: string, workspace: boolean) => {
-      const at = await w.place(tag, { workspace });
-      await prisma.centerSettings.upsert({ where: { centerId: at.id }, update: { timezone: TZ }, create: { centerId: at.id, timezone: TZ } });
-      const [desk, teacher] = [await w.staff(at, "OWNER"), await w.staff(at, "TEACHER")];
-      const record = await w.studentAt(at, { userId: child.id });
-      const subjectName = `${w.run} ${tag} subject`;
-      const subject = await prisma.catalogSubject.create({ data: { nameEn: subjectName, nameAr: `${subjectName} عربي` } });
-      // Two rooms: a session takes its class's room, or has its own.
-      const [ofClass, own] = await Promise.all(["Alpha", "Beta"].map((name) => prisma.room.create({ data: scopedData(at.id, { name: `Room${name}-${w.run}-${tag}`, capacity: 0 }) })));
-      const klass = () =>
-        prisma.classGroup.create({
-          data: scopedData(at.id, {
-            startDate: dayOf(-30), endDate: dayOf(120), teacherId: teacher.id, subjectId: subject.id, price: 12_300, roomId: ofClass!.id,
-            ...(workspace ? { centerShareType: "PERCENTAGE" as const, centerShareValue: 0 } : { centerShareType: "FIXED" as const, centerShareValue: 2_500 }),
-          }),
-        });
-      const [mine, other] = [await klass(), await klass()];
-      await prisma.enrollment.create({ data: scopedData(at.id, { classGroupId: mine.id, studentProfileId: record.id, status: "ACTIVE" as const, enrolledAt: dayOf(-20), activeSince: dayOf(-20) }) });
-      const session = (classGroupId: string, offset: number, more: Partial<Prisma.SessionUncheckedCreateInput> = {}) =>
-        prisma.session.create({ data: scopedData(at.id, { classGroupId, teacherId: teacher.id, date: dayOf(offset), startTime: "16:00", endTime: "18:00", timezone: TZ, priceSnapshot: 12_300, ...more }) });
-      const [past, next, nextOwn, booked] = [await session(mine.id, -7), await session(mine.id, 2), await session(mine.id, 3, { roomId: own!.id }), await session(other.id, 4, { roomId: own!.id })];
-      await prisma.sessionBooking.create({ data: scopedData(at.id, { sessionId: booked.id, studentId: child.id, status: "CONFIRMED" as const }) });
-      const attendee = await createAttendance(
-        prisma,
-        { centerId: at.id, sessionId: past.id, studentProfileId: record.id, enrollmentId: null, isDropIn: false, recordedBy: desk.id },
-        { historicalBackfill: true, status: "PRESENT" },
-      );
-      await ensureDefaultPaymentMethods(prisma, at.id);
-      const [method] = await listActivePaymentMethods(prisma, at.id);
-      const paid = await prisma.$transaction((tx) => recordPayment(tx, at.id, attendee.id, method!.id, desk.id, { historicalBackfill: true }));
-      if (!paid.ok) throw new Error(`fixture: payment ${JSON.stringify(paid)}`);
-      return { at, record, subjectName, mine, sessions: { past, next, nextOwn, booked }, rooms: [ofClass!.name, own!.name] };
-    };
-    const [ws, branch] = [await studyAt("ws", true), await studyAt("br", false)];
-    type Study = typeof ws;
+    const [ws, branch] = [await studyWithRooms(prisma, w, child, "ws", true), await studyWithRooms(prisma, w, child, "br", false)];
+    type Study = StudyWithRooms;
 
     const P = "app/[locale]/(parent)/parent";
     const pagesOf = (s: Study, locale: "en" | "ar"): (PageRequest & { name: string; shows: boolean })[] => {

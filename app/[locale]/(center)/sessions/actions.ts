@@ -14,6 +14,7 @@ import {
   isStudentBlockedFromSession,
   SessionClosedError,
 } from "@/lib/db/attendance";
+import type { AddPlace } from "@/lib/db/add-clashes";
 import { writeAuditLog } from "@/lib/db/audit";
 import {
   createManualSession,
@@ -40,7 +41,7 @@ import { staffBookSession } from "@/lib/db/session-bookings";
 import { enrolAndCheckIn, enrolStudent, moveThenAdd, newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { CONFLICT_POLICY, DEFAULT_TIMEZONE, dateKey } from "@/lib/scheduling";
+import { CONFLICT_POLICY, DEFAULT_TIMEZONE, centreTimeZone, dateKey } from "@/lib/scheduling";
 import { isOptionalSession } from "@/lib/session-kinds";
 import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
@@ -434,7 +435,16 @@ export async function addNewAttendeeAction(
       const target = session.classGroup ?? session;
       const targetKind = session.classGroup && !isOptionalSession(session) ? ("class" as const) : ("session" as const);
       const gradeWarning = described?.existingProfileId
-        ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
+        ? await studyQuestion(prisma, {
+            centerId,
+            locale,
+            studentProfileId: described.existingProfileId,
+            target,
+            targetKind,
+            place: placeOfAdd(session, enrol),
+            reader: "branch",
+            timeZone: centreTimeZone(ctx.settings),
+          })
         : await newStudentStudyWarning(prisma, {
             centerId,
             locale,
@@ -522,6 +532,11 @@ export async function addNewAttendeeAction(
 }
 
 type Added = NonNullable<SessionActionState["added"]>;
+
+/** FIX1 — what an add from a session's page is to: its class ("Enrol in the class"), or only this session. */
+function placeOfAdd(session: { id: string; classGroupId: string | null }, enrol: boolean): AddPlace {
+  return enrol && session.classGroupId ? { kind: "class", id: session.classGroupId } : { kind: "session", id: session.id };
+}
 
 /** The registered student's place: a check-in, an enrolment, both, or a booking. */
 async function placeInSession(
@@ -658,6 +673,7 @@ export async function addToFutureSessionAction(
     studentProfileId,
     target: session.classGroup ?? session,
     targetKind: revision ? "session" : "class",
+    place: placeOfAdd(session, enrol),
     decision: gradeDecision,
     moveClassIds,
     locale,

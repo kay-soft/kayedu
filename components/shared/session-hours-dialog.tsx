@@ -59,6 +59,9 @@ function typedCut(type: SessionCut["type"], value: string): number | null {
  *   with two choices, *Keep* chosen to begin with. *Void all* needs a reason
  *   and turns the footer's button red.
  *
+ * - **An online exam that is not over** (FIX1, D-FIX1-3): new hours leave its
+ *   times alone, so the dialog says when it is still open. Its times only.
+ *
  * Nothing about money is worked out here (CLAUDE.md rule 3); the server checks
  * every rule again.
  */
@@ -233,6 +236,16 @@ export function SessionHoursDialog({
               </Button>
             ) : null}
           </div>
+        ) : null}
+
+        {hoursChanged && !saysReschedule && session.exams.length > 0 ? (
+          <FormMessage tone="info">
+            {session.exams.map((exam) => (
+              <span key={`${exam.start}|${exam.end}`} className="block">
+                {t("examStays", exam)}
+              </span>
+            ))}
+          </FormMessage>
         ) : null}
 
         {cut ? (

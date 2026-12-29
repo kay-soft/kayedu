@@ -1658,6 +1658,7 @@
       "liveNote": "The session has started, so only its end can change.",
       "isReschedule": "That's a reschedule. This session was scheduled at {time}; here its start can move up to 2 hours from that, on the same day.",
       "openReschedule": "Open Reschedule",
+      "examStays": "The online exam is still from {start} to {end}.",
       "cutTitle": "The branch's part of each student's payment",
       "cutHint": "For this session only.",
       "cutNeedsVoid": "This session has payments. A new cut records them again, so it needs the right to void payments.",
@@ -2288,6 +2289,9 @@
     },
     "gradeWarning": {
       "title": "Is this the right student?",
+      "clashTitle": "Another class at the same time",
+      "clash": "{name} already has {label} at this time: {day}, {time}{more, plural, =0 {.} one {, and one more time.} other {, and # more times.}}",
+      "clashOther": "{name} already has another class at this time.",
       "cancel": "Cancel",
       "continue": "Continue anyway",
       "change": "Change their grade here to {grade} and continue",
@@ -6349,7 +6353,8 @@
       "TEACHER_ADDED_TO_SESSION": "{teacher} added {student} to {className} on {date}, {time} at {branch}, for this session only.",
       "TEACHER_REMOVED_FROM_CLASS": "{teacher} removed {student} from their class {className} at {branch}.",
       "TEACHER_REGISTERED_STUDENT": "{teacher} registered a new student at {branch}: {student}. They are not in a class yet.",
-      "CLASS_REMOVED": "You are no longer in {className} at {branch}."
+      "CLASS_REMOVED": "You are no longer in {className} at {branch}.",
+      "EXAM_TIMES_KEPT": "The time of {className} at {branch} on {date} has changed. It is now {time}. Your online exam “{title}” did not move: it is from {start} to {end}."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -10150,7 +10155,7 @@
           "blocks": [
             [
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
-              "Teachers see the students in their classes and sessions: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
+              "Teachers see the students in their classes and sessions: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",

@@ -153,7 +153,7 @@ components/
 lib/
   grade-warning.ts              # Y8 — gradeMismatches (the one grade-check rule) and the warning step's types; pure, no @/ imports
   schedule-request-view.ts      # Y10 — summarizeScheduleRequest: one description of a reschedule / cancel / end-class request for every page that lists one
-  staff-add-step.ts             # Y8 — runGradeStep: the server-side grade warning step every staff add runs before writing
+  staff-add-step.ts             # Y8 — runGradeStep: the server-side warning step every staff add runs before writing (the grade and system; FIX1: what the student has at that time)
   support-mode.ts               # Y20 — SUPPORT_SESSION_MINUTES (60) and SUPPORT_REASON_MAX (500); pure
   auth/
     session.ts                  # Supabase auth user + User mirror; the session cut-off check (Y2)
@@ -259,6 +259,9 @@ lib/
                                  #   cancelSessionBookings, staffBookSession (Y8); seat-checked under the class then session row locks, no @/ imports (F6, §11.1)
     staff-add.ts                 # Y8 — staff adding a student who isn't enrolled: enrolStudent (the ONE staff enrolment, audited enrollment.create
                                  #   with its source), enrolAndCheckIn (one transaction), the grade check and changeStudentGradeHere; no @/ imports
+    add-clashes.ts               # FIX1 — addClashes: what a student already has at THIS branch at the time of the class or session they are
+                                 #   being added to; a teacher is told the name of their own only; no @/ imports
+    session-exams.ts             # FIX1 — the online exams of a session whose hours change: which count, and what a branch may read of them (times only)
     session-seats.ts             # who holds a seat in one session (enrolments + CONFIRMED bookings + walk-ins), lockSessionRow,
                                  #   firstOverflowingSession — read by bookings AND by claimClassSeat, no @/ imports (F6, §11.1)
     approval-counts.ts            # pendingApprovalCounts / pendingTeacherApprovalCounts — the Approvals tab counts and the sidebar badge (F7)
@@ -1018,6 +1021,7 @@ The gate asserts every filter bar parses its own form's untouched submission —
 - **Two doors:** `changeSessionHoursAction` (branch: `session.hours.change` since AA14; a cut or a void-all refuses `moneyReadOnly` first) and `changeWorkspaceSessionHoursAction` → `changeWorkspaceSessionHours` (owner only, never a cut). One dialog, `components/shared/session-hours-dialog.tsx`, which imports no Server Action; each side wraps it with its own.
 - **The conflict preview** (`checkSlotConflictsAction`, kind `session`) keeps the session's own rooms when none are passed.
 - **Notices:** `notifySessionHoursChanged` writes `SESSION_RESCHEDULED` with the same session id twice, which is how `lib/notifications/present.ts` knows it is the same session; one per change.
+- **An online exam stays (FIX1, D-FIX1-3 … -6).** Nothing here writes an `Assessment`. `lib/db/session-exams.ts` is the one rule for which exams are spoken of: an EXAM of this session, attached or linked, with both times, not over yet. The dialog gets their times as text (`SessionHoursView.exams`, required), a branch's only from a **published** one and never its name or id (D-W11); `notifyExamTimesKept` tells each exam's own teacher, a draft's too, unless they made the change.
 - **Reaching a payment from elsewhere:** `#void-<studentProfileId>` / `#refund-<studentProfileId>` on a session page opens that roster row's own dialog (`lib/ui/use-money-row-link.ts`). A reschedule refused over payments links there (`PaidStudentsNotice`).
 
 **Session lifecycle — close, auto-close, auto-late, auto-absent (R2).** `lib/db/session-lifecycle.ts` is the **single owner of the closed-session rule** (no `@/` imports, so the gates and the seed call it directly):
@@ -1068,6 +1072,7 @@ The gate asserts every filter bar parses its own form's untouched submission —
 
 **Is this the right student? (Y8, Z4; BUG3, D-BUG3-1 … -4).** The comparison is one pure rule in `lib/grade-warning.ts` over a pair, `{ gradeId, educationSystemId }`: `studyMismatch(target, record, account)` for staff (either layer that differs), `studentStudyDifference(target, own, record)` for the student (what they say first, the center's record only for an empty half).
 - **Staff.** `runGradeStep` (`lib/staff-add-step.ts`) runs in every action that enrols, checks in, adds or books a student, before its transaction, and answers `gradeMismatch` with the lines to show until the form comes back with a `gradeDecision`. A student being registered from a class or a session is compared by `newStudentStudyWarning` before they are written; a person described to the branch without a name is not compared (D-08).
+- **What they already have at that time (FIX1, D-FIX1-7 … -11).** The same step, one answer for both. `addClashes` (`lib/db/add-clashes.ts`) compares the **coming sessions** of the class (or the one session) with the student's own at the same `centerId`: the lessons of their ACTIVE enrolments, a CONFIRMED booking, or a session they are checked in to; half-open (`timeRangesOverlap`), four reads at most, whatever the number of classes. A cancelled, moved or closed session is not in the way; another session of the same class is not another class; a session they booked themselves asks nothing when they arrive. It answers each class once: its name, the first day and time, how many more. `runGradeStep` and `studyQuestion` take `place` (the class, or this session only), so a new add that forgets it does not compile. **`reader`:** the branch's staff see the names; a teacher gets the name of a class or lesson of their own, and otherwise only `unnamed: true`, so the name is not in the data either. Another branch and a private class are other tenants and are never read. It answers `gradeMismatch` with `gradeWarning.clashes`, so every host draws it with no code of its own.
 - **The student.** `joinStudy` (`lib/student-study.ts`) gives the lines to the confirmation on the cards, the class page, the revision pages and Explore, and to `reserveClassAction` / `bookSessionAction`, which answer `studyMismatch` until `studyOk` is posted, after their rate limit. With a grade and a system on the account and nothing different it reads nothing; otherwise at most the student's records and the two names, once per request.
 - **`check:enrollment`, `check:student-portal` and `check:people`** list these actions and pages and fail on one that does not ask.
 

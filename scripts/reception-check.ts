@@ -61,6 +61,7 @@ import {
 import { splitShare } from "../lib/money.ts";
 import { GRADE_DECISIONS } from "../lib/grade-warning.ts";
 import { dayMarker, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
+import { deskClashCases } from "./lib/fix1-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -615,6 +616,7 @@ async function main() {
   parserChecks();
 
   await cleanup();
+  await deskClashCases(prisma, check);
   console.log("\nDatabase-backed checks");
 
   const centerA = await makeCenter(SLUG_A);

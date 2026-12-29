@@ -392,6 +392,10 @@ export type BookedUpcomingSession = {
  * sit at a branch where no `StudentProfile` exists yet) or one branch's child
  * (`childBookedUpcoming`). Each branch's session rows are then fetched with
  * that branch's own `centerId` filter and its own catalog renames.
+ *
+ * FIX1 (D-FIX1-1): the room of a teacher's private class is internal (D-W38),
+ * so it is dropped **here**: no reader of a booking, the student's or the
+ * parent's, has one to show or to send.
  */
 async function bookedUpcoming(
   db: Db,
@@ -417,7 +421,7 @@ async function bookedUpcoming(
       id: true,
       centerId: true,
       status: true,
-      center: { select: { name: true, nameEn: true } },
+      center: { select: { name: true, nameEn: true, kind: true } },
       session: {
         select: { id: true, ...BOOKABLE_NOW_SELECT },
       },
@@ -438,11 +442,17 @@ async function bookedUpcoming(
   }
 
   return shown.flatMap((row) => {
-    const session = sessions.get(row.session.id);
+    const found = sessions.get(row.session.id);
+    const session = found && row.center.kind === "PERSONAL" ? withoutRoom(found) : found;
     return session
       ? [{ bookingId: row.id, bookingStatus: row.status as "PENDING" | "CONFIRMED", centerId: row.centerId, centerName: row.center.name, centerNameEn: row.center.nameEn, session }]
       : [];
   });
+}
+
+/** The same session with no room: neither its own nor its class's. */
+function withoutRoom(session: BookedUpcomingSession["session"]): BookedUpcomingSession["session"] {
+  return { ...session, room: null, classGroup: session.classGroup && { ...session.classGroup, room: null } };
 }
 
 function loadBookedSessions(db: Db, centerId: string, sessionIds: string[]) {

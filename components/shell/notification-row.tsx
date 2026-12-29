@@ -110,6 +110,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   TEACHER_REGISTERED_STUDENT: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
   TEACHER_REMOVED_FROM_CLASS: { icon: UserMinus, tone: "bg-info-bg text-info-fg" },
   CLASS_REMOVED: { icon: UserMinus, tone: "bg-danger-bg text-danger-fg" },
+  // FIX1: the session's hours changed and the exam's did not — for the teacher to look at, amber.
+  EXAM_TIMES_KEPT: { icon: CalendarClock, tone: "bg-warning-bg text-warning-fg" },
 };
 
 /** D-BUG2-9: requests closed for now — information, blue, not a refusal. */

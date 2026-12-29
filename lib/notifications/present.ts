@@ -11,6 +11,7 @@ import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/no
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
+import { keptExamTimes } from "@/lib/session-hours";
 import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
@@ -132,6 +133,26 @@ export async function presentNotifications(
           branch,
           start: when(assessment?.windowStart),
           end: when(assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline),
+        });
+        break;
+      }
+      // FIX1 (D-FIX1-3): the session's time as it is now, and when its exam is open.
+      case "EXAM_TIMES_KEPT": {
+        const about = subjects.sessions.get(payload.sessionId ?? "");
+        const session = sessionParts(about);
+        const exam = subjects.assessments.get(payload.assessmentId ?? "");
+        const zone = exam?.session?.timezone ?? branchRow?.timeZone;
+        const times =
+          about && zone && exam?.windowStart && exam.windowEnd
+            ? keptExamTimes({ windowStart: exam.windowStart, windowEnd: exam.windowEnd }, about.date, zone, locale)
+            : { start: fallback, end: fallback };
+        text = t("kinds.EXAM_TIMES_KEPT", {
+          className: session.name,
+          branch,
+          date: session.date,
+          time: session.time,
+          title: exam ? isolate(exam.title) : fallback,
+          ...times,
         });
         break;
       }

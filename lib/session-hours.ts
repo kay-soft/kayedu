@@ -1,6 +1,7 @@
 import type { ShareType } from "@prisma/client";
 
-import { isValidTime, parseTimeToMinutes } from "./scheduling.ts";
+import { formatClockTime, formatDateTime } from "./format.ts";
+import { dateKey, isValidTime, parseTimeToMinutes, zonedClock } from "./scheduling.ts";
 import { fromTimeParts, minutesBetween } from "./time-input.ts";
 
 /**
@@ -87,6 +88,26 @@ export function overtimeEnd(endTime: string): string {
   return fromTimeParts(hour24 % 12 === 0 ? 12 : hour24 % 12, minutes % 60, hour24 >= 12 ? "PM" : "AM");
 }
 
+/** When an online exam of the session is open, as it is shown: "5:00 PM" and "6:00 PM". */
+export type KeptExamTimes = { start: string; end: string };
+
+/**
+ * An online exam's times beside its session (FIX1, D-FIX1-3): the clock alone
+ * when it opens and closes on the session's own day, else each with its date.
+ * In the session's time zone, like the session's own hours.
+ */
+export function keptExamTimes(
+  exam: { windowStart: Date; windowEnd: Date },
+  sessionDate: Date,
+  timeZone: string,
+  locale: string,
+): KeptExamTimes {
+  const day = dateKey(sessionDate);
+  const sameDay = [exam.windowStart, exam.windowEnd].every((at) => zonedClock(at, timeZone).dayKey === day);
+  const shown = sameDay ? formatClockTime : formatDateTime;
+  return { start: shown(exam.windowStart, locale, timeZone), end: shown(exam.windowEnd, locale, timeZone) };
+}
+
 /** What the Change hours / Overtime dialog opens on — plain data, for a client component. */
 export type SessionHoursView = {
   sessionId: string;
@@ -106,4 +127,6 @@ export type SessionHoursView = {
   activePayments: number;
   /** May void a payment: needed for "Void all payments", and for a new cut once there are payments. */
   canVoid: boolean;
+  /** Its online exams that are not over (FIX1): new hours leave their times alone, and the dialog says so. */
+  exams: KeptExamTimes[];
 };

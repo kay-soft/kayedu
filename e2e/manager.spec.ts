@@ -125,7 +125,7 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await dialog.getByLabel(tr("Sessions.newSession.endTime"), { exact: true }).fill("06:45");
   await dialog.getByLabel(tr("Sessions.newSession.endTime"), { exact: true }).press("Tab");
   await choose(dialog, tr("RoomSets.room"), /.+/);
-  await dialog.getByLabel(tr("Classes.fields.price"), { exact: true }).fill("150");
+  await dialog.getByLabel(tr("Cut.price"), { exact: true }).fill("150");
   // A double-booking needs the explicit tick (R3) — every branch warns since Z3.
   await submitConfirmingConflicts(dialog, locale, tr("Sessions.newSession.submit"));
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
@@ -357,7 +357,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await page.keyboard.press("Escape");
   await expect(dialog.locator('input[type="hidden"][name="class-create-slot-start-0"]')).toHaveValue("06:00");
 
-  await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("120");
+  await dialog.getByLabel(field(msg("Cut.price"))).fill("120");
 
   // Y6: "Allow more students than the room holds" (off by default) reveals
   // "Maximum students"; 0 means no limit, whatever the room holds.
@@ -466,7 +466,7 @@ test("@write approvals: an edited class request waits for the teacher; saved unc
     const dialog = openDialog(page);
     await expect(dialog.getByText(msg("Classes.request.teacherNew"), { exact: true })).toBeVisible();
     // The proposed price arrives prefilled; staff edit the time and pick a room.
-    await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    await expect(dialog.getByLabel(field(msg("Cut.price")))).toHaveValue(/^120/);
     // AA4 (D.2): …and the cut from the system — Downtown set none for Egyptian National, so the platform's 30 EGP.
     await expect(dialog.locator("[name=shareValue]")).toHaveValue(/^30/);
     const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
@@ -500,7 +500,7 @@ test("@write approvals: an edited class request waits for the teacher; saved unc
     // Saved as the teacher asked (05:00–05:30, their price); the room is the branch's to pick.
     await expect(card).toBeVisible();
     await card.getByRole("button", { name: msg("Approvals.approve"), exact: true }).click();
-    await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    await expect(dialog.getByLabel(field(msg("Cut.price")))).toHaveValue(/^120/);
     await choose(dialog, msg("RoomSets.room"), /.+/);
     await submitConfirmingConflicts(dialog, appLocale, msg("Classes.request.submit"));
     await expect(dialog).toBeHidden();

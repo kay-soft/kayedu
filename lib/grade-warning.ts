@@ -4,7 +4,8 @@
  * data layer, the Server Actions, the client step and the gates share the one
  * rule. **BUG3 (D-BUG3-1): the education system is checked the same way as the
  * grade**, and a student is asked too (`studentStudyDifference`). It warns and
- * never blocks.
+ * never blocks. **FIX1 (D-FIX1-7): the same step also says what the student
+ * already has at that time**, at this branch; one answer goes for both.
  *
  * A student has two grades: the branch's grade on file
  * (`StudentProfile.gradeId`) and their own account grade (`User.gradeId`).
@@ -29,6 +30,9 @@ export function gradeMismatches(
 /** A grade and an education system: what a class or session has, or one layer of a student's own. */
 export type StudyPair = { gradeId: string | null; educationSystemId: string | null };
 
+/** Neither: nothing to compare with. FIX1: also a student whose grade was asked about already. */
+export const NO_STUDY: StudyPair = { gradeId: null, educationSystemId: null };
+
 /** Which half differs. */
 export type StudyDiffers = { grade: boolean; system: boolean };
 
@@ -49,8 +53,7 @@ export function studentStudyDifference(target: StudyPair, own: StudyPair, record
     gradeId: own.gradeId ?? record?.gradeId ?? null,
     educationSystemId: own.educationSystemId ?? record?.educationSystemId ?? null,
   };
-  const none: StudyPair = { gradeId: null, educationSystemId: null };
-  const differs = studyMismatch(target, none, mine);
+  const differs = studyMismatch(target, NO_STUDY, mine);
   return differs ? { ...differs, mine } : null;
 }
 
@@ -73,6 +76,17 @@ export const GRADE_DECISIONS = ["continue", "change", "move"] as const;
 
 /** Z4 — the most classes one move may leave (a student's whole grade, with room to spare). */
 export const MAX_MOVE_CLASSES = 50;
+
+/**
+ * FIX1 (D-FIX1-7): what the student already has at **this branch** at the time
+ * of the class or session (`lib/db/add-clashes.ts`). A class once: the first
+ * time it clashes, and how many more there are. `unnamed`: there is another
+ * teacher's too, which a teacher is told without its name.
+ */
+export type AddClashes = {
+  named: { label: string; day: string; time: string; more: number }[];
+  unnamed: boolean;
+};
 
 /**
  * The warning step's content, already named for the viewer's language. Sent
@@ -109,6 +123,8 @@ export type GradeWarning = {
    * `class.manage` and `student.promote`; without them it shows disabled.
    */
   move?: { fromGrade: string; allowed: boolean };
+  /** FIX1 — what they have at the same time. With neither half of `differs`, it is the whole question. */
+  clashes?: AddClashes;
 };
 
 /** After a grade change (or a move): remind staff the account grade is the student's to change. */

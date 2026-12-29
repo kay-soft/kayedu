@@ -98,7 +98,7 @@ const typed = (firstName: string, phone: string, parentPhone: string | null = nu
 });
 
 /** A premium teacher with a confirmed number and a private workspace, made by the app's own writer. */
-async function privateTeacher(prisma: PrismaClient, w: FamilyWorld, tag = "w") {
+export async function privateTeacher(prisma: PrismaClient, w: FamilyWorld, tag = "w") {
   const number = await w.freePhone();
   const teacher = await w.person(`${tag}-teacher`, { phone: number, first: "Tarek", intent: "TEACHER" });
   await prisma.user.update({ where: { id: teacher.id }, data: { premiumUntil: new Date(Date.now() + 60 * DAY) } });
@@ -121,7 +121,7 @@ const subjectOf = async (prisma: PrismaClient, w: FamilyWorld): Promise<string> 
     (await prisma.catalogSubject.create({ data: { nameEn: `${w.run} subject`, nameAr: `${w.run} مادة` } }))).id;
 
 /** A class of this teacher's: a workspace's takes no cut, a branch's EGP 25 of EGP 100. */
-async function classAt(prisma: PrismaClient, w: FamilyWorld, at: { id: string }, teacherId: string, cut: "none" | "branch") {
+export async function classAt(prisma: PrismaClient, w: FamilyWorld, at: { id: string }, teacherId: string, cut: "none" | "branch") {
   const today = todayInTimezone(TZ);
   return prisma.classGroup.create({
     data: scopedData(at.id, {

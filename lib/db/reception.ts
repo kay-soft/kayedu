@@ -22,6 +22,7 @@ import {
   sessionDiscountView,
   type SessionDiscountView,
 } from "./discounts.ts";
+import { examLines, openExamsOf } from "./session-exams.ts";
 import { sessionHoursView } from "./session-hours.ts";
 import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
@@ -140,6 +141,8 @@ export async function loadReceptionSessions(
       originalStartTime: true,
       classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
       _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
+      // FIX1 — when its online exam is open: Overtime does not move it. The times alone (D-W11).
+      assessments: openExamsOf(now, { drafts: false }),
     },
   });
   if (rows.length === 0) return [];
@@ -202,6 +205,7 @@ export async function loadReceptionSessions(
                 canVoid: permissions.hours.voidPayments,
                 // Nothing to cut on a free session.
                 canChangeCut: permissions.hours.cut && row.priceSnapshot > 0,
+                exams: examLines(row.assessments, row, row.timezone ?? timeZone, locale),
               }),
               slot: {
                 teacherId: row.teacherId,

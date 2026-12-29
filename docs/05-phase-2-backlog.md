@@ -170,7 +170,7 @@
 
 ## 15. ~~Student schedule-conflict warnings~~ — delivered at Y17 (D-Y17)
 
-**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
+**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. **FIX1 (D-FIX1-7)** added the staff side within **one branch**: adding a student warns about what they already have there at that time. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
 
 ---
 

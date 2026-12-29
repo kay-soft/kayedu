@@ -13,7 +13,9 @@ const { createTranslator } = await import("use-intl/core");
 
 const pages = JSON.parse(readFileSync(0, "utf8"));
 const messages = Object.fromEntries(["en", "ar"].map((locale) => [locale, JSON.parse(readFileSync(join(ROOT, "messages", `${locale}.json`), "utf8"))]));
-const gate = (globalThis.__gatePage = { page: pages[0], flight, prisma: new PrismaClient() });
+const gate = (globalThis.__gatePage = { page: pages[0], flight, prisma: new PrismaClient({ log: [{ emit: "event", level: "query" }] }) });
+let queries = 0;
+gate.prisma.$on("query", () => void (queries += 1));
 // The app's client (lib/db/client.ts) takes the one already on globalThis.
 globalThis.prisma = gate.prisma;
 
@@ -103,9 +105,11 @@ for (const page of pages) {
   gate.locale = page.locale ?? "en";
   const { default: Page } = await import(url(page.file));
   const stopped = [];
+  queries = 0;
   const element = React.createElement(Page, { params: Promise.resolve({ locale: gate.locale, ...page.params }), searchParams: Promise.resolve(page.search ?? {}) });
   const stream = flight.renderToReadableStream(element, clientMap, { onError: (error) => void stopped.push(String(error?.message ?? error)) });
-  results.push({ output: await new Response(stream).text(), stopped });
+  const output = await new Response(stream).text();
+  results.push({ output, stopped, queries });
 }
 process.stdout.write(`\n${JSON.stringify(results)}`);
 await gate.prisma.$disconnect();

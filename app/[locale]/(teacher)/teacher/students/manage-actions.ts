@@ -24,6 +24,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
+import { centreTimeZone } from "@/lib/scheduling";
 import { exactStudentKey } from "@/lib/search";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -113,6 +114,10 @@ export async function addOwnStudentAction(_state: TeacherStudentState, formData:
       studentProfileId,
       target,
       targetKind: target.studyOf,
+      place,
+      // FIX1: a teacher is told the name of a class of their own only.
+      reader: actor,
+      timeZone: centreTimeZone(ctx.settings),
     });
     if (gradeWarning) return { error: "gradeMismatch", gradeWarning };
   }

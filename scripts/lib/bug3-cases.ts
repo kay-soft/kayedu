@@ -220,7 +220,7 @@ export async function staffStudyCases(prisma: PrismaClient, check: Check): Promi
       json(named),
     );
     check("a system alone offers no change of grade and no move", named !== null && named.currentClasses === undefined && named.move === undefined);
-    check("…and in Arabic, the Arabic names", (await studyQuestion(prisma, { centerId: a.id, locale: "ar", studentProfileId: sara.id, target: ig, targetKind: "session" }))?.system?.target === `${w.run} IG ع`);
+    check("…and in Arabic, the Arabic names", (await studyQuestion(prisma, { centerId: a.id, locale: "ar", studentProfileId: sara.id, target: ig, targetKind: "session", place: { kind: "session", id: "none" }, reader: "branch", timeZone: TZ }))?.system?.target === `${w.run} IG ع`);
     check("the same system, or none on the class: no question", (await studentStudyCheck(prisma, a.id, sara.id, pair(study.g1, study.american))) === null && (await studentStudyCheck(prisma, a.id, sara.id, NONE)) === null);
     check("a student of another branch is nobody here (tenant isolation)", (await studentStudyCheck(prisma, b.id, sara.id, ig)) === null);
 

@@ -3,8 +3,9 @@ import type { Enrollment, Payment, Prisma, PrismaClient, SessionAttendee } from 
 // Relative imports on purpose — `check:enrollment` and `check:reception`
 // exercise this module directly, outside the Next.js runtime.
 import { catalogLabel } from "../catalog.ts";
-import { isHigherGrade, studyMismatch, type GradeWarning, type StudyDiffers, type StudyPair } from "../grade-warning.ts";
+import { isHigherGrade, studyMismatch, type AddClashes, type GradeWarning, type StudyDiffers, type StudyPair } from "../grade-warning.ts";
 import { sessionDisplayName } from "../session-label.ts";
+import { addClashes, type AddPlace, type AddReader } from "./add-clashes.ts";
 import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
@@ -199,12 +200,52 @@ export async function describeGradeWarning(
 }
 
 /**
+ * FIX1 (D-FIX1-7) — the step with nothing to say about their study: the student
+ * only has something else at that time. Null: not a student of this branch.
+ */
+export async function describeClashWarning(
+  db: Db,
+  params: {
+    centerId: string;
+    locale: string;
+    studentProfileId: string;
+    targetKind: GradeWarning["targetKind"];
+    clashes: AddClashes;
+  },
+): Promise<GradeWarning | null> {
+  const profile = await db.studentProfile.findFirst({
+    where: scopedWhere(params.centerId, { id: params.studentProfileId }),
+    select: {
+      firstName: true,
+      lastName: true,
+      firstNameAr: true,
+      lastNameAr: true,
+      user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+    },
+  });
+  if (!profile) return null;
+  return {
+    studentProfileId: params.studentProfileId,
+    name: displayFirstName(localPersonName(profile, profile.user), params.locale),
+    differs: { grade: false, system: false },
+    branchGrade: null,
+    accountGrade: null,
+    targetGrade: "",
+    system: null,
+    targetKind: params.targetKind,
+    canChange: false,
+    clashes: params.clashes,
+  };
+}
+
+/**
  * BUG3 (D-BUG3-2) — the same question before a **new** student is registered
  * for a class or a session: the grade and system about to be put on file, and
  * the account's own when the person is linked to one. `linkUserId` is given
  * only for a person this branch may be shown (docs/02 §14, D-08): one described
  * without a name is not compared, so nothing about them is said before they
- * are linked. Null: nothing differs.
+ * are linked. Null: nothing differs. FIX1: nothing at the same time to ask
+ * about — with no record here they have no class and no booking here.
  */
 export async function newStudentStudyWarning(
   db: Db,
@@ -246,18 +287,32 @@ export async function newStudentStudyWarning(
 /**
  * BUG3 — the question alone, Cancel or Continue, for a student who is already
  * here but was reached through a new-student form (their phone or email
- * matched). Changing or moving the grade stays in the desk's confirm panel.
+ * matched), and for a student a teacher adds (BUG5). Changing or moving the
+ * grade stays in the desk's confirm panel. FIX1: with what they already have
+ * here at that time, as `reader` may be told it.
  */
 export async function studyQuestion(
   db: Db,
-  params: { centerId: string; locale: string; studentProfileId: string; target: StudyPair; targetKind: GradeWarning["targetKind"] },
+  params: {
+    centerId: string;
+    locale: string;
+    studentProfileId: string;
+    target: StudyPair;
+    targetKind: GradeWarning["targetKind"];
+    place: AddPlace;
+    reader: AddReader;
+    timeZone: string;
+  },
 ): Promise<GradeWarning | null> {
-  const layers = await studentStudyCheck(db, params.centerId, params.studentProfileId, params.target, params.locale);
-  if (!layers) return null;
+  const [layers, clashes] = await Promise.all([
+    studentStudyCheck(db, params.centerId, params.studentProfileId, params.target, params.locale),
+    addClashes(db, params),
+  ]);
+  if (!layers) return clashes && describeClashWarning(db, { ...params, clashes });
   const warning = await describeGradeWarning(db, { ...params, layers, canChange: false, canMove: false });
   delete warning.currentClasses;
   delete warning.move;
-  return warning;
+  return { ...warning, ...(clashes ? { clashes } : {}) };
 }
 
 // ── "Change their grade here" ───────────────────────────────────────────────

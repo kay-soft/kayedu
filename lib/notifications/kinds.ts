@@ -417,6 +417,14 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.studentClasses,
   },
+  // FIX1 (D-FIX1-3): the hours of a session changed and its online exam did not
+  // move — to the exam's own teacher, who opens it. Not one of the students'
+  // assessment notices below: a teacher reads it through their own membership.
+  EXAM_TIMES_KEPT: {
+    ids: ["assessmentId", "sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherAssessment(payload.assessmentId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
@@ -648,6 +656,8 @@ export const dedupeKeys = {
   assessmentExtended: (assessmentId: string, newEnd: Date) => `assessment:${assessmentId}:extended:${newEnd.getTime()}`,
   assessmentSoon: (assessmentId: string, kind: AssessmentSoonKind, at: Date) =>
     `assessment:${assessmentId}:${kind}:${at.getTime()}`,
+  // FIX1: one per change of the session's hours; deleted with the exam, like the rest.
+  examTimesKept: (assessmentId: string, at: Date) => `assessment:${assessmentId}:times-kept:${at.getTime()}`,
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

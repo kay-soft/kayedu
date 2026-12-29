@@ -37,6 +37,7 @@ import { BRANCH_ONLY } from "./center-kind.ts";
 import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
+import { examsToTell } from "./session-exams.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { displayName, localDisplayName, localPersonName, type PersonNameFields, type PersonNameValues } from "../person-name.ts";
 import { isScheduleRequestType, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
@@ -281,6 +282,32 @@ export async function notifySessionHoursChanged(
       payload: { sessionId, newSessionId: sessionId },
       dedupeKey: dedupeKeys.sessionHoursChanged(sessionId, changedAt),
     })),
+  );
+}
+
+/**
+ * FIX1 (D-FIX1-3) — a session's hours changed and its online exam did not move
+ * (D-BUG7-6): told to the exam's own teacher, who alone can give it other times.
+ * One notice per exam per change, never to whoever changed the hours — the
+ * window told them.
+ */
+export async function notifyExamTimesKept(
+  tx: Prisma.TransactionClient,
+  change: { centerId: string; sessionId: string; actorUserId: string; now: Date },
+): Promise<number> {
+  const { centerId, sessionId, actorUserId, now } = change;
+  const exams = await examsToTell(tx, centerId, sessionId, now);
+  return notify(
+    tx,
+    exams
+      .filter((exam) => exam.teacherUserId !== actorUserId)
+      .map((exam) => ({
+        userId: exam.teacherUserId,
+        kind: "EXAM_TIMES_KEPT" as const,
+        centerId,
+        payload: { assessmentId: exam.id, sessionId },
+        dedupeKey: dedupeKeys.examTimesKept(exam.id, now),
+      })),
   );
 }
 

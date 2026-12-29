@@ -66,6 +66,7 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { premiumExamCases } from "./lib/bug6-cases.ts";
 import { examAttachCases, examAudienceCases } from "./lib/bug7-cases.ts";
+import { examStaysCases } from "./lib/fix1-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
@@ -2872,6 +2873,7 @@ async function main() {
     // BUG7: an exam attached to an exam session.
     await examAudienceCases(prisma, check);
     await examAttachCases(prisma, check);
+    await examStaysCases(prisma, check);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }

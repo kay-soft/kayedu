@@ -420,6 +420,9 @@ enum NotificationKind {
   TEACHER_REGISTERED_STUDENT
   // …and to the student the teacher took off a class: {classGroupId}.
   CLASS_REMOVED
+  // FIX1 (D-FIX1-3): a session's hours changed and its online exam did not move.
+  // To the exam's teacher: payload exactly {assessmentId, sessionId}.
+  EXAM_TIMES_KEPT
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".

@@ -178,7 +178,7 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     const finish = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
     await finish.fill("19:00");
     await finish.press("Tab");
-    await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("100");
+    await dialog.getByLabel(field(msg("Cut.price"))).fill("100");
     await submitConfirmingConflicts(dialog, locale, msg("Workspaces.classes.create"));
     await expect(dialog).toBeHidden();
     await expect(page.locator(`a[href*="/teacher/workspaces/${workspaceId}/classes/"]`).first()).toBeVisible();

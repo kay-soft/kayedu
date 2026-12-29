@@ -22,6 +22,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG10 | The founder's plan of 27 Dec 2026, in place of the offline desk | A page **Schedule** above Sessions: nine days, every room, every free time; a free time opens New session filled in; Find a free time and Copy free times; Things to look at; the week printed for the wall | None | The center menu gains Schedule (allowed, OLD → NEW 1) | done |
 | SUB | Asked for in the chat, 29 Dec 2026 | Prices the admin sets, one kind of offer, Give a subscription, plan buttons, no more false "Sign in" | `20270105090000_plan_prices` | The free first month and "prices in a file only" are gone (asked for, OLD → NEW 1) | done, committed `516b4ca` |
 | SUB2 | Asked for in the chat, 29 Dec 2026 | A receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon, a free trial for one center | `20270106090000_payment_receipts_proofs_trial` | None. Only the count of billing actions, 8 → 10 | done |
+| FIX1 | `docs/FINISH-batch.md`, items 1 to 5 (6 was empty) | Staging caught up; a student never sees a private class's room; new hours say that the online exam stays, and its teacher is told; adding a student warns about what they already have at that time | `20270107090000_fix1_exam_times_kept` | A clash with the student's other classes is asked, for this branch only; approvals 4 and 6 (allowed) | done |
 
 ## Needs your approval
 
@@ -40,20 +41,22 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - What changed: the parent's schedule may ask "is this a private class?" to hide the room, and for nothing else. The money rule is as strict as before. The old and new text, and the proof, are in "BUG5 follow-up" at the end.
    - Correction: this entry said that the student never sees that room. That is true for their own classes, not for number 4.
 
-4. **A student sees a private class's room on a single session they booked.** Nothing was changed; this is a proposal.
-   - What: on the student's own schedule and calendar, a booked single session in a private class shows the internal room's name. It is so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page hide it.
-   - Why it needs you: you asked that nothing else changes. No test forbids the fix.
-   - Proposed: hide it there too, on both pages, with a case like the parent's.
+4. **A student sees a private class's room on a single session they booked. Approved and done** (at FIX1, 29 Dec 2026): a student sees that room nowhere now, and a test like the parent's checks it.
+   - What it was: on the student's own schedule and calendar, a booked single session in a private class showed the internal room's name. It had been so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page already hid it.
 
 5. **BUG8, old code that no screen uses any more.** Nothing was removed; this is a proposal.
    - What: the functions behind Invite again, Cancel invitation and Share code (`inviteWorkspaceStudentAgain`, `cancelWorkspaceInvitation`, `createWorkspaceShareCode`), and later the invitation card on the hub and the page `/workspace-join`.
    - Why they are still there: codes and invitations already sent must work, and the tests use these functions to make such old ones. A share code lives 7 days; an invitation waits until it is answered.
    - Proposed: remove the three functions in a small prompt a month after the release, and the card and the page once no invitation is waiting.
 
-6. **BUG4's new price name, in the browser tests.** Found at BUG10. Nothing was changed; this is a proposal.
-   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still look for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
-   - Why it needs you: a prompt may not change old tests without a line in its OLD → NEW list. BUG-FINAL runs these tests, and they will stop there.
-   - Proposed: in BUG-FINAL, look for the new name (`Cut.price`) on those six lines. What they check stays the same.
+6. **BUG4's new price name, in the browser tests. Approved and done** (at FIX1, 29 Dec 2026): the six lines look for `Cut.price`, and what they check is the same. They are written, not run: BUG-FINAL runs them.
+   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still looked for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
+
+7. **BUG10's printed week, and a test that counts the prints with a room.** Found at FIX1. Nothing was changed; this is a proposal.
+   - File and test: `scripts/lib/bug5-cases.ts`, "…and no other print reads a room", run by `check:parent`. **It fails today**, and has since BUG10 (`06d5447`): it expects exactly two prints that read a room, a session's sheet for the branch and for its teacher. BUG10 added a third, **Print the week**. BUG10 did not run `check:parent`, so nobody saw it.
+   - Nobody sees a room they should not. FIX1 added a test that opens the printed week as a parent and as a student: it opens for neither, and no room is in what is sent. That test passes.
+   - Why it needs you: this test guards what a parent sees, and it is not in FIX1's OLD → NEW list. `check:all` in BUG-FINAL will stop there.
+   - Proposed: expect three prints, the two sheets and the printed week. A fourth one would still fail.
 
 ## Log template (append one section per prompt)
 
@@ -1134,7 +1137,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. "Month free" is said only when the saving is whole months; otherwise "Save EGP …".
   3. A center's plan has a price for its whole period, so 6 months owe EGP 5,000 and not 6 × EGP 1,000.
   4. Free of charge gives a teacher the days and records no payment.
-- Migration: `20270105090000_plan_prices` (adds only). Applied to dev; **not yet to staging or production**.
+- Migration: `20270105090000_plan_prices` (adds only). Applied to dev, and to staging at FIX1 (29 Dec 2026); **not yet to production**.
 - Seed: none.
 - Student pages: none changed.
 - Checks run: `tsc`, `eslint` (0 errors), `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, the seed and `seed:verify`: passed. On the built app, a price saved in the database reached the ready-made page after its 5 minutes. Not run: e2e, `check:all`; no gate on dev or staging.
@@ -1180,7 +1183,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   7. A center on trial does not count in the expected month until its first paid day.
   8. A voided payment can be printed, marked, but not sent.
 - Fixed on the way, before it reached you: on a list with one status open, recording a payment took the row away, and the receipt would not have opened.
-- Migration: `20270106090000_payment_receipts_proofs_trial` (adds only). Applied to dev; **not yet to staging or production**.
+- Migration: `20270106090000_payment_receipts_proofs_trial` (adds only). Applied to dev, and to staging at FIX1 (29 Dec 2026); **not yet to production**.
 - Seed: none.
 - Student pages: none changed.
 - Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, `check:isolation`, `check:export`, the seed and `seed:verify`: passed. The database matches the schema with no difference.
@@ -1203,3 +1206,68 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   1. **Read the ten WhatsApp messages** (five in each language) under `AdminBilling.messages` in `messages/ar.json` and `en.json`. They are in KayEdu's voice, so the wording is yours.
   2. **A screenshot of a transfer can show a name, a phone or an account number.** How long to keep it is one more question for the lawyer (`docs/13`).
   3. **The receipt is not a tax invoice.** When KayEdu is registered, an accountant should say what it must carry.
+
+## FIX1 — The last fixes before the additions
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The items of `docs/FINISH-batch.md`:
+
+| Item | Status | What it was | What to look at |
+|---|---|---|---|
+| 1. Staging is behind | done | Two migrations were on dev only. Both are on staging now, and this prompt's too. Compared with the schema, both databases have no difference; `check:rls` passes on staging (99 tables) | Production needs three migrations before the code (For review 1) |
+| 2. Approval 4, a private class's room | done | A single session that a student booked was read with its room | Manual check 1 |
+| 3. Approval 6, the browser tests | done | Six lines looked for the price field's old name | Written, not run |
+| 4. An online exam stays when the hours change | done | It did stay, but nobody was told | Manual checks 2 to 4 |
+| 5. Something else at that time | done | Adding a student never asked about their other classes | Manual checks 5 to 8 |
+| 6. Your own list | nothing to do | It was empty | |
+
+- What changed:
+  - **A student sees the room of a private class nowhere**, also on a single session they booked or asked for: the schedule, the calendar, the session's page, and what is sent to the browser. At a branch the room shows as before.
+  - **New hours say that the online exam stays.** Change hours and Overtime show "The online exam is still from 5:00 PM to 6:00 PM." as soon as you change the time: at the branch, at the desk and in a teacher's private workspace. The exam itself is not touched.
+  - **The exam's teacher gets a notice**: the session's new time, the exam's own time, and a press opens the exam. Whoever made the change gets none.
+  - **Adding a student warns about what they already have at that time**, in the same window as the grade: "Sara already has Physics · Grade 10 at this time: Sunday, January 3, 4:00 – 6:00 PM, and 11 more times." Cancel, or **Continue anyway**. It never blocks.
+  - **A teacher reads only "Sara already has another class at this time."**, unless the class is their own. The name of a colleague's class is not even in what is sent to the browser.
+  - Nothing about another branch or a private class is read or hinted at.
+- Decisions taken (D-FIX1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-FIX1-4.** A branch reads the times of a published exam only: not its name, and not that a draft exists. A teacher in their own workspace reads a draft's too.
+  2. **D-FIX1-5.** It is said when the time changes, not when only the branch's cut does. A session moved to another day still takes its exam along, as in BUG7.
+  3. **D-FIX1-6.** The notice goes to the teacher the exam belongs to. With a substitute that is not whoever gives the lesson, because only the exam's own teacher can change it.
+  4. **D-FIX1-7.** One answer is for both questions, the grade and the time. When there is only the time to ask about, the window is titled "Another class at the same time".
+  5. **D-FIX1-8.** What counts: the lessons of their classes, a single session they booked that is confirmed, and one they are checked in to. A request that nobody answered does not count, nor does a revision they did not book. One that ends when the other starts is no clash.
+  6. **D-FIX1-9.** A lesson that a teacher gives for a colleague is their own, so it is named to them.
+  7. **D-FIX1-10.** It is asked wherever the grade is asked about a student who is already at the branch. It is not asked for a new student, for a student who comes to the session they booked, when you answer a student's own request (their window warned them), in the Excel import, in Copy to next term, or in a private workspace.
+  8. **D-FIX1-11.** Each class is said once, with its first day and time, and how many more times.
+- Migration: `20270107090000_fix1_exam_times_kept` (one new kind of notice and its shape, adds only) — applied to staging and dev. The numbers of sessions, exams and notices were the same before and after on both. `20270105090000_plan_prices` and `20270106090000_payment_receipts_proofs_trial` were applied to staging. No row of the new kind is on dev until this code runs there.
+- Seed: none.
+- Student pages, questions to the database: the schedule 82 before and 82 after, the calendar 56 and 56.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. The named ones, each on its own throwaway local database: `check:student-portal` 367, `check:workspaces` 606, `check:enrollment` 177, `check:reception` 138, `check:one-off-sessions` 136, `check:class-creation` 211, `check:teacher-portal` 164, `check:isolation` 91, `check:assessments` 673, `check:notifications` 314, `check:approvals` 244. Also, because the change touches them: `check:security` 109, `check:permissions` 236, `check:session-lifecycle` 190, `check:public` 179, `check:people` 327, `check:assistants` 204, `check:phone-match` 179, `check:rooms` 124, `check:schedule` 103, `check:timezone` 84, `check:visibility` 68, `check:audit-retention` 43, `check:gate-fixtures` 14: passed. On staging, `check:rls` only, which writes nothing.
+- **One failed, and still does: `check:parent`**, 268 passed and 1 failed. It is an old test that BUG10 made out of date, not a leak: number 7 in "Needs your approval".
+- Two failed once on the way. `check:enrollment` showed a shortcut of mine, and I changed the code, not the test. `check:teacher-portal` is under "Assertions changed".
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: the windows were checked by their code and by the pages' real output, not by eye.
+- Tests written, and run (`scripts/lib/fix1-cases.ts`):
+  - The real student pages in both languages, for a private class and for a branch: no room of the private one, and every room of the branch's as before. The printed week does not open for a student or a parent.
+  - New hours: the exam's row is the same to the last field, one notice for each change, none for whoever made it, none for homework or for an exam that is over, no draft and no exam name for a branch, and the database refuses a notice of any other shape.
+  - Adding a student, through the real actions at the desk, on the session's page, on the class's page and by a teacher: each thing that counts and each that does not, one question with both, Continue, and nothing written by asking.
+  - Another center, another branch of the same center and a private class at the same hour: no question, to staff or to a teacher who teaches them there.
+  - **Fifteen rules were then broken on purpose**, and a test failed for each one: a teacher told every name, another branch read, a cancelled session that counts, a warning that blocks, a branch that hears of a draft, a change with no notice, and nine more.
+- Written, not run: the six `Cut.price` lines in `e2e/manager.spec.ts`, `e2e/support/live-session.ts` and `e2e/workspaces.spec.ts`. No other browser test needed a change.
+- Assertions changed, OLD → NEW:
+  1. **A clash with the student's other classes is not asked → it is asked, for this branch only** (allowed). In `scripts/lib/bug5-cases.ts`, the case "added again later, the same enrolment starts a new period" adds a student who has a colleague's class at that hour. It now answers Continue, and a new line checks that the question was asked, with no name. What it said about the enrolment is the same.
+  2. **The browser tests look for `Cut.price`** (allowed, approval 6).
+  - Approval 4 changed no test: none protected the old behaviour. The list of notice kinds gained its new one (`scripts/lib/expected-notification-kinds.ts`), and one call in `scripts/lib/bug3-cases.ts` passes what the function now needs; what it checks is the same.
+- Docs changed: `docs/00` (§5.1, and notes on D-W11, D-BUG5-5 and D-BUG7-6), `01`, `02`, `03`, `04`, `05` (entry 15), `13`, `CLAUDE.md`, and one sentence of the **Privacy page** in both languages: a teacher who adds a student may be told that the student has another class at the same time, and not which one.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts. **Do 2, 3 and 4 on staging or locally, not on the dev database, until this code is on Vercel** (For review 2):
+  1. As `student.workspace@…`, open Schedule and Calendar. Expected: no room on a session of the workspace "Premium Physics". As a student of Downtown: the rooms as before.
+  2. As `manager.downtown@…`, **New session** for Physics · Grade 11, kind Exam. As `teacher.premium@…`, open it → **New online exam**, and publish it. As the manager again, open the session → **Change hours**, and change the end. Expected: "The online exam is still from … to …" in the window, before you save. Change only the cut. Expected: no such line.
+  3. Save new hours, then open the bell as `teacher.premium@…`. Expected: one notice, with the session's new time and the exam's own. Press it. Expected: the exam opens, with its times as they were.
+  4. As `teacher.premium@…`, do the same in the workspace. Expected: the line in the window, and no notice.
+  5. As `manager.downtown@…`, make two classes on the same day at the same hour. Add a student to the first, then to the second. Expected: "Another class at the same time", with the class, the day, the time and how many more. **Cancel** adds nobody; **Continue anyway** adds them.
+  6. The same with a student of another grade. Expected: one window with both, and one answer.
+  7. As `receptionist.downtown@…`, check in that student to the second class on the day. Expected: the same question for **This session only** and for the whole class; the days are counted for the whole class only.
+  8. As the teacher of one of the two classes, **Add a student** who is in the other teacher's. Expected: "… already has another class at this time.", with no name and no hour. If both classes are yours, the other one is named.
+- For review:
+  1. **Production needs three migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`. All three only add.
+  2. **The code on Vercel today can not read the new notice.** The migration alone changes nothing for the team. But if new hours are saved on the dev database with this code, before it is deployed, that teacher's notices may fail to open on Vercel until it is.
+  3. **Number 7 in "Needs your approval"**: `check:parent` will stop BUG-FINAL until you answer it.
+  4. **With a substitute, the exam's own teacher gets the notice** (decision 3). You wrote "the session's teacher". Only the exam's teacher can open it and change it, so a substitute would get a link that does not open.
+  5. **A branch now reads the times of a published online exam** in the Change hours window. Before, a branch read nothing about it. It is the sentence you asked for, and no name goes with it.

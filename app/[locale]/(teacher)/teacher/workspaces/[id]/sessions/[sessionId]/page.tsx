@@ -40,6 +40,7 @@ import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
+import { examLines, sessionOpenExams } from "@/lib/db/session-exams";
 import { workspaceCan } from "@/lib/db/workspaces";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
@@ -122,7 +123,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const mayChangeMethod = writable && workspaceCan(ctx, "workspace.payments.manage");
   const canSellWorkbooks = mayChangeMethod && !readOnly && sessionToday;
-  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks] = await Promise.all([
+  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks, openExams] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
     offeredWorkbooks(prisma, centerId, session),
@@ -131,6 +132,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
     // AA10 (T33): the session's registration links that still work.
     activeJoinLinks(prisma, centerId, { sessionId }),
+    // FIX1 — the online exams that Change hours leaves alone.
+    sessionOpenExams(prisma, centerId, session.id, new Date(), { drafts: true }),
   ]);
   const { methods, sales: saleMethods } = await workspaceMethodChange(prisma, centerId, workbookSales, mayChangeMethod);
   // A link can be made until the session starts (the server re-checks).
@@ -220,6 +223,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                       cut: null,
                       activePayments: rows.filter((row) => row.payment && !row.payment.refunded).length,
                       canVoid: workspaceCan(ctx, "workspace.payments.manage"),
+                      exams: examLines(openExams, session, timeZone, locale),
                     }}
                   />
                 ) : null}

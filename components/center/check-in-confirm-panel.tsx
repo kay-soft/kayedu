@@ -145,8 +145,9 @@ export function CheckInConfirmPanel({
   const showChoice = !enrolled && joinChoice !== "hidden";
   const formRef = useRef<HTMLFormElement>(null);
   const confirming = useRef(false);
-  // After a grade answer, a retry (a refusal further on) keeps it: the step is not shown twice.
-  const answered = useRef<GradeDecision | undefined>(undefined);
+  // After an answer, a retry (a refusal further on) keeps it: the step is not shown twice. FIX1: for the
+  // choice it was given for — "this session only" may be free at a time the class is not.
+  const answered = useRef<{ decision: GradeDecision; joinAs: JoinAs } | undefined>(undefined);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
   // BUG2 (note 4) — an error belongs to the choice it was sent with ("full" for the class is not "full" for today).
   const [lastError, setError] = useState<{ key: string; date?: string; joinAs: JoinAs; notPlaced?: boolean } | null>(null);
@@ -192,7 +193,7 @@ export function CheckInConfirmPanel({
           : await checkInAction(IDLE_SESSION_STATE, formData);
         if (result.gradeChanged) {
           setGradeChanged(result.gradeChanged);
-          answered.current = "continue";
+          answered.current = { decision: "continue", joinAs };
         }
         if (result.error === "gradeMismatch" && result.gradeWarning) {
           setWarning(result.gradeWarning);
@@ -232,11 +233,11 @@ export function CheckInConfirmPanel({
   function confirm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (discountOpen.current) return;
-    send(answered.current);
+    send(answered.current?.joinAs === joinAs ? answered.current.decision : undefined);
   }
 
   function answer(decision: GradeDecision) {
-    answered.current = decision;
+    answered.current = { decision, joinAs };
     send(decision);
   }
 

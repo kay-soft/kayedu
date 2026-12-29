@@ -41,6 +41,7 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { examLines, sessionOpenExams } from "@/lib/db/session-exams";
 import { pricePerStudent, sessionHoursView } from "@/lib/db/session-hours";
 import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
@@ -136,7 +137,7 @@ export default async function SessionDetailPage({
   const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
   const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
   const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf, openExams] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session, timeZone),
@@ -172,6 +173,8 @@ export default async function SessionDetailPage({
       ),
       offersMethodChange(ctx, "payment"),
     ),
+    // FIX1 — when its online exam is open, for Change hours: the times alone (D-W11).
+    canChangeHours ? sessionOpenExams(prisma, ctx.center.id, session.id, new Date(), { drafts: false }) : Promise.resolve([]),
   ]);
   const settledBy = settlementRow?.state === "settled" ? settlementRow.settlement : null;
   const [saleMethods, settledMethods] = await Promise.all([
@@ -451,6 +454,7 @@ export default async function SessionDetailPage({
     ),
     canVoid,
     canChangeCut: canChangeHours && priced && !moneyReadOnly(ctx),
+    exams: examLines(openExams, session, timeZone, locale),
   });
 
   const receiptCard = (

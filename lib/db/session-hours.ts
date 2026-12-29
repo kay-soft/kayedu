@@ -11,6 +11,7 @@ import {
   sameHours,
   scheduledStart,
   sessionHoursError,
+  type KeptExamTimes,
   type SessionCut,
   type SessionHoursError,
   type SessionHoursView,
@@ -19,7 +20,7 @@ import { writeAuditRow } from "./audit-row.ts";
 import { hoursConflicts } from "./branch-hours.ts";
 import { SESSION_DISCOUNT_SELECT } from "./discounts.ts";
 import { carryCorrections, firstMethod } from "./method-corrections.ts";
-import { notifySessionHoursChanged } from "./notifications.ts";
+import { notifyExamTimesKept, notifySessionHoursChanged } from "./notifications.ts";
 import {
   recordedDiscount,
   recordPayment,
@@ -444,6 +445,8 @@ async function changeHoursIn(
     }
     // D-AA6-7: whoever was coming hears the new time; nobody does mid-session.
     if (!live) await notifySessionHoursChanged(tx, centerId, sessionId, now);
+    // FIX1 (D-FIX1-3): its online exam stays where it is, and its teacher is told so, mid-session too.
+    await notifyExamTimesKept(tx, { centerId, sessionId, actorUserId, now });
   }
 
   return {
@@ -527,7 +530,7 @@ export function sessionHoursView(
     centerShareValue: number | null;
     classGroup: { centerShareType: SessionCut["type"]; centerShareValue: number } | null;
   },
-  facts: { live: boolean; activePayments: number; canVoid: boolean; canChangeCut: boolean },
+  facts: { live: boolean; activePayments: number; canVoid: boolean; canChangeCut: boolean; exams: KeptExamTimes[] },
 ): SessionHoursView {
   const cut = facts.canChangeCut ? effectiveCut(session) : null;
   return {
@@ -541,5 +544,6 @@ export function sessionHoursView(
     ...(cut ? { price: session.priceSnapshot } : {}),
     activePayments: facts.activePayments,
     canVoid: facts.canVoid,
+    exams: facts.exams,
   };
 }
