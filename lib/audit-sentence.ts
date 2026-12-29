@@ -222,6 +222,7 @@ const SETTINGS_FIELDS: FieldSpec[] = [
 ];
 const PLAN_FIELDS: FieldSpec[] = [
   f("monthlyPrice", asMoney),
+  f("periodPrice", asMoney),
   f("cycle", asWord),
   f("customMonths", asNumber),
   f("billingDay", asNumber),
@@ -749,6 +750,9 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     variant: (row) => (row.entityType === "Organization" ? null : "premium"),
     values: (row, w) => (row.entityType === "Organization" ? {} : fromTo((value, words) => asMoney(value, words, null) ?? words.word("notSet"), "premiumMonthlyPrice")(row, w)),
     lines: (row, w) => (row.entityType === "Organization" ? (row.before ? changes(row, w, PLAN_FIELDS) : holds(row.after, w, PLAN_FIELDS)) : []),
+  },
+  "platform.billing.price.set": {
+    values: (row, w) => ({ what: w.word(`plan_${(row.entityId ?? "").replace("-", "_")}`), ...fromTo(asMoney, "price")(row, w) }),
   },
   "platform.branch.delete": {
     record: entity("branch"),

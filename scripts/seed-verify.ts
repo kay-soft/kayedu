@@ -105,7 +105,7 @@ import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
 import { accountRestriction } from "../lib/auth/account-status.ts";
 import { billingToday, premiumBilling } from "../lib/billing.ts";
-import { premiumPackagePrice } from "../lib/plans.ts";
+import { PLAN_PACKAGES, premiumPackagePrice } from "../lib/plans.ts";
 import { organizationStandings } from "../lib/db/billing.ts";
 import { premiumEndDay } from "../lib/auth/premium.ts";
 import {
@@ -1893,8 +1893,8 @@ async function main() {
     const notes = "Pays by bank transfer in the first week of each quarter. Contact: the Owner.";
     const now = new Date();
     const today = billingToday(now);
-    // BUG6 (D-BUG6-1): the prices are in lib/plans.ts, not in the database.
-    check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500", [1, 6, 12].map(premiumPackagePrice).join() === "18000,80000,150000");
+    // BUG6 (D-BUG6-1), re-decided by D-SUB-1: lib/plans.ts holds the defaults; the admin's own prices are in PlanPrice.
+    check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500 by default", [1, 6, 12].map((months) => premiumPackagePrice(PLAN_PACKAGES, months)).join() === "18000,80000,150000");
     const orgByName = async (name: string) => prisma.organization.findFirst({ where: { name, ownerUserId: null }, select: { id: true } });
     const [center60, nokhba, alAmal, futureSkills] = await Promise.all([
       orgByName("Center 60"),

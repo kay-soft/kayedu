@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Gift } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -53,6 +54,7 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
   const facts: { label: string; value: string }[] = row.plan
     ? [
         { label: t("plan.monthlyPrice"), value: formatMoney(row.plan.monthlyPrice, locale) },
+        ...(row.plan.periodPrice ? [{ label: t("plan.periodPrice"), value: formatMoney(row.plan.periodPrice, locale) }] : []),
         {
           label: t("plan.cycle"),
           value: `${tCycle(row.plan.cycle)} · ${t("monthsCount", { count: cycleMonths(row.plan.cycle, row.plan.customMonths) })}`,
@@ -72,6 +74,10 @@ export default async function AdminBillingOrganizationPage({ params }: { params:
         back={{ href: ROUTES.adminBilling, label: t("back") }}
         action={
           <RowActions>
+            <LinkButton href={ROUTES.adminBillingNewCenter(row.organizationId)} className="w-full sm:w-auto">
+              <Gift className="size-4" aria-hidden />
+              {row.plan ? t("give.renew") : t("give.open")}
+            </LinkButton>
             {row.next ? <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} /> : null}
             <BillingPlanButton organizationId={row.organizationId} organizationName={name} plan={row.plan} notes={notes} todayIso={todayIso} />
             {row.standing?.status === "OVERDUE" ? (

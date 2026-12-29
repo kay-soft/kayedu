@@ -228,7 +228,7 @@
     "workbooks": "Workbooks",
     "codes": "Codes",
     "myClasses": "Classes",
-    "billing": "Billing",
+    "billing": "Subscriptions",
     "announcements": "Announcements",
     "limits": "Limits",
     "performance": "Performance"
@@ -452,7 +452,10 @@
       "signOut": "Sign out"
     },
     "about": {
-      "link": "What is KayEdu?"
+      "link": "What is KayEdu?",
+      "plansTitle": "Want to subscribe?",
+      "plansCenter": "Plans for centers",
+      "plansTeacher": "Plans for teachers"
     },
     "acceptTerms": {
       "title": "Our terms have changed",
@@ -4900,7 +4903,7 @@
         "ARCHIVED": "It is closed for good."
       },
       "suspendedBy": "Suspended on {date} by {name}.",
-      "suspendedByBilling": "Suspended on {date} by {name}, from Billing.",
+      "suspendedByBilling": "Suspended on {date} by {name}, from Subscriptions.",
       "reasonWas": "Reason: {reason}",
       "otherTitle": "Other changes",
       "cancel": "Cancel",
@@ -5115,7 +5118,7 @@
     "subtitle": "How KayEdu is doing: money, people and activity across every branch.",
     "money": {
       "title": "KayEdu's money",
-      "description": "Plans and premium payments recorded on Billing.",
+      "description": "Plans and premium payments recorded on Subscriptions.",
       "collected": "Collected in {month}",
       "collectedHint": "Payments recorded: {count}",
       "expected": "Expected per month",
@@ -6015,7 +6018,8 @@
       "signIn": "Sign in",
       "register": "Create account",
       "dashboard": "Go to my dashboard",
-      "about": "What is KayEdu?"
+      "about": "What is KayEdu?",
+      "plans": "Plans"
     },
     "sessions": {
       "title": "Attend one session",
@@ -6029,7 +6033,6 @@
       "tagline": "KayEdu — the platform for education centers, in Arabic and English.",
       "about": "What is KayEdu?",
       "explore": "Explore classes",
-      "register": "Create an account",
       "terms": "Terms of Use",
       "privacy": "Privacy Policy",
       "contact": "Contact us"
@@ -6543,7 +6546,7 @@
     },
     "yearly": {
       "label": "Yearly plan",
-      "hintGrant": "Allows more workspaces until the end date (see Limits). A 12-month payment recorded on Billing marks it by itself.",
+      "hintGrant": "Allows more workspaces until the end date (see Limits). A 12-month payment recorded on Subscriptions marks it by itself.",
       "hintExtend": "Makes the premium yearly until the end date above. You can keep the current end date. Leave it empty to keep the plan as it is."
     }
   },
@@ -8616,16 +8619,16 @@
     }
   },
   "AdminBilling": {
-    "title": "Billing",
+    "title": "Subscriptions",
     "subtitle": "What each center and each premium teacher pays KayEdu, and who is due. Owners and teachers are reminded in the app; nothing is suspended automatically.",
-    "back": "Back to billing",
+    "back": "Back to subscriptions",
     "planLine": "{price}/month · {cycle}",
     "noPlan": "No plan",
     "branches": "{count, plural, one {# branch} other {# branches}}",
     "dueToday": "Due today",
     "dueIn": "{count, plural, one {in # day} other {in # days}}",
     "dueAgo": "{count, plural, one {# day ago} other {# days ago}}",
-    "noMatches": "Nothing with this status.",
+    "noMatches": "Nothing found.",
     "nothingPaid": "Nothing paid yet",
     "monthsCount": "{count, plural, one {# month} other {# months}}",
     "daysCount": "{count, plural, one {# day} other {# days}}",
@@ -8640,14 +8643,6 @@
       "none": "Nothing recorded this month",
       "organizations": "From centers",
       "premium": "From premium"
-    },
-    "filters": {
-      "open": "Filters",
-      "title": "Filter billing",
-      "done": "Done",
-      "reset": "Reset filters",
-      "status": "Status",
-      "anyStatus": "Any status"
     },
     "status": {
       "PAID_UP": "Paid up",
@@ -8712,7 +8707,9 @@
       "notes": "Internal notes",
       "notesHint": "KayEdu only — never shown to the center.",
       "save": "Save plan",
-      "saved": "Plan saved for {name}."
+      "saved": "Plan saved for {name}.",
+      "periodPrice": "Price for the whole period (EGP)",
+      "periodPriceHint": "Leave it empty to charge the monthly price times the months."
     },
     "payment": {
       "record": "Record payment",
@@ -8820,12 +8817,86 @@
       "notLater": "Premium already runs past this period. Reload and try again.",
       "dateInPast": "Choose today or a later date.",
       "dateTooFar": "Premium can end at most 2 years from today: a full yearly plan and one more plan. Choose a shorter package, or record this one later.",
-      "invalidMonths": "Choose 1, 6 or 12 months."
+      "invalidMonths": "Choose 1, 6 or 12 months.",
+      "payerRequired": "Choose who it is for.",
+      "invalidPackage": "Choose one of the packages.",
+      "aboveMonthly": "This is more than paying month by month. Lower it, or raise the one-month price."
     },
-    "packages": {
-      "label": "Premium prices",
-      "item": "{count, plural, one {# month} other {# months}}: {price}",
-      "open": "See plans"
+    "planLinePeriod": "{price} every {months, plural, one {# month} other {# months}}",
+    "tabs": {
+      "label": "Status",
+      "all": "All"
+    },
+    "search": {
+      "label": "Find a center or a teacher",
+      "placeholder": "A name, or a teacher's email",
+      "submit": "Search"
+    },
+    "prices": {
+      "title": "Prices",
+      "description": "What a new subscription costs, here and on What is KayEdu. A change shows on the website at once and never touches a subscription or a payment already recorded.",
+      "center": "Center",
+      "premium": "Premium teacher",
+      "edit": "Edit prices",
+      "open": "See them on the website",
+      "dialogTitle": "Edit prices",
+      "dialogDescription": "The price is for the whole package. The crossed-out price and the offer are worked out from the one-month price.",
+      "field": "{months, plural, one {# month} other {# months}} (EGP)",
+      "shown": "On the website:",
+      "noOffer": "No offer: it costs the same as paying month by month.",
+      "save": "Save prices",
+      "saved": "Prices saved. The website shows them now."
+    },
+    "give": {
+      "open": "Give a subscription",
+      "renew": "Renew or change",
+      "title": "Give a subscription",
+      "description": "Choose who it is for, the package, and whether it was paid.",
+      "who": "Who is it for?",
+      "kindLabel": "Who the subscription is for",
+      "center": "A center",
+      "teacher": "A teacher",
+      "centerLabel": "Center",
+      "centerPlaceholder": "Type a center's name",
+      "centerNone": "No center with this name.",
+      "clear": "Clear",
+      "show": "Show all centers",
+      "teacherLabel": "Find the teacher",
+      "teacherPlaceholder": "Name, phone or email",
+      "search": "Search",
+      "change": "Choose someone else",
+      "newCenter": "No subscription yet.",
+      "centerPaid": "Paid through {date}. The new one starts the day after.",
+      "centerDue": "Has a subscription. Its next payment is due on {date}, and the new one starts there.",
+      "teacherFree": "No premium now. It starts today.",
+      "teacherPremium": "Premium until {date}. The new package starts the day after.",
+      "package": "Package",
+      "price": "Price (EGP)",
+      "priceHintCenter": "The package's price. Change it for a special price: this center's renewals keep it.",
+      "priceHintTeacher": "The package's price. Change it if a different amount was paid.",
+      "startDay": "Starts on",
+      "paidTitle": "Payment",
+      "paid": "Paid now",
+      "paidHint": "Records the payment with it.",
+      "unpaid": "Not paid yet",
+      "unpaidHint": "The center is reminded in the app until you record its payment.",
+      "free": "Free of charge",
+      "freeHint": "Premium with no payment on record.",
+      "summary": "Summary",
+      "for": "For",
+      "choose": "Not chosen yet",
+      "covers": "Covers",
+      "coversValue": "{from} – {to}",
+      "firstDue": "First payment due",
+      "nextDue": "Next payment due",
+      "until": "Premium until",
+      "total": "To pay",
+      "received": "Paid",
+      "waiting": "Waiting for payment",
+      "noCharge": "Free",
+      "yearly": "This is a yearly plan: up to {count} private workspaces.",
+      "submit": "Give subscription",
+      "done": "The subscription is given."
     }
   },
   "PersonName": {
@@ -8907,7 +8978,10 @@
         "students": "Students",
         "parents": "Parents"
       },
-      "plans": "Plans and prices"
+      "seePlans": "See plans and prices",
+      "plansCenter": "Plans for centers",
+      "plansTeacher": "Plans for teachers",
+      "dashboard": "Go to my dashboard"
     },
     "subjects": {
       "physics": "Physics",
@@ -9021,7 +9095,12 @@
         "assessments": {
           "title": "Exams and homework",
           "body": "Multiple-choice questions marked for you, and essays you mark, at every branch and in your own classes."
-        }
+        },
+        "workbooks": {
+          "title": "Workbooks and codes",
+          "body": "Sell your own workbooks and online-session codes in your private classes, with stock and payments."
+        },
+        "plans": "Plans and prices"
       },
       "mock": {
         "label": "Illustration: a teacher's day across two branches",
@@ -9074,7 +9153,7 @@
     "parents": {
       "kicker": "For parents",
       "title": "Know where your child should be, and whether they were",
-      "lead": "Your child gives you a one-time code. Enter it once, and their timetable and attendance are in your own account.",
+      "lead": "Your child gives you a one-time code. Enter it once, and their timetable, attendance, payments and results are in your own account.",
       "features": {
         "code": {
           "title": "One code links a child",
@@ -9087,6 +9166,14 @@
         "attendance": {
           "title": "Their attendance",
           "body": "Present, late or absent — session by session."
+        },
+        "payments": {
+          "title": "What was paid",
+          "body": "What was paid for each session, and the workbooks and code cards bought for them."
+        },
+        "results": {
+          "title": "Exams and homework",
+          "body": "What is due, what they handed in, and the results they can see."
         },
         "children": {
           "title": "Several children, one account",
@@ -9142,7 +9229,7 @@
       "items": {
         "cost": {
           "q": "How much does KayEdu cost?",
-          "a": "A center pays one price for the month or for six months, every feature included, and its first month is free. Students and parents use KayEdu free. Teachers do too, with Premium as a paid extra. The prices are under Plans on this page."
+          "a": "A center pays by the month, or for six months at once at a lower price, with every feature included. Students and parents use KayEdu free. Teachers do too, with Premium as a paid extra, and a longer premium package costs less for each month. The prices are under Plans on this page."
         },
         "online": {
           "q": "Do students pay online?",
@@ -9166,7 +9253,7 @@
         },
         "parents": {
           "q": "How does a parent follow their child?",
-          "a": "The student, or the branch, makes a one-time code; the parent enters it in their own account and sees that child's timetable and attendance."
+          "a": "The student, or the branch, makes a one-time code; the parent enters it in their own account and sees that child's timetable, attendance, payments and results."
         },
         "install": {
           "q": "Do we need to install anything?",
@@ -9176,7 +9263,7 @@
     },
     "closing": {
       "title": "Ready when your center is",
-      "lead": "Create an account to look around, or explore the classes already on KayEdu.",
+      "lead": "See what it costs, or explore the classes already on KayEdu.",
       "contact": "Questions, or ready to set up your center?",
       "contactAction": "Contact us"
     },
@@ -9184,27 +9271,71 @@
       "kicker": "Plans",
       "title": "What KayEdu costs",
       "lead": "One price for a whole center, and one for a teacher who wants more. Students and parents pay nothing to KayEdu.",
-      "firstMonthFree": "First month free",
       "months": "{count, plural, one {# month} other {# months}}",
       "buy": "Contact KayEdu to buy",
       "buyLabel": "Contact KayEdu to buy: {plan}, {months}",
+      "crossedOut": "The crossed-out price is what the same months cost one by one. The lower price is for paying for all of them at once.",
       "howToPay": "You don't pay on this website. Write to KayEdu, and we agree on how you pay and when you start.",
       "center": {
         "title": "Center",
         "lead": "For an education center.",
+        "includedTitle": "Everything is included, with nothing extra to pay for:",
         "included": {
-          "everything": "Every feature: the desk, payments, teachers' shares, the timetable and reports",
-          "people": "Accounts for your staff, teachers, students and parents",
-          "free": "The first month is free"
+          "desk": "A fast desk: scan a card, take the payment and mark attendance",
+          "money": "Payments, discounts, refunds and expenses, with each side's share worked out for you",
+          "teachers": "Pay a teacher for a session in one step, with a printed slip",
+          "timetable": "Classes, rooms, extra sessions and holidays, with a warning before two sessions clash",
+          "reports": "Reports for each branch, or for all of them together",
+          "staff": "Staff roles, each with only the rights you allow",
+          "people": "Accounts for your staff, teachers, students and parents"
         }
       },
       "premium": {
         "title": "Premium teacher",
-        "lead": "For a teacher, whatever centers they work with. A free teacher account still shows sessions, students and earnings at every branch.",
+        "lead": "For a teacher, whatever centers they work with.",
+        "includedTitle": "Everything in the free teacher account, and:",
         "included": {
-          "assessments": "Exams and homework, at every branch and in your own classes",
+          "assessments": "Your own exams and homework, at every branch and in your own classes",
+          "marking": "Multiple choice marked for you, essays you mark yourself, and the results of each question",
           "assistants": "Assistants with only the rights you switch on",
-          "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with the 12-month plan"
+          "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with the 12-month plan",
+          "students": "In a workspace: your own students, sessions, attendance and payments, and a link students register with",
+          "workbooks": "Your own workbooks and online-session codes, sold in your workspace"
+        }
+      },
+      "free": {
+        "title": "What everyone else gets, free",
+        "lead": "Teachers, students and parents pay KayEdu nothing for these.",
+        "badge": "Free",
+        "teacher": {
+          "title": "Teacher",
+          "gets": {
+            "sessions": "Sessions, classes and a calendar for every center you teach at",
+            "students": "The students in each class and session",
+            "earnings": "What you earned, session by session and branch by branch",
+            "requests": "Ask a branch to open a class or add a session, and get its answer",
+            "notes": "A note for your students before a session"
+          }
+        },
+        "student": {
+          "title": "Student",
+          "gets": {
+            "find": "Find a class by subject, grade, day and branch",
+            "book": "Book one session, or enroll in the whole class",
+            "timetable": "All your sessions in one timetable and calendar",
+            "exams": "Take exams and homework online, and see your score",
+            "progress": "Your attendance and your progress"
+          }
+        },
+        "guardian": {
+          "title": "Parent",
+          "gets": {
+            "timetable": "Your child's timetable and calendar",
+            "attendance": "Their attendance, session by session",
+            "payments": "What was paid for them",
+            "exams": "Their exams and homework, and the results they can see",
+            "children": "All your children in one account"
+          }
         }
       }
     }
@@ -10839,6 +10970,7 @@
     "platform_announcement_unpublish": "{who} took down the announcement <a>{r}</a>, sent to {audience}",
     "platform_billing_plan_set": "{who} set the billing plan of <a>{r}</a>",
     "platform_billing_plan_set__premium": "{who} changed the monthly price of Premium from {from} to {to}",
+    "platform_billing_price_set": "{who} changed the price of {what} from {from} to {to}",
     "platform_branch_delete": "{who} deleted the branch <a>{r}</a>, which was {state}; it can be restored until {until}",
     "platform_branch_restore": "{who} restored the branch <a>{r}</a>",
     "platform_branch_pause": "{who} paused the branch from {from} to {to}",
@@ -11083,7 +11215,12 @@
       "lang_en": "English",
       "written": "Written",
       "empty": "Empty",
-      "noColor": "no colour"
+      "noColor": "no colour",
+      "plan_center_1": "the center plan for 1 month",
+      "plan_center_6": "the center plan for 6 months",
+      "plan_premium_1": "Premium for 1 month",
+      "plan_premium_6": "Premium for 6 months",
+      "plan_premium_12": "Premium for 12 months"
     },
     "gone": {
       "announcement": "(deleted announcement)",
@@ -11256,7 +11393,8 @@
       "parentPhone2": "Parent's second phone",
       "premiumYearlyUntil": "Yearly plan until",
       "windowStart": "Opens",
-      "windowEnd": "Closes"
+      "windowEnd": "Closes",
+      "periodPrice": "Price for the whole period"
     },
     "inText": {
       "price": "the price",
@@ -11396,7 +11534,6 @@
     "description": "Fill in what you can. We answer the way you choose.",
     "plan": "Package",
     "planNone": "A question about something else",
-    "planFreeMonth": "The first month is free.",
     "packages": {
       "center": "Center, {months, plural, one {# month} other {# months}} — {price}",
       "premium": "Premium teacher, {months, plural, one {# month} other {# months}} — {price}"
@@ -11467,7 +11604,8 @@
         "call": "Phone call",
         "email": "Email"
       }
-    }
+    },
+    "planSaving": "You save {amount} against paying month by month."
   },
   "SessionKindField": {
     "label": "Kind of session",
@@ -11499,5 +11637,12 @@
       "today": "Today",
       "next30": "Next 30 days"
     }
+  },
+  "PlanPrice": {
+    "months": "{count, plural, one {# month} other {# months}}",
+    "save": "Save {amount}",
+    "freeMonths": "{count, plural, one {# month free} other {# months free}}",
+    "before": "Before:",
+    "now": "Now:"
   }
 }

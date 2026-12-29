@@ -110,7 +110,7 @@ check("the public pages exist: the four Explore pages and /kayedu (Z14)", [
   "app/[locale]/(public)/explore/[slug]/teachers/[teacherUserId]/page.tsx",
 ].every((page) => PUBLIC_FILES.includes(page)));
 
-const ALLOWED_DB_IMPORTS = new Set(["@/lib/db/public-catalog", "@/lib/db/client"]);
+const ALLOWED_DB_IMPORTS = new Set(["@/lib/db/public-catalog", "@/lib/db/public-plans", "@/lib/db/client"]);
 const badImports: string[] = [];
 const directPrisma: string[] = [];
 for (const file of PUBLIC_FILES) {
@@ -364,11 +364,30 @@ const landing = code(LANDING_PAGE);
 check("ROUTES.kayedu is /kayedu", ROUTES.kayedu === "/kayedu");
 check("the page is prerendered: dynamic = \"error\" and setRequestLocale", /export const dynamic = "error"/.test(landing) && /setRequestLocale\(locale\)/.test(landing));
 check("the root layout sets the request locale from the URL (what lets a page be static)", /setRequestLocale\(locale\)/.test(rootLayout));
+// D-SUB-1: the prices KayEdu's admin sets are the one thing these pages read.
 const landingReads = LANDING_FILES.filter((file) =>
-  /from "(@\/lib\/(db|auth|supabase|notifications)\/[^"]*|next\/headers|@prisma\/client)"/.test(code(file)) ||
+  /from "(@\/lib\/(db(?!\/public-plans")|auth|supabase|notifications)\/[^"]*|next\/headers|@prisma\/client)"/.test(code(file)) ||
   /\b(getCurrentUser|getAppIdentity|getAuthUser|getTenantContext|cookies|headers)\(/.test(code(file)),
 );
-check("no /kayedu file reads data, a session, cookies or headers", landingReads.length === 0, landingReads.join(", "));
+check("no /kayedu file reads a session, cookies, headers or any data but the public prices", landingReads.length === 0, landingReads.join(", "));
+const publicPlansSource = code("lib/db/public-plans.ts");
+check("SUB: the public prices are read by one function that reads the prices only", /loadPlans\(/.test(publicPlansSource) && !/\.(findMany|findFirst|findUnique|count|aggregate)\(/.test(publicPlansSource));
+check(
+  "SUB: /kayedu and /contact are made again when a price is saved, and every few minutes",
+  [LANDING_PAGE, "app/[locale]/(landing)/contact/page.tsx"].every((page) => /export const revalidate = \d+/.test(code(page)) && /await publicPlans\(\)|publicPlans\(\)\]/.test(code(page))) &&
+    /\[ROUTES\.kayedu, ROUTES\.contact\]/.test(code("app/[locale]/(admin)/admin/billing/actions.ts")),
+);
+const signedInRoute = code("app/api/signed-in/route.ts");
+check(
+  "SUB: a page made once for everyone asks the browser whether it is signed in, and the answer is yes or no only",
+  /<SessionSwitch\b/.test(code("components/explore/public-shell.tsx")) && /json\(\{ signedIn: Boolean\(/.test(signedInRoute) && /no-store/.test(signedInRoute) && !/prisma|\bid\b|email|phone|name/i.test(signedInRoute.replace(/import .*/g, "")),
+);
+check(
+  "SUB: the public header, the top of What is KayEdu and the sign-up page lead straight to the plans",
+  /ROUTES\.plans\b/.test(code("components/explore/public-shell.tsx")) && /ROUTES\.plans\b/.test(code("components/landing/landing-sections.tsx")) && /<PlansLinks\b/.test(code("app/[locale]/(auth)/register/page.tsx")) &&
+    ["center", "premium"].every((audience) => code("components/shared/plans-links.tsx").includes(`ROUTES.plansOf("${audience}")`)) && /id=\{`plans-\$\{audience\}`\}/.test(code("components/landing/plans-section.tsx")),
+);
+check("SUB: the public footer does not repeat Create account", !/ROUTES\.register/.test(code("components/explore/public-footer.tsx")));
 check("the page renders the public shell without a session (signedIn={null})", /<PublicShell signedIn=\{null\}/.test(landing));
 check(
   "its metadata has a title, a description and the share image",

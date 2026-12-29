@@ -156,7 +156,8 @@ import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
 import { premiumPlanCases } from "./lib/bug6-cases.ts";
-import { plansFor } from "../lib/plans.ts";
+import { subscriptionCases } from "./lib/subscription-cases.ts";
+import { PLAN_PACKAGES, plansFor } from "../lib/plans.ts";
 import {
   BILLING_AUDIT_ACTIONS,
   billingOverview,
@@ -2187,7 +2188,7 @@ async function checkBilling(adminId: string) {
   // ── 12g. Premium payments extend premium through the W6 writer ────────────
   // BUG6 old → new (the premium price: "one price times months" → "the packages in lib/plans.ts").
   check("The premium packages are 1, 6 and 12 months at EGP 180, 800 and 1,500",
-    JSON.stringify(plansFor("premium").map((plan) => [plan.months, plan.price])) === "[[1,18000],[6,80000],[12,150000]]");
+    JSON.stringify(plansFor(PLAN_PACKAGES, "premium").map((plan) => [plan.months, plan.price])) === "[[1,18000],[6,80000],[12,150000]]");
   const granted = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "INSTAPAY", reference: null, paidAt: today }, now });
   const afterGrant = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   const expectedTo = shiftDay(addMonthsToDay(today, 1), -1);
@@ -2219,6 +2220,7 @@ async function checkBilling(adminId: string) {
   check("The teacher's history lists both payments (one voided) and paid through = the live one's end",
     detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
   await premiumPlanCases(prisma, check, { adminId, run: "admin-check-premium", now });
+  await subscriptionCases(prisma, check, { adminId, teacherId: teacher.id, organizationId: bareOrganizationId, organizationName: Y21_BARE_ORG_NAME, now });
 
   // ── 12h. The collected total: live payments in the month, voided ones out ─
   const month = today.slice(0, 7);
@@ -2235,9 +2237,9 @@ async function checkBilling(adminId: string) {
   const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
   const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every billing action starts with requirePlatformAdmin()",
-    billingExports.length === 5 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.length === 8 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     billingExports.map(([, name]) => name).join(", "));
-  for (const page of ["billing/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
+  for (const page of ["billing/page.tsx", "billing/new/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
     check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
   }

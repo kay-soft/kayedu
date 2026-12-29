@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 
 import { Link } from "@/lib/i18n/navigation";
 import { PublicFooter } from "@/components/explore/public-footer";
+import { SessionSwitch } from "@/components/explore/session-switch";
 import { LinkButton } from "@/components/shared/link-button";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -16,14 +17,15 @@ const PUBLIC_WIDE = "2xl:max-w-7xl 3xl:max-w-[100rem] 4xl:max-w-[128rem]";
 /**
  * The public shell (F5, docs/04 §11.24): the chrome of the Explore pages a
  * guest browses without an account — the KayEdu mark, What is KayEdu? (Z14),
- * Explore, the language toggle, and Sign in / Create account (or "Go to my
+ * Explore, Plans, the language toggle, and Sign in / Create account (or "Go to my
  * dashboard" for someone already signed in, which goes through `/` and so
  * lands exactly where it always did) — and the footer (Z14). Below `md` the
  * header is two rows (mark, What is KayEdu? and the toggle, then the nav full
  * width), so nothing is squeezed under 44px at 375px.
  *
  * Z14 (D-Z14): `signedIn` is `null` on a page rendered once for everyone (the
- * static `/kayedu`) — it reads no session, so it shows the guest links.
+ * static `/kayedu`) — it reads no session, so it starts with the guest links
+ * and the browser asks whether to show "Go to my dashboard" (`SessionSwitch`).
  * `bleed` hands the page the full width (its own bands set their columns);
  * `onKayEdu` marks What is KayEdu? as the page you are on.
  */
@@ -39,6 +41,21 @@ export async function PublicShell({
   children: ReactNode;
 }) {
   const t = await getTranslations("Explore.shell");
+  const member = (
+    <LinkButton href="/" variant="default">
+      {t("dashboard")}
+    </LinkButton>
+  );
+  const guest = (
+    <span className="flex items-center gap-1 md:gap-2">
+      <LinkButton href={ROUTES.login} variant="ghost" className="px-2 md:px-3">
+        {t("signIn")}
+      </LinkButton>
+      <LinkButton href={ROUTES.register} variant="default" className="px-3 md:px-4">
+        {t("register")}
+      </LinkButton>
+    </span>
+  );
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
@@ -69,23 +86,15 @@ export async function PublicShell({
             aria-label={t("nav")}
             className="flex w-full items-center justify-between gap-2 md:w-auto md:flex-1 md:justify-end"
           >
-            <LinkButton href={ROUTES.explore} variant="ghost" className="md:me-auto">
-              {t("explore")}
-            </LinkButton>
-            {signedIn ? (
-              <LinkButton href="/" variant="default">
-                {t("dashboard")}
+            <span className="flex items-center md:me-auto">
+              <LinkButton href={ROUTES.explore} variant="ghost" className="px-2 md:px-3">
+                {t("explore")}
               </LinkButton>
-            ) : (
-              <span className="flex items-center gap-2">
-                <LinkButton href={ROUTES.login} variant="ghost">
-                  {t("signIn")}
-                </LinkButton>
-                <LinkButton href={ROUTES.register} variant="default">
-                  {t("register")}
-                </LinkButton>
-              </span>
-            )}
+              <LinkButton href={ROUTES.plans} variant="ghost" className="px-2 md:px-3">
+                {t("plans")}
+              </LinkButton>
+            </span>
+            {signedIn === null ? <SessionSwitch guest={guest} member={member} /> : signedIn ? member : guest}
           </nav>
         </div>
       </header>
@@ -98,7 +107,7 @@ export async function PublicShell({
         </main>
       )}
 
-      <PublicFooter signedIn={signedIn} className={bleed ? undefined : PUBLIC_WIDE} />
+      <PublicFooter className={bleed ? undefined : PUBLIC_WIDE} />
     </div>
   );
 }

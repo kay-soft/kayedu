@@ -1593,6 +1593,10 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 **Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:account`, `check:public`, and on a local database `check:permissions` pass.
 
+#### SUB — Prices, offers and subscriptions (29 Dec 2026)
+
+Asked for after BUG10, outside `docs/BUGS-batch.md`; decisions D-SUB-1…6 (`docs/00` §5.1). Migration `20270105090000_plan_prices` (adds only): apply it **before** the code. Gates: `check:admin` (`subscriptionCases`), `check:public`, `check:audit-retention`.
+
 #### BUG10 — The center's Schedule (29 Dec 2026)
 
 Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG10-1…15.

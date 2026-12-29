@@ -1,10 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getLocale } from "next-intl/server";
 
 import type { BillingActionState } from "@/app/[locale]/(admin)/admin/billing/action-state";
+import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { billingToday } from "@/lib/billing";
+import { branchName } from "@/lib/branch-name";
 import {
+  billingOverview,
+  giveOrganizationSubscription,
+  givePremiumSubscription,
   recordOrganizationPayment,
   recordPremiumPayment,
   setOrganizationBillingPlan,
@@ -13,14 +20,20 @@ import {
   type BillingWriteError,
 } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
+import { setPlanPrices } from "@/lib/db/plan-prices";
+import { displayName } from "@/lib/person-name";
 import { ROUTES } from "@/lib/routes";
+import { localeSchema } from "@/lib/validation/auth";
+import { parseActionArgs, searchArgs } from "@/lib/validation/action-args";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   billingOrganizationPaymentSchema,
   billingPlanSchema,
   billingPremiumPaymentSchema,
+  billingSubscriptionSchema,
   billingSuspendSchema,
   billingVoidSchema,
+  planPricesSchema,
 } from "@/lib/validation/billing";
 
 /**
@@ -32,6 +45,57 @@ import {
  * branch's lifecycle state except the explicit Suspend shortcut.
  */
 
+/** The type-ahead over the page: up to 8 centers and teachers, each opening its billing page. */
+export async function searchBillingAction(query: string): Promise<TypeAheadResult[]> {
+  const admin = await requirePlatformAdmin();
+  const args = parseActionArgs(searchArgs, [query]);
+  if (!args || args[0].trim().length < 2) return [];
+  const locale = await getLocale();
+  const found = await billingOverview(prisma, { actorUserId: admin.id, status: null, month: billingToday().slice(0, 7), query: args[0] });
+  if (!found.ok) return [];
+  return [
+    ...found.overview.organizations.map((row) => ({ id: row.organizationId, primary: branchName(row, locale), href: ROUTES.adminBillingOrganization(row.organizationId) })),
+    ...found.overview.teachers.map((row) => ({ id: row.userId, primary: displayName(row, locale), secondary: row.email ?? undefined, href: ROUTES.adminBillingTeacher(row.userId) })),
+  ].slice(0, 8);
+}
+
+/**
+ * Gives a center or a teacher a package (D-SUB-4): the plan or the premium, and
+ * the payment when it was paid, in one transaction.
+ */
+export async function giveSubscriptionAction(_state: BillingActionState, formData: FormData): Promise<BillingActionState> {
+  const admin = await requirePlatformAdmin();
+  const parsed = billingSubscriptionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, kind, payerId, price, startDay, paid, method, reference, paidAt } = parsed.data;
+  const payment = paid === "yes" ? { method: method!, reference, paidAt: paidAt! } : null;
+  const given = { actorUserId: admin.id, package: parsed.data.package, price, payment };
+  const result =
+    kind === "center"
+      ? await giveOrganizationSubscription(prisma, { ...given, organizationId: payerId, startDay })
+      : await givePremiumSubscription(prisma, { ...given, userId: payerId });
+  if (!result.ok) {
+    const field = SUBSCRIPTION_FIELD_OF[result.error];
+    return field ? { fieldErrors: { [field]: result.error } } : { error: result.error };
+  }
+  const href = kind === "center" ? ROUTES.adminBillingOrganization(payerId) : ROUTES.adminBillingTeacher(payerId);
+  refresh(locale, href, ...(kind === "teacher" ? [ROUTES.adminTeachers, ROUTES.adminUser(payerId)] : []));
+  return { status: "given", href };
+}
+
+/** Saves the packages' prices (D-SUB-1), and makes the two public pages that show them again at once. */
+export async function setPlanPricesAction(_state: BillingActionState, formData: FormData): Promise<BillingActionState> {
+  const admin = await requirePlatformAdmin();
+  const parsed = planPricesSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, ...prices } = parsed.data;
+  const result = await setPlanPrices(prisma, { actorUserId: admin.id, prices });
+  if (!result.ok) return result.error === "invalidPrices" ? { fieldErrors: { ...result.prices } } : { error: result.error };
+  refresh(locale, ROUTES.adminPlatform);
+  for (const each of localeSchema.options) for (const page of [ROUTES.kayedu, ROUTES.contact]) revalidatePath(`/${each}${page}`);
+  return { status: "pricesSaved" };
+}
+
 /** Refusals that belong under a field rather than at the top of the form. */
 const FIELD_OF: Partial<Record<BillingWriteError, string>> = {
   invalidAmount: "amount",
@@ -42,6 +106,16 @@ const FIELD_OF: Partial<Record<BillingWriteError, string>> = {
   invalidReason: "reason",
   dateTooFar: "months",
   invalidMonths: "months",
+};
+
+/** The same for Give a subscription, whose period is worked out and has no field. */
+const SUBSCRIPTION_FIELD_OF: Partial<Record<BillingWriteError, string>> = {
+  invalidPackage: "package",
+  dateTooFar: "package",
+  invalidAmount: "price",
+  invalidPlan: "price",
+  invalidDate: "startDay",
+  paidInFuture: "paidAt",
 };
 
 function refused(error: BillingWriteError): BillingActionState {

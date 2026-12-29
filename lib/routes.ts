@@ -73,6 +73,8 @@ export const ROUTES = {
   kayedu: "/kayedu",
   /** BUG6: its Plans section, and KayEdu's contact page — `contactAbout` opens it with a package chosen. */
   plans: "/kayedu#plans",
+  /** Straight to one card of the Plans section. */
+  plansOf: (audience: "center" | "premium") => `/kayedu#plans-${audience}`,
   contact: "/contact",
   contactAbout: (plan: PlanKey) => `/contact?plan=${plan}`,
   // GO1 (D-GO1-1): the Terms of Use and the Privacy Policy — public, static, printable.
@@ -293,6 +295,10 @@ export const ROUTES = {
   // Y21 (D-Y21): KayEdu's billing — every organization and premium teacher,
   // and one payer's plan and payment history.
   adminBilling: "/admin/billing",
+  // D-SUB-4: give a center or a teacher a package. `center` / `teacher` is already chosen.
+  adminBillingNew: "/admin/billing/new",
+  adminBillingNewCenter: (id: string) => `/admin/billing/new?center=${encodeURIComponent(id)}`,
+  adminBillingNewTeacher: (id: string) => `/admin/billing/new?teacher=${encodeURIComponent(id)}`,
   adminBillingOrganization: (id: string) => `/admin/billing/organizations/${encodeURIComponent(id)}`,
   adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
   // Y22 (D-Y22): KayEdu's announcements to the platform's people.

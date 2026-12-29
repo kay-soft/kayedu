@@ -4031,6 +4031,9 @@ model OrganizationBilling {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   monthlyPrice   Int
+  // One price for the whole period (six months at once), when it is not the
+  // monthly price times the months. Never on a MONTHLY plan (CHECK).
+  periodPrice    Int?
   cycle          BillingCycle
   customMonths   Int?
   billingDay     Int
@@ -4083,11 +4086,24 @@ model PlatformPayment {
 // "Record premium payment" (months × price, the amount editable).
 model PlatformSetting {
   id                  Int      @id @default(1)
-  // DEPRECATED since BUG6 (D-BUG6-1): the packages live in lib/plans.ts. Kept
-  // for the rows older audit entries describe; nothing reads or writes it.
+  // DEPRECATED since BUG6 (D-BUG6-1): each package's price is lib/plans.ts and
+  // PlanPrice now. Kept for the rows older audit entries describe; nothing
+  // reads or writes it.
   premiumMonthlyPrice Int?
   updatedById         String?
   updatedAt           DateTime @updatedAt
+}
+
+// A package's price the platform admin changed (D-SUB-1): the key is the one in
+// lib/plans.ts, the price is piastres for the whole period. No row = the
+// default in lib/plans.ts. Written only by lib/db/plan-prices.ts, audited
+// `platform.billing.price.set`. A new price never changes a payment or a
+// subscription already given.
+model PlanPrice {
+  key         String   @id
+  price       Int
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }
 
 // ─────────────────────────────────────────────────────────────

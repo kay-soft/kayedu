@@ -18,6 +18,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -30,7 +31,7 @@ import {
 } from "@/lib/billing";
 import { formatDay, formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
-import { PREMIUM_PACKAGE_MONTHS, YEARLY_PLAN_MONTHS, premiumPackagePrice } from "@/lib/plans";
+import { PREMIUM_PACKAGE_MONTHS, YEARLY_PLAN_MONTHS, premiumPackagePrice, type Plans } from "@/lib/plans";
 import { dayMarker } from "@/lib/scheduling";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
@@ -162,6 +163,16 @@ function BillingPlanDialog({
           {cycle === "CUSTOM" ? (
             <Field id="plan-custom" label={t("customMonths")} hint={t("monthsHint", { max: BILLING_LIMITS.monthsMax })} error={err("customMonths")}>
               <Input id="plan-custom" name="customMonths" inputMode="numeric" autoComplete="off" defaultValue={plan?.customMonths ?? ""} />
+            </Field>
+          ) : null}
+          {cycle !== "MONTHLY" ? (
+            <Field id="plan-period-price" label={t("periodPrice")} optional hint={t("periodPriceHint")} error={err("periodPrice")}>
+              <MoneyInput
+                id="plan-period-price"
+                name="periodPrice"
+                autoComplete="off"
+                defaultValue={plan?.periodPrice ? piastresToInputValue(plan.periodPrice) : ""}
+              />
             </Field>
           ) : null}
           <Field id="plan-day" label={t("billingDay")} hint={t("billingDayHint")} error={err("billingDay")}>
@@ -338,12 +349,15 @@ export function RecordPremiumPaymentButton({
   teacherName,
   premiumUntilIso,
   todayIso,
+  plans,
   compact,
 }: {
   userId: string;
   teacherName: string;
   premiumUntilIso: string | null;
   todayIso: string;
+  /** The packages at the prices in force. */
+  plans: Plans;
   compact?: boolean;
 }) {
   const t = useTranslations("AdminBilling.premiumPayment");
@@ -356,7 +370,7 @@ export function RecordPremiumPaymentButton({
         </Button>
       )}
       render={(dialog) => (
-        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} todayIso={todayIso} />
+        <PremiumPaymentDialog {...dialog} userId={userId} teacherName={teacherName} premiumUntilIso={premiumUntilIso} todayIso={todayIso} plans={plans} />
       )}
     />
   );
@@ -369,15 +383,16 @@ function PremiumPaymentDialog({
   teacherName,
   premiumUntilIso,
   todayIso,
-}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; todayIso: string }) {
+  plans,
+}: Dialog & { userId: string; teacherName: string; premiumUntilIso: string | null; todayIso: string; plans: Plans }) {
   const t = useTranslations("AdminBilling.premiumPayment");
   const tShared = useTranslations("Shared");
   const errorText = useErrorText();
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(recordPremiumPaymentAction, IDLE_BILLING_STATE);
   const [months, setMonths] = useState("1");
-  // The package's price (lib/plans.ts), until the admin types what was really paid.
-  const packageAmount = (value: string) => piastresToInputValue(premiumPackagePrice(Number(value)) ?? 0);
+  // The package's price in force, until the admin types what was really paid.
+  const packageAmount = (value: string) => piastresToInputValue(premiumPackagePrice(plans, Number(value)) ?? 0);
   const [amount, setAmount] = useState(packageAmount("1"));
   const [edited, setEdited] = useState(false);
   useActionFeedback(state, { success: () => t("recorded", { name: teacherName }) });
@@ -417,7 +432,7 @@ function PremiumPaymentDialog({
                   {t("monthsOption", {
                     count: value,
                     formatted: formatNumber(value, locale),
-                    price: formatMoney(premiumPackagePrice(value) ?? 0, locale),
+                    price: formatMoney(premiumPackagePrice(plans, value) ?? 0, locale),
                   })}
                 </option>
               ))}

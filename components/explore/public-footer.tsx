@@ -8,11 +8,11 @@ import { cn } from "@/lib/utils";
 /**
  * The foot of every public page (Z14, D-Z14 — Explore and `/kayedu`): the
  * KayEdu mark with one line on what it is, and its links — What is KayEdu?,
- * Explore classes, Create an account (left out for someone signed in), Contact
- * us (BUG6), and the Terms of Use and the Privacy Policy (GO1). Not printed.
- * Static: it reads nothing.
+ * Explore classes, Contact us (BUG6), and the Terms of Use and the Privacy
+ * Policy (GO1). Create an account is in the header only. Not printed. Static:
+ * it reads nothing.
  */
-export async function PublicFooter({ signedIn, className }: { signedIn: boolean | null; className?: string }) {
+export async function PublicFooter({ className }: { className?: string }) {
   const t = await getTranslations("Explore.footer");
 
   return (
@@ -29,11 +29,6 @@ export async function PublicFooter({ signedIn, className }: { signedIn: boolean 
           <LinkButton href={ROUTES.explore} variant="ghost" className="px-3">
             {t("explore")}
           </LinkButton>
-          {signedIn ? null : (
-            <LinkButton href={ROUTES.register} variant="ghost" className="px-3">
-              {t("register")}
-            </LinkButton>
-          )}
           <LinkButton href={ROUTES.contact} variant="ghost" className="px-3">
             {t("contact")}
           </LinkButton>

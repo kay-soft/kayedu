@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Gift } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -17,6 +18,7 @@ import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { billingToday } from "@/lib/billing";
 import { teacherBillingDetail } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
+import { loadPlans } from "@/lib/db/plan-prices";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 
@@ -27,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * One account's premium billing (Y21, D-Y21): premium today, paid through,
- * Record premium payment (a package of lib/plans.ts, which extends premium
+ * Record premium payment (a package at its price in force, which extends premium
  * through the W6 writer), and every premium payment — voided ones kept and
  * marked. Platform admin only.
  */
@@ -39,7 +41,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
   const result = await teacherBillingDetail(prisma, { actorUserId: admin.id, userId: id, now });
   if (!result.ok || !result.detail) notFound();
   const { row, payments } = result.detail;
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("AdminBilling")]);
+  const [locale, t, plans] = await Promise.all([getLocale(), getTranslations("AdminBilling"), loadPlans(prisma)]);
   const name = displayName(row, locale);
 
   return (
@@ -57,11 +59,16 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
         }
         action={
           <RowActions>
+            <LinkButton href={ROUTES.adminBillingNewTeacher(row.userId)} className="w-full sm:w-auto">
+              <Gift className="size-4" aria-hidden />
+              {t("give.open")}
+            </LinkButton>
             <RecordPremiumPaymentButton
               userId={row.userId}
               teacherName={name}
               premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
               todayIso={todayIso}
+              plans={plans}
             />
             <LinkButton href={ROUTES.adminUser(row.userId)} className="w-full sm:w-auto">
               {t("teacherPage.openUser")}

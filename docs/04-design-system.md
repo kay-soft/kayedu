@@ -1249,7 +1249,7 @@ A form dialog is a full-screen sheet below `sm`; only `narrow` is a bottom sheet
 
 ### 11.52 Billing (Y21 — D-Y21)
 
-- **`/admin/billing`** — `PageHeader`, then **Collected in <month>** (a `PageSection` whose action is a soft previous / "This month" / next-month row — the chevrons follow the reading direction, next is disabled at the current month) over a three-card `StatGrid` (Collected with "n payments" · From centers · From premium; a zero month uses the quiet `zero` figure). A one-line card **Premium price per month** ("EGP 500 a month" or "No premium price set — …") with **Set / Edit price** (outline, compact from `md`). One `ListFilters` (**Status**: Overdue · Due · Due soon · Paid up · No plan; a sheet below `md`) above two `PageSection`s, each one card with the list pattern (§5 "List" — a stacked card below `md`, a row from `md` with a `ListHeader`): *(BUG6: that card lists the packages instead, read only, with **See plans**.)*
+- **`/admin/billing`** — `PageHeader`, then **Collected in <month>** (a `PageSection` whose action is a soft previous / "This month" / next-month row — the chevrons follow the reading direction, next is disabled at the current month) over a three-card `StatGrid` (Collected with "n payments" · From centers · From premium; a zero month uses the quiet `zero` figure). A one-line card **Premium price per month** ("EGP 500 a month" or "No premium price set — …") with **Set / Edit price** (outline, compact from `md`). One `ListFilters` (**Status**: Overdue · Due · Due soon · Paid up · No plan; a sheet below `md`) above two `PageSection`s, each one card with the list pattern (§5 "List" — a stacked card below `md`, a row from `md` with a `ListHeader`): *(Now: Prices, search, tabs and Give a subscription — §27.)*
   - **Centers** — Center (a brand link to its billing page; a muted "EGP 1,500/month · Monthly · 2 branches" line) · Paid through · Next due ("5 Jan 2027 · EGP 1,500" and a muted "in 4 days" / "Due today" / "8 days ago") · Status · actions (**Record payment** — or **Set plan** with no plan — and, on an Overdue row only, **Suspend**: outline in the danger tone, `border-danger/30 text-danger-fg`). Actions are full width stacked below `md`, 40px inline from `md`.
   - **Premium teachers** — Teacher (link; the email under it, `dir="ltr"`) · Premium until (the last day and its distance) · Paid through ("No payment yet") · Status · **Record premium payment**. A muted hint under the list says who appears here.
   - **Status badges** follow the fixed semantics (§2): **Paid up** success, **Due soon** info (upcoming), **Due** warning (pending), **Overdue** danger, **No plan** neutral — always a word, never colour alone. Most urgent rows first.
@@ -1672,7 +1672,7 @@ A field nobody filled in says **This field is required**. "No longer available" 
 
 ### 20.1 Plans and Contact us (BUG6)
 
-- **Plans** — a band of `/kayedu` (`#plans`, `PlanCards`): two cards, Center and Premium teacher, side by side from `lg`. Each has its icon, its name with a green **First month free** badge where it is true, what is included with check marks, then one bordered row for each package: the months in 14px muted over the price in 20px bold with tabular digits, and **Contact KayEdu to buy** at the end edge, full width under the price below `sm`. No package is marked as better than another. Under the cards, one line says that nobody pays on the site.
+- **Plans** — a band of `/kayedu` (`#plans`, `PlanCards`): two cards, Center and Premium teacher, side by side from `lg`. Each has its icon, its name, what is included with check marks, then one bordered row for each package: `PlanPrice` (§27.1), and **Contact KayEdu to buy** at the end edge, full width under the price below `sm`. No package is marked as better than another. Under the cards, one line says that the crossed-out price is the months one by one, one that nobody pays on the site, and three smaller cards say what a teacher, a student and a parent get for nothing.
 - **Contact us** (`/contact`) — `PageHeader` in the public shell, then two cards beside a 20rem aside from `lg`. **Your details:** the package, name and phone, the center's name for a center's package only, how to pay and when to start for a package only, how to reach them, the email, a note. **Send it:** the message as it will be sent, in a read-only box, then the three buttons, the email app first (primary), the other two outline; full width below `sm`. What happens next is said under them, aloud too. The aside shows the address as text and says that KayEdu stores nothing from the form.
 - **`ContactKayEduLink`** — the button under every sentence that says to contact KayEdu about premium: outline, an envelope, 44px, full width on a phone; **See plans** beside it, ghost, where the reader may not know the prices yet.
 - **`AssessmentPremiumNotice`** — why making exams is locked: an amber box with a lock, one title, what stays, and the two links. It stands on top of the list, in place of the builder, and above a draft, which is shown read only. Beside it stay the **Delete draft** card, and on a published one that is open the **Extend** card. An assistant sees a one-line amber message in its place (their teacher has no premium now), and a list without New, Results or Review; the shell's nav is then **Exams & homework** alone.
@@ -1799,3 +1799,23 @@ Each of the two charts is one Tab stop (`useTimeGrid`). Left and Right go by tim
 ### 26.5 The wall (D-BUG10-10)
 
 `/schedule/print`: A4 landscape, a row for each room and a column for each of seven days, black on white, the shared `PrintToolbar`. A session never breaks across two pages, and the days are repeated at the top of each page.
+
+---
+
+## 27. Prices and subscriptions (D-SUB)
+
+### 27.1 A price with an offer
+
+`PlanPrice` (`components/shared/plan-price.tsx`), the same on the website and in the admin: the months in 14px muted with a `success` badge ("1 month free", "Save EGP 280"); under it the full price in an `<s>`, muted, and the real one bold in `text-success-fg`. A screen reader hears "before" and "now". With no saving: the price alone, in the primary text colour. Two sizes, `lg` and `sm`.
+
+### 27.2 Subscriptions (`/admin/billing`)
+
+**Give a subscription** is the page's primary action. **Prices** lists every package as `PlanPrice` for centers and for teachers, with **See it on the website** and **Edit prices**: one dialog, a `MoneyInput` for each package beside what the website will show while it is typed; Save stays off while a longer package costs more than its months. Below, a `TypeAheadSearch` by name and `QueueTabs` by status, each with its count. A center with no plan has **Give a subscription** in its row; Set plan by hand is on its own page.
+
+### 27.3 Give a subscription (`/admin/billing/new`)
+
+Three cards: **who** (a segmented Center / Teacher, a `Combobox` of centers or a search of teachers, and one line on what they have now), **which package** (whole-card radios) and **was it paid** (two whole-card radios, then the price and the payment's details only when they matter). The **summary** stands beside them from `lg`, sticky, and under them below: the price, the days it covers, the next due day, the amount, and the one button. It changes as the form does.
+
+### 27.4 The public header
+
+Explore and **Plans** at the start; Sign in and Create account at the end, or **Go to my dashboard** once the browser knows (`SessionSwitch`). The hero of What is KayEdu leads with **See plans**, and its row of links has the centers' and the teachers' plans.

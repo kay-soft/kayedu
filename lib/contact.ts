@@ -1,6 +1,6 @@
 import { formatDate, formatMoney } from "./format.ts";
 import { formatPhone, normalizePhone } from "./phone.ts";
-import { planByKey, type PlanKey } from "./plans.ts";
+import { planAudience, planByKey, type PlanKey, type Plans } from "./plans.ts";
 import { dayMarker } from "./scheduling.ts";
 
 /**
@@ -48,7 +48,7 @@ export function contactErrors(details: ContactDetails): Partial<Record<"name" | 
 }
 
 export function isCenterPlan(plan: PlanKey | null): boolean {
-  return plan !== null && planByKey(plan).audience === "center";
+  return plan !== null && planAudience(plan) === "center";
 }
 
 /** One line of text, whatever was pasted into a one-line field. */
@@ -58,9 +58,9 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 export type ContactWords = (key: string, values?: Record<string, string | number>) => string;
 
 /** The subject and the body, in the page's language. Only what was filled in is written. */
-export function contactMessage(details: ContactDetails, words: ContactWords, locale: string): { subject: string; body: string } {
+export function contactMessage(details: ContactDetails, plans: Plans, words: ContactWords, locale: string): { subject: string; body: string } {
   const name = oneLine(details.name);
-  const plan = details.plan ? planByKey(details.plan) : null;
+  const plan = details.plan ? planByKey(plans, details.plan) : null;
   const packageName = plan
     ? words(`package.${plan.audience}`, { months: plan.months, price: formatMoney(plan.price, locale) })
     : null;

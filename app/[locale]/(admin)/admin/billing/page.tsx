@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
-import { ChevronLeft, ChevronRight, ReceiptText, SearchX, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Gift, ReceiptText, SearchX, Sparkles } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { BillingFilters } from "@/app/[locale]/(admin)/admin/billing/billing-filters";
+import { searchBillingAction } from "@/app/[locale]/(admin)/admin/billing/actions";
 import {
-  BillingPlanButton,
   RecordOrganizationPaymentButton,
   RecordPremiumPaymentButton,
   SuspendOrganizationButton,
 } from "@/app/[locale]/(admin)/admin/billing/billing-dialogs";
 import { BillingStatusBadge, DueDistance, billingDayLabel } from "@/app/[locale]/(admin)/admin/billing/billing-parts";
+import { EditPricesButton } from "@/app/[locale]/(admin)/admin/billing/plan-prices";
+import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { ListHeader, ListTable } from "@/components/shared/list-header";
 import { Ltr } from "@/components/shared/ltr";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
+import { PlanPrice } from "@/components/shared/plan-price";
+import { QueueTabs } from "@/components/shared/queue-tabs";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
@@ -23,11 +26,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { addMonthsToDay, billingToday, cycleMonths } from "@/lib/billing";
 import { branchName } from "@/lib/branch-name";
-import { billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
+import { BILLING_STATUS_FILTERS, billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
-import { formatMoney, formatMonthYear, formatNumber } from "@/lib/format";
+import { loadPlans } from "@/lib/db/plan-prices";
+import { formatMoney, formatMonthYear } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
-import { plansFor } from "@/lib/plans";
+import { PLAN_AUDIENCES, plansFor } from "@/lib/plans";
 import { ROUTES } from "@/lib/routes";
 import { dayMarker } from "@/lib/scheduling";
 import { billingListParamsSchema } from "@/lib/validation/billing";
@@ -55,24 +59,32 @@ export default async function AdminBillingPage({
   const admin = await requirePlatformAdmin();
   const raw = await searchParams;
   const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
-  const params = billingListParamsSchema.parse({ status: single(raw.status) || undefined, month: single(raw.month) || undefined });
+  const params = billingListParamsSchema.parse({ status: single(raw.status) || undefined, month: single(raw.month) || undefined, q: single(raw.q) || undefined });
 
   const now = new Date();
   const todayIso = billingToday(now);
   const currentMonth = todayIso.slice(0, 7);
   const month = params.month ?? currentMonth;
-  const [locale, t, tCycle] = await Promise.all([getLocale(), getTranslations("AdminBilling"), getTranslations("AdminBilling.cycles")]);
-  const result = await billingOverview(prisma, { actorUserId: admin.id, status: params.status ?? null, month, now });
+  const query = params.q ?? "";
+  const [locale, t, tCycle, tStatus, plans] = await Promise.all([
+    getLocale(),
+    getTranslations("AdminBilling"),
+    getTranslations("AdminBilling.cycles"),
+    getTranslations("AdminBilling.status"),
+    loadPlans(prisma),
+  ]);
+  const result = await billingOverview(prisma, { actorUserId: admin.id, status: params.status ?? null, month, query, now });
   if (!result.ok) return null;
-  const { organizations, teachers, collected } = result.overview;
+  const { organizations, teachers, counts, collected } = result.overview;
 
   const href = (state: { status?: string | null; month?: string }) => {
-    const query = new URLSearchParams();
+    const search = new URLSearchParams();
     const status = state.status === undefined ? params.status : state.status;
     const target = state.month ?? month;
-    if (status) query.set("status", status);
-    if (target !== currentMonth) query.set("month", target);
-    const qs = query.toString();
+    if (status) search.set("status", status);
+    if (target !== currentMonth) search.set("month", target);
+    if (query) search.set("q", query);
+    const qs = search.toString();
     return qs ? `${ROUTES.adminBilling}?${qs}` : ROUTES.adminBilling;
   };
   const shiftMonth = (by: number) => addMonthsToDay(`${month}-01`, by).slice(0, 7);
@@ -81,7 +93,9 @@ export default async function AdminBillingPage({
   const Next = locale === "ar" ? ChevronLeft : ChevronRight;
 
   const planLine = (row: OrganizationBillingRow) =>
-    row.plan
+    row.plan?.periodPrice
+      ? t("planLinePeriod", { price: formatMoney(row.plan.periodPrice, locale), months: cycleMonths(row.plan.cycle, row.plan.customMonths) })
+      : row.plan
       ? t("planLine", {
           price: formatMoney(row.plan.monthlyPrice, locale),
           cycle: tCycle(row.plan.cycle),
@@ -91,7 +105,16 @@ export default async function AdminBillingPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        action={
+          <LinkButton href={ROUTES.adminBillingNew} variant="default" className="w-full sm:w-auto">
+            <Gift className="size-4" aria-hidden />
+            {t("give.open")}
+          </LinkButton>
+        }
+      />
 
       <PageSection
         title={t("collected.title", { month: monthLabel })}
@@ -134,30 +157,66 @@ export default async function AdminBillingPage({
         </StatGrid>
       </PageSection>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium text-text-primary">{t("packages.label")}</p>
-            <p className="text-sm text-text-secondary">
-              {plansFor("premium")
-                .map((plan) => t("packages.item", { count: plan.months, formatted: formatNumber(plan.months, locale), price: formatMoney(plan.price, locale) }))
-                .join(" · ")}
-            </p>
+      <PageSection
+        title={t("prices.title")}
+        description={t("prices.description")}
+        action={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <LinkButton href={ROUTES.plans} className="w-full sm:w-auto md:h-10">
+              <ExternalLink className="size-4" aria-hidden />
+              {t("prices.open")}
+            </LinkButton>
+            <EditPricesButton plans={plans} />
           </div>
-          <LinkButton href={ROUTES.plans} className="w-full sm:w-auto md:h-10">
-            {t("packages.open")}
-          </LinkButton>
-        </CardContent>
-      </Card>
+        }
+      >
+        <Card>
+          <CardContent className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+            {PLAN_AUDIENCES.map((audience) => (
+              <div key={audience} className="flex min-w-0 flex-col gap-3" data-price-list={audience}>
+                <h3 className="text-sm font-semibold text-text-primary">{t(`prices.${audience}`)}</h3>
+                <ul className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  {plansFor(plans, audience).map((plan) => (
+                    <li key={plan.key} className="flex-1 rounded-xl border border-border p-3 sm:min-w-40">
+                      <PlanPrice plan={plan} plans={plans} size="sm" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </PageSection>
 
-      <BillingFilters status={params.status ?? ""} month={month === currentMonth ? "" : month} resetHref={href({ status: null })} />
+      <div className="flex flex-col gap-4">
+        <TypeAheadSearch
+          value={query}
+          label={t("search.label")}
+          placeholder={t("search.placeholder")}
+          submitLabel={t("search.submit")}
+          keep={{ status: params.status, month: month === currentMonth ? undefined : month }}
+          search={searchBillingAction}
+        />
+        <QueueTabs
+          tabs={[
+            { key: "all", label: t("tabs.all"), count: BILLING_STATUS_FILTERS.reduce((sum, status) => sum + counts[status], 0) },
+            ...BILLING_STATUS_FILTERS.map((status) => ({ key: status, label: tStatus(status), count: counts[status] })),
+          ]}
+          active={params.status ?? "all"}
+          basePath={ROUTES.adminBilling}
+          param="status"
+          label={t("tabs.label")}
+          selectLabel={t("tabs.label")}
+          keep={{ month: month === currentMonth ? null : month, q: query }}
+        />
+      </div>
 
       <ResultsRegion className="flex flex-col gap-6">
         <PageSection title={t("organizations.title")} description={t("organizations.description")}>
           <Card>
             <CardContent>
               {organizations.length === 0 ? (
-                <EmptyState icon={<SearchX />} title={params.status ? t("noMatches") : t("organizations.empty")} />
+                <EmptyState icon={<SearchX />} title={params.status || query ? t("noMatches") : t("organizations.empty")} />
               ) : (
                 <ListTable>
                   <ListHeader>
@@ -209,7 +268,10 @@ export default async function AdminBillingPage({
                           {row.next ? (
                             <RecordOrganizationPaymentButton organizationId={row.organizationId} organizationName={name} next={row.next} todayIso={todayIso} compact />
                           ) : (
-                            <BillingPlanButton organizationId={row.organizationId} organizationName={name} plan={null} notes={null} todayIso={todayIso} compact />
+                            <LinkButton href={ROUTES.adminBillingNewCenter(row.organizationId)} className="w-full md:h-10 md:w-auto">
+                              <Gift className="size-4" aria-hidden />
+                              {t("give.open")}
+                            </LinkButton>
                           )}
                           {row.standing?.status === "OVERDUE" ? (
                             <SuspendOrganizationButton
@@ -233,7 +295,7 @@ export default async function AdminBillingPage({
           <Card>
             <CardContent>
               {teachers.length === 0 ? (
-                <EmptyState icon={<SearchX />} title={params.status ? t("noMatches") : t("teachers.empty")} />
+                <EmptyState icon={<SearchX />} title={params.status || query ? t("noMatches") : t("teachers.empty")} />
               ) : (
                 <ListTable>
                   <ListHeader>
@@ -287,6 +349,7 @@ export default async function AdminBillingPage({
                             teacherName={name}
                             premiumUntilIso={row.premiumUntil?.toISOString() ?? null}
                             todayIso={todayIso}
+                            plans={plans}
                             compact
                           />
                         </div>

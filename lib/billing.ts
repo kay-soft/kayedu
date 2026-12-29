@@ -71,6 +71,8 @@ export const BILLING_LIMITS = {
 
 export type BillingPlan = {
   monthlyPrice: number;
+  /** One price for the whole period, when it is not the monthly price × the months (D-SUB-3). Never on a MONTHLY plan. */
+  periodPrice?: number | null;
   cycle: BillingCycleValue;
   customMonths: number | null;
   billingDay: number;
@@ -92,6 +94,16 @@ export function cycleMonths(cycle: BillingCycleValue, customMonths: number | nul
     case "CUSTOM":
       return customMonths ?? 1;
   }
+}
+
+/** What one billing period of a plan costs: its own price, else the monthly price × its months. */
+export function periodAmount(plan: Pick<BillingPlan, "monthlyPrice" | "periodPrice" | "cycle" | "customMonths">): number {
+  return plan.periodPrice ?? plan.monthlyPrice * cycleMonths(plan.cycle, plan.customMonths);
+}
+
+/** What a plan brings in a month, for the dashboard's estimate only. */
+export function planMonthlyValue(plan: Pick<BillingPlan, "monthlyPrice" | "periodPrice" | "cycle" | "customMonths">): number {
+  return Math.round(periodAmount(plan) / cycleMonths(plan.cycle, plan.customMonths));
 }
 
 /** A real calendar day "YYYY-MM-DD" (rejects 2026-02-30). */
@@ -192,13 +204,47 @@ export function premiumBilling(premiumUntil: Date | null, today: string): Premiu
 
 /**
  * What a new organization payment covers by default: from the next due day,
- * one billing period (the cycle's months), at the plan's price × months.
+ * one billing period (the cycle's months), at the period's price (`periodAmount`).
  * The admin may change every part of it.
  */
 export function defaultOrganizationPeriod(plan: BillingPlan, due: OrganizationDue): { from: string; to: string; months: number; amount: number } {
   const months = cycleMonths(plan.cycle, plan.customMonths);
   const from = due.nextDue;
-  return { from, to: shiftDay(addMonthsToDay(from, months), -1), months, amount: plan.monthlyPrice * months };
+  return { from, to: shiftDay(addMonthsToDay(from, months), -1), months, amount: periodAmount(plan) };
+}
+
+/**
+ * The plan a center has once it is given a package (D-SUB-3), and what a
+ * payment for it covers. A center that has a plan keeps its start, billing day,
+ * grace days and upfront months, and pays from its next due day; a new one
+ * starts on `startDay` and pays from there. The browser's summary and the
+ * writer both read this, so they cannot disagree.
+ */
+export function organizationSubscription(input: {
+  months: number;
+  /** What the center pays for the whole package. */
+  price: number;
+  /** The one-month price in force: what the plan calls its monthly price when the package is longer. */
+  monthPrice: number;
+  startDay: string;
+  current: { plan: BillingPlan; latestPeriodTo: string | null } | null;
+}): { plan: BillingPlan; from: string; to: string; firstDue: string } {
+  const { months, price, current } = input;
+  const single = months === 1;
+  const startDate = current?.plan.startDate ?? input.startDay;
+  const plan: BillingPlan = {
+    monthlyPrice: single ? price : input.monthPrice,
+    periodPrice: single ? null : price,
+    cycle: single ? "MONTHLY" : "CUSTOM",
+    customMonths: single ? null : months,
+    billingDay: current?.plan.billingDay ?? Math.min(Number(startDate.slice(8)), BILLING_LIMITS.billingDayMax),
+    startDate,
+    upfrontMonths: current?.plan.upfrontMonths ?? null,
+    graceDays: current?.plan.graceDays ?? BILLING_DEFAULT_GRACE_DAYS,
+  };
+  const firstDue = organizationDue(plan, current?.latestPeriodTo ?? null).nextDue;
+  const from = current ? firstDue : startDate;
+  return { plan, from, to: shiftDay(addMonthsToDay(from, months), -1), firstDue };
 }
 
 /**
@@ -247,5 +293,5 @@ export function owedThrough(plan: BillingPlan, due: OrganizationDue, today: stri
   const months = cycleMonths(plan.cycle, plan.customMonths);
   let periods = 0;
   while (periods < 120 && addMonthsToDay(due.nextDue, months * periods) <= today) periods += 1;
-  return { periods, amount: periods * months * plan.monthlyPrice };
+  return { periods, amount: periods * periodAmount(plan) };
 }

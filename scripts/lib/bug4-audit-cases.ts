@@ -101,6 +101,7 @@ const VARIANTS: Readonly<Record<string, readonly [string, string, Payload, Paylo
   permission_matrix_update__same: ["permission.matrix.update", "Center", [], []],
   platform_billing_plan_set: ["platform.billing.plan.set", "Organization", null, {}],
   platform_billing_plan_set__premium: ["platform.billing.plan.set", "PlatformSettings", null, {}],
+  platform_billing_price_set: ["platform.billing.price.set", "PlanPrice", { price: 100_000 }, { price: 120_000 }],
   platform_center_create__newCenter: ["platform.center.create", "Center", null, { newOrganization: true }],
   platform_center_lifecycle_transition__suspended: ["platform.center.lifecycle.transition", "Center", { lifecycleState: "ACTIVE" }, { lifecycleState: "SUSPENDED" }],
   platform_center_lifecycle_transition__reactivated: ["platform.center.lifecycle.transition", "Center", { lifecycleState: "SUSPENDED" }, { lifecycleState: "ACTIVE" }],
@@ -401,7 +402,7 @@ export function auditSentenceCases(check: Check) {
     const t = translator(locale);
     const words = auditWords({ t, locale, timeZone: "UTC", shares: true, limitsHref: null, names: (ref) => ({ label: `N-${ref.id}`, href: null, parts: {} }) });
     for (const [action, entityType, before, after] of Object.values(VARIANTS)) {
-      const found = describeAudit(auditFacts({ action, entityType, entityId: action.startsWith("platform.limits.") ? "signInPerEmail" : "id", before, after }), words);
+      const found = describeAudit(auditFacts({ action, entityType, entityId: action.startsWith("platform.limits.") ? "signInPerEmail" : action === "platform.billing.price.set" ? "center-6" : "id", before, after }), words);
       for (const value of [...Object.values(found.values), ...found.lines.flatMap((item) => [item.label, item.from, item.to])])
         if (value && /^[a-z]+([A-Z_][A-Za-z]*)+$|^[A-Z]+(_[A-Z]+)+$/.test(value)) raw.push(`${locale}: ${action} "${value}"`);
     }

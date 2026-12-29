@@ -8,7 +8,6 @@ import { SessionFilters } from "@/app/[locale]/(center)/sessions/session-filters
 import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
 import { SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
 import { ListHeader, ListTable } from "@/components/shared/list-header";
-import { cn } from "@/lib/utils";
 import { Pagination } from "@/components/center/pagination";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";

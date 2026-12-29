@@ -32,12 +32,12 @@ import {
 import { formatMoney } from "@/lib/format";
 import { CONTACT_EMAIL } from "@/lib/legal";
 import { PHONE_INPUT_MAX } from "@/lib/phone";
-import { FREE_MONTHS, PLAN_PACKAGES, isPlanKey, planByKey, type PlanKey } from "@/lib/plans";
+import { isPlanKey, planByKey, planOffer, type PlanKey, type Plans } from "@/lib/plans";
 
 /** The package a link chose: `/contact?plan=premium-1`. Anything else is a question with no package. */
-export function ContactFormFromLink() {
+export function ContactFormFromLink({ plans }: { plans: Plans }) {
   const plan = useSearchParams().get("plan");
-  return <ContactForm key={plan ?? ""} plan={isPlanKey(plan) ? plan : null} />;
+  return <ContactForm key={plan ?? ""} plan={isPlanKey(plan) ? plan : null} plans={plans} />;
 }
 
 /**
@@ -47,15 +47,15 @@ export function ContactFormFromLink() {
  * email, shows it, and gives three ways to send it: the email app, Gmail in the
  * browser, or a copy, because many computers have no email app.
  */
-export function ContactForm({ plan }: { plan: PlanKey | null }) {
+export function ContactForm({ plan, plans }: { plan: PlanKey | null; plans: Plans }) {
   return (
     <FormDraft form="contact">
-      <ContactFields plan={plan} />
+      <ContactFields plan={plan} plans={plans} />
     </FormDraft>
   );
 }
 
-function ContactFields({ plan: linked }: { plan: PlanKey | null }) {
+function ContactFields({ plan: linked, plans }: { plan: PlanKey | null; plans: Plans }) {
   const t = useTranslations("Contact");
   const tMessage = useTranslations("Contact.message");
   const locale = useLocale();
@@ -89,7 +89,7 @@ function ContactFields({ plan: linked }: { plan: PlanKey | null }) {
   };
   const errors = contactErrors(details);
   const words = (key: string, values?: Record<string, string | number>) => tMessage(key as never, values as never);
-  const message = contactMessage(details, words, locale);
+  const message = contactMessage(details, plans, words, locale);
   const app = emailAppLink(CONTACT_EMAIL, message, words("pasteHere"));
   const error = (field: keyof typeof errors) => (asked && errors[field] ? t(`errors.${errors[field]}`) : undefined);
 
@@ -116,7 +116,9 @@ function ContactFields({ plan: linked }: { plan: PlanKey | null }) {
     }
   };
 
-  const plans = PLAN_PACKAGES.map((entry) => ({
+  const picked = chosen ? planByKey(plans, chosen) : null;
+  const saving = picked ? planOffer(plans, picked.audience, picked.months, picked.price).saving : 0;
+  const options = plans.map((entry) => ({
     value: entry.key,
     label: t(`packages.${entry.audience}`, { months: entry.months, price: formatMoney(entry.price, locale) }),
   }));
@@ -132,13 +134,13 @@ function ContactFields({ plan: linked }: { plan: PlanKey | null }) {
           <Field
             id="contact-plan"
             label={t("plan")}
-            hint={chosen && FREE_MONTHS[planByKey(chosen).audience] > 0 ? t("planFreeMonth") : undefined}
+            hint={saving > 0 ? t("planSaving", { amount: formatMoney(saving, locale) }) : undefined}
           >
             <Select
               id="contact-plan"
               value={plan}
               onValueChange={setPlan}
-              options={[...plans, { value: "", label: t("planNone") }]}
+              options={[...options, { value: "", label: t("planNone") }]}
             />
           </Field>
           <FieldGrid>

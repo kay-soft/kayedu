@@ -39,7 +39,7 @@ import { recordPremiumPayment } from "../../lib/db/billing.ts";
 import { extendPremium, grantPremium, revokePremium } from "../../lib/db/premium.ts";
 import type { AssessmentDraft } from "../../lib/assessments.ts";
 import { CONTACT_EMAIL, LEGAL } from "../../lib/legal.ts";
-import { FREE_MONTHS, PLAN_PACKAGES, PREMIUM_WORKSPACES, premiumMonthlyValue, premiumPackagePrice } from "../../lib/plans.ts";
+import { PLAN_PACKAGES, planByKey, planOffer, type PlanKey, PREMIUM_WORKSPACES, premiumMonthlyValue, premiumPackagePrice } from "../../lib/plans.ts";
 import { ROUTES } from "../../lib/routes.ts";
 import { pageOutputs, type PageOutput } from "./page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./real-actions.ts";
@@ -83,7 +83,7 @@ export async function premiumPlanCases(prisma: PrismaClient, check: Check, input
     return user.id;
   };
   const premiumOf = (id: string) => prisma.user.findUniqueOrThrow({ where: { id }, select: { premiumFrom: true, premiumUntil: true, premiumYearlyUntil: true } });
-  const pay = (userId: string, months: number, amount = premiumPackagePrice(months) ?? 100) =>
+  const pay = (userId: string, months: number, amount = premiumPackagePrice(PLAN_PACKAGES, months) ?? 100) =>
     recordPremiumPayment(prisma, { actorUserId: adminId, userId, payment: { months, amount, method: "CASH", reference: null, paidAt: today }, now });
   const audits = (id: string, action: string) => prisma.auditLog.findMany({ where: { entityId: id, action }, orderBy: { createdAt: "asc" } });
 
@@ -93,7 +93,7 @@ export async function premiumPlanCases(prisma: PrismaClient, check: Check, input
     const yearlyWith = (premiumUntil: Date | null, premiumYearlyUntil: Date | null, premiumFrom: Date | null = null) => isYearlyPremium({ premiumFrom, premiumUntil, premiumYearlyUntil }, now);
     check("BUG6: yearly = premium now and its yearly part not ended; at its end, with no premium, or before the start it is not",
       yearlyWith(at(DAY), at(1)) && !yearlyWith(at(DAY), now) && !yearlyWith(at(DAY), null) && !yearlyWith(now, at(DAY)) && !yearlyWith(null, at(DAY)) && !yearlyWith(at(9 * DAY), at(9 * DAY), at(DAY)));
-    check("BUG6: the dashboard counts a yearly account at a twelfth of its package (EGP 125), any other at EGP 180", premiumMonthlyValue(true) === 12_500 && premiumMonthlyValue(false) === 18_000);
+    check("BUG6: the dashboard counts a yearly account at a twelfth of its package (EGP 125), any other at EGP 180", premiumMonthlyValue(PLAN_PACKAGES, true) === 12_500 && premiumMonthlyValue(PLAN_PACKAGES, false) === 18_000);
 
     // Only the packages' months.
     const odd = await account("months");
@@ -188,7 +188,7 @@ export async function premiumPlanCases(prisma: PrismaClient, check: Check, input
       signIn(adminId, "");
       const id = await account("early-page");
       const post = async (months: number) => {
-        const answer = await console_.recordPremiumPaymentAction({}, form({ locale: "en", userId: id, months: String(months), amount: String(premiumPackagePrice(months)! / 100), method: "CASH", reference: "", paidAt: today }));
+        const answer = await console_.recordPremiumPaymentAction({}, form({ locale: "en", userId: id, months: String(months), amount: String(premiumPackagePrice(PLAN_PACKAGES, months)! / 100), method: "CASH", reference: "", paidAt: today }));
         return answer.error ?? answer.fieldErrors?.months ?? answer.status ?? JSON.stringify(answer);
       };
       const answers = [await post(12), await post(12), await post(1)];
@@ -256,7 +256,7 @@ export async function premiumPlanCases(prisma: PrismaClient, check: Check, input
     check("BUG6: the database's premium price is read and written by nothing (only an old audit row still names it)",
       !/premiumMonthlyPrice/.test(billing) && sources("app").concat(sources("lib"), sources("components")).filter((file) => /premiumMonthlyPrice/.test(code(file))).join() === "lib/audit-sentence.ts");
     const dialogs = code("app/[locale]/(admin)/admin/billing/billing-dialogs.tsx");
-    check("BUG6: Record premium payment offers the packages with their price filled in", /plansFor\("premium"\)|PREMIUM_PACKAGE_MONTHS/.test(dialogs) && /premiumPackagePrice\(/.test(dialogs));
+    check("BUG6: Record premium payment offers the packages with their price filled in", /plansFor\(plans, "premium"\)|PREMIUM_PACKAGE_MONTHS/.test(dialogs) && /premiumPackagePrice\(/.test(dialogs));
   } finally {
     const payments = await prisma.platformPayment.findMany({ where: { teacherUserId: { in: ids } }, select: { id: true } });
     const { deleteAuditRows, deletePlatformPayments } = await import("./audit-maintenance.ts");
@@ -640,7 +640,19 @@ export function plansAndContactCases(check: Check): void {
       ["center", 1, 100_000], ["center", 6, 500_000], ["premium", 1, 18_000], ["premium", 6, 80_000], ["premium", 12, 150_000],
     ]),
   );
-  check("BUG6: a center's first month is free, a teacher's is not", FREE_MONTHS.center === 1 && FREE_MONTHS.premium === 0);
+  // D-SUB-2 re-decides D-BUG6-1's free first month: the only offer is a longer package's lower price.
+  const offerOf = (key: PlanKey) => { const plan = planByKey(PLAN_PACKAGES, key); return planOffer(PLAN_PACKAGES, plan.audience, plan.months, plan.price); };
+  check("SUB: a center's 6 months are EGP 6,000 less one month free; a teacher's 6 and 12 months save EGP 280 and 660; one month has no offer",
+    sameJson((["center-6", "premium-6", "premium-12", "center-1", "premium-1"] as const).map((key) => { const offer = offerOf(key); return [offer.full, offer.saving, offer.freeMonths]; }),
+      [[600_000, 100_000, 1], [108_000, 28_000, 0], [216_000, 66_000, 0], [100_000, 0, 0], [18_000, 0, 0]]),
+    JSON.stringify((["center-6", "premium-6", "premium-12"] as const).map(offerOf)));
+  for (const locale of ["en", "ar"] as const) {
+    const landing = JSON.stringify((JSON.parse(read(`messages/${locale}.json`)) as { Landing: unknown }).Landing);
+    check(`SUB (${locale}): no text of What is KayEdu offers a free first month`, !/first month (is )?free|free first month|أول شهر مجان|الشهر الأول مجان/i.test(landing));
+  }
+  const priceView = code("components/shared/plan-price.tsx");
+  check("SUB: one component crosses out the full price and shows the offer, on the website and in the admin",
+    /<s\b/.test(priceView) && /planOffer\(/.test(priceView) && ["components/landing/plans-section.tsx", "app/[locale]/(admin)/admin/billing/page.tsx", "app/[locale]/(admin)/admin/billing/new/give-subscription.tsx"].every((file) => /<PlanPrice\b/.test(code(file))));
   check("BUG6: premium allows 25 workspaces, a yearly plan 100", PREMIUM_WORKSPACES.standard === 25 && PREMIUM_WORKSPACES.yearly === 100);
 
   // A price typed twice is a price that will disagree.
@@ -655,8 +667,9 @@ export function plansAndContactCases(check: Check): void {
 
   // The form: no way for it to reach the server.
   const [page, formFile, rules] = CONTACT_FILES.map(code);
-  check("BUG6: the contact page is prerendered and reads no data, session, cookie or header",
-    /export const dynamic = "error"/.test(page) && CONTACT_FILES.every((file) => !/@\/lib\/(db|auth|supabase|notifications)\/|next\/headers|@prisma\/client/.test(code(file))));
+  // D-SUB-1: the public prices are the one thing it reads.
+  check("BUG6: the contact page is prerendered and reads no data but the public prices, no session, cookie or header",
+    /export const dynamic = "error"/.test(page) && CONTACT_FILES.every((file) => !/@\/lib\/(db|auth|supabase|notifications)\/|next\/headers|@prisma\/client/.test(code(file).replace('@/lib/db/public-plans"', ""))));
   check("BUG6: the form has no <form>, no action, no request and no beacon",
     ![formFile, page, rules].some((source) => /<form\b|<Form\b|\baction=|formAction|"use server"|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|useActionState|useGuardedActionState|\brouter\.|useRouter|<iframe|<img\b/.test(source)));
   const actionFiles = sources("app").filter((file) => /^\s*["']use server["']/.test(read(file)) && /contact(Form|Message|KayEdu)|\/contact\//i.test(file + code(file)));
@@ -669,7 +682,7 @@ export function plansAndContactCases(check: Check): void {
   for (const locale of ["en", "ar"] as const) {
     const translate = createTranslator({ locale, messages: JSON.parse(read(`messages/${locale}.json`)), namespace: "Contact.message", onError: (error) => { throw error; } }) as unknown as ContactWords;
     const words: ContactWords = (key, values) => translate(key, values);
-    const message = contactMessage(details, words, locale);
+    const message = contactMessage(details, PLAN_PACKAGES, words, locale);
     const everything = `${message.subject}\n${message.body}`;
     check(`BUG6 (${locale}): the message carries the package, its price and every detail, and no unfilled word`,
       ["Mona Fathy", "Nour & Sons = 100%", "mona@example.com", "Two branches.\nCall after 5?", words("payments.instaPay"), words("reaches.whatsapp")].every((part) => message.body.includes(part)) &&
@@ -685,10 +698,10 @@ export function plansAndContactCases(check: Check): void {
       gmail.origin === "https://mail.google.com" && gmail.searchParams.get("to") === CONTACT_EMAIL && gmail.searchParams.get("su") === message.subject && gmail.searchParams.get("body") === message.body);
     const copied = copiedMessage(CONTACT_EMAIL, message, words);
     check(`BUG6 (${locale}): the copied message has the address, the subject and the text`, [CONTACT_EMAIL, message.subject, message.body].every((part) => copied.includes(part)));
-    const long = emailAppLink(CONTACT_EMAIL, contactMessage({ ...details, note: "م".repeat(500) }, words, locale), words("pasteHere"));
+    const long = emailAppLink(CONTACT_EMAIL, contactMessage({ ...details, note: "م".repeat(500) }, PLAN_PACKAGES, words, locale), words("pasteHere"));
     check(`BUG6 (${locale}): a message too long for an email app's link asks to paste the copied one`, long.paste && long.href.length <= MAILTO_MAX);
     check(`BUG6 (${locale}): every way to pay and to be reached has its words`, [...CONTACT_PAYMENTS.map((key) => `payments.${key}`), ...CONTACT_REACH.map((key) => `reaches.${key}`)].every((key) => words(key).length > 1));
-    const question = contactMessage({ ...details, plan: null }, words, locale);
+    const question = contactMessage({ ...details, plan: null }, PLAN_PACKAGES, words, locale);
     check(`BUG6 (${locale}): with no package it is a question, with no price, payment or center`, !/EGP|ج\.م/.test(question.body) && !question.body.includes("Nour") && question.subject !== message.subject);
   }
   check("BUG6: name and phone are needed; the center's name for a center's package only; the email when they want an email",
@@ -703,7 +716,7 @@ export function plansAndContactCases(check: Check): void {
   check("BUG6: the page shows the address as text", /CONTACT_EMAIL|contactEmail/.test(page));
   const footer = code("components/explore/public-footer.tsx");
   check("BUG6: the footer of every public page links Contact us, Terms and Privacy", ["ROUTES.contact", "ROUTES.terms", "ROUTES.privacy"].every((route) => footer.includes(route)) && /<PublicFooter\b/.test(code("components/explore/public-shell.tsx")));
-  check("BUG6: What is KayEdu has the Plans section, from lib/plans.ts", /<PlanCards\b/.test(code("components/landing/landing-sections.tsx")) && ROUTES.plans.startsWith(`${ROUTES.kayedu}#`) && /plansFor\(/.test(code("components/landing/plans-section.tsx")));
+  check("BUG6: What is KayEdu has the Plans section, from the packages in force", /<PlanCards\b/.test(code("components/landing/landing-sections.tsx")) && ROUTES.plans.startsWith(`${ROUTES.kayedu}#`) && /plansFor\(/.test(code("components/landing/plans-section.tsx")));
   check("BUG6: each package's button opens the form with it chosen", /ROUTES\.contactAbout\(/.test(code("components/landing/plans-section.tsx")) && ROUTES.contactAbout("center-6") === "/contact?plan=center-6");
   check("BUG6: the page keeps the site's strict security policy", /"\/contact"/.test(code("lib/csp.ts")) && !/mail\.google/.test(code("lib/csp.ts")));
 }
