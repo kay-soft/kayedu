@@ -2,7 +2,8 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
-import { ROUTES, accountPath } from "../routes.ts";
+import { accountTabPath } from "../account-tabs.ts";
+import { ROUTES } from "../routes.ts";
 import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
 /** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
@@ -146,7 +147,7 @@ export const NOTIFICATION_KINDS = {
     ids: ["systemId"],
     patterns: { yearKey: YEAR_KEY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#study-details`,
+    href: () => accountTabPath("study", { section: "study-details" }),
   },
   // Y21 (D-Y21 item 4): KayEdu billing reminders, every one computed on read
   // (`lib/db/billing-notices.ts`) and keyed by its period's `day`. No
@@ -196,13 +197,13 @@ export const NOTIFICATION_KINDS = {
     ids: [],
     patterns: { day: BILLING_DAY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#premium`,
+    href: () => accountTabPath("premium", { section: "premium" }),
   },
   PREMIUM_ENDED: {
     ids: [],
     patterns: { day: BILLING_DAY_PATTERN },
     audience: "self",
-    href: () => `${ROUTES.account}#premium`,
+    href: () => accountTabPath("premium", { section: "premium" }),
   },
   // Y22 (D-Y22): a KayEdu announcement that reaches the reader — computed on
   // read (`lib/db/announcements.ts`), one per announcement. No centerId;
@@ -243,7 +244,7 @@ export const NOTIFICATION_KINDS = {
   FAMILY_AUTO_LINKED_STUDENT: {
     ids: ["parentUserId"],
     audience: "self",
-    href: () => accountPath("student"),
+    href: () => accountTabPath("family", { from: "student" }),
   },
   // GO3B (D-GO3B-3): one more branch opened for a parent who is already linked,
   // by the parent phone on its own record. `centerId` is that branch, and the
@@ -257,7 +258,7 @@ export const NOTIFICATION_KINDS = {
   FAMILY_BRANCH_OPENED_STUDENT: {
     ids: ["parentUserId"],
     audience: "self",
-    href: () => accountPath("student"),
+    href: () => accountTabPath("family", { from: "student" }),
   },
   // AA10 (T33, D-AA10): someone joined the teacher's workspace through a
   // registration link — to the workspace's owner, "<name> joined <workspace>
@@ -307,7 +308,7 @@ export const NOTIFICATION_KINDS = {
   PASSWORD_RESET: {
     ids: [],
     audience: "self",
-    href: () => `${ROUTES.account}#security`,
+    href: () => accountTabPath("security", { section: "security" }),
   },
   // …and the phone was taken off the reader's account: someone else confirmed
   // the number, or KayEdu released it. Never says who, nor the number.

@@ -57,14 +57,15 @@ import { catalogLabel } from "@/lib/catalog";
 
 /**
  * Account settings' two named extension points (F2). Each renders **nothing**
- * until the prompt that owns it fills it in — no heading, no empty card:
+ * for a person it is not for — no heading, no empty card:
  *
  * - `StudyDetailsSection` — a student's own study details (F4, filled: the
  *   account grade and education system);
  * - `FamilySection` — family links (F3, filled: parent onboarding, OD-6).
  *
- * They take the signed-in `User` and live on the page between Profile and
- * Sign-in & security, so a later section slots in without moving the others.
+ * They take the signed-in `User`. BUG9: each section stands in one tab
+ * (`ACCOUNT_SECTIONS`, lib/account-tabs.ts), and its condition is the tab's too
+ * (`accountTabsFor`) — change them together.
  */
 export type AccountSectionProps = { user: User };
 
@@ -230,7 +231,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
   const slotsFull = family.slotsUsed >= FAMILY_LIMITS.slotsPerStudent;
 
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="family" title={t("title")} description={t("description")}>
       <div className="grid items-start gap-4">
         {family.showStudentView ? (
           <Card>
@@ -399,7 +400,7 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
   const tHistory = await getTranslations("Account.teacherHistory");
 
   return (
-    <PageSection title={tHistory("title")} description={tHistory("description")}>
+    <PageSection id="teacher-history" title={tHistory("title")} description={tHistory("description")}>
       <div className="grid items-start gap-4">
         <Card>
           <CardContent>
@@ -478,7 +479,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
 export async function PrivateClassSection() {
   const tPrivate = await getTranslations("Account.privateClass");
   return (
-    <PageSection title={tPrivate("title")} description={tPrivate("description")}>
+    <PageSection id="private-classes" title={tPrivate("title")} description={tPrivate("description")}>
       <div className="grid items-start gap-4">
         <Card size="sm">
           <CardHeader>
@@ -511,7 +512,7 @@ export async function AssistantSection({ user }: AccountSectionProps) {
   const [t, links] = await Promise.all([getTranslations("Account.assistant"), effectiveAssistantLinks(prisma, user.id, new Date(), locale)]);
 
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="assistant-roles" title={t("title")} description={t("description")}>
       <div className="grid items-start gap-4">
         {links.map((link) => (
           <Card key={link.linkId} size="sm">

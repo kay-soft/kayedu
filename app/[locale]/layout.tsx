@@ -3,10 +3,11 @@ import type { Metadata, Viewport } from "next";
 import { Cairo, Geist_Mono } from "next/font/google";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
-import { getMessages, getTimeZone, setRequestLocale } from "next-intl/server";
+import { getMessages, getTimeZone, getTranslations, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
+import { HomeScreenWatcher } from "@/components/shell/home-screen-watcher";
 import { NavigationProgress } from "@/components/shared/navigation-progress";
 import { RootMessages } from "@/components/shell/message-scope";
 import { NavigationTrail } from "@/components/shell/navigation-trail";
@@ -18,6 +19,7 @@ import { CLIENT_MESSAGES } from "@/lib/i18n/client-messages";
 import { pickMessages } from "@/lib/i18n/pick-messages";
 import { routing } from "@/lib/i18n/routing";
 import { OneTimeWindowHost } from "@/lib/ui/one-time-window";
+import { manifestPath } from "@/lib/web-manifest";
 import "../globals.css";
 
 const cairo = Cairo({
@@ -35,7 +37,10 @@ const geistMono = Geist_Mono({
  * one each, F5). While the demo override is set, every page carries
  * `noindex, nofollow` (`noIndexDemo`, removed at M20).
  */
-export function generateMetadata(): Metadata {
+export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
+  const { locale } = await params;
+  const known = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
+  const t = await getTranslations({ locale: known, namespace: "Shell" });
   // Z1 (D-Z01): through `appOrigin`, which never throws — a raw `new URL()` of
   // a scheme-less NEXT_PUBLIC_APP_URL failed every page's metadata on Vercel.
   const origin = appOrigin();
@@ -47,6 +52,9 @@ export function generateMetadata(): Metadata {
     title: { default: "KayEdu", template: "%s · KayEdu" },
     description: "KayEdu — multi-tenant education center management",
     openGraph: { siteName: "KayEdu", type: "website" },
+    // BUG9 (note 43): "Add to home screen", under KayEdu's name in the page's language.
+    manifest: manifestPath(known),
+    appleWebApp: { capable: true, title: t("productName"), statusBarStyle: "default" },
     ...(noIndexDemo() ? { robots: { index: false, follow: false } } : {}),
   };
 }
@@ -97,6 +105,8 @@ export default async function RootLayout({
             <ThemeScript />
             {/* AA3 (docs/02 §8): drafts and the unsaved-changes question. */}
             <UnsavedFormsWatcher />
+            {/* BUG9: keeps the browser's install window for Account → App. */}
+            <HomeScreenWatcher />
             {children}
             {/* One toast layer for every experience (docs/04 §14.2). */}
             <Toaster />

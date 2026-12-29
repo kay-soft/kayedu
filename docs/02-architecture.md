@@ -29,6 +29,7 @@ One deployment, one database, many centers. A request resolves the current cente
 
 ```
 app/
+  [locale]/manifest.webmanifest/ # BUG9: the web manifest, one per language, static (§19)
   icon.png  apple-icon.png  favicon.ico  opengraph-image.png   # Y23: the brand files (Next file conventions) — written by `npm run brand:import -- --apply` from brand-source/; docs/11
   [locale]/                     # next-intl locale segment: "ar" | "en"
     page.tsx                    # entry point: redirects by role
@@ -107,6 +108,8 @@ app/
     (auth)/workspace-join/      # W10: any signed-in account redeems a workspace share code — the URL fragment, guests
                                 #   sign in / up and come back; workspace-join-actions.ts (preview, confirm) (D-W43)
     account/                    # Account settings for every signed-in role (F2) — no route group: the page
+                                #   + tabs (BUG9): account-tabs.tsx (the row, old anchors, the question before leaving),
+                                #     page.tsx reads the open tab alone; home-screen-card.tsx (§19)
                                 #   + Study details (F4): study-actions.ts (the account grade, User.gradeId only)
                                 #   renders the frame of the shell it was opened from (`(group)/*-shell.ts(x)`)
                                 #   + Family (F3): family-actions.ts (invite / new code / cancel / accept / unlink)
@@ -375,6 +378,9 @@ lib/
   contact.ts                    # BUG6 (D-BUG6-5): the contact form's message, mailto and Gmail links (pure)
   guardian-consent.ts           # GO1 (D-GO1-7): guardianConsentState — received / missing / not needed / unknown (pure);
                                 #   its writer is db/guardian-consent.ts; db/terms-acceptance.ts writes the person's own agreement
+  account-tabs.ts               # BUG9 (D-BUG9-6): Account's tabs, which section stands in which, their addresses (pure)
+  home-screen.ts                # BUG9 (D-BUG9-4): which way this browser adds KayEdu to the home screen (pure)
+  web-manifest.ts               # BUG9 (D-BUG9-5): what the manifest says, per language (pure)
   csp.ts                        # GO4: the Content-Security-Policy, with or without a nonce — the only place it is written
   monitoring/                   # GO4: event (what may be sent to Sentry), options, server, browser, browser-client
   xlsx-stream.ts  zip-end.ts    # GO4: a workbook written as it is read; "did the whole file arrive?"
@@ -511,7 +517,7 @@ playwright.config.ts            # four projects: en/ar × 1280/375
 proxy.ts                        # Next 16's middleware file: i18n + auth refresh
 docs/
 brand-source/                   # UI1: where the real logo files are put; `npm run brand:import` reads it (docs/11). Never served
-public/brand/                   # Y23: kayedu-logo, kayedu-logo-on-dark, kayedu-mark (.svg or .png, named in lib/brand-assets.ts) — static brand files, drawn only by components/shared/kayedu-logo.tsx (never Cloudinary: that is for uploads)
+public/brand/                   # Y23, BUG9: the logo and its square icon for light and for dark, the side-by-side one, and the installed app's icons (named in lib/brand-assets.ts and lib/web-manifest.ts) — static brand files, drawn only by components/shared/kayedu-logo.tsx (never Cloudinary: that is for uploads)
 ```
 
 **Route groups don't add URL segments**, so the four experiences are separated by an explicit path prefix. The center ERP owns the root (`/dashboard`, `/students`, …) because it is the primary app; teacher, student and admin live under `/teacher`, `/student` and `/admin`. Without this, `(center)/dashboard` and `(teacher)/dashboard` would both resolve to `/dashboard` and collide.
@@ -530,6 +536,8 @@ public/brand/                   # Y23: kayedu-logo, kayedu-logo-on-dark, kayedu-
 4. **Role gate:** each route group's layout checks the role for what it serves — the staff experience for the active center (`kayedu_center`), the teacher portal for every branch the teacher holds (`getTeacherScope`, §4), the student and parent portals for the person's own data at every branch — and redirects if not allowed.
 
 **Account settings (delivered F2).** `/[locale]/account` serves every signed-in role. Each experience's shell is a **frame builder** (`centerShell()`, `teacherShell()`, `studentShell()`, `parentShell()`, `adminShell()` in `app/[locale]/(group)/*-shell.ts(x)`) that runs the group's gate and returns `AppShell`'s props; the group's layout renders it, and so does the account page — one shell selection, never a copy. The page picks the frame from the user menu's `?from=` hint via `resolveAccountExperience` (`lib/auth/tenant.ts`): honoured when the person may be there (a `center` hint only while the active branch grants a staff role), otherwise the experience sign-in lands them in. The hint only picks chrome — the page reads and writes nothing but the caller's own `User`. The student frame is taken with `interruptions: false` (no completion gate, no rating pop-up).
+
+**Account's tabs (BUG9, D-BUG9-6 … -8).** `lib/account-tabs.ts` is the one list: the tabs in their order, which ones everybody has, and `ACCOUNT_SECTIONS` — each section's anchor and the tab it stands in. `accountTabsFor(db, user)` (`lib/db/account-tabs.ts`) answers which tabs this person has, with the conditions the sections already had; the page asks it, opens `?tab=` through `openAccountTab` (not theirs or unknown → Profile), and **reads only the open tab**. A link to Account is written with `accountTabPath(tab, { from, section })`, never by hand. **A new section** gets an `id` on its `PageSection`, a line in `ACCOUNT_SECTIONS` and, when not everybody has it, its condition in `accountTabsFor`; `check:account` fails otherwise. An anchor never reaches the server, so `account-tabs.tsx` moves an old link to its tab in the browser. Leaving with something typed is asked about: `hasTypedData()` (`lib/client/form-draft.tsx`) for a tab, and `guardBack` (`lib/client/leave-guard.ts`) for the browser's Back, which puts the address back first because Back has moved it by then. `check:permissions` opens every tab as each kind of person.
 
 **Account settings from the hub (delivered U1).** The hub (`/select-center`) has no active branch, so its Account settings link carries `?from=hub` (`ACCOUNT_HUB_HINT`, `accountPath("hub")`). It used to carry none: `resolveAccountExperience` then fell through to `getTenantContext()`, which — with no active branch — redirects to the hub, so the link just reloaded it. `hub` is not a `ShellExperience` (no nav, no branch scope, no tenant context): `resolveAccountExperience` returns it straight after the signed-in check, and the page renders `HubShell` (`components/shell/hub-shell.tsx`) — app bar with the platform name, language toggle and user menu, no sidebar — with a back link to `/select-center?switch=1` (`switch=1` keeps the hub open for someone with a single branch). The hint still only picks chrome.
 
@@ -1362,3 +1370,13 @@ The decisions are `00-master-product-spec.md` §5.1 "W-batch" (D-W01…D-W26), a
 - **Earnings page (D-W29)** — `/teacher/earnings`, under All branches like every teacher list (§4). It reads one scoped query per branch in view and per workspace: per class, the teacher share collected (`teacherShareSnapshot` minus refunds; a workspace's `amount` minus refunds), attendance and late counts over the shared date filter. Each read is floored at `teacherPortalHistoryFloor` and merged in memory. At a branch the page gate is that branch's `analytics.own.view` (`firstGranting`); in a workspace it is ownership. The nav item follows the P1 rules (in TEACHER's baseline and in the expected navs). An assistant reaches it only through `assistantContext(…, "analytics.view")` (the Full preset), with each branch's rows floored at that branch's teacher window (D-W19).
 
 **Gates.** `check:notifications` (W1, W3b), `check:assessments` (W2–W4, W9), `check:assistants` (W7a, W7b, W9) and `check:workspaces` (W8, W9) are new database gates, all fenced by S1 like every database-writing gate. W5 and W6 extend existing gates (`03-build-order.md`).
+
+## 19. Add to home screen (BUG9)
+
+KayEdu can be added to a phone's home screen or a computer's apps. It opens in its own window and needs the internet as the website does: **there is no service worker and nothing is cached for offline use** (`check:public` fails on one). The offline desk is M21's question, not this one's.
+
+- **The manifest** is `/{locale}/manifest.webmanifest` (`app/[locale]/manifest.webmanifest/route.ts`, `force-static`), one per language, built by `webManifest` in `lib/web-manifest.ts`. Both have `id` and `start_url` `/`: they are one app, and `/` already takes each person to their own home in their own language. `MANIFEST_LANGUAGES` must equal next-intl's list (the gate compares them). The root layout names the page's own language's manifest.
+- **Nothing stands before it.** The proxy's matcher leaves out every path with a dot, so the manifest and the icons see no language redirect and no sign-in check; the Content-Security-Policy has `manifest-src 'self'`. A browser reads the manifest without cookies, so it must stay the same for everybody.
+- **Which way** (`homeScreenWay`, `lib/home-screen.ts`, pure): already installed · the browser's own window · its menu · Safari's steps on an iPhone or iPad · "open it in Safari" · a Mac's Dock · "this browser cannot". Chrome and Edge announce their window once, early, with `beforeinstallprompt`, often before Account is open, so `lib/client/home-screen.ts` listens from the root layout (`HomeScreenWatcher`) and keeps the offer. The offer is good for one press.
+- **iPhone and iPad have no such window**: only their own Share menu can add it. There the app has cookies of its own, so the first opening may ask to sign in again.
+- **Icons and colours**: `docs/11-logo-placement.md`. The icons are named without a version, so a new logo reaches an installed app when the browser next looks, which can take days.

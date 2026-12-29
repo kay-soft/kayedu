@@ -108,6 +108,7 @@ import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
 import { signatureCases } from "./lib/aa7-cases.ts";
 import { correctMethodPermissionCases } from "./lib/bug1b-cases.ts";
 import { ownerChangeCases } from "./lib/bug4-cases.ts";
+import { accountTabPageCases } from "./lib/bug9-cases.ts";
 import { teacherAddsPermissionCases } from "./lib/bug5-cases.ts";
 import { premiumExamSourceCases } from "./lib/bug6-cases.ts";
 
@@ -360,6 +361,7 @@ async function main() {
   await correctMethodPermissionCases(prisma, check);
   await ownerChangeCases(prisma, check);
   await teacherAddsPermissionCases(prisma, check);
+  await accountTabPageCases(prisma, check);
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();

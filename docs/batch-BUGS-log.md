@@ -18,6 +18,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG6 | 39, 40, 41 | KayEdu's packages in one file, a Plans section and a Contact us page that stores nothing; making exams and homework needs premium, with everything already made kept; 25 workspaces with premium, 100 with a yearly plan | `20270103090000_bug6_premium_plan` | Exams in center classes are no longer free; the workspace limit; the premium price (allowed, OLD → NEW 1, 2, 3); then the three founder decisions in "BUG6 follow-up" | done |
 | BUG7 | 33, 34, 35 | Exam sessions beside revisions, with their own cut; an online exam only for whoever is checked in; orange exams on the calendars; an exam screen that keeps its time and its buttons in place | `20270104090000_bug7_session_kind_exam`, `20270104090100_bug7_exam_session` | A session may be an Exam; an attached exam opens by check-in, not enrolment (allowed, OLD → NEW 1, 2) | done |
 | BUG8 | 36, 37, 38 | Short session lists with a date and a class filter; a registration link for 1 or 7 days; a private student's own page; That's me and My child ask about private classes too, with no new invitations or share codes; Earnings in parts that add up | None | A private student also joins by That's me; a workspace asks too; a link lasts 1 or 7 days (allowed, OLD → NEW 1, 2, 3); and the test BUG1B proposed was renamed | done |
+| BUG9 | 42, 43, 44 | The final logo, chosen by its background, and every icon made from it; Add to home screen in Account for everyone; Account in tabs, with only the person's own | None | None. Only the logo's own checks in `check:design` (allowed, OLD → NEW 1) | done |
 
 ## Needs your approval
 
@@ -966,3 +967,77 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   4. **By payment method is usually one line.** A workspace has one method, Cash, until a payment is corrected.
   5. **Not built, in the backlog:** sending a student's new number to a private teacher (91), and a list of linked parents with Remove on the page (92).
   6. Number 5 of "Needs your approval": old code to remove later.
+
+---
+
+## BUG9 — Logo, home screen and account tabs
+
+- Status: done.
+- Notes:
+
+| Note | Result | Cause | What to look at |
+|---|---|---|---|
+| 42. Logo | Done | There was no version for light pages, so the logo sat on a navy plate; it was drawn small everywhere | `/en/explore`, top left; the admin and a student's sidebar; the browser tab |
+| 43. Home screen | Done | The app had no web manifest, and no page explained how | Account → **App** |
+| 44. Account in tabs | Done | Every section was on one long page | `/en/account`, as each role |
+
+- What changed:
+  - **The logo follows its background.** White and blue letters on navy, dark letters on white. The navy plate is gone.
+  - **It is bigger.** On Explore it fills the bar (40 → 72px, 36 → 56 on a phone). In the admin and every menu with no branch, the side-by-side logo is across the top of the sidebar.
+  - **Every icon is the whole logo** on its own dark navy: the browser tab, the phone's home screen, "Powered by KayEdu".
+  - **Account → App → Add to home screen**, for every role. Chrome, Edge and Android open their own install window. iPhone and iPad show three short steps. A device that has it says so. Other browsers get their own steps or a plain sentence.
+  - **Account has tabs**: Profile, Security, Family, Study, Teacher, Assistant roles, Signature, Premium, App. Each person sees only their own. On a phone they are a menu.
+  - **The tab is in the address.** Back walks the tabs, and an old link such as `/account#premium` opens the right one.
+  - **Something typed is asked about** before another tab opens, and before the browser's Back.
+- Decisions taken (D-BUG9, in full in `docs/00` §5.1):
+  1. **D-BUG9-1.** The background decides, never the theme alone: the sidebar is navy in light mode too.
+  2. **D-BUG9-2.** Icons sit on `#010824`, the colour of your own picture. The tab icon is a small navy tile, so its white letters show on a light tab.
+  3. **D-BUG9-3.** The other bars go to 56px, "Powered by KayEdu" to 24 and the footer to 32, because the whole logo cannot be read smaller.
+  4. **D-BUG9-4.** The card is only in Account. No banner and no reminder. No service worker, nothing offline.
+  5. **D-BUG9-5.** English and Arabic have a manifest each, but they are one app: changing the language later does not make a second one. It opens at the person's own home.
+  6. **D-BUG9-6.** "Assistant roles", not "Assistants": a premium teacher already has a page called Assistants. Signature and App are tabs of their own. Join a private class is in Study, or in Family for a parent. A tab that is not theirs goes to Profile.
+  7. **D-BUG9-7.** A section's anchor is never renamed. Notices now name the tab, so they do not open Profile first.
+  8. **D-BUG9-8.** Leaving Account for another page does not ask, as before.
+- Migration: none.
+- Seed: none.
+- Student pages: Account only. Questions to the database, before → after, for a student at one center, as rendered by the tests (the sign-in check is not in it, so the numbers are lower than BUG8's for the same page):
+
+| Tab | Before (one page) | After |
+|---|---|---|
+| Profile | 70 | 52 |
+| Family | 70 | 61 |
+| Study | 70 | 42 |
+| Assistant roles, Premium | 70 | 39 |
+| Security, App | 70 | 38 |
+
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 445, `check:rtl`, `check:messages`: passed. The named ones: `check:account` 182, `check:public` 171, `check:permissions` 236 (on a throwaway local database). Also, because the change touches them, each on a local database: `check:notifications` 314, `check:phone-verification` 135, `check:admin` 464, `check:parent` 267, `check:teacher-portal` 153, `check:phone-match` 179, `check:security` 109, `check:isolation` 87, `check:assistants` 204, `check:student-portal` 359, `check:people` 327, `check:gate-fixtures` 14. None failed.
+- Not run: `check:all`, e2e, the seed; no gate on staging or dev. **No page was looked at in a browser, and nothing was installed on a real phone.** The logo files were looked at, on light, navy and dark.
+- Tests written, and run (`scripts/lib/bug9-cases.ts`):
+  - **Every old link opens the right tab**, and the page has every anchor the list names.
+  - **Nobody sees or opens a tab that is not theirs.** The real page is opened with every tab, as a student, a student under 15, a parent, a teacher, an Owner, a former manager, a teacher who also studies, a KayEdu admin and a new account; their own ones in both languages. Each open tab holds nothing of another.
+  - Back and Forward, with and without something typed, on a stand-in for the browser's history.
+  - Twelve browsers, each with its own way; every step has its words in both languages.
+  - The manifest: its icons exist at the size it says; no sign-in check, language redirect or security rule stops it; no service worker anywhere.
+  - **Seven rules were then broken on purpose**, and the tests failed for each one: a tab opened without asking whose it is, a tab given to everybody, an old link to the wrong tab, Back without the question, a tab without the question, an app that opens on another page, and a security policy that refuses the manifest.
+- Written, not run: `e2e/account-tabs.spec.ts` (new: old links, tabs that are not theirs, Back, the question, the manifest as a guest). Changed to open the right tab: `account`, `admin`, `assistants`, `owner`, `parent`, `receipt` and `teacher` specs.
+- Assertions changed, OLD → NEW:
+  1. **The logo's files, sizes and plate** (allowed 1), in `check:design`: a white or navy plate → no plate, the background decides; three files → five; `icon.png` 512 → 192; the favicon now has 16, 32 and 48; the top bar with no branch has the full logo at every width; new lines for the phone icons and the sidebar.
+  - Not protected, changed with the screens: two lines of `check:notifications` (`/account#study-details` → `/account?tab=study#study-details`, and the same for premium).
+- Docs changed: `docs/00`, `02` (§19 new), `03`, `04`, `11` (rewritten, with new example pictures), `brand-source/README.md`, `CLAUDE.md`. The Privacy page did not change: nothing new is kept.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. `/en/explore`. Expected: a big logo that fills the bar; dark letters in light mode, white in dark mode. On a phone, nothing touches or wraps beside it.
+  2. Sign in as the admin, then as `student.downtown@…`. Expected: the side-by-side logo across the top of the navy sidebar. Make the sidebar narrow. Expected: the small one.
+  3. The browser tab, in a light and in a dark browser. If you still see the old icon, close the tab and reload with Ctrl+F5.
+  4. As `manager.downtown@…`. Expected: your branch's own logo at the top, and "Powered by KayEdu" at the foot, readable.
+  5. Print a receipt. Expected: the logo with dark letters at the foot, in dark mode too. The student ID card has none.
+  6. **Account → App**, on a computer in Chrome or Edge. Expected: a button; press it; the browser's window opens; install. Expected: KayEdu opens in its own window, at your home. Back in the browser, the card says it is on this device.
+  7. The same on an Android phone in Chrome, and on an iPhone in Safari with the three steps. This needs a deployed site (https). Expected: the icon is the whole logo and is not cut. On the iPhone you may have to sign in once more.
+  8. **Account** as a student, a parent, a teacher, an Owner and the admin. Expected: only their own tabs. On a phone, a menu.
+  9. Open `/en/account#premium`, then `/en/account#security` in a new tab. Expected: the right tab each time.
+  10. In Profile, change your name without saving, then press another tab. Expected: "Leave without saving?". Keep editing keeps it. Press the browser's Back. Expected: the same question, and the page does not move.
+  11. Open three tabs one after the other, then press Back twice. Expected: each one again, in order.
+- For review:
+  1. **The browser's Back and the install window are proved by tests only.** Please try numbers 6, 7 and 10 on real devices before the merge.
+  2. **At 16 and 32px the name in the icon is too small to read**, as with any whole logo. The cap and the globe are clear.
+  3. **In `KAYEDU-horizontal-transparent` the globe is an oval.** It is so in the file you sent (1502 x 720 after trimming); the app draws it in the same shape. If you did not mean it, ask the designer for a round one and run `npm run brand:import` again.
+  4. **Two files in `brand-source/` are not used any more**: `icon.png` (the cap alone) and `logo-full-on-dark.png` (a copy of `KAYEDU-logo-transparent.png`). I did not delete them; you can.

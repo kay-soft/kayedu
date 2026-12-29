@@ -152,16 +152,17 @@ function SidebarContent({
         className={cn(
           "flex min-h-17 items-center gap-3 border-b border-sidebar-border px-4 py-4",
           collapsed && "justify-center px-2",
-          brand.platform && "py-2", // LOGO1: room for a taller logo in the same row
+          brand.platform && "py-3", // BUG9: the wide logo sets the row's height
         )}
       >
         {brand.platform ? (
-          // Y23: no branch here — KayEdu's own logo (the mark alone on the rail).
+          // Y23: no branch here — KayEdu's own logo, as wide as the sidebar (BUG9;
+          // the icon on the rail). In the drawer the close button takes its share.
           collapsed ? (
-            <KayEduLogo variant="mark" tone="dark" size="md" />
+            <KayEduLogo variant="mark" tone="dark" size="md" className="[--logo-h:3rem]" />
           ) : (
             <span className="flex min-w-0 flex-1 items-center">
-              <KayEduLogo tone="dark" size="md" className="[--logo-h:3rem]" />
+              <KayEduLogo variant="horizontal" tone="dark" size="md" className="[--logo-h:6.25rem] [--logo-max:100%]" />
             </span>
           )
         ) : (
@@ -281,7 +282,7 @@ function SidebarContent({
           <div className={cn("mt-2 flex px-1", collapsed && "justify-center px-0")}>
             {collapsed ? (
               <span title={tShell("poweredBy")}>
-                <KayEduLogo variant="mark" tone="dark" size="sm" className="[--logo-h:1.25rem]" />
+                <KayEduLogo variant="mark" tone="dark" size="sm" className="[--logo-h:2rem]" />
               </span>
             ) : (
               <PoweredByKayEdu tone="dark" />
@@ -494,14 +495,8 @@ export function AppShell({
               )}
             >
               {brand.platform ? (
-                // With the role switcher the bar holds five controls: a phone has
-                // room for the mark alone (AA3).
-                <>
-                  {experiences ? <KayEduLogo variant="mark" size="md" className="sm:hidden" /> : null}
-                  <span className={cn("flex", experiences && "max-sm:hidden")}>
-                    <KayEduLogo size="sm" className="[--logo-h:2.25rem] max-sm:[--logo-max:6.5rem]" />
-                  </span>
-                </>
+                // BUG9: it fills the bar. 46px wide, so it fits a phone beside five controls too.
+                <KayEduLogo size="md" className="[--logo-h:3.5rem] max-sm:[--logo-max:6.5rem]" />
               ) : (
                 <span
                   title={brand.name}

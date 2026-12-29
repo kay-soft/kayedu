@@ -629,7 +629,11 @@ function checkBrand() {
   // UI1 (D-UI1-11): the files are whatever `npm run brand:import` wrote down — an SVG or a sharp PNG of any shape.
   const assets = read("lib/brand-assets.ts");
   const brandFiles = [...assets.matchAll(/\{ src: "(\/brand\/kayedu-[a-z-]+\.(?:svg|png))", width: ([\d.]+), height: ([\d.]+) \}/g)].map(([, src, width, height]) => ({ file: `public${src}`, shape: Number(width) / Number(height) }));
-  check("lib/brand-assets.ts names the full logo and the mark, and the dark one unless it is null", brandFiles.length === (/ON_DARK: BrandAsset \| null = null;/.test(assets) ? 2 : 3));
+  // BUG9 (D-BUG9-1): the background decides, so there is a file for each, and no plate.
+  check(
+    "lib/brand-assets.ts names the logo and the icon for light and for dark, and the wide one for the sidebar",
+    brandFiles.length === 5 && ["BRAND_FULL", "BRAND_FULL_ON_DARK", "BRAND_HORIZONTAL_ON_DARK", "BRAND_MARK", "BRAND_MARK_ON_DARK"].every((name) => new RegExp(`export const ${name}: BrandAsset = \\{ src: "/brand/kayedu-`).test(assets)) && !/PLATE/.test(assets),
+  );
   for (const { file, shape } of brandFiles) {
     const there = existsSync(join(ROOT, file));
     const box = there && file.endsWith(".svg") ? /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(read(file)) : null;
@@ -639,29 +643,43 @@ function checkBrand() {
   const progress = stripComments(read("components/shared/navigation-progress.tsx"));
   check("A tapped link always answers: one progress line, in the root layout, only after the pending delay (UI1)", /<NavigationProgress \/>/.test(read("app/[locale]/layout.tsx")) && /motion-appear-late/.test(progress) && /event\.defaultPrevented/.test(progress));
   check("The picture uploads, a new workspace and the premium lookup answer in the page's language, not the browser's (UI1)", ["components/shared/image-upload-form.tsx", "app/[locale]/(center)/settings/branding/logo-form.tsx", "app/[locale]/(admin)/admin/teachers/premium-console.tsx", "components/teacher/workspaces/workspace-controls.tsx"].every((file) => /\bnoValidate\b/.test(stripComments(read(file)))));
-  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => !brandFiles.some(({ file }) => file.endsWith(`/${name}`)));
+  const APP_ICONS = [
+    ["public/brand/kayedu-icon-192.png", 192],
+    ["public/brand/kayedu-icon-512.png", 512],
+    ["public/brand/kayedu-icon-maskable-512.png", 512],
+  ] as const;
+  const strayBrand = readdirSync(join(ROOT, "public/brand")).filter((name) => ![...brandFiles.map(({ file }) => file), ...APP_ICONS.map(([file]) => file)].some((file) => file.endsWith(`/${name}`)));
   check("public/brand holds no file the app does not use", strayBrand.length === 0, strayBrand.join(", "));
   check("brand-source/ says what to put in it, and brand:import reads it", existsSync(join(ROOT, "brand-source/README.md")) && /"brand:import": "node scripts\/brand-import\.mts"/.test(read("package.json")));
   for (const [file, width, height] of [
-    ["app/icon.png", 512, 512],
+    ["app/icon.png", 192, 192],
     ["app/apple-icon.png", 180, 180],
     ["app/opengraph-image.png", 1200, 630],
+    ...APP_ICONS.map(([file, side]) => [file, side, side] as const),
   ] as const) {
     const size = existsSync(join(ROOT, file)) ? pngSize(file) : null;
     check(`${file} is ${width}×${height}`, size?.width === width && size?.height === height, size ? `${size.width}×${size.height}` : "missing or not a PNG");
   }
-  check("app/favicon.ico exists", existsSync(join(ROOT, "app/favicon.ico")));
+  const favicon = existsSync(join(ROOT, "app/favicon.ico")) ? readFileSync(join(ROOT, "app/favicon.ico")) : Buffer.alloc(6);
+  const faviconSizes = Array.from({ length: favicon.readUInt16LE(4) }, (_, index) => favicon.readUInt8(6 + index * 16));
+  check("app/favicon.ico holds 16, 32 and 48px", faviconSizes.join() === "16,32,48", faviconSizes.join());
+  // A PNG's colour type: 6 has transparency, 2 has none. A phone paints what is behind a transparent icon itself.
+  const colourType = (file: string) => readFileSync(join(ROOT, file))[25];
+  check("The phone icons have a solid background", colourType("app/apple-icon.png") === 2 && colourType("public/brand/kayedu-icon-maskable-512.png") === 2);
 
   const logo = stripComments(read("components/shared/kayedu-logo.tsx"));
   check(
-    "KayEduLogo takes variant (full | mark), tone (light | dark) and size, and reads its alt text from next-intl",
-    /variant\?: "full" \| "mark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
+    "KayEduLogo takes variant (full | mark, and horizontal on navy only), tone (light | dark) and size, and reads its alt text from next-intl",
+    /variant\?: "full" \| "mark"/.test(logo) && /variant: "horizontal"; tone: "dark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
   );
   check(
     "The logo's height is fixed, its width follows the artwork up to a widest width, and it is never mirrored",
     /min\(calc\(var\(--logo-h\) \* \$\{aspect/.test(logo) && (logo.match(/\[--logo-h:[\d.]+rem\] \[--logo-max:[\d.]+rem\]/g) ?? []).length === 3 && !/rtl:|scale-x|dark:invert|filter/.test(logo),
   );
-  check("With no logo for dark backgrounds, the normal one sits on the white plate", /BRAND_FULL_ON_DARK \?\? BRAND_FULL, shown, BRAND_FULL_ON_DARK === null/.test(logo) && /bg-logo-plate/.test(logo));
+  check(
+    "The background decides the file: the page's own surface switches with the theme, navy always takes the dark one, and nothing is behind it (BUG9)",
+    /if \(tone === "dark"\) return image\(onDark, "block"\);/.test(logo) && /image\(onLight, "block dark:hidden", true\)/.test(logo) && /image\(onDark, "hidden dark:block", true\)/.test(logo) && !/plate|bg-/i.test(logo),
+  );
   check("The brand files are served only through KayEduLogo (no other <img> or url() of /brand/)", FILES.every((file) => file.endsWith("kayedu-logo.tsx") || !/\/brand\/kayedu/.test(stripComments(read(file)))));
   check("ProductMark is gone", !existsSync(join(ROOT, "components/shared/product-mark.tsx")) && FILES.every((file) => !/\bProductMark\b/.test(stripComments(read(file)))));
 
@@ -679,6 +697,7 @@ function checkBrand() {
   const from = stripComments(read("components/shell/from-context.ts"));
   check("PLATFORM_BRAND is the one brand marked platform", /platform: true/.test(from) && (from.match(/platform: true/g) ?? []).length === 1);
   const appShell = stripComments(read("components/shell/app-shell.tsx"));
+  check("The sidebar with no branch has the wide logo across its top, and the icon when it is narrow (BUG9)", /<KayEduLogo variant="mark" tone="dark"[^>]*\/>[\s\S]{0,160}<KayEduLogo variant="horizontal" tone="dark"[^>]*\[--logo-max:100%\]/.test(appShell));
   check("A branch's sidebar keeps its BrandAvatar and ends with Powered by KayEdu", /brand\.platform \?/.test(appShell) && /<BrandAvatar\b/.test(appShell) && /<PoweredByKayEdu\b/.test(appShell));
   // Print: a credit in the footer of receipts and slips, never on the ID card.
   // AA7: the slip's sheet is a component now, shared with the teacher's own view of it.
@@ -1295,7 +1314,8 @@ function checkShellBrandName() {
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
     // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
     // UI1 old -> new: the logo may carry a className (its widest width on a phone).
-    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // BUG9 old -> new: the full logo at every width, tall as the bar (allowed 1, the logo's sizes).
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="md"[^>]*\/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the

@@ -6,9 +6,12 @@
  *   npm run brand:import -- --from <folder>   reads another folder than brand-source/
  *
  * It trims empty edges, never stretches, never recolours and never turns a PNG
- * into an SVG. It refuses, with a plain message, a file that is too small or
- * that has a background where it must be transparent. Nothing is written unless
- * every file could be made.
+ * into an SVG. It refuses, with a plain message, a file that is missing, too
+ * small, unreadable on its own background, or that has a background where it
+ * must be transparent. Nothing is written unless every file could be made.
+ *
+ * BUG9 (D-BUG9-1, -2): one file for light backgrounds, one for dark ones, and a
+ * wide one for the navy sidebar. No plate. Every icon is the whole logo.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -28,12 +31,15 @@ const APPLY = args.includes("--apply");
 const fromAt = args.indexOf("--from");
 const SOURCE = fromAt >= 0 && args[fromAt + 1] ? resolve(args[fromAt + 1]) : join(ROOT, "brand-source");
 
-/** 120px is three times the least useful height. The tallest place, the sign-in panel, draws it at 160px (docs/11): 480 stays sharp. */
+/** The tallest place, the sign-in panel, draws it at 160px (docs/11): 480 stays sharp on every screen. */
 const FULL_MIN_HEIGHT = 120;
 const FULL_KEEP_HEIGHT = 480;
-/** `app/icon.png` is 512px, and nothing is ever enlarged. */
-const ICON_MIN = 512;
-const ICON_ADVISED = 1024;
+/** The sidebar draws the wide one about 100px tall. */
+const WIDE_KEEP_HEIGHT = 300;
+/** The largest icon is 512px with the logo on 84% of it, and nothing is ever enlarged. */
+const ICON_MIN = 430;
+/** The icon inside the app is drawn at 48px at most. */
+const MARK_SIZE = 192;
 const SHARE = { width: 1200, height: 630, safeWidth: 1000, safeHeight: 500 };
 
 const NAVY = { r: 15, g: 23, b: 42 };
@@ -47,8 +53,7 @@ const outputs: { path: string; bytes: Buffer | string; what: string }[] = [];
 const removals: string[] = [];
 
 type Box = { left: number; top: number; width: number; height: number };
-/** `canvas` is the file's longest side before its empty edges were cut. */
-type Artwork = { file: string; svg: string | null; png: Buffer; width: number; height: number; canvas: number };
+type Artwork = { file: string; svg: string | null; png: Buffer; width: number; height: number };
 
 function find(...names: string[]): string | null {
   const found = names.filter((name) => existsSync(join(SOURCE, name)));
@@ -178,7 +183,7 @@ async function transparent(file: string): Promise<Artwork> {
     const cut: [number, number, number, number] = [viewBox[0] + box.left / scale, viewBox[1] + box.top / scale, box.width / scale, box.height / scale];
     svg = resizeSvg(svg, file, cut, cut[2], cut[3]);
   }
-  return { file, svg, png, width: box.width, height: box.height, canvas: Math.max(width, height) };
+  return { file, svg, png, width: box.width, height: box.height };
 }
 
 /** The same drawing with another window onto it. The shapes themselves are never touched. */
@@ -231,10 +236,9 @@ function brandFile(name: string, kind: "svg" | "png", bytes: Buffer | string, wi
   return { src: `/brand/${name}.${kind}`, width: round(width), height: round(height) };
 }
 
-async function fullLogo(name: string, art: Artwork): Promise<Written> {
+async function fullLogo(name: string, art: Artwork, keepHeight = FULL_KEEP_HEIGHT): Promise<Written> {
   const shape = art.width / art.height;
   if (shape > 12) throw new Refusal(`${art.file} is ${shape.toFixed(1)} times wider than it is tall. Nothing that thin can be read; use a less wide version.`);
-  if (shape < 1.8) notes.push(`${art.file} is nearly square (${shape.toFixed(1)} : 1). Its height is fixed, so the name inside it will be very small. A version with the icon beside the name reads better.`);
   if (shape > 7) notes.push(`${art.file} is very wide (${shape.toFixed(1)} : 1). It is made smaller, whole, wherever it would push other things out.`);
   if (art.svg) {
     const { viewBox } = svgTag(art.svg, art.file);
@@ -243,123 +247,127 @@ async function fullLogo(name: string, art: Artwork): Promise<Written> {
   if (art.height < FULL_MIN_HEIGHT) {
     throw new Refusal(`${art.file} is too small: ${art.width} x ${art.height}px after its empty edges are cut. It must be at least ${FULL_MIN_HEIGHT}px tall.`);
   }
-  const { data, info } = await sharp(art.png).resize({ height: FULL_KEEP_HEIGHT, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(art.png).resize({ height: keepHeight, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true });
   return brandFile(name, "png", data, info.width, info.height, `${info.width} x ${info.height}px, empty edges cut`);
+}
+
+/** Every picture that has the app's own background is on this one colour: the founder's, from the picture with a background. */
+async function brandBackground(whole: Buffer | null): Promise<{ colour: Colour; even: boolean }> {
+  return whole ? edgeColour(whole) : { colour: NAVY, even: true };
+}
+
+/** The logo in the middle of a square of its own colour, with round corners when nothing else will cut them. */
+async function appIcon(logo: Buffer, size: number, colour: Colour, { part, round }: { part: number; round: boolean }): Promise<Buffer> {
+  const side = Math.max(1, Math.round(size * part));
+  const square = await onCanvas(logo, { width: size, height: size }, { width: side, height: side }, colour);
+  if (!round) return square;
+  const corner = Math.round(size * 0.2);
+  const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" rx="${corner}"/></svg>`);
+  return sharp(square).ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function main() {
   console.log(`\nKayEdu logo: reading ${SOURCE}\n`);
   if (!existsSync(SOURCE)) throw new Refusal("That folder does not exist.");
 
+  const pair = (name: string) => find(`${name}.svg`, `${name}.png`);
   const names = {
-    full: find("logo-full.svg", "logo-full.png"),
-    onDark: find("logo-full-on-dark.svg", "logo-full-on-dark.png"),
-    icon: find("icon.svg", "icon.png"),
-    withBackground: find("logo-with-background.png"),
+    "KAYEDU-logo-light-mode": pair("KAYEDU-logo-light-mode"),
+    "KAYEDU-logo-transparent": pair("KAYEDU-logo-transparent"),
+    "KAYEDU-horizontal-transparent": pair("KAYEDU-horizontal-transparent"),
+    "logo-with-background": find("logo-with-background.png"),
   };
-  for (const [label, file] of Object.entries({
-    "logo-full": names.full,
-    "logo-full-on-dark": names.onDark,
-    "icon (required)": names.icon,
-    "logo-with-background": names.withBackground,
-  })) {
-    console.log(`  ${file ? "found  " : "missing"}  ${file ?? label}`);
-  }
-  const missing = [names.full || names.onDark ? null : "logo-full.svg or logo-full.png", names.icon ? null : "icon.svg or icon.png"].filter(Boolean);
-  if (!names.icon || missing.length) throw new Refusal(`Put ${missing.join(", and ")} in the folder first. brand-source/README.md says how it should look.`);
-
-  // The full logo, light and dark.
-  const full = names.full ? await transparent(names.full) : null;
-  let lightAsset: Written | null = null;
-  if (full) {
-    lightAsset = await fullLogo("kayedu-logo", full);
-    if ((await lostOn(full.png, WHITE)) > 0.2) notes.push(`Part of ${full.file} nearly disappears on white. Is it the version for dark backgrounds?`);
+  for (const [name, file] of Object.entries(names)) console.log(`  ${file ? "found  " : "missing"}  ${file ?? name}`);
+  const lightFile = names["KAYEDU-logo-light-mode"];
+  const darkFile = names["KAYEDU-logo-transparent"];
+  const wideFile = names["KAYEDU-horizontal-transparent"];
+  if (!lightFile || !darkFile || !wideFile) {
+    const missing = Object.entries(names).filter(([name, file]) => !file && name !== "logo-with-background").map(([name]) => name);
+    throw new Refusal(`Put ${missing.join(", and ")} (.svg or .png) in the folder first. brand-source/README.md says how it should look.`);
   }
 
-  let darkAsset: Written | null = null;
-  let onDark: Artwork | null = null;
-  if (names.onDark) {
-    onDark = await transparent(names.onDark);
-    darkAsset = await fullLogo("kayedu-logo-on-dark", onDark);
-    if ((await lostOn(onDark.png, NAVY)) > 0.2) notes.push(`Part of ${onDark.file} nearly disappears on navy. Is it the version for light backgrounds?`);
-  } else {
-    notes.push("There is no logo-full-on-dark, so the normal logo sits on a small white plate in the sidebar and in dark mode.");
-    for (const kind of ["svg", "png"]) {
-      const old = `public/brand/kayedu-logo-on-dark.${kind}`;
-      if (existsSync(join(ROOT, old))) removals.push(old);
+  // The background decides which one is drawn (BUG9): each must read on its own.
+  const onLight = await transparent(lightFile);
+  const onDark = await transparent(darkFile);
+  const wide = await transparent(wideFile);
+  if ((await lostOn(onLight.png, WHITE)) > 0.2) throw new Refusal(`Part of ${lightFile} nearly disappears on white. Is it the version for dark backgrounds?`);
+  if ((await lostOn(onDark.png, NAVY)) > 0.2) throw new Refusal(`Part of ${darkFile} nearly disappears on navy. Is it the version for light backgrounds?`);
+  if ((await lostOn(wide.png, NAVY)) > 0.2) throw new Refusal(`Part of ${wideFile} nearly disappears on navy. It is drawn on the navy sidebar.`);
+  if (wide.width / wide.height < 1.5) throw new Refusal(`${wideFile} is not wider than it is tall. It must have the icon beside the name.`);
+
+  const lightAsset = await fullLogo("kayedu-logo", onLight);
+  const darkAsset = await fullLogo("kayedu-logo-on-dark", onDark);
+  const wideAsset = await fullLogo("kayedu-horizontal-on-dark", wide, WIDE_KEEP_HEIGHT);
+
+  // The icon: the whole logo in a square, on nothing, for each background.
+  const mark = async (name: string, art: Artwork): Promise<Written> => {
+    if (art.svg) {
+      const { viewBox } = svgTag(art.svg, art.file);
+      const side = Math.max(viewBox[2], viewBox[3]);
+      const square = [viewBox[0] - (side - viewBox[2]) / 2, viewBox[1] - (side - viewBox[3]) / 2, side, side];
+      return brandFile(name, "svg", resizeSvg(art.svg, art.file, square, side, side), side, side, "the SVG itself, in a square");
     }
-  }
+    const size = { width: MARK_SIZE, height: MARK_SIZE };
+    return brandFile(name, "png", await onCanvas(art.png, size, size, null), MARK_SIZE, MARK_SIZE, `${MARK_SIZE} x ${MARK_SIZE}px: the whole logo in a square`);
+  };
+  const markAsset = await mark("kayedu-mark", onLight);
+  const markDarkAsset = await mark("kayedu-mark-on-dark", onDark);
 
-  // Only the version for dark backgrounds: it is drawn on a navy plate on light pages (LOGO1).
-  const navyPlate = lightAsset === null;
-  if (navyPlate) {
-    notes.push("There is no logo-full, so on light pages the version for dark backgrounds sits on a small navy plate.");
-    for (const kind of ["svg", "png"]) {
-      const old = `public/brand/kayedu-logo.${kind}`;
-      if (existsSync(join(ROOT, old))) removals.push(old);
-    }
-  }
-
-  // The icon, in the app and as the tab and phone icons.
-  const icon = await transparent(names.icon);
-  const iconShape = icon.width / icon.height;
-  if (iconShape > 1.6 || iconShape < 1 / 1.6) throw new Refusal(`${icon.file} is not square (${icon.width} x ${icon.height}px). Use the icon alone, without the name.`);
-  const iconSide = Math.max(icon.width, icon.height);
-  if (!icon.svg && iconSide < ICON_MIN) throw new Refusal(`${icon.file} is too small: ${icon.width} x ${icon.height}px after its empty edges are cut. It must be at least ${ICON_MIN}px; ${ICON_ADVISED}px is better.`);
-  if (!icon.svg && icon.canvas < ICON_ADVISED) notes.push(`${icon.file} is ${icon.canvas}px. It works; ${ICON_ADVISED}px is better.`);
-
-  let markAsset: Written;
-  if (icon.svg) {
-    const { viewBox } = svgTag(icon.svg, icon.file);
-    const side = Math.max(viewBox[2], viewBox[3]);
-    const square = [viewBox[0] - (side - viewBox[2]) / 2, viewBox[1] - (side - viewBox[3]) / 2, side, side];
-    markAsset = brandFile("kayedu-mark", "svg", resizeSvg(icon.svg, icon.file, square, side, side), side, side, "the SVG itself, square, empty edges cut");
-  } else {
-    markAsset = brandFile("kayedu-mark", "png", await onCanvas(icon.png, { width: 256, height: 256 }, { width: 256, height: 256 }, null), 256, 256, "256 x 256px, square, empty edges cut");
-  }
-  const markPlate = (await lostOn(icon.png, NAVY)) > 0.5;
-  if (markPlate) notes.push(`${icon.file} is too dark for navy, so it also gets the white plate in the narrow sidebar.`);
-
-  const tab = (size: number) => onCanvas(icon.png, { width: size, height: size }, { width: size, height: size }, null);
-  outputs.push({ path: "app/icon.png", bytes: await tab(512), what: "512 x 512px, transparent: the browser tab" });
+  // The app's icons sit on their own colour, so they read on any tab bar or home screen.
+  const withBackground = names["logo-with-background"];
+  const whole = withBackground ? await sharp(readFileSync(join(SOURCE, withBackground))).rotate().flatten({ background: "#ffffff" }).png().toBuffer() : null;
+  const edge = await brandBackground(whole);
+  const colour = edge.even && (await lostOn(onDark.png, edge.colour)) <= 0.2 ? edge.colour : NAVY;
+  const height = Math.max(onDark.width, onDark.height);
+  if (!onDark.svg && height < ICON_MIN) throw new Refusal(`${darkFile} is too small for the icons: ${onDark.width} x ${onDark.height}px after its empty edges are cut. It must be at least ${ICON_MIN}px.`);
+  const tile = (size: number) => appIcon(onDark.png, size, colour, { part: size <= 48 ? 0.94 : 0.84, round: true });
   outputs.push({
     path: "app/favicon.ico",
-    bytes: ico(await Promise.all([16, 32, 48, 64].map(async (size) => ({ size, png: await tab(size) })))),
-    what: "16, 32, 48 and 64px: older browsers",
+    bytes: ico(await Promise.all([16, 32, 48].map(async (size) => ({ size, png: await tile(size) })))),
+    what: `16, 32 and 48px on ${hex(colour)}: the browser tab`,
+  });
+  outputs.push({ path: "app/icon.png", bytes: await tile(192), what: `192 x 192px on ${hex(colour)}: the browser tab on sharp screens` });
+  outputs.push({ path: "app/apple-icon.png", bytes: await appIcon(onDark.png, 180, colour, { part: 0.78, round: false }), what: `180 x 180px on ${hex(colour)}: an iPhone's home screen, which rounds it` });
+  for (const size of [192, 512]) {
+    outputs.push({ path: `public/brand/kayedu-icon-${size}.png`, bytes: await tile(size), what: `${size} x ${size}px on ${hex(colour)}: the installed app` });
+  }
+  // Android cuts this one to its own shape. The logo stays inside the middle circle, 80% wide, that is never cut.
+  const corner = Math.hypot(onDark.width, onDark.height) / height;
+  outputs.push({
+    path: "public/brand/kayedu-icon-maskable-512.png",
+    bytes: await appIcon(onDark.png, 512, colour, { part: Math.floor((0.8 / corner) * 100) / 100, round: false }),
+    what: `512 x 512px on ${hex(colour)}: Android's home screen, which cuts its own shape`,
   });
 
-  // Phone icon and share image: on the brand's own background when it was given.
-  const whole = names.withBackground ? await sharp(readFileSync(join(SOURCE, names.withBackground))).rotate().flatten({ background: "#ffffff" }).png().toBuffer() : null;
-  const edge = whole ? await edgeColour(whole) : null;
-  const iconOn = async (colour: Colour) => (await lostOn(icon.png, colour)) <= 0.5;
-  const phone = edge?.even && (await iconOn(edge.colour)) ? edge.colour : (await iconOn(WHITE)) ? WHITE : NAVY;
-  // The central 75% stays clear of the phone's rounded corners.
-  outputs.push({ path: "app/apple-icon.png", bytes: await onCanvas(icon.png, { width: 180, height: 180 }, { width: 135, height: 135 }, phone), what: `180 x 180px, the icon on ${hex(phone)}: a phone's home screen` });
-
-  const safe = { width: SHARE.safeWidth, height: SHARE.safeHeight };
-  if (whole && edge) {
+  if (whole && withBackground) {
     const meta = await sharp(whole).metadata();
-    if (Math.max(meta.width / SHARE.width, meta.height / SHARE.height) < 0.5) throw new Refusal(`${names.withBackground} is too small: ${meta.width} x ${meta.height}px. It must be at least 600px wide; 1200 x 630px is best.`);
+    if (Math.max(meta.width / SHARE.width, meta.height / SHARE.height) < 0.5) throw new Refusal(`${withBackground} is too small: ${meta.width} x ${meta.height}px. It must be at least 600px wide; 1200 x 630px is best.`);
     if (edge.even) {
       const art = await sharp(whole).trim({ background: edge.colour, threshold: 24 }).png().toBuffer();
-      outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(art, SHARE, safe, edge.colour), what: `1200 x 630px on ${hex(edge.colour)}: a shared link` });
+      outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(art, SHARE, { width: SHARE.safeWidth, height: SHARE.safeHeight }, edge.colour), what: `1200 x 630px on ${hex(edge.colour)}: a shared link` });
     } else {
-      notes.push(`${names.withBackground} has no single edge colour, so the whole picture is kept and any space around it is filled with ${hex(edge.colour)}.`);
+      notes.push(`${withBackground} has no single edge colour, so the whole picture is kept and any space around it is filled with ${hex(edge.colour)}.`);
       outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(whole, SHARE, SHARE, edge.colour), what: "1200 x 630px, the whole picture: a shared link" });
     }
   } else {
-    const [art, colour] = onDark ? ([onDark.png, NAVY] as const) : ([full!.png, WHITE] as const);
-    notes.push(`There is no logo-with-background, so the shared-link picture is the logo on ${hex(colour)}, and the phone icon is the icon on ${hex(phone)}.`);
-    outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(art, SHARE, { width: 800, height: 400 }, colour), what: `1200 x 630px on ${hex(colour)}: a shared link` });
+    notes.push(`There is no logo-with-background, so the shared-link picture is the logo on ${hex(colour)}.`);
+    outputs.push({ path: "app/opengraph-image.png", bytes: await onCanvas(onDark.png, SHARE, { width: 800, height: 400 }, colour), what: `1200 x 630px on ${hex(colour)}: a shared link` });
   }
 
-  const asset = (value: Written | null) => (value ? `{ src: "${value.src}", width: ${value.width}, height: ${value.height} }` : "null");
-  const generated = readFileSync(join(ROOT, "lib/brand-assets.ts"), "utf8")
-    .replace(/(export const BRAND_FULL: BrandAsset = ).*;/, `$1${asset(lightAsset ?? darkAsset)};`)
-    .replace(/(export const BRAND_FULL_NEEDS_PLATE_ON_LIGHT: boolean = ).*;/, `$1${navyPlate};`)
-    .replace(/(export const BRAND_FULL_ON_DARK: BrandAsset \| null = ).*;/, `$1${asset(darkAsset)};`)
-    .replace(/(export const BRAND_MARK: BrandAsset = ).*;/, `$1${asset(markAsset)};`)
-    .replace(/(export const BRAND_MARK_NEEDS_PLATE_ON_DARK: boolean = ).*;/, `$1${markPlate};`);
+  const asset = (value: Written) => `{ src: "${value.src}", width: ${value.width}, height: ${value.height} }`;
+  let generated = readFileSync(join(ROOT, "lib/brand-assets.ts"), "utf8");
+  for (const [name, value] of Object.entries({
+    BRAND_FULL: asset(lightAsset),
+    BRAND_FULL_ON_DARK: asset(darkAsset),
+    BRAND_HORIZONTAL_ON_DARK: asset(wideAsset),
+    BRAND_MARK: asset(markAsset),
+    BRAND_MARK_ON_DARK: asset(markDarkAsset),
+    BRAND_ICON_BACKGROUND: `"${hex(colour)}"`,
+  })) {
+    const line = new RegExp(`(export const ${name}(?:: BrandAsset)? = ).*;`);
+    if (!line.test(generated)) throw new Refusal(`lib/brand-assets.ts has no line for ${name}. Restore the file with git and try again.`);
+    generated = generated.replace(line, `$1${value};`);
+  }
   outputs.push({ path: "lib/brand-assets.ts", bytes: generated, what: "the logo's real proportions, for the page layout" });
 
   console.log(`\n${APPLY ? "Writing" : "It would write"}:`);

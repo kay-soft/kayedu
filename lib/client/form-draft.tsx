@@ -138,6 +138,11 @@ class DraftSession {
     return [...this.unstored.values()].includes("other");
   }
 
+  /** Whether anything on screen differs from where the form started, a password and a code too. */
+  holdsTyping(): boolean {
+    return this.unstored.size > 0 || Object.keys(changedFields(this.fields)).length > 0;
+  }
+
   sendingChanged(sending: boolean): void {
     this.sending = sending;
   }
@@ -216,6 +221,11 @@ export function arrivedAt(pathname: string): void {
 /** Whether switching now would lose something no draft holds (D-AA3-6). */
 export function losesTypedData(): boolean {
   return [...live].some((session) => session.losesOnSwitch()) || hasUnsavedForm();
+}
+
+/** Whether leaving this part of the page now would lose anything typed (BUG9): a draft is kept for a language switch only. */
+export function hasTypedData(): boolean {
+  return [...live].some((session) => session.holdsTyping()) || hasUnsavedForm();
 }
 
 /** Signing out: what one person typed does not stay behind them. (A draft is keyed by person anyway.) */

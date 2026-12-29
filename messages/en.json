@@ -5282,6 +5282,56 @@
   },
   "Account": {
     "title": "Account settings",
+    "tabs": {
+      "label": "Account sections",
+      "profile": "Profile",
+      "security": "Security",
+      "family": "Family",
+      "study": "Study",
+      "teacher": "Teacher",
+      "assistants": "Assistant roles",
+      "signature": "Signature",
+      "premium": "Premium",
+      "app": "App",
+      "leaveTitle": "Leave without saving?",
+      "leaveDescription": "What you typed here is not saved yet.",
+      "stay": "Keep editing",
+      "leaveAnyway": "Leave without saving"
+    },
+    "homeScreen": {
+      "title": "Add to home screen",
+      "description": "Open KayEdu with one tap, like an app. It needs the internet, like the website.",
+      "appDescription": "Schedules, attendance, payments and exams for education centers.",
+      "installed": "KayEdu is on this device. Open it from the home screen or your apps.",
+      "button": {
+        "hint": "Your browser opens its own window. Press Install there.",
+        "label": "Add to home screen"
+      },
+      "steps": {
+        "iosSafari": {
+          "share": "Tap the Share button in Safari: a square with an arrow pointing up. If you don't see it, tap the three dots first.",
+          "add": "Scroll down and tap Add to Home Screen.",
+          "confirm": "Tap Add. KayEdu appears beside your other apps."
+        },
+        "iosOther": {
+          "safari": "Open KayEdu in Safari. The other browsers and apps on an iPhone or iPad may not have this.",
+          "share": "Tap the Share button: a square with an arrow pointing up.",
+          "add": "Tap Add to Home Screen, then Add."
+        },
+        "menu": {
+          "open": "Open the browser's menu: the three dots or lines at a corner of the window.",
+          "choose": "Choose Add to Home screen or Install. On a computer it may be under Save and share, or under Apps.",
+          "confirm": "Confirm in the window that opens."
+        },
+        "macSafari": {
+          "file": "In the menu at the top of the screen, choose File, then Add to Dock.",
+          "confirm": "Press Add. KayEdu opens from the Dock."
+        }
+      },
+      "maybeThere": "If you added it before, it is already among your apps.",
+      "signInAgain": "The first time you open it, you may have to sign in again.",
+      "other": "This browser cannot do it. Open KayEdu in Chrome or Edge, and come back to this page."
+    },
     "description": "Your own sign-in, name and language — the same in every branch you belong to.",
     "profileSection": "Profile",
     "profileSectionDescription": "How you appear when no branch has a name of its own for you.",

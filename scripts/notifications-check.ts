@@ -876,7 +876,7 @@ async function checkYearEnd() {
   });
   check("While owed, the notice is in the bell", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 1);
   check("No notice for a student with nothing owed", (await syncYearEndNotice(prisma, last.id, now)) === null && (await rowsFor(last.id, "GRADE_YEAR_END")).length === 0);
-  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account#study-details");
+  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account?tab=study#study-details");
 
   console.log("\n17. Y18 — changing the account grade while classes of it run");
   const refused = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
@@ -1174,7 +1174,7 @@ async function checkBillingReminders() {
     notificationHref("BILLING_ORG_OVERDUE", { organizationId, day: today }) === `/admin/billing/organizations/${organizationId}` &&
       notificationHref("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: today }) === `/admin/billing/teachers/${ending.id}` &&
       notificationHref("SUBSCRIPTION_OVERDUE", { organizationId, day: today }) === "/dashboard" &&
-      notificationHref("PREMIUM_ENDED", { day: today }) === "/account#premium");
+      notificationHref("PREMIUM_ENDED", { day: today }) === "/account?tab=premium#premium");
   const values: Record<string, Record<string, string>> = {
     BILLING_ORG_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
     BILLING_ORG_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },

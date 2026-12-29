@@ -209,7 +209,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     await expect(homeTitle).toBeVisible();
 
     // Account settings lists the role with its permissions.
-    await assistantPage.goto(`/${appLocale}/account?from=hub`);
+    await assistantPage.goto(`/${appLocale}/account?from=hub&tab=assistants`);
     await expectHealthy(assistantPage, appLocale);
     await expect(assistantPage.getByRole("heading", { name: msg("Account.assistant.roleTitle", { teacher: teacherName }) })).toBeVisible();
 
@@ -224,7 +224,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     // Gone on the assistant's next request.
     await assistantPage.goto(`/${appLocale}/assistant/${teacher.id}`);
     await expect(homeTitle).toHaveCount(0);
-    await assistantPage.goto(`/${appLocale}/account?from=hub`);
+    await assistantPage.goto(`/${appLocale}/account?from=hub&tab=assistants`);
     await expect(assistantPage.getByRole("heading", { name: msg("Account.assistant.roleTitle", { teacher: teacherName }) })).toHaveCount(0);
   } finally {
     await assistantContext.close();

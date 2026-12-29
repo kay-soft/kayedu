@@ -34,7 +34,7 @@ import { LinkChildPrompt } from "@/components/family/link-child-prompt";
 import { MissingCenterHint } from "@/components/family/missing-center-hint";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
-import { accountPath } from "@/lib/routes";
+import { accountTabPath } from "@/lib/account-tabs";
 import { FileQuestion } from "lucide-react";
 
 const ATTENDANCE_BADGE = {
@@ -221,7 +221,7 @@ export default async function ParentPage({
   const phoneQuestions = <PhoneQuestionsNotice userId={session.user.id} next={ROUTES.parentHome} />;
   const withoutBranch = session.linkedChildren.filter((child) => child.branchCount === 0);
   const linkAnother = (
-    <LinkButton href={accountPath("parent")} variant="outline" className="w-full sm:w-fit">
+    <LinkButton href={accountTabPath("family", { from: "parent" })} variant="outline" className="w-full sm:w-fit">
       <Link2 className="size-4" aria-hidden />
       {t("linkAnother")}
     </LinkButton>

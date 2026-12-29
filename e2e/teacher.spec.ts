@@ -138,7 +138,7 @@ test("@write Account: a refused save keeps the history choice, and the next Save
   const before = await db.user.findUniqueOrThrow({ where: { email }, select: { teacherHistoryDays: true } });
   try {
     const page = await as("teacherDowntown");
-    await page.goto(`/${appLocale}/account`);
+    await page.goto(`/${appLocale}/account?tab=teacher`);
     const days = page.locator('input[name="historyMode"][value="days"]');
     const form = page.locator("form").filter({ has: days });
     const save = form.getByRole("button", { name: msg("Account.teacherHistory.save"), exact: true });

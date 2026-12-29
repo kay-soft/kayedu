@@ -2,10 +2,10 @@ import { useTranslations } from "next-intl";
 
 import {
   BRAND_FULL,
-  BRAND_FULL_NEEDS_PLATE_ON_LIGHT,
   BRAND_FULL_ON_DARK,
+  BRAND_HORIZONTAL_ON_DARK,
   BRAND_MARK,
-  BRAND_MARK_NEEDS_PLATE_ON_DARK,
+  BRAND_MARK_ON_DARK,
   type BrandAsset,
 } from "@/lib/brand-assets";
 import { cn } from "@/lib/utils";
@@ -16,23 +16,22 @@ import { cn } from "@/lib/utils";
  * `npm run brand:import`, which also writes `lib/brand-assets.ts`: which file
  * is which, and its real proportions (UI1, D-UI1-11).
  *
+ * **The background decides (BUG9, D-BUG9-1).** `tone="light"` means "on the
+ * page's own surface", which is navy in dark mode: both files are there and the
+ * theme shows one, so it is right on the first paint; a print and a print page
+ * keep the light one. `tone="dark"` is the navy sidebar or panel, in either
+ * theme. There is no plate behind it.
+ *
  * The **height is fixed** by `size` and the width follows the artwork, up to a
  * widest width for that size; a wider logo is drawn smaller, whole, so it can
  * never push the controls beside it out. Both are CSS variables, so one place
  * can say `max-md:[--logo-h:1.5rem]` or `[--logo-max:7rem]`.
  *
- * `variant="full"` is the mark and the wordmark (the tone picks which file);
- * `variant="mark"` is the icon alone (an icon rail, a footer) and has one file
- * for both tones. A *branch's* own logo is `BrandAvatar` — never this — and the
- * ID card carries neither: it is the branch's.
- *
- * AA3: `tone="light"` means "on the page's own surface", which is navy in dark
- * mode — both files are there and the theme shows one, so it is right on the
- * first paint; a print and a print page keep the light one.
- *
- * With no version for dark backgrounds, the normal logo sits on a small white
- * plate there; with *only* that version, it sits on a small navy plate on light
- * pages (LOGO1). The logo is never recoloured and never mirrored.
+ * `variant="full"` is the logo; `variant="mark"` the same logo in a square, a
+ * small file for small places (an icon rail, a footer); `variant="horizontal"`
+ * has the icon beside the name and exists for navy only. A *branch's* own logo
+ * is `BrandAvatar` — never this — and the ID card carries neither: it is the
+ * branch's. The logo is never recoloured and never mirrored.
  *
  * The alt text is a message (`Shell.logoAlt`), so it reads in the page's
  * language. The files are small and static, hence the plain `<img>`.
@@ -46,29 +45,28 @@ const SIZE = {
 /** The same heights in px, for the `<img>` attributes that reserve the space. */
 const HEIGHT = { sm: 24, md: 32, lg: 40 } as const;
 
-const PLATE = "inline-flex w-fit shrink-0 rounded-md p-1";
-
 export type KayEduLogoSize = keyof typeof SIZE;
 
-export function KayEduLogo({
-  variant = "full",
-  tone = "light",
-  size = "md",
-  decorative,
-  className,
-}: {
-  variant?: "full" | "mark";
-  /** `light`: on the page's own surface, either theme. `dark`: on the navy sidebar or panel. */
-  tone?: "light" | "dark";
+type KayEduLogoProps = {
   size?: KayEduLogoSize;
   /** Beside text that already says "KayEdu" (the credit line): no alt, hidden from assistive tech. */
   decorative?: boolean;
   className?: string;
-}) {
+} & (
+  | {
+      variant?: "full" | "mark";
+      /** `light`: on the page's own surface, either theme. `dark`: on the navy sidebar or panel. */
+      tone?: "light" | "dark";
+    }
+  /** Drawn for navy: there is no version for a light page. */
+  | { variant: "horizontal"; tone: "dark" }
+);
+
+export function KayEduLogo({ variant = "full", tone = "light", size = "md", decorative, className }: KayEduLogoProps) {
   const t = useTranslations("Shell");
-  const image = (asset: BrandAsset, shown: string, plate = false, plateColour = "bg-logo-plate") => {
+  const image = (asset: BrandAsset, shown: string, onePerTheme = false) => {
     const aspect = asset.width / asset.height;
-    const picture = (outer: string | false) => (
+    return (
       // eslint-disable-next-line @next/next/no-img-element -- a static brand file
       <img
         src={asset.src}
@@ -76,34 +74,22 @@ export function KayEduLogo({
         aria-hidden={decorative || undefined}
         width={Math.round(HEIGHT[size] * aspect)}
         height={HEIGHT[size]}
+        // The file of the other theme is not shown, so it is not fetched either.
+        loading={onePerTheme ? "lazy" : undefined}
         draggable={false}
         style={{ width: `min(calc(var(--logo-h) * ${aspect.toFixed(4)}), var(--logo-max))`, aspectRatio: `${asset.width} / ${asset.height}` }}
-        className={cn("h-auto max-w-none shrink-0 select-none", outer || "block")}
+        className={cn("h-auto max-w-none shrink-0 select-none", SIZE[size], shown, className)}
       />
     );
-    return plate ? (
-      <span className={cn(PLATE, plateColour, SIZE[size], shown, className)}>{picture(false)}</span>
-    ) : (
-      picture(cn(SIZE[size], shown, className))
-    );
   };
-  const onDark = (shown: string) => image(BRAND_FULL_ON_DARK ?? BRAND_FULL, shown, BRAND_FULL_ON_DARK === null);
 
-  if (variant === "mark") {
-    if (!BRAND_MARK_NEEDS_PLATE_ON_DARK) return image(BRAND_MARK, "block");
-    if (tone === "dark") return image(BRAND_MARK, "block", true);
-    return (
-      <>
-        {image(BRAND_MARK, "block dark:hidden")}
-        {image(BRAND_MARK, "hidden dark:block", true)}
-      </>
-    );
-  }
-  if (tone === "dark") return onDark("block");
+  if (variant === "horizontal") return image(BRAND_HORIZONTAL_ON_DARK, "block");
+  const [onLight, onDark] = variant === "mark" ? [BRAND_MARK, BRAND_MARK_ON_DARK] : [BRAND_FULL, BRAND_FULL_ON_DARK];
+  if (tone === "dark") return image(onDark, "block");
   return (
     <>
-      {image(BRAND_FULL, "block dark:hidden", BRAND_FULL_NEEDS_PLATE_ON_LIGHT, "bg-sidebar")}
-      {onDark("hidden dark:block")}
+      {image(onLight, "block dark:hidden", true)}
+      {image(onDark, "hidden dark:block", true)}
     </>
   );
 }
@@ -111,7 +97,8 @@ export function KayEduLogo({
 /**
  * "Powered by KayEdu" — the small credit under a branch's own branding: the
  * foot of the centre sidebar, and the footer of a printed receipt or slip.
- * Muted, one line, never a link (a printout has nowhere to click).
+ * Muted, one line, never a link (a printout has nowhere to click). The logo is
+ * the whole one, so it is 24px here (BUG9).
  */
 export function PoweredByKayEdu({
   tone = "light",
@@ -130,7 +117,7 @@ export function PoweredByKayEdu({
         className,
       )}
     >
-      <KayEduLogo variant="mark" tone={tone} size="sm" decorative className="[--logo-h:1rem]" />
+      <KayEduLogo variant="mark" tone={tone} size="sm" decorative className="[--logo-h:1.5rem]" />
       <span>{t("poweredBy")}</span>
     </span>
   );

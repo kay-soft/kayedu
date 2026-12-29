@@ -43,11 +43,11 @@ export async function PublicShell({
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
       <header className="border-b border-border bg-surface print:hidden">
-        <div className={cn("mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 py-3 sm:px-6 md:gap-x-4", !bleed && PUBLIC_WIDE)}>
+        <div className={cn("mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 pt-1 pb-2 sm:px-6 md:gap-x-4 md:pb-1", !bleed && PUBLIC_WIDE)}>
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
-            {/* A step smaller on a phone: the two toggles share its row at 375px (AA3).
-                Narrower up to lg, so a wide logo leaves the whole row on one line. */}
-            <KayEduLogo size="md" className="[--logo-h:2.5rem] max-md:[--logo-h:2.25rem] max-md:[--logo-max:7rem] md:max-lg:[--logo-max:8.5rem]" />
+            {/* BUG9: it fills the bar, 4px from each edge. On a phone the two toggles
+                share its row (AA3), so a wider logo would be drawn smaller there. */}
+            <KayEduLogo size="md" className="[--logo-h:4.5rem] max-md:[--logo-h:3.5rem] max-md:[--logo-max:7rem] md:max-lg:[--logo-max:8.5rem]" />
           </Link>
 
           <LinkButton

@@ -9,6 +9,7 @@ import { SignOutButton } from "@/components/shell/sign-out-button";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { parentWays } from "@/lib/db/parents";
+import { accountTabPath } from "@/lib/account-tabs";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
 
@@ -61,7 +62,7 @@ export default async function FamilyJoinPage() {
         <p className="text-xs text-text-muted">{tParent("howToGet")}</p>
 
         {user ? (
-          <LinkButton href={ROUTES.account} variant="ghost" className="w-full text-text-secondary">
+          <LinkButton href={accountTabPath("family")} variant="ghost" className="w-full text-text-secondary">
             {t("backToAccount")}
           </LinkButton>
         ) : null}

@@ -34,6 +34,7 @@ import { appOrigin, appOriginProblem } from "../lib/app-origin.ts";
 import { ROUTES, safeNextPath } from "../lib/routes.ts";
 import { EXPLORE_BRANCH_PAGE_SIZE, EXPLORE_CLASS_PAGE_SIZE, PUBLIC_LIFECYCLE_STATES } from "../lib/db/public-catalog.ts";
 import { listingSourceCases } from "./lib/bug4-cases.ts";
+import { manifestCases } from "./lib/bug9-cases.ts";
 import { plansAndContactCases } from "./lib/bug6-cases.ts";
 import { legalPageCases } from "./lib/go1-cases.ts";
 import { readSource } from "./lib/source.ts";
@@ -399,6 +400,7 @@ check("both routes cache a guest's copy only briefly", /public, max-age=300, s-m
 legalPageCases(check);
 plansAndContactCases(check);
 listingSourceCases(check);
+manifestCases(check);
 
 console.log(failures === 0 ? "\nAll public checks passed." : `\n${failures} public check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

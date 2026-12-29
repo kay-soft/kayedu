@@ -51,6 +51,8 @@ export function contentSecurityPolicy(nonce: string | null, env: Record<string, 
     // GO2: Cloudflare Turnstile's script and frame — used only with its keys set.
     // A browser that reads a nonce ignores 'unsafe-inline', so it is never sent with one.
     ["script-src", "'self'", ...(nonce ? [`'nonce-${nonce}'`, THEME_SCRIPT_HASH] : ["'unsafe-inline'"]), dev, TURNSTILE],
+    // BUG9: "Add to home screen", our own file only.
+    ["manifest-src", "'self'"],
     ["frame-src", "'self'", TURNSTILE],
     ["style-src", "'self'", "'unsafe-inline'"],
     ["font-src", "'self'", "data:"],

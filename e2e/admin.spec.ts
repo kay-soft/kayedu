@@ -264,7 +264,7 @@ test("@write premium: grant to a date, the account's card shows it, revoke, Not 
   try {
     // The account signs in once, so its User row exists; then the card says Not premium.
     await signInWith(page, appLocale, email);
-    await page.goto(`/${appLocale}/account?from=hub`);
+    await page.goto(`/${appLocale}/account?from=hub&tab=premium`);
     await expectHealthy(page, appLocale);
     const card = page.getByRole("heading", { name: new RegExp(msg("Account.premium.cardTitle")) });
     await expect(card).toContainText(msg("Premium.status.none"));

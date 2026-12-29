@@ -43,7 +43,7 @@ const STAND_INS = {
   "next-intl": `${G} export const useTranslations = (n) => g.translator(n); export const useLocale = () => g.locale; export const hasLocale = (all, one) => all.includes(one);`,
   "next-intl/server": `${G} export const getTranslations = async (n) => g.translator(n); export const getLocale = async () => g.locale; export const setRequestLocale = () => {};`,
   "@/lib/i18n/navigation": NAVIGATION + CLIENT("navigation", ["Link"]),
-  "@/lib/auth/session": `import { cache } from "react"; ${G} export const getCurrentUser = cache(async () => g.prisma.user.findUnique({ where: { id: g.page.userId } })); export const getAuthUser = async () => null;`,
+  "@/lib/auth/session": `import { cache } from "react"; ${G} export const getCurrentUser = cache(async () => g.prisma.user.findUnique({ where: { id: g.page.userId } })); export const getAuthUser = async () => null; export const getSessionClaims = async () => ({ sessionId: null, signedInAt: null });`,
 };
 
 /** The names a module exports, from its own source. */

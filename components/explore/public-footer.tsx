@@ -19,7 +19,7 @@ export async function PublicFooter({ signedIn, className }: { signedIn: boolean 
     <footer className="border-t border-border bg-surface print:hidden">
       <div className={cn("mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 sm:px-6 md:flex-row md:items-center md:justify-between", className)}>
         <p className="flex items-center gap-2 text-sm text-text-secondary">
-          <KayEduLogo variant="mark" size="sm" decorative />
+          <KayEduLogo variant="mark" size="md" decorative />
           <span>{t("tagline")}</span>
         </p>
         <nav aria-label={t("nav")} className="-mx-3 flex flex-wrap items-center gap-x-1 gap-y-1">

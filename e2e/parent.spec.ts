@@ -43,7 +43,7 @@ test("a parent whose one child studies at two branches sees both", async ({ as, 
   await page.goto(`/${appLocale}/parent`);
   await expectHealthy(page, appLocale);
   // GO3B: the same line on every page with a selector, and in Account → Family.
-  for (const path of ["parent/calendar", "parent/classes", "parent/assessments", "parent/performance", "account"]) {
+  for (const path of ["parent/calendar", "parent/classes", "parent/assessments", "parent/performance", "account?tab=family"]) {
     await page.goto(`/${appLocale}/${path}`);
     await expect(page.getByText(msg("Family.parent.missingCenter"), { exact: true })).toBeVisible();
     await expectHealthy(page, appLocale);
@@ -93,7 +93,7 @@ test("@write a student invites a parent, then asks for a new code: each one is s
   signUpProjectOnly(testInfo);
   await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Inviter ${nameTag(tag)}`, email: e2eEmail(tag, "inviter") });
   await expect(page).toHaveURL(/\/student\/onboarding/);
-  await page.goto(`/${appLocale}/account?from=student`);
+  await page.goto(`/${appLocale}/account?from=student&tab=family`);
   await expectHealthy(page, appLocale);
 
   await page.getByRole("button", { name: msg("Family.student.invite"), exact: true }).click();
@@ -182,7 +182,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await expectHealthy(page, appLocale);
 
   // The parent unlinks from Account → Family; reads stop.
-  await page.goto(`/${appLocale}/account?from=parent`);
+  await page.goto(`/${appLocale}/account?from=parent&tab=family`);
   await page.getByRole("button", { name: msg("Family.parent.unlink") }).first().click();
   await openDialog(page).getByRole("button", { name: msg("Family.parent.unlink") }).click();
   // Wait for the outcome (the child's row gives way to the empty card): navigating at once can

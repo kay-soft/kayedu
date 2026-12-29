@@ -807,6 +807,27 @@ export type AccountFamily = {
   slotsUsed: number;
 };
 
+/** Which Family views this person has: the one rule, for the section and for its tab (BUG9). */
+function viewsFrom(person: { admin: boolean; isParent: boolean; studentAccount: boolean; ways: ParentWays; worksSomewhere: boolean }) {
+  const { admin, isParent, studentAccount, ways, worksSomewhere } = person;
+  return {
+    showStudentView: !admin && (studentAccount || (!isParent && !worksSomewhere)),
+    showParentView: !admin && (isParent || ways === "every"),
+  };
+}
+
+/** The views alone, without what they hold: whether Account has a Family tab (BUG9). */
+export async function familyViewsOf(db: Db, userId: string): Promise<Pick<AccountFamily, "showParentView" | "showStudentView">> {
+  const [user, childLinks, studentAccount, ways, membership] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true } }),
+    activeChildLinks(db, userId),
+    isStudentAccount(db, userId),
+    parentWays(db, userId),
+    db.membership.findFirst({ where: { userId, active: true }, select: { id: true } }),
+  ]);
+  return viewsFrom({ admin: user?.isPlatformAdmin ?? false, isParent: childLinks.length > 0, studentAccount, ways, worksSomewhere: membership !== null });
+}
+
 /**
  * Account → Family for the signed-in person. A platform admin gets neither
  * view. A student account gets the student view; a parent, a staff member or
@@ -836,10 +857,13 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
     studentSlotsInUse(db, userId),
   ]);
 
-  const admin = user?.isPlatformAdmin ?? false;
-  const isParent = childLinks.length > 0;
-  const showStudentView = !admin && (studentAccount || (!isParent && !membership));
-  const showParentView = !admin && (isParent || ways === "every");
+  const { showStudentView, showParentView } = viewsFrom({
+    admin: user?.isPlatformAdmin ?? false,
+    isParent: childLinks.length > 0,
+    studentAccount,
+    ways,
+    worksSomewhere: membership !== null,
+  });
   const parents = parentRows.filter(
     (link) => link.source === "STUDENT_INVITE" || records.some((record) => opensRecord(link, record, rowOf(record, link.parentUserId))),
   );
