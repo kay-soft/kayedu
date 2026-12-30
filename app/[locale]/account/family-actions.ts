@@ -154,7 +154,11 @@ export async function myChildAction(_state: PhoneRecordsState, formData: FormDat
   const user = await getCurrentUser();
   const parsed = phoneRecordSchema.safeParse(Object.fromEntries(formData));
   if (!user || !parsed.success) return { error: "gone" };
-  if (!(await checkRateLimits([{ name: "phoneAnswerPerUser", key: user.id }]))) return { error: "rateLimited" };
+  const allowed = await checkRateLimits([
+    { name: "phoneAnswerPerUser", key: user.id },
+    { name: "phoneAnswerPerIp", key: await clientIp() },
+  ]);
+  if (!allowed) return { error: "rateLimited" };
   const result = await answerMyChild(prisma, { userId: user.id, recordId: parsed.data.recordId });
   // A first child changes everywhere she goes: her portals, the switcher, the bell.
   revalidatePath(`/${parsed.data.locale}`, "layout");

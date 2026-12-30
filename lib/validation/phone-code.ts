@@ -4,6 +4,7 @@ import { z } from "zod";
 // with the real schemas outside the Next.js runtime.
 import { toAsciiDigits } from "../digits.ts";
 import { PHONE_CODE } from "../phone-code/rules.ts";
+import type { CodeWait } from "../phone-code/wait.ts";
 import { localeSchema, password, phoneOrEmail } from "./auth.ts";
 import { requiredPhone } from "./phone-schema.ts";
 
@@ -22,8 +23,8 @@ const next = z.string().max(512).optional();
 export const sendPhoneCodeSchema = z.object({ locale: localeSchema });
 export const confirmPhoneSchema = z.object({ code: phoneCodeField, locale: localeSchema, next });
 
-/** "Send code": `onScreen` is test mode's alone (lib/phone-code/screen.ts). */
-export type SendPhoneCodeState = { error?: string; status?: "sent"; onScreen?: string };
+/** "Send code": `onScreen` is test mode's alone (lib/phone-code/screen.ts); `wait` — until the next one, sent or refused. */
+export type SendPhoneCodeState = { error?: string; status?: "sent"; onScreen?: string; wait?: CodeWait };
 export const IDLE_SEND_CODE_STATE: SendPhoneCodeState = {};
 
 export type ConfirmPhoneState = { error?: string; fieldErrors?: Record<string, string>; status?: "confirmed"; href?: string };
@@ -37,9 +38,11 @@ export type RequestResetState = {
   fieldErrors?: Record<string, string>;
   /** The same answer whether or not an account exists. */
   status?: "emailAsked" | "codeAsked";
-  /** The phone as typed (normalized), for the next step. */
+  /** The phone as typed (normalized), for the next step — or, when refused, for a code that came before. */
   phone?: string;
   onScreen?: string;
+  /** By phone: until the next one may be asked, the same with and without an account. */
+  wait?: CodeWait;
 };
 export const IDLE_REQUEST_RESET_STATE: RequestResetState = {};
 

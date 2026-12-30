@@ -6,6 +6,7 @@ import { ContactWindowProvider } from "@/components/student-contact/contact-wind
 import { StudentReportPage } from "@/components/student-report/report-views";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
+import { parentReportFloor } from "@/lib/db/visibility";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 
@@ -31,7 +32,7 @@ export default async function WorkspaceStudentReportPage({
     <ContactWindowProvider load={loadWorkspaceContactAction.bind(null, ctx.center.id)} studentsPath={ROUTES.teacherWorkspaceStudents(ctx.center.id)}>
       <StudentReportPage
         centerId={ctx.center.id}
-        floor={teacherPortalHistoryFloor(ctx)}
+        floor={parentReportFloor(teacherPortalHistoryFloor(ctx), ctx.settings)}
         zone={centreTimeZone(ctx.settings)}
         search={search}
         path={ROUTES.teacherWorkspaceStudentReport(ctx.center.id, studentId)}

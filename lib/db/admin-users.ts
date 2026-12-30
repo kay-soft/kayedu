@@ -25,13 +25,15 @@ import { PLATFORM_CENTER } from "./platform.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { notify } from "./notifications.ts";
+import { clearCodeWaits } from "./phone-code-gate.ts";
 import { lockPhone } from "./phone-release.ts";
 import { SEARCH_ORDER_CAP, inIdOrder } from "./people-search.ts";
 
 /**
  * **The platform admin's accounts console (Y19, D-Y19)** — Users, one user's
  * page, Owners, the abuse watch, and the account-support writers: ban, unban,
- * sign out everywhere, a temporary password, releasing a phone (GO2), and
+ * sign out everywhere, a temporary password, releasing a phone (GO2), letting
+ * someone ask for a phone code again (FIX2), and
  * editing the platform name, contact phone, language and account grade.
  *
  * Every function starts by loading the acting user fresh and refusing
@@ -63,6 +65,8 @@ export const ADMIN_USER_AUDIT_ACTIONS = {
   temporaryPassword: "platform.user.temporaryPassword",
   // GO2 (D-GO2).
   phoneRelease: "platform.user.phone.release",
+  // FIX2 (D-FIX2-7).
+  codesClear: "platform.user.codes.clear",
 } as const;
 
 export { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS };
@@ -703,6 +707,34 @@ export async function releasePhone(
       entityId: input.userId,
       before: { phoneSet: true },
       after: { phoneSet: false },
+    });
+    return { ok: true };
+  });
+}
+
+/**
+ * **Let them ask again** (FIX2, D-FIX2-7): this account's number — the one it
+ * waits to confirm, else its own — may ask for a code now. Its waits, its stop
+ * and today's count, and the account's own count, start from nothing, once; the
+ * limits themselves are unchanged. Ids only in the audit row.
+ */
+export async function letUserAskAgain(
+  db: Db,
+  input: { actorUserId: string | null | undefined; userId: string },
+): Promise<AdminWriteResult<"forbidden" | "accountNotFound" | "noPhone">> {
+  return runInTransaction(db, async (tx): Promise<AdminWriteResult<"forbidden" | "accountNotFound" | "noPhone">> => {
+    if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
+    const target = await tx.user.findUnique({ where: { id: input.userId }, select: { phone: true, pendingPhone: true } });
+    if (!target) return { ok: false, error: "accountNotFound" };
+    const phone = target.pendingPhone ?? target.phone;
+    if (!phone) return { ok: false, error: "noPhone" };
+    await clearCodeWaits(tx, { phone, userId: input.userId });
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: input.actorUserId!,
+      action: ADMIN_USER_AUDIT_ACTIONS.codesClear,
+      entityType: "User",
+      entityId: input.userId,
     });
     return { ok: true };
   });

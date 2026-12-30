@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ClassReportsPage } from "@/components/student-report/report-views";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
+import { parentReportFloor } from "@/lib/db/visibility";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 
@@ -20,7 +21,7 @@ export default async function WorkspaceClassReportsPage({
   return (
     <ClassReportsPage
       centerId={ctx.center.id}
-      floor={teacherPortalHistoryFloor(ctx)}
+      floor={parentReportFloor(teacherPortalHistoryFloor(ctx), ctx.settings)}
       zone={centreTimeZone(ctx.settings)}
       search={search}
       path={ROUTES.teacherWorkspaceClassReport(ctx.center.id, classId)}

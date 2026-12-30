@@ -7,7 +7,7 @@ import { ContactWindowProvider } from "@/components/student-contact/contact-wind
 import { StudentReportPage } from "@/components/student-report/report-views";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { centreReadFloor } from "@/lib/db/visibility";
+import { centreReadFloor, parentReportFloor } from "@/lib/db/visibility";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 
@@ -34,7 +34,7 @@ export default async function BranchStudentReportPage({
     <ContactWindowProvider load={loadContactAction} studentsPath={ROUTES.centerStudents}>
       <StudentReportPage
         centerId={ctx.center.id}
-        floor={centreReadFloor(ctx)}
+        floor={parentReportFloor(centreReadFloor(ctx), ctx.settings)}
         zone={centreTimeZone(ctx.settings)}
         search={search}
         path={ROUTES.centerStudentReport(id)}

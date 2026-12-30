@@ -22,7 +22,8 @@ import { PREMIUM_WORKSPACES } from "./plans.ts";
  * - **What it counts** = per account, per client IP, per email, per phone,
  *   per branch or in total, in a fixed window (`windowMs`), or — a cap
  *   (`windowMs: null`) — how many one account, or one branch, may hold at once. The window is
- *   not editable; only the count.
+ *   not editable; only the count. Since FIX2 a `windowMs: null` entry with a
+ *   `unit` is a setting of the phone-code rules: a time, or a number of codes.
  * - **Security floor (D-Z11 item 5):** the limits that protect sign-in, sign-up
  *   and the confirmation email, password reset, phone codes, identity
  *   lookups, the current-password check and the one-time codes (family,
@@ -44,7 +45,7 @@ import { PREMIUM_WORKSPACES } from "./plans.ts";
 
 export type LimitGroup = "signIn" | "phoneCodes" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments" | "catalog";
 /** What one count is attached to. */
-export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "student" | "link" | "total";
+export type LimitSubject = "account" | "ip" | "email" | "phone" | "branch" | "student" | "link" | "browser" | "total";
 
 export type LimitDefinition = {
   group: LimitGroup;
@@ -56,6 +57,8 @@ export type LimitDefinition = {
   max: number;
   /** D-Z11 item 5: a protective limit whose max cannot switch it off. */
   floor: boolean;
+  /** FIX2 (D-FIX2): the value is a time or a number of codes — a rule's setting, not a count of what is held. */
+  unit?: "minutes" | "hours" | "codes";
 };
 
 const MINUTE = 60_000;
@@ -78,6 +81,11 @@ function rate(group: LimitGroup, per: LimitSubject, windowMs: number, value: num
 /** A cap on what one account (or one branch) holds at once: 1 … 10× the default. */
 function cap(group: LimitGroup, value: number, per: "account" | "branch" = "account"): CapDefinition {
   return { group, per, windowMs: null, default: value, min: 1, max: value * 10, floor: false };
+}
+
+/** FIX2: a number inside one of the phone-code rules — 1 … 3× the default, like every protective limit. */
+function setting(per: LimitSubject, unit: NonNullable<LimitDefinition["unit"]>, value: number): CapDefinition {
+  return { group: "phoneCodes", per, windowMs: null, default: value, min: 1, max: value * 3, floor: true, unit };
 }
 
 /** GO2 (D-GO2): a phone code's digits, minutes and tries (a file the browser may read). */
@@ -126,15 +134,26 @@ export const LIMITS = {
   resetPerEmail: guard("signIn", "email", HOUR, 3),
   resetPerPhone: guard("signIn", "phone", HOUR, 3),
   resetPerIp: guard("signIn", "ip", HOUR, 10),
-  // GO2: every phone code sent (to confirm a phone or reset a password), so
-  // nobody can flood a phone or run up KayEdu's WhatsApp bill. The last one is
-  // the whole platform's day.
-  phoneCodePerPhone: guard("phoneCodes", "phone", HOUR, 6),
-  phoneCodePerPhoneDay: guard("phoneCodes", "phone", DAY, 12),
-  phoneCodePerUser: guard("phoneCodes", "account", HOUR, 4),
+  // FIX2 (D-FIX2-2 … -5; re-decides D-GO2-2): every phone code asked for, so
+  // nobody can waste KayEdu's messages, or use the day up so that real people
+  // get none. Read together, in one step, by lib/db/phone-code-gate.ts. A
+  // network's numbers are high on purpose: a whole center shares one Wi-Fi.
+  phoneCodePerPhoneDay: guard("phoneCodes", "phone", DAY, 5),
   phoneCodePerUserDay: guard("phoneCodes", "account", DAY, 8),
-  phoneCodePerIp: guard("phoneCodes", "ip", HOUR, 30),
-  phoneCodeTotalPerDay: guard("phoneCodes", "total", DAY, 500),
+  phoneCodePerBrowserDay: guard("phoneCodes", "browser", DAY, 10),
+  phoneCodePerIp: guard("phoneCodes", "ip", HOUR, 60),
+  phoneCodePerIpDay: guard("phoneCodes", "ip", DAY, 200),
+  // How long one phone waits after its 1st, 2nd, 3rd and 4th code of the day.
+  phoneCodeWait1: setting("phone", "minutes", 1),
+  phoneCodeWait2: setting("phone", "minutes", 5),
+  phoneCodeWait3: setting("phone", "minutes", 30),
+  phoneCodeWait4: setting("phone", "minutes", 120),
+  // A number that never answers: this many codes in a row stop it, for so long.
+  phoneCodeUnanswered: setting("phone", "codes", 3),
+  phoneCodeStopHours: setting("phone", "hours", 24),
+  // The whole platform's day (up to 10,000), and how many of it only resets may use.
+  phoneCodeTotalPerDay: rate("phoneCodes", "total", DAY, 1000),
+  phoneCodeResetReserve: setting("total", "codes", 100),
   // GO2: typing a code. Each code also dies after PHONE_CODE.tries.
   phoneCodeTryPerIp: guard("phoneCodes", "ip", 10 * MINUTE, 30),
   // D-08: every path that can reveal who owns a contact — per staff member and per branch.
@@ -152,6 +171,8 @@ export const LIMITS = {
   studentPhoneChangePerStudent: guard("identity", "student", HOUR, 3),
   // GO3: answering "That's me" / "Not me", undoing, sending a new number.
   phoneAnswerPerUser: guard("identity", "account", HOUR, 40),
+  // FIX2 (D-FIX2-8): the same for one network, so many accounts are no way around it.
+  phoneAnswerPerIp: guard("identity", "ip", HOUR, 400),
   // BUG5 (D-BUG5-2): how often one teacher may look a student of the branch up
   // by exact code or phone. Codes are short, so trying them one by one is slow.
   teacherStudentLookupPerUser: guard("identity", "account", HOUR, 60),

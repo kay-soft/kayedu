@@ -8,6 +8,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import {
   banUser,
+  letUserAskAgain,
   releasePhone,
   searchAdminUsers,
   setTemporaryPassword,
@@ -87,6 +88,18 @@ export async function releasePhoneAction(_prev: AdminUserActionState, formData: 
   if (!result.ok) return { error: result.error };
   revalidateUser(locale, userId);
   return { status: "phoneReleased" };
+}
+
+/** FIX2 (D-FIX2-7): "Let them ask again" — the waits of this account's number are cleared once. */
+export async function letUserAskAgainAction(_prev: AdminUserActionState, formData: FormData): Promise<AdminUserActionState> {
+  const admin = await requirePlatformAdmin();
+  const parsed = adminUserTargetSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "accountNotFound" };
+  const { locale, userId } = parsed.data;
+  const result = await letUserAskAgain(prisma, { actorUserId: admin.id, userId });
+  if (!result.ok) return { error: result.error };
+  revalidateUser(locale, userId);
+  return { status: "codesCleared" };
 }
 
 export async function unbanUserAction(_prev: AdminUserActionState, formData: FormData): Promise<AdminUserActionState> {

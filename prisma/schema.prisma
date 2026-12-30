@@ -437,6 +437,8 @@ enum NotificationKind {
   // ADD2 (D-ADD2): a teacher's own online homework or exam closed. Payload
   // exactly {assessmentId}; how many did not hand it in is counted at render.
   ASSESSMENT_CLOSED
+  /// FIX2 (D-FIX2-7): today's WhatsApp codes passed 50, 80 or 100 % — to KayEdu's admins only.
+  PHONE_CODES_USED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -762,13 +764,61 @@ model PhoneCode {
 }
 
 /**
- * How many WhatsApp codes KayEdu paid to send, per day (GO2, D-GO2): two
- * counts, never a number or an account. The admin console shows them.
+ * WhatsApp codes per day (GO2; FIX2, D-FIX2): counts, never a number or an
+ * account. The day is a UTC day. `confirm` + `reset` = the day's codes, what
+ * the platform's limit counts (sign-up and Account; password resets); a code
+ * that could not be sent is given back. `sent` and `failed` are the messages
+ * KayEdu pays for: taken and refused by WhatsApp. `noticed` is the highest mark
+ * (50, 80 or 100 %) KayEdu's admins were told about that day.
  */
 model PhoneCodeDay {
-  day    DateTime @id @db.Date
-  sent   Int      @default(0)
-  failed Int      @default(0)
+  day     DateTime @id @db.Date
+  sent    Int      @default(0)
+  failed  Int      @default(0)
+  confirm Int      @default(0)
+  reset   Int      @default(0)
+  noticed Int      @default(0)
+}
+
+/**
+ * Requests for a code that were refused, per day and reason (FIX2, D-FIX2-7):
+ * a count, never a number or an account. `reason` is one of a closed list
+ * (CHECK, hand-written; `CODE_REFUSALS` in lib/db/phone-code-gate.ts).
+ */
+model PhoneCodeRefusal {
+  day    DateTime @db.Date
+  reason String
+  count  Int      @default(0)
+
+  @@id([day, reason])
+}
+
+/**
+ * Where one phone stands (FIX2, D-FIX2-2, -4): when it may be sent the next
+ * code, how many in a row nobody typed correctly, and until when it is stopped
+ * for that. The number is in no other way tied to anyone: a row is written for
+ * a number with an account and for one without. It goes seven days after the
+ * last request. Written only by lib/db/phone-code-gate.ts. Global.
+ */
+model PhoneCodeState {
+  phone        String    @id
+  nextAt       DateTime
+  unanswered   Int       @default(0)
+  stoppedUntil DateTime?
+  lastAt       DateTime
+
+  @@index([lastAt])
+}
+
+/**
+ * "Stop all codes" (FIX2, D-FIX2-7): one row (`id` = 1, CHECK) while codes are
+ * stopped, none while they run. `pausedById` is the admin's User id — no FK,
+ * like AuditLog's actor. Written only by lib/db/phone-code-gate.ts, audited.
+ */
+model PhoneCodePause {
+  id         Int      @id @default(1)
+  pausedAt   DateTime @default(now())
+  pausedById String
 }
 
 /**

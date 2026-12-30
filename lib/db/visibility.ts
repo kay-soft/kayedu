@@ -1,7 +1,7 @@
 // Relative import on purpose — `npm run check:visibility` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/analytics.ts and lib/db/organizations.ts).
-import { addDays, centreTimeZone, dateKey, todayInTimezone } from "../scheduling.ts";
+import { addDays, centreTimeZone, dateKey, monthToDateUtc, todayInTimezone } from "../scheduling.ts";
 
 /**
  * The data-visibility windows (M19, split in U6 — docs/00-master-product-spec.md
@@ -148,6 +148,20 @@ export function centreReadFloor(
 ): Date | null {
   if (!CENTRE_SIDE_ROLES.has(ctx.role)) return null;
   return visibilityWindowFloor(ctx, now);
+}
+
+/**
+ * The report for the parent alone (FIX2, D-FIX2-9; ADD4's four staff and
+ * teacher pages): it always reaches back to the 1st of last month, so "last
+ * month" is a whole month even where the reader's own window is shorter. A
+ * longer window stays as it is, and no limit stays no limit. No other page, and
+ * nothing about money, may use this floor.
+ */
+export function parentReportFloor(floor: Date | null, settings: Pick<VisibilitySettings, "timezone"> | null, now: Date = new Date()): Date | null {
+  if (!floor) return null;
+  const thisMonth = monthToDateUtc(todayInTimezone(centreTimeZone(settings), now)).start;
+  const lastMonth = monthToDateUtc(addDays(thisMonth, -1)).start;
+  return floor < lastMonth ? floor : lastMonth;
 }
 
 /** Whether `date` falls on or after the window floor — always true when unbounded. */

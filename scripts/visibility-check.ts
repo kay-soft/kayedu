@@ -35,12 +35,13 @@ import {
   teacherHistoryFloor,
   teacherVisibilityWindowFloor,
   visibilityWindowFloor,
+  parentReportFloor,
 } from "../lib/db/visibility.ts";
 import { teacherPortalHistoryFloor, teacherStudentProfileIds } from "../lib/db/teacher-portal.ts";
 import { generalSettingsSchema } from "../lib/validation/settings.ts";
 import { centerVisibilityWindowSchema } from "../lib/validation/admin.ts";
 import { teacherHistorySchema } from "../lib/validation/account.ts";
-import { startOfUtcDay } from "../lib/scheduling.ts";
+import { addDays, startOfUtcDay, todayInTimezone } from "../lib/scheduling.ts";
 import { scopedIgnoringVisibilityWindow, scopedWith } from "../lib/db/scoped.ts";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -588,6 +589,17 @@ async function main() {
       return /visibilityWindowFloor\(ctx/.test(source) && !/teacherVisibilityWindowFloor/.test(source);
     }),
   );
+  // FIX2 (D-FIX2-9): the report for the parent, and nothing else, reaches back to the 1st of last month.
+  {
+    const january = new Date("2027-01-05T10:00:00.000Z");
+    const zone = { timezone: "Africa/Cairo" };
+    const reach = (days: number | null, now = january) => parentReportFloor(days === null ? null : addDays(todayInTimezone(zone.timezone, now), -days), zone, now)?.toISOString().slice(0, 10) ?? null;
+    check("On 5 January the parent's report holds 1 December, whatever the window; the window itself does not", reach(30) === "2026-12-01" && reach(1) === "2026-12-01" && addDays(todayInTimezone(zone.timezone, january), -30).toISOString().slice(0, 10) === "2026-12-06");
+    check("…a longer window stays longer, and no limit stays none", reach(365) === "2026-01-05" && reach(null) === null);
+    check("…the month turns on the branch's own clock: at 23:30 in Cairo on 31 December it is still December", reach(1, new Date("2026-12-31T21:30:00.000Z")) === "2026-11-01" && reach(1, new Date("2026-12-31T22:30:00.000Z")) === "2026-12-01");
+    const users = listTs("app").concat(listTs("lib"), listTs("components")).filter((file) => /parentReportFloor\(/.test(readSource(file)) && !file.replaceAll("\\", "/").endsWith("lib/db/visibility.ts"));
+    check("Static: only the four report pages use that floor", users.length === 4 && users.every((file) => /[\\/]\(print\)[\\/].*[\\/]report[\\/]page\.tsx$/.test(file)), users.join(", "));
+  }
   check(
     "Static: the floor the scoped helpers inject is the centre window",
     /return visibilityWindowFloor\(ctx, now\);/.test(readSource("lib/db/visibility.ts").split("export function centreReadFloor")[1] ?? ""),

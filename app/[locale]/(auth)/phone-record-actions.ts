@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { setAlsoStudies } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
@@ -29,7 +30,12 @@ async function caller(): Promise<{ id: string } | null> {
   return user ? { id: user.id } : null;
 }
 
-const allowed = (userId: string): Promise<boolean> => checkRateLimits([{ name: "phoneAnswerPerUser", key: userId }]);
+/** Per account and, since FIX2 (D-FIX2-8), per network. */
+const allowed = async (userId: string): Promise<boolean> =>
+  checkRateLimits([
+    { name: "phoneAnswerPerUser", key: userId },
+    { name: "phoneAnswerPerIp", key: await clientIp() },
+  ]);
 
 /** What an answer changes is everywhere she goes: her portals, the switcher, the bell. */
 function revalidateAll(locale: string): void {

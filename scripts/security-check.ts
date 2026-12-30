@@ -19,6 +19,7 @@
  * separate clients. Findings still open keep no assertion; docs/07 §1.1 says
  * why for each.
  */
+import { forgetWaits, keepCodeDay } from "./lib/fix2-code-limits.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
@@ -2054,14 +2055,14 @@ async function main() {
     const at = (text: string) => flow.indexOf(text);
 
     // The real flow, with Supabase faked and the code kept instead of sent.
-    const env = { WHATSAPP_ACCESS_TOKEN: "gate", WHATSAPP_PHONE_NUMBER_ID: "gate", REQUIRE_EMAIL_CONFIRMATION: "true" };
+    const env = { WHATSAPP_ACCESS_TOKEN: "gate", WHATSAPP_PHONE_NUMBER_ID: "gate", TURNSTILE_SITE_KEY: "gate", TURNSTILE_SECRET_KEY: "gate", REQUIRE_EMAIL_CONFIRMATION: "true" };
     const phone = await freePhone();
     const authId = randomUUID();
     const user = await makeUser("go2-reset", { authId, phone });
     createdUserIds.add(user.id);
     await prisma.user.update({ where: { id: user.id }, data: { phoneConfirmedAt: new Date() } });
     const ip = `seccheck-${randomUUID()}`;
-    for (const key of [`phoneCodeTryPerIp:${ip}`, `phoneCodePerUser:${user.id}`, `phoneCodePerUserDay:${user.id}`, `phoneCodePerPhone:${phone}`, `phoneCodePerPhoneDay:${phone}`]) rateLimitKeys.add(key);
+    for (const key of [`phoneCodeTryPerIp:${ip}`, `phoneCodePerUserDay:${user.id}`, `phoneCodePerPhoneDay:${phone}`, `resetPerPhone:${phone}`]) rateLimitKeys.add(key);
     const passwords: string[] = [];
     const links: string[] = [];
     const port: PasswordResetPort = {
@@ -2074,8 +2075,11 @@ async function main() {
         return { ok: true };
       },
     };
+    const restoreCodeDay = await keepCodeDay(prisma);
     const newCode = async () => {
       let code = "";
+      // FIX2: as if the waits had passed (check:phone-verification tests them).
+      await forgetWaits(prisma, [phone, user.id]);
       const sent = await sendPhoneCode(prisma, { phone, userId: user.id, purpose: "RESET", locale: "en", ip: null }, env, {
         name: "meta",
         paid: false,
@@ -2105,6 +2109,8 @@ async function main() {
     const third = await newCode();
     const good = await reset(third);
     const again = await reset(third);
+    await forgetWaits(prisma, [phone, user.id]);
+    await restoreCodeDay();
 
     return [
       [`only the reset action names lib/supabase/reset-auth.ts (${using(/supabase\/reset-auth/) || "none"})`, using(/supabase\/reset-auth/) === "app/[locale]/(auth)/reset-actions.ts"],
@@ -2118,6 +2124,24 @@ async function main() {
       ["a right code on a KayEdu admin's account, used today, sets nothing: a link goes to its email", admin.ok && admin.status === "emailToo" && afterAdmin === 0 && links.length === 2],
       ["a right code on an account used today sets that login's password", good.ok && good.status === "done" && passwords[0] === authId],
       ["…once: the same code again sets nothing", !again.ok && passwords.length === 1],
+    ];
+  });
+
+  await assertSec("FIX2-CODES", "one gate before every phone code, counted under one lock, and only KayEdu's admins touch it (FIX2)", async () => {
+    const gate = read("lib/db/phone-code-gate.ts");
+    const part = (name: string) => exportedBody("lib/db/phone-code-gate.ts", name);
+    const pause = exportedBody("app/[locale]/(admin)/admin/platform/actions.ts", "pauseCodesAction");
+    const askAgain = exportedBody("app/[locale]/(admin)/admin/users/actions.ts", "letUserAskAgainAction");
+    const tables = await prisma.$queryRaw<{ name: string; on: boolean; policies: bigint }[]>`
+      SELECT c.relname AS name, c.relrowsecurity AS on, (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname IN ('PhoneCodeState', 'PhoneCodeRefusal', 'PhoneCodePause', 'PhoneCodeDay', 'PhoneCode')`;
+    return [
+      ["what is counted is read again under the lock, before it is written", ["askForCode", "takeTurn"].every((name) => part(name).indexOf("lockCodes(tx)") > 0 && part(name).indexOf("lockCodes(tx)") < part(name).indexOf("addOne(tx"))],
+      ["an error anywhere in it sends nothing", /catch \(error\) \{[\s\S]{0,200}error: "unavailable"/.test(part("askForCode")) && /catch \(error\) \{[\s\S]{0,120}return false;/.test(part("takeTurn"))],
+      ["the switch and \"Let them ask again\" start with requirePlatformAdmin(), and their writers ask again", [pause, askAgain].every((text) => /\{\s*const admin = await requirePlatformAdmin\(\);/.test(text)) && /isPlatformAdminUser\(tx/.test(part("setCodesPaused")) && /isPlatformAdminUser\(tx/.test(exportedBody("lib/db/admin-users.ts", "letUserAskAgain"))],
+      ["it logs no number: every log line is a fixed label", !/console\./.test(gate) && (gate.match(/logBestEffort\(/g) ?? []).length === (gate.match(/logBestEffort\("[a-z ]+"\)/g) ?? []).length],
+      ["RLS is on for its tables, with no policy", tables.length === 5 && tables.every((table) => table.on && Number(table.policies) === 0)],
     ];
   });
 

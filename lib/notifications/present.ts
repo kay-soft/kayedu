@@ -5,7 +5,7 @@ import { branchName, orgName } from "@/lib/branch-name";
 import { closedAssessmentCounts } from "@/lib/db/closed-assessments";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
-import { formatDateTime, formatDay, formatNumber, formatRelativeTime, formatTime, formatTimeRange } from "@/lib/format";
+import { formatDateTime, formatDay, formatNumber, formatPercent, formatRelativeTime, formatTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/notifications/kinds";
@@ -276,6 +276,10 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // FIX2 (D-FIX2-7): how much of that day's codes is used — a percentage and nothing else.
+      case "PHONE_CODES_USED":
+        text = t(`kinds.${row.kind}`, { level: payload.level, percent: formatPercent(Number(payload.level), locale), date: billingDate(payload.day) });
+        break;
       // GO2 (D-GO2): the reader's own sign-in — nothing to fill in.
       case "PASSWORD_RESET":
       case "PHONE_REMOVED": {

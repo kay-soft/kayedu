@@ -1,14 +1,18 @@
 "use server";
 
+import { keepBrowserId } from "@/lib/auth/browser-cookie";
 import { accountPhone, phoneToConfirm } from "@/lib/auth/phone-verification";
 import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
+import { TURNSTILE_FIELD, checkTurnstile } from "@/lib/auth/turnstile";
 import { confirmAccountPhone } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
+import { codeWait } from "@/lib/db/phone-code-gate";
 import { sendPhoneCode } from "@/lib/db/phone-codes";
 import { openRecordQuestions } from "@/lib/db/phone-questions";
 import { shareAsk } from "@/lib/db/student-phone";
 import { redirect } from "@/lib/i18n/navigation";
+import { codeWaitOf } from "@/lib/phone-code/wait";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES, phoneRecordsPath, safeNextPath } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -16,10 +20,13 @@ import { confirmPhoneSchema, sendPhoneCodeSchema, type ConfirmPhoneState, type S
 
 /**
  * "Confirm your phone" (GO2, D-GO2). The number is always the signed-in
- * account's own, read here — the form never sends one.
+ * account's own, read here — the form never sends one. Since FIX2 each request,
+ * "Send a new code" too, passes the robot check first; when Cloudflare cannot be
+ * reached nothing is sent. The waits and limits are `sendPhoneCode`'s own.
  */
 export async function sendPhoneCodeAction(_prev: SendPhoneCodeState, formData: FormData): Promise<SendPhoneCodeState> {
-  const parsed = sendPhoneCodeSchema.safeParse(Object.fromEntries(formData));
+  const values = Object.fromEntries(formData);
+  const parsed = sendPhoneCodeSchema.safeParse(values);
   const locale = parsed.success ? parsed.data.locale : "en";
   const user = await getCurrentUser();
   if (!user) {
@@ -28,9 +35,19 @@ export async function sendPhoneCodeAction(_prev: SendPhoneCodeState, formData: F
   }
   const phone = phoneToConfirm(user);
   if (!phone) return { error: "nothingToConfirm" };
-  const sent = await sendPhoneCode(prisma, { phone, userId: user.id, purpose: "CONFIRM", locale, ip: await clientIp() });
-  if (!sent.ok) return { error: sent.error === "rateLimited" ? "codeRateLimited" : "codeNotSent" };
-  return { status: "sent", onScreen: sent.onScreen };
+  const bot = await checkTurnstile(values[TURNSTILE_FIELD], "phone_code");
+  if (bot !== "ok") return { error: bot === "failed" ? "botCheckFailed" : "botCheckUnavailable" };
+  const [ip, browser] = await Promise.all([clientIp(), keepBrowserId()]);
+  const asker = { phone, userId: user.id, purpose: "CONFIRM" as const, ip, browser };
+  const sent = await sendPhoneCode(prisma, { ...asker, locale });
+  if (!sent.ok) {
+    if (sent.error === "refused") return { wait: codeWaitOf(sent) };
+    if (sent.error === "unavailable") return { error: "codeUnavailable" };
+    // The message did not go out: how long until another may be tried.
+    const again = await codeWait(prisma, asker);
+    return { error: "codeNotSent", wait: again?.error === "refused" ? codeWaitOf(again) : undefined };
+  }
+  return { status: "sent", onScreen: sent.onScreen, wait: codeWaitOf({ reason: null, until: sent.nextAt }) };
 }
 
 /**

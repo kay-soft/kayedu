@@ -4,8 +4,10 @@ import { startTransition, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { confirmPhoneAction, sendPhoneCodeAction } from "@/app/[locale]/(auth)/phone-actions";
+import { CodeWaitText, useSecondsLeft } from "@/components/auth/code-wait";
 import { PhoneCodeField } from "@/components/auth/phone-code-field";
 import { TestCodeBox } from "@/components/auth/test-code-box";
+import { TurnstileField } from "@/components/auth/turnstile-field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
@@ -13,13 +15,29 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { notify } from "@/components/ui/toast";
 import { useRouter } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
+import type { CodeWait } from "@/lib/phone-code/wait";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { IDLE_CONFIRM_PHONE_STATE, IDLE_SEND_CODE_STATE, confirmPhoneSchema } from "@/lib/validation/phone-code";
 
-/** Send the code, then type it (GO2). A confirmed phone says so in a toast and goes on. */
-export function ConfirmPhoneForm({ phone, next, fromAccount }: { phone: string; next: string; fromAccount: boolean }) {
+type Props = {
+  phone: string;
+  next: string;
+  fromAccount: boolean;
+  /** A code sent before this page was opened can still be typed. */
+  codeWaiting: boolean;
+  /** Until a code may be asked, when the page was opened. */
+  startWait?: CodeWait;
+  turnstileKey: string | null;
+};
+
+/**
+ * Send the code, then type it (GO2). A confirmed phone says so in a toast and
+ * goes on. FIX2: "Send a new code" waits for the server's own time, which a
+ * refresh does not change, and each request passes the robot check.
+ */
+export function ConfirmPhoneForm({ phone, next, fromAccount, codeWaiting, startWait, turnstileKey }: Props) {
   const t = useTranslations("PhoneCode");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
@@ -28,8 +46,10 @@ export function ConfirmPhoneForm({ phone, next, fromAccount }: { phone: string; 
   const [state, confirm, confirming] = useGuardedActionState(confirmPhoneAction, IDLE_CONFIRM_PHONE_STATE);
   const [code, setCode] = useState("");
   // Once a code went out its form stays, whatever "Send a new code" answers.
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState(codeWaiting);
   if (sent.status === "sent" && !asked) setAsked(true);
+  const wait = sent === IDLE_SEND_CODE_STATE ? startWait : sent.wait;
+  const left = useSecondsLeft(wait);
   const form = useKeptForm({ schema: confirmPhoneSchema, dispatch: confirm, serverFieldErrors: state.fieldErrors });
   const codeError = form.error("code");
 
@@ -42,8 +62,7 @@ export function ConfirmPhoneForm({ phone, next, fromAccount }: { phone: string; 
     router.refresh();
   }, [state, router, t]);
 
-  const sendCode = () => {
-    const formData = new FormData();
+  const sendCode = (formData: FormData) => {
     formData.set("locale", locale);
     startTransition(() => send(formData));
   };
@@ -70,8 +89,10 @@ export function ConfirmPhoneForm({ phone, next, fromAccount }: { phone: string; 
         </>
       ) : null}
 
-      <form action={sendCode}>
-        <SubmitButton className="w-full" variant={asked ? "outline" : undefined} pending={sending}>
+      <form action={sendCode} className="flex flex-col gap-3">
+        <CodeWaitText wait={wait} left={left} />
+        <TurnstileField siteKey={turnstileKey} action="phone_code" resetOn={sent} />
+        <SubmitButton className="w-full" variant={asked ? "outline" : undefined} pending={sending} disabled={left > 0}>
           {t(asked ? "sendAgain" : "send")}
         </SubmitButton>
       </form>

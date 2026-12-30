@@ -365,6 +365,19 @@ function checkSoonRulesPure() {
   );
 }
 
+/** FIX2 (D-FIX2-7): the day's phone codes, told to KayEdu's admins (who gets one: check:phone-verification). */
+async function checkPhoneCodeNotices() {
+  console.log("\nFIX2. The day's WhatsApp codes");
+  for (const locale of ["en", "ar"]) {
+    const text = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds.PHONE_CODES_USED;
+    const said = ["50", "80", "100"].map((level) => String(new IntlMessageFormat(text, locale).format({ level, percent: `P${level}`, date: "DAY" })));
+    check(`${locale}: each mark has its own sentence with the day; 100 % never promises codes for resets`, new Set(said).size === 3 && said.every((line) => line.includes("DAY")) && said[0].includes("P50") && said[1].includes("P80") && !said[2].includes("P100"), said.join(" | "));
+  }
+  const good = { day: "2026-12-30", level: "80" };
+  check("Its payload is a day and one of three marks, and nothing else", isIdsOnlyPayload("PHONE_CODES_USED", good) && [{ day: good.day }, { ...good, level: "90" }, { ...good, phone: "+201012345678" }, { ...good, day: "today" }].every((payload) => !isIdsOnlyPayload("PHONE_CODES_USED", payload as Record<string, string>)));
+  check("It opens the codes on the admin's dashboard, and only an admin's inbox has it", notificationHref("PHONE_CODES_USED", good) === "/admin/platform#phone-codes" && !JSON.stringify(visibleWhere("u", { centerIds: [], accessibleCenterIds: [] } as never)).includes('{"kind":{"in":["CATALOG_REQUEST_SENT"') && JSON.stringify(visibleWhere("u", { centerIds: [], accessibleCenterIds: [], platformAdmin: true } as never)).includes("PHONE_CODES_USED"));
+}
+
 function checkAssessmentNoticeTexts() {
   console.log("\n15. The notice texts and the statics");
   // ADD2: and how many of how many did not hand it in, for ASSESSMENT_CLOSED.
@@ -806,6 +819,7 @@ async function checkAssessmentNotices() {
   check("A homework reads its session's frozen timezone", subjects.assessments.get(zonedHomework.id)?.session?.timezone === "Asia/Dubai", JSON.stringify(subjects.assessments.get(zonedHomework.id)?.session ?? null));
   check("The subjects never carry a question or a correct mark", !JSON.stringify([...subjects.assessments.values()]).includes("isCorrect"));
 
+  await checkPhoneCodeNotices();
   checkAssessmentNoticeTexts();
 }
 

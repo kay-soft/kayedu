@@ -64,6 +64,7 @@ import { requestResetSchema } from "../lib/validation/phone-code.ts";
 import { workspaceStudentAddSchema } from "../lib/validation/workspace-students.ts";
 import { importTexts } from "./lib/aa9-cases.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { forgetWaits, keepCodeDay } from "./lib/fix2-code-limits.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
@@ -71,6 +72,7 @@ import { linkedStudyCases } from "./lib/bug3-cases.ts";
 import { workspaceQuestionCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
+const restoreCodeDay = await keepCodeDay(prisma);
 const STEM = "phone-match-check";
 const RUN = `${STEM}-${randomUUID().slice(0, 8)}`;
 const ROOT = join(import.meta.dirname, "..");
@@ -101,7 +103,7 @@ const files = (dir: string): string[] =>
 /** Phones proved by a WhatsApp code, the questions on. Never the real keys: no sender here calls Meta. */
 const ON = {
   WHATSAPP_ACCESS_TOKEN: "gate",
-  WHATSAPP_PHONE_NUMBER_ID: "gate",
+  WHATSAPP_PHONE_NUMBER_ID: "gate", TURNSTILE_SITE_KEY: "gate", TURNSTILE_SECRET_KEY: "gate",
   REQUIRE_EMAIL_CONFIRMATION: "true",
   SIGNUP_PHONE_AUTOLINK: "true",
   PARENT_PHONE_AUTOLINK: "true",
@@ -158,6 +160,8 @@ async function signUp(tag: string, typed: string | null, options: SignUpOptions 
 }
 /** Asks for a code and types it — what "Confirm your phone" does. */
 async function confirm(user: { id: string }, number: string) {
+  // FIX2: as if the waits had passed (check:phone-verification tests them).
+  await forgetWaits(prisma, [number, user.id]);
   const sent = await sendPhoneCode(prisma, { phone: number, userId: user.id, purpose: "CONFIRM", locale: "en", ip: null }, ON, phone);
   if (!sent.ok) throw new Error(`send: ${sent.error}`);
   const result = await confirmAccountPhone(prisma, { userId: user.id, code: inbox.get(number)! }, ON);
@@ -259,6 +263,7 @@ async function cleanup() {
   const ids = users.map((user) => user.id);
   const centers = (await prisma.center.findMany({ where: { slug: { startsWith: STEM } }, select: { id: true } })).map((center) => center.id);
   await deleteAuditRows(prisma, { OR: [{ actorUserId: { in: ids } }, { entityId: { in: ids } }, { centerId: { in: centers } }] });
+  await prisma.phoneCodeState.deleteMany({ where: { phone: { in: [...phones] } } });
   await prisma.phoneRelease.deleteMany({ where: { OR: [{ phone: { in: [...phones] } }, { userId: { in: ids } }] } });
   await prisma.center.deleteMany({ where: { id: { in: centers } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: STEM }, centers: { none: {} } } });
@@ -847,6 +852,7 @@ main()
   })
   .finally(async () => {
     await cleanup();
+    await restoreCodeDay();
     await prisma.$disconnect();
     if (failures > 0) {
       console.error(`\n${failures} phone match check(s) failed.`);

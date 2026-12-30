@@ -27,6 +27,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | ADD2 | `docs/FINISH-batch.md`, ADD2 | A parent is told of an absence, a homework not done, a result and a changed session, with four switches; a teacher is told once when their homework or exam closes; in the app only | `20270109090000_add2_parent_notices` | "Nothing is sent when it is ticked" is now "one kind of notice, to a parent" (allowed) | done |
 | ADD3 | `docs/FINISH-batch.md`, ADD3 | A page **Follow up**: whom to call today and why; one Contact window with this branch's own numbers and ready messages, opened wherever staff see a student; Absent and Tell the students on a session's page; Contacted, with a history; the app sends nothing | `20270110090000_add3_follow_up` | None. Only the lists the prompt names: the center's menu, the permission lists and the export gained it (allowed) | done |
 | ADD4 | `docs/FINISH-batch.md`, ADD4 | **Report for the parent**: one A5 page in Arabic or English, printed or as a picture, with attendance, notebook homework and only the scores the parent could see; from a student's page, for a whole class, in a private workspace, and by the parent from Performance; nothing is stored | None | "Centre staff never read an exam's score" is now "only on this report, and only a score the parent could see" (allowed) | done |
+| FIX2 | `docs/FINISH-batch.md`, FIX2 | Hard limits on WhatsApp codes behind one gate; the day's codes, notices and **Stop all codes** for KayEdu; the robot check before every code; the parent's report reads the whole last month | `20270111090000_fix2_code_limits` (**on dev before staging, by mistake**: see the section) | The limits of D-GO2-2, Cloudflare down, and the window for this one report (all allowed); one count, 8 → 9 admin actions | done |
 
 ## Needs your approval
 
@@ -1550,3 +1551,84 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   1. **"Last month" is often cut.** Staff see one month back by default, so on 5 January the report of December starts on 5 December. The page says so. Three ways: make the reports before the month ends, set a longer history in Settings, or tell me to let this report alone read the whole last month. The last one changes a protected rule (what staff may see), so I did not do it.
   2. **A private class's report has the teacher's name**, not the workspace's. Say if you prefer the workspace's.
   3. **For the lawyer**: branch staff now meet a student's results in this one place, and may give them on paper to a parent with no account. The Privacy page says it, and question 9 in `docs/13` asks it.
+
+## FIX2 — Hard limits on codes, and the whole last month
+
+- Status: done. Waiting for your review and commit.
+- **One mistake to know about: the migration reached dev before staging, and before my local test.** A command that should have used my throwaway local database had an empty variable, so it used `.env`, which is dev. What happened there: the additive migration was applied once, completely. No row was changed or lost, and the code on Vercel does not notice it. Undoing it would mean dropping tables, so I left it. Then I tested it locally, applied it to staging, and compared both databases with the schema: no difference. Since then every local command goes through a small script that refuses any address except this computer.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before FIX2 (since GO2) | Built now | What to look at |
+|---|---|---|---|
+| 1. One gate | Counts in the database; three callers, each with its own list of limits | One function for all, one lock, nothing sent when it cannot count | `check:phone-verification` |
+| 2. The wait grows | One short limit for a phone | 1 min, 5 min, 30 min, 2 h, shown on the page, also after a refresh | Manual check 1 |
+| 3. The most in a day | Phone, account and network | The new numbers; the browser; the network's day | Manual check 7 |
+| 4. A number that never answers | Nothing | Stopped for 24 hours after 3 | Manual check 2 |
+| 5. All of KayEdu | 500 a day | 1,000, up to 10,000; the last 100 for resets | Manual check 7 |
+| 6. The answer says nothing new | The answer was equal; the limits partly | Waits, limits and words are equal, also when nothing was sent | Manual check 3 |
+| 7. The founder sees it | Sent and not sent today | The tracker, three marks, Stop all codes, Let them ask again | Manual checks 4, 5, 6 |
+| 8. Turnstile | On sign-in, sign-up and reset | On every request for a code; needed beside real keys | Manual check 8 |
+| 9. The report | Cut at the branch's window | From the 1st of last month | Manual check 9 |
+
+- **Limits for the person and for the network** (decision 8). A direct call cannot pass any of them: each is counted in the action, on the server.
+
+| What | For the person | For the network | |
+|---|---|---|---|
+| Sign up | 5 an hour for an email | 10 an hour | was there |
+| Sign in | 10 in 10 minutes for an email, and for a phone | 50 in 10 minutes | was there |
+| Reset by email | 3 an hour for an email | 10 an hour | was there |
+| Reset by code | 3 an hour and 5 a day for a phone, the waits, 10 a day for a browser, 8 a day for an account | 10 an hour for resets; 60 an hour and 200 a day for codes | waits, browser and network's day are new |
+| Send the email again | 3 in 10 minutes for an email | 10 in 10 minutes | was there |
+| Confirm a phone by code | 5 a day for a phone, the waits, 8 for an account, 10 for a browser | 60 an hour and 200 a day | waits, browser and network's day are new |
+| Type a code | 5 tries for a code | 30 in 10 minutes | was there |
+| Link by phone ("Is this you?", "Is this your child?") | 40 answers an hour for an account | **400 an hour: it was missing** | added |
+
+- What changed:
+  - **After a code, the page says how long to wait** for another one. A refresh or another browser does not change it.
+  - **A number that got 3 codes and never typed one correctly** gets no more for 24 hours.
+  - **"Forgot password?"** says the same for a number with an account and one without. It also offers "I already have a code".
+  - **`/admin/platform` has "WhatsApp codes today"**: used of 1,000 with a bar, for what, not delivered, refused and why, when the count starts again, the last 30 days, and an estimated cost.
+  - **Stop all codes**, on the same page. **Let them ask again**, on a person's page.
+  - **KayEdu's admins get a notice** at 50, 80 and 100 % of the day.
+  - **The report for the parent** holds all of last month, one student or Print all.
+- Decisions taken (D-FIX2, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-FIX2-1.** A refused request is not counted, so pressing again never makes the wait longer. The page tells the limit that lasts longest.
+  2. **D-FIX2-2.** The day starts at 00:00 UTC (2 or 3 in the morning in Cairo). A wait that is running goes on after it.
+  3. **D-FIX2-4.** The third unanswered code itself starts the 24 hours. So the waits of 30 minutes and 2 hours are met only by a number that typed a right code in between.
+  4. **D-FIX2-6.** A reset that WhatsApp refused still counts as unanswered, although decision 4 says a message that was not delivered does not. Otherwise the page would show who has an account.
+  5. **D-FIX2-7.** "Not delivered" is what WhatsApp refuses at once. Later failures are told only to a public address, which we don't have.
+  6. **D-FIX2-8.** No new variable: the browser's cookie is signed with a key made from a secret the server already has.
+  7. **D-FIX2-9.** A private class's report has the same rule, for a teacher who chose a shorter history.
+- Migration: `20270111090000_fix2_code_limits` — on staging and dev (the order: see the mistake above). `check:rls` on staging passes.
+- Seed: none. The prompt SEED adds the 30 days of counts.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:phone-verification` 193, `check:security` 118, `check:admin` 535, `check:account` 187, `check:public` 179, `check:notifications` 362, `check:audit-retention` 43, `check:report` 79, `check:visibility` 72: passed. Also, because the change touches them: `check:phone-match` 179, `check:parent` 283, `check:permissions` 250, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed once on the way: `check:audit-retention` (the audit row of Stop all codes held a value no sentence said; the value is gone), `check:admin` (it counted 8 admin actions), `check:report` (my own new case looked for a session on a page that never lists any).
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No real WhatsApp message, no real Cloudflare box, no browser.** The new screens were not looked at: please do manual checks 1 to 6.
+- Tests written, and run:
+  - `scripts/lib/fix2-code-limits.ts` (in `check:phone-verification`): every case of the prompt. Each limit alone and one below it, a new cookie each time, 20 requests at once for one phone and for 20 phones on one network, the last 100, the same answer with and without an account, Stop all codes in the middle of a sign-up, a stopped number after 24 hours, the 80 % notice once, real keys without Turnstile.
+  - `check:report` and `check:visibility`: on 5 January the report holds 1 December. The real pages, at a branch that sees one day back: the report has the 1st of last month, the student's page and the sessions list do not.
+  - `check:security`: the gate counts under its lock, an error sends nothing, only KayEdu's admins reach the two buttons, RLS on the five tables.
+  - **Three rules of the gate were then broken on purpose** (its lock was one of them): 6 cases failed, and the file was put back.
+- Written, not run: `e2e/phone.spec.ts` (its second code no longer waits a minute).
+- Assertions changed, OLD → NEW:
+  - `scripts/phone-verification-check.ts`: the limits of D-GO2-2 → decisions 2 to 5; Cloudflare down → no code either (allowed).
+  - `scripts/report-check.ts`: the two branch reports use the branch's window → `parentReportFloor` of that window (allowed).
+  - `scripts/admin-check.ts`: "every Users action starts with requirePlatformAdmin()" expects 9 actions, not 8, because "Let them ask again" is one more. The rule is the same.
+  - The gates that turn on real keys now set the two Turnstile keys as well, as a real site must.
+- Docs changed: `docs/00` (§1, §2.1, §3, §5.1), `01`, `02`, `03`, `04` (§11.53, §21), `06`, `13`, `14` (§4, §5, §6, new §9), `16` (steps 9 and 10 changed places), `deploy-vercel`, `FINISH-batch`, `CLAUDE.md`, `.env.example`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). Codes are shown on the screen in test mode, so nothing is sent:
+  1. Sign up with a new email → **Send code**. Expected: the code, and a line that counts down from one minute. Refresh the page: the time goes on, and the field for the code is there.
+  2. Ask three times without typing the code (after 1 and 5 minutes). Expected: after the third, the page says when that number may ask again, tomorrow. **Skip for now** works.
+  3. On your own computer, **Forgot password?** with a phone that has an account, then with one that has none. Expected: the same words and the same wait.
+  4. As `admin@example.com`, open **Platform** → **WhatsApp codes today**. Expected: the codes you just used, of 1,000, and why the others were refused. No number or name.
+  5. Press **Stop all codes** and confirm. In another browser ask for a code. Expected: "Codes are paused. Please try again later", Skip for now works, and signing in works. Turn it on again. Both are in the admin's Audit trail.
+  6. Open the person of check 2 in **Users** → **Let them ask again**. Expected: they can ask at once.
+  7. Open **Limits** → One-time codes. Expected: the numbers of decisions 2 to 5, with minutes and hours in words.
+  8. Follow `docs/14` §9 with the Vercel address. Expected: the Cloudflare box on sign-in, sign-up, Forgot password and Send code, on a phone too.
+  9. As `manager.downtown@…`, set the branch's history to one month, open a student → **Report for the parent** → Last month. Expected: it starts on the 1st, with no "older than what you can see". **Print all reports** on a class: the same.
+- For review:
+  1. **Anybody can stop a number for a day** by asking for 3 codes to it. That is decision 4 working: it protects that person from more messages. They still sign in, reset by email, or you press **Let them ask again**.
+  2. **One busy center**: 60 codes an hour for one Wi-Fi. On a first day with many sign-ups at one branch, raise it on **Limits** in the morning.
+  3. **Before the merge**: the site on Vercel uses dev, which has the migration already. A new production database gets it with the others.
+  4. **For the lawyer**: the new cookie, and a phone number kept for a week after its last code, also when it has no account (`docs/13` §2).

@@ -405,6 +405,43 @@ const PERFORMANCE = "app/[locale]/(parent)/parent/performance/page.tsx";
 type Out = ReturnType<typeof pageOutputs>[number];
 type ContactAnswer = { card?: { messages: { topic: string }[] }; error?: string };
 
+/** FIX2 (D-FIX2-9): a branch whose staff see one day still gives the parent the whole last month. The real pages. */
+async function wholeMonth(w: FamilyWorld) {
+  console.log("\nThe whole last month, whatever the branch's window");
+  const thisMonth = new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth(), 1));
+  const firstOfLast = new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth() - 1, 1));
+  const offset = (date: Date) => Math.round((date.getTime() - TODAY.getTime()) / 86_400_000);
+  const first = offset(firstOfLast);
+  const make = async (tag: string, days: number) => {
+    const s = await branch(w, tag);
+    await prisma.centerSettings.update({ where: { centerId: s.at.id }, data: { centerDataVisibilityDays: days } });
+    const kid = await s.enrolled("Mona", day(first - 20));
+    await s.attend(await s.held(s.mine.id, first), kid, "LATE");
+    await s.attend(await s.held(s.mine.id, first - 1), kid, "ABSENT");
+    await s.held(null, first, { title: "Firstofmonth", startTime: "09:00", endTime: "10:00" }).then((session) => s.attend(session, kid, "PRESENT"));
+    return { s, kid, desk: await s.hire("RECEPTIONIST", "desk") };
+  };
+  const [narrow, wide] = [await make("narrow", 1), await make("wide", 365)];
+  const last = { range: "lastMonth" };
+  const older = { range: "range", from: dateKey(day(first - 5)), to: dateKey(day(first)) };
+  const got = pageOutputs([
+    { file: STUDENT, userId: narrow.desk.id, params: { id: narrow.kid.id }, search: last },
+    { file: CLASS, userId: narrow.desk.id, params: { id: narrow.s.mine.id }, search: last },
+    { file: STUDENT, userId: narrow.desk.id, params: { id: narrow.kid.id }, search: older },
+    { file: STUDENT, userId: wide.desk.id, params: { id: wide.kid.id }, search: older },
+    { file: `${C}/students/[id]/page.tsx`, userId: narrow.desk.id, params: { id: narrow.kid.id } },
+    { file: `${C}/sessions/page.tsx`, userId: narrow.desk.id, search: older },
+    { file: `${C}/sessions/page.tsx`, userId: wide.desk.id, search: older },
+  ]);
+  const text = got.map((row) => (row.stopped.length === 0 ? plain(row.output) : `STOPPED ${json(row.stopped)}`));
+  const period = reportPeriod(reportQuerySchema.parse(last), TODAY, firstOfLast);
+  const rows = line(await narrow.s.report(narrow.kid, { from: period.from, to: period.to }));
+  check("the 1st of last month is in it, one student and Print all; the day before is not", dateKey(period.from) === dateKey(firstOfLast) && period.to < thisMonth && period.cut === null && / 0\/1\/0/.test(rows) && /one-time 1\/0\/0/.test(rows) && [text[0], text[1]].every((page) => page.includes("Mona") && !page.includes("older than what you can see")), rows);
+  const drawn = (index: number) => /"absent":(\d+)/.exec(text[index])?.[1] ?? /absent[^0-9]{0,40}(\d)/i.exec(text[index])?.[1];
+  check("…asked for more, a one-day window starts on the 1st and a year's window goes further", dateKey(reportPeriod(reportQuerySchema.parse(older), TODAY, firstOfLast).from) === dateKey(firstOfLast) && text[2] !== text[3] && text[2].includes("Mona") && text[3].includes("Mona"), json([drawn(2), drawn(3)]));
+  check("nothing else reaches it: not the student's page, nor the sessions of those days, which a year's window does list", !text[4].startsWith("STOPPED") && !text[4].includes("Firstofmonth") && !text[5].startsWith("STOPPED") && !text[5].includes("Firstofmonth") && text[6].includes("Firstofmonth"), json([text[4].length, text[5].slice(0, 200), text[6].slice(0, 200)]));
+}
+
 async function pages(w: FamilyWorld) {
   console.log("\nWho may open it, and what is sent to the browser");
   const [s, far] = [await branch(w, "pages"), await branch(w, "pagesfar")];
@@ -566,7 +603,7 @@ function wiring() {
   check("A5, and always light", /@page \{ size: A5/.test(files.find((file) => file.name === "report-frame.tsx")!.source) && !/dark:/.test(files.map((file) => file.source).join("")) && /theme-light/.test(code("components/shared/picture-button.tsx")));
   check("only the sheet comes out of the printer: not the notice that a picture was saved, nor the page's grey", /fixed print:hidden/.test(read("components/ui/toast.tsx")) && /@media print \{[\s\S]{0,400}?html,\s*body \{\s*background: transparent;/.test(read("app/globals.css")));
   const guards = [STUDENT, CLASS].map((path) => code(path));
-  check("the branch's two pages ask for the right, refuse support mode and use the branch's window", guards.every((source) => source.indexOf('requirePermission(ctx, "student.manage")') > 0 && source.indexOf("ctx.support") > 0 && source.indexOf("ctx.support") < source.indexOf("<StudentReportPage") + source.indexOf("<ClassReportsPage") + 1 && /floor=\{centreReadFloor\(ctx\)\}/.test(source)));
+  check("the branch's two pages ask for the right, refuse support mode and use the branch's window, to the 1st of last month at least (FIX2, D-FIX2-9)", guards.every((source) => source.indexOf('requirePermission(ctx, "student.manage")') > 0 && source.indexOf("ctx.support") > 0 && source.indexOf("ctx.support") < source.indexOf("<StudentReportPage") + source.indexOf("<ClassReportsPage") + 1 && /floor=\{parentReportFloor\(centreReadFloor\(ctx\), ctx\.settings\)\}/.test(source)));
   const links = [`${C}/students/[id]/page.tsx`, `${C}/classes/[id]/page.tsx`, `${T}/workspaces/[id]/students/[studentId]/page.tsx`, `${T}/workspaces/[id]/classes/[classId]/page.tsx`].map((path) => code(path));
   check("a link to it is not fetched ahead: opening is what is written down", links.every((source) => /href=\{ROUTES\.\w+Report\([^)]*\)\} prefetch=\{false\}/.test(source)));
   check("CI runs this gate", read(".github/workflows/ci.yml").includes("npm run check:report"));
@@ -578,7 +615,7 @@ try {
   wiring();
   await withFamilyWorld(prisma, STEM, async (w) => {
     // One part that breaks does not hide the answers of the others.
-    for (const part of [came, scores, wholeClass, pages]) {
+    for (const part of [came, scores, wholeClass, wholeMonth, pages]) {
       await part(w).catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? "") : String(error)));
     }
   });

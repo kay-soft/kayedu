@@ -1,6 +1,6 @@
 # FINISH batch: a few last fixes, four useful additions, then the full check (29 Dec 2026)
 
-One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to ADD4 are done (30 Dec 2026). Merge to `main` after ADD7, so that the founder can test on Vercel, and again after FINAL.
+One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to FIX2 are done (30 Dec 2026). Merge to `main` after ADD7, so that the founder can test on Vercel, and again after FINAL.
 
 | Prompt | What it gives | Can be skipped? |
 |---|---|---|

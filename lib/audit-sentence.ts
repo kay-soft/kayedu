@@ -828,6 +828,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     values: (_row, w) => ({ r: w.word("theBranch") }),
     lines: (row, w) => changes(row, w, [f("centerDataVisibilityDays", asDays), f("teacherDataVisibilityDays", asDays)]),
   },
+  "platform.codes.pause": {},
+  "platform.codes.resume": {},
   "platform.limits.update": {
     record: entity("limit"),
     variant: (row) => (row.after?.isDefault === true ? "reset" : null),
@@ -863,6 +865,7 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   "platform.user.signOut": { record: entity("person") },
   "platform.user.temporaryPassword": { record: entity("person") },
   "platform.user.phone.release": { record: entity("person") },
+  "platform.user.codes.clear": { record: entity("person") },
   "platform.user.update": {
     record: entity("person"),
     values: (row, w) => ({ what: w.list(strings(row.after?.fields).map((key) => w.word(`the_${key}`))) || w.word("the_details") }),

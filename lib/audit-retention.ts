@@ -106,6 +106,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "platform.organization.",
   // Z11 (D-Z11): a limit changed on /admin/limits — security (sign-in and lookup floors live there).
   "platform.limits.",
+  // FIX2 (D-FIX2-7): all phone codes stopped, and started again.
+  "platform.codes.",
   // The audit log's own maintenance.
   "audit.",
 ];

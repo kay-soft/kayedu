@@ -400,7 +400,6 @@
       "botCheckUnavailable": "The security check is not answering right now. Try again in a few minutes.",
       "codeFormat": "Enter the 6 digits of the code.",
       "codeInvalid": "This code is wrong or no longer works. Check it, or ask for a new one.",
-      "codeRateLimited": "Too many codes were asked for. Wait an hour, then try again.",
       "codeNotSent": "The code could not be sent. Check that this number uses WhatsApp, then try again.",
       "nothingToConfirm": "There is no number to confirm on this account.",
       "phoneTaken": "Another account has already confirmed this number. Sign in with it instead. Is this a new number for you? Contact KayEdu.",
@@ -410,7 +409,8 @@
       "resetAskKayEdu": "This account has not been used for a while, so the code is not enough. Contact KayEdu to get back in.",
       "resetLinkEnded": "This link no longer works. Ask for a new one.",
       "weakPassword": "This password is too easy to guess. Choose another one.",
-      "failed": "That didn't work. Try again."
+      "failed": "That didn't work. Try again.",
+      "codeUnavailable": "We could not check this just now, so no code was sent. Try again in a minute."
     },
     "shell": {
       "headline": "Run the whole center from one screen.",
@@ -494,7 +494,9 @@
       "newPassword": "New password",
       "save": "Change password",
       "emailToo": "The code is right. This account has not been used for a while, so we need one more step. We also sent a link to the email on this account: open it on this device to choose your new password.",
-      "again": "Didn't get it? Ask for another code"
+      "again": "Didn't get it? Ask for another code",
+      "haveCode": "I already have a code",
+      "another": "Use another number or email"
     },
     "reset": {
       "title": "Choose a new password",
@@ -5187,10 +5189,51 @@
     },
     "phoneCodes": {
       "title": "WhatsApp codes",
-      "description": "Each message costs KayEdu money. Counts only, by UTC day.",
-      "today": "Sent today",
-      "month": "Sent in the last 30 days",
-      "failed": "Not sent: {count}"
+      "description": "Counts only, never a number or an account.",
+      "today": "WhatsApp codes today: {used} / {limit}",
+      "startsAgain": "The count starts again on {when}",
+      "reserve": "Sign-up and Account stop at {limit}. The last {reserve} are kept for password resets.",
+      "paused": "All codes have been stopped since {when}. Nothing is sent. Sign-in works, and a phone can be confirmed later.",
+      "testMode": "Test mode: codes are counted here, but no message is sent and nothing is paid.",
+      "confirm": "Sign-up and Account today",
+      "reset": "Password resets today",
+      "failed": "Not delivered today",
+      "failedHint": "WhatsApp refused the message",
+      "cost": "Cost today, about",
+      "costHint": "About {month} in the last 30 days",
+      "refused": {
+        "title": "Requests refused today: {count}",
+        "none": "No request was refused today.",
+        "paused": "Codes were stopped by KayEdu",
+        "stopped": "A number that never answers",
+        "wait": "Asked before the wait was over",
+        "phone": "The limit of one phone",
+        "account": "The limit of one account",
+        "browser": "The limit of one browser",
+        "network": "The limit of one network",
+        "total": "The day's limit for all of KayEdu"
+      },
+      "month": "The last 30 days: {count} codes, {failed} not delivered",
+      "dayFailed": "{count} not delivered",
+      "openLimits": "Change the limits",
+      "stop": {
+        "open": "Stop all codes",
+        "title": "Stop all WhatsApp codes?",
+        "description": "Nobody gets a code until you start them again: not at sign-up, in Account or for a password reset. Sign-in still works, and confirming a phone can be skipped.",
+        "confirm": "Stop all codes",
+        "done": "All codes are stopped."
+      },
+      "start": {
+        "open": "Send codes again",
+        "title": "Send WhatsApp codes again?",
+        "description": "People can ask for codes from now on, within the same limits.",
+        "confirm": "Send codes again",
+        "done": "Codes are sent again."
+      },
+      "errors": {
+        "forbidden": "Only a platform administrator can do this.",
+        "failed": "That did not work. Try again."
+      }
     }
   },
   "AdminAnnouncements": {
@@ -6390,7 +6433,8 @@
       "CHILD_RESULT_OUT": "{type, select, EXAM {{student}'s result in the exam “{title}” for {className} at {branch} is out.} other {{student}'s result in the homework “{title}” for {className} at {branch} is out.}}",
       "CHILD_SESSION_CANCELLED": "{student}'s session was cancelled: {className} at {branch} on {date}, {time}.",
       "CHILD_SESSION_MOVED": "{student}'s session moved: {className} at {branch}, from {oldDate}, {oldTime} to {newDate}, {newTime}.",
-      "ASSESSMENT_CLOSED": "{type, select, EXAM {The exam “{title}” for {className} at {branch} closed {end}.} other {The homework “{title}” for {className} at {branch} closed {end}.}}{who, select, some { {missed} of {eligible} did not hand it in.} everyone { Everyone handed it in.} other {}}"
+      "ASSESSMENT_CLOSED": "{type, select, EXAM {The exam “{title}” for {className} at {branch} closed {end}.} other {The homework “{title}” for {className} at {branch} closed {end}.}}{who, select, some { {missed} of {eligible} did not hand it in.} everyone { Everyone handed it in.} other {}}",
+      "PHONE_CODES_USED": "{level, select, 100 {All the WhatsApp codes for {date} are used. Nobody gets a code until the count starts again.} 80 {{percent} of the WhatsApp codes for {date} are used. The last ones are kept for password resets.} other {{percent} of the WhatsApp codes for {date} are used.}}"
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6793,6 +6837,13 @@
       "reasonHint": "Up to {max} characters. Don't write the number or a name.",
       "confirm": "Release number",
       "done": "The number was released from {name}'s account."
+    },
+    "askAgain": {
+      "open": "Let them ask again",
+      "title": "Let {name} ask for a code again?",
+      "description": "The waits and today's count of codes for this account's phone start from nothing, once. The limits stay the same.",
+      "confirm": "Let them ask again",
+      "done": "{name} can ask for a code now."
     }
   },
   "AdminOwners": {
@@ -6842,7 +6893,10 @@
     "updatedAt": "Changed {when}",
     "counts": {
       "rate": "Counted {per}, every {window}",
-      "cap": "Held at once, {per}"
+      "cap": "Held at once, {per}",
+      "minutes": "Minutes, {per}",
+      "hours": "Hours, {per}",
+      "codes": "A number of codes, {per}"
     },
     "per": {
       "account": "per account",
@@ -6852,7 +6906,8 @@
       "link": "per link",
       "phone": "per phone number",
       "total": "for all of KayEdu",
-      "student": "per student"
+      "student": "per student",
+      "browser": "per browser"
     },
     "window": {
       "minutes": "{count, plural, one {minute} other {# minutes}}",
@@ -6894,7 +6949,7 @@
       },
       "phoneCodes": {
         "title": "Phone codes (WhatsApp)",
-        "description": "Every code sent to confirm a phone or reset a password, and every try. KayEdu pays for each message. A security floor."
+        "description": "Every code asked for to confirm a phone or reset a password, how long a phone waits for the next one, and every try. KayEdu pays for each message. A security floor."
       },
       "catalog": {
         "title": "Requests to KayEdu",
@@ -6942,11 +6997,11 @@
       "resetPerPhone": "\"Forgot password?\" per phone",
       "resetPerIp": "\"Forgot password?\" per network",
       "phoneCodePerPhone": "Codes sent to one phone in an hour",
-      "phoneCodePerPhoneDay": "Codes sent to one phone in a day",
+      "phoneCodePerPhoneDay": "Codes for one phone in a day",
       "phoneCodePerUser": "Codes sent for one account in an hour",
-      "phoneCodePerUserDay": "Codes sent for one account in a day",
-      "phoneCodePerIp": "Codes asked for from one network",
-      "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
+      "phoneCodePerUserDay": "Codes for one account in a day",
+      "phoneCodePerIp": "Codes asked for from one network in an hour",
+      "phoneCodeTotalPerDay": "Codes in a day, for all of KayEdu",
       "phoneCodeTryPerIp": "Code tries per network",
       "studentPhoneChangePerStudent": "Phone changes on one student's record",
       "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account",
@@ -6954,7 +7009,17 @@
       "dataExportPerUser": "Data exports per owner",
       "dataExportPerCenter": "Data exports per branch",
       "openCatalogRequests": "Open catalog requests per branch",
-      "workspaceActiveYearly": "Active workspaces per teacher, with a yearly plan"
+      "workspaceActiveYearly": "Active workspaces per teacher, with a yearly plan",
+      "phoneCodePerBrowserDay": "Codes asked for from one browser in a day",
+      "phoneCodePerIpDay": "Codes asked for from one network in a day",
+      "phoneCodeWait1": "Wait after a phone's 1st code of the day",
+      "phoneCodeWait2": "Wait after a phone's 2nd code of the day",
+      "phoneCodeWait3": "Wait after a phone's 3rd code of the day",
+      "phoneCodeWait4": "Wait after a phone's 4th code of the day",
+      "phoneCodeUnanswered": "Codes in a row nobody typed before a phone is stopped",
+      "phoneCodeStopHours": "How long such a phone is stopped",
+      "phoneCodeResetReserve": "The day's last codes, kept for password resets",
+      "phoneAnswerPerIp": "“That's me”, “My child” and “Not me” answers per network"
     },
     "edit": {
       "open": "Edit",
@@ -10413,7 +10478,7 @@
               "What was paid to KayEdu: the amount, the day, the period and how it was paid.",
               "What KayEdu keeps to remember that payment by: a transfer number, a picture of the transfer, or a note. Only KayEdu staff see these."
             ],
-            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day.",
+            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day. When somebody asks for a code by WhatsApp, we also count it for the mobile number, the account and the browser, so that nobody can waste codes or send them to other people. The count for a mobile number is deleted a week after its last code; the others, after about a day.",
             "If you email KayEdu: your email address and what you wrote. The Contact us page itself keeps nothing: it writes the message in your browser, and you send it from your own email."
           ]
         },
@@ -10438,7 +10503,7 @@
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
-            "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
+              "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
@@ -10483,7 +10548,7 @@
               "Resend, to send emails.",
               "WhatsApp (Meta), to send codes: your mobile number, the code and your language.",
               "Sentry, to tell us about errors: the kind of error, the page and the place in our code. No name, number, email or message. Your browser contacts it directly, so it sees your network address; we tell it not to keep it.",
-              "Cloudflare, to tell people from robots when someone signs in, signs up or resets a password."
+              "Cloudflare, to tell people from robots when someone signs in, signs up, resets a password or asks for a code."
             ],
             "This means the data leaves Egypt. What the law asks for this is under legal review."
           ]
@@ -10535,7 +10600,8 @@
             [
               "To keep you signed in.",
               "To remember your language, and light or dark.",
-              "To remember the branch or view you opened last, and small choices such as a closed menu."
+              "To remember the branch or view you opened last, and small choices such as a closed menu.",
+            "To count how many codes this browser asks for, so that nobody can waste them: a random number that says nothing about you. It goes two days after the last code you asked for."
             ],
             "When you change the language in the middle of a form, what you typed is kept in that browser tab so that it is not lost. Passwords are never kept this way. There are no advertising or analytics cookies."
           ]
@@ -10718,7 +10784,18 @@
       "security": "For your security, do not share this code.",
       "expires": "This code expires in {minutes} minutes."
     },
-    "testModeFor": "This is the message <phone></phone> will get."
+    "testModeFor": "This is the message <phone></phone> will get.",
+    "wait": {
+      "wait": "You can ask for a new code in <time></time>.",
+      "stopped": "Several codes were asked for this number and none was typed. You can ask again in <time></time>.",
+      "phone": "This number reached its limit of codes. You can ask again in <time></time>.",
+      "account": "This account reached today's limit of codes. You can ask again in <time></time>.",
+      "browser": "This browser reached today's limit of codes. You can ask again in <time></time>.",
+      "network": "Too many codes were asked for on this network. You can ask again in <time></time>.",
+      "total": "KayEdu can send no more codes today. You can ask again in <time></time>.",
+      "paused": "Codes are paused. Please try again later.",
+      "hours": "{hours} h {minutes} min"
+    }
   },
   "PhoneRecords": {
     "title": {
@@ -11886,7 +11963,10 @@
     "assessment_attach__moved": "{who} moved an exam session, and its online exam <a>{r}</a> moved with it to {session}",
     "assessment_detach": "{who} took <a>{r}</a> off the exam session {session}",
     "platform_payment_proof_add": "{who} kept a proof or a note with a payment to KayEdu by <a>{r}</a>",
-    "platform_payment_proof_remove": "{who} removed a proof or a note from a payment to KayEdu by <a>{r}</a>"
+    "platform_payment_proof_remove": "{who} removed a proof or a note from a payment to KayEdu by <a>{r}</a>",
+    "platform_codes_pause": "{who} stopped all WhatsApp codes",
+    "platform_codes_resume": "{who} started WhatsApp codes again",
+    "platform_user_codes_clear": "{who} let <a>{r}</a> ask for a WhatsApp code again"
   },
   "TeacherAddStudent": {
     "button": "Add a student",

@@ -85,12 +85,15 @@ Send it once with `"ar"` and once with `"en"`. Meta's exact words in a language,
 
 ## 4. Turn it on in KayEdu
 
+**First the robot check.** KayEdu refuses to start with the WhatsApp keys and without the two Turnstile keys. Without that check, a program could ask for thousands of codes. It is free. Do section 9 first, and see it work, before you put the keys below.
+
 In Vercel → the project → Settings → Environment Variables → Production:
 
 | Name | Value |
 | --- | --- |
 | `WHATSAPP_ACCESS_TOKEN` | the lasting key from step 4 (mark it **Sensitive**) |
 | `WHATSAPP_PHONE_NUMBER_ID` | the Phone number ID from step 3 |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | from section 9 |
 | `PHONE_CODE_ON_SCREEN` | **delete it.** KayEdu refuses to start with test mode and WhatsApp keys together |
 
 Then deploy again. Two more switches are now safe, because only a proved phone counts. Set both to `true`:
@@ -110,7 +113,9 @@ Before a real sender, use test mode (section 7). With the real keys:
 3. Sign out. Sign in with the phone and the password.
 4. Choose **Forgot password?**, type the phone, and use the code with a new password.
 5. Switch the page to Arabic and do step 1 with another number: the message is in Arabic.
-6. `/admin/platform` shows **WhatsApp codes: sent today**. It counts messages and never shows a number.
+6. `/admin/platform` → **WhatsApp codes today** shows how many were used, for what, and how many were refused. It never shows a number.
+7. Ask for a second code at once. The page says how long to wait, and the button works when the time is over.
+8. On `/admin/platform`, press **Stop all codes** and ask for a code: "Codes are paused. Please try again later". Signing in still works. Turn it on again.
 
 If no message arrives, the page says "The code could not be sent". The server log then has a line `whatsapp code not sent: http=… code=…`:
 
@@ -131,7 +136,28 @@ If no message arrives, the page says "The code could not be sent". The server lo
 
 **Register the business in Egypt.** Codes sent to Egypt by a business based in another country can fall under a second price, $0.065, which is 18 times higher. Meta applies it above 750,000 messages a month.
 
-**The bill has a ceiling.** KayEdu sends at most **500 codes a day** in total, so at most about $1.80 a day. There are lower limits for one phone, one account and one network. You can change all of them on `/admin/limits`.
+**The bill has a ceiling.** KayEdu sends at most **1,000 codes a day** in total, so at most about **$3.60 a day**, or $108 in a month of 30 days. You can raise it to 10,000 a day (about $36). The last 100 of the day are kept for people who forgot their password.
+
+The price is one number in the code, `lib/phone-code/cost.ts`, and this section is its source. When Meta changes it, change both. What `/admin/platform` shows is an estimate: Meta's own bill is the one that counts.
+
+### Who can ask for how many
+
+Every request passes one gate, which counts in the database. A refresh, another tab or a cleared browser changes nothing. All the numbers are on `/admin/limits`.
+
+| Who | At most |
+| --- | --- |
+| One phone number | 5 a day. After the 1st code it waits 1 minute, after the 2nd 5 minutes, after the 3rd 30 minutes, after the 4th 2 hours |
+| A number where 3 codes in a row were never typed correctly | Stopped for 24 hours |
+| One account | 8 a day |
+| One browser | 10 a day |
+| One network (a whole center shares one) | 60 an hour and 200 a day |
+| All of KayEdu | 1,000 a day; the last 100 only for a forgotten password |
+
+- **The day** is a day of 24 hours that starts at 00:00 UTC: 2 in the morning in Cairo in winter, 3 in summer. The page says when the count starts again.
+- **KayEdu's admins are told** in the app at 50 %, 80 % and 100 % of the day, once each.
+- **Something looks wrong?** `/admin/platform` → **Stop all codes**. Nothing is sent until you turn it on again. People still sign in, and may skip confirming their phone.
+- **A real person is stuck?** `/admin/users` → their account → **Let them ask again**.
+- **Anybody can stop a number for a day** by asking for 3 codes to it. This is the price of protecting that person from many messages. They still sign in with their password, can reset it by email, and you can let them ask again.
 
 ### The cheaper way: the person writes first
 
@@ -178,3 +204,19 @@ Everyone then confirms again with a real code. Nobody loses their account, their
 ## 8. What Meta gets
 
 The phone number, the code and the language, for each message. Nothing else: no name, no center, no child. This is written in the Privacy Policy and in `docs/13-legal-review.md`.
+
+## 9. The robot check (Turnstile), and how to try it today
+
+Cloudflare's Turnstile is a small box that tells people from programs. It is free, and it **does not need our own domain**: the Vercel address is enough to try it now, before Meta is ready.
+
+1. Make a free account on dash.cloudflare.com. Choose **Turnstile** → **Add widget**.
+2. Name: KayEdu. Hostname: the site's address without `https://`, for example `<project>.vercel.app`. Type the **whole** address, never `vercel.app` alone: that would accept everybody's site there. Mode: **Managed**.
+3. Copy the two keys. In Vercel → Settings → Environment Variables: `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (mark the second one **Sensitive**). Deploy again.
+4. Try these on the site, on a computer and on a phone, in Arabic and in English. The box must appear and each one must work: sign in, sign up, **Forgot password?**, and with test mode on (section 7) **Send code** and **Send a new code**.
+5. If the box says that the address is not allowed, the hostname in step 2 is different from the one in your browser. A preview deployment has another address, so it needs its own line (up to 10 on the free plan).
+
+**When we buy the domain**, add it to the same widget and keep the keys.
+
+**If Cloudflare is down:** signing in still works, under its limits. Signing up, resetting a password and asking for a code tell the person to try again, and no code is sent.
+
+> **Source:** Cloudflare, [Hostname management](https://developers.cloudflare.com/turnstile/additional-configuration/hostname-management/), read on 30 December 2026: any address may be typed, and it need not be on Cloudflare. We have not tried it on a `vercel.app` address ourselves.

@@ -36,7 +36,8 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
  *    reach the branch — "you no longer have access" is exactly the notice a
  *    relation re-check would hide. It names the branch and a role, nothing else.
- *  - `platform` (BUG4) — a branch wrote to KayEdu: visible only while the
+ *  - `platform` (BUG4) — a branch wrote to KayEdu, or KayEdu's own phone codes
+ *    are running out (FIX2): visible only while the
  *    reader is a platform admin (`NotificationReach.platformAdmin`), never
  *    through a relation at that branch.
  *  - `child` (ADD2, D-ADD2-1) — a parent, about one record of their child:
@@ -63,6 +64,14 @@ export type NotificationAudience = "relation" | "requester" | "invitation" | "se
  */
 export const ACCESS_CHANGE_VALUES = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "removed"] as const;
 export type AccessChangeValue = (typeof ACCESS_CHANGE_VALUES)[number];
+
+/**
+ * FIX2 (D-FIX2-7): how much of the day's phone codes is used when KayEdu's
+ * admins are told — a `PHONE_CODES_USED` notice's `level`, in percent. A closed
+ * list (the migration's CHECK holds the same one).
+ */
+export const PHONE_CODE_LEVELS = ["50", "80", "100"] as const;
+export type PhoneCodeLevel = (typeof PHONE_CODE_LEVELS)[number];
 
 type KindSpec = {
   /** The payload's keys — every value an id (a uuid). */
@@ -373,6 +382,16 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.centerCatalogRequests,
   },
+  // FIX2 (D-FIX2-7): today's WhatsApp codes passed a mark — to every KayEdu
+  // admin, once a day for each mark, written by the code that passed it. A count
+  // and nothing else: no number, no account, no branch.
+  PHONE_CODES_USED: {
+    ids: [],
+    values: { level: PHONE_CODE_LEVELS },
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "platform",
+    href: () => `${ROUTES.adminPlatform}#phone-codes`,
+  },
   // BUG4 (D-BUG4-6): a center's new Owner accepted — to the Owner before them
   // and every other Owner. `userId` is the new Owner; the name is read at
   // render. About the reader's own center, so `self`: the Owner before may be
@@ -539,7 +558,7 @@ export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as Notific
  */
 export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
 
-/** BUG4: what a branch wrote to KayEdu — a platform admin's, never a relation's. */
+/** BUG4: what KayEdu itself is told — a platform admin's, never a relation's. */
 export const PLATFORM_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "platform");
 
 /** BUG4: the four about a catalog request — each names the entry asked for, and its branch. */
@@ -715,6 +734,8 @@ export const dedupeKeys = {
   // BUG4: one notice per line of the exchange, and one per change of Owner.
   catalogRequest: (step: "sent" | "added" | "rejected" | "changes", requestId: string, at: Date) => `catalog-request-${step}:${requestId}:${at.getTime()}`,
   ownerChanged: (ownerChangeId: string) => `owner-changed:${ownerChangeId}`,
+  // FIX2: one per mark per day.
+  phoneCodesUsed: (day: string, level: PhoneCodeLevel) => `phone-codes-used:${day}:${level}`,
   // BUG5: one notice per answer; one per add or removal (the same student can
   // leave a class and come back).
   requestAnswered: (outcome: "approved" | "declined", requestId: string, at: Date) => `request-${outcome}:${requestId}:${at.getTime()}`,

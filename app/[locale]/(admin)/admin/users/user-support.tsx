@@ -1,12 +1,13 @@
 "use client";
 
 import { startTransition, useEffect, useState, type FormEvent } from "react";
-import { Ban, KeyRound, LogOut, Pencil, PhoneOff, ShieldCheck } from "lucide-react";
+import { Ban, KeyRound, LogOut, MessageCircle, Pencil, PhoneOff, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { IDLE_ADMIN_USER_STATE, type AdminUserActionState } from "@/app/[locale]/(admin)/admin/users/action-state";
 import {
   banUserAction,
+  letUserAskAgainAction,
   releasePhoneAction,
   signOutUserAction,
   temporaryPasswordAction,
@@ -166,6 +167,30 @@ export function ReleasePhoneButton({ userId, name }: { userId: string; name: str
         </Button>
       )}
       render={(dialog) => <ReasonDialog {...dialog} userId={userId} name={name} text="releasePhone" action={releasePhoneAction} done="phoneReleased" />}
+    />
+  );
+}
+
+/** FIX2 (D-FIX2-7): "Let them ask again" — asks first. */
+export function LetAskAgainButton({ userId, name }: { userId: string; name: string }) {
+  const t = useTranslations("AdminUsers.askAgain");
+  const errorText = useErrorText();
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(letUserAskAgainAction, IDLE_ADMIN_USER_STATE);
+  useActionFeedback(state, { success: () => t("done", { name }), error: (key) => errorText(key) ?? null });
+  return (
+    <ConfirmAction
+      label={t("open")}
+      icon={<MessageCircle className="size-4" aria-hidden />}
+      variant="outline"
+      triggerClassName="h-auto min-h-11 w-full px-2 py-1.5 leading-tight whitespace-normal"
+      title={t("title", { name })}
+      description={t("description")}
+      confirmLabel={t("confirm")}
+      tone="default"
+      action={formAction}
+      fields={{ locale, userId }}
+      disabled={pending}
     />
   );
 }

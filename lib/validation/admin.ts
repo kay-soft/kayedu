@@ -417,6 +417,9 @@ export const releasePhoneSchema = banUserSchema.extend({
 });
 
 /** Unban, sign out everywhere and the temporary password: the account alone. */
+/** FIX2: "Stop all codes" (`yes`) and "Send codes again" (`no`). */
+export const pauseCodesSchema = z.object({ locale: localeSchema, paused: z.enum(["yes", "no"]) });
+
 export const adminUserTargetSchema = z.object({
   locale: localeSchema,
   userId: userIdField,

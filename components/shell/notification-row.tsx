@@ -17,6 +17,7 @@ import {
   Link2,
   NotebookPen,
   Megaphone,
+  MessageCircle,
   Phone,
   PhoneOff,
   ReceiptText,
@@ -74,6 +75,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   PLATFORM_ANNOUNCEMENT: { icon: Megaphone, tone: "bg-info-bg text-info-fg" },
   // GO2: the reader's own sign-in changed — amber: check it was you.
   PASSWORD_RESET: { icon: KeyRound, tone: "bg-warning-bg text-warning-fg" },
+  // FIX2: the day's codes are running out — amber, for KayEdu's admins.
+  PHONE_CODES_USED: { icon: MessageCircle, tone: "bg-warning-bg text-warning-fg" },
   PHONE_REMOVED: { icon: PhoneOff, tone: "bg-warning-bg text-warning-fg" },
   // GO3: a branch's record waits for "that's me" — pending, amber, like a
   // number a student sent for the branch to use; a record taken off — information.

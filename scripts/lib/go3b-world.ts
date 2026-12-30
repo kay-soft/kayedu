@@ -41,7 +41,7 @@ export type Check = (name: string, passed: boolean, detail?: string) => void;
 /** Phones proved by a WhatsApp code, both phone switches on. Never the real keys. */
 export const ON = {
   WHATSAPP_ACCESS_TOKEN: "gate",
-  WHATSAPP_PHONE_NUMBER_ID: "gate",
+  WHATSAPP_PHONE_NUMBER_ID: "gate", TURNSTILE_SITE_KEY: "gate", TURNSTILE_SECRET_KEY: "gate",
   REQUIRE_EMAIL_CONFIRMATION: "true",
   SIGNUP_PHONE_AUTOLINK: "true",
   PARENT_PHONE_AUTOLINK: "true",

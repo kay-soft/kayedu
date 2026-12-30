@@ -71,6 +71,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "AdminLimits.edit",
     "AdminLimits.errors",
     "AdminLimits.reset",
+    "AdminPlatform.phoneCodes",
     "AdminPremium",
     "AdminSupport.filters",
     "AdminWorkspaces",

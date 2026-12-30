@@ -50,6 +50,8 @@ Everything below is in the database (Supabase) unless the last column says other
 | Owner of a center | When KayEdu changes who owns a center: the new owner's email, the owner before and what was chosen for them, the reason, who started it, and when it was accepted or cancelled | KayEdu staff | |
 | Center and branch | Why KayEdu suspended or reactivated a branch, who did it and when | KayEdu staff | |
 | Every visitor | Network (IP) address, used to stop repeated wrong attempts. Our counters are cleared after about a day | The app | The hosting companies' own logs |
+| Whoever asks for a code, with or without an account | How many codes were asked for: for the mobile number (with when the next one is allowed, and whether it is stopped), the account, the browser and the network. The number's count is deleted a week after its last code, the others after about a day. KayEdu also keeps totals for each day, with no number or person in them | The app | |
+| Whoever asks for a code | A cookie with a random, signed number, only to count that browser's codes. It says nothing about the person, no other part of the app reads it, and it goes two days after the last code | The app | |
 
 **Not kept:** birth dates, national ID numbers, health information, bank or card numbers, student photos, advertising or tracking cookies.
 
@@ -91,7 +93,7 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 | Google (Gmail) | KayEdu's own mailbox, kayyalisoft@gmail.com. It holds the emails people send us and our answers: names, phone numbers, center names, and whatever they write | Not known to us. Outside Egypt | Yes |
 | Meta (WhatsApp), KayEdu's own chats | A receipt or a reminder that KayEdu's admin sends by hand to a center's owner or a teacher with Premium: their mobile number and the message. The app only opens it | To be confirmed | Yes, when KayEdu writes |
 | Meta (WhatsApp) | Sending codes to phones. It gets the mobile number, the code and the language; no name, no branch | To be confirmed | Built, not switched on |
-| Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up and password reset. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
+| Cloudflare (Turnstile) | Telling people from robots at sign-in, sign-up, password reset and when someone asks for a code. The person's browser talks to Cloudflare directly | Worldwide | Built, not switched on |
 | Sentry | Telling us about errors: the kind of error, the page (without any id) and the place in our code. No name, number, email, form or message. The person's browser talks to Sentry directly, so Sentry sees its network address; we tell it not to keep it | We will choose the European Union when we make the account | Built, not switched on |
 
 **The contact form is not a company's, and keeps nothing.** On "Contact us", a person fills in a name, a phone number, a center's name and a note. KayEdu's website does not receive them: the page writes an email, and the person sends it from their own mailbox, or not. Only an email that is sent reaches us.
