@@ -23,7 +23,8 @@ const url = (path) => pathToFileURL(join(ROOT, path)).href;
 const { FORMATS } = await import(url("lib/i18n/formats.ts"));
 gate.messages = messages;
 gate.translator = (namespace) => {
-  const { locale } = gate;
+  // A page may ask for texts in a language of its own (the report for the parent, ADD4).
+  const locale = namespace?.locale ?? gate.locale;
   return createTranslator({ locale, messages: messages[locale], namespace: typeof namespace === "string" ? namespace : namespace?.namespace, formats: FORMATS, timeZone: "UTC" });
 };
 

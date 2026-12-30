@@ -914,6 +914,16 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 96. Send the report for the parent by itself (ADD4)
+
+**What it is.** The report sent to every parent of a class at the end of the month, without a person printing it or sharing each picture; or kept in the portal as a list of past reports.
+
+**Why deferred.** The founder's decision in the ADD4 prompt: nothing is stored, and the picture is shared by hand. Sending needs the WhatsApp provider and a paid message for each parent; keeping it needs a table of children's marks.
+
+**Depends on.** Entry 9's provider accounts, the lawyer's answer on marks sent through WhatsApp (`docs/13`, question 9), and centers asking for it.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

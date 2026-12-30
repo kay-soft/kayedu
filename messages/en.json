@@ -10046,6 +10046,7 @@
       "sessionCancelled": "Session cancelled",
       "sessionMoved": "Session moved",
       "bookingMissed": "Booked and did not arrive",
+      "report": "The report",
       "own": "Write your own"
     },
     "results": {
@@ -10092,7 +10093,8 @@
       "homeworkNotDone": "{name} did not do the {subject} homework the last {countText} times. Could you please check on it before the next session?",
       "sessionCancelled": "{name}'s {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
       "sessionMoved": "{name}'s {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
-      "bookingMissed": "{name} had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?"
+      "bookingMissed": "{name} had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?",
+      "report": "Here is {name}'s report for {dates}. You will find it in the picture."
     },
     "student": {
       "absentOnce": "You were absent from the {subject} session on {date} at {time}. Is everything all right?",
@@ -10101,7 +10103,8 @@
       "homeworkNotDone": "You did not do the {subject} homework the last {countText} times. Please do it before the next session.",
       "sessionCancelled": "Your {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
       "sessionMoved": "Your {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
-      "bookingMissed": "You had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?"
+      "bookingMissed": "You had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?",
+      "report": "Here is your report for {dates}. You will find it in the picture."
     }
   },
   "BeforeSession": {
@@ -10435,6 +10438,7 @@
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
+            "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
@@ -11302,6 +11306,7 @@
     "classGroup_update": "{who} saved the class <a>{r}</a> with no change",
     "classGroup_deactivate": "{who} stopped the class <a>{r}</a>",
     "classGroup_reactivate": "{who} started the class <a>{r}</a> again",
+    "classGroup_report": "{who} opened the parents' reports of the class <a>{r}</a>, from {from} to {to}",
     "classGroup_delete": "{who} deleted a class of {teacher}",
     "classGroup_sessions_resync": "{who} changed the weekly times of the class <a>{r}</a>, and its coming sessions followed",
     "classGroup_copyToTerm": "{who} copied the class {source} to the term {term}: <a>{r}</a>",
@@ -11486,6 +11491,7 @@
     "student_contact__willCome": "{who} contacted <a>{r}</a>: will come",
     "student_contact__noAnswer": "{who} tried to contact <a>{r}</a>: no answer",
     "student_contact__stopped": "{who} contacted <a>{r}</a>: stopped coming",
+    "student_report": "{who} opened the report for the parent of <a>{r}</a>, from {from} to {to}",
     "student_create": "{who} registered the student <a>{r}</a>, code {code}",
     "student_create__linked": "{who} registered the student <a>{r}</a>, who already has an account, code {code}",
     "student_create__import": "{who} registered the student <a>{r}</a> from a file, code {code}",
@@ -11730,6 +11736,7 @@
       "keptConflicts": "Kept cancelled because the time is taken",
       "keptOther": "Kept cancelled for another reason",
       "unitPrice": "Price of a copy",
+      "reportStudents": "Students",
       "homeworkTicked": "Students ticked or changed",
       "notebookDone": "Done",
       "notebookPartly": "Partly",
@@ -12061,6 +12068,71 @@
       "today": "Today",
       "next30": "Next 30 days"
     }
+  },
+  "StudentReport": {
+    "open": "Report for the parent",
+    "classOpen": "Print all reports",
+    "parentOpen": "Print this month",
+    "parentOpenAt": "Print this month: {place}",
+    "title": "Report for the parent",
+    "classTitle": "Reports for parents",
+    "hint": "A5 paper. Only the sheet below is printed.",
+    "classHint": "{count, plural, one {One student, one page.} other {{countText} students, each on their own page (A5).}}",
+    "nobody": "No students in this class now.",
+    "print": "Print",
+    "backToStudent": "Back to the student",
+    "backToClass": "Back to the class",
+    "backToPerformance": "Back to Performance",
+    "thisMonth": "This month",
+    "lastMonth": "Last month",
+    "language": "Report's language",
+    "languages": {
+      "ar": "العربية",
+      "en": "English"
+    },
+    "cut": {
+      "window": "The report starts later than you chose: older days are outside what you can see.",
+      "long": "A report covers one year at most, so it starts later than you chose."
+    },
+    "unreadable": "These days are older than what you can see. Choose later ones.",
+    "comment": "Comment for the parent",
+    "commentHint": "{left, plural, one {{leftText} character left.} other {{leftText} characters left.}} It goes on the paper and in the picture, and is not saved.",
+    "picture": "Share as a picture",
+    "pictureSaved": "The picture is saved in your downloads.",
+    "pictureFailed": "The picture could not be made. Print the report instead.",
+    "whatsApp": "Send on WhatsApp",
+    "whatsAppHint": "WhatsApp opens with a short message. Share the picture in the same chat yourself.",
+    "parts": "Parts of the class",
+    "partsHint": "One print takes {max} students at most.",
+    "part": "Students {from} to {to}"
+  },
+  "StudentReportSheet": {
+    "title": "Student report",
+    "code": "Code: {code}",
+    "attendance": "Attendance",
+    "came": "Came to {came} of {count, plural, one {{held} session} other {{held} sessions}}",
+    "class": "Class",
+    "present": "Present",
+    "late": "Late",
+    "absent": "Absent",
+    "total": "Total",
+    "oneTime": "One-time sessions",
+    "unnamedClass": "Class",
+    "noSessions": "No sessions in these dates.",
+    "notebook": "Notebook homework",
+    "done": "Done",
+    "partly": "Partly",
+    "notDone": "Not done",
+    "noNotebook": "No homework was checked in these dates.",
+    "online": "Online exams and homework",
+    "exams": "Online exams",
+    "homework": "Online homework",
+    "noOnline": "No online exams or homework in these dates.",
+    "notShown": "Not shown yet",
+    "notTaken": "Not taken",
+    "notHandedIn": "Not handed in",
+    "open": "Still open",
+    "comment": "Comment"
   },
   "PlanPrice": {
     "months": "{count, plural, one {# month} other {# months}}",

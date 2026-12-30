@@ -105,6 +105,9 @@ export const ROUTES = {
   centerStudentsPromote: "/students/promote",
   centerStudentCard: (id: string) => `/students/${id}/card`,
   centerStudentPaper: (id: string) => `/students/${id}/paper`,
+  /** ADD4 (D-ADD4): the report for the parent — one student, and a page for each student of a class (print group). */
+  centerStudentReport: (id: string) => `/students/${id}/report`,
+  centerClassReport: (id: string) => `/classes/${id}/report`,
   // GO1 (D-GO1-8): the guardian consent form to sign, printed in either language.
   centerStudentConsent: (id: string, language: "ar" | "en") => `/students/${id}/consent?lang=${language}`,
   // Classes, schedules & enrollment (M4).
@@ -205,6 +208,8 @@ export const ROUTES = {
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
   teacherWorkspaceStudent: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}`,
+  teacherWorkspaceStudentReport: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}/report`,
+  teacherWorkspaceClassReport: (id: string, classId: string) => `/teacher/workspaces/${id}/classes/${classId}/report`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
   // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
   teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,
@@ -273,6 +278,8 @@ export const ROUTES = {
   parentAssessments: "/parent/assessments",
   parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,
   parentPerformance: "/parent/performance",
+  /** ADD4 (D-ADD4-8): the child's report at one place, `?child=` (print group). */
+  parentReport: "/parent/performance/report",
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
   // Y20 (D-Y20): everything audited at one branch, support rows marked.

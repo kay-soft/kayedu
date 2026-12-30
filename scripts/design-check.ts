@@ -1231,6 +1231,11 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
   "app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (AA7, the teacher's own slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
+  "app/[locale]/(print)/students/[id]/report/page.tsx": "print sheet — no app chrome (ADD4, the report for the parent)",
+  "app/[locale]/(print)/classes/[id]/report/page.tsx": "print sheet — no app chrome (ADD4, a report for each student of the class)",
+  "app/[locale]/(print)/parent/performance/report/page.tsx": "print sheet — no app chrome (ADD4, the parent's own copy)",
+  "app/[locale]/(print)/teacher/workspaces/[id]/students/[studentId]/report/page.tsx": "print sheet — no app chrome (ADD4, a private student's report)",
+  "app/[locale]/(print)/teacher/workspaces/[id]/classes/[classId]/report/page.tsx": "print sheet — no app chrome (ADD4, a private class's reports)",
   "app/[locale]/(print)/admin/billing/payments/[id]/receipt/page.tsx": "print sheet — no app chrome (D-SUB-7 KayEdu's own receipt)",
   "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };

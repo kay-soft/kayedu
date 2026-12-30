@@ -590,6 +590,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     lines: (row, w) => holds(row.after, w, [f("sessionsRemoved", asNumber, "sessionsDeleted"), f("sessionsCancelled", asNumber)]),
   },
   "classGroup.reactivate": { record: entity("class"), lines: (row, w) => holds(nested(row.after, "sessions"), w, REPORT) },
+  // ADD4 (D-ADD4-7): the reports of a class, or one student's, were opened: the days, and how many.
+  "classGroup.report": { record: entity("class"), values: (row, w) => ({ from: asDay(row.after?.from, w, null), to: asDay(row.after?.to, w, null) }), lines: (row, w) => holds(row.after, w, [f("reportStudents", asNumber, "students")]) },
   "classGroup.delete": {
     names: { teacher: before("teacher", "teacherId") },
     lines: (row, w) => holds(row.before, w, [f("price", asMoney), f("startDate", asDay), f("endDate", asDay)]),
@@ -1016,6 +1018,7 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     record: entity("student"),
     variant: (row) => ({ WILL_COME: "willCome", NO_ANSWER: "noAnswer", STOPPED: "stopped" })[text(row.after, "result") ?? ""] ?? null,
   },
+  "student.report": { record: entity("student"), values: (row, w) => ({ from: asDay(row.after?.from, w, null), to: asDay(row.after?.to, w, null) }) },
   "student.create": {
     record: entity("student"),
     variant: (row) => (row.after?.linked === true ? "linked" : text(row.after, "via") === "import" ? "import" : null),

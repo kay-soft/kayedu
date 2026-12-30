@@ -17,12 +17,15 @@ export function normalizeContactNote(typed: string | null): { ok: true; note: st
 }
 
 const recordId = z.string().trim().min(1).max(64);
+const dayKey = z.iso.date();
 
 export const contactPlaceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("student") }),
   z.object({ kind: z.literal("request") }),
   z.object({ kind: z.literal("class"), classGroupId: recordId }),
   z.object({ kind: z.literal("session"), sessionId: recordId }),
+  // ADD4: under a report, with the days it covers.
+  z.object({ kind: z.literal("report"), from: dayKey, to: dayKey }),
 ]);
 export type ContactPlaceInput = z.infer<typeof contactPlaceSchema>;
 export const contactCardSchema = z.object({ studentProfileId: recordId, place: contactPlaceSchema });

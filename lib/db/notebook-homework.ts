@@ -18,7 +18,7 @@ import {
   type NotebookTextLock,
 } from "../notebook-homework.ts";
 import { localPersonName, PERSON_NAME_SELECT, type PersonNameFields } from "../person-name.ts";
-import { DEFAULT_TIMEZONE, startOfSessionDay } from "../scheduling.ts";
+import { dateKey, DEFAULT_TIMEZONE, startOfSessionDay } from "../scheduling.ts";
 import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -566,9 +566,16 @@ export async function studentNotebook(
   db: Db,
   centerId: string,
   studentProfileId: string,
-  options: { now: Date; sessionId?: string; checked?: boolean; take?: number },
+  options: {
+    now: Date;
+    sessionId?: string;
+    checked?: boolean;
+    take?: number;
+    /** ADD4: what was checked in these days, all of it: by the day of the session that checks it, or — while that one is still ahead — the day it was given. */
+    within?: { from: Date; to: Date; today: Date };
+  },
 ): Promise<NotebookItem[]> {
-  const { now, sessionId, checked } = options;
+  const { now, sessionId, checked, within } = options;
   const rows = await db.$queryRaw<NotebookRow[]>`
     SELECT h."id" AS "homeworkId", h."text", s."id" AS "sessionId", s."date", s."startTime", s."timezone",
            m."status"::text AS "mark", e."status"::text AS "enrolment", e."activeSince",
@@ -596,8 +603,9 @@ export async function studentNotebook(
     WHERE h."centerId" = ${centerId} AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL
       AND (m."id" IS NOT NULL ${checked ? Prisma.empty : Prisma.sql`OR e."status" = 'ACTIVE'`})
       ${sessionId ? Prisma.sql`AND (s."id" = ${sessionId} OR n."id" = ${sessionId})` : Prisma.empty}
+      ${within ? Prisma.sql`AND (CASE WHEN n."date" <= ${dateKey(within.today)}::date THEN n."date" ELSE s."date" END) BETWEEN ${dateKey(within.from)}::date AND ${dateKey(within.to)}::date` : Prisma.empty}
     ORDER BY s."date" DESC, s."startTime" DESC
-    LIMIT ${options.take ?? NOTEBOOK_ROWS}`;
+    ${within ? Prisma.empty : Prisma.sql`LIMIT ${options.take ?? NOTEBOOK_ROWS}`}`;
 
   const named = (row: NotebookRow, key: "subject" | "grade" | "system") => {
     const [nameAr, nameEn] = [row[`${key}Ar`], row[`${key}En`]];

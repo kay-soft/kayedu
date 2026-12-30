@@ -1,4 +1,4 @@
-import { formatDay, formatNumber, formatTime } from "./format.ts";
+import { formatDay, formatDayRange, formatNumber, formatTime } from "./format.ts";
 
 /**
  * **What staff write to a parent or a student on WhatsApp (ADD3, D-ADD3-5)** —
@@ -28,7 +28,9 @@ export type ContactFacts =
   | { topic: "sessionMoved"; subject: InBoth; date: Date; time: string; newDate: Date; newTime: string }
   | { topic: "absentSeveral" | "homeworkNotDone"; subject: InBoth; count: number }
   /** `since`: the last day they came, or null when they never did, or not in what the branch may read. */
-  | { topic: "away"; since: Date | null };
+  | { topic: "away"; since: Date | null }
+  /** ADD4: goes with the report's picture, which is shared by hand. The days it covers, and nothing that is on it. */
+  | { topic: "report"; from: Date; to: Date };
 export type ContactTopic = ContactFacts["topic"];
 
 export type ContactWords = (key: string, values?: Record<string, string | number>) => string;
@@ -51,6 +53,8 @@ export function contactMessage(facts: ContactFacts, people: ContactPeople, to: C
       case "absentSeveral":
       case "homeworkNotDone":
         return { subject, count: facts.count, countText: formatNumber(facts.count, locale) };
+      case "report":
+        return { dates: formatDayRange(facts.from, facts.to, locale) };
       case "away":
         return { since: facts.since ? "date" : "none", date: facts.since ? day(facts.since) : "" };
     }

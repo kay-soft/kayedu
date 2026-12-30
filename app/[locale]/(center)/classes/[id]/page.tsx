@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AlertTriangle, CalendarRange, DoorOpen } from "lucide-react";
+import { AlertTriangle, CalendarRange, DoorOpen, Printer } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { EditClassDialog } from "@/app/[locale]/(center)/classes/[id]/class-profile-form";
@@ -24,6 +24,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { ImagePreview } from "@/components/shared/image-preview";
 import { ImageUploadForm } from "@/components/shared/image-upload-form";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
@@ -87,6 +88,7 @@ export default async function ClassDetailPage({
   const db = scoped(ctx);
   const t = await getTranslations("Classes");
   const tCommon = await getTranslations("Settings.common");
+  const tReport = await getTranslations("StudentReport");
 
   // Every read below is keyed by the URL id and the centre, none by the class
   // row itself except the teacher — so they go out together with the class
@@ -254,6 +256,13 @@ export default async function ClassDetailPage({
         }
         action={
           <ActionBar inHeader>
+            {/* ADD4 (D-ADD4-6): a page for each student's parent. */}
+            {roster.length > 0 && ctxCan(ctx, "student.manage") && !ctx.support ? (
+              <LinkButton href={ROUTES.centerClassReport(classGroup.id)} prefetch={false} className="w-full sm:w-auto">
+                <Printer className="size-4" aria-hidden />
+                {tReport("classOpen")}
+              </LinkButton>
+            ) : null}
             <EditClassDialog
               classGroupId={classGroup.id}
               values={{

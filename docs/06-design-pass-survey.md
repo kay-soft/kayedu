@@ -693,6 +693,21 @@ Print sheet — outside the shell by design. No change.
 
 **DES:** the shared `PrintToolbar` (`components/shared/print-toolbar.tsx`); the roster prints as a sorted table (docs/04 §14.10).
 
+### `app/[locale]/(print)/students/[id]/report/page.tsx` — **ADD4 (new)**
+The report for the parent on A5 paper, always light, in Arabic or English: the dates and the language on one row, an optional comment, **Share as picture** and **Send on WhatsApp**, then the sheet itself. docs/04 §29.
+
+### `app/[locale]/(print)/classes/[id]/report/page.tsx` — **ADD4 (new)**
+The same sheet for each student of a class, one page each, at most 100 in one print; more are printed in parts. No comment. docs/04 §29.
+
+### `app/[locale]/(print)/parent/performance/report/page.tsx` — **ADD4 (new)**
+The parent's own copy of the sheet: the dates, the language, Share as picture and Print. No comment, no WhatsApp. docs/04 §29.
+
+### `app/[locale]/(print)/teacher/workspaces/[id]/students/[studentId]/report/page.tsx` — **ADD4 (new)**
+A private student's sheet, under their teacher's name. As the branch's. docs/04 §29.
+
+### `app/[locale]/(print)/teacher/workspaces/[id]/classes/[classId]/report/page.tsx` — **ADD4 (new)**
+A private class's sheets, one page each. As the branch's class print. docs/04 §29.
+
 ### `app/[locale]/(print)/schedule/print/page.tsx` — **BUG10 (new)**
 Print sheet: the week for the wall, A4 landscape, rooms down and seven days across, with the shared `PrintToolbar`. No students, amounts, requests or cancelled sessions. docs/04 §26.5.
 

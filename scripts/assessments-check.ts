@@ -70,6 +70,7 @@ import { examStaysCases } from "./lib/fix1-cases.ts";
 import { closedNoticeCases, resultNoticeCases } from "./lib/add2-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
+import { sameJson } from "./lib/same-json.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
 import {
   ASSESSMENT_LIMITS,
@@ -1660,6 +1661,21 @@ async function checkAttemptTablesAndStatics() {
   const groups = ["(center)", "(admin)"];
   const offenders = groups.flatMap((group) => walk(join(ROOT, "app", "[locale]", group)).filter((file) => /assessment-attempts|student\/assessments/.test(readSource(file))));
   check("No centre or admin file reaches the attempts module (D-W11)", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+  // ADD4, OLD -> NEW (named in the prompt): "centre staff never read an exam's score" (D-W11) ->
+  // "only on the report for the parent, and only a score the parent could see". So one module may
+  // name the attempts' reader for them, it asks the student's own list, and no action reaches it.
+  const reportSource = readSource(join(ROOT, "lib/db/parent-report.ts"));
+  const reportReaders = walk(join(ROOT, "app"))
+    .concat(walk(join(ROOT, "components")))
+    .filter((file) => /db\/parent-report"/.test(readSource(file)))
+    .map((file) => relative(ROOT, file).replaceAll("\\", "/"));
+  check(
+    "The one exception (ADD4): the report for the parent reads a score through the student's own list, never an attempt, and only its page reaches it",
+    /listStudentAssessments\(/.test(reportSource) && !/assessmentAttempt\b|assessmentAnswer|assessment-(results|grading)|showScore/.test(reportSource) && sameJson(reportReaders, ["components/student-report/report-views.tsx"]),
+    reportReaders.join(", "),
+  );
+  const printed = walk(join(ROOT, "app", "[locale]", "(print)")).filter((file) => /assessment-attempts|assessment-results|assessment-grading|student\/assessments/.test(readSource(file)));
+  check("No printed page names the attempts, the results or the marking", printed.length === 0, printed.map((f) => relative(ROOT, f)).join(", "));
   const parentFiles = walk(join(ROOT, "app", "[locale]", "(parent)"));
   const parentReaders = parentFiles.filter((file) => /assessment-attempts/.test(readSource(file)));
   // GO-FINAL, OLD -> NEW (approved by the founder, 25 Dec 2026): "no parent file declares a

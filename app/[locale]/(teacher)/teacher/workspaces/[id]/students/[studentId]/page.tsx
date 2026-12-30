@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { BookOpen, CalendarDays, FileQuestion, Wallet } from "lucide-react";
+import { BookOpen, CalendarDays, FileQuestion, FileText, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { StudentMoreMenu } from "@/app/[locale]/(teacher)/teacher/workspaces/[id]/students/[studentId]/student-more-menu";
@@ -12,6 +12,7 @@ import { ContactButton } from "@/components/student-contact/contact-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
+import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { ScoreDisplay } from "@/components/shared/score-display";
@@ -69,8 +70,9 @@ export default async function WorkspaceStudentPage({ params }: { params: Promise
   const { student, classes, sessions, payments, purchases, assessments } = page;
 
   const writable = workspaceOffersWrites(ctx);
-  const [t, tTeacher, tAttendance, tAssessments, tParent, locale, slip, grades, systems, shareCodes] = await Promise.all([
+  const [t, tReport, tTeacher, tAttendance, tAssessments, tParent, locale, slip, grades, systems, shareCodes] = await Promise.all([
     getTranslations("WorkspaceStudents.page"),
+    getTranslations("StudentReport"),
     getTranslations("TeacherStudents"),
     getTranslations("Sessions.attendance"),
     getTranslations("StudentAssessments"),
@@ -124,6 +126,10 @@ export default async function WorkspaceStudentPage({ params }: { params: Promise
           </div>
           <RowActions className="sm:justify-end">
             <ContactButton studentProfileId={student.id} name={name} />
+            <LinkButton href={ROUTES.teacherWorkspaceStudentReport(workspaceId, student.id)} prefetch={false}>
+              <FileText className="size-4" aria-hidden />
+              {tReport("open")}
+            </LinkButton>
             {writable ? (
               <EditWorkspaceStudentButton
                 workspaceId={workspaceId}

@@ -26,6 +26,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | ADD1 | `docs/FINISH-batch.md`, ADD1 | Notebook homework: given in a class session, checked in the next with one answer for each student; Before this session; the student and the parent see their own; a permission Check homework; free | `20270108090000_add1_notebook_homework` | The permission lists gain Check homework, the export one sheet (allowed); approval 7 | done |
 | ADD2 | `docs/FINISH-batch.md`, ADD2 | A parent is told of an absence, a homework not done, a result and a changed session, with four switches; a teacher is told once when their homework or exam closes; in the app only | `20270109090000_add2_parent_notices` | "Nothing is sent when it is ticked" is now "one kind of notice, to a parent" (allowed) | done |
 | ADD3 | `docs/FINISH-batch.md`, ADD3 | A page **Follow up**: whom to call today and why; one Contact window with this branch's own numbers and ready messages, opened wherever staff see a student; Absent and Tell the students on a session's page; Contacted, with a history; the app sends nothing | `20270110090000_add3_follow_up` | None. Only the lists the prompt names: the center's menu, the permission lists and the export gained it (allowed) | done |
+| ADD4 | `docs/FINISH-batch.md`, ADD4 | **Report for the parent**: one A5 page in Arabic or English, printed or as a picture, with attendance, notebook homework and only the scores the parent could see; from a student's page, for a whole class, in a private workspace, and by the parent from Performance; nothing is stored | None | "Centre staff never read an exam's score" is now "only on this report, and only a score the parent could see" (allowed) | done |
 
 ## Needs your approval
 
@@ -1487,3 +1488,65 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   3. **There is no undo for Contacted** pressed on the wrong student (backlog 95). They stay in Students, and come back to the list at their next absence.
   4. **Something new for the lawyer**: a branch now keeps notes about its calls with families. The Privacy page says so, and `docs/13` has a new question: must these notes be handed over when a parent asks for everything?
   5. **Settings → how far back staff can see.** A branch that set fewer than 21 days never sees who is away. The page tells the staff; the owner may want to change it.
+
+## ADD4 — A report for the parent
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. The report, on a student's page and a private student's page | done | Manual checks 1, 6 |
+| 2. What is on it | done | Manual check 1 |
+| 3. A score only if the parent could see it | done | Manual check 3 |
+| 4. Never on it | done | Manual check 1 |
+| 5. Picture, print, WhatsApp, Arabic or English | done | Manual checks 2, 4 |
+| 6. Print all for a class | done | Manual check 5 |
+| 7. Nothing is stored, one audit row | done | Manual check 8 |
+| 8. The parent's own copy | done | Manual check 7 |
+
+- What changed:
+  - **Report for the parent**, a button on a student's page. Choose this month, last month or other dates, and Arabic or English. Write a comment if you want one. Then Print, Share as a picture, or Send on WhatsApp.
+  - **Print all reports**, on a class's page: one page for each student.
+  - The same two in a teacher's private workspace, under the teacher's name.
+  - **Print this month**, on the parent's Performance page.
+  - KayEdu's own receipt uses the same picture code now. **It had a bug**: its background used a colour name that does not exist. It is fixed, and I looked at the receipt's picture.
+  - On every page that is printed: a small notice ("The picture is saved…") no longer comes out on the paper, and neither does the page's grey.
+- Decisions taken (D-ADD4, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD4-1.** The days end today and are a year at most. If the branch's history is shorter than the days asked for, the page says so, and the paper shows the days it really covers. KayEdu in support mode cannot open a report.
+  2. **D-ADD4-2.** Notebook homework counts on the day it was **checked**: Done, Partly, Not done. "Not checked" is never counted. One-time sessions are one line together.
+  3. **D-ADD4-3.** The score is read from the student's own list in the app, so the paper and the app cannot differ. The other answers are "Not taken", "Not handed in" and "Still open". A record that is not active has no exams on its report.
+  4. **D-ADD4-4.** No teacher's name on a branch's report. A private class's report carries the **teacher's** name, not the workspace's.
+  5. **D-ADD4-5.** Send on WhatsApp opens the Contact window of ADD3 with one short message.
+  6. **D-ADD4-6.** Print all needs both rights, managing classes and managing students. Each page has all the student's classes at the branch, not only this one. More than 100 students are printed in parts.
+  7. **D-ADD4-7.** The audit row is written when the report opens, because that is when a score is seen. The same report again within 10 minutes is one row. It is kept 30 days. A parent's own print writes none.
+- Migration: none.
+- Seed: none. The prompt SEED makes the demo data.
+- Student pages: the parent's Performance gained links only, and asks the database nothing new (23 questions for one child at one place; a test holds it there). The new pages: a student's report 27, the parent's 25, a class of two 49. A class of 100 was read in about a third of a second on this computer.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:report` 76 (new), `check:parent` 283, `check:permissions` 250, `check:isolation` 95, `check:security` 117, `check:assessments` 697, `check:visibility` 68, `check:workspaces` 610, `check:audit-retention` 43: passed. Also, because the change touches them: `check:follow-up` 116, `check:homework` 99, `check:student-portal` 367, `check:teacher-portal` 164, `check:assistants` 204, `check:notifications` 358, `check:admin` 532, `check:people` 327, `check:classes` 63, `check:performance` 6, `check:card-layout` 136, `check:account` 187, `check:public` 179, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed once on the way, each a mistake in my own code, fixed there and not in the test: `check:audit-retention` (it could not read which action the row has), `check:timezone` (a day worked out by hand), `check:design` (the new pages were not in `docs/06`).
+- **Looked at in a headless browser**, on a throwaway local database, with a stand-in for the sign-in: Arabic and English, a long month (15 exams), a short one, a student with nothing, a long name, a class, a private student, the parent's copy; on A5, as a picture, at 375 and at 1366, light and dark. Found and fixed, then looked again:
+  1. The footer went alone to a second page in a normal month. The rows are closer on paper now, and four exams with a comment fit on one page.
+  2. The "picture is saved" notice and the grey of the page were printed.
+  3. "٧٨٪" had its sign on the wrong side in Arabic, and the comment's counter had English digits.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No real printer, no real phone, and no chat in WhatsApp.**
+- Tests written, and run (`scripts/report-check.ts`; its fixtures and the CI step are registered):
+  - All the cases of the prompt: 16 exams and homework with each reveal setting, before and after closing, compared with the parent's own list; two classes, one ended; a student who joined in the middle; another branch's student by address; no other name, phone, note, question, answer or money in what is sent to the browser; the class print word for word as the single ones.
+  - 27 tries by people who may not, or with an id that is not theirs. Nothing opens.
+  - **Eleven rules were then broken on purpose**, in a copy of the code, and the test failed for each one.
+- Written, not run: none. No browser test reads anything that changed.
+- Assertions changed, OLD → NEW: none edited. `check:assessments` gained two lines for the one exception the prompt allows (D-W11): only the report reaches a score, and only through the student's own list. `scripts/lib/page-output-render.mjs`, a test tool, can now read a page's texts in a language other than the page's.
+- Docs changed: `docs/00` (§4, §5.1, D-W11), `02`, `03`, `04` (§29), `05` (96 new), `06`, `13`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `manager.downtown@…`, open a student → **Report for the parent**. Expected: this month, the branch's logo and name, attendance for each class, homework, exams. No money, and no teacher's name.
+  2. Write a comment, change the language and the dates. Expected: the comment stays. Press **Print**: an A5 page with only the sheet on it. Print one on **real paper**.
+  3. As the student's teacher, turn off "show the score" on a closed exam. Expected: "Not shown yet" on the report. Turn it on: the score is there, the same as in the student's app.
+  4. **On a real phone**, press **Share as a picture**. Expected: the phone's share list, and a picture that is easy to read in a WhatsApp chat. Then **Send on WhatsApp**: a short text with the dates. Nothing is sent until you press send.
+  5. Open a class → **Print all reports**. Expected: one page for each student, the same as their own report, without a comment.
+  6. As `teacher.premium@…`, open Premium Physics → a student, and a class. Expected: the same, with the teacher's name at the top. As `teacher.downtown@…`, on a branch's student: no button.
+  7. As a parent, open Performance → **Print this month**. Expected: the report without a comment and without WhatsApp. A parent who opens two places has a button for each.
+  8. As the Owner, open the Audit trail. Expected: who made a report, for which student or class, and the dates. Not the comment.
+- For review:
+  1. **"Last month" is often cut.** Staff see one month back by default, so on 5 January the report of December starts on 5 December. The page says so. Three ways: make the reports before the month ends, set a longer history in Settings, or tell me to let this report alone read the whole last month. The last one changes a protected rule (what staff may see), so I did not do it.
+  2. **A private class's report has the teacher's name**, not the workspace's. Say if you prefer the workspace's.
+  3. **For the lawyer**: branch staff now meet a student's results in this one place, and may give them on paper to a parent with no account. The Privacy page says it, and question 9 in `docs/13` asks it.

@@ -120,6 +120,7 @@ app/
                                 #     reached from a button on /admin/centers, not the sidebar)
                                 #   + /admin/limits (Z11, D-Z11: every rate limit and cap — Edit, Reset to default)
     (print)/                    # role-gated print views, no app shell — students/[id]/{card,paper} (M3),
+                                 # students/[id]/report, classes/[id]/report, parent/performance/report and the workspace's two (ADD4),
                                  # teacher/sessions/[id]/print (M7), sessions/[id]/print (staff receipt, R2),
                                  # settlements/[sessionId]/slip (the teacher payment slip, Y12),
                                  # teacher/settlements/[sessionId]/slip (the same slip, the teacher's own, AA7);
@@ -272,6 +273,8 @@ lib/
     follow-up.ts                 # ADD3 — whom to call today: always four questions, whatever the branch's size; the pure rule is lib/follow-up.ts
     student-contact.ts           # ADD3 — the ONE module behind the Contact window (this record's numbers, the ready messages, Tell the students)
                                  #   and the ONLY writer and reader of StudentContact; the texts are lib/contact-messages.ts
+    parent-report.ts             # ADD4 — the ONE reader of the report for the parent (one student, a class) and its one audit row;
+                                 #   the days and every word are lib/parent-report.ts
     session-seats.ts             # who holds a seat in one session (enrolments + CONFIRMED bookings + walk-ins), lockSessionRow,
                                  #   firstOverflowingSession — read by bookings AND by claimClassSeat, no @/ imports (F6, §11.1)
     approval-counts.ts            # pendingApprovalCounts / pendingTeacherApprovalCounts — the Approvals tab counts and the sidebar badge (F7)
@@ -1053,6 +1056,16 @@ The gate asserts every filter bar parses its own form's untouched submission —
 - **Opening WhatsApp writes nothing.** The link is `whatsAppMessageUrl` (`lib/routes.ts`), the helper receipts and codes use. The only write is `markContacted`, refused in support mode, audited `student.contact` with the result only.
 - **A timezone's reader is made once** (`partReader`, `lib/scheduling.ts`): making one for each row had cost a list of 500 students about a second.
 - The gate is `check:follow-up`.
+
+**The report for the parent (ADD4, D-ADD4).** One reader, one view, three drawings.
+- **`lib/db/parent-report.ts`** reads attendance, notebook homework (`studentNotebook` with `within`) and exams for one record, always with `centerId`. Exams come from `resolveChildAssessmentStudent` and `listStudentAssessments`, the student's own list: it is the only code outside the student's, the parent's and the teacher's pages that meets a score, and `check:assessments` fails if a second page reaches it.
+- **`lib/parent-report.ts`** is pure: `reportPeriod` cuts the days to today, to the reader's window and to a year; `reportView` turns the data into every word in the report's language. **`ReportSheet`** (paper and page), **`drawReport`** (the picture, on a canvas in the browser) and the class print all draw that one view, so they cannot say different things.
+- **Five pages in `(print)`**, each resolving its own reader: the branch's student and class, a private student and class, and the parent's (`?child=` must be one of `requireParentUser().children`). `(print)`'s layout lets in a parent who has a child to read.
+- **The comment has no name and no form**: `useState` in `ReportStudio`, and nothing else.
+- **The logo is bytes in the page** on a single report: a canvas may not use a signed link of another host. The class print uses the ordinary address.
+- `PictureButton` (`components/shared/picture-button.tsx`) is shared with KayEdu's own receipts.
+- Links to a report are `prefetch={false}`: opening one is written in the log.
+- The gate is `check:report`.
 
 **Session lifecycle — close, auto-close, auto-late, auto-absent (R2).** `lib/db/session-lifecycle.ts` is the **single owner of the closed-session rule** (no `@/` imports, so the gates and the seed call it directly):
 - **One guard, every write** *(but one, BUG1B: `correctPaymentMethod` changes how a recorded amount was paid, and is allowed on a closed session)***.** `ensureSessionOpenOrAutoClose(tx, sessionId, centerId, now)` is called first, inside the write's own transaction, by `changeAttendanceStatus`/`updateAttendanceStatus`, `recordPayment`, `voidPayment`, `refundPayment`, `cancelSession`, `rescheduleSession`, `updateSessionShareOverride` and settlement creation. It refuses a closed session (`sessionClosed`), keeps M15's `sessionCancelled`/`sessionRescheduled` refusals for new attendance/payment (void/refund pass `allowTerminal`: cancelling never touches money, so undoing money on a cancelled session stays possible), and — when the session's day has ended in the centre's timezone with no `closedAt` — **closes it right there** (AUTO, absences materialized, an actor-less `session.close` audit row) and refuses the write. The refusal is *returned*, not thrown, so the caller's transaction still commits the close. `createAttendance` takes the same decision with the same helpers but inserts in **one statement** — `INSERT … SELECT … FROM "Session" … WHERE <open> FOR SHARE` — so a check-in needs no interactive transaction at all. M15's `SessionClosedError` moved here (re-exported from `lib/db/attendance.ts`) and gained the `sessionClosed` reason; there is one closed-session error class.

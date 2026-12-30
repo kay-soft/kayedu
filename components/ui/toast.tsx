@@ -95,7 +95,7 @@ export function Toaster() {
         <Toast.Viewport
           data-toast-viewport=""
           aria-label={t("region")}
-          className="fixed inset-x-4 bottom-4 z-[70] mx-auto flex max-w-[22.5rem] flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:end-6 sm:bottom-6 sm:mx-0 sm:w-[22.5rem]"
+          className="fixed print:hidden inset-x-4 bottom-4 z-[70] mx-auto flex max-w-[22.5rem] flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:end-6 sm:bottom-6 sm:mx-0 sm:w-[22.5rem]"
         >
           <ToastList />
         </Toast.Viewport>

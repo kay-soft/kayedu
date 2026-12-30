@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { IdCard, Printer, ShieldOff, Users } from "lucide-react";
+import { FileText, IdCard, Printer, ShieldOff, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
@@ -94,6 +94,7 @@ export default async function StudentDetailPage({
   const tEnrol = await getTranslations("Students.enrol");
   const tTeachers = await getTranslations("Teachers");
   const tFamily = await getTranslations("Family.branch");
+  const tReport = await getTranslations("StudentReport");
 
   const hasStorage = storageConfigured();
 
@@ -263,6 +264,13 @@ export default async function StudentDetailPage({
         action={
           <ActionBar inHeader>
             <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />
+            {/* ADD4 (D-ADD4-1): not from KayEdu's support mode, which hands no paper to a parent. Opening it is written down, so it is not fetched ahead. */}
+            {ctx.support ? null : (
+              <LinkButton href={ROUTES.centerStudentReport(student.id)} prefetch={false} className="w-full sm:w-auto">
+                <FileText className="size-4" aria-hidden />
+                {tReport("open")}
+              </LinkButton>
+            )}
             <LinkButton href={ROUTES.centerStudentCard(student.id)} className="w-full sm:w-auto">
               <IdCard className="size-4" aria-hidden />
               {t("card.printCard")}

@@ -18,7 +18,7 @@ import { expectedAt } from "../expected-at.ts";
 import { FOLLOW_UP } from "../limits.ts";
 import { displayFirstName, localDisplayName, localPersonName, PERSON_NAME_SELECT } from "../person-name.ts";
 import { formatPhone, normalizePhone } from "../phone.ts";
-import { hasSessionStarted, isSessionDayOver } from "../scheduling.ts";
+import { dayMarker, hasSessionStarted, isSessionDayOver } from "../scheduling.ts";
 import { classDisplayName, sessionDisplayName, sessionLabelParts, sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { normalizeContactNote } from "../validation/student-contact.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -46,7 +46,13 @@ import { scopedWhere } from "./tenant-scope.ts";
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Where Contact was pressed: it decides which messages are ready. */
-export type ContactPlace = { kind: "student" } | { kind: "request" } | { kind: "class"; classGroupId: string } | { kind: "session"; sessionId: string };
+export type ContactPlace =
+  | { kind: "student" }
+  | { kind: "request" }
+  | { kind: "class"; classGroupId: string }
+  | { kind: "session"; sessionId: string }
+  /** ADD4: under a report, with the days it covers (YYYY-MM-DD). */
+  | { kind: "report"; from: string; to: string };
 
 export const CONTACT_PEOPLE = ["parent", "parentAlt", "student"] as const;
 export type ContactPerson = (typeof CONTACT_PEOPLE)[number];
@@ -126,6 +132,7 @@ const subjectOf = (session: SessionLabelSource): InBoth =>
 async function readyFacts(db: Db, input: ContactInput, studentUserId: string): Promise<Ready[]> {
   const { place } = input;
   if (place.kind === "request") return [];
+  if (place.kind === "report") return [{ facts: { topic: "report", from: dayMarker(place.from), to: dayMarker(place.to) }, about: null }];
   if (place.kind === "session") return sessionFacts(db, input, place.sessionId, studentUserId);
   return standingFacts(db, input, place.kind === "class" ? place.classGroupId : null);
 }

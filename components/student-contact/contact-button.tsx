@@ -19,6 +19,7 @@ export function ContactButton({
   name,
   place = { kind: "student" },
   icon = false,
+  label,
   className,
 }: {
   studentProfileId: string;
@@ -27,6 +28,8 @@ export function ContactButton({
   place?: ContactPlaceInput;
   /** Only the icon, in a dense row. */
   icon?: boolean;
+  /** Its own words where it does one thing: "Send on WhatsApp" under a report (ADD4). */
+  label?: string;
   className?: string;
 }) {
   const t = useTranslations("ContactWindow");
@@ -37,13 +40,13 @@ export function ContactButton({
       type="button"
       variant={icon ? "ghost" : "outline"}
       aria-haspopup="dialog"
-      aria-label={t("buttonFor", { name })}
+      aria-label={label ? undefined : t("buttonFor", { name })}
       title={icon ? t("buttonFor", { name }) : undefined}
       onClick={() => contact.open({ studentProfileId, name, place })}
       className={cn(icon ? "size-11 shrink-0 p-0 text-text-secondary md:size-10" : "h-11 gap-2 px-4 md:dense:h-10", className)}
     >
       <MessageCircle className="size-4" aria-hidden />
-      {icon ? null : t("button")}
+      {icon ? null : (label ?? t("button"))}
     </Button>
   );
 }

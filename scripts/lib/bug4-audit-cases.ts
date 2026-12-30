@@ -96,6 +96,8 @@ const VARIANTS: Readonly<Record<string, readonly [string, string, Payload, Paylo
   homework_notebook_give__changed: ["homework.notebook.give", "Session", { hadHomework: true }, { hasHomework: true, length: 14 }],
   homework_notebook_give__removed: ["homework.notebook.give", "Session", { hadHomework: true }, { hasHomework: false, length: 0 }],
   homework_notebook_check: ["homework.notebook.check", "Session", null, { students: 12, done: 9, partly: 2, notDone: 1 }],
+  student_report: ["student.report", "StudentProfile", null, { from: "2026-10-01", to: "2026-10-31" }],
+  classGroup_report: ["classGroup.report", "ClassGroup", null, { from: "2026-10-01", to: "2026-10-31", students: 12 }],
   student_contact: ["student.contact", "StudentProfile", null, { result: "OTHER" }],
   student_contact__willCome: ["student.contact", "StudentProfile", null, { result: "WILL_COME" }],
   student_contact__noAnswer: ["student.contact", "StudentProfile", null, { result: "NO_ANSWER" }],

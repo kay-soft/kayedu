@@ -133,6 +133,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "homework.notebook.",
   // ADD3 (D-ADD3-4): a student or parent contacted — the result only, never the note.
   "student.contact",
+  // ADD4 (D-ADD4-7): a report for the parent opened — ids and dates only. (A class's is "classGroup.", above.)
+  "student.report",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",

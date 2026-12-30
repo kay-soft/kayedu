@@ -171,7 +171,10 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "ParentPortal.consent",
     "Roles",
   ],
-  print: [],
+  print: [
+    "ContactWindow",
+    "StudentReport",
+  ],
   public: [
     "CatalogPicker",
     "Revisions.filters",

@@ -1864,3 +1864,17 @@ A narrow `DialogShell` (a full-screen sheet on a phone) that does not close when
 ### 28.4 Lists on a session's page
 
 **Absent (4)** and **Tell the students (12)** are `ContactListCard`s above the page's columns: a title with the count, one sentence, a row for each student (name, code, Contact). The first 12 show, the rest open under **Show all**.
+
+## 29. The report for the parent (ADD4)
+
+### 29.1 The sheet
+
+A5 (`@page`, 9mm margins), always light, in the report's own language and direction whatever the page around it is in. From the top: the logo (or the initial on the branch's colour) and the name; "Student report" over the student's name, with the code and the dates at the other side; one 2px line in the branch's colour. Then **Attendance** (with "Came to 9 of 10 sessions" at the end of its line) as a small table, **Notebook homework** as three tiles, **Online exams** and **Online homework** as rows, the comment on the subtle surface, and one small line for KayEdu. Colours are rule 8's, always beside the word; **a score has no colour**. An empty part is one plain sentence, never an empty table. In print the rows are closer, so a month with four exams and a comment is one page; a row never breaks across two.
+
+### 29.2 The page around it
+
+The shared `PrintToolbar`; the shared `DateFilter` with This month and Last month first, and the language as a segmented العربية / English; the optional comment with the characters left; then **Share as a picture** and **Send on WhatsApp**, full width on a phone. An `info` line when the days were cut. A class's print has none of the last three, and buttons for each hundred when there are more.
+
+### 29.3 Paper in general
+
+A saved-picture notice, or any toast, is never printed, and the page's grey is not on the paper even with "background graphics" on (`globals.css`, `toast.tsx`).

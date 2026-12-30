@@ -49,6 +49,8 @@ export const GATE_FIXTURE_STEMS = [
   "phone-verification-check",
   "ratings-check",
   "reception-check",
+  // ADD4: the report for the parent.
+  "report-check",
   "rooms-check",
   // BUG10: the center Schedule page.
   "schedule-check",
