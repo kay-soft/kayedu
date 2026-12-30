@@ -1002,6 +1002,8 @@ model Center {
   // ADD1 — notebook homework and its ticks.
   notebookHomework      NotebookHomework[]
   notebookMarks         NotebookHomeworkMark[]
+  // ADD3 — when staff said they contacted a student or a parent.
+  studentContacts       StudentContact[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -1876,6 +1878,8 @@ model StudentProfile {
   familyAccess         FamilyAccess[]
   // ADD1 (D-ADD1-5) — this student's notebook homework, as it was checked.
   notebookMarks        NotebookHomeworkMark[]
+  // ADD3 (D-ADD3-4) — when staff said they contacted this student or their parent.
+  contacts             StudentContact[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -2361,6 +2365,38 @@ enum NotebookMark {
   DONE
   PARTLY
   NOT_DONE
+}
+
+// ADD3 (D-ADD3-4) — "Mark as contacted": a staff member of this branch says they
+// reached (or tried to reach) a student or their parent, and what came of it.
+// Written by hand only — opening WhatsApp writes nothing. The student leaves the
+// Follow up list until something new happens after `contactedAt`. The note is the
+// branch's own: never shown to a student, a parent, a teacher or another branch,
+// and never in an audit row. `contactedBy` is a plain User id (the record
+// outlives the account). Written and read only by lib/db/student-contact.ts and
+// lib/db/follow-up.ts, and by the Owner's export. Append-only in practice: no
+// screen changes or deletes one.
+model StudentContact {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  result           ContactResult
+  note             String?
+  contactedBy      String
+  contactedAt      DateTime       @default(now())
+  createdAt        DateTime       @default(now())
+
+  @@index([centerId])
+  @@index([studentProfileId, contactedAt])
+}
+
+enum ContactResult {
+  WILL_COME
+  NO_ANSWER
+  STOPPED
+  OTHER
 }
 
 // The financial ledger. Money fields are FROZEN at record time. Never recompute.

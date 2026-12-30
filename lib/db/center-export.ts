@@ -19,8 +19,8 @@ import { workbookFigures } from "./workbooks.ts";
 /**
  * **An owner's copy of one branch's data (GO4, OD-4, D-GO4-1…6)** — one Excel
  * file: students with their parents' contacts, teachers, classes, sessions,
- * attendance, notebook homework, payments, expenses, workbooks, their sales and what their teachers
- * were paid, settlements, the corrected payment methods, the money by payment
+ * attendance, notebook homework, contacts with students and parents, payments,
+ * expenses, workbooks, their sales and what their teachers were paid, settlements, the corrected payment methods, the money by payment
  * method, and a page of totals. The rules, here and nowhere else:
  *
  * 1. **This branch's own records only (rule 1).** Every read names `centerId`.
@@ -419,6 +419,23 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           last = rows[rows.length - 1];
         }
       })(),
+    );
+
+    // ADD3: when the branch called or wrote to a student or a parent, what came of it, and its own note.
+    yield sheet(
+      "contacts",
+      ["contactedAt", "studentCode", "student", "contactResult", "note", "contactedBy"],
+      paged(
+        take,
+        (last: Prisma.StudentContactGetPayload<{ select: typeof contactRow }> | null) =>
+          db.studentContact.findMany({
+            where: { centerId, ...(soldAt ? { AND: [{ contactedAt: soldAt }] } : {}), ...after("contactedAt", last) },
+            orderBy: [{ contactedAt: "asc" }, { id: "asc" }],
+            take,
+            select: contactRow,
+          }),
+        (row) => [when(row.contactedAt), ...student(row.studentProfile), label(`contactResult.${row.result}`), text(row.note), staff(row.contactedBy)],
+      ),
     );
 
     yield sheet(
@@ -829,6 +846,14 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       orderBy: { studentProfile: { studentCode: "asc" } },
     },
   } as const satisfies Prisma.NotebookHomeworkSelect;
+  const contactRow = {
+    id: true,
+    result: true,
+    note: true,
+    contactedAt: true,
+    contactedBy: true,
+    studentProfile: { select: studentSelect },
+  } as const satisfies Prisma.StudentContactSelect;
   const paymentRow = {
     id: true,
     teacherId: true,

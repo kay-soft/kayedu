@@ -114,6 +114,7 @@ jobs:
       - run: npm run check:rooms
       - run: npm run check:schedule
       - run: npm run check:homework
+      - run: npm run check:follow-up
       - run: npm run check:class-periods
       - run: npm run check:one-off-sessions
       - run: npm run check:class-creation

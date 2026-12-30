@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Archive, Lock } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { loadWorkspaceContactAction } from "@/app/[locale]/(teacher)/teacher/workspaces/contact-actions";
+import { ContactWindowProvider } from "@/components/student-contact/contact-window";
 import { WorkspaceTabs } from "@/components/teacher/workspaces/workspace-tabs";
 import { ContactKayEduLink } from "@/components/shared/contact-kayedu-link";
 import { PageHeader } from "@/components/shared/page-header";
@@ -67,7 +69,10 @@ export default async function WorkspaceLayout({
       ) : null}
 
       <WorkspaceTabs workspaceId={ctx.center.id} />
-      {children}
+      {/* ADD3 (D-ADD3-7): Contact, with the numbers this teacher typed. Contacts are not written down here (docs/05). */}
+      <ContactWindowProvider load={loadWorkspaceContactAction.bind(null, ctx.center.id)} studentsPath={ROUTES.teacherWorkspaceStudents(ctx.center.id)}>
+        {children}
+      </ContactWindowProvider>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(center)/classes/actions";
 import { ROSTER_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { EnrolForm } from "@/components/center/enrol-form";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
@@ -62,10 +63,13 @@ export function ClassRoster({
   classGroupId,
   roster,
   blocked,
+  canContact,
 }: {
   classGroupId: string;
   roster: RosterRow[];
   blocked: BlockedRow[];
+  /** ADD3: `student.manage`, which shows a student's phone. */
+  canContact: boolean;
 }) {
   const t = useTranslations("Classes.roster");
   const tErrors = useTranslations("Classes.errors");
@@ -127,6 +131,7 @@ export function ClassRoster({
                     first, and say what follows (docs/04 §14.6). UI1: rare verbs, so
                     quiet ones beside the name, not two filled buttons per student. */}
                 <div className="-me-2 flex shrink-0">
+                  {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={row.name} place={{ kind: "class", classGroupId }} icon /> : null}
                   <ConfirmAction
                     label={t("remove")}
                     icon={<UserMinus className="size-4" aria-hidden />}

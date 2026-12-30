@@ -25,6 +25,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | FIX1 | `docs/FINISH-batch.md`, items 1 to 5 (6 was empty) | Staging caught up; a student never sees a private class's room; new hours say that the online exam stays, and its teacher is told; adding a student warns about what they already have at that time | `20270107090000_fix1_exam_times_kept` | A clash with the student's other classes is asked, for this branch only; approvals 4 and 6 (allowed) | done |
 | ADD1 | `docs/FINISH-batch.md`, ADD1 | Notebook homework: given in a class session, checked in the next with one answer for each student; Before this session; the student and the parent see their own; a permission Check homework; free | `20270108090000_add1_notebook_homework` | The permission lists gain Check homework, the export one sheet (allowed); approval 7 | done |
 | ADD2 | `docs/FINISH-batch.md`, ADD2 | A parent is told of an absence, a homework not done, a result and a changed session, with four switches; a teacher is told once when their homework or exam closes; in the app only | `20270109090000_add2_parent_notices` | "Nothing is sent when it is ticked" is now "one kind of notice, to a parent" (allowed) | done |
+| ADD3 | `docs/FINISH-batch.md`, ADD3 | A page **Follow up**: whom to call today and why; one Contact window with this branch's own numbers and ready messages, opened wherever staff see a student; Absent and Tell the students on a session's page; Contacted, with a history; the app sends nothing | `20270110090000_add3_follow_up` | None. Only the lists the prompt names: the center's menu, the permission lists and the export gained it (allowed) | done |
 
 ## Needs your approval
 
@@ -1420,3 +1421,69 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   5. **"Everyone at once" at the first deploy:** what happens between the migration and the deploy is told when the parent first opens the new version. It is at most what is new since the migration ran.
   6. **A session that comes back.** When a pause ends early, cancelled sessions return without a notice, for students today and now for parents. The old "cancelled" notice stays (backlog 38). I did not change it.
   7. **Taken back and published again:** a homework that closed with no answers, was taken back, and was published with a new date does not ring a second time for the parent, because it is one homework and one notice.
+
+## ADD3 — Follow up, and Contact on WhatsApp
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. The page Follow up, with its own permission | done | Manual checks 1, 9 |
+| 2. Who is on it | done | Manual checks 1, 2 |
+| 3. One Contact button and window, everywhere | done | Manual checks 3 to 6, 8 |
+| 4. Contacted | done | Manual check 2 |
+| 5. Absent (4) on a closed session | done | Manual check 4 |
+| 6. One line on the Dashboard | done | Manual check 1 |
+| 7. The notes are the branch's own | done | Manual checks 2, 7, 10 |
+| 8. No Follow up page in a private workspace | written in the backlog, entry 94 | |
+
+- What changed:
+  - **Follow up**, after Students in the center's menu: each student to call, with every reason, the class and the last time they came. The longest away is first.
+  - **Contact** opens one window: to whom, what about, Arabic or English, a text you can change, then Open WhatsApp or Call. It is on Follow up, the Students list, a student's page, a class's roster, a session's list, Booked but not arrived, and a request in Approvals.
+  - **A session's page** has Absent (4) after it closes, and Tell the students (12) after it is cancelled or moved.
+  - **Contacted** takes the student off the list until something new happens. The student's page shows the history, and the owner's file has a sheet Contacts.
+  - **A private teacher** has the button on their own student's page and their session's list.
+- Decisions taken (D-ADD3, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD3-3.** The 21 days count from the last time they came to **anything** at the branch, and they must have missed a session in those days. So a holiday, a pause or the time between two terms makes nobody "away". **A branch whose staff see less than 21 days of history cannot know who is away**, and the page says so.
+  2. **D-ADD3-4.** "Something new" is another absence, once its session is closed, or another homework ticked Not done. Then all the reasons show again. The same press twice within a minute is one contact.
+  3. **D-ADD3-6.** The numbers are asked for when somebody presses Contact, and never before: no page carries a phone. The right that opens them is the one that shows them on the student's page today. So an Accountant to whom an Owner gave the students has the button too, and switching off Follow up does not take the button away.
+  4. **D-ADD3-7.** In a private workspace the message is in the teacher's name. It also works when their premium has ended. Their assistant has no button, even one who may see phones.
+  5. **D-ADD3-8.** "This parent uses KayEdu, but their number is not on this record" is said only when the record has no parent number at all, and only about a parent who already follows the child **at this branch**.
+  6. **D-ADD3-9.** Tell the students lists who was expected: the class, and whoever had a place booked. It is on the old page and on the new one, also when only the hours changed, until the session starts.
+  7. **D-ADD3-2.** KayEdu in support mode can read the page and cannot write a contact in the branch's name.
+  8. **D-ADD3-11.** The Audit trail says who contacted whom and the result, never the note. It is routine, so it is kept 30 days.
+- Migration: `20270110090000_add3_follow_up` (one table, and one permission row for the Owner, the Manager and the Receptionist of each branch; adds only) — applied to staging, then dev. Permission rows: staging 2,375 → 2,450 (25 branches), dev 570 → 588 (6 branches). Every other count was the same before and after, and both databases match the schema. `check:rls` passes on staging. **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data, and already names this page.
+- Student pages: none changed. For staff: Follow up asks the database 18 questions for 2 students and 18 for 500; the Dashboard 20 and 20. A test holds both.
+- **One slow thing was found and fixed.** For 500 students the list took more than a second, and the Dashboard asks for it each time. The cause was old: the app built a new clock reader for every row it compared with a branch's time. It builds one for each timezone now (`lib/scheduling.ts`), and gives the same answers. The list takes about 0.1 second for 500 students with a month of history, and 0.2 with three months, on this computer.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:follow-up` 116 (new), `check:permissions` 250, `check:isolation` 95, `check:security` 117, `check:visibility` 68, `check:branches` 68, `check:people` 327, `check:reception` 138, `check:approvals` 244, `check:teacher-portal` 164, `check:workspaces` 610, `check:session-lifecycle` 196, `check:export` 103, `check:audit-retention` 43: passed. Also, because the change touches them: `check:notifications`, `check:student-portal`, `check:parent`, `check:assistants`, `check:homework`, `check:account`, `check:public`, `check:admin`, `check:phone-match`, `check:enrollment`, `check:catalog`, `check:one-off-sessions`, `check:rooms`, `check:schedule`, `check:timezone`, `check:filters`, `check:performance`, `check:gate-fixtures`: passed.
+- Failed once on the way, each a mistake in my own code, fixed there and not in the test: `check:security` (the workspace's action did not name its sign-in guard), `check:audit-retention` (the log's row held a field that no sentence says; it is gone), `check:timezone` ("today" worked out by hand), `check:account` (how the center's layout is written), `check:public` (a folder with the name of the public Contact form's; it is `components/student-contact` now), `check:design` (a colour, and where the two new lists stood on the session's page).
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser, and no chat was opened in WhatsApp.** Manual check 3 is the first time a real phone sees it.
+- Tests written, and run (`scripts/follow-up-check.ts`; its fixtures and the CI step are registered):
+  - All the cases of the prompt: a branch's teacher and their assistant get no phone and no button, on 12 real pages and in the data; a linked parent with no number on the record; an Arabic number typed any way; 108 ready messages in both languages with nothing left unfilled, no money and no other name; a holiday and a pause; a student who joined yesterday; removed, blocked and inactive ones; contacted, then absent again; no phone at all; 500 students; another branch.
+  - The real pages in English and Arabic, and the real actions as each role, KayEdu's support mode included.
+  - **Ten rules were then broken on purpose**, in a copy of the code, and the test failed for each one. An unchanged copy passed.
+- Written, not run: `e2e/navigation.spec.ts` reads the menu from the same list, which has Follow up now. No other browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW, all allowed by the prompt:
+  1. **The center's menu**: `scripts/lib/expected-nav.ts`, Follow up after Students for Owner, Manager and Receptionist.
+  2. **The permission lists**: `scripts/permissions-check.ts` gained "Follow up with students".
+  3. **The export**: `scripts/export-check.ts`, 15 sheets → 16, with lines for the new one.
+- Docs changed: `docs/00` (§3, §4, §5.1), `01`, `02`, `03`, `04` (§28), `05` (94 and 95 new), `06`, `13`, `dev-accounts.md`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `manager.downtown@…`, open the Dashboard. Expected: "… students to follow up" when there are any; it opens Follow up. Each row has its reasons, the class and "Last came". Try each filter.
+  2. Press **Contacted** on a student, choose No answer, write a note, Save. Expected: they leave the list, and the student's page shows it under Contacts with your name. Close a session where they are absent again. Expected: they are back, with "Contacted …" on the row.
+  3. **On a real phone with WhatsApp**, press **Contact**. Expected: the parent is chosen first, the message is in the page's language, and Open WhatsApp opens the right chat with the whole text. Nothing is sent until you press send. Come back: the window is still open. Try the student, the other language, "Write your own", and Call.
+  4. Close a session with absent students. Expected: **Absent (n)** at the top of its page, with a button for each.
+  5. Cancel a coming session, and move another. Expected: **Tell the students (n)** on both, with the new time in the message of the second.
+  6. Open Contact for a student with no numbers. Expected: "No phone on this record" and Add a phone. Take the parent's number off a student whose parent uses KayEdu. Expected: "This parent uses KayEdu, but their number is not on this record", and no number.
+  7. As `teacher.downtown@…`, open a class, a session and a student. Expected: no Contact, no phone, and nothing about contacts.
+  8. As `teacher.premium@…`, open Premium Physics → a student, and a session. Expected: Contact, with the numbers you typed and your own name in the message, and no Contacted. As `assistant.premium@…`: no button.
+  9. As the Owner, Settings → Permissions, switch off **Follow up with students** for the Receptionist. Expected: the page, the Dashboard's line, Contacted and the history are gone for them; Contact stays.
+  10. As the Owner, download the center's data. Expected: a sheet Contacts. In the Audit trail: "… contacted …: will come", without the note.
+- For review:
+  1. **Production needs six migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`, `20270109090000`, `20270110090000`. All six only add.
+  2. **A student marked Stopped comes back** at their next absence, as long as they are still in the class. "Stopped" offers to open the class and removes nobody, as you decided.
+  3. **There is no undo for Contacted** pressed on the wrong student (backlog 95). They stay in Students, and come back to the list at their next absence.
+  4. **Something new for the lawyer**: a branch now keeps notes about its calls with families. The Privacy page says so, and `docs/13` has a new question: must these notes be handed over when a parent asks for everything?
+  5. **Settings → how far back staff can see.** A branch that set fewer than 21 days never sees who is away. The page tells the staff; the owner may want to change it.

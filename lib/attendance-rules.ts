@@ -1,7 +1,9 @@
 import type { AttendanceStatus, Prisma } from "@prisma/client";
 
+import { periodCovers, sessionStartsAt } from "./expected-at.ts";
+
 /**
- * Two attendance rules from T5 (docs/00 §5 "Void vs. refund", "Attendance"),
+ * Three attendance rules (docs/00 §5 "Void vs. refund", "Attendance"),
  * each in exactly one place. Pure — no database client — so the data layer,
  * the gates and client components all read the same answer.
  *
@@ -17,6 +19,9 @@ import type { AttendanceStatus, Prisma } from "@prisma/client";
  *    "not checked in" — it is shown as Not arrived, never as Absent, and is
  *    not in any checked-in count. A drop-in's ABSENT row reads the same way
  *    once the session closes (rule 1).
+ * 3. **Absences in a row** (`absencesInARow`, ADD3) count one class's newest
+ *    rows until the student came, inside the enrolment's current period (Z4): a
+ *    rejoin starts a fresh count.
  */
 
 /** `isDropIn` AND `ABSENT` — the "never really came" record of rule 1. */
@@ -50,4 +55,18 @@ export function attendanceDisplay(
 ): AttendanceDisplay {
   if (row.attendanceStatus !== "ABSENT") return row.attendanceStatus;
   return !sessionClosed || row.isDropIn ? "NOT_ARRIVED" : "ABSENT";
+}
+
+/** Rule 3: `rows` are one class's, newest first; how many of them, from the first, are absences in a row. */
+export function absencesInARow(
+  rows: readonly { attendanceStatus: AttendanceStatus; session: { date: Date; startTime: string; timezone: string | null } }[],
+  activeSince: Date | null,
+  centreZone: string,
+): number {
+  const end = rows.findIndex(
+    (row) =>
+      row.attendanceStatus !== "ABSENT" ||
+      (activeSince !== null && !periodCovers(activeSince, sessionStartsAt(row.session, row.session.timezone ?? centreZone))),
+  );
+  return end === -1 ? rows.length : end;
 }

@@ -8,6 +8,7 @@ import { StudentFactsLine } from "@/components/center/student-facts-line";
 import { RowActions } from "@/components/shared/action-bar";
 import { BackLink } from "@/components/shared/back-link";
 import { CappedList } from "@/components/shared/capped-list";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
@@ -122,6 +123,7 @@ export default async function WorkspaceStudentPage({ params }: { params: Promise
             </div>
           </div>
           <RowActions className="sm:justify-end">
+            <ContactButton studentProfileId={student.id} name={name} />
             {writable ? (
               <EditWorkspaceStudentButton
                 workspaceId={workspaceId}

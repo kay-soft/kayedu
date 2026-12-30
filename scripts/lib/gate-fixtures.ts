@@ -31,6 +31,8 @@ export const GATE_FIXTURE_STEMS = [
   "enrollment-check",
   // GO4 (OD-4): the owner's data export.
   "export-check",
+  // ADD3: who to call, and the Contact window.
+  "follow-up-check",
   // ADD1: notebook homework.
   "homework-check",
   "isolation-check",

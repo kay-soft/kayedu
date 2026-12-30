@@ -30,6 +30,7 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { MethodCorrections } from "@/components/shared/method-corrections";
@@ -170,6 +171,7 @@ export function SessionRoster({
   discount,
   workbookOffers = [],
   canVoidWorkbook = false,
+  canContact,
   timeZone,
 }: {
   sessionId: string;
@@ -189,6 +191,8 @@ export function SessionRoster({
   workbookOffers?: WorkbookOffer[];
   /** Y14 — `workbook.sell` on a session that is still open: a sale's Void on its row. */
   canVoidWorkbook?: boolean;
+  /** ADD3 — `student.manage`, which shows a student's phone: a Contact button on every card. */
+  canContact: boolean;
   /** The session's, for when a method was corrected. */
   timeZone: string;
 }) {
@@ -260,6 +264,7 @@ export function SessionRoster({
               discount={discount}
               workbookOffers={workbookOffers}
               canVoidWorkbook={canVoidWorkbook && !readOnly}
+              canContact={canContact}
               timeZone={timeZone}
             />
           ))}
@@ -294,6 +299,7 @@ function AttendeeRow({
   discount,
   workbookOffers,
   canVoidWorkbook,
+  canContact,
   timeZone,
 }: {
   sessionId: string;
@@ -308,6 +314,7 @@ function AttendeeRow({
   discount?: PaymentDiscountSetup;
   workbookOffers: WorkbookOffer[];
   canVoidWorkbook: boolean;
+  canContact: boolean;
   timeZone: string;
 }) {
   const t = useTranslations("Sessions.roster");
@@ -465,6 +472,16 @@ function AttendeeRow({
             ) : null}
           </p>
         </div>
+
+        {canContact ? (
+          <ContactButton
+            studentProfileId={row.studentProfileId}
+            name={row.name}
+            place={{ kind: "session", sessionId }}
+            icon
+            className="-my-1 md:size-9"
+          />
+        ) : null}
 
         {showCheckIn ? (
           // Opens the confirm panel; nothing is written until its confirm button.

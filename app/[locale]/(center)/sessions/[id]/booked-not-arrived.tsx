@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { CancelBookingButton } from "@/components/center/cancel-booking-button";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ApprovalsActionState } from "@/lib/validation/approvals";
@@ -33,10 +34,13 @@ export type BookedStudent = {
 export function BookedNotArrived({
   students,
   canCheckIn,
+  contactSessionId,
   cancelAction,
 }: {
   students: BookedStudent[];
   canCheckIn: boolean;
+  /** ADD3: this session, for whoever may see a student's phone (`student.manage`). */
+  contactSessionId?: string;
   /** Present only when the viewer may cancel a booking here. */
   cancelAction?: (state: ApprovalsActionState, formData: FormData) => Promise<ApprovalsActionState>;
 }) {
@@ -63,7 +67,7 @@ export function BookedNotArrived({
               </div>
               <Badge variant="info">{t("badge")}</Badge>
             </div>
-            {canCheckIn || cancelAction ? (
+            {canCheckIn || contactSessionId || cancelAction ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
                 {canCheckIn ? (
                   <Button
@@ -82,6 +86,14 @@ export function BookedNotArrived({
                     <UserCheck className="size-4" aria-hidden />
                     {t("checkIn")}
                   </Button>
+                ) : null}
+                {contactSessionId ? (
+                  <ContactButton
+                    studentProfileId={student.studentProfileId}
+                    name={student.name}
+                    place={{ kind: "session", sessionId: contactSessionId }}
+                    className="w-full sm:w-auto"
+                  />
                 ) : null}
                 {cancelAction ? <CancelBookingButton id={student.bookingId} action={cancelAction} /> : null}
               </div>

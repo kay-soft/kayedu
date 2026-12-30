@@ -16,6 +16,7 @@ export type ShellIconName =
   | "sessions"
   | "classes"
   | "students"
+  | "followUp"
   | "teachers"
   | "analytics"
   | "expenses"
@@ -84,6 +85,8 @@ export const CENTER_NAV: NavDef[] = [
   { href: ROUTES.centerApprovals, labelKey: "approvals", icon: "approvals", permission: "approvals.manage", group: "frontDesk" },
   { href: ROUTES.centerClasses, labelKey: "classes", icon: "classes", permission: "class.manage", group: "academics" },
   { href: ROUTES.centerStudents, labelKey: "students", icon: "students", permission: "student.manage", group: "academics" },
+  // ADD3 (D-ADD3-1): whom to call today.
+  { href: ROUTES.centerFollowUp, labelKey: "followUp", icon: "followUp", permission: "student.followUp", group: "academics" },
   { href: ROUTES.centerTeachers, labelKey: "teachers", icon: "teachers", permission: "teacher.manage", group: "academics" },
   { href: ROUTES.centerAnalytics, labelKey: "analytics", icon: "analytics", permission: "analytics.center.view", group: "money" },
   { href: ROUTES.centerExpenses, labelKey: "expenses", icon: "expenses", permission: "expense.manage", group: "money" },

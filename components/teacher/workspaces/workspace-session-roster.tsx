@@ -8,6 +8,7 @@ import { AttendanceControl } from "@/components/center/attendance-control";
 import { MethodRecord, type ChangeMethodScope } from "@/components/center/change-method";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -86,6 +87,7 @@ export function WorkspaceSessionRoster({
   extraFields,
   canCheckIn = true,
   canPay = true,
+  canContact = false,
   offers = [],
   methods,
   timeZone,
@@ -102,6 +104,8 @@ export function WorkspaceSessionRoster({
   extraFields?: Record<string, string>;
   canCheckIn?: boolean;
   canPay?: boolean;
+  /** ADD3 (D-ADD3-7): Contact on each student, for the workspace's own teacher — never on an assistant's page. */
+  canContact?: boolean;
   /** Z8 — the workbooks this session offers ("Bought …" on Record payment). */
   offers?: WorkbookOffer[];
   /** BUG1B — the workspace's active methods; with its one hidden Cash, only a "Not recorded" row can change. */
@@ -126,6 +130,7 @@ export function WorkspaceSessionRoster({
           extraFields={extraFields}
           canCheckIn={canCheckIn}
           canPay={canPay}
+          canContact={canContact}
           offers={offers}
           methods={methods}
           timeZone={timeZone}
@@ -145,6 +150,7 @@ function RosterRow({
   extraFields,
   canCheckIn,
   canPay,
+  canContact,
   offers,
   methods,
   timeZone,
@@ -158,6 +164,7 @@ function RosterRow({
   extraFields?: Record<string, string>;
   canCheckIn: boolean;
   canPay: boolean;
+  canContact: boolean;
   offers: WorkbookOffer[];
   methods: PaymentMethodOption[];
   timeZone: string;
@@ -238,9 +245,12 @@ function RosterRow({
           </p>
         </div>
         {/* The status is always a word (never colour alone); "Not arrived" and "Not checked in" are neutral. */}
-        <Badge variant={checkedIn && row.status ? STATUS_VARIANT[row.status] : "neutral"} className="shrink-0">
-          {statusLabel}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-1">
+          <Badge variant={checkedIn && row.status ? STATUS_VARIANT[row.status] : "neutral"} className="shrink-0">
+            {statusLabel}
+          </Badge>
+          {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={name} place={{ kind: "session", sessionId }} icon className="-my-1.5 -me-1.5" /> : null}
+        </div>
       </div>
 
       {attendanceLive && !checkedIn && (row.enrolled || row.booked) ? (

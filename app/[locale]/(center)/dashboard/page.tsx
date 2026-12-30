@@ -1,8 +1,10 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   CalendarClock,
+  ChevronRight,
   CircleAlert,
   GraduationCap,
+  PhoneCall,
   Radio,
   ShieldCheck,
   Users,
@@ -23,7 +25,9 @@ import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { attendanceStatusCounts, revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
+import { followUpCount } from "@/lib/db/follow-up";
 import { scoped } from "@/lib/db/scoped";
+import { centreReadFloor } from "@/lib/db/visibility";
 import { deriveSessionDisplayStatus, expectedCountsForSessions } from "@/lib/db/sessions";
 import { sessionDisplayName } from "@/lib/session-label";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
@@ -80,6 +84,7 @@ export default async function CenterDashboardPage() {
     teacherMemberships,
     todayRevenue,
     todayAttendance,
+    toFollowUp,
   ] = await Promise.all([
     db.memberships.count({
       active: true,
@@ -91,6 +96,8 @@ export default async function CenterDashboardPage() {
     db.teachers.list({ active: true }),
     revenueTotals(prisma, ctx.center.id, todayRange),
     attendanceStatusCounts(prisma, ctx.center.id, todayRange),
+    // ADD3 (D-ADD3-10): the page's own count, so the two never disagree.
+    ctxCan(ctx, "student.followUp") ? followUpCount(prisma, { centerId: ctx.center.id, floor: centreReadFloor(ctx, now), zone: timeZone, now }) : 0,
   ]);
 
   const teacherNameByUserId = new Map(
@@ -135,6 +142,18 @@ export default async function CenterDashboardPage() {
           ) : undefined
         }
       />
+
+      {/* ADD3: one line, only when there is somebody to call. */}
+      {toFollowUp > 0 ? (
+        <Link
+          href={ROUTES.centerFollowUp}
+          className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary transition-ui focus-ring hover:border-border-strong hover:bg-surface-hover sm:w-fit"
+        >
+          <PhoneCall className="size-4 shrink-0 text-text-secondary" aria-hidden />
+          {t("followUp", { count: toFollowUp, countText: formatNumber(toFollowUp, locale) })}
+          <ChevronRight className="ms-auto size-4 shrink-0 text-text-muted rtl:rotate-180" aria-hidden />
+        </Link>
+      ) : null}
 
       {/* The order of attention: money, then today's counts. */}
       <PageSection title={t("today.title")}>

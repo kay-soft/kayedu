@@ -10,6 +10,7 @@ import { AddAttendeeSearch } from "@/app/[locale]/(center)/sessions/[id]/add-att
 import { BookedNotArrived, type BookedStudent } from "@/app/[locale]/(center)/sessions/[id]/booked-not-arrived";
 import { DeleteSessionButton } from "@/app/[locale]/(center)/sessions/[id]/delete-session-button";
 import { MethodRecord } from "@/components/center/change-method";
+import { ContactListCard } from "@/components/student-contact/contact-list-card";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
@@ -25,6 +26,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { checkHomeworkAsStaffAction } from "@/app/[locale]/(center)/sessions/homework-actions";
 import { CheckHomeworkCard } from "@/components/shared/notebook-cards";
 import { homeworkToCheck } from "@/lib/db/notebook-homework";
+import { studentsToTell } from "@/lib/db/student-contact";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { DetailRow } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -564,6 +566,16 @@ export default async function SessionDetailPage({
   const homeworkCard = homework ? (
     <CheckHomeworkCard check={homework} action={checkHomeworkAsStaffAction} hidden={{ sessionId: session.id }} />
   ) : null;
+  // ADD3: Contact is for whoever may see a student's phone. No number is on this page or in what it sends.
+  const canContact = ctxCan(ctx, "student.manage");
+  const tFollowUp = await getTranslations("FollowUp");
+  const toTell = canContact
+    ? await studentsToTell(prisma, { centerId: ctx.center.id, sessionId: session.id, floor: centreReadFloor(ctx), zone: centreTimeZone(ctx.settings), now: new Date(), locale })
+    : null;
+  const absent =
+    canContact && closed
+      ? roster.filter((row) => row.status === "ABSENT" && !row.notArrived).map((row) => ({ id: row.studentProfileId, name: row.name, studentCode: row.studentCode }))
+      : [];
   // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
   const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
@@ -692,6 +704,30 @@ export default async function SessionDetailPage({
         </div>
       ) : null}
 
+      {/* ADD3 (D-ADD3-9): whom to tell that it is cancelled or moved, and once it is closed, who was absent. */}
+      {toTell && toTell.students.length > 0 ? (
+        <ContactListCard
+          title={tFollowUp("tell.title", { count: formatNumber(toTell.students.length, locale) })}
+          description={
+            toTell.change.kind === "sessionMoved"
+              ? tFollowUp("tell.moved", { date: formatDay(toTell.change.newDate, locale), time: formatTime(toTell.change.newTime, locale) })
+              : tFollowUp("tell.cancelled")
+          }
+          sessionId={session.id}
+          students={toTell.students}
+          moreLabel={tFollowUp("more", { count: formatNumber(toTell.students.length, locale) })}
+        />
+      ) : null}
+      {absent.length > 0 ? (
+        <ContactListCard
+          title={tFollowUp("absent.title", { count: formatNumber(absent.length, locale) })}
+          description={tFollowUp("absent.description")}
+          sessionId={session.id}
+          students={absent}
+          moreLabel={tFollowUp("more", { count: formatNumber(absent.length, locale) })}
+        />
+      ) : null}
+
       {/* Z15 (D-Z15) — the roster is a full-width card grid (1 / 2 / 3 columns), so it
           sits in `top`, above the columns; the receipt (the record, with its own
           tiles and tables) takes the wide column and the facts the narrow one.
@@ -727,12 +763,14 @@ export default async function SessionDetailPage({
               discount={discountSetup}
               workbookOffers={purchaseOffers}
               canVoidWorkbook={canSellWorkbooks}
+              canContact={canContact}
               timeZone={timeZone}
             />
 
             <BookedNotArrived
               students={bookedNotArrived}
               canCheckIn={canCheckInHere}
+              contactSessionId={canContact ? session.id : undefined}
               cancelAction={canCancelBooking ? cancelBookingAction : undefined}
             />
 

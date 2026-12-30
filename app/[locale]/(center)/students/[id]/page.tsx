@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
+import { ContactHistoryCard } from "@/app/[locale]/(center)/students/[id]/contact-history-card";
 import { GuardianConsentCard } from "@/app/[locale]/(center)/students/[id]/guardian-consent-card";
 import { NewNumberCard } from "@/app/[locale]/(center)/students/[id]/new-number-card";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
@@ -16,6 +17,7 @@ import { deleteStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
 import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
@@ -47,6 +49,7 @@ import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
 import { waitingNewNumber } from "@/lib/db/student-phone";
 import { idCardGeneratedAt } from "@/lib/db/storage";
+import { listContacts } from "@/lib/db/student-contact";
 import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -96,7 +99,7 @@ export default async function StudentDetailPage({
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -115,6 +118,8 @@ export default async function StudentDetailPage({
       // GO3 (D-GO3-9): a number the student confirmed and sent to this branch.
       waitingNewNumber(prisma, { centerId: ctx.center.id, studentProfileId: student.id }),
       parentCodeSlipTexts(),
+      // ADD3 (D-ADD3-4): when the branch called or wrote, for whoever may follow up.
+      ctxCan(ctx, "student.followUp") ? listContacts(prisma, ctx.center.id, student.id) : null,
     ]);
 
   // A TEACHER block names the teacher by their User id; a CLASS block names
@@ -196,10 +201,11 @@ export default async function StudentDetailPage({
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
 
   // GO1: who recorded or confirmed the guardian's consent — this branch's own
-  // name for a staff member, the account's name for a parent.
-  const consentBy = student.guardianConsentByUserId
-    ? (await actorNames(prisma, ctx.center.id, [student.guardianConsentByUserId])).get(student.guardianConsentByUserId)
-    : undefined;
+  // name for a staff member, the account's name for a parent. ADD3: and who made each contact.
+  const people = await actorNames(prisma, ctx.center.id, [
+    ...new Set([...(student.guardianConsentByUserId ? [student.guardianConsentByUserId] : []), ...(contacts ?? []).map((row) => row.contactedBy)]),
+  ]);
+  const consentBy = student.guardianConsentByUserId ? people.get(student.guardianConsentByUserId) : undefined;
 
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
@@ -256,6 +262,7 @@ export default async function StudentDetailPage({
         }
         action={
           <ActionBar inHeader>
+            <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />
             <LinkButton href={ROUTES.centerStudentCard(student.id)} className="w-full sm:w-auto">
               <IdCard className="size-4" aria-hidden />
               {t("card.printCard")}
@@ -450,6 +457,18 @@ export default async function StudentDetailPage({
               <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
             </DetailCard>
+
+            {/* ADD3 (D-ADD3-4): the branch's own notes about its calls. Never a student's, a parent's or a teacher's to read. */}
+            {contacts ? (
+              <ContactHistoryCard
+                studentProfileId={student.id}
+                name={personName}
+                contacts={contacts}
+                by={people}
+                locale={locale}
+                timeZone={centreTimeZone(ctx.settings)}
+              />
+            ) : null}
 
             {/* GO1 (D-GO1-7): recorded only — nothing on this page waits for it. */}
             <DetailCard title={t("consent.title")} description={t("consent.description")}>

@@ -98,6 +98,8 @@ export const ROUTES = {
   centerTeachers: "/teachers",
   centerTeacher: (id: string) => `/teachers/${id}`,
   centerStudents: "/students",
+  // ADD3: whom to call today.
+  centerFollowUp: "/follow-up",
   centerStudent: (id: string) => `/students/${id}`,
   // F4: the previewable, undoable bulk grade promotion (`student.promote`).
   centerStudentsPromote: "/students/promote",

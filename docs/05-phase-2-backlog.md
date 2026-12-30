@@ -894,6 +894,26 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 94. Follow up in a private workspace (ADD3)
+
+**What it is.** The **Follow up** page, **Contacted** and its history for a teacher's own private students. Today their workspace has the Contact button only, on a student's page and a session's list.
+
+**Why deferred.** The founder's decision in the ADD3 prompt: the page is for branches first. A private teacher knows their few students by name.
+
+**Depends on.** Teachers asking for it. The rule already works for any center (`lib/follow-up.ts`, `followUpRows`); it needs a page, `student.contact` written in the teacher's name, and the refusal in `markContacted` lifted for a workspace that is not archived.
+
+---
+
+## 95. Undo or correct a contact (ADD3)
+
+**What it is.** Taking back a **Contacted** that was pressed on the wrong student, or changing its result or note.
+
+**Why deferred.** Not in the prompt, and nothing is lost: the student stays findable, and comes back to the list at the next absence. A second contact with the right result stands above the wrong one.
+
+**Depends on.** A decision: may only the person who wrote it change it, and for how long.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

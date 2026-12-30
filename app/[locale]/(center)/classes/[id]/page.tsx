@@ -480,7 +480,7 @@ export default async function ClassDetailPage({
                   />
                 </div>
               ) : null}
-              <ClassRoster classGroupId={classGroup.id} roster={roster} blocked={blocked} />
+              <ClassRoster classGroupId={classGroup.id} roster={roster} blocked={blocked} canContact={ctxCan(ctx, "student.manage")} />
             </ResultsRegion>
           </DetailCard>
         }

@@ -15,8 +15,7 @@ import {
   resolveLateThreshold,
   sessionOpenDay,
 } from "../scheduling.ts";
-import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
-import { periodCovers, sessionStartsAt } from "../expected-at.ts";
+import { absencesInARow, EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { applyAttendanceChange } from "./attendance-change.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
@@ -517,9 +516,9 @@ export async function consecutiveAbsenceCount(
   fromDate: Date | null = null,
 ): Promise<number> {
   // Z4 (D-Z04): the streak counts only the enrolment's current period — the
-  // sessions from its `activeSince` on (`periodCovers`, lib/expected-at.ts).
-  // A rejoin starts a fresh streak; absences from before the gap stay on
-  // record but are not "in a row" with the new ones.
+  // sessions from its `activeSince` on. A rejoin starts a fresh streak;
+  // absences from before the gap stay on record but are not "in a row" with the
+  // new ones. The rule is `absencesInARow`, the Follow up page's too (ADD3).
   const [enrolment, settings] = await Promise.all([
     db.enrollment.findFirst({
       where: { centerId, classGroupId, studentProfileId },
@@ -527,7 +526,6 @@ export async function consecutiveAbsenceCount(
     }),
     db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
-  const centreZone = settings?.timezone ?? DEFAULT_TIMEZONE;
   const rows = await db.sessionAttendee.findMany({
     where: {
       centerId,
@@ -539,17 +537,5 @@ export async function consecutiveAbsenceCount(
     select: { attendanceStatus: true, session: { select: { date: true, startTime: true, timezone: true } } },
     take: 50,
   });
-
-  let count = 0;
-  for (const row of rows) {
-    if (
-      enrolment &&
-      !periodCovers(enrolment.activeSince, sessionStartsAt(row.session, row.session.timezone ?? centreZone))
-    ) {
-      break;
-    }
-    if (row.attendanceStatus !== "ABSENT") break;
-    count++;
-  }
-  return count;
+  return absencesInARow(rows, enrolment?.activeSince ?? null, settings?.timezone ?? DEFAULT_TIMEZONE);
 }

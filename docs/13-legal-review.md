@@ -35,6 +35,7 @@ Everything below is in the database (Supabase) unless the last column says other
 | Student | Payments and how they were paid, any correction of that, discounts, refunds, workbooks and code cards bought, with the reasons staff typed | The branch | |
 | Student | Exam and homework answers, marks, the teacher's comments, how long an exam took. Also for a student who is not in the teacher's class and took an online exam at one exam session | The student, the teacher, an assistant | |
 | Student | Homework done in a notebook: what the teacher asked for, and one answer for the student (done, partly, not done), with who ticked it and when | The teacher, an assistant, or the branch's staff | |
+| Student, at each branch | When the branch called or wrote to the student or a parent: the day, what came of it (will come, no answer, stopped, other), a note of up to 300 characters, and who wrote it. Not the message itself, and not whether it was sent | The branch's staff | |
 | Student | Ratings from 1 to 5. Only a teacher's average is ever shown | The student | |
 | Parent | The children they are linked to, how each link was made, when it ended and why. For each branch: whether they can see its record of the child, since when, through a code, the parent phone (which number) or "My child", and whether the branch removed them and why | The app, the branch, the parent | |
 | Parent | Which of four notices about their children they want, and since when. The notices: absent, homework not done, a result is out (never the score), a session cancelled or moved | The parent, the app | |
@@ -57,7 +58,7 @@ Everything below is in the database (Supabase) unless the last column says other
 
 | Who | What they see |
 |---|---|
-| Branch staff | Their own branch only, as far as their permissions allow. The owner sets the permissions. Who did their notebook homework: only staff with "Check homework" |
+| Branch staff | Their own branch only, as far as their permissions allow. The owner sets the permissions. Who did their notebook homework: only staff with "Check homework". Who should be called, and the notes about calls: only staff with "Follow up with students". When a record has no parent number and a parent with an account follows the child there, staff read that this parent uses KayEdu, never their number |
 | Teacher | Students in their own classes: name, code, grade, attendance, answers, marks, and whether they did their notebook homework. **Not** a student's phone number inside a branch. If the branch allows it (on by default, the owner can switch it off): any student of that branch whose **whole** code or **whole** phone number the teacher types, name, code, grade and education system only. Adding a student who already has another class at that branch at that time says that there is one, not which, unless it is the teacher's own (FIX1). In a private workspace, everything about their own students there: the contacts they typed, attendance, payments, exams and marks. They see **Linked** once somebody said a record is theirs, and never whether a number has an account |
 | Teacher's assistant | Only what the teacher allows |
 | Parent the student invited | Their child's schedule, attendance with the check-in time, the teacher's note for students, payments, purchases, homework, whether the child did their notebook homework, and visible results, at every place the child studies. Never another child's. The app also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or a session was cancelled or moved. They can switch each one off |
@@ -95,6 +96,8 @@ The draft Privacy Policy says all of this. Please check that saying it is enough
 **The contact form is not a company's, and keeps nothing.** On "Contact us", a person fills in a name, a phone number, a center's name and a note. KayEdu's website does not receive them: the page writes an email, and the person sends it from their own mailbox, or not. Only an email that is sent reaches us.
 
 **"Share on WhatsApp" is not in this table.** For a parent code, the app opens the WhatsApp of the person who pressed it, with a message ready: the student's name, the branch if a branch made the code, the link and the code. KayEdu sends nothing; the person chooses who receives it. Branch staff, and a teacher in their own private workspace, have this button too since December 2026, not only the student.
+
+**"Contact" is not in this table either.** Branch staff, and a teacher in their own private workspace, press it to write to a parent or a student. The app opens the WhatsApp of the person who pressed it, with the number and a ready text: the student's first name, the class, a date, and that they were absent, did not do a homework, or that a session changed. Never money. KayEdu sends nothing and does not keep the text; WhatsApp (Meta) gets it when the person sends it.
 
 **So the personal data of Egyptian minors is stored outside Egypt.** We have not checked the data agreement of any of these companies with a lawyer. Any new company gets added to this table and to the Privacy Policy before it is switched on.
 
@@ -134,6 +137,7 @@ Please answer for a normal branch **and** for a teacher's private workspace, whe
 - **A private workspace has no consent record.** The policy says the teacher asks for it on their own (`05-phase-2-backlog.md`, entry 84).
 - **A phone number can pass to a stranger.** For an account unused for more than 60 days, the code sent to the phone is not enough to change its password: a link sent to its email is needed too. We don't know when a number changes hands inside those 60 days.
 - **A wrong or shared number shows a name.** If a center writes a wrong number on a student's record, the owner of that number sees the center's name and the student's name, and could press "That's me" or "My child". The center can take it back: it changes the number and chooses "Wrong person", which closes that record for them. Brothers and sisters who share a phone see each other's names the same way.
+- **The family does not see the branch's notes about its calls.** The Privacy Policy says that they exist, what they hold and who reads them. If a parent asks for everything kept about their child, must the branch hand these notes over too?
 - **The 5 years for logs is our own guess,** not a legal answer.
 - **An owner's downloaded file is outside KayEdu.** It holds every student's and parent's contacts, and nothing protects it once it is on a laptop. The page says so, and each download is logged.
 - **A backup remembers what was deleted.** If we ever restore one, what a family asked us to delete comes back, and must be deleted again. The backup guide says so.

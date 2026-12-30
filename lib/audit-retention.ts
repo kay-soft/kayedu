@@ -131,6 +131,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.studentNote.update",
   // ADD1 (D-ADD1-8): notebook homework given and checked — ids and counts only.
   "homework.notebook.",
+  // ADD3 (D-ADD3-4): a student or parent contacted — the result only, never the note.
+  "student.contact",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",

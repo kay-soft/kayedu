@@ -1012,6 +1012,10 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     },
     values: (row, w) => ({ method: asWord(row.after?.method, w, null) }),
   },
+  "student.contact": {
+    record: entity("student"),
+    variant: (row) => ({ WILL_COME: "willCome", NO_ANSWER: "noAnswer", STOPPED: "stopped" })[text(row.after, "result") ?? ""] ?? null,
+  },
   "student.create": {
     record: entity("student"),
     variant: (row) => (row.after?.linked === true ? "linked" : text(row.after, "via") === "import" ? "import" : null),

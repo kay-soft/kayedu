@@ -18,6 +18,7 @@ import type { ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-
 import type { NewSessionClassOption, SessionRequestPrefill } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { BookingActions } from "@/components/center/booking-actions";
 import { WaitingForTeacher } from "@/components/center/waiting-for-teacher";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -35,6 +36,7 @@ import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { APPROVALS_PAGE_SIZE } from "@/lib/db/approvals";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { recordsWithPhone } from "@/lib/db/student-contact";
 import { requesterProfiles, type RequesterProfile } from "@/lib/db/teacher-requests";
 import { formatDate, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
@@ -54,7 +56,7 @@ import {
   scheduleRequestTarget,
 } from "@/lib/teacher-requests";
 import { catalogGradesByIds, catalogSubjectsByIds, catalogSystemsByIds } from "@/lib/db/catalog";
-import { displayName } from "@/lib/person-name";
+import { displayName, type PersonNameFields } from "@/lib/person-name";
 
 /** The `?type=` tabs (F7), in the order they are drawn. */
 const APPROVALS_TABS = [
@@ -184,6 +186,22 @@ export default async function ApprovalsPage({
       : [],
   ]);
   const bookings = allBookings.slice(0, APPROVALS_PAGE_SIZE);
+  // ADD3 (D-ADD3-6): Contact on a student's request, when this branch already has a record of them with a phone.
+  const contactable = await recordsWithPhone(
+    prisma,
+    ctx.center.id,
+    ctxCan(ctx, "student.manage") ? [...reservations, ...bookings].map((request) => request.student.id) : [],
+  );
+  const withContact = ({ student }: { student: PersonNameFields & { id: string } }, actions: ReactNode) => {
+    const record = contactable.get(student.id);
+    if (!record) return actions;
+    return (
+      <div className="flex flex-col gap-2 lg:items-end">
+        {actions}
+        <ContactButton studentProfileId={record} name={displayName(student, locale)} place={{ kind: "request" }} className="w-full lg:w-64" />
+      </div>
+    );
+  };
   // SEC-25: each queue shows one page; the rest wait behind it, counted.
   const moreNote = (shown: number, total: number) =>
     total > shown ? (
@@ -731,7 +749,7 @@ export default async function ApprovalsPage({
                         value: formatMoney(reservation.classGroup.price, locale),
                       },
                     ]}
-                    actions={<ReservationActions id={reservation.id} />}
+                    actions={withContact(reservation, <ReservationActions id={reservation.id} />)}
                   />
                 );
               })
@@ -773,13 +791,14 @@ export default async function ApprovalsPage({
                       },
                       { label: t("reservations.priceLabel"), value: formatMoney(booking.session.priceSnapshot, locale) },
                     ]}
-                    actions={
+                    actions={withContact(
+                      booking,
                       <BookingActions
                         id={booking.id}
                         approveAction={approveBookingAction}
                         declineAction={declineBookingAction}
-                      />
-                    }
+                      />,
+                    )}
                   />
                 );
               })

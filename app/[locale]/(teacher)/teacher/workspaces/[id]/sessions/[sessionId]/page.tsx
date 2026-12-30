@@ -298,6 +298,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 writable={writable}
                 readOnly={readOnly}
                 actions={TEACHER_ACTIONS}
+                canContact
                 offers={offers}
                 methods={methods}
                 timeZone={timeZone}

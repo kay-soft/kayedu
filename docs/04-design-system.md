@@ -1842,3 +1842,25 @@ Explore and **Plans** at the start; Sign in and Create account at the end, or **
 ### 27.6 A payment and its receipt (`/admin/billing/payments/[id]`)
 
 **Send on WhatsApp** is the page's primary action; Share as a picture, Print and Void are beside it. Two columns from `lg`: the receipt as the payer gets it, in their language and direction with a segmented العربية / English, and beside it **Proof and notes**, which says that it is for KayEdu only, over **On record**. The picture is drawn in the browser from the light theme's tokens and the page's font, so it has no colours of its own. The print is A6, always light. In a payment form, the picture and the note come last and are optional; a payment history shows a paperclip with how many are kept, and **Receipt** beside Void.
+
+---
+
+## 28. Follow up and Contact (ADD3)
+
+### 28.1 Follow up (`/follow-up`)
+
+`PageHeader` with the number to call as its subtitle; one `Card` with the filters (Reason, Class, Teacher) and a bordered row for each student at every width, never a table. A row: the name as a link with the code beside it; each reason as a badge **in words** ("Absent 3 times in a row") with its class beside it; "Last came" and the last contact in muted text; at the end **Contact** and **Contacted**, both outline, under the text below `lg` and 44px high. 25 on a page. Empty: "Nobody to call"; with filters on: "Nobody on the list matches these filters" and Clear filters. A branch with a short history has an `info` line above the list that says what cannot be listed.
+
+On the Dashboard it is one line, a link with the `PhoneCall` icon and a chevron, and it is not there when nobody needs a call.
+
+### 28.2 The Contact button
+
+`ContactButton`, the same everywhere: an outline button with `MessageCircle` and the word **Contact**; in a dense row the icon alone in a 44px square, with the student's name in its `aria-label`. It stands beside the row's other actions and never replaces one.
+
+### 28.3 The window
+
+A narrow `DialogShell` (a full-screen sheet on a phone) that does not close when somebody presses beside it, so a message is not lost. From the top: **To whom** (a full-width choice for each number, the number in `Ltr`), **What about** (only when there is more than one), the language as a segmented العربية / English, the message in its own direction whatever the page's language, then **Open WhatsApp** (primary) and **Call**, side by side from `sm`. Under a line: "Nothing is marked by itself", and **Mark as contacted** folds out the four results and the note. While the numbers load: skeletons of the same height. No connection: a message and Try again. No number: the compact `EmptyState` with `PhoneOff` and **Add a phone**.
+
+### 28.4 Lists on a session's page
+
+**Absent (4)** and **Tell the students (12)** are `ContactListCard`s above the page's columns: a title with the count, one sentence, a row for each student (name, code, Contact). The first 12 show, the rest open under **Show all**.

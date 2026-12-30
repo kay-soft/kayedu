@@ -204,6 +204,7 @@
     "classes": "Classes",
     "assessments": "Exams & homework",
     "students": "Students",
+    "followUp": "Follow up",
     "teachers": "Teachers",
     "analytics": "Analytics",
     "expenses": "Expenses",
@@ -3286,6 +3287,7 @@
         "teacher_manage": "Manage teachers",
         "teacher_delete": "Delete teachers",
         "student_manage": "Manage students",
+        "student_followUp": "Follow up with students",
         "student_delete": "Delete students",
         "student_promote": "Promote students",
         "student_block": "Block students",
@@ -3433,6 +3435,7 @@
   },
   "CenterDashboard": {
     "title": "{center}",
+    "followUp": "{count, plural, one {{countText} student} other {{countText} students}} to follow up",
     "subtitle": "Today at a glance.",
     "today": {
       "title": "Today",
@@ -9953,6 +9956,154 @@
       "more": "{count, plural, one {Show # more} other {Show # more}}"
     }
   },
+  "FollowUp": {
+    "title": "Follow up",
+    "subtitle": "{count, plural, =0 {Nobody to call today.} one {{countText} student to call today.} other {{countText} students to call today.}}",
+    "awayUnknown": "This branch shows staff a shorter history than {days} days, so students who stayed away for {days} days can't be listed here. The owner can change this in Settings.",
+    "listTitle": "Whom to call",
+    "listDescription": "Absent {absences} times in a row, not seen for {days} days, or homework not done {homework} times in a row. The longest away comes first.",
+    "noMatches": "Nobody on the list matches these filters",
+    "noMatchesHint": "Try another reason, class or teacher.",
+    "clearFilters": "Clear filters",
+    "empty": "Nobody to call",
+    "emptyHint": "Students appear here when they keep missing sessions, stay away, or don't do their homework.",
+    "reasons": {
+      "absent": "Absent {countText} times in a row",
+      "away": "Not seen for {countText} days",
+      "homework": "Homework not done {countText} times in a row"
+    },
+    "seen": {
+      "came": "Last came: {date}",
+      "never": "Has not come yet. Joined: {date}",
+      "before": "Has not come since before {date}"
+    },
+    "lastContact": "Contacted {date}: {result}",
+    "filters": {
+      "reason": "Reason",
+      "allReasons": "All reasons",
+      "class": "Class",
+      "allClasses": "All classes",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "reasons": {
+        "absent": "Absent in a row",
+        "away": "Has not come for a while",
+        "homework": "Homework not done"
+      }
+    },
+    "history": {
+      "title": "Contacts",
+      "description": "When this branch called or wrote, and what came of it. Only this branch's staff see it.",
+      "empty": "Nobody has marked a contact yet.",
+      "meta": "{date} · {by}",
+      "unknown": "Someone who left",
+      "more": "Show older contacts ({count})"
+    },
+    "absent": {
+      "title": "Absent ({count})",
+      "description": "Call or write to them. Nothing is sent by itself."
+    },
+    "tell": {
+      "title": "Tell the students ({count})",
+      "cancelled": "This session is cancelled. These students expected it. The message is ready for each one.",
+      "moved": "This session moved to {date} at {time}. These students expected it. The new time is in the message."
+    },
+    "more": "Show all ({count})"
+  },
+  "ContactWindow": {
+    "button": "Contact",
+    "buttonFor": "Contact {name}",
+    "title": "Contact {name}",
+    "description": "The app sends nothing. You send the message from your own WhatsApp.",
+    "close": "Close",
+    "loading": "Loading the numbers",
+    "retry": "Try again",
+    "noPhone": "No phone on this record",
+    "noPhoneHint": "Add the parent's or the student's number to contact them from here.",
+    "addPhone": "Add a phone",
+    "parentUsesApp": "This parent uses KayEdu, but their number is not on this record.",
+    "to": "To whom",
+    "about": "What about",
+    "language": "Message language",
+    "languages": {
+      "ar": "العربية",
+      "en": "English"
+    },
+    "message": "Message",
+    "messageHint": "You can change it before you send it.",
+    "whatsApp": "Open WhatsApp",
+    "call": "Call",
+    "people": {
+      "parent": "Parent",
+      "parentAlt": "Parent's second number",
+      "student": "Student"
+    },
+    "topics": {
+      "absentOnce": "Absent once",
+      "absentSeveral": "Absent several times",
+      "away": "Has not come for a while",
+      "homeworkNotDone": "Homework not done",
+      "sessionCancelled": "Session cancelled",
+      "sessionMoved": "Session moved",
+      "bookingMissed": "Booked and did not arrive",
+      "own": "Write your own"
+    },
+    "results": {
+      "WILL_COME": "Will come",
+      "NO_ANSWER": "No answer",
+      "STOPPED": "Stopped",
+      "OTHER": "Other"
+    },
+    "errors": {
+      "forbidden": "You can't do this here.",
+      "notFound": "This student wasn't found.",
+      "pickBranch": "Pick one branch first.",
+      "tooLong": "Keep the note to 300 characters.",
+      "lost": "The numbers didn't load. Check your connection."
+    },
+    "mark": {
+      "button": "Contacted",
+      "buttonFor": "{name} was contacted",
+      "title": "{name} was contacted",
+      "description": "The student leaves the Follow up list until something new happens.",
+      "notByItself": "Nothing is marked by itself. When you are done, write down what came of it.",
+      "open": "Mark as contacted",
+      "note": "Note",
+      "noteHint": "Up to {max} characters. Only this branch's staff see it.",
+      "result": "What came of it?",
+      "saved": "Saved."
+    },
+    "stopped": {
+      "title": "Saved. Remove the student from a class?",
+      "body": "{name} is still in these classes. Open one to remove the student. Nobody was removed.",
+      "askManager": "If {name} is still in a class, ask a manager to remove the student there. Nobody was removed."
+    }
+  },
+  "ContactMessages": {
+    "greeting": {
+      "parent": "Hello, this is {sender}.",
+      "student": "Hello {name}, this is {sender}."
+    },
+    "noSubject": "class",
+    "parent": {
+      "absentOnce": "{name} was absent from the {subject} session on {date} at {time}. Is everything all right?",
+      "absentSeveral": "{name} was absent from the last {countText} {subject} sessions. Is everything all right?",
+      "away": "{since, select, date {We have not seen {name} since {date}.} other {We have not seen {name} for a while.}} Is everything all right?",
+      "homeworkNotDone": "{name} did not do the {subject} homework the last {countText} times. Could you please check on it before the next session?",
+      "sessionCancelled": "{name}'s {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
+      "sessionMoved": "{name}'s {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
+      "bookingMissed": "{name} had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?"
+    },
+    "student": {
+      "absentOnce": "You were absent from the {subject} session on {date} at {time}. Is everything all right?",
+      "absentSeveral": "You were absent from the last {countText} {subject} sessions. Is everything all right?",
+      "away": "{since, select, date {We have not seen you since {date}.} other {We have not seen you for a while.}} Is everything all right?",
+      "homeworkNotDone": "You did not do the {subject} homework the last {countText} times. Please do it before the next session.",
+      "sessionCancelled": "Your {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
+      "sessionMoved": "Your {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
+      "bookingMissed": "You had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?"
+    }
+  },
   "BeforeSession": {
     "title": "Before this session",
     "todayTitle": "Before today's sessions",
@@ -10231,6 +10382,7 @@
             [
               "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date. If you gave no grade or system and a center's record is linked to your account, that center's are copied to your account. You can change them.",
               "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
+              "At each branch: when the branch called or wrote to you or your parent, what came of it, and a short note it may add. We do not keep the message.",
               "Your classes, sessions, attendance, bookings and requests.",
               "Payments, discounts, refunds, and the workbooks and code cards you bought.",
               "Your answers in exams and homework, your marks and your teacher's comments. For homework in your notebook: whether it was done, partly done or not done, as the teacher or the branch ticked it.",
@@ -10279,7 +10431,7 @@
           "title": "Who can see it",
           "blocks": [
             [
-              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
+              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions. The branch's notes about its calls are read by its own staff only: not by students, parents, teachers or another branch. If a parent has an account and their number is not on the branch's record, the branch is told that the parent uses KayEdu, not the number.",
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
@@ -10320,7 +10472,7 @@
               "Vercel: runs the website, in Frankfurt, Germany, and delivers its pages from servers in other countries too.",
               "Cloudinary: photos, logos, signatures, student cards and pictures of transfers to KayEdu, on its own servers outside Egypt.",
               "Google (Gmail): KayEdu's own mailbox. It receives the email you send us, and our answer.",
-              "WhatsApp (Meta): when KayEdu writes to a center's owner or a teacher with Premium about a payment, their mobile number and the message."
+              "WhatsApp (Meta): when KayEdu writes to a center's owner or a teacher with Premium about a payment, their mobile number and the message. And when someone at a branch, or a private teacher, presses “Contact”: KayEdu opens their own WhatsApp with the parent's or the student's number and a ready message, and they send it themselves."
             ],
             "We plan to use these later. They receive nothing today:",
             [
@@ -10649,7 +10801,7 @@
     "preparing": "Preparing the file…",
     "done": "The file is in your downloads. Keep it somewhere safe.",
     "aboutTitle": "What is in the file",
-    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, notebook homework, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
+    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, notebook homework, contacts with students and parents, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
     "leftOut": "Not in the file:",
     "leftOutItems": {
       "accounts": "whether someone has a KayEdu account",
@@ -10682,6 +10834,7 @@
       "sessions": "Sessions",
       "attendance": "Attendance",
       "homework": "Notebook homework",
+      "contacts": "Contacts",
       "payments": "Payments",
       "expenses": "Expenses",
       "workbooks": "Workbooks",
@@ -10796,7 +10949,10 @@
       "methodAfter": "Method after",
       "correctionReason": "Reason for the correction",
       "rowRef": "Record reference",
-      "defaultSubject": "Default subject"
+      "defaultSubject": "Default subject",
+      "contactedAt": "Contacted on",
+      "contactResult": "Result",
+      "contactedBy": "Contacted by"
     },
     "days": {
       "0": "Sunday",
@@ -10885,6 +11041,12 @@
         "PARTLY": "Partly",
         "NOT_DONE": "Not done",
         "none": "Not checked"
+      },
+      "contactResult": {
+        "WILL_COME": "Will come",
+        "NO_ANSWER": "No answer",
+        "STOPPED": "Stopped",
+        "OTHER": "Other"
       }
     }
   },
@@ -11320,6 +11482,10 @@
     "student_consent__notNeeded": "{who} noted that <a>{r}</a> needs no guardian's consent",
     "student_consent__received": "{who} recorded the guardian's consent of <a>{r}</a>: {method}",
     "student_consent__removed": "{who} removed the guardian's consent of <a>{r}</a>",
+    "student_contact": "{who} contacted <a>{r}</a>",
+    "student_contact__willCome": "{who} contacted <a>{r}</a>: will come",
+    "student_contact__noAnswer": "{who} tried to contact <a>{r}</a>: no answer",
+    "student_contact__stopped": "{who} contacted <a>{r}</a>: stopped coming",
     "student_create": "{who} registered the student <a>{r}</a>, code {code}",
     "student_create__linked": "{who} registered the student <a>{r}</a>, who already has an account, code {code}",
     "student_create__import": "{who} registered the student <a>{r}</a> from a file, code {code}",

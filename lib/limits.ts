@@ -101,6 +101,16 @@ export const PASSWORD_RESET_VISIT_MINUTES = 60;
  */
 export const PHONE_QUESTION = { undoDays: 7, repeats: 2, repeatDays: 30 } as const;
 
+/**
+ * ADD3 (D-ADD3-1): when a student is on a branch's **Follow up** page.
+ * `absencesInARow` — absent this many times in a row in one class. `awayDays` —
+ * did not come to anything at the branch for this many days, although their
+ * class had sessions. `notDoneInARow` — notebook homework ticked "Not done" this
+ * many times in a row in one class. Fixed here, not on /admin/limits: they
+ * decide whom staff call, and protect nothing.
+ */
+export const FOLLOW_UP = { absencesInARow: 2, awayDays: 21, notDoneInARow: 2 } as const;
+
 export const LIMITS = {
   // Sign-in, sign-up and the confirmation email — per email and per client IP (SEC-2a).
   signInPerEmail: guard("signIn", "email", 10 * MINUTE, 10),

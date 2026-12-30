@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { setStudentActiveAction } from "@/app/[locale]/(center)/students/actions";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { Ltr } from "@/components/shared/ltr";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { FormMessage } from "@/components/shared/form-message";
@@ -98,8 +99,9 @@ export function StudentRow({
       </div>
 
       {/* UI1: a rare verb stays quiet and small, on the card's last line beside the status. */}
-      <div className="flex shrink-0 justify-end tbl:w-36">
-
+      <div className="flex shrink-0 items-center justify-end gap-1 tbl:w-44">
+        {/* ADD3: the page behind `student.manage` shows this phone already; the numbers come on a press. */}
+        {canManage ? <ContactButton studentProfileId={student.studentProfileId} name={student.name} icon /> : null}
         {canManage ? (
           student.active ? (
             // Deactivating asks first (docs/04 §14.6); activating is one tap.

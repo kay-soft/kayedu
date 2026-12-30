@@ -47,6 +47,7 @@
     "check:rooms": "node scripts/with-env.ts scripts/rooms-check.ts",
     "check:schedule": "node scripts/with-env.ts scripts/schedule-check.ts",
     "check:homework": "node scripts/with-env.ts scripts/homework-check.ts",
+    "check:follow-up": "node scripts/with-env.ts scripts/follow-up-check.ts",
     "check:class-periods": "node scripts/with-env.ts scripts/class-periods-check.ts",
     "check:one-off-sessions": "node scripts/with-env.ts scripts/one-off-sessions-check.ts",
     "check:class-creation": "node scripts/with-env.ts scripts/class-creation-check.ts",
