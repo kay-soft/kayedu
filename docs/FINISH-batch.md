@@ -1,6 +1,6 @@
 # FINISH batch: a few last fixes, four useful additions, then the full check (29 Dec 2026)
 
-One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to FIX2 are done (30 Dec 2026). Merge to `main` after ADD7, so that the founder can test on Vercel, and again after FINAL.
+One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> ADD8 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to ADD4 are done (30 Dec 2026). After ADD8 the docs go to the Claude Project and the reviewer checks FIX2 to ADD8. Then merge to `main`, so that the founder can test on Vercel, then SEED and FINAL, and merge again.
 
 | Prompt | What it gives | Can be skipped? |
 |---|---|---|
@@ -11,8 +11,9 @@ One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> F
 | ADD4 | A report for the parent, as a picture, on paper or by WhatsApp | Yes |
 | FIX2 | Hard limits on codes, a daily tracker, the whole last month in the parent's report | No |
 | ADD5 | Online homework and exams that are required to enter the next session: a warning at the door | Yes |
-| ADD6 | A teacher's private students, part 1: the center never gets their contacts | Only together with ADD7 |
+| ADD6 | A premium teacher's private students, part 1: the center never gets their contacts | Only together with ADD7 |
 | ADD7 | Part 2: accounts, contact, and becoming the center's | Only together with ADD6 |
+| ADD8 | Fast attendance: names only, for a session of today, and a quick session | Yes |
 | SEED | A full demo center: many sessions, students and teachers, nothing at 0 | No |
 | FINAL | The one full check. **It replaces BUG-FINAL in `docs/BUGS-batch.md`** | No |
 
@@ -259,30 +260,33 @@ Some teachers will not give a center their students' phone numbers: they fear th
 1. **The wall: the number is not on the center's record at all.** It is not "hidden". A new table holds the teacher's own copy of the contact: the teacher, the student's record at the branch, both names, phone, second phone, email, the parent's names and phones. The branch's `StudentProfile` keeps all its contact columns empty, and so does the `User` behind it when it has no login.
    - **One file** reads and writes that table. It asks for the teacher himself, or his assistant with `students.phones`. No branch reader, export, search, print, notice, audit row or error may import it. A static test holds this, and a second test looks for the number in everything the branch receives (ADD7, decision 10).
    - The database refuses a branch-side mistake where it can. Say in the log what it can and cannot hold.
-   - It is **free**: no premium.
-2. **The right to do it.** It is off for every teacher at every branch.
-   - The teacher asks: on his Branches page, **Bring my own students**, a request like a class or a session, with a note. It has its own type and its own tab in **Approvals**. Whoever answers class requests answers it: Allow or Decline. He gets a notice. Withdraw works, one waiting request for each branch.
-   - Staff can also switch it on or off on the teacher's own page, without a request. **The center allows the teacher once, not each student.**
-   - Switched off: he can add no more. The students already there stay as they are, and stay private.
+   - It is **premium** (decision 2).
+2. **The right to do it needs two things at once: the teacher has premium now, and this branch allows him.** It is off for every teacher at every branch. One function answers it, asked inside every write, never only on the page.
+   - The teacher asks: on his Branches page, **Bring my own students**, a request like a class or a session, with a note. It has its own type and its own tab in **Approvals**. Whoever answers class requests answers it: Allow or Decline. He gets a notice. Withdraw works, one waiting request for each branch. Without premium he sees what it is, with `ContactKayEduLink`, and cannot send it, also by a direct call.
+   - Staff can also switch it on or off on the teacher's own page, without a request. For a teacher without premium it cannot be switched on: "This needs a premium teacher." A waiting request of a teacher whose premium ended cannot be allowed until he renews. **The center allows the teacher once, not each student.**
+   - **When his premium ends, the right is on hold, not lost.** He cannot add private students in any way, his links stop working, and he cannot edit contacts. When he renews, everything works again **without asking the branch again**. The branch's answer is kept, and "on hold" is worked out when it is read: no job.
+   - Switched off, by the branch or by himself: he can add no more.
+   - **In both cases the students already there stay as they are and stay private.** They are checked in, pay and are settled as before. He still opens his list, contacts them, downloads it and deletes from it. Ending premium never gives the branch a number. His assistant's access ends with the premium, as everywhere.
+   - Add it to the premium features on Plans, Account and What is KayEdu.
    - Only for an active teacher of that branch. `student.manage.own` (BUG5) is still needed on top.
-3. **Adding them, always into his own class or session at that branch.** In **Add a student**, a switch **Private student: the center will not get the contact details**, on at first for a teacher who has the right.
+3. **Adding them, always into his own class or session at that branch.** In **Add a student**, a switch **Private student: the center will not get the contact details**, on at first for a teacher who has the right, and not shown to anyone else.
    - **By hand:** both names, phone, grade and system. The parent's phone if he wants.
    - **From his own lists:** tick many from his private workspaces, and from the private students he already brought to another branch. Only contacts that are his own: never a number that belongs to a center. His other branches are never named to this one.
    - **From Excel:** the existing import with its preview, for one class, at most 500 rows.
    - **By a link** for one of his classes at the branch, 1 day or 7 days, built on AA10's registration link. The student signs in or signs up, sees the teacher, the class and the branch, and presses **Join**. The page says: "The center gets your name and grade. Your number goes to your teacher only." A link can be switched off.
    - The branch's rules hold: seats, blocks, the grade and system question, clashes, the limits on adds. One form adds one student. The branch gets one notice for each act ("Mr Ahmed added 40 students to Physics, Grade 11"), not one for each student.
 4. **The same student is one record.** The typed phone is compared with this branch only.
-   - **On the branch's own record:** use that record, and add her to his class. She stays the center's, and he reads "Already a student of this center". Nothing private is made.
+   - **On the branch's own record:** use that record, and add her to his class. She stays the center's, and his own copy of the contact is kept for him like any other. He reads only "Added". He is **not** told that the center has her number.
    - **On a private record at this branch, his own or another teacher's:** use that record. Each teacher keeps his own contact, and neither learns the other's number or name.
    - **No phone match, but the same name and grade as an active student there:** the student is added, and the branch sees **Same name** on both. The teacher is not told.
-5. **What the branch can do:** find them by name, code or card, check in, take money, sell, print the card, enrol, block, edit names, grade and system, print the parent's report. Nothing in the queue is slower or different. Beside the name: **Private student of Mr Ahmed**. Where a phone would be: "Mr Ahmed contacts this student."
+5. **What the branch can do:** find them by name, code or card, check in, take money, sell, print the card, enrol, block, edit names, grade and system, print the parent's report. Nothing in the queue is slower or different. **The branch works with his classes as with any other:** it enrols its own students in them, books single sessions, and adds or removes private students, all by today's rules. A student the branch adds itself is an ordinary student of the center, and he sees no phone of hers. Beside a private student's name: **Private student of Mr Ahmed**. Where a phone would be: "Mr Ahmed contacts this student."
 6. A search by phone number never finds a private student for the branch, and gives the same answer as a number nobody has.
 7. Attendance, payments, cuts and settlements work exactly as today. No money code changes.
 
 **MIGRATION:** `add6_private_students`, additive, RLS on. No existing student becomes private.
-**OLD -> NEW allowed:** "a registration link exists only in a private workspace" (AA10) -> "also for a class of a teacher with this right". "A teacher at a branch sees no phones" -> "except the contacts that are his own". The request types and the Approvals tabs gain one. "A new student at a branch needs a phone" -> "not a private one".
-**GATES (local):** a new `check:private-students` (register its fixtures), `check:security`, `check:isolation`, `check:permissions`, `check:teacher-portal`, `check:approvals`, `check:people`, `check:enrollment`, `check:class-creation`, `check:reception`, `check:workspaces`, `check:assistants`, `check:notifications`, `check:export`, `check:audit-retention`, `check:settlements`, `check:payments`.
-**CASES TO ADD:** without the right, after it was switched off in another window, and at another branch, by page and by direct call; every match in decision 4, by hand, by Excel and by link; two teachers with the same student at the same moment; a teacher asks for somebody else's contact by id; an assistant with and without `students.phones`; a payment and a settlement for a private student equal those of a normal one to the piastre; the link used by a student who is already there, is blocked, or when the class is full.
+**OLD -> NEW allowed:** "a registration link exists only in a private workspace" (AA10) -> "also for a class of a teacher with this right". "A teacher at a branch sees no phones" -> "except the contacts that are his own". The request types and the Approvals tabs gain one. "A new student at a branch needs a phone" -> "not a private one". The list of what asks for premium gains this.
+**GATES (local):** a new `check:private-students` (register its fixtures), `check:security`, `check:isolation`, `check:permissions`, `check:teacher-portal`, `check:approvals`, `check:people`, `check:enrollment`, `check:class-creation`, `check:reception`, `check:workspaces`, `check:assistants`, `check:notifications`, `check:export`, `check:audit-retention`, `check:settlements`, `check:payments`, `check:admin`, `check:public`.
+**CASES TO ADD:** a teacher without premium, by page and by direct call: ask, be allowed, add in each way, use an old link; premium that ends between opening the form and saving, and its renewal; what still works on hold; the branch enrols and books its own students in his class; without the right, after it was switched off in another window, and at another branch, by page and by direct call; every match in decision 4, by hand, by Excel and by link; two teachers with the same student at the same moment; a teacher asks for somebody else's contact by id; an assistant with and without `students.phones`; a payment and a settlement for a private student equal those of a normal one to the piastre; the link used by a student who is already there, is blocked, or when the class is full.
 **DOCS:** besides the usual, `CLAUDE.md` rule 4, the Privacy page, and `docs/13` with a question for the lawyer: who is responsible for these students' data and for a guardian's consent, the teacher or the center?
 **COMMIT:** `feat(teacher): a teacher brings his own private students to a center`
 
@@ -310,22 +314,55 @@ ADD6 is committed. READ FIRST: the same, ADD6's section of the log, `lib/db/fami
    - **The student herself**, signed in, asks to join or books something of **another** teacher at this branch. As for any center, her number goes with it, and the window tells her so. Joining another class of the same private teacher does not do this.
    
    Staff enrolling her in another teacher's class is allowed, and by itself gives the center **no** number. The window then asks for her number, and it can be skipped. **The app never copies the teacher's contact to the center, in any case.** The center is never told whether its number is the same as his.
-7. After that she is a normal student of the center: Contact, Follow up, search by phone, export. The code, card and history are the same. The teacher keeps his own copy, and gets one notice: "The center now has its own contact for Sara", without the reason or the class. If the center's number is deleted later, she does not become private again.
+7. After that she is a normal student of the center: Contact, Follow up, search by phone, export. The code, card and history are the same. The teacher keeps his own copy. **He is not told, and nothing of his shows it:** no notice, no label, no changed word, no different answer, on any page, in his Excel file, or for his assistant (the founder's decision). If the center's number is deleted later, she does not become private again.
 8. **The center's Students page** gains two filters, **Teacher** (of his classes) and **Class**, and **Private students**, alone or together, kept in the address. With a filter on, whoever may manage students can tick many and choose:
    - **Remove from class**, for the class or teacher in the filter
    - **Deactivate**, or **Delete** those who never attended, booked or paid. Whoever has history is only deactivated, because money and attendance records must stay. One confirmation says how many of each, before anything happens.
    - Deactivating a student who is also in another teacher's class is named in that confirmation.
    Up to 500 at a time, safe to press twice, with one audit row for each student, ids only.
-9. **The teacher's own list.** On his Students page, **My private students**, from every branch: names, contacts, branch, class, private or "also the center's". Search, edit his copy, download as Excel. **It stays his** when his right is switched off, when he leaves the branch, and when the center deletes the student. Then only the contact is there: nothing new from the branch. He can delete a contact himself. Editing the phone follows decision 3.
+9. **The teacher's own list.** On his Students page, **My private students**, from every branch: names, contacts, branch and class. It never says whether the center has a number of its own. Search, edit his copy, download as Excel. **It stays his** when his right is switched off, when he leaves the branch, and when the center deletes the student. Then only the contact is there: nothing new from the branch. He can delete a contact himself. Editing the phone follows decision 3.
 10. **The test that matters most.** For a branch with private students whose phones, emails and parents are known to the test, open **every page, print, Excel file, search, notice, error and Server Action answer** of the Owner, Manager, Receptionist, Accountant, another teacher, his assistant, and KayEdu in support mode. Look for each number in every way it can be written, for each email and for each parent's name. Nothing may be found. A new page of the branch must fall under this test by itself.
-11. **Say it honestly,** to the teacher where he adds them, and on the Privacy page: the center sees the student's name, grade, attendance and payments, and KayEdu's own admins can see contact details for support. The center can still ask a student for her number in person.
+11. **Say it honestly,** to the teacher where he asks for the right and where he adds them, and on the Privacy page: KayEdu does not give the center the contacts he types. The center can still have a number of its own, from the student or the parent, **and he is not told when it does**. The center sees the student's name, grade, attendance and payments, and KayEdu's own admins can see contact details for support.
 
 **MIGRATION:** `add7_private_accounts` only if needed, additive.
 **OLD -> NEW allowed:** "only a number on a branch's own record asks That's me or My child" -> decisions 1 to 3. "The Account card shows the login's email" -> "not for a private student". "Contact is on every student" -> decision 5.
 **GATES (local):** `check:private-students`, `check:phone-match`, `check:parent`, `check:security`, `check:isolation`, `check:people`, `check:account`, `check:follow-up`, `check:student-portal`, `check:teacher-portal`, `check:assistants`, `check:workspaces`, `check:reception`, `check:enrollment`, `check:export`, `check:report`, `check:notifications`, `check:permissions`, `check:filters`, `check:phone-verification`, `check:audit-retention`, `check:visibility`.
-**CASES TO ADD:** decision 3 before and after she joins another class, with the number changed in between, for the student and for a parent, on every parent page; each way in decision 6, and each thing that looks like one and is not; staff type a brother's number (No, not the same person); two private teachers, and she becomes the center's: both are told, neither learns of the other; the center types the number while she presses That's me; a number released by KayEdu; the right switched off; the teacher leaves; bulk remove with a mix of new, attended, paid and shared students, pressed twice.
+**CASES TO ADD:** decision 3 before and after she joins another class, with the number changed in between, for the student and for a parent, on every parent page; each way in decision 6, and each thing that looks like one and is not; staff type a brother's number (No, not the same person); two private teachers, and she becomes the center's: neither is told, neither learns of the other, and everything the two teachers receive is the same before and after, word for word; the center types the number while she presses That's me; a number released by KayEdu; the right switched off; premium ended and renewed; the teacher leaves; bulk remove with a mix of new, attended, paid and shared students, pressed twice.
 **DOCS:** besides the usual, the backlog: one combined record when the same person is there twice under two numbers.
 **COMMIT:** `feat(people): private students link, are contacted by their teacher, and can become the center's`
+
+---
+
+# ADD8: fast attendance
+
+- **MODEL:** Opus · **EFFORT:** xhigh · **ID:** ADD8
+
+## GOAL
+A teacher walks in once with his students, or a teacher will not give any details. The desk picks the session, types **names only**, takes the money and goes on. It will not happen often, and it must take seconds. These people are **not** students of the center: no code, card, phone, account or parent, and they are never in the Students list.
+
+## READ FIRST
+`CLAUDE.md` rules 1, 2, 3 and 7, `lib/db/payments.ts`, `lib/db/attendance.ts`, the desk (`docs/04` §14.5, §18), the session's page, its receipt and prints, `lib/db/settlements.ts`, `lib/db/analytics.ts`, `lib/db/center-export.ts`, the walk-in of a workbook sale (Y13), R5's one-time session, ADD3, ADD4 and ADD5.
+
+## DECISIONS
+1. **Fast attendance**, a button on the Reception desk. It lists today's sessions that can take a check-in now, by the desk's own rule. Also a button on such a session's page. For whoever has the desk's rights to check in and to take a payment, no new permission.
+2. **One field: the name.** One line, in Arabic or English, 2 to 80 characters. Enter adds it and the field is empty again. **Add many** takes a pasted list, one name on each line, at most 100, with a look before saving. The same name twice in one session is asked about, not refused.
+3. **The money is real.** Each name takes the session's price, with a payment method that stays chosen, or **Not paid**, exactly as the desk allows today. It goes through the **same** payment writer: frozen price, cut, shares, method, session discount and audit row. So the receipt, Pay teacher, Analytics, "Money by payment method", void, refund and a corrected method all work, and their totals agree to the piastre. A session with 10 students and 10 fast names earns what 20 students would. No second way to record money.
+4. **How it is stored.** A fast name belongs to one session of one branch. First list every reader of attendance and payments that needs a student. Preferred: the attendance row, and its payment, name **either a student or a fast name, exactly one**, held by a database CHECK, so that the type checker shows every place that must decide. A hidden student record is the worse choice, because a forgotten filter would put them in a list. If the list shows that the preferred way is not safe, choose another and say why in the log.
+5. **On the session's page and on paper** they are a group of their own, **Fast attendance (12)**, with name, paid or not, method, and the same void and refund. A name can be corrected until the session closes. Adding by mistake: void the payment, if there is one, then remove the name, by the same rights and reasons as the desk.
+6. They are **Present**. They are never expected, Late or Absent. They take a seat, and the desk warns when the room is full, as today.
+7. **Names from last time.** For the class's session before this one, or this teacher's last one-time session at the branch, its fast names are offered with a tick, inside the data window. Each session still makes its own rows. Nothing joins the same name over two sessions.
+8. **Quick session.** From the same page, whoever may create sessions can press **Quick session**: teacher, room, start (now), length, price and the branch's part. Everything else is optional or has a sensible value. The usual warnings stay: clash, opening hours, seats. The teacher can be **new, with a name only** in both languages, no phone and no login. He is an ordinary teacher record without a phone, so Pay teacher works, and his details can be added later. After saving, Fast attendance is open on that session.
+9. **Never:** in Students, the desk's search, enrolments, promotion, Follow up, Contact, reports for parents, ratings, exams, ADD5's question, "Is this you?", notices, or any count of students. Analytics shows one line, "Fast attendance: 12 people, EGP 1,200", already inside the totals. The Owner's export marks them in the attendance and payment sheets.
+10. The session's teacher and his assistant see the names as they see a roster. No other teacher does.
+11. A name typed here never becomes a student by itself, and there is no button for it now. Write it in the backlog, with fast attendance in a private workspace.
+
+**MIGRATION:** `add8_fast_attendance`, additive, RLS on. Any column that becomes nullable gets a CHECK. The counts and money totals of existing rows are the same before and after, on staging and on dev.
+**OLD -> NEW allowed:** "every attendance row and payment has a student" -> "a student or a fast name, exactly one". "A new teacher needs a phone" -> "not in Quick session". Nothing else about money.
+**GATES (local):** a new `check:fast-attendance` (register its fixtures), `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:one-off-sessions`, `check:export`, `check:permissions`, `check:isolation`, `check:security`, `check:visibility`, `check:people`, `check:student-portal`, `check:teacher-portal`, `check:parent`, `check:ratings`, `check:follow-up`, `check:report`, `check:required`, `check:private-students`, `check:workbooks`, `check:workspaces`, `check:schedule`, `check:rooms`, `check:audit-retention`, `check:admin`.
+**CASES TO ADD:** the money of a mixed session against the same session with students only, through receipt, Pay teacher, Pay all, Analytics and the export; paid, not paid, voided, refunded, a corrected method, a session discount, a changed cut on an open session (AA6); a closed session refuses a new name; the same list sent twice adds it once; 100 names; two people at the desk at once; KayEdu in support mode; another branch's session by a direct call; no fast name in any list, search or count of decision 9.
+**LOOK AT IT:** for this prompt only, the desk, Fast attendance, Quick session and the session's page in a headless browser on a throwaway local database: 375 and 1366, English and Arabic.
+**DOCS:** besides the usual, `docs/01`, `CLAUDE.md` rule 2 or 4, the Privacy page and `docs/13` (names of people who have no record here).
+**COMMIT:** `feat(reception): fast attendance with names only, and a quick session`
 
 ---
 
@@ -363,7 +400,8 @@ The founder signs in, opens any page of any role, and sees a busy, believable ce
    - **People:** ratings for every teacher, families, guardian consent given and missing, a student with a new number, someone waiting for "Is this you?", inactive and blocked students.
    - **Follow up (ADD3):** students for each reason, some contacted, with a history. **Notices** for every role, the parent's included (ADD2). A month that makes a good **report** (ADD4).
    - **Required to enter (ADD5):** one that closed before today's session, with students who did it, did not, joined late, and have no account. Past sessions with somebody let in anyway and somebody not let in.
-   - **Private students (ADD6, ADD7):** a teacher at Maadi with about 40 of them in two classes: linked and not linked, one in another teacher's class and still private, one who became the center's, one with the same name as a center's student. One more teacher whose request to bring his own students is waiting in Approvals.
+   - **Private students (ADD6, ADD7):** a premium teacher at Maadi with about 40 of them in two classes: linked and not linked, one in another teacher's class and still private, one who became the center's, one with the same name as a center's student. One more teacher whose request to bring his own students is waiting in Approvals, and one whose premium ended, on hold, with 10 private students who still come.
+   - **Fast attendance (ADD8):** two past sessions and one of today with fast names, paid by different methods, one not paid, one voided. One quick session with a teacher who has a name only.
    - **Code limits (FIX2):** 30 days of counts for the tracker. Counts only: the seed sends nothing.
    - **KayEdu's own admin:** several months of subscription payments with receipts, a proof waiting, a trial, a yearly premium, one that ends soon and one that ended.
    Go through the BUGS log and this batch. Any feature that is missing from this list gets an example too.
@@ -375,7 +413,7 @@ The founder signs in, opens any page of any role, and sees a busy, believable ce
 | `manager.demo@`, `receptionist.demo@`, `accountant.demo@` | Maadi |
 | `teacher.demo@` | Premium (yearly), the busiest teacher, at both branches, with a full private workspace and two assistants |
 | `teacher.free@` | A teacher without premium, at Maadi |
-| `teacher.private@` | The teacher with private students at Maadi |
+| `teacher.private@` | Premium, with private students at Maadi |
 | `assistant.demo@` | Co-teacher of `teacher.demo` |
 | `student.demo@` | Four classes, results, homework, purchases |
 | `parent.demo@` | Three children: one doing well, one often absent, one at both branches |
@@ -394,7 +432,7 @@ For this prompt only: seed a **throwaway local Postgres** twice (the second time
 **OLD -> NEW allowed:** counts of the whole platform (admin totals, lists on Explore and Discover, the number of seeded accounts) and the order of such lists, because there is one more center. Nothing about money, permissions, isolation, reveal rules or audit. List each one in the log.
 **MIGRATION:** none.
 **NEVER:** seed, wipe or write to staging or dev in this prompt.
-**GATES (local):** the seed twice, `seed:verify`, `check:analytics`, `check:settlements`, `check:payments`, `check:isolation`, `check:schedule`, `check:follow-up`, `check:homework`, `check:report`, `check:required`, `check:private-students`, `check:permissions`, `check:admin`, `check:public`.
+**GATES (local):** the seed twice, `seed:verify`, `check:analytics`, `check:settlements`, `check:payments`, `check:isolation`, `check:schedule`, `check:follow-up`, `check:homework`, `check:report`, `check:required`, `check:private-students`, `check:fast-attendance`, `check:permissions`, `check:admin`, `check:public`.
 **COMMIT:** `feat(seed): a full demo center with every feature`
 
 ---
@@ -429,7 +467,7 @@ You may seed STAGING once. Before it, print the target and check that it is the 
 
 ## REPORT, at the top of `docs/batch-BUGS-log.md`
 - Real numbers: passed, failed, skipped and why, not run.
-- One table: the 44 notes, BUG1B, BUG10, SUB, SUB2, FULL, FIX1, FIX2, ADD1 to ADD7 and SEED: done, partly or not done.
+- One table: the 44 notes, BUG1B, BUG10, SUB, SUB2, FULL, FIX1, FIX2, ADD1 to ADD8 and SEED: done, partly or not done.
 - Bugs found and fixed. Everything that needs approval.
 - The **20 most useful manual checks**, the money ones first.
 - `docs/16-go-live.md` brought up to date: what is still missing before a real center, in order, and who does it.
