@@ -44,6 +44,8 @@ import {
 import { contactLinkCases } from "./lib/bug6-cases.ts";
 import { accountTabRuleCases, homeScreenCases } from "./lib/bug9-cases.ts";
 import { signUpAgreementCases } from "./lib/go1-cases.ts";
+// ADD2 — the four switches of Family.
+import { topicSwitchCases } from "./lib/add2-cases.ts";
 import { readSource } from "./lib/source.ts";
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -679,6 +681,7 @@ signUpAgreementCases(check);
 contactLinkCases(check);
 accountTabRuleCases(check);
 homeScreenCases(check);
+topicSwitchCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} account check(s) failed.`);

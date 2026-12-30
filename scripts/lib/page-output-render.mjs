@@ -21,6 +21,7 @@ globalThis.prisma = gate.prisma;
 
 const url = (path) => pathToFileURL(join(ROOT, path)).href;
 const { FORMATS } = await import(url("lib/i18n/formats.ts"));
+gate.messages = messages;
 gate.translator = (namespace) => {
   const { locale } = gate;
   return createTranslator({ locale, messages: messages[locale], namespace: typeof namespace === "string" ? namespace : namespace?.namespace, formats: FORMATS, timeZone: "UTC" });
@@ -43,7 +44,7 @@ const STAND_INS = {
   "next/link": CLIENT("next/link", ["default"]),
   "next/image": CLIENT("next/image", ["default"]),
   "next-intl": `${G} export const useTranslations = (n) => g.translator(n); export const useLocale = () => g.locale; export const hasLocale = (all, one) => all.includes(one);`,
-  "next-intl/server": `${G} export const getTranslations = async (n) => g.translator(n); export const getLocale = async () => g.locale; export const setRequestLocale = () => {};`,
+  "next-intl/server": `${G} export const getTranslations = async (n) => g.translator(n); export const getLocale = async () => g.locale; export const getMessages = async () => g.messages[g.locale]; export const setRequestLocale = () => {};`,
   "@/lib/i18n/navigation": NAVIGATION + CLIENT("navigation", ["Link"]),
   "@/lib/auth/session": `import { cache } from "react"; ${G} export const getCurrentUser = cache(async () => g.prisma.user.findUnique({ where: { id: g.page.userId } })); export const getAuthUser = async () => null; export const getSessionClaims = async () => ({ sessionId: null, signedInAt: null });`,
 };

@@ -142,6 +142,14 @@ export const getUserCenterRelations = cache(
 export const studentWorkspaceProfilesOnce = cache((userId: string) => studentWorkspaceProfiles(prisma, userId));
 
 /**
+ * The parent's own links and the records they open (`activeChildLinks`), and
+ * whether this account owns a workspace: each read once per request (ADD2). The
+ * shell asks both on every page (`listExperiences`), and so does the bell.
+ */
+export const childLinksOnce = cache((parentUserId: string) => activeChildLinks(prisma, parentUserId));
+export const ownsWorkspaceOnce = cache((userId: string) => ownsAnyWorkspace(prisma, userId));
+
+/**
  * The signed-in platform admin's live support session (Y20), or `null` —
  * read once per request, and only for a platform admin. Past `endsAt` it is
  * simply not live (computed per request, no cron — rule 12).
@@ -198,7 +206,7 @@ export const listExperiences = cache(
         // W7a: effective links only, premium worked out on this request.
         assistantLinks: async (id) => assistantExperienceSources(prisma, id, new Date(), await getLocale()),
         // W8a (D-W38 item 11): owning a workspace gives the Teacher entry.
-        ownsWorkspace: (id) => ownsAnyWorkspace(prisma, id),
+        ownsWorkspace: ownsWorkspaceOnce,
         // W8b (D-W39 item 9): a linked workspace profile gives the Student entry.
         studentInWorkspace: async (id) => (await studentWorkspaceProfilesOnce(id)).length > 0,
       },
@@ -317,7 +325,7 @@ export const getTenantContext = cache(
       // reached some other way (a direct `/teacher/dashboard` URL, say).
       // W8a (D-W38 item 11): unless they own a workspace — then that is home.
       if (experience === "teacher") {
-        return redirectTo((await ownsAnyWorkspace(prisma, user.id)) ? ROUTES.teacherWorkspaces : ROUTES.teacherCenters);
+        return redirectTo((await ownsWorkspaceOnce(user.id)) ? ROUTES.teacherWorkspaces : ROUTES.teacherCenters);
       }
       // Y2 (D-Y02): their own home without a branch — a parent's children, a
       // workspace owner's workspaces — else the hub (as before). This is where
@@ -520,7 +528,7 @@ export async function requireTeacherUser(): Promise<TeacherSession> {
   // experience's `kayedu_center`.
   if (hasTeacherCenter) return { hasCenter: true, workspaceOnly: false, user, relations };
   // W8a: only an account with no branch pays for the workspace read.
-  return { hasCenter: false, workspaceOnly: await ownsAnyWorkspace(prisma, user.id), user, relations };
+  return { hasCenter: false, workspaceOnly: await ownsWorkspaceOnce(user.id), user, relations };
 }
 
 export type StudentSession = {
@@ -588,7 +596,7 @@ export type ParentChildren = {
  */
 export const getParentChildren = cache(async (parentUserId: string): Promise<ParentChildren> => {
   // Z12 (D-Z12): the child's name in the page's language.
-  const [links, locale] = await Promise.all([activeChildLinks(prisma, parentUserId), getLocale()]);
+  const [links, locale] = await Promise.all([childLinksOnce(parentUserId), getLocale()]);
   return {
     options: links.flatMap((link) =>
       link.studentUser.studentProfiles.map((profile) => ({
@@ -621,7 +629,7 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
  */
 export async function homeWithoutBranch(user: Pick<User, "id" | "isPlatformAdmin">): Promise<string> {
   if (user.isPlatformAdmin) return ROUTES.adminCenters;
-  const [children, ownsWorkspace] = await Promise.all([getParentChildren(user.id), ownsAnyWorkspace(prisma, user.id)]);
+  const [children, ownsWorkspace] = await Promise.all([getParentChildren(user.id), ownsWorkspaceOnce(user.id)]);
   if (children.linked.length > 0) return ROUTES.parentHome;
   return ownsWorkspace ? ROUTES.teacherWorkspaces : ROUTES.selectCenter;
 }

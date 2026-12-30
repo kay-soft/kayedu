@@ -24,6 +24,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | SUB2 | Asked for in the chat, 29 Dec 2026 | A receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon, a free trial for one center | `20270106090000_payment_receipts_proofs_trial` | None. Only the count of billing actions, 8 → 10 | done |
 | FIX1 | `docs/FINISH-batch.md`, items 1 to 5 (6 was empty) | Staging caught up; a student never sees a private class's room; new hours say that the online exam stays, and its teacher is told; adding a student warns about what they already have at that time | `20270107090000_fix1_exam_times_kept` | A clash with the student's other classes is asked, for this branch only; approvals 4 and 6 (allowed) | done |
 | ADD1 | `docs/FINISH-batch.md`, ADD1 | Notebook homework: given in a class session, checked in the next with one answer for each student; Before this session; the student and the parent see their own; a permission Check homework; free | `20270108090000_add1_notebook_homework` | The permission lists gain Check homework, the export one sheet (allowed); approval 7 | done |
+| ADD2 | `docs/FINISH-batch.md`, ADD2 | A parent is told of an absence, a homework not done, a result and a changed session, with four switches; a teacher is told once when their homework or exam closes; in the app only | `20270109090000_add2_parent_notices` | "Nothing is sent when it is ticked" is now "one kind of notice, to a parent" (allowed) | done |
 
 ## Needs your approval
 
@@ -1341,3 +1342,81 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **Free in a workspace whose premium has ended** (decision 2). You wrote "free for every teacher", so I took it literally. If a workspace should need premium for this too, it is one condition.
   3. **An assistant follows the teacher's switch for exams** (decision 4). A branch that switched it off for its teachers will see that the teacher gives notebook homework and the assistant there can not.
   4. **"Not done" is what the teacher pressed, and the parent reads it at once.** No notice is sent: that is ADD2.
+
+## ADD2 — Parents are told
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. Four notices for a parent | done | Manual checks 1 to 5 |
+| 2. Only what this parent may see | done | Manual check 6 |
+| 3. One event, one notice; nothing from before | done | Manual checks 2, 7 |
+| 4. The parent chooses | done | Manual check 7 |
+| 5. The teacher is told once | done | Manual check 8 |
+| 6. Nothing outside the app, no job, few questions | done | "Questions to the database" below |
+| 7. "You see these when you open KayEdu." | done | Manual check 7 |
+
+- What changed:
+  - **A parent's bell tells of the child's day**: absent, homework not done, a result is out, a session cancelled or moved. Each says the child's name, the class and the branch, and opens the right page. A result notice never says the score.
+  - **Account → Family has four switches**, all on at first.
+  - **A teacher is told once** when their homework or exam closes: "6 of 24 did not hand it in", or "Everyone handed it in". It opens Results.
+  - **The place where a teacher ticks a notebook** now says that Not done tells the student's parents.
+- Decisions taken (D-ADD2, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD2-1.** A session's new hours count as "moved", as they do for the student.
+  2. **D-ADD2-3.** A switch is kept as "on since this moment". So nothing from before it is told, also when it is switched off and on again. Switched off, what is already in the inbox stays. A change leaves no line in the Audit trail.
+  3. **D-ADD2-4.** Absent is told for a class's ordinary session only: nobody is expected at a revision or an exam session. If the attendance is corrected later, the notice stays as it was told.
+  4. **D-ADD2-5.** Partly tells nobody. A student who opened an online homework counts as having handed it in, as everywhere in the app. A missed **exam** tells the parent nothing.
+  5. **D-ADD2-6.** A tick changed from Not done hides an unread notice, and Not done again brings the same one back. One that was read stays.
+  6. **D-ADD2-7.** The result of an exam in an exam session is told only for a child who was checked in to it.
+  7. **D-ADD2-8.** The teacher's numbers are counted when the notice is read, by the Results page's own rule. It needs no premium. No notice when the homework was for nobody.
+  8. **D-ADD2-10.** The line beside the ticks, so that no teacher tells a parent without knowing.
+- Migration: `20270109090000_add2_parent_notices` (seven notice kinds, five columns on the account, one index, and the rule on what a notice may hold; adds only) — applied to staging, then dev. Compared with the schema afterwards, both have no difference. All switches are on: staging 244 accounts, dev 221. No notice of a new kind was written on either. `check:rls` passes on staging (101 tables). **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data; a parent with some of these notices belongs in it.
+- Student pages: a student's bell asks as many questions as before. Questions to the database, before → after, on the seeded data:
+
+| Who | Every page (the shell) | Account → Family |
+|---|---|---|
+| Student at a branch | 60 → 60 | 87 → 87 |
+| Student of a private teacher | 36 → 36 | 73 → 72 |
+| Parent | 28 → 32 | 70 → 73 |
+| Teacher at a branch | 38 → 41 | 73 → 76 |
+| Teacher with a workspace | 38 → 41 | 73 → 76 |
+| Manager | 38 → 38 | 73 → 73 |
+
+  Twice as many children or notices ask the same number of questions; a test holds this.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:notifications` 358, `check:parent` 283, `check:isolation` 95, `check:security` 117, `check:session-lifecycle` 196, `check:assessments` 695, `check:workspaces` 610, `check:account` 187, `check:homework` 99: passed. Also, because the change touches them: `check:student-portal` 367, `check:people` 327, `check:approvals` 244, `check:permissions` 242, `check:assistants` 204, `check:public` 179, `check:phone-match` 179, `check:teacher-portal` 164, `check:gate-fixtures` 14, `check:performance` 6: passed.
+- **One real mistake was found by the new tests, and fixed.** The teacher's notice read a missing permission as "allowed". A missing one means no, so a teacher whose branch has no such row would have been told about results they may not open. A test now compares the notice with the Results page for no row, off and on.
+- Failed once on the way: `check:notifications` (the teacher's text did not say when it closed; it does now) and `check:parent` (a name in my code; the test is as it was).
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: neither the switches nor the notices have been looked at by eye, and not on a phone.
+- Tests written, and run (`scripts/lib/add2-cases.ts`, called by the nine named gates):
+  - GO3B's attacks, against the notices: a parent of another child, of another branch, a closed branch, a parent who also works there; two children and two branches, one closed; a parent removed and let back in.
+  - A session closed by hand, and by the end of its day; the same event twice at the same moment; a homework ticked, changed and ticked again.
+  - A score that is hidden from the child, an essay that is not marked yet, an exam session without a check-in: the parent hears nothing.
+  - Each switch, off and on again; nothing from before the feature, the link or the switch.
+  - The real bell and the real pages, in English and Arabic.
+  - **Twenty-four rules were then broken on purpose**, and a test failed for each one. One was missed at first ("Partly tells too"); I made that test stricter. All were put back.
+- Written, not run: no browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW:
+  1. **A tick sends one kind of notice, to a parent** (allowed: "parents are not notified" → decision 1): `scripts/homework-check.ts`. It said "nothing is sent when it is given or ticked". Now nothing is sent when it is given, and a tick may write that one kind and no other.
+  - The list of notice kinds and the texts that every kind must have gained the seven new ones (`scripts/lib/expected-notification-kinds.ts`, `scripts/notifications-check.ts`).
+  - "The parent portal has one action, the consent" is unchanged.
+- Docs changed: `docs/00` (§4, §5.1), `01`, `02`, `03`, `04`, `05` (36 closed, 71 narrowed), `13`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). Use a parent linked to a child of the class, and only events you make now, because nothing older is told:
+  1. As a teacher or staff, open a class session of today, leave one enrolled student unticked and close it. As the parent, open KayEdu. Expected: "… was absent from … at … on …", and it opens that session.
+  2. As the teacher, open **Homework from last time**, read the new line about parents, tick the child Not done and save. Expected: the parent has one notice. Change the tick to Done before the parent opens it. Expected: the notice is gone.
+  3. Give an online homework that closes in a few minutes and leave it unanswered. Expected: after it closes, the parent reads that it was not handed in.
+  4. Let the child finish an exam that shows the score. Expected: "… result … is out", with no score in it. Do the same with the score hidden. Expected: nothing.
+  5. Cancel one session, move another, and change the hours of a third. Expected: one notice each, with the child's name.
+  6. As a branch, remove the parent on the student's page. Expected: that branch's notices are gone from the parent's bell and inbox, the others stay, and nothing says why.
+  7. As the parent, open Account → Family. Expected: "What you are told about your children", "You see these when you open KayEdu.", four switches that are on. Switch one off, save, make such an event. Expected: no notice. Switch it on again. Expected: still nothing about that event.
+  8. As the teacher, wait for a homework or an exam to close. Expected: one notice with the numbers, and it opens Results. Their assistant has none.
+- For review:
+  1. **Production needs five migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`, `20270109090000`. All five only add.
+  2. **The code on Vercel today can not read the new notices.** The migration alone changes nothing for the team. But if somebody runs this code against the dev database, a parent's or a teacher's inbox may fail to open on Vercel until the code is there.
+  3. **An absence is told when the session is closed.** A session that nobody closes is closed when somebody at the branch opens the app on a later day, and the parent hears then. That is "no job", and it means the evening's absence can arrive the next morning.
+  4. **A missed exam tells the parent nothing** (decision 4). You named homework only. If you want it, it is a small addition.
+  5. **"Everyone at once" at the first deploy:** what happens between the migration and the deploy is told when the parent first opens the new version. It is at most what is new since the migration ran.
+  6. **A session that comes back.** When a pause ends early, cancelled sessions return without a notice, for students today and now for parents. The old "cancelled" notice stays (backlog 38). I did not change it.
+  7. **Taken back and published again:** a homework that closed with no answers, was taken back, and was published with a new date does not ring a second time for the parent, because it is one homework and one notice.

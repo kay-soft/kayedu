@@ -41,6 +41,7 @@ import { CONFLICT_POLICY, addDays, dateKey, dayMarker, zonedClock, zonedDateTime
 import { schoolAt } from "./lib/bug5-cases.ts";
 import { classAt, privateTeacher } from "./lib/bug8-cases.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
+import { notebookNoticeCases } from "./lib/add2-cases.ts";
 import { withFamilyWorld, type FamilyWorld } from "./lib/go3b-world.ts";
 import { pageOutputs, type PageRequest } from "./lib/page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./lib/real-actions.ts";
@@ -518,7 +519,9 @@ function wiring() {
     /INSERT INTO "PermissionGrant"[\s\S]*'homework\.check', true[\s\S]*'BRANCH'[\s\S]*ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration) &&
       ["NotebookHomework", "NotebookHomeworkMark"].every((table) => migration.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`)) && !/DROP |UPDATE |DELETE FROM/.test(migration.replace(/ON (DELETE|UPDATE)/g, "")),
   );
-  check("nothing is sent when it is given or ticked", !/notif|sendEmail|createNotice/i.test(read("lib/db/notebook-homework.ts").replace(/\/\*[\s\S]*?\*\//g, "")));
+  // ADD2 (decision 1): a tick of Not done tells the student's parents — the only notice there is here.
+  const notified = read("lib/db/notebook-homework.ts").replace(/\/\*[\s\S]*?\*\//g, "").match(/\w*notif\w*\(|sendEmail|createNotice/gi);
+  check("nothing is sent when it is given; a tick writes one kind of notice, for a parent", sameJson(notified, ["notifyNotebookNotDone("]), json(notified));
   check("CI runs this gate", read(".github/workflows/ci.yml").includes("npm run check:homework"));
 }
 
@@ -532,6 +535,7 @@ try {
       await part(w).catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? "") : String(error)));
     }
   });
+  await notebookNoticeCases(prisma, check);
 } catch (error) {
   failures += 1;
   console.error(error);

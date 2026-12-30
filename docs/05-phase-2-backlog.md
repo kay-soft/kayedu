@@ -378,13 +378,9 @@
 
 ---
 
-## 36. Notify parents
+## 36. ~~Notify parents~~ — delivered at ADD2 (D-ADD2)
 
-**What it is.** A parent gets the notices their linked child gets — an enrolment or booking decision, a session cancelled or moved — in the parent portal's bell, one per child, naming the child.
-
-**Why deferred.** W1 decided parents are not notified in v1 (decision 10 of the W1 prompt). A parent's reach is through `FamilyLink` (a per-child view, M16/F3), not a relation of their own, so the read-time access re-check needs a second rule ("the child is still linked, and the child still reaches the branch"), and the text would name a child — a person's name rendered in a notice, which needs its own decision on what a parent may see after a link ends.
-
-**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices. **Since GO3B (D-GO3B-4)** the rule must also ask `opensRecord`: a parent is told only about the branches their link opens, and a branch that closes for them hides its notices, as `hiddenFamilyNoticeIds` does for the family ones.
+**Delivered, not dropped.** A parent hears, in the app's own notices, that a child was absent, did not do a homework, has a result, or that a session was cancelled or moved, with four switches on Account → Family. The questions that this entry waited for are answered: the parents of a record are asked for by one rule (`openParentsOf`, `lib/db/family-access.ts`), each notice is checked again when it is read, and a link that ends or a branch that closes hides its notices. The answer to an enrolment or a booking request still goes to the student only: the founder's list of four does not name it.
 
 ---
 
@@ -696,13 +692,13 @@
 
 ---
 
-## 71. Exam and homework notices to the teacher
+## 71. Exam and homework notices to the teacher *(the close is delivered at ADD2)*
 
-**What it is.** The teacher (and their assistants) told when a student submits, when an assessment closes, or when everyone has submitted — at a branch or in a workspace.
+**What it is.** The teacher told when a student submits, or when everyone has submitted before the end; and their **assistants** told anything at all — at a branch or in a workspace. *(**Narrowed at ADD2, D-ADD2-8:** the teacher is told once when their homework or exam closes, with how many did not hand it in.)*
 
-**Why deferred.** D-W32 sends assessment notices to students only, and W9 kept that for workspaces (D-W42). The teacher reads the same facts on the list, the calendar and Results.
+**Why deferred.** One notice for each student would flood a large class, and the founder decided that the assistant is not told. The teacher reads the same facts on the list, the calendar and Results.
 
-**Depends on.** A decision on which events notify and how often (one per submit would flood a large class); a kind of its own in `lib/notifications/kinds.ts` with a teacher audience and a re-check against `workspace.assessments.manage` / `assessment.manage.own`; computed on read or written by the submit (no cron, rule 12).
+**Depends on.** A decision that they are wanted. The rest is there: the audience `results` and its re-check (`lib/db/closed-assessments.ts`). For an assistant, a re-check against their link and its permissions.
 
 ---
 

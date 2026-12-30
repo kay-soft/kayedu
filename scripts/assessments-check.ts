@@ -67,6 +67,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { premiumExamCases } from "./lib/bug6-cases.ts";
 import { examAttachCases, examAudienceCases } from "./lib/bug7-cases.ts";
 import { examStaysCases } from "./lib/fix1-cases.ts";
+import { closedNoticeCases, resultNoticeCases } from "./lib/add2-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
@@ -2874,6 +2875,9 @@ async function main() {
     await examAudienceCases(prisma, check);
     await examAttachCases(prisma, check);
     await examStaysCases(prisma, check);
+    // ADD2: what a parent, and the teacher, are told of them.
+    await resultNoticeCases(prisma, check);
+    await closedNoticeCases(prisma, check);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }

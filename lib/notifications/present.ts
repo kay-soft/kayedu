@@ -2,9 +2,10 @@ import type { Notification, NotificationKind } from "@prisma/client";
 import { getTranslations } from "next-intl/server";
 
 import { branchName, orgName } from "@/lib/branch-name";
+import { closedAssessmentCounts } from "@/lib/db/closed-assessments";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
-import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
+import { formatDateTime, formatDay, formatNumber, formatRelativeTime, formatTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/notifications/kinds";
@@ -55,11 +56,13 @@ export async function presentNotifications(
   now: Date = new Date(),
 ): Promise<PresentedNotification[]> {
   if (rows.length === 0) return [];
-  const [t, tRoles, subjects] = await Promise.all([
+  const [t, tRoles, subjects, closedCounts] = await Promise.all([
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
     getTranslations({ locale, namespace: "Roles" }),
     loadNotificationSubjects(prisma, rows, locale),
+    // ADD2 (D-ADD2-8): "6 of 24 did not hand it in", counted now.
+    closedAssessmentCounts(prisma, rows, now),
   ]);
   const fallback = t("fallback");
   const today = billingToday(now);
@@ -71,8 +74,15 @@ export async function presentNotifications(
           name: sessionDisplayName(locale, session),
           date: formatDay(session.date, locale),
           time: formatTimeRange(session.startTime, session.endTime, locale),
+          starts: formatTime(session.startTime, locale),
         }
-      : { name: fallback, date: fallback, time: fallback };
+      : { name: fallback, date: fallback, time: fallback, starts: fallback };
+
+  /** ADD2: the child as this notice's own branch has them on file. */
+  const childOf = (row: Notification, payload: Record<string, string>) => {
+    const name = subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`);
+    return name ? isolate(name) : fallback;
+  };
 
   return rows.map((row) => {
     const payload = isIdsOnlyPayload(row.kind, row.payload) ? row.payload : {};
@@ -153,6 +163,55 @@ export async function presentNotifications(
           time: session.time,
           title: exam ? isolate(exam.title) : fallback,
           ...times,
+        });
+        break;
+      }
+      // ADD2 (D-ADD2): a child's day, for their parent. The name is the one on
+      // that branch's own record, which the parent's link opens, so it says
+      // nothing about any other branch.
+      case "CHILD_ABSENT":
+      case "CHILD_NOTEBOOK_NOT_DONE":
+      case "CHILD_SESSION_CANCELLED":
+      case "CHILD_SESSION_MOVED": {
+        const student = childOf(row, payload);
+        const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const about = { student, branch, className: from.name, date: from.date };
+        if (row.kind !== "CHILD_SESSION_MOVED") {
+          text = t(`kinds.${row.kind}`, { ...about, time: row.kind === "CHILD_ABSENT" ? from.starts : from.time });
+          break;
+        }
+        const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        text =
+          payload.sessionId && payload.sessionId === payload.newSessionId
+            ? t("childSessionHoursChanged", { ...about, time: to.time })
+            : t("kinds.CHILD_SESSION_MOVED", { ...about, oldDate: from.date, oldTime: from.time, newDate: to.date, newTime: to.time });
+        break;
+      }
+      // …and never the score: the notice says that the result is there.
+      case "CHILD_HOMEWORK_MISSED":
+      case "CHILD_RESULT_OUT":
+      // ADD2 (D-ADD2-8): the teacher's own, and how many did not hand it in.
+      case "ASSESSMENT_CLOSED": {
+        const assessment = subjects.assessments.get(payload.assessmentId ?? "");
+        const zone = assessment?.session?.timezone ?? branchRow?.timeZone;
+        const closes = assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline;
+        const about = {
+          type: assessment?.type ?? "other",
+          title: assessment ? isolate(assessment.title) : fallback,
+          className: assessment ? sessionDisplayName(locale, assessmentPlaceLabel(assessment)) : fallback,
+          branch,
+          end: closes && zone ? formatDateTime(closes, locale, zone) : fallback,
+        };
+        if (row.kind !== "ASSESSMENT_CLOSED") {
+          text = t(`kinds.${row.kind}`, { ...about, student: childOf(row, payload) });
+          break;
+        }
+        const { eligible, missed } = closedCounts.get(payload.assessmentId ?? "") ?? { eligible: 0, missed: 0 };
+        text = t("kinds.ASSESSMENT_CLOSED", {
+          ...about,
+          who: eligible === 0 ? "nobody" : missed === 0 ? "everyone" : "some",
+          missed: formatNumber(missed, locale),
+          eligible: formatNumber(eligible, locale),
         });
         break;
       }

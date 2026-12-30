@@ -84,6 +84,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { workspaceCorrectionCases } from "./lib/bug1b-cases.ts";
 import { registrationLinkLengths, sessionListCases, workspacePhoneWriterCase, workspaceStudentCases } from "./lib/bug8-cases.ts";
 import { workspaceExamStaysCases } from "./lib/fix1-cases.ts";
+import { privateClassNoticeCases } from "./lib/add2-cases.ts";
 import { workspaceAddTwiceCase } from "./lib/bug3-cases.ts";
 import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
@@ -989,6 +990,7 @@ async function main() {
   workspacePhoneWriterCase(check);
   await sessionListCases(prisma, check);
   await workspaceExamStaysCases(prisma, check);
+  await privateClassNoticeCases(prisma, check);
 }
 
 // ── 13. W8b: workspace students and invitations (D-W27, D-W39) ─────────────

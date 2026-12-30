@@ -49,6 +49,10 @@
  *     a student's bell has the students' one and an Owner's does not;
  *     unpublish hides unread notices and keeps read ones; the edit trigger;
  *     the text in both languages; RLS on the new tables.
+ *  31. ADD2 (D-ADD2), through the real writers and the bell itself
+ *     (`lib/notifications/reach.ts`): the four notices to a parent and the pages
+ *     they open, one event one notice (at the same moment too), each switch by
+ *     its real action, nothing from before (`scripts/lib/add2-cases.ts`).
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -128,6 +132,8 @@ import {
 import { emailEnabled, queueNotificationEmails } from "../lib/notify/email.ts";
 import { readSource } from "./lib/source.ts";
 import { EXPECTED_NOTIFICATION_KINDS } from "./lib/expected-notification-kinds.ts";
+// ADD2 — parents are told about their child's day.
+import { parentNoticeCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -361,7 +367,8 @@ function checkSoonRulesPure() {
 
 function checkAssessmentNoticeTexts() {
   console.log("\n15. The notice texts and the statics");
-  const values = { title: "T", className: "C", branch: "B", start: "S", end: "E" };
+  // ADD2: and how many of how many did not hand it in, for ASSESSMENT_CLOSED.
+  const values = { title: "T", className: "C", branch: "B", start: "S", end: "E", who: "some", missed: "6", eligible: "24" };
   for (const locale of ["en", "ar"]) {
     const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
     for (const kind of NOTIFICATION_KIND_LIST.filter((row) => row.startsWith("ASSESSMENT_"))) {
@@ -1883,6 +1890,7 @@ async function main() {
   await checkYearEnd();
   await checkBillingReminders();
   await checkAnnouncements();
+  await parentNoticeCases(prisma, check);
   checkAccountLinkNotices();
 }
 

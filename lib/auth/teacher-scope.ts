@@ -6,12 +6,12 @@ import { getTeacherBranchId } from "@/lib/auth/active-center";
 import type { Permission } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
-import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import {
   ctxCan,
   getTeacherContexts,
   getTenantContextForBranch,
   getUserCenterRelations,
+  ownsWorkspaceOnce,
   type CenterRelation,
   type TenantContext,
 } from "@/lib/auth/tenant";
@@ -56,7 +56,7 @@ export const getTeacherScope = cache(async (): Promise<TeacherScope> => {
   if (!user) return redirectTo(ROUTES.login);
   const scope = await resolveTeacherScope(user);
   if (scope) return scope;
-  return redirectTo((await ownsAnyWorkspace(prisma, user.id)) ? ROUTES.teacherWorkspaces : ROUTES.teacherCenters);
+  return redirectTo((await ownsWorkspaceOnce(user.id)) ? ROUTES.teacherWorkspaces : ROUTES.teacherCenters);
 });
 
 /**
@@ -73,7 +73,7 @@ export const getTeacherWorkspaceScope = cache(async (): Promise<TeacherScope> =>
   if (!user) return redirectTo(ROUTES.login);
   const scope = await resolveTeacherScope(user);
   if (scope) return scope;
-  if (!(await ownsAnyWorkspace(prisma, user.id))) return redirectTo(ROUTES.teacherCenters);
+  if (!(await ownsWorkspaceOnce(user.id))) return redirectTo(ROUTES.teacherCenters);
   return { user, relations: await getUserCenterRelations(user.id), contexts: [], selected: null, inView: [] };
 });
 

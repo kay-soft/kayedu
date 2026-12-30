@@ -4,15 +4,18 @@ import {
   BookPlus,
   CalendarClock,
   CalendarX2,
+  ChartNoAxesColumn,
   CircleCheck,
   CircleX,
   ClipboardList,
   Clock,
   FileQuestion,
+  FileX2,
   GraduationCap,
   Crown,
   KeyRound,
   Link2,
+  NotebookPen,
   Megaphone,
   Phone,
   PhoneOff,
@@ -22,6 +25,7 @@ import {
   UserMinus,
   UserPlus,
   UserRoundSearch,
+  UserRoundX,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -112,6 +116,16 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   CLASS_REMOVED: { icon: UserMinus, tone: "bg-danger-bg text-danger-fg" },
   // FIX1: the session's hours changed and the exam's did not — for the teacher to look at, amber.
   EXAM_TIMES_KEPT: { icon: CalendarClock, tone: "bg-warning-bg text-warning-fg" },
+  // ADD2: a child's day, for their parent — absent and not handed in red, a
+  // result green, a session as the student sees it; a teacher's own exam that
+  // closed is information, blue.
+  CHILD_ABSENT: { icon: UserRoundX, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_NOTEBOOK_NOT_DONE: { icon: NotebookPen, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_HOMEWORK_MISSED: { icon: FileX2, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_RESULT_OUT: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
+  CHILD_SESSION_CANCELLED: { icon: CalendarX2, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_SESSION_MOVED: { icon: CalendarClock, tone: "bg-info-bg text-info-fg" },
+  ASSESSMENT_CLOSED: { icon: ChartNoAxesColumn, tone: "bg-info-bg text-info-fg" },
 };
 
 /** D-BUG2-9: requests closed for now — information, blue, not a refusal. */

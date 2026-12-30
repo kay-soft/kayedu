@@ -18,6 +18,7 @@ import {
   ASSESSMENT_GRADED_LOOKBACK_DAYS,
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
+  CHILD_KINDS,
   HIDDEN_NOTICE_KINDS,
   PLATFORM_KINDS,
   REQUEST_ANSWER_KINDS,
@@ -29,11 +30,12 @@ import {
   dedupeKeys,
   isIdsOnlyPayload,
 } from "../notifications/kinds.ts";
-import { queueNotificationEmails } from "../notify/email.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { CHECKED_IN_STATUSES, audienceWhere, checkedInWhere, examSessionLabelSelect, type AssessmentPlace } from "./assessment-audience.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { openParentsOf, type RecordParent } from "./family-access.ts";
+import { notify, type NotificationInput } from "./notify.ts";
 import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
@@ -64,8 +66,11 @@ import { isScheduleRequestType, readSessionRequest, scheduleRequestTarget } from
  * Rows carry ids only (D-20): the text is rendered at read time, and the names
  * it needs are loaded then through per-branch scoped reads
  * (`loadNotificationSubjects`), so a rename shows and nothing personal is
- * copied. Parents are not notified in v1, and nothing is ever pruned (both
- * backlog).
+ * copied. Nothing is ever pruned (backlog).
+ *
+ * ADD2 (D-ADD2): parents are told about their child's day. A session cancelled,
+ * moved or given new hours tells them here, beside the students; an absence, a
+ * notebook tick and what the bell works out are lib/db/parent-notices.ts's.
  *
  * W3b adds the assessment notices (D-W32): two written by publish and extend,
  * two computed on read (`syncAssessmentSoonNotices`), and a further re-check
@@ -80,46 +85,8 @@ const CONFIRMED_BOOKING: SessionBookingStatus = "CONFIRMED";
 const WORKSPACE_INVITATION: NotificationKind = "WORKSPACE_INVITATION";
 const ACCOUNT_LINKED_BRANCH: NotificationKind = "ACCOUNT_LINKED_BRANCH";
 
-export type NotificationInput = {
-  userId: string;
-  kind: NotificationKind;
-  /** The branch the notice concerns — its access re-check. */
-  centerId: string | null;
-  payload: Record<string, string>;
-  dedupeKey: string;
-};
-
-export class NotificationPayloadError extends Error {
-  constructor(kind: NotificationKind) {
-    super(`Notification payload for ${kind} must hold exactly its ids (D-W12) — never a name or text.`);
-    this.name = "NotificationPayloadError";
-  }
-}
-
-/**
- * Writes notices in the caller's transaction. Pass the event's own `tx`: the
- * notice commits with the event or not at all. A payload that is not exactly
- * its kind's ids is refused before the database's CHECK sees it.
- */
-export async function notify(tx: Prisma.TransactionClient, inputs: NotificationInput[]): Promise<number> {
-  if (inputs.length === 0) return 0;
-  for (const input of inputs) {
-    if (!isIdsOnlyPayload(input.kind, input.payload)) throw new NotificationPayloadError(input.kind);
-  }
-  const { count } = await tx.notification.createMany({
-    data: inputs.map((input) => ({
-      userId: input.userId,
-      kind: input.kind,
-      centerId: input.centerId,
-      payload: input.payload,
-      dedupeKey: input.dedupeKey,
-    })),
-    skipDuplicates: true,
-  });
-  // The email hook point (EMAIL_ENABLED, off): nothing is sent.
-  queueNotificationEmails(inputs);
-  return count;
-}
+// The writer itself (lib/db/notify.ts), as every caller has always imported it.
+export { notify, NotificationPayloadError, type NotificationInput } from "./notify.ts";
 
 // ── Producers (v1) ──────────────────────────────────────────────────────────
 
@@ -190,17 +157,21 @@ export function notifyBookingResolved(
  * its class, and each student with a CONFIRMED booking on it. Read before the
  * caller cancels the bookings (`cancelSessionBookings`), in its transaction.
  * A one-time session has no class, so only its bookers (R5 — it has none).
+ *
+ * ADD2 (D-ADD2-1): and the parents of those same students, whose link opens this
+ * branch's record of them and who want to know (`openParentsOf`).
  */
 async function sessionAudience(
   tx: Prisma.TransactionClient,
   centerId: string,
   sessionId: string,
-): Promise<string[]> {
+  at: Date,
+): Promise<{ students: string[]; parents: RecordParent[] }> {
   const session = await tx.session.findFirst({
     where: scopedWhere(centerId, { id: sessionId }),
     select: { classGroupId: true },
   });
-  if (!session) return [];
+  if (!session) return { students: [], parents: [] };
   const [enrolled, booked] = await Promise.all([
     session.classGroupId
       ? tx.enrollment.findMany({
@@ -213,12 +184,10 @@ async function sessionAudience(
       select: { studentId: true },
     }),
   ]);
-  return [
-    ...new Set([
-      ...enrolled.map((row) => row.studentProfile.userId),
-      ...booked.map((row) => row.studentId),
-    ]),
-  ];
+  const students = [...new Set([...enrolled.map((row) => row.studentProfile.userId), ...booked.map((row) => row.studentId)])];
+  // One record per person and branch, so the accounts name the records here.
+  const parents = students.length > 0 ? await openParentsOf(tx, centerId, { userId: { in: students } }, "sessions", at) : [];
+  return { students, parents };
 }
 
 /** A session cancelled (one cancel, a branch pause, a class deactivation — all `cancelSession`). */
@@ -226,18 +195,25 @@ export async function notifySessionCancelled(
   tx: Prisma.TransactionClient,
   centerId: string,
   sessionId: string,
+  now: Date = new Date(),
 ): Promise<number> {
-  const audience = await sessionAudience(tx, centerId, sessionId);
-  return notify(
-    tx,
-    audience.map((userId) => ({
+  const { students, parents } = await sessionAudience(tx, centerId, sessionId, now);
+  return notify(tx, [
+    ...students.map((userId) => ({
       userId,
       kind: "SESSION_CANCELLED" as const,
       centerId,
       payload: { sessionId },
       dedupeKey: dedupeKeys.sessionCancelled(sessionId),
     })),
-  );
+    ...parents.map(({ parentUserId, studentProfileId }) => ({
+      userId: parentUserId,
+      kind: "CHILD_SESSION_CANCELLED" as const,
+      centerId,
+      payload: { studentProfileId, sessionId },
+      dedupeKey: dedupeKeys.childSessionCancelled(sessionId, studentProfileId),
+    })),
+  ]);
 }
 
 /** A session moved — the notice names the original (old time) and its replacement (new time). */
@@ -246,18 +222,25 @@ export async function notifySessionRescheduled(
   centerId: string,
   sessionId: string,
   newSessionId: string,
+  now: Date = new Date(),
 ): Promise<number> {
-  const audience = await sessionAudience(tx, centerId, sessionId);
-  return notify(
-    tx,
-    audience.map((userId) => ({
+  const { students, parents } = await sessionAudience(tx, centerId, sessionId, now);
+  return notify(tx, [
+    ...students.map((userId) => ({
       userId,
       kind: "SESSION_RESCHEDULED" as const,
       centerId,
       payload: { sessionId, newSessionId },
       dedupeKey: dedupeKeys.sessionRescheduled(sessionId),
     })),
-  );
+    ...parents.map(({ parentUserId, studentProfileId }) => ({
+      userId: parentUserId,
+      kind: "CHILD_SESSION_MOVED" as const,
+      centerId,
+      payload: { studentProfileId, sessionId, newSessionId },
+      dedupeKey: dedupeKeys.childSessionMoved(sessionId, studentProfileId),
+    })),
+  ]);
 }
 
 /**
@@ -272,17 +255,23 @@ export async function notifySessionHoursChanged(
   sessionId: string,
   changedAt: Date,
 ): Promise<number> {
-  const audience = await sessionAudience(tx, centerId, sessionId);
-  return notify(
-    tx,
-    audience.map((userId) => ({
+  const { students, parents } = await sessionAudience(tx, centerId, sessionId, changedAt);
+  return notify(tx, [
+    ...students.map((userId) => ({
       userId,
       kind: "SESSION_RESCHEDULED" as const,
       centerId,
       payload: { sessionId, newSessionId: sessionId },
       dedupeKey: dedupeKeys.sessionHoursChanged(sessionId, changedAt),
     })),
-  );
+    ...parents.map(({ parentUserId, studentProfileId }) => ({
+      userId: parentUserId,
+      kind: "CHILD_SESSION_MOVED" as const,
+      centerId,
+      payload: { studentProfileId, sessionId, newSessionId: sessionId },
+      dedupeKey: dedupeKeys.childSessionHours(sessionId, studentProfileId, changedAt),
+    })),
+  ]);
 }
 
 /**
@@ -828,7 +817,20 @@ export type NotificationReach = {
   invitationCenterIds?: string[];
   /** BUG4: the reader is a KayEdu admin now — the only one a `platform` notice shows to. */
   platformAdmin?: boolean;
+  /** ADD2: the records this reader's links open now (`childRecordsOf`) — the only ones a `child` notice shows for. */
+  childRecords?: readonly { centerId: string; studentProfileId: string }[];
+  /** ADD2: the reader's own "it has closed" notices whose results they may open (`openClosedNoticeIds`). */
+  closedNoticeIds?: readonly string[];
 };
+
+/** Never through a mere relation at the branch: each of these has a clause of its own below. */
+const NOT_BY_RELATION: NotificationKind[] = [
+  ...ASSESSMENT_NOTICE_KINDS,
+  WORKSPACE_INVITATION,
+  ...PLATFORM_KINDS,
+  ...CHILD_KINDS,
+  "ASSESSMENT_CLOSED",
+];
 
 /**
  * The reader's own notices that pass the access re-check — one `where`, every
@@ -843,7 +845,7 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
     ...(hidden.length > 0 ? { id: { notIn: hidden } } : {}),
     OR: [
       { centerId: null },
-      { centerId: { in: reach.relationCenterIds }, kind: { notIn: [...ASSESSMENT_NOTICE_KINDS, WORKSPACE_INVITATION, ...PLATFORM_KINDS] } },
+      { centerId: { in: reach.relationCenterIds }, kind: { notIn: NOT_BY_RELATION } },
       { centerId: { in: reach.studentCenterIds ?? [] }, kind: { in: [...ASSESSMENT_NOTICE_KINDS] } },
       { kind: { in: REQUESTER_KINDS }, center: ACCESSIBLE_CENTER },
       { centerId: { in: reach.workspaceCenterIds ?? [] }, kind: { in: [...WORKSPACE_SESSION_KINDS] } },
@@ -851,6 +853,13 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
       // Y2 (D-Y02): a notice about the reader's own access is always theirs.
       { kind: { in: SELF_KINDS } },
       ...(reach.platformAdmin ? [{ kind: { in: PLATFORM_KINDS } }] : []),
+      // ADD2 (D-ADD2-2): the branch AND the record, each time it is read.
+      ...(reach.childRecords ?? []).map(({ centerId, studentProfileId }) => ({
+        kind: { in: [...CHILD_KINDS] },
+        centerId,
+        payload: { path: ["studentProfileId"], equals: studentProfileId },
+      })),
+      ...(reach.closedNoticeIds?.length ? [{ kind: "ASSESSMENT_CLOSED" as const, id: { in: [...reach.closedNoticeIds] } }] : []),
     ],
   };
 }

@@ -136,6 +136,7 @@ import { cleanEvent, errorCode } from "../lib/monitoring/event.ts";
 import { NOTHING_COLLECTED, monitoringDsn, monitoringOptions } from "../lib/monitoring/options.ts";
 import { teacherReachSourceCases } from "./lib/bug5-cases.ts";
 import { workspaceLinkSourceCases } from "./lib/bug8-cases.ts";
+import { noticeSourceCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
@@ -314,6 +315,7 @@ async function main() {
   };
   await teacherReachSourceCases(prisma, report);
   workspaceLinkSourceCases(report);
+  await noticeSourceCases(prisma, report);
 
   const orgCenter = await makeCenter("a1");
   const siblingCenter = await makeCenter("a2", orgCenter.organizationId);

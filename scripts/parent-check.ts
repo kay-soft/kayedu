@@ -114,6 +114,8 @@ import { branchTeacherCodeCases, oneTimeWindowCases, twoParentCases } from "./li
 import { parentRoomCases, parentSessionCases } from "./lib/bug5-cases.ts";
 import { schedulePrintCases } from "./lib/fix1-cases.ts";
 import { workspaceChildCases } from "./lib/bug8-cases.ts";
+// ADD2 — GO3B's attacks against the notices about a child.
+import { noticeAccessCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -746,6 +748,7 @@ async function main() {
   await parentRoomCases(prisma, check);
   await schedulePrintCases(prisma, check);
   await workspaceChildCases(prisma, check);
+  await noticeAccessCases(prisma, check);
 }
 
 /**

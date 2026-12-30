@@ -5866,6 +5866,30 @@
       "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you.",
       "missingCenter": "Missing a center? Ask it for a parent code, or ask your child to invite you."
     },
+    "notices": {
+      "title": "What you are told about your children",
+      "description": "You see these when you open KayEdu.",
+      "absent": {
+        "label": "Absent from a session",
+        "hint": "Once the session is closed."
+      },
+      "homework": {
+        "label": "Homework not done",
+        "hint": "Homework in the notebook that was ticked “Not done”, and online homework that closed with no answer."
+      },
+      "results": {
+        "label": "A result is out",
+        "hint": "An exam or homework result that your child can see. The notice does not say the score."
+      },
+      "sessions": {
+        "label": "A session cancelled or moved",
+        "hint": "New hours count too."
+      },
+      "from": "They are for all your linked children. When you switch one on, it tells you what happens from then on.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Saved."
+    },
     "join": {
       "title": "Link your child",
       "description": "Enter the 8-character code your child or their branch gave you.",
@@ -6283,7 +6307,7 @@
   },
   "Notifications": {
     "title": "Notifications",
-    "description": "Updates about your requests, your sessions, and your exams and homework.",
+    "description": "Updates about your requests, your sessions, your exams and homework, and your children.",
     "bell": "Notifications",
     "bellUnread": "Notifications, {count} unread",
     "capped": "{max}+",
@@ -6297,11 +6321,12 @@
     "unread": "Unread",
     "fallback": "—",
     "sessionHoursChanged": "The time of {className} at {branch} on {date} has changed. It is now {time}.",
+    "childSessionHoursChanged": "The time of {student}'s session has changed: {className} at {branch} on {date}. It is now {time}.",
     "enrolmentClosed": "New requests to join {className} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "bookingClosed": "New requests to attend {className} on {date}, {time} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "empty": {
       "title": "No notifications yet",
-      "description": "When a branch answers one of your requests or changes one of your sessions, or a teacher sets an exam or homework, you'll see it here."
+      "description": "When a branch answers one of your requests or changes one of your sessions, a teacher sets an exam or homework, or there is news about your child's classes, you'll see it here."
     },
     "kinds": {
       "ENROLLMENT_APPROVED": "{branch} approved your request to join {className}.",
@@ -6355,7 +6380,14 @@
       "TEACHER_REMOVED_FROM_CLASS": "{teacher} removed {student} from their class {className} at {branch}.",
       "TEACHER_REGISTERED_STUDENT": "{teacher} registered a new student at {branch}: {student}. They are not in a class yet.",
       "CLASS_REMOVED": "You are no longer in {className} at {branch}.",
-      "EXAM_TIMES_KEPT": "The time of {className} at {branch} on {date} has changed. It is now {time}. Your online exam “{title}” did not move: it is from {start} to {end}."
+      "EXAM_TIMES_KEPT": "The time of {className} at {branch} on {date} has changed. It is now {time}. Your online exam “{title}” did not move: it is from {start} to {end}.",
+      "CHILD_ABSENT": "{student} was absent from {className} at {branch} on {date}, {time}.",
+      "CHILD_NOTEBOOK_NOT_DONE": "{student} did not do the homework given in {className} at {branch} on {date}.",
+      "CHILD_HOMEWORK_MISSED": "{student} did not hand in the homework “{title}” for {className} at {branch}. It closed {end}.",
+      "CHILD_RESULT_OUT": "{type, select, EXAM {{student}'s result in the exam “{title}” for {className} at {branch} is out.} other {{student}'s result in the homework “{title}” for {className} at {branch} is out.}}",
+      "CHILD_SESSION_CANCELLED": "{student}'s session was cancelled: {className} at {branch} on {date}, {time}.",
+      "CHILD_SESSION_MOVED": "{student}'s session moved: {className} at {branch}, from {oldDate}, {oldTime} to {newDate}, {newTime}.",
+      "ASSESSMENT_CLOSED": "{type, select, EXAM {The exam “{title}” for {className} at {branch} closed {end}.} other {The homework “{title}” for {className} at {branch} closed {end}.}}{who, select, some { {missed} of {eligible} did not hand it in.} everyone { Everyone handed it in.} other {}}"
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -9884,7 +9916,7 @@
     },
     "check": {
       "title": "Homework from last time",
-      "given": "Given on {date}. You can change the ticks for 7 days after this session.",
+      "given": "Given on {date}. You can change the ticks for 7 days after this session. When you tick “Not done”, the student's parents are told in KayEdu.",
       "tooEarly": "You can check it from {date}, the day of this session.",
       "nobody": "None of the students who were in the class then is still in it.",
       "counts": "{checked} of {all} checked. Done: {done}. Partly: {partly}. Not done: {notDone}.",
@@ -10207,7 +10239,8 @@
             "Parents, as well:",
             [
               "The children you are linked to, and how the link was made.",
-              "A consent you confirmed for your child."
+              "A consent you confirmed for your child.",
+              "Which notices about your children you want, and since when."
             ],
             "Teachers and assistants, as well:",
             [
@@ -10249,7 +10282,7 @@
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
+              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]

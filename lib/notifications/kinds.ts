@@ -39,13 +39,22 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *  - `platform` (BUG4) — a branch wrote to KayEdu: visible only while the
  *    reader is a platform admin (`NotificationReach.platformAdmin`), never
  *    through a relation at that branch.
+ *  - `child` (ADD2, D-ADD2-1) — a parent, about one record of their child:
+ *    visible only while their link opens **that very record**
+ *    (`NotificationReach.childRecords`, read through `activeChildLinks` and so
+ *    through `opensRecord`, GO3B's one rule). A branch that closes to them
+ *    hides its notices; working or studying at the branch opens none. The rest
+ *    of the re-check is `hiddenChildNoticeIds` (lib/db/parent-notices.ts).
+ *  - `results` (ADD2, D-ADD2-8) — a teacher, about their own homework or exam
+ *    that closed: visible only while they may open its results
+ *    (`NotificationReach.closedNoticeIds`).
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform" | "child" | "results";
 
 /**
  * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
@@ -425,7 +434,71 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.teacherAssessment(payload.assessmentId),
   },
+  // ADD2 (D-ADD2): a child's day, to the parents whose link opens that record.
+  // `studentProfileId` is always that branch's own record of the child. The
+  // absence and the notebook open the session — for the notebook, the one the
+  // homework was given in; a cancelled or moved session opens the child's page.
+  CHILD_ABSENT: {
+    ids: ["studentProfileId", "sessionId"],
+    audience: "child",
+    href: (payload) => ROUTES.parentSession(payload.sessionId, payload.studentProfileId),
+  },
+  CHILD_NOTEBOOK_NOT_DONE: {
+    ids: ["studentProfileId", "homeworkId", "sessionId"],
+    audience: "child",
+    href: (payload) => ROUTES.parentSession(payload.sessionId, payload.studentProfileId),
+  },
+  CHILD_HOMEWORK_MISSED: {
+    ids: ["studentProfileId", "assessmentId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentAssessment(payload.assessmentId), payload),
+  },
+  // …never the score: the page shows it, by its own rule.
+  CHILD_RESULT_OUT: {
+    ids: ["studentProfileId", "assessmentId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentAssessment(payload.assessmentId), payload),
+  },
+  CHILD_SESSION_CANCELLED: {
+    ids: ["studentProfileId", "sessionId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentHome, payload),
+  },
+  // The same session twice = its hours changed, as for the student.
+  CHILD_SESSION_MOVED: {
+    ids: ["studentProfileId", "sessionId", "newSessionId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentHome, payload),
+  },
+  // ADD2 (D-ADD2-8): the teacher's own homework or exam closed. How many did not
+  // hand it in is counted at render, by the results page's own rule.
+  ASSESSMENT_CLOSED: {
+    ids: ["assessmentId"],
+    audience: "results",
+    href: (payload) => ROUTES.teacherAssessmentResults(payload.assessmentId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
+
+/** A parent page, at the child the notice is about. */
+function ofChild(path: string, payload: Record<string, string>): string {
+  return `${path}?child=${payload.studentProfileId}`;
+}
+
+/** ADD2: every notice to a parent about their child's day — each payload names the record (`studentProfileId`). */
+export const CHILD_KINDS = [
+  "CHILD_ABSENT",
+  "CHILD_NOTEBOOK_NOT_DONE",
+  "CHILD_HOMEWORK_MISSED",
+  "CHILD_RESULT_OUT",
+  "CHILD_SESSION_CANCELLED",
+  "CHILD_SESSION_MOVED",
+] as const satisfies readonly NotificationKind[];
+
+/** ADD2: the two a parent's bell works out by itself (rule 12: no job), and asks again each time they are read. */
+export const CHILD_COMPUTED_KINDS = ["CHILD_HOMEWORK_MISSED", "CHILD_RESULT_OUT"] as const satisfies readonly NotificationKind[];
+
+/** ADD2: …and with them the notebook tick, whose notice hides, while unread, once it is not "Not done". */
+export const CHILD_RECHECKED_KINDS = [...CHILD_COMPUTED_KINDS, "CHILD_NOTEBOOK_NOT_DONE"] as const satisfies readonly NotificationKind[];
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
 export const REQUEST_OFFER_KINDS = [
@@ -658,6 +731,16 @@ export const dedupeKeys = {
     `assessment:${assessmentId}:${kind}:${at.getTime()}`,
   // FIX1: one per change of the session's hours; deleted with the exam, like the rest.
   examTimesKept: (assessmentId: string, at: Date) => `assessment:${assessmentId}:times-kept:${at.getTime()}`,
+  // ADD2 (D-ADD2-6): one notice per event for each parent and child, however often it is saved.
+  childAbsent: (sessionId: string, studentProfileId: string) => `child-absent:${sessionId}:${studentProfileId}`,
+  childNotebook: (homeworkId: string, studentProfileId: string) => `child-notebook:${homeworkId}:${studentProfileId}`,
+  childSessionCancelled: (sessionId: string, studentProfileId: string) => `child-session-cancelled:${sessionId}:${studentProfileId}`,
+  childSessionMoved: (sessionId: string, studentProfileId: string) => `child-session-moved:${sessionId}:${studentProfileId}`,
+  childSessionHours: (sessionId: string, studentProfileId: string, at: Date) => `child-session-hours:${sessionId}:${studentProfileId}:${at.getTime()}`,
+  childHomeworkMissed: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-missed:${studentProfileId}`,
+  childResult: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-result:${studentProfileId}`,
+  // …and one per homework or exam for its teacher.
+  assessmentClosed: (assessmentId: string) => `assessment:${assessmentId}:closed`,
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

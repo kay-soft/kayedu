@@ -78,6 +78,21 @@ export const unlinkChildSchema = z.object({
   linkId: recordId,
 });
 
+/** One switch of a form: an unticked one is absent from FormData. */
+const switchOn = z
+  .string()
+  .optional()
+  .transform((value) => value === "on");
+
+/** Account → Family → "What you are told" (ADD2): the four switches, saved together. */
+export const parentTopicsSchema = z.object({
+  locale: localeSchema,
+  absent: switchOn,
+  homework: switchOn,
+  results: switchOn,
+  sessions: switchOn,
+});
+
 /** Branch staff: Generate / Cancel a parent code for one student. */
 export const branchCodeSchema = z.object({
   locale: localeSchema,

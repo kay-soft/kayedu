@@ -1,6 +1,6 @@
 import { cache } from "react";
 
-import { getUserCenterRelations, studentWorkspaceProfilesOnce } from "@/lib/auth/tenant";
+import { childLinksOnce, getUserCenterRelations, ownsWorkspaceOnce, studentWorkspaceProfilesOnce } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { pendingInvitationCenterIds } from "@/lib/db/workspace-students";
 import {
@@ -12,6 +12,8 @@ import {
   syncYearEndNotice,
   type NotificationReach,
 } from "@/lib/db/notifications";
+import { openClosedNoticeIds, syncClosedAssessmentNotices } from "@/lib/db/closed-assessments";
+import { childRecordsOf, hiddenChildNoticeIds, syncChildNotices } from "@/lib/db/parent-notices";
 import { pendingYearPrompt } from "@/lib/db/school-year";
 import { hiddenBillingNoticeIds, syncBillingNotices, type BillingReader } from "@/lib/db/billing-notices";
 import { hiddenAnnouncementNoticeIds, syncAnnouncementNotices } from "@/lib/db/announcements";
@@ -47,11 +49,27 @@ import type { CenterRelation } from "@/lib/auth/relations";
  */
 /**
  * Y22 (D-Y22): the same read carries the account's `createdAt` — an
- * announcement reaches a person only if published since they signed up.
+ * announcement reaches a person only if published since they signed up. ADD2
+ * (D-ADD2-3): and since when a parent, or a teacher, wants their own notices.
  */
 const readerAccount = cache((userId: string) =>
-  prisma.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true, premiumUntil: true, createdAt: true } }),
+  prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      isPlatformAdmin: true, premiumUntil: true, createdAt: true,
+      childHomeworkSince: true, childResultsSince: true, closedNoticesSince: true, teacherHistoryDays: true,
+    },
+  }),
 );
+
+/** ADD2: the records the reader's links open now — nobody's but a parent's, from the read the shell makes anyway. */
+const childRecords = cache(async (userId: string) => childRecordsOf(await childLinksOnce(userId)));
+
+/** ADD2: whether this account teaches anywhere, from what the shell has read: only a teacher is asked about exams that closed. */
+async function teachesSomewhere(userId: string): Promise<boolean> {
+  const relations = await getUserCenterRelations(userId);
+  return relations.some((relation) => relation.roles.includes("TEACHER")) || ownsWorkspaceOnce(userId);
+}
 
 const billingReader = cache(async (userId: string): Promise<BillingReader> => {
   const [user, relations] = await Promise.all([readerAccount(userId), getUserCenterRelations(userId)]);
@@ -77,10 +95,12 @@ export async function notificationReach(
   userId: string,
   options: { unreadOnly?: boolean } = {},
 ): Promise<NotificationReach> {
-  const [relations, workspaceProfiles, invitationCenterIds] = await Promise.all([
+  const [relations, workspaceProfiles, invitationCenterIds, children, teaches] = await Promise.all([
     getUserCenterRelations(userId),
     studentWorkspaceProfilesOnce(userId),
     pendingInvitationCenterIds(prisma, userId),
+    childRecords(userId),
+    teachesSomewhere(userId),
   ]);
   const workspaceCenterIds = workspaceProfiles.map((profile) => profile.centerId);
   const studentCenterIds = [
@@ -93,22 +113,30 @@ export async function notificationReach(
   // Y22 (D-Y22): an unread announcement hides once unpublished or no longer for the reader; a read one stays.
   // GO3 (D-GO3-2): "is this you?" shows only while it is still asked.
   // GO3B (D-GO3B-4): "one more branch opened" shows only while it is open.
-  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements, hiddenPhoneRecords, hiddenFamily] = await Promise.all([
+  // ADD2 (D-ADD2-2, -8): a child's day only while that record is open and the
+  // notice still holds; "it has closed" only while its results may be opened.
+  const [hiddenAssessments, hiddenYearEnd, hiddenBilling, hiddenAnnouncements, hiddenPhoneRecords, hiddenFamily, hiddenChild, closedNoticeIds] = await Promise.all([
     hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, now, options),
     pendingYearPrompt(prisma, userId, now).then((prompt) => hiddenYearEndNoticeIds(prisma, userId, prompt, options)),
     billingReader(userId).then((reader) => hiddenBillingNoticeIds(prisma, reader, now, options)),
     hiddenAnnouncementNoticeIds(prisma, userId),
     myPhoneQuestions(userId).then((questions) => hiddenPhoneRecordNoticeIds(prisma, userId, questions, options)),
     hiddenFamilyNoticeIds(prisma, userId),
+    hiddenChildNoticeIds(prisma, userId, children, now, options),
+    teaches
+      ? readerAccount(userId).then((account) => openClosedNoticeIds(prisma, { userId, teacherHistoryDays: account?.teacherHistoryDays ?? 0 }, now, options))
+      : [],
   ]);
   const account = await readerAccount(userId);
   return {
     platformAdmin: account?.isPlatformAdmin === true,
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
-    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords, ...hiddenFamily],
+    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling, ...hiddenAnnouncements, ...hiddenPhoneRecords, ...hiddenFamily, ...hiddenChild],
     workspaceCenterIds,
     invitationCenterIds,
+    childRecords: children,
+    closedNoticeIds,
   };
 }
 
@@ -136,9 +164,19 @@ export async function notificationReach(
  * - AA14 (U4): at a branch the reader leads (a real OWNER or MANAGER relation),
  *   offers a teacher never answered are moved to Expired, which tells the
  *   branch once — one indexed read per branch when nothing is due.
+ * - ADD2 (D-ADD2-5, -7): for a parent, a child's online homework that closed
+ *   unanswered and a result the child can see — two reads for one branch, one
+ *   more for each other branch, and none with both switches off.
+ * - ADD2 (D-ADD2-8): for a teacher, their own homework and exams that closed —
+ *   three reads, however many branches.
  */
 export const ensureSoonNotices = cache(async (userId: string): Promise<void> => {
-  const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfilesOnce(userId)]);
+  const [relations, workspaceProfiles, children, teaches] = await Promise.all([
+    getUserCenterRelations(userId),
+    studentWorkspaceProfilesOnce(userId),
+    childRecords(userId),
+    teachesSomewhere(userId),
+  ]);
   const studentCenterIds = [
     ...relations.filter((relation) => relation.studentProfile).map((relation) => relation.center.id),
     ...workspaceProfiles.map((profile) => profile.centerId),
@@ -154,6 +192,8 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
     readerAccount(userId).then((account) =>
       account ? syncAnnouncementNotices(prisma, { userId, createdAt: account.createdAt }, now) : 0,
     ),
+    children.length > 0 ? readerAccount(userId).then((account) => (account ? syncChildNotices(prisma, { userId, ...account }, children, now) : 0)) : null,
+    teaches ? readerAccount(userId).then((account) => (account ? syncClosedAssessmentNotices(prisma, { userId, ...account }, now) : 0)) : null,
     ...relations
       .filter(
         (relation) =>

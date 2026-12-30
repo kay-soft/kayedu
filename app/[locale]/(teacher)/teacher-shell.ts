@@ -17,12 +17,12 @@ import {
   withoutEmptyWorkbooks,
 } from "@/components/shell/nav";
 import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
-import { ctxCan, requireTeacherUser } from "@/lib/auth/tenant";
+import { ctxCan, ownsWorkspaceOnce, requireTeacherUser } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { teacherToGradeTotal } from "@/lib/db/assessment-results";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { ownsAnyWorkspace, ownsWorkspaceProducts } from "@/lib/db/workspaces";
+import { ownsWorkspaceProducts } from "@/lib/db/workspaces";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { ROUTES } from "@/lib/routes";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
@@ -90,7 +90,7 @@ export async function teacherShell(): Promise<ShellFrame> {
     return frame;
   }
 
-  const [scope, ownsWorkspace] = await Promise.all([getTeacherScope(), ownsAnyWorkspace(prisma, session.user.id)]);
+  const [scope, ownsWorkspace] = await Promise.all([getTeacherScope(), ownsWorkspaceOnce(session.user.id)]);
   // F7 — the teacher's own count: only their classes, only where they may act.
   const approvalCounts = await Promise.all(
     scope.inView

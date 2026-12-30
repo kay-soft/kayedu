@@ -268,6 +268,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Family.errors",
     "Family.invite",
     "Family.join",
+    "Family.notices",
     "Family.parent",
     "Family.student",
     "Media",

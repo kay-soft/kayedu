@@ -423,6 +423,20 @@ enum NotificationKind {
   // FIX1 (D-FIX1-3): a session's hours changed and its online exam did not move.
   // To the exam's teacher: payload exactly {assessmentId, sessionId}.
   EXAM_TIMES_KEPT
+  // ADD2 (D-ADD2): a child's day, to the parents whose link opens that record.
+  // Every payload has {studentProfileId} (that branch's own record, the name read
+  // at render) and what it is about: the session; the session the notebook
+  // homework was given in, with {homeworkId}; the online homework or exam; or the
+  // session it moved to, {newSessionId} (the same id twice = only its hours).
+  CHILD_ABSENT
+  CHILD_NOTEBOOK_NOT_DONE
+  CHILD_HOMEWORK_MISSED
+  CHILD_RESULT_OUT
+  CHILD_SESSION_CANCELLED
+  CHILD_SESSION_MOVED
+  // ADD2 (D-ADD2): a teacher's own online homework or exam closed. Payload
+  // exactly {assessmentId}; how many did not hand it in is counted at render.
+  ASSESSMENT_CLOSED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -569,6 +583,18 @@ model User {
   // the default; 1–3650 otherwise. The teacher's own preference only — it
   // never widens any centre window and no centre-side read consults it.
   teacherHistoryDays Int    @default(0)
+  // ADD2 (D-ADD2): what a parent is told about their children, one switch each
+  // (Account → Family). The moment it was switched on; null = off. Nothing that
+  // happened before that moment is ever told, so an account that was there
+  // before ADD2 starts at the migration. Own row only, never audited, and it
+  // opens nothing: what a parent may see is `opensRecord`.
+  childAbsentSince   DateTime? @default(now())
+  childHomeworkSince DateTime? @default(now())
+  childResultsSince  DateTime? @default(now())
+  childSessionsSince DateTime? @default(now())
+  // ADD2 (D-ADD2): a teacher is told once when their homework or exam closes,
+  // and never about one that closed before this moment.
+  closedNoticesSince DateTime  @default(now())
   // W6 (D-W14, D-W35): premium belongs to the person, not a centre. The end of
   // the last covered day in Africa/Cairo, as an exclusive instant (UTC); null =
   // never premium. Premium is `(premiumFrom is null or premiumFrom <= now) and
@@ -3767,6 +3793,8 @@ model Assessment {
   // W3b (D-W32): the "soon" reads and the calendar's range reads.
   @@index([centerId, status, windowStart])
   @@index([centerId, status, deadline])
+  // ADD2 (D-ADD2): a teacher's own homework and exams, whatever the branch.
+  @@index([teacherMembershipId, status])
 }
 
 // Text only in v1 (D-W04). Points 1–100 (a CHECK). AA11: `kind` — an ESSAY

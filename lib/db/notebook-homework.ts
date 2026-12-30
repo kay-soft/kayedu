@@ -22,6 +22,7 @@ import { DEFAULT_TIMEZONE, startOfSessionDay } from "../scheduling.ts";
 import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { notifyNotebookNotDone } from "./parent-notices.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -46,7 +47,8 @@ import { resolveWorkspaceAccess, workspaceCan } from "./workspaces.ts";
  *   archived workspace takes no write, as everywhere. (An assistant exists only
  *   while the teacher is premium.)
  * - **No row = not checked.** It is never read, counted or shown as "Not done".
- * - It writes no attendance, no money and no score, and sends nothing.
+ * - It writes no attendance, no money and no score. The student hears nothing;
+ *   a tick of Not done tells their parents (ADD2, D-ADD2-5).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -391,6 +393,8 @@ export async function checkNotebookHomework(
         status ? [{ centerId, homeworkId, studentProfileId, status, markedBy: actor.userId, markedAt: now }] : [],
       );
       if (rows.length > 0) await tx.notebookHomeworkMark.createMany({ data: rows });
+      const missing = rows.filter((row) => row.status === "NOT_DONE").map((row) => row.studentProfileId);
+      await notifyNotebookNotDone(tx, { centerId, homeworkId, studentProfileIds: missing }, now);
       for (const [id, mark] of write) current.set(id, mark);
       const { done, partly, notDone } = notebookCounts(current.values());
       await writeAuditRow(tx, {

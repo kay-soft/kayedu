@@ -12,11 +12,11 @@ import { type BilingualName } from "../branch-name.ts";
 import { FAMILY_CODE_ALPHABET, FAMILY_CODE_LENGTH, normalizeFamilyCode } from "../family-code.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
-import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import {
   ACCESS_COLUMNS,
   FAMILY_LIMITS,
+  childProfileCenter,
   declineChildQuestions,
   familyRecord,
   familyRecordOf,
@@ -68,9 +68,6 @@ import { localPersonName, type PersonNameFields } from "../person-name.ts";
  *    money from a workspace. A per-child read through the child's own profile,
  *    not a centre-wide listing (rule 13 holds).
  */
-
-/** AA9 (T49, D-AA9): where a child's profile is readable by their parent — an accessible branch or a live workspace. */
-export const CHILD_PROFILE_CENTER = { OR: [ACCESSIBLE_CENTER, LIVE_WORKSPACE] } satisfies Prisma.CenterWhereInput;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
@@ -666,7 +663,7 @@ export async function activeChildLinks(db: Db, parentUserId: string) {
       studentUser: {
         include: {
           studentProfiles: {
-            where: { active: true, center: CHILD_PROFILE_CENTER },
+            where: { active: true, center: childProfileCenter() },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             include: { center: true, familyAccess: { where: { parentUserId }, select: ACCESS_COLUMNS } },
           },

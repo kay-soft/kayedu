@@ -25,6 +25,7 @@ import {
 } from "../scheduling.ts";
 import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { notifyChildrenAbsent } from "./parent-notices.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
 import { CUT_CHANGED_REASON } from "../session-hours.ts";
 import { isOptionalSession } from "../session-kinds.ts";
@@ -560,6 +561,9 @@ export async function materializeAbsences(
  *
  * A CANCELLED or rescheduled session (SEC-2b, D-07) keeps its status and gets
  * no absences — the class never met in that slot; `closedAt` only locks it.
+ *
+ * ADD2 (D-ADD2-4): the parents of whoever was absent are told here, in the same
+ * transaction — by hand or at the end of the day, a session closes once.
  */
 async function closeLockedSession(
   tx: Db,
@@ -582,6 +586,7 @@ async function closeLockedSession(
   const absentCreated = terminal
     ? 0
     : await materializeAbsences(tx, session, params.closedAt, gateTimeZone(session));
+  if (!terminal) await notifyChildrenAbsent(tx, session, gateTimeZone(session));
 
   // A MANUAL close is audited by the Server Action that performed it
   // (`endSessionAction`, the docs/02 §7 shape). An AUTO close has no action

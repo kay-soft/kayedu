@@ -2,8 +2,10 @@ import type { FamilyLinkSource, FamilyLinkStatus, Prisma, PrismaClient } from "@
 
 // Relative imports on purpose — the gates run this module outside the Next.js
 // runtime (the lib/db/parents.ts reasoning).
+import { TOPIC_SINCE, type ParentTopic } from "../notifications/parent-topics.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -32,6 +34,13 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
+
+/**
+ * AA9 (T49, D-AA9): where a child's profile is readable by their parent — an
+ * accessible branch or a live workspace. A function, not a constant: a session's
+ * close reads this module, and platform.ts loads that close before its own lines.
+ */
+export const childProfileCenter = (): Prisma.CenterWhereInput => ({ OR: [ACCESSIBLE_CENTER, LIVE_WORKSPACE] });
 
 /**
  * At most 2 parents (BUG3, note 14; D-BUG3-11 — 3 before), counted for each
@@ -92,6 +101,26 @@ export function opensRecord(
   return link.source === "STUDENT_INVITE" || rowOpens(row, record);
 }
 
+/**
+ * Since when this link opens this record without a break, or null while it does
+ * not (ADD2, D-ADD2-3). A removal takes every way but the student's own
+ * invitation away, and only the branch's next code opens the record again
+ * (D-GO3B-6), so a code is the newest start there can be; without one, the
+ * oldest way that still stands. Nothing that happened before it is told to the
+ * parent: not what came before they were linked, nor while they were removed.
+ */
+export function openedAt(
+  link: { status: FamilyLinkStatus; source: FamilyLinkSource; createdAt: Date },
+  record: ParentPhones,
+  row: AccessRow | undefined,
+): Date | null {
+  if (!opensRecord(link, record, row)) return null;
+  if (row?.codeAt) return row.codeAt;
+  if (link.source === "STUDENT_INVITE") return link.createdAt;
+  const ways = [row?.answeredAt, row && phoneOpens(row, record) ? row.phoneAt : null].filter((at): at is Date => at instanceof Date);
+  return ways.length > 0 ? new Date(Math.min(...ways.map((at) => at.getTime()))) : link.createdAt;
+}
+
 // ── One record, and who may read it ─────────────────────────────────────────
 
 const RECORD_COLUMNS = {
@@ -106,7 +135,7 @@ const RECORD_COLUMNS = {
       authId: true,
       familyLinksAsStudent: {
         where: { status: "ACTIVE" as const },
-        select: { id: true, parentUserId: true, status: true, source: true },
+        select: { id: true, parentUserId: true, status: true, source: true, createdAt: true },
         orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
       },
     },
@@ -135,6 +164,44 @@ export const rowOf = (record: Pick<FamilyRecord, "familyAccess">, parentUserId: 
 /** The links that open this record. */
 export function openLinksOf(record: FamilyRecord): FamilyRecord["user"]["familyLinksAsStudent"] {
   return record.user.familyLinksAsStudent.filter((link) => opensRecord(link, record, rowOf(record, link.parentUserId)));
+}
+
+/** One parent, about one of a branch's records. */
+export type RecordParent = { parentUserId: string; studentProfileId: string };
+
+/**
+ * **Who is told about a child's day** (ADD2, D-ADD2-2): for each of these
+ * records of **one branch** (`who`, always scoped to it), the parents whose link
+ * opens it — the rule above, nothing beside it — who want this topic, and for
+ * whom `happenedAt` is neither before they switched it on nor before the record
+ * opened to them.
+ *
+ * One bounded read, and none beyond the first statement when none of the
+ * records has such a parent. It reads no other branch, says nothing to the
+ * branch, and an inactive record or a branch parents cannot open tells nobody.
+ */
+export async function openParentsOf(
+  db: Db,
+  centerId: string,
+  who: Prisma.StudentProfileWhereInput,
+  topic: ParentTopic,
+  happenedAt: Date,
+): Promise<RecordParent[]> {
+  const wanted = { status: "ACTIVE" as const, parentUser: { [TOPIC_SINCE[topic]]: { lte: happenedAt } } } satisfies Prisma.FamilyLinkWhereInput;
+  const records = await db.studentProfile.findMany({
+    where: scopedWhere(centerId, {
+      AND: [who, { active: true, center: childProfileCenter(), user: { familyLinksAsStudent: { some: wanted } } }],
+    }),
+    select: {
+      ...RECORD_COLUMNS,
+      user: { select: { ...RECORD_COLUMNS.user.select, familyLinksAsStudent: { ...RECORD_COLUMNS.user.select.familyLinksAsStudent, where: wanted } } },
+    },
+  });
+  return records.flatMap((record) =>
+    openLinksOf(record)
+      .filter((link) => (openedAt(link, record, rowOf(record, link.parentUserId))?.getTime() ?? Infinity) <= happenedAt.getTime())
+      .map((link) => ({ parentUserId: link.parentUserId, studentProfileId: record.id })),
+  );
 }
 
 /** How many parents, besides this one, open the record. */
