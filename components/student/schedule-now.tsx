@@ -2,10 +2,12 @@ import { Radio } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
+import { SessionNotebook } from "@/components/student/notebook-homework";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
 import { SessionTitleLink } from "@/components/student/session-title-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { NotebookItem } from "@/lib/db/notebook-homework";
 import type { ScheduleStatus } from "@/lib/db/student-portal";
 import { formatTimeRange } from "@/lib/format";
 
@@ -20,6 +22,8 @@ export type NowRow = {
   endTime: string;
   status: ScheduleStatus;
   note: string | null;
+  /** ADD1: the notebook homework for this session, and given in it. */
+  notebook: NotebookItem[];
   /** A "Private class" tag, a homework link … */
   extra?: ReactNode;
 };
@@ -62,6 +66,7 @@ export async function ScheduleNow({ rows, heading }: { rows: NowRow[]; heading: 
                 ))}
                 <span>{formatTimeRange(row.startTime, row.endTime, locale)}</span>
               </p>
+              <SessionNotebook items={row.notebook} sessionId={row.key} />
               <SessionNoteDetail note={row.note} />
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:justify-end">

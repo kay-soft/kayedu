@@ -8,11 +8,13 @@
  * Z7 (D-Z07): + "codes" (`workbook.view`) for all four, after Workbooks.
  * BUG10 (D-BUG10-1): + "schedule" (`session.view`) just above Sessions, for
  * every role that has Sessions.
+ * ADD3 (D-ADD3-1; OLD -> NEW allowed by the prompt): + "followUp" (`student.followUp`) just after Students, for
+ * Owner, Manager and Receptionist.
  */
 export const EXPECTED_CENTER_NAV = {
-  OWNER: ["dashboard", "reception", "schedule", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
-  MANAGER: ["dashboard", "reception", "schedule", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
-  RECEPTIONIST: ["dashboard", "reception", "schedule", "sessions", "students", "workbooks", "codes"],
+  OWNER: ["dashboard", "reception", "schedule", "sessions", "approvals", "classes", "students", "followUp", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
+  MANAGER: ["dashboard", "reception", "schedule", "sessions", "approvals", "classes", "students", "followUp", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
+  RECEPTIONIST: ["dashboard", "reception", "schedule", "sessions", "students", "followUp", "workbooks", "codes"],
   ACCOUNTANT: ["dashboard", "analytics", "expenses", "workbooks", "codes"],
 } satisfies Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]>;
 

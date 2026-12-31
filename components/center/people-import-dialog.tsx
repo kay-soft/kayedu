@@ -4,12 +4,15 @@ import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { SamePersonLine } from "@/components/center/same-person";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Radio } from "@/components/ui/radio";
+import type { SamePerson } from "@/lib/validation/people";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +25,17 @@ import { cn } from "@/lib/utils";
  * rows**, which sends the same file again; then the result lists what was
  * created and what failed. Records only — no classes, no enrolments.
  * Stacked lists at every width; a full-screen sheet on a phone (DialogShell).
+ *
+ * ADD6: `private` is a teacher's own students into one of their classes at a
+ * branch: another route, its own words (`PeopleImport.private`), and "Added" for
+ * every row that is in the class, without saying who was already registered.
  */
 
-type Kind = "students" | "teachers";
+type Kind = "students" | "teachers" | "private";
+/** Where a teacher's own students go: posted with the file, and checked again there. */
+type PrivatePlace = { centerId: string; classId: string };
 type Issue = { row: number; name: string; column: string; message: string; params?: Record<string, string | number> };
+type Question = { row: number; name: string; people: SamePerson[] };
 type Preview = {
   status: "preview";
   fingerprint: string;
@@ -33,16 +43,20 @@ type Preview = {
   valid: { row: number; name: string; link: boolean; differs?: { file: string; account: string }[] }[];
   errors: Issue[];
   duplicates: Issue[];
+  /** ADD7: rows whose phone a teacher typed for a student here: answered here, or not imported. */
+  questions?: Question[];
+  /** ADD6: how many are in another grade or education system than the class. */
+  otherStudy?: number;
 };
 type Done = {
   status: "done";
-  created: { row: number; name: string; linked: boolean; code?: string }[];
+  created: { row: number; name: string; linked: boolean; same?: boolean; code?: string }[];
   failed: { row: number; name: string; message: string }[];
   skipped: number;
 };
 type Answer = Preview | Done | { error: string; column?: string | null };
 
-export function PeopleImportButton({ kind }: { kind: Kind }) {
+export function PeopleImportButton({ kind, place }: { kind: Exclude<Kind, "private">; place?: undefined } | { kind: "private"; place: PrivatePlace }) {
   const t = useTranslations("PeopleImport");
   return (
     <DialogLauncher
@@ -52,17 +66,19 @@ export function PeopleImportButton({ kind }: { kind: Kind }) {
           {t("button")}
         </Button>
       )}
-      render={(dialog) => <PeopleImportDialog {...dialog} kind={kind} />}
+      render={(dialog) => <PeopleImportDialog {...dialog} kind={kind} place={place} />}
     />
   );
 }
 
 /** One message key, looked up where it was minted: the import's, the people forms', the name rules'. */
-function useIssueText() {
+function useIssueText(kind: Kind) {
   const t = useTranslations("PeopleImport.errors");
+  const tOwn = useTranslations("PeopleImport.private.errors");
   const tPeople = useTranslations("People.errors");
   const tName = useTranslations("PersonName.errors");
   return (key: string, params?: Record<string, string | number>): string => {
+    if (kind === "private" && tOwn.has(key)) return tOwn(key);
     if (t.has(key)) return t(key, params);
     if (tPeople.has(key)) return tPeople(key);
     if (tName.has(key)) return tName(key);
@@ -74,14 +90,18 @@ function PeopleImportDialog({
   open,
   onOpenChange,
   kind,
+  place,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   kind: Kind;
+  place?: PrivatePlace;
 }) {
   const t = useTranslations("PeopleImport");
+  /** The private import's own words where it has them. */
+  const own = kind === "private" ? ("private." as const) : "";
   const tColumns = useTranslations("PeopleImport.columns");
-  const issueText = useIssueText();
+  const issueText = useIssueText(kind);
   const locale = useLocale();
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -90,8 +110,10 @@ function PeopleImportDialog({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
 
-  const endpoint = `/api/people-import/${kind}`;
+  const endpoint = place ? "/api/private-students-import" : `/api/people-import/${kind}`;
+  const template = place ? `${endpoint}?${new URLSearchParams({ center: place.centerId, class: place.classId, locale })}` : `${endpoint}?locale=${locale}`;
   const columnLabel = (key: string) => (tColumns.has(key) ? tColumns(key) : key);
 
   async function send(mode: "preview" | "import") {
@@ -106,7 +128,14 @@ function PeopleImportDialog({
       body.set("file", file);
       body.set("locale", locale);
       body.set("mode", mode);
-      if (mode === "import" && preview) body.set("fingerprint", preview.fingerprint);
+      if (place) {
+        body.set("centerId", place.centerId);
+        body.set("classId", place.classId);
+      }
+      if (mode === "import" && preview) {
+        body.set("fingerprint", preview.fingerprint);
+        body.set("answers", JSON.stringify(answers));
+      }
       const response = await fetch(endpoint, { method: "POST", body });
       const answer = (await response.json().catch(() => ({ error: "generic" }))) as Answer;
       if ("error" in answer) {
@@ -118,8 +147,10 @@ function PeopleImportDialog({
         if (answer.error === "fileChanged") setPreview(null);
         return;
       }
-      if (answer.status === "preview") setPreview(answer);
-      else {
+      if (answer.status === "preview") {
+        setAnswers({});
+        setPreview(answer);
+      } else {
         setDone(answer);
         router.refresh();
       }
@@ -142,19 +173,19 @@ function PeopleImportDialog({
 
   if (done) {
     return (
-      <DialogShell open={open} onOpenChange={onOpenChange} size="wide" title={title} description={t("resultDescription")} cancelLabel={t("close")}>
+      <DialogShell open={open} onOpenChange={onOpenChange} size="wide" title={title} description={t(`${own}resultDescription`)} cancelLabel={t("close")}>
         <div className="flex flex-col gap-4">
           <FormMessage tone={done.failed.length > 0 ? "warning" : "success"}>
-            {t("resultSummary", { created: done.created.length, failed: done.failed.length, skipped: done.skipped })}
+            {t(`${own}resultSummary`, { created: done.created.length, failed: done.failed.length, skipped: done.skipped })}
           </FormMessage>
           <RowList
-            title={t("createdTitle", { count: done.created.length })}
+            title={t(`${own}createdTitle`, { count: done.created.length })}
             rows={done.created.map((row) => ({
               key: `c-${row.row}`,
               row: row.row,
               name: row.name,
               detail: row.code ? t("codeIs", { code: row.code }) : null,
-              badge: row.linked ? t("linkedBadge") : null,
+              badge: row.linked ? t("linkedBadge") : row.same ? t("sameBadge") : null,
             }))}
           />
           {done.failed.length > 0 ? (
@@ -172,7 +203,8 @@ function PeopleImportDialog({
     );
   }
 
-  const importable = preview?.valid.length ?? 0;
+  const questions = preview?.questions ?? [];
+  const importable = (preview?.valid.length ?? 0) + questions.filter((question) => answers[question.row]).length;
   return (
     <DialogShell
       open={open}
@@ -181,7 +213,7 @@ function PeopleImportDialog({
       title={title}
       description={t(`description.${kind}`)}
       cancelLabel={t("cancel")}
-      submitLabel={preview ? t("import", { count: importable }) : t("check")}
+      submitLabel={preview ? t(`${own}import`, { count: importable }) : t("check")}
       submitPending={pending}
       submitDisabled={pending || (preview !== null && importable === 0)}
       formProps={{
@@ -196,7 +228,7 @@ function PeopleImportDialog({
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle p-3">
           <p className="text-sm text-text-secondary">{t("templateHint")}</p>
           <a
-            href={`${endpoint}?locale=${locale}`}
+            href={template}
             download
             className={cn(buttonVariants({ variant: "outline" }), "w-full sm:w-fit")}
           >
@@ -205,7 +237,7 @@ function PeopleImportDialog({
           </a>
         </div>
 
-        <Field id={`import-${kind}-file`} label={t("fileLabel")} hint={t("fileHint")}>
+        <Field id={`import-${kind}-file`} label={t("fileLabel")} hint={t(`${own}fileHint`)}>
           <Input
             ref={fileRef}
             id={`import-${kind}-file`}
@@ -233,8 +265,25 @@ function PeopleImportDialog({
                 duplicates: preview.duplicates.length,
               })}
             </FormMessage>
+            {preview.otherStudy ? <FormMessage tone="warning">{t("private.otherStudy", { count: preview.otherStudy })}</FormMessage> : null}
+            {questions.length > 0 ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-text-primary">{t("questionsTitle", { count: questions.length })}</h3>
+                <p className="text-sm text-text-secondary">{t("questionsHint")}</p>
+                <ul className="flex flex-col gap-2">
+                  {questions.map((question) => (
+                    <QuestionRow
+                      key={question.row}
+                      question={question}
+                      answer={answers[question.row]}
+                      onAnswer={(value) => setAnswers((current) => ({ ...current, [question.row]: value }))}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <RowList
-              title={t("validTitle", { count: importable })}
+              title={t("validTitle", { count: preview.valid.length })}
               rows={preview.valid.map((row) => ({
                 key: `v-${row.row}`,
                 row: row.row,
@@ -276,6 +325,44 @@ function PeopleImportDialog({
         ) : null}
       </div>
     </DialogShell>
+  );
+}
+
+/** ADD7 — "This number is already a student here: Sara, code 1023. Is it the same person?", for one row. */
+function QuestionRow({ question, answer, onAnswer }: { question: Question; answer?: string; onAnswer: (value: string) => void }) {
+  const t = useTranslations("PeopleImport");
+  const tSame = useTranslations("PrivateStudent.same");
+  const choices = [
+    ...question.people.map((person) => ({
+      value: person.studentProfileId,
+      label: question.people.length > 1 ? tSame("yesNamed", { name: person.name, code: person.code }) : tSame("yes"),
+    })),
+    { value: "no", label: tSame("no") },
+  ];
+  return (
+    <li className="rounded-lg border border-info/30 p-3">
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="contents">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-xs font-medium text-text-secondary tabular-nums">{t("rowLabel", { row: question.row })}</span>
+            <span className="min-w-0 text-sm font-medium break-words text-text-primary" dir="auto">
+              {question.name}
+            </span>
+          </span>
+          <span className="text-sm break-words text-text-secondary">
+            <SamePersonLine people={question.people} />
+          </span>
+        </legend>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:gap-x-5">
+          {choices.map((choice) => (
+            <label key={choice.value} className="flex min-h-11 items-center gap-2 text-sm text-text-primary md:min-h-10">
+              <Radio name={`same-${question.row}`} value={choice.value} checked={answer === choice.value} onChange={() => onAnswer(choice.value)} className="size-4 shrink-0 accent-brand" />
+              {choice.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </li>
   );
 }
 

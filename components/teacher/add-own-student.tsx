@@ -16,6 +16,7 @@ import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { ToggleRow } from "@/components/settings/toggle-row";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -23,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDraftForm, useDraftState } from "@/lib/client/form-draft";
+import type { BringState } from "@/lib/db/private-right";
 import type { TeacherFoundStudent } from "@/lib/db/teacher-students";
 import { offeredValue, prefillFromQuery, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
 import { PHONE_INPUT_MAX } from "@/lib/phone";
@@ -43,6 +45,8 @@ export type AddOwnStudentProps = {
   grades: GradeOption[];
   systems: GradeOption[];
   study: NewStudentStudy;
+  /** ADD6: whether this teacher may add private students here. "off": the window says nothing about them. */
+  bring: BringState;
 };
 
 const FIND_INPUT_ID = "own-student-query";
@@ -110,6 +114,7 @@ function AddOwnStudentDialog({
   grades,
   systems,
   study,
+  bring,
   open,
   onOpenChange,
 }: AddOwnStudentProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -126,7 +131,9 @@ function AddOwnStudentDialog({
   const here = registered.phoneHere && leftHere !== registered ? registered : null;
   const mode = prefill && !here ? "new" : "find";
 
-  useActionFeedback(registered, { success: (status) => (status === "created" ? t("created") : null) });
+  useActionFeedback(registered, {
+    success: (status, answer) => (status === "created" ? t(answer.privateStudent ? "privateStudent.created" : "created") : null),
+  });
   useEffect(() => {
     if (registered.status === "created") onOpenChange(false);
     // Once for each answer.
@@ -187,7 +194,7 @@ function AddOwnStudentDialog({
           <ErrorSummary fieldErrors={fieldErrors} />
           {/* Registered: what was typed is saved. Hidden, not unmounted — it is sent with the next try. */}
           <div inert={warning !== null} className={cn("flex flex-col gap-4 inert:opacity-60", placeless && "hidden")}>
-            <NewStudentFields prefill={prefill ?? {}} grades={grades} systems={systems} study={study} fieldErrors={fieldErrors} />
+            <NewStudentFields prefill={prefill ?? {}} grades={grades} systems={systems} study={study} bring={bring} fieldErrors={fieldErrors} />
           </div>
         </div>
       </DialogShell>
@@ -320,8 +327,9 @@ function NewStudentFields({
   grades,
   systems,
   study,
+  bring,
   fieldErrors,
-}: Pick<AddOwnStudentProps, "grades" | "systems" | "study"> & {
+}: Pick<AddOwnStudentProps, "grades" | "systems" | "study" | "bring"> & {
   prefill: NewStudentPrefill;
   fieldErrors?: Record<string, string> | null;
 }) {
@@ -329,8 +337,24 @@ function NewStudentFields({
   const tPeople = useTranslations("People.fields");
   const tErrors = useTranslations("People.errors");
   const errors = fieldErrors ?? undefined;
+  // ADD6: on at first for a teacher who may bring their own; nobody else sees it.
+  const [privately, setPrivately] = useDraftState("privateStudent", bring === "on");
+  const isPrivate = bring === "on" && privately;
   return (
     <>
+      {bring === "on" ? (
+        <ToggleRow
+          name="privateStudent"
+          label={t("privateStudent.label")}
+          description={t(isPrivate ? "privateStudent.on" : "privateStudent.off")}
+          checked={privately}
+          onCheckedChange={setPrivately}
+        />
+      ) : bring === "hold" ? (
+        <FormMessage tone="warning">{t("privateStudent.hold")}</FormMessage>
+      ) : null}
+      {/* ADD7 (D-ADD7-24): what the wall does and what it does not, where the contact is typed. */}
+      {isPrivate ? <p className="text-xs text-text-secondary">{t("privateStudent.honest")}</p> : null}
       <NamePairFields
         idPrefix="own-student"
         values={prefill}
@@ -374,6 +398,26 @@ function NewStudentFields({
           noneLabel={t("new.choose")}
           required
         />
+        {isPrivate ? (
+          <Field
+            id="own-student-parentPhone"
+            label={t("privateStudent.parentPhone")}
+            hint={t("privateStudent.parentPhoneHint")}
+            error={errors?.parentPhone ? tErrors(errors.parentPhone) : undefined}
+            className="col-span-full"
+          >
+            <Input
+              id="own-student-parentPhone"
+              name="parentPhone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              dir="ltr"
+              maxLength={PHONE_INPUT_MAX}
+              placeholder={tPeople("phonePlaceholder")}
+            />
+          </Field>
+        ) : null}
       </FieldGrid>
     </>
   );

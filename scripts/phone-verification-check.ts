@@ -5,7 +5,9 @@
  *
  *  1. The switchboard: which sender, which reset ways, and what refuses to start.
  *  2. The senders: WhatsApp's request, the console, test mode; Turnstile's three answers.
- *  3. The code: hashed, 10 minutes, 5 tries, once, two at once, its limits, its cost count.
+ *  3. The code: hashed, 10 minutes, 5 tries, once, two at once, its cost count.
+ *  3b-f. FIX2: every wait and limit, many at once, the same answer with and without
+ *     an account, Stop all codes, the marks, Let them ask again (scripts/lib/fix2-code-limits.ts).
  *  4. A number belongs to whoever proves it: sign-up, Account, two people waiting.
  *  5. Nothing links unconfirmed: a branch's record, a child, a workspace invitation.
  *  6. Sign-in by phone and "Forgot password?": the 60-day rule, an admin, a used day.
@@ -49,7 +51,8 @@ import { accountByConfirmedPhone, phoneHeldByAccount, saveAccountDay, updateAcco
 import { releasePhone } from "../lib/db/admin-users.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { linkParentsOfProfile } from "../lib/db/family-auto-link.ts";
-import { checkPhoneCode, phoneCodeCounts, sendPhoneCode, spendPhoneCode } from "../lib/db/phone-codes.ts";
+import { phoneCodeTracker } from "../lib/db/phone-code-gate.ts";
+import { checkPhoneCode, sendPhoneCode, spendPhoneCode } from "../lib/db/phone-codes.ts";
 import { answerThatsMe, openPhoneQuestions } from "../lib/db/phone-questions.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import { LIMITS, PASSWORD_RESET_PHONE_ONLY_DAYS, PASSWORD_RESET_VISIT_MINUTES, PHONE_CODE } from "../lib/limits.ts";
@@ -57,11 +60,13 @@ import { consoleSender } from "../lib/phone-code/console.ts";
 import { currentPhoneCodeSender, type PhoneCodeSender } from "../lib/phone-code/index.ts";
 import { metaMessageBody, metaSender } from "../lib/phone-code/meta.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { codeLimits, forgetFix2, forgetWaits, keepCodeDay } from "./lib/fix2-code-limits.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
+const restoreCodeDay = await keepCodeDay(prisma);
 const STEM = "phone-verification-check";
 const RUN = `${STEM}-${randomUUID().slice(0, 8)}`;
 const ROOT = join(import.meta.dirname, "..");
@@ -118,6 +123,8 @@ async function printed(run: () => unknown): Promise<string> {
 const ON = {
   WHATSAPP_ACCESS_TOKEN: "gate",
   WHATSAPP_PHONE_NUMBER_ID: "gate",
+  TURNSTILE_SITE_KEY: "gate",
+  TURNSTILE_SECRET_KEY: "gate",
   REQUIRE_EMAIL_CONFIRMATION: "true",
   SIGNUP_PHONE_AUTOLINK: "true",
   PARENT_PHONE_AUTOLINK: "true",
@@ -176,8 +183,11 @@ async function signUp(tag: string, typed: string | null, env: Record<string, str
 }
 const reload = (user: { id: string }) => prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 
-const sendTo = (user: { id: string }, number: string, now = new Date()) =>
-  sendPhoneCode(prisma, { phone: number, userId: user.id, purpose: "CONFIRM", locale: "en", ip: null }, ON, phone, now);
+/** One code, as if the waits of FIX2 had passed: those are tested in 3b. */
+const sendTo = async (user: { id: string }, number: string, now = new Date()) => {
+  await forgetWaits(prisma, [number, user.id]);
+  return sendPhoneCode(prisma, { phone: number, userId: user.id, purpose: "CONFIRM", locale: "en", ip: null }, ON, phone, now);
+};
 /** Asks for a code and types it — what "Confirm your phone" does. */
 async function confirm(user: { id: string }, number: string) {
   const sent = await sendTo(user, number);
@@ -212,6 +222,8 @@ async function cleanup() {
   const ids = users.map((user) => user.id);
   const centers = await prisma.center.findMany({ where: { slug: { startsWith: STEM } }, select: { id: true } });
   const centerIdList = centers.map((center) => center.id);
+  await forgetFix2(prisma);
+  await prisma.phoneCodeState.deleteMany({ where: { phone: { in: [...phones] } } });
   await deleteAuditRows(prisma, { OR: [{ actorUserId: { in: ids } }, { entityId: { in: ids } }, { centerId: { in: centerIdList } }] });
   await prisma.phoneRelease.deleteMany({ where: { OR: [{ phone: { in: [...phones] } }, { userId: { in: ids } }] } });
   await prisma.center.deleteMany({ where: { id: { in: centerIdList } } });
@@ -258,6 +270,13 @@ async function switchboard() {
   check("Test mode never offers reset by phone on Vercel; a developer's machine does", !resetWays(demo).phone && resetWays(screen).phone);
   check("Only the exact word turns a test sender on", ["true", "1", "YES", ""].every((value) => phoneCodeSender({ PHONE_CODE_ON_SCREEN: value, PHONE_CODE_CONSOLE: value }) === null));
   const start = (env: Record<string, string>) => enforceProductionAuthSettings(env).then(() => "started", (error) => (error instanceof Error ? error.message : "?"));
+  // FIX2 (D-FIX2-8): real keys never run without the robot check.
+  const { TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, ...noRobotCheck } = ON;
+  check(
+    "Real WhatsApp keys without both Turnstile keys do not start, and send nothing",
+    [noRobotCheck, { ...noRobotCheck, TURNSTILE_SITE_KEY }, { ...noRobotCheck, TURNSTILE_SECRET_KEY }].every((env) => phoneCodeSender(env) === null && !phoneVerificationOn(env) && refuses(() => enforcePhoneCodeSettings(env), /robot check/)),
+  );
+  check("…on production and on a preview", /robot check/.test(await start({ ...noRobotCheck, ...VERCEL })) && /robot check/.test(await start({ ...noRobotCheck, VERCEL: "1", VERCEL_ENV: "preview" })));
   check("A clean set-up has no problems, and the start-up guard asks this one", phoneCodeProblems(ON).length === 0 && /phone codes are misconfigured/.test(await start({ ...screen, ...VERCEL, REQUIRE_EMAIL_CONFIRMATION: "true" })));
   check("…on a preview deployment too, which the rest of the guard skips", /PHONE_CODE_CONSOLE/.test(await start({ ...console_, VERCEL: "1", VERCEL_ENV: "preview" })));
 }
@@ -381,40 +400,15 @@ async function theCode() {
   const spends = await Promise.all([spendPhoneCode(prisma, live), spendPhoneCode(prisma, live), spendPhoneCode(prisma, live)]);
   check("A right code is spent once, however many hold it", spends.filter(Boolean).length === 1);
 
+  await forgetWaits(prisma, [racing, racer.id]);
   const failing: PhoneCodeSender = { ...phone, send: async () => ({ ok: false }) };
   const unsent = await sendPhoneCode(prisma, { phone: racing, userId: racer.id, purpose: "CONFIRM", locale: "ar", ip: null }, ON, failing);
   check("A code nobody received is removed, and the page says it was not sent", !unsent.ok && unsent.error === "notSent" && (await prisma.phoneCode.count({ where: { phone: racing } })) === 0);
   check("With verification off no code is made", sameJson(await sendPhoneCode(prisma, { phone: racing, userId: racer.id, purpose: "CONFIRM", locale: "ar", ip: null }, OFF), { ok: false, error: "off" }));
+  await forgetWaits(prisma, [racing, racer.id]);
   const screen = await sendPhoneCode(prisma, { phone: racing, userId: racer.id, purpose: "CONFIRM", locale: "ar", ip: null }, { PHONE_CODE_ON_SCREEN: "yes" });
   const silent = await sendTo(racer, racing);
   check("Test mode returns the code to the page; with the switch off no answer holds one", screen.ok && /^\d{6}$/.test(screen.onScreen ?? "") && silent.ok && !("onScreen" in silent));
-
-  // The limits, per phone, per account and per address. The hour's window must not turn over between two sends.
-  const untilNextHour = 3_600_000 - (Date.now() % 3_600_000);
-  if (untilNextHour < 20_000) await new Promise((resolve) => setTimeout(resolve, untilNextHour + 500));
-  const sends = async (count: number, input: () => Promise<{ phone: string; userId: string; ip: string | null }>) => {
-    const answers: string[] = [];
-    for (let index = 0; index < count; index += 1) {
-      const sent = await sendPhoneCode(prisma, { purpose: "CONFIRM", locale: "en", ...(await input()) }, ON, phone);
-      answers.push(sent.ok ? "ok" : sent.error);
-    }
-    return answers;
-  };
-  const allowsExactly = (answers: string[], limit: number) => answers.slice(0, limit).every((one) => one === "ok") && answers[limit] === "rateLimited";
-  const flooded = await freePhone();
-  const people = await Promise.all(Array.from({ length: 3 }, (_, index) => signUp(`limit-${index}`, null)));
-  let turn = 0;
-  check("One phone gets at most its hour's codes, whoever asks", allowsExactly(await sends(LIMITS.phoneCodePerPhone.default + 1, async () => ({ phone: flooded, userId: people[turn++ % 3].id, ip: null })), LIMITS.phoneCodePerPhone.default));
-  const asker = await signUp("limit-account", null);
-  check("One account asks at most its hour's codes, for any phone", allowsExactly(await sends(LIMITS.phoneCodePerUser.default + 1, async () => ({ phone: await freePhone(), userId: asker.id, ip: null })), LIMITS.phoneCodePerUser.default));
-  const address = newIp();
-  await prisma.rateLimitBucket.create({ data: { key: `phoneCodePerIp:${address}`, windowStart: new Date(Date.now() - (Date.now() % 3_600_000)), count: LIMITS.phoneCodePerIp.default } });
-  const fromAddress = await signUp("limit-address", null);
-  check("One address too", (await sends(1, async () => ({ phone: await freePhone(), userId: fromAddress.id, ip: address })))[0] === "rateLimited");
-  check(
-    "There is a day's limit per phone, per account and for all of KayEdu, and none of them can be lowered to nothing by mistake",
-    (["phoneCodePerPhoneDay", "phoneCodePerUserDay", "phoneCodeTotalPerDay"] as const).every((key) => LIMITS[key].windowMs === DAY && LIMITS[key].floor),
-  );
 
   // What it costs: counted per day, only for a sender KayEdu pays, never a number.
   const long = new Date(Date.UTC(2001, 1, 3, 10));
@@ -426,9 +420,10 @@ async function theCode() {
   await cost(paid);
   await cost({ ...paid, send: async () => ({ ok: false }) });
   await cost(phone);
-  const counts = await phoneCodeCounts(prisma, long);
+  const { paidToday, paidMonth, failed, used } = await phoneCodeTracker(prisma, long);
+  const counts = { paidToday, paidMonth, failed, used };
   await prisma.phoneCodeDay.deleteMany({ where: { day: utcDay(long) } });
-  check("Paid messages are counted by day, sent and not sent apart; a test sender counts nothing", sameJson(counts, { today: 2, month: 2, failedMonth: 1 }), JSON.stringify(counts));
+  check("Paid messages are counted by day, sent and not sent apart; a test sender costs nothing, and the day's limit counts the three that went out", sameJson(counts, { paidToday: 2, paidMonth: 2, failed: 1, used: 3 }), JSON.stringify(counts));
   check("…and the count has no column for a number", !/phone\s|userId/.test(read("prisma/schema.prisma").split("model PhoneCodeDay {")[1].split("}")[0]));
 }
 
@@ -609,12 +604,17 @@ async function signInAndReset() {
   const now = new Date();
   const setDay = (days: number | null) => prisma.user.update({ where: { id: user.id }, data: { lastUsedOn: days === null ? null : new Date(utcDay(now).getTime() - days * DAY) } });
   const ask = async (value: string, kind: "phone" | "email" = "phone", env: Record<string, string> = ON) => {
+    // The waits are 3c's.
+    await prisma.phoneCodeState.deleteMany({ where: { phone: value } });
     const request = await requestPasswordReset(prisma, port, { contact: { kind, value }, locale: "en", ip: newIp() }, env, { sender: phone });
     if (request.ok) inbox.delete(value);
     return { request, answer: request.ok ? await request.send() : null };
   };
   const reset = (typed: string, env: Record<string, string> = ON, to = number) => resetPasswordByCode(prisma, port, { phone: to, code: typed, password: "Abcdefg1", ip: newIp() }, env, now);
-  const clearLimits = () => prisma.rateLimitBucket.deleteMany({ where: { OR: [{ key: { endsWith: number } }, { key: { endsWith: user.id } }] } });
+  const clearLimits = async () => {
+    await forgetWaits(prisma, [number, user.id]);
+    await prisma.rateLimitBucket.deleteMany({ where: { OR: [{ key: { endsWith: number } }, { key: { endsWith: user.id } }] } });
+  };
 
   check(`The rule: ${PASSWORD_RESET_PHONE_ONLY_DAYS} days`, PASSWORD_RESET_PHONE_ONLY_DAYS === 60);
   await setDay(59);
@@ -796,6 +796,13 @@ function source() {
   check("Reset asks the bot check first, answers an email after a fixed time and looks a phone up after the answer", at(request, "checkTurnstile(") < at(request, "requestPasswordReset(") && /setTimeout\(resolve, EMAIL_ANSWER_MS\)/.test(request) && /after\(\(\) => request\.send\(\)/.test(request));
   check("…and a code reaches that page only on a developer's machine", (resetActions.match(/onScreen/g) ?? []).length === 2 && /if \(isDeveloperMachine\(\)\) \{[\s\S]{0,200}onScreen: sent\.onScreen/.test(request));
   const phoneActions = code("app/[locale]/(auth)/phone-actions.ts");
+  const sendAction = body("app/[locale]/(auth)/phone-actions.ts", "sendPhoneCodeAction");
+  check(
+    "FIX2: every request for a code passes the robot check first, \"Send a new code\" too; when Cloudflare is down nothing is sent",
+    at(sendAction, "checkTurnstile(") > 0 && at(sendAction, "checkTurnstile(") < at(sendAction, "sendPhoneCode(") && /"phone_code"\);\s*if \(bot !== "ok"\) return/.test(sendAction) && /"reset"\);\s*if \(bot !== "ok"\) return/.test(request) &&
+      /<TurnstileField siteKey=\{turnstileKey\} action="phone_code"/.test(code("app/[locale]/(auth)/confirm-phone/confirm-phone-form.tsx")),
+  );
+  check("…and both count the browser too", /keepBrowserId\(\)/.test(sendAction) && /browser: kind === "phone" \? await keepBrowserId\(\)/.test(request));
   check("Confirming takes the number from the signed-in account, never from the form", !/formData\.get\(|parsed\.data\.phone/.test(phoneActions) && /phoneToConfirm\(user\)/.test(phoneActions) && !/phone/.test(code("lib/validation/phone-code.ts").split("sendPhoneCodeSchema =")[1].split(";")[0]));
   const release = body("app/[locale]/(admin)/admin/users/actions.ts", "releasePhoneAction");
   check("Releasing a number starts with requirePlatformAdmin()", /\{\s*const admin = await requirePlatformAdmin\(\);/.test(release));
@@ -808,6 +815,22 @@ function source() {
     sameJson(using(/onScreen: message\.code/), ["lib/phone-code/screen.ts"]) &&
       sameJson(using(/function TestCodeBox/), ["components/auth/test-code-box.tsx"]) &&
       sameJson(using(/<TestCodeBox/), ["app/[locale]/(auth)/confirm-phone/confirm-phone-form.tsx", "app/[locale]/(auth)/forgot-password/forgot-password-form.tsx"]),
+  );
+  const codesSource = code("lib/db/phone-codes.ts");
+  check(
+    "FIX2: one place sends a code, and it asks the gate first",
+    sameJson(using(/sender\.send\(/), ["lib/db/phone-codes.ts"]) && at(codesSource, "askForCode(db") > 0 && at(codesSource, "askForCode(db") < at(codesSource, "sender.send(") && at(codesSource, "takeTurn(db") < at(codesSource, "sender.send("),
+    using(/sender\.send\(/).join(),
+  );
+  check("…the browser's cookie is HttpOnly, signed and read by the code pages only", /httpOnly: true/.test(code("lib/auth/browser-cookie.ts")) && sameJson(using(/auth\/browser-cookie"/), ["app/[locale]/(auth)/confirm-phone/page.tsx", "app/[locale]/(auth)/phone-actions.ts", "app/[locale]/(auth)/reset-actions.ts"]));
+  const family = body("app/[locale]/account/family-actions.ts", "myChildAction");
+  const recordAnswers = code("app/[locale]/(auth)/phone-record-actions.ts");
+  const resend = body(auth, "resendConfirmationAction");
+  check(
+    "FIX2: sign-up, sign-in, both resets, resending an email and linking by phone each have a limit for the person and for the network",
+    /signUpPerEmail/.test(signUpBody) && /signUpPerIp/.test(signUpBody) && /resendPerEmail/.test(resend) && /resendPerIp/.test(resend) &&
+      ["resetPerIp", "resetPerEmail"].every((name) => code("lib/auth/password-reset.ts").includes(name)) && ["resetPerIp", "resetPerPhone"].every((name) => code("lib/db/phone-code-gate.ts").includes(name)) &&
+      [family, recordAnswers].every((text) => /phoneAnswerPerUser/.test(text) && /phoneAnswerPerIp/.test(text)) && (recordAnswers.match(/await allowed\(user\.id\)/g) ?? []).length === (recordAnswers.match(/export async function/g) ?? []).length,
   );
   check("The password setter for a signed-out person has one caller", sameJson(using(/setPasswordAfterCode/), ["app/[locale]/(auth)/reset-actions.ts", "lib/supabase/reset-auth.ts"]));
   check("The day is saved in one place, for a signed-in visit", sameJson(using(/saveAccountDay\(/), ["lib/auth/session.ts", "lib/db/account.ts"]));
@@ -829,6 +852,8 @@ function source() {
   const migration = readdirSync(join(ROOT, "prisma/migrations")).find((name) => name.endsWith("_go2_phone_verification"))!;
   const sql = read(`prisma/migrations/${migration}/migration.sql`).replace(/--.*$/gm, "");
   check("The migration only adds, with RLS on its three tables", !/DROP (TABLE|COLUMN|INDEX|TYPE)/i.test(sql) && ["PhoneCode", "PhoneCodeDay", "PhoneRelease"].every((table) => sql.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`)));
+  const fix2 = read(`prisma/migrations/${readdirSync(join(ROOT, "prisma/migrations")).find((name) => name.endsWith("_fix2_code_limits"))!}/migration.sql`).replace(/--.*$/gm, "");
+  check("…and so does FIX2's", !/DROP (TABLE|COLUMN|INDEX|TYPE)/i.test(fix2) && ["PhoneCodeRefusal", "PhoneCodeState", "PhoneCodePause"].every((table) => fix2.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`)));
 }
 
 async function main() {
@@ -836,6 +861,7 @@ async function main() {
   await switchboard();
   await senders();
   await theCode();
+  await codeLimits({ prisma, check, env: ON, freePhone, newIp, signUp });
   await ownership();
   await links();
   await signInAndReset();
@@ -850,6 +876,7 @@ main()
   })
   .finally(async () => {
     await cleanup();
+    await restoreCodeDay();
     await prisma.$disconnect();
     if (failures > 0) {
       console.error(`\n${failures} phone verification check(s) failed.`);

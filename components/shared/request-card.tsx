@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CalendarPlus,
   GraduationCap,
+  ShieldUser,
   UserRoundPlus,
 } from "lucide-react";
 
@@ -40,7 +41,9 @@ export type RequestKind =
   | "booking"
   | "onboarding"
   /** Y10 — a teacher asking to reschedule or cancel a session, or end a class. */
-  | "schedule";
+  | "schedule"
+  /** ADD6 — a teacher asking to bring private students of their own. */
+  | "privateStudents";
 
 const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   class: BookOpen,
@@ -49,6 +52,7 @@ const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   booking: CalendarCheck,
   onboarding: UserRoundPlus,
   schedule: CalendarClock,
+  privateStudents: ShieldUser,
 };
 
 export type RequestDetail = {

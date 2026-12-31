@@ -39,13 +39,17 @@ import {
   type AssessmentPayload,
   type DateTimeFields,
 } from "@/lib/validation/assessments";
+import { sessionItIsFor } from "@/lib/required-entry";
 import { cn } from "@/lib/utils";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 type Type = "EXAM" | "HOMEWORK";
 type DateField = "windowStart" | "windowEnd" | "deadline";
-type Toggle = "oneSitting" | "shuffle" | "showScore" | "showCorrectAnswers";
+type Toggle = "oneSitting" | "shuffle" | "showScore" | "showCorrectAnswers" | "requiredToEnter";
+
+/** ADD5: one of the class's coming sessions — when it starts, and its day and time as the reader sees them. */
+export type NamedEntrySession = { start: number; day: string; time: string };
 
 /** A question as the builder holds it: a client key for React, points as typed. AA11: its kind. */
 type EditOption = { key: string; text: string; isCorrect: boolean };
@@ -65,6 +69,7 @@ function withFreshKeys(stored: EditState): EditState {
     ...stored,
     scoreMode: stored.scoreMode ?? "PERCENT",
     essayWordLimit: stored.essayWordLimit ?? String(ASSESSMENT_LIMITS.defaultWordLimit),
+    requiredToEnter: stored.requiredToEnter ?? false,
     questions: stored.questions.map((question) => ({
       ...question,
       kind: question.kind ?? "MULTIPLE_CHOICE",
@@ -120,6 +125,10 @@ function toPayload(state: EditState): AssessmentPayload {
  * opened or Publish is pressed too early. The bar's height changes (a message,
  * wrapped buttons), so it is measured into `--builder-bar`, which the column
  * and the page's scroll padding (`globals.css`) both subtract.
+ *
+ * **ADD5 (D-ADD5-1, -2):** with `entrySessions` (a class's homework or exam,
+ * never one on an exam session) the timing card ends with "Required to enter the
+ * next session", and says which session that is for the closing time typed now.
  */
 function AssessmentBuilderFields({
   mode,
@@ -133,6 +142,7 @@ function AssessmentBuilderFields({
   todayIso,
   deadlineBasis,
   initial,
+  entrySessions,
   surface = TEACHER_SURFACE,
 }: {
   mode: "create" | "edit";
@@ -149,6 +159,8 @@ function AssessmentBuilderFields({
   /** How a new homework's deadline was pre-filled (D-W03), for the muted line under it. */
   deadlineBasis?: "nextSession" | "fallback";
   initial: AssessmentPayload;
+  /** ADD5: the class's coming sessions. Absent: nothing can be required of an exam session's exam. */
+  entrySessions?: NamedEntrySession[];
   /** W7b: the teacher's own builder, or an assistant's for that teacher (D-W37). */
   surface?: AssessmentSurface;
 }) {
@@ -227,6 +239,10 @@ function AssessmentBuilderFields({
       new Date(nowMs),
     );
   }, [edit, nowMs, type, zone]);
+
+  // ADD5 (D-ADD5-2): the session it is needed for, from the closing time as it is typed.
+  const closes = instantFromFields(type === "EXAM" ? edit.windowEnd : edit.deadline, zone);
+  const neededFor = entrySessions && closes instanceof Date ? sessionItIsFor(closes, entrySessions) : null;
 
   const L = ASSESSMENT_LIMITS;
   const set = <K extends keyof EditState>(key: K, value: EditState[K]) => setEdit((current) => ({ ...current, [key]: value }));
@@ -461,6 +477,16 @@ function AssessmentBuilderFields({
                 ) : null}
               </div>
               {type === "EXAM" ? toggle("oneSitting", t("oneSitting"), t("oneSittingHint")) : null}
+              {entrySessions ? (
+                <div className="flex flex-col gap-2" data-required-to-enter>
+                  {toggle("requiredToEnter", t("requiredToEnter"), t("requiredToEnterHint"))}
+                  {edit.requiredToEnter ? (
+                    <p role="status" className="text-sm font-medium text-text-primary">
+                      {neededFor ? t("neededFor", { day: neededFor.day, time: neededFor.time }) : t("neededForNext")}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 

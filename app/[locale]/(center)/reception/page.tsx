@@ -1,4 +1,4 @@
-import { CalendarPlus, SearchX } from "lucide-react";
+import { CalendarPlus, SearchX, Zap } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-dialog";
@@ -41,6 +41,7 @@ import {
   openSessionsForStudent,
   recentCheckIns,
   validateReceptionSession,
+  toReceptionStudents,
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
 import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-workbooks";
@@ -53,7 +54,7 @@ import { newStudentOptions, type NewStudentStudy } from "@/lib/new-student-prefi
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { localDisplayName } from "@/lib/person-name";
-import { studentFacts, type StudentFacts } from "@/lib/student-facts";
+import type { StudentFacts } from "@/lib/student-facts";
 
 /**
  * Reception Desk (spec §4.1 item 8, reworked in R7): **Find a student** is a
@@ -226,24 +227,8 @@ export default async function ReceptionPage({
       found = null;
     }
 
-    if (found) {
-      selectedStudent = {
-        id: found.id,
-        name: localDisplayName(found, found.user, locale),
-        code: found.studentCode,
-        facts: studentFacts(locale, found),
-      };
-    } else if (studentId && !scanProblem) {
-      const student = await db.students.findDetailById(studentId);
-      if (student) {
-        selectedStudent = {
-          id: student.id,
-          name: localDisplayName(student, student.user, locale),
-          code: student.studentCode,
-          facts: studentFacts(locale, student),
-        };
-      }
-    }
+    const picked = found ?? (studentId && !scanProblem ? await db.students.findDetailById(studentId) : null);
+    if (picked) [selectedStudent] = await toReceptionStudents(prisma, centerId, [picked], locale);
   }
 
   const studentSessions = selectedStudent
@@ -309,6 +294,15 @@ export default async function ReceptionPage({
                 study={attendingStudy}
                 toDesk={!attending}
               />
+            ) : null}
+            {/* ADD8 — names only, on the session being attended or one picked there. */}
+            {ctxCan(ctx, "attendance.record") && ctxCan(ctx, "payment.record") ? (
+              <LinkButton
+                href={attendingId ? `${ROUTES.centerFastAttendance}?session=${encodeURIComponent(attendingId)}` : ROUTES.centerFastAttendance}
+              >
+                <Zap className="size-4" aria-hidden />
+                {t("fastAttendance")}
+              </LinkButton>
             ) : null}
             {canSellProducts ? (
               <BranchWorkbookScope>
@@ -516,6 +510,7 @@ export default async function ReceptionPage({
                 unpaid={receiptView.unpaid}
                 discounts={receiptView.discounts}
                 workbooks={receiptView.workbooks}
+                fastNames={receiptView.fastNames}
               />
             }
           />

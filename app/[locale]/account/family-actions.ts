@@ -14,12 +14,14 @@ import {
   revokeStudentInvitation,
 } from "@/lib/db/parents";
 import { answerMyChild } from "@/lib/db/phone-questions";
+import { setParentTopics } from "@/lib/db/account";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   acceptFamilyCodeSchema,
   inviteParentSchema,
+  parentTopicsSchema,
   studentInvitationSchema,
   unlinkChildSchema,
   type FamilyActionState,
@@ -39,6 +41,22 @@ import { phoneRecordSchema, type PhoneRecordsState } from "@/lib/validation/phon
 function revalidateFamily(locale: string) {
   revalidatePath(`/${locale}${ROUTES.account}`);
   revalidatePath(`/${locale}${ROUTES.parentHome}`);
+}
+
+/**
+ * What the signed-in person is told about their children (ADD2, D-ADD2-3): the
+ * four switches of their own account. No audit row, like the theme and the
+ * language, and no other row is read or written.
+ */
+export async function saveParentTopicsAction(_state: FamilyActionState, formData: FormData): Promise<FamilyActionState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "signInRequired" };
+  const parsed = parentTopicsSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, ...on } = parsed.data;
+  await setParentTopics(prisma, user.id, on);
+  revalidatePath(`/${locale}${ROUTES.account}`);
+  return { status: "saved" };
 }
 
 /** The student invites a parent: the code is in this answer, and nowhere else. */
@@ -136,7 +154,11 @@ export async function myChildAction(_state: PhoneRecordsState, formData: FormDat
   const user = await getCurrentUser();
   const parsed = phoneRecordSchema.safeParse(Object.fromEntries(formData));
   if (!user || !parsed.success) return { error: "gone" };
-  if (!(await checkRateLimits([{ name: "phoneAnswerPerUser", key: user.id }]))) return { error: "rateLimited" };
+  const allowed = await checkRateLimits([
+    { name: "phoneAnswerPerUser", key: user.id },
+    { name: "phoneAnswerPerIp", key: await clientIp() },
+  ]);
+  if (!allowed) return { error: "rateLimited" };
   const result = await answerMyChild(prisma, { userId: user.id, recordId: parsed.data.recordId });
   // A first child changes everywhere she goes: her portals, the switcher, the bell.
   revalidatePath(`/${parsed.data.locale}`, "layout");

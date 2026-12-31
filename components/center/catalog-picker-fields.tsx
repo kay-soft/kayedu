@@ -41,6 +41,7 @@ export function CatalogPickerFields({
   noneLabel,
   errors,
   branchMissing,
+  systemOptional = false,
   onSystemChange,
 }: {
   idPrefix: string;
@@ -51,6 +52,8 @@ export function CatalogPickerFields({
   errors?: Partial<Record<keyof CatalogPickerValues, string | undefined>>;
   /** UI1: the form has a Branch field above and nothing is chosen there yet. */
   branchMissing?: boolean;
+  /** ADD8 — Quick session only: a one-time session may be saved without one. */
+  systemOptional?: boolean;
   onSystemChange?: (educationSystemId: string) => void;
 }) {
   const t = useTranslations("CatalogPicker");
@@ -102,6 +105,7 @@ export function CatalogPickerFields({
       <Field
         id={`${idPrefix}-educationSystemId`}
         label={t("educationSystem")}
+        optional={systemOptional}
         hint={branchMissing ? t("branchFirst") : data.systems.length === 0 ? t("noSystems") : undefined}
         error={errors?.educationSystemId}
       >
@@ -114,11 +118,11 @@ export function CatalogPickerFields({
             narrow(next, gradeId);
             onSystemChange?.(next);
           }}
-          required
+          required={!systemOptional}
           aria-invalid={errors?.educationSystemId ? true : undefined}
         >
-          <option value="" disabled>
-            {t("chooseSystem")}
+          <option value="" disabled={!systemOptional}>
+            {systemOptional ? noneLabel : t("chooseSystem")}
           </option>
           {data.systems.map((option) => (
             <option key={option.value} value={option.value}>

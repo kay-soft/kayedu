@@ -8,6 +8,12 @@ import {
   withdrawRequestAction,
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { AddOwnStudent } from "@/components/teacher/add-own-student";
+import { ContactListCard } from "@/components/student-contact/contact-list-card";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
+import { TellStudentsCard } from "@/components/teacher/tell-students-card";
+import { ownStudentsToTell } from "@/lib/db/private-contact-card";
+import { ownPhonesOf } from "@/lib/db/private-contacts";
+import { bringRight } from "@/lib/db/private-right";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { branchName } from "@/lib/branch-name";
@@ -16,7 +22,15 @@ import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
 import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher)/teacher/sessions/homework-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { RequiredCard } from "@/components/teacher/required-card";
+import { FastNameList } from "@/components/shared/fast-name-list";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
+import { notLetInAt, requiredAtSession } from "@/lib/db/required-entry";
+import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { sessionStartsAt } from "@/lib/expected-at";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
@@ -47,7 +61,7 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
 import { ATTENDANCE_BADGE, attendanceDisplay } from "@/lib/attendance-rules";
-import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
+import { formatDate, formatDay, formatMoney, formatNumber, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -104,6 +118,7 @@ export default async function TeacherSessionDetailPage({
   const tStatus = await getTranslations("Sessions.status");
   const tSessions = await getTranslations("Sessions");
   const tCommon = await getTranslations("Settings.common");
+  const tFast = await getTranslations("FastAttendance.list");
   const tScope = await getTranslations("TeacherScope");
   const locale = await getLocale();
 
@@ -112,16 +127,20 @@ export default async function TeacherSessionDetailPage({
   const receipt = await loadSessionReceiptView(ctx.center.id, session, timeZone);
 
   const closed = session.closedAt !== null;
+  // ADD5 (D-ADD5-8): who came and was not let in.
+  const notLetIn = await notLetInAt(prisma, ctx.center.id, session.id);
   const roster = await Promise.all(
     session.attendees
       .filter((attendee) => attendee.studentProfileId)
       .map(async (attendee) => ({
         id: attendee.id,
+        studentProfileId: attendee.studentProfileId!,
         name: localDisplayName(attendee.studentProfile!, attendee.studentProfile!.user, locale),
         studentCode: attendee.studentProfile!.studentCode,
         // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
         status: attendanceDisplay(attendee, closed),
         isDropIn: attendee.isDropIn,
+        notLetIn: notLetIn.get(attendee.studentProfileId!) ?? null,
         // An absence streak is per class; a one-time session (R5) has none.
         consecutiveAbsences:
           attendanceDisplay(attendee, closed) === "ABSENT" && session.classGroupId
@@ -158,6 +177,7 @@ export default async function TeacherSessionDetailPage({
     .filter((profile) => !arrivedProfileIds.has(profile.id))
     .map((profile) => ({
       booking: bookingByUserId.get(profile.userId)!,
+      studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
     }));
@@ -176,6 +196,23 @@ export default async function TeacherSessionDetailPage({
   // BUG5 (note 25): one student, for this session only, until it ends.
   const canAdd = mayManageStudents && !closed && (displayStatus === "SCHEDULED" || displayStatus === "LIVE");
   const [grades, systems] = canAdd ? await Promise.all([db.grades.list(), db.educationSystems.list()]) : [[], []];
+  // ADD6: may they bring private students here now, and the numbers they have themselves (never the branch's).
+  const [right, ownPhones, tMany] = await Promise.all([
+    canAdd ? bringRight(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : null,
+    ownPhonesOf(prisma, { teacherUserId: ctx.user.id }, {
+      centerId: ctx.center.id,
+      studentProfileIds: [...roster, ...bookedNotArrived].map((row) => row.studentProfileId),
+    }),
+    getTranslations("BringMany"),
+  ]);
+  // ADD7 (D-ADD7-12): it was cancelled or moved, and these students of theirs expected it; and who of theirs was absent.
+  const toTell = await ownStudentsToTell(prisma, { viewer: { teacherUserId: ctx.user.id }, centerId: ctx.center.id, sessionId: session.id, locale });
+  const absentOwn = closed
+    ? roster
+        .filter((row) => row.status === "ABSENT" && (ownPhones.get(row.studentProfileId)?.phone || ownPhones.get(row.studentProfileId)?.parentPhone))
+        .map((row) => ({ id: row.studentProfileId, name: row.name, studentCode: row.studentCode }))
+    : [];
+  const [tOwn, tFollowUp] = await Promise.all([getTranslations("OwnContact"), getTranslations("FollowUp")]);
   const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
   const study = session.classGroup ?? session;
   const className = sessionDisplayName(locale, session);
@@ -201,6 +238,25 @@ export default async function TeacherSessionDetailPage({
         (row) => row.target.sessionId === session.id,
       )
     : undefined;
+  // ADD1 (D-ADD1): the notebook homework given here and checked here, and what to know on the way in.
+  const now = new Date();
+  const history = { floor: teacherPortalHistoryFloor(ctx), now };
+  const [given, check, before, required] = await Promise.all([
+    givenHomework(prisma, ctx.center.id, session.id, now),
+    homeworkToCheck(prisma, ctx.center.id, session.id, history),
+    displayStatus === "SCHEDULED" || displayStatus === "LIVE"
+      ? beforeSession(prisma, {
+          centerId: ctx.center.id,
+          sessionId: session.id,
+          teacherUserId: ctx.user.id,
+          assessments: ctxCan(ctx, "assessment.manage.own"),
+          ...history,
+        })
+      : null,
+    // ADD5 (D-ADD5-9): what this session requires, and who did not do it — before it starts and after.
+    ctxCan(ctx, "assessment.manage.own") ? requiredAtSession(prisma, ctx.center.id, session.id, now) : null,
+  ]);
+  const homeworkPlace = { centerId: ctx.center.id, sessionId: session.id };
   const requestContext = `${sessionDisplayName(locale, session)} — ${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
 
   return (
@@ -223,8 +279,25 @@ export default async function TeacherSessionDetailPage({
         }
       />
 
+      {toTell ? <TellStudentsCard tell={toTell} studentHref={ROUTES.teacherStudent} /> : null}
+      {absentOwn.length > 0 ? (
+        <ContactListCard
+          title={tOwn("absent.title", { count: formatNumber(absentOwn.length, locale) })}
+          description={tOwn("absent.description")}
+          sessionId={session.id}
+          students={absentOwn}
+          studentHref={ROUTES.teacherStudent}
+          moreLabel={tFollowUp("more", { count: formatNumber(absentOwn.length, locale) })}
+        />
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <div className="flex flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-6">
+          {before ? <BeforeSessionCard before={before} /> : null}
+          <RequiredCard required={required} />
+          {/* ADD1: the short one first — on a phone the list below it is a class long. */}
+          {given ? <GiveHomeworkCard given={given} action={giveHomeworkAction} hidden={homeworkPlace} /> : null}
+          {check ? <CheckHomeworkCard check={check} action={checkHomeworkAction} hidden={homeworkPlace} /> : null}
           <Card>
             <CardHeader>
               <CardTitle>{t("roster.title")}</CardTitle>
@@ -234,14 +307,20 @@ export default async function TeacherSessionDetailPage({
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               {canAdd ? (
-                <div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <AddOwnStudent
                     centerId={ctx.center.id}
                     place={{ kind: "session", id: session.id }}
                     grades={newStudent.grades}
                     systems={newStudent.systems}
                     study={{ gradeId: study.gradeId, educationSystemId: study.educationSystemId }}
+                    bring={right?.state ?? "off"}
                   />
+                  {right?.state === "on" ? (
+                    <LinkButton href={ROUTES.teacherBringStudents({ kind: "session", id: session.id })} variant="outline">
+                      {tMany("open")}
+                    </LinkButton>
+                  ) : null}
                 </div>
               ) : null}
               {roster.length === 0 ? (
@@ -262,7 +341,9 @@ export default async function TeacherSessionDetailPage({
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                           <span dir="ltr">{row.studentCode}</span>
                           {row.isDropIn ? <span>{t("roster.dropIn")}</span> : null}
+                          <OwnPhone phone={ownPhones.get(row.studentProfileId)?.phone} />
                         </p>
+                        {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
                         {row.status === "ABSENT" && row.consecutiveAbsences >= 2 ? (
                           <p className="mt-1 text-xs font-medium text-danger-fg">
                             {t("roster.consecutiveAbsentAlert", {
@@ -271,9 +352,10 @@ export default async function TeacherSessionDetailPage({
                           </p>
                         ) : null}
                       </div>
-                      <Badge variant={ATTENDANCE_BADGE[row.status]}>
-                        {tAttendance(row.status)}
-                      </Badge>
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        <Badge variant={ATTENDANCE_BADGE[row.status]}>{tAttendance(row.status)}</Badge>
+                        <OwnContactButton own={ownPhones.get(row.studentProfileId)} studentProfileId={row.studentProfileId} name={row.name} place={{ kind: "session", sessionId: session.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -281,6 +363,19 @@ export default async function TeacherSessionDetailPage({
               )}
             </CardContent>
           </Card>
+
+          {/* ADD8 (D-ADD8-10): who came by a name alone. The branch's to add and to correct. */}
+          {receipt.fastNames.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{tFast("title", { count: receipt.fastNames.length })}</CardTitle>
+                <CardDescription>{tFast("description")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FastNameList names={receipt.fastNames.map((line) => line.name)} />
+              </CardContent>
+            </Card>
+          ) : null}
 
           {bookedNotArrived.length > 0 ? (
             <Card>
@@ -299,15 +394,19 @@ export default async function TeacherSessionDetailPage({
                       <div className="flex min-w-0 items-center gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-text-primary">{student.name}</p>
-                          <p className="text-xs text-text-muted" dir="ltr">
-                            {student.studentCode}
+                          <p className="flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
+                            <span dir="ltr">{student.studentCode}</span>
+                            <OwnPhone phone={ownPhones.get(student.studentProfileId)?.phone} />
                           </p>
                         </div>
                         <Badge variant="info">{tBooked("badge")}</Badge>
                       </div>
-                      {cancelAction ? (
-                        <CancelBookingButton id={student.booking.id} centerId={ctx.center.id} action={cancelAction} />
-                      ) : null}
+                      <span className="inline-flex items-center gap-1 empty:hidden">
+                        <OwnContactButton own={ownPhones.get(student.studentProfileId)} studentProfileId={student.studentProfileId} name={student.name} place={{ kind: "session", sessionId: session.id }} />
+                        {cancelAction ? (
+                          <CancelBookingButton id={student.booking.id} centerId={ctx.center.id} action={cancelAction} />
+                        ) : null}
+                      </span>
                     </li>
                     );
                   })}
@@ -529,6 +628,7 @@ export default async function TeacherSessionDetailPage({
                     refunds={receipt.refunds}
                     unpaid={receipt.unpaid}
                     discounts={receipt.discounts}
+                    fastNames={receipt.fastNames}
                     teacherView
                   />
                 }

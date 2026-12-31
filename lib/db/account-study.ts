@@ -7,6 +7,7 @@ import { CATALOG_OVERRIDE_SELECT, type CatalogWithSelection } from "../catalog.t
 import type { StudyPair } from "../grade-warning.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { teacherOfSession } from "./record-part.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { centerEducationSystemById, centerGradeById } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -287,6 +288,9 @@ export type StudyTarget = {
   educationSystem: (CatalogWithSelection & { id: string }) | null;
 };
 
+/** ADD7 — and whose it is: a private student's number goes with a request to another teacher. */
+export type JoinTarget = StudyTarget & { teacherUserId: string };
+
 function studyTargetSelect(centerId: string) {
   const catalog = {
     select: { id: true, nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } },
@@ -295,20 +299,28 @@ function studyTargetSelect(centerId: string) {
 }
 
 /** What a class is for — only one a student could be looking at (an accessible branch, open to new students). */
-export function classStudyTarget(db: Db, centerId: string, classGroupId: string): Promise<StudyTarget | null> {
-  return db.classGroup.findFirst({
+export async function classStudyTarget(db: Db, centerId: string, classGroupId: string): Promise<JoinTarget | null> {
+  const row = await db.classGroup.findFirst({
     where: scopedWhere(centerId, { id: classGroupId, active: true, acceptsNewStudents: true, center: ACCESSIBLE_CENTER }),
-    select: studyTargetSelect(centerId),
+    select: { ...studyTargetSelect(centerId), teacherId: true },
   });
+  return row && { grade: row.grade, educationSystem: row.educationSystem, teacherUserId: row.teacherId };
+}
+
+/** ADD6: a class a registration link opens. The link is the invitation, so it is not only the classes open online. */
+export function linkedClassStudyTarget(db: Db, centerId: string, classGroupId: string): Promise<StudyTarget | null> {
+  return db.classGroup.findFirst({ where: scopedWhere(centerId, { id: classGroupId }), select: studyTargetSelect(centerId) });
 }
 
 /** What a session is for: its class's grade and system, or a one-time session's own. */
-export async function sessionStudyTarget(db: Db, centerId: string, sessionId: string): Promise<StudyTarget | null> {
+export async function sessionStudyTarget(db: Db, centerId: string, sessionId: string): Promise<JoinTarget | null> {
   const row = await db.session.findFirst({
     where: scopedWhere(centerId, { id: sessionId, closedAt: null, rescheduledToId: null, center: ACCESSIBLE_CENTER }),
-    select: { ...studyTargetSelect(centerId), classGroup: { select: studyTargetSelect(centerId) } },
+    select: { ...studyTargetSelect(centerId), teacherId: true, classGroup: { select: { ...studyTargetSelect(centerId), teacherId: true } } },
   });
-  return row ? (row.classGroup ?? row) : null;
+  if (!row) return null;
+  const { grade, educationSystem } = row.classGroup ?? row;
+  return { grade, educationSystem, teacherUserId: teacherOfSession(row) };
 }
 
 /** What each branch has on file for this person — their own records only. */

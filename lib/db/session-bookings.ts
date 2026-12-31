@@ -18,6 +18,8 @@ import { closedByOption } from "../joining-options.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { giveOwnNumber, numberGoesToo } from "./private-ends.ts";
+import { teacherOfSession } from "./record-part.ts";
 import { ensureStudentProfile, isBlockedFromClass, lockClassRow, lockSelfService } from "./reservations.ts";
 import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
 import {
@@ -317,7 +319,9 @@ export type RequestBookingError =
   | "alreadyCheckedIn"
   | "alreadyBooked"
   | "bookingLimit"
-  | "sessionFull";
+  | "sessionFull"
+  // ADD7 — another teacher's session: the student's number goes with it, and they were not told yet.
+  | "numberAsk";
 
 export type RequestBookingResult =
   | { ok: true; kind: "confirmed" | "pending"; booking: SessionBooking }
@@ -330,10 +334,24 @@ export type RequestBookingResult =
  * leaves the seat check to `confirmBooking`. A cancelled or rejected row for
  * this (session, student) is reused, never a second insert.
  */
-export async function requestBooking(
-  tx: Prisma.TransactionClient,
-  params: { centerId: string; sessionId: string; studentUserId: string; now?: Date },
-): Promise<RequestBookingResult> {
+export async function requestBooking(tx: Prisma.TransactionClient, params: BookingRequest): Promise<RequestBookingResult> {
+  const result = await requestBookingHere(tx, params);
+  // ADD7 (D-ADD7-15): asked and accepted, so the student's own number goes with it.
+  if (result.ok && params.numberOk) {
+    const { centerId, sessionId, studentUserId } = params;
+    const session = await tx.session.findFirstOrThrow({
+      where: scopedWhere(centerId, { id: sessionId }),
+      select: { teacherId: true, classGroup: { select: { teacherId: true } } },
+    });
+    await giveOwnNumber(tx, { centerId, studentUserId, teacherUserId: teacherOfSession(session) });
+  }
+  return result;
+}
+
+/** `numberOk`: a teacher's private student saw that the branch gets their own number with this request. */
+type BookingRequest = { centerId: string; sessionId: string; studentUserId: string; numberOk?: boolean; now?: Date };
+
+async function requestBookingHere(tx: Prisma.TransactionClient, params: BookingRequest): Promise<RequestBookingResult> {
   const { centerId, sessionId, studentUserId } = params;
   const now = params.now ?? new Date();
 
@@ -366,6 +384,10 @@ export async function requestBooking(
   });
   if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
 
+  // ADD7 (D-ADD7-15): nothing is written before the student knows what goes with it.
+  const goes = !params.numberOk && (await numberGoesToo(tx, { centerId, studentUserId, teacherUserId: teacherOfSession(session) }));
+  if (goes) return { ok: false, error: "numberAsk" };
+
   // The per-account cap, after every per-session refusal, serialized per
   // account with the same lock D-18's reservation caps use.
   await lockSelfService(tx, studentUserId);
@@ -387,7 +409,7 @@ export async function requestBooking(
     const fresh = await loadSession(tx, centerId, sessionId, true);
     const current = fresh ? bookingTarget(fresh) : null;
     if (current?.mode !== target.mode || current.classGroup?.acceptsNewStudents !== target.classGroup?.acceptsNewStudents) {
-      return requestBooking(tx, params);
+      return requestBookingHere(tx, params);
     }
   }
 

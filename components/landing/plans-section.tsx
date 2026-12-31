@@ -11,7 +11,7 @@ import { ROUTES } from "@/lib/routes";
 
 const INCLUDED = {
   center: ["desk", "money", "teachers", "timetable", "reports", "staff", "people"],
-  premium: ["assessments", "marking", "assistants", "workspaces", "students", "workbooks"],
+  premium: ["assessments", "marking", "assistants", "workspaces", "students", "workbooks", "privateStudents"],
 } as const satisfies Record<PlanAudience, readonly string[]>;
 
 /** Who pays KayEdu nothing, and what each of them gets. */

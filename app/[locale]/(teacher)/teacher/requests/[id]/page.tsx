@@ -13,7 +13,7 @@ import { ROUTES } from "@/lib/routes";
  * Where "Your request was accepted" leads (BUG5, note 31): the list that shows
  * that request. Sessions → Requested for a session they asked for; Classes → My
  * requests for a class, at a branch they teach at; the Branches page for one
- * they only asked. Their own request, or "not found".
+ * they only asked, and for bringing their own students (ADD6). Their own request, or "not found".
  */
 export default async function TeacherRequestPage({ params }: { params: Promise<{ id: string }> }) {
   const [user, { id }, locale] = await Promise.all([getCurrentUser(), params, getLocale()]);
@@ -22,7 +22,7 @@ export default async function TeacherRequestPage({ params }: { params: Promise<{
   if (!place) notFound();
   const scope = await teacherActionScope();
   const branch = scope?.contexts.find((ctx) => ctx.center.id === place!.centerId);
-  const href = !scope
+  const href = !scope || place!.kind === "branch"
     ? ROUTES.teacherCenters
     : place!.kind === "session"
       ? `${ROUTES.teacherSessions}?tab=requested`

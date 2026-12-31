@@ -64,7 +64,7 @@ export function childMoneyCases(prisma: PrismaClient, check: Check): Promise<voi
       await student("again"),
     ];
     const of = (studentProfileId: string, inCenter = centerId) =>
-      childSessionPayments(prisma, inCenter, studentProfileId, [session.id]).then((found) => found.get(session.id) ?? null);
+      childSessionPayments(prisma, inCenter, studentProfileId, [session.id], null).then((found) => found.get(session.id) ?? null);
 
     check("Before paying, the session shows no amount", (await of(child.studentProfileId)) === null);
     await pay(child.id, {
@@ -140,7 +140,7 @@ export function childMoneyCases(prisma: PrismaClient, check: Check): Promise<voi
     await sell(book, 1, sibling.studentProfileId, 3);
     await sell(book, 1, null, 4);
     await prisma.$transaction((tx) => voidWorkbookSale(tx, { centerId, saleId: undone.id, reason: "AA14 private reason", actorUserId: desk.user.id, now: NOW }));
-    const purchases = await childPurchases(prisma, centerId, child.studentProfileId);
+    const purchases = await childPurchases(prisma, centerId, child.studentProfileId, null);
     check(
       "Purchases: the child's own workbook and code card, newest first — title, kind, quantity, amount, the voided one marked",
       sameJson(
@@ -157,7 +157,7 @@ export function childMoneyCases(prisma: PrismaClient, check: Check): Promise<voi
       purchases.every((row) => !FORBIDDEN.test(Object.keys(row).join())) &&
         !/AA14 private reason|AA14 walk-in/.test(JSON.stringify(purchases)),
     );
-    check("Asked for at another branch: no purchase", (await childPurchases(prisma, other.id, child.studentProfileId)).length === 0);
+    check("Asked for at another branch: no purchase", (await childPurchases(prisma, other.id, child.studentProfileId, null)).length === 0);
 
     const [source, page, calendar, card] = [
       read("lib/db/child-money.ts"),
@@ -173,7 +173,7 @@ export function childMoneyCases(prisma: PrismaClient, check: Check): Promise<voi
     check(
       "The parent's schedule, calendar and Purchases read money only through them, for a child of requireParentUser() (static)",
       /childSessionPayments\(prisma, centerId, studentProfileId,/.test(page) &&
-        /childPurchases\(prisma, place\.centerId, place\.studentProfileId\)/.test(page) &&
+        /childPurchases\(prisma, place\.centerId, place\.studentProfileId, place\.onlyTeachers\)/.test(page) &&
         /sameChild\(session\.children, selected\)/.test(page) &&
         /childSessionPayments\(\s*prisma,\s*selected\.centerId,\s*selected\.studentProfileId,/.test(calendar) &&
         ![page, calendar, card].some((file) => /prisma\.(payment|workbookSale)\b|ShareSnapshot|discount/.test(file)),

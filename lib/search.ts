@@ -136,6 +136,11 @@ const NOBODY = { id: { in: [] as string[] } };
 
 const nameStarts = (starts: string) => ({ contains: ` ${starts}` });
 
+/** Rows whose name, in either language, has one of these **whole** names in it as folded text — "Same name" (ADD6), which then compares them exactly. */
+export const fullNameWhere = (foldedNames: readonly string[]): { OR: { nameSearch: { contains: string } }[] } => ({
+  OR: foldedNames.map((name) => ({ nameSearch: nameStarts(name) })),
+});
+
 export type StudentSearchOptions = {
   /**
    * The account behind the record, when the record has no name of its own.
@@ -174,6 +179,38 @@ export function studentSearchWhere(
       const or: Prisma.StudentProfileWhereInput[] = [
         ...(word.code ? [{ studentCode: { startsWith: word.code } }] : []),
         ...(phone ? [{ phone }, { altPhone: phone }, { parentPhone: phone }] : []),
+      ];
+      return or.length > 0 ? { OR: or } : NOBODY;
+    }),
+  };
+}
+
+/** What the one file that reads those contacts puts in its `where` (lib/db/private-contacts.ts). */
+type OwnContactSearch = {
+  AND?: OwnContactSearch[];
+  OR?: OwnContactSearch[];
+  id?: { in: string[] };
+  nameSearch?: { contains: string };
+  email?: { contains: string; mode: "insensitive" };
+  studentProfile?: { studentCode: { startsWith: string } };
+} & Partial<Record<"phone" | "altPhone" | "parentPhone" | "parentAltPhone", { contains: string }>>;
+
+/**
+ * ADD7 — a teacher's own list of their private students: the names and numbers they
+ * typed themselves, and the student's code.
+ */
+export function ownContactSearchWhere(query: string): OwnContactSearch | undefined {
+  const parsed = parseSearch(query);
+  if (parsed.kind === "empty") return undefined;
+  if (parsed.kind === "nothing") return NOBODY;
+  if (parsed.kind === "email") return { email: { contains: parsed.email, mode: "insensitive" } };
+  return {
+    AND: parsed.words.map((word): OwnContactSearch => {
+      if (word.kind === "name") return { nameSearch: nameStarts(word.starts) };
+      const phone = word.phone ? { contains: word.phone } : null;
+      const or: OwnContactSearch[] = [
+        ...(word.code ? [{ studentProfile: { studentCode: { startsWith: word.code } } }] : []),
+        ...(phone ? [{ phone }, { altPhone: phone }, { parentPhone: phone }, { parentAltPhone: phone }] : []),
       ];
       return or.length > 0 ? { OR: or } : NOBODY;
     }),

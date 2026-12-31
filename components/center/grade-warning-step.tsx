@@ -23,7 +23,9 @@ import type { GradeChanged, GradeWarning } from "@/lib/grade-warning";
  * opens its own confirmation naming every class they'll leave and saying their
  * attendance and payments stay on record. While they hold classes of the
  * grade here, Change is shown disabled with that reason (the server refuses it
- * too). An amber notice (pending/warning semantics, docs/04 §2); on a phone the
+ * too). **FIX1 (D-FIX1-7):** what the student already has at the same time is
+ * said here too, under the grade; alone, it is titled "Another class at the
+ * same time" and asks Cancel or Continue. An amber notice (pending/warning semantics, docs/04 §2); on a phone the
  * buttons stack full width with the primary last.
  *
  * Two ways to answer: `onContinue` / `onChange` / `onMove` (a host that sends
@@ -132,9 +134,9 @@ export function GradeWarningStep({
     >
       <p id="grade-warning-title" className="flex items-center gap-2 text-sm font-semibold text-text-primary">
         <AlertTriangle className="size-4 shrink-0 text-warning-fg" aria-hidden />
-        {t("title")}
+        {t(warning.differs.grade || warning.differs.system ? "title" : "clashTitle")}
       </p>
-      <StudyLines warning={warning} />
+      <WarningLines warning={warning} />
 
       {refusal === "gradeHasClasses" ? (
         // A div, not FormMessage: the classes are a list, which a <p> cannot hold.
@@ -216,9 +218,10 @@ export function GradeWarningStep({
 /**
  * BUG3 (D-BUG3-1): one sentence for each half that differs — "Sara is in
  * American. This class is IG." — naming what this branch has on file, what
- * their account says, or both when the two are not the same.
+ * their account says, or both when the two are not the same. FIX1: then one for
+ * each class or session they have at the same time.
  */
-function StudyLines({ warning }: { warning: GradeWarning }) {
+function WarningLines({ warning }: { warning: GradeWarning }) {
   const t = useTranslations("Reception.gradeWarning");
   const line = (branch: string | null, account: string | null, target: string) =>
     t("line", {
@@ -233,6 +236,8 @@ function StudyLines({ warning }: { warning: GradeWarning }) {
     <div className="flex flex-col gap-1 text-sm text-text-primary">
       {warning.differs.grade ? <p>{line(warning.branchGrade, warning.accountGrade, warning.targetGrade)}</p> : null}
       {warning.system ? <p>{line(warning.system.branch, warning.system.account, warning.system.target)}</p> : null}
+      {warning.clashes?.named.map((clash) => <p key={clash.label + clash.day + clash.time}>{t("clash", { name: warning.name, ...clash })}</p>)}
+      {warning.clashes?.unnamed ? <p>{t("clashOther", { name: warning.name })}</p> : null}
       <p>{t("ask")}</p>
     </div>
   );

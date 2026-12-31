@@ -33,7 +33,7 @@ export function walk(dir: string): string[] {
 
 export const rel = (path: string) => relative(ROOT, path).replace(/\\/g, "/");
 
-const WRITERS = new Set(["writeAuditLog", "writeAuditRow"]);
+const WRITERS = new Set(["writeAuditLog", "writeAuditRow", "auditRowData"]);
 /** The writers themselves (their `action` is the caller's). */
 const WRITER_FILES = new Set(["lib/db/audit-row.ts", "lib/db/audit.ts"]);
 

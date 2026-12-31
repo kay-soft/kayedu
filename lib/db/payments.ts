@@ -18,6 +18,7 @@ import {
   adjustUnpaidSettlementsForReversal,
   type AdjustedSettlement,
 } from "./settlements.ts";
+import { FAST_NAME_SELECT, fastPersonName, whoName } from "../fast-name.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
 import { CUT_CHANGED_REASON, type SessionCut } from "../session-hours.ts";
 
@@ -272,7 +273,8 @@ export async function recordPayment(
   // active payment already exists. A correction to Absent or a second
   // payment for the same student serializes here.
   const roster = await lockAttendeeRow(tx, attendeeId, centerId);
-  if (!roster || !roster.studentProfileId) return { ok: false, error: "notFound" };
+  // ADD8 (D-ADD8-4): a row is a student's or a fast name's; the money is the same.
+  if (!roster || (!roster.studentProfileId && !roster.fastNameId)) return { ok: false, error: "notFound" };
   if (roster.attendanceStatus !== "PRESENT" && roster.attendanceStatus !== "LATE") {
     return { ok: false, error: "attendanceNotPayable" };
   }
@@ -334,7 +336,7 @@ export async function recordPayment(
   // analytics groupBy (docs/02 §14).
   const inserted = await tx.$queryRaw<Payment[]>`
     INSERT INTO "Payment"
-      ("id", "centerId", "sessionId", "teacherId", "sessionAttendeeId", "studentProfileId",
+      ("id", "centerId", "sessionId", "teacherId", "sessionAttendeeId", "studentProfileId", "fastNameId",
        "amount", "paymentMethodId", "methodLabelSnapshot", "priceSnapshot",
        "centerShareSnapshot", "teacherShareSnapshot",
        "discountSnapshot", "discountCenterPartSnapshot", "discountTeacherPartSnapshot",
@@ -343,7 +345,7 @@ export async function recordPayment(
        "recordedBy", "recordedAt", "createdAt", "updatedAt")
     VALUES
       (gen_random_uuid()::text, ${centerId}, ${session.id}, ${session.teacherId}, ${attendeeId},
-       ${roster.studentProfileId}, ${split.amount}, ${method.id}, ${method.name}, ${amount},
+       ${roster.studentProfileId}, ${roster.fastNameId}, ${split.amount}, ${method.id}, ${method.name}, ${amount},
        ${split.centerShare}, ${split.teacherShare},
        ${split.discount}, ${split.centerPart}, ${split.teacherPart},
        ${discount ? discount.input.kind : null}::"DiscountKind", ${discount ? discount.input.value : null}::int,
@@ -618,8 +620,11 @@ export type SessionReceiptTotals = {
   teacherShare: number;
   /** Non-voided payments (a refunded one included — it was paid, then given back). */
   paidCount: number;
+  /** Students. ADD8: a fast name is Present too, and counted in `fastCount` only. */
   presentCount: number;
   lateCount: number;
+  /** ADD8 (D-ADD8-5) — who came by a name alone, paid or not. Never in a count of students. */
+  fastCount: number;
   /**
    * Genuine absences: an enrolled student's ABSENT row once the session is
    * closed. T5 — never a drop-in's ABSENT row, and never a live session's
@@ -632,7 +637,7 @@ export type SessionReceiptTotals = {
   sessionClosed: boolean;
   /** Refunds on this session's payments (SEC-19). */
   refundedCount: number;
-  /** AA7 — how many students those refunds went to (one student can be refunded twice). */
+  /** AA7 — how many people those refunds went to (one can be refunded twice). */
   refundedStudents: number;
   refundedAmount: number;
   /**
@@ -642,7 +647,7 @@ export type SessionReceiptTotals = {
    */
   voidedCount: number;
   voidedAmount: number;
-  /** PRESENT/LATE attendees holding no active (neither voided nor refunded) payment (SEC-07, T5). */
+  /** PRESENT/LATE attendees holding no active (neither voided nor refunded) payment (SEC-07, T5) — fast names included. */
   unpaidCount: number;
   /** A session priced at 0 (D-26 (b)) — flagged on the receipt. */
   zeroPriced: boolean;
@@ -673,7 +678,7 @@ export async function sessionReceiptTotals(
   centerId: string,
   sessionId: string,
 ): Promise<SessionReceiptTotals> {
-  const [paymentRows, refundRows, unpaidRows, statusGroups, session] = await Promise.all([
+  const [paymentRows, refundRows, unpaidRows, statusGroups, fastCount, session] = await Promise.all([
     db.$queryRaw<
       {
         paid: bigint;
@@ -704,7 +709,7 @@ export async function sessionReceiptTotals(
     db.$queryRaw<{ count: number; students: number; amount: bigint; center: bigint; teacher: bigint }[]>`
       SELECT
         COUNT(*)::int AS "count",
-        (COUNT(DISTINCT p."studentProfileId"))::int AS "students",
+        (COUNT(DISTINCT COALESCE(p."studentProfileId", p."fastNameId")))::int AS "students",
         COALESCE(SUM(r."amount"), 0)::bigint AS "amount",
         COALESCE(SUM(r."centerShareReversed"), 0)::bigint AS "center",
         COALESCE(SUM(r."teacherShareReversed"), 0)::bigint AS "teacher"
@@ -722,9 +727,11 @@ export async function sessionReceiptTotals(
         )`,
     db.sessionAttendee.groupBy({
       by: ["attendanceStatus", "isDropIn"],
-      where: { centerId, sessionId },
+      where: { centerId, sessionId, studentProfileId: { not: null } },
       _count: { attendanceStatus: true },
     }),
+    // A name taken off the session is ABSENT, and counted nowhere (D-ADD8-5).
+    db.sessionAttendee.count({ where: { centerId, sessionId, fastNameId: { not: null }, attendanceStatus: { not: "ABSENT" } } }),
     db.session.findFirst({
       where: { centerId, id: sessionId },
       select: { priceSnapshot: true, closedAt: true },
@@ -747,6 +754,7 @@ export async function sessionReceiptTotals(
     paidCount: paid.paidCount,
     presentCount: counts.PRESENT,
     lateCount: counts.LATE,
+    fastCount,
     absentCount: counts.ABSENT,
     notArrivedCount: counts.NOT_ARRIVED,
     sessionClosed: closed,
@@ -833,8 +841,8 @@ export type SessionReceiptLines = {
  * attendee with no payment. AA6: a void whose reason is the key `cutChanged`
  * is not listed — the session's `SessionCutChange` rows say it in one line
  * each. Names resolve as everywhere (CLAUDE.md rule 4):
- * the student's centre-local name over their global default, the actor's
- * centre-local `Membership` name over theirs.
+ * the student's centre-local name over their global default — or the fast name
+ * (ADD8, `whoName`) — the actor's centre-local `Membership` name over theirs.
  */
 export async function sessionReceiptLines(
   db: Db,
@@ -864,6 +872,7 @@ export async function sessionReceiptLines(
         voidedBy: true,
         voidReason: true,
         studentProfile: { select: studentSelect },
+        fastName: FAST_NAME_SELECT,
       },
     }),
     db.refund.findMany({
@@ -875,7 +884,7 @@ export async function sessionReceiptLines(
         refundedAt: true,
         refundedBy: true,
         reason: true,
-        payment: { select: { studentProfile: { select: studentSelect } } },
+        payment: { select: { studentProfile: { select: studentSelect }, fastName: FAST_NAME_SELECT } },
       },
     }),
     db.sessionAttendee.findMany({
@@ -884,10 +893,9 @@ export async function sessionReceiptLines(
         sessionId,
         attendanceStatus: { in: ["PRESENT", "LATE"] },
         payments: { none: { voided: false, refunded: false } },
-        studentProfileId: { not: null },
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, attendanceStatus: true, studentProfile: { select: studentSelect } },
+      select: { id: true, attendanceStatus: true, studentProfile: { select: studentSelect }, fastName: FAST_NAME_SELECT },
     }),
     // Y11 — every non-voided discounted payment, in the order recorded.
     db.payment.findMany({
@@ -904,6 +912,7 @@ export async function sessionReceiptLines(
         amount: true,
         refunded: true,
         studentProfile: { select: studentSelect },
+        fastName: FAST_NAME_SELECT,
       },
     }),
     db.sessionCutChange.findMany({
@@ -920,9 +929,6 @@ export async function sessionReceiptLines(
     ]),
   ];
   const names = await actorNames(db, centerId, actorIds);
-  const student = (
-    profile: (Parameters<typeof localPersonName>[0] & { user: Parameters<typeof localPersonName>[1] }) | null,
-  ): PersonName => localPersonName(profile, profile?.user);
 
   return {
     cutChanges: cutChanges.map((row) => ({
@@ -935,7 +941,7 @@ export async function sessionReceiptLines(
     })),
     voids: voided.map((row) => ({
       paymentId: row.id,
-      studentName: student(row.studentProfile),
+      studentName: whoName(row),
       amount: row.amount,
       voidedAt: row.voidedAt,
       voidedByName: row.voidedBy ? names.get(row.voidedBy) ?? null : null,
@@ -943,7 +949,7 @@ export async function sessionReceiptLines(
     })),
     refunds: refunds.map((row) => ({
       paymentId: row.paymentId,
-      studentName: student(row.payment.studentProfile),
+      studentName: whoName(row.payment),
       amount: row.amount,
       refundedAt: row.refundedAt,
       refundedByName: names.get(row.refundedBy) ?? null,
@@ -951,12 +957,12 @@ export async function sessionReceiptLines(
     })),
     unpaid: unpaid.map((row) => ({
       attendeeId: row.id,
-      studentName: student(row.studentProfile),
+      studentName: whoName(row),
       status: row.attendanceStatus === "LATE" ? "LATE" : "PRESENT",
     })),
     discounts: discounted.map((row) => ({
       paymentId: row.id,
-      studentName: student(row.studentProfile),
+      studentName: whoName(row),
       price: row.priceSnapshot,
       discount: row.discountSnapshot,
       centerPart: row.discountCenterPartSnapshot,
@@ -1022,6 +1028,43 @@ export async function sessionReceiptStudents(
     method: row.payments[0]?.methodLabelSnapshot ?? null,
     methodCorrected: (row.payments[0]?._count.methodCorrections ?? 0) > 0,
   }));
+}
+
+/** ADD8 (D-ADD8-5) — one fast name on the receipt: no status, they came. */
+export type ReceiptFastLine = Pick<ReceiptStudentLine, "attendeeId" | "paid" | "method" | "methodCorrected"> & { name: PersonName };
+
+/** The receipt's group "Fast attendance", in the order the names were typed. */
+export async function sessionReceiptFastNames(db: Db, centerId: string, sessionId: string): Promise<ReceiptFastLine[]> {
+  const rows = await db.sessionFastName.findMany({
+    where: { centerId, sessionId, removedAt: null },
+    orderBy: [{ addedAt: "asc" }, { formId: "asc" }, { position: "asc" }],
+    select: {
+      name: true,
+      attendee: {
+        select: {
+          id: true,
+          payments: {
+            where: { centerId, voided: false, refunded: false },
+            select: { amount: true, methodLabelSnapshot: true, _count: { select: { methodCorrections: true } } },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  return rows.flatMap(({ name, attendee }) =>
+    attendee
+      ? [
+          {
+            attendeeId: attendee.id,
+            name: fastPersonName(name),
+            paid: attendee.payments[0]?.amount ?? null,
+            method: attendee.payments[0]?.methodLabelSnapshot ?? null,
+            methodCorrected: (attendee.payments[0]?._count.methodCorrections ?? 0) > 0,
+          },
+        ]
+      : [],
+  );
 }
 
 /** Staff names at this centre: the local `Membership` name over the global one. */

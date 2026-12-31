@@ -688,10 +688,15 @@ function safeTimeZone(timeZone: string | null | undefined): string {
   }
 }
 
-/** Wall-clock parts of `instant` in `timeZone`. */
-function zonedParts(instant: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: safeTimeZone(timeZone),
+/** One reader per real timezone: making one costs far more than using it, and a list asks for hundreds (ADD3). */
+const partReaders = new Map<string, Intl.DateTimeFormat>();
+
+function partReader(timeZone: string): Intl.DateTimeFormat {
+  const known = partReaders.get(timeZone);
+  if (known) return known;
+  const zone = safeTimeZone(timeZone);
+  const made = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
     hourCycle: "h23",
     year: "numeric",
     month: "2-digit",
@@ -699,7 +704,14 @@ function zonedParts(instant: Date, timeZone: string) {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).formatToParts(instant);
+  });
+  if (zone === timeZone) partReaders.set(zone, made);
+  return made;
+}
+
+/** Wall-clock parts of `instant` in `timeZone`. */
+function zonedParts(instant: Date, timeZone: string) {
+  const parts = partReader(timeZone).formatToParts(instant);
   const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
   return {
     year: get("year"),

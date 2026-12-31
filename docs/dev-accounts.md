@@ -8,6 +8,93 @@
 >
 > The blueprint these come from is `prisma/seed-data/plan.ts` — `npm run seed:verify` checks this file lists every account in it, at the configured domain.
 
+## Demo tour (SEED)
+
+**Bright Path Center (مركز الطريق المشرق)** is there only to be shown: two branches, **Maadi** (busy) and **Heliopolis** (smaller), with three months behind them and three weeks ahead. Everybody in it is invented. Every account has the seed's password (`SEED_PASSWORD`).
+
+- **"Today" is the day the seed first ran.** That day has finished, running and coming sessions at whatever hour the seed ran. A day later the past is still full, but "today" is quieter. For a demo, wipe and seed again the same morning (`docs/staging.md` §7), then sign in.
+- **On Friday** the branches have revisions and one-time sessions only, as real centers do. A demo on any other day looks fuller.
+- **Never open or call a number.** They are written `0159 00x xxxx` so that no real person should have one, but nobody can promise that. Do not send the WhatsApp messages the app prepares.
+- The older world (Center 60, Al Nokhba Academy, the two workspaces) is unchanged and described below the tour.
+
+### Ten minutes, for the owner of a center
+
+| Minute | Sign in as | Open | Say and show |
+|---|---|---|---|
+| 0–1 | `owner.demo` (Tarek Mansour) | **Dashboard**, Maadi | Today's sessions, who came, what was collected, the branch's part of it |
+| 1–2 | | Switch to **Whole Management** → **Analytics** | Both branches added up. Then *Money by payment method*: cash, InstaPay and wallet, in and out |
+| 2–4 | `receptionist.demo` (Rasha Fahmy) | **Reception desk** → a running session | Check a student in, take a payment, sell "Physics: 400 solved problems" in the same window |
+| 4–5 | | **Reception desk** → Karim Darwish's Physics, Grade 12, later today | It asks for "Homework 5: before the next lesson". Check in somebody who did not do it: the desk is warned, and decides |
+| 5–6 | `owner.demo` | **Schedule** | The week by room: what is free, and a very full day in the next days |
+| 6–7 | | **Settlements** | What each teacher is owed for each session, and *Pay teacher* with its printed slip |
+| 7–8 | | **Follow up** → Adam Rizk | This student stopped coming. *Contact* prepares the message to the parent; do not send it |
+| 8–9 | `parent.demo` (Hoda Khalil) | **Schedule**, **Exams & homework** | Three children, Malak, Ziad and Farida, one of them at both branches. The bell tells about an absence |
+| 9–10 | `teacher.demo` (Karim Darwish) | **Dashboard** → **Earnings** | What the teacher sees: their own sessions, exams and money, never the branch's |
+
+### Everything, account by account
+
+**The center's side**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `owner.demo` | Dashboard, Whole Management | Maadi, Heliopolis, and both together |
+| | Analytics | Any period up to three months back. *Discounts*, *Corrected payment methods*, *Money by payment method* |
+| | Sessions | A finished one of Karim Darwish's Physics, Grade 12 · Egyptian National: late, absent, a void, a refund, a book sold, notebook homework |
+| | Sessions, by name | "Open day: physics by experiment" and "Robotics evening" (one-time, with fast names); "Mock exam in the hall" sits on an exam session on a Friday |
+| | Schedule | The next three weeks, one very full day, one day with special hours, one holiday |
+| | Approvals | A new class (Hala Mekky), new sessions (Mina Gerges, Rania Helmy), moving a session (Dina Moussa, Hanan Osman), a cancellation (Omar Shehata), ending a class (Wael Metwally), bringing private students (Hesham Bakr). One waits for the teacher's answer (Karim Darwish). *Enrollments*: Yassin Shawky, Adam Rizk and others wait for a place |
+| | Classes | 24 at Maadi, 12 at Heliopolis. One Physics class of Grade 12 is Wael Metwally's, one is Karim Darwish's |
+| | Students → Yassin Shawky | Four classes, payments, results, *Report for the parent* |
+| | Students → Salma Fekry | A private student of Sameh Lotfy: the badge, "Linked", and no phone |
+| | Students, not active | Amr Reda, Ziad Wagdy, Hassan Badawy and three more |
+| | Follow up | Adam Rizk stopped coming; Jana Salah does not do the homework. Notes of earlier calls are on each student |
+| | Teachers | Ratings. Hisham Ezzat was added with a name only, by a quick session |
+| | Expenses, Refunds | Rent, salaries, paper; refunds with their reasons |
+| | Settlements | Paid ones, some with two methods, and the sessions still to pay |
+| | Workbooks, Codes | "Arabic grammar pocket book" ran out; "Online codes: electricity revision" are code cards |
+| | Audit trail | Who did what. KayEdu's own visits are never shown here |
+| | Settings | Rooms, opening hours, payment methods, terms, what the branch teaches (with three requests to KayEdu's catalog: one waits, one was sent back with a question, one was refused), *Users & roles* with an invitation not yet accepted, the export of all data |
+| `manager.demo` | the same, Maadi only | What a manager has without the owner's own settings |
+| `receptionist.demo` | Reception desk, Fast attendance, Follow up | The front desk only: no analytics, no settlements |
+| `accountant.demo` | Dashboard, Analytics, Expenses, Workbooks | Money only: no students, no check-in |
+
+**Teachers and assistants**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `teacher.demo` (premium for a year) | Dashboard, Sessions, Calendar | Both branches and a private class in one week |
+| | Exams & homework | Open now: "Quick test: circuits". Essays to mark: "Waves: exam with an essay". Results hidden: "Motion: monthly exam". Ahead: "Final revision exam". A draft: "Magnetism (still writing it)" |
+| | Exams & homework | Needed to enter: "Homework 7: do it before you come" (some let in anyway, two not) |
+| | Workspaces → Karim's Physics | Two classes, 22 students, their own workbook, a registration link |
+| | Earnings, Settlements, Codes | Three months, by branch and by kind |
+| | Assistants | Nourhan Taha (Co-teacher) and Mazen (marks only), and one code nobody used |
+| | Approvals | One request the branch changed waits for an answer; one was refused |
+| `teacher.free` (Hanan Osman, no premium) | Exams & homework, Workspaces | What a teacher without premium reads there; notebook homework still works |
+| `teacher.private` (Sameh Lotfy, premium) | Students → Private students | 39 in two classes, with the teacher's own copy of each contact. One more has become the center's own since |
+| `assistant.demo` (Nourhan Taha) | Home → Karim Darwish | Works for Karim: classes, exams, essays to mark, the workspace |
+
+Noha Younes (no sign-in) shows the other side: their premium ended, the ten private students still come, and no new one can be added. Look from `owner.demo` → Teachers.
+
+**Students and parents**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `student.demo` (Yassin Shawky) | Schedule, Classes, Exams & homework, Performance, Discover, My requests | Four classes; "Quick test: circuits" to take; results that are out, and one that is not; a request for Arabic that waits |
+| `student.private` (Salma Fekry) | the same | Brought by a teacher: one class, their results, one booked revision |
+| `student.joining` (Omar Fawzy) | Home, Account | A new number the branch still has not got, and "Is this you?" about a record at Maadi. Both show only where phone codes and `SIGNUP_PHONE_AUTOLINK` are on |
+| `parent.demo` (Hoda Khalil) | Schedule, Classes, Exams & homework, Performance, the bell | Choose Malak, Ziad or Farida at the top. Farida studies at both branches |
+
+**KayEdu's side**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `admin` | Subscriptions | Bright Path pays every month; the last payment has a proof to look at. "Step Ahead Center" is on its free trial. Teachers whose premium ends soon (Hesham Bakr) |
+| | Branches → Maadi; Owners | An owner change that waits for `owner.next.demo` to accept |
+| | Watch | Thirty days of phone codes, sent and refused, by reason |
+| | Platform, Catalog, Audit trail | The platform's totals, now with Bright Path in them; three requests for the catalog |
+
+**What is not in it:** no photos or logo for Bright Path; no changed KayEdu price and no offer (that would change the platform for everybody); the proof of payment is a note, not a picture.
+
 ## Accounts
 
 <!-- accounts:start -->
@@ -45,6 +132,18 @@
 | `student.invited@example.com` | Malak Ezzat | Student (with a pending workspace invitation) | Center 60 — Downtown |
 | `multi.experience@example.com` | Rami Wahba | Teacher + student + parent (the role switcher) | Center 60 — Downtown (+ student.new's parent) |
 | `user.banned@example.com` | Tamer Fathy | Banned account (sign-in shows only “Your account is suspended”) | — |
+| `owner.demo@example.com` | Tarek Mansour | Owner (both branches) — demo center | Bright Path — Maadi + Heliopolis |
+| `manager.demo@example.com` | Mona Sabry | Manager — demo center | Bright Path — Maadi |
+| `receptionist.demo@example.com` | Rasha Fahmy | Receptionist — demo center | Bright Path — Maadi |
+| `accountant.demo@example.com` | Sherif Wagdy | Accountant — demo center | Bright Path — Maadi |
+| `teacher.demo@example.com` | Karim Darwish | Teacher, yearly premium (busiest, both branches, full workspace, two assistants) — demo center | Bright Path — Maadi + Heliopolis + workspace “Karim's Physics” |
+| `teacher.free@example.com` | Hanan Osman | Teacher without premium — demo center | Bright Path — Maadi |
+| `teacher.private@example.com` | Sameh Lotfy | Teacher, premium, with private students — demo center | Bright Path — Maadi |
+| `assistant.demo@example.com` | Nourhan Taha | Assistant of teacher.demo (Co-teacher) — demo center | — (works for Karim Darwish) |
+| `student.demo@example.com` | Yassin Shawky | Student (four classes) — demo center | Bright Path — Maadi |
+| `parent.demo@example.com` | Hoda Khalil | Parent (three children) — demo center | Bright Path — Maadi + Heliopolis |
+| `student.private@example.com` | Salma Fekry | Student a teacher brought (private, linked) — demo center | Bright Path — Maadi |
+| `student.joining@example.com` | Omar Fawzy | Student with a new number and an “Is this you?” question — demo center | Bright Path — Maadi + Heliopolis |
 <!-- accounts:end -->
 
 ## What each should see
@@ -53,8 +152,8 @@ Navigation is gated on the stored permission matrix (`PermissionGrant`), with ea
 
 | Role | Sidebar |
 |---|---|
-| Owner / Manager | Dashboard · Reception desk · Schedule (BUG10) · Sessions · Approvals · Classes · Students · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Codes · Audit trail · Settings |
-| Receptionist | Dashboard · Reception desk · Schedule (BUG10) · Sessions · Students · Workbooks · Codes |
+| Owner / Manager | Dashboard · Reception desk · Schedule (BUG10) · Sessions · Approvals · Classes · Students · Follow up (ADD3) · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Codes · Audit trail · Settings |
+| Receptionist | Dashboard · Reception desk · Schedule (BUG10) · Sessions · Students · Follow up (ADD3) · Workbooks · Codes |
 | Accountant | Dashboard · Analytics · Expenses · Workbooks · Codes |
 | Teacher (with a branch; premium or not — premium does not change the nav) | Dashboard · Sessions · Calendar · Students · Classes · Branches · Exams & homework · Approvals · Earnings · Settlements · Workbooks · Codes · Assistants · Workspaces · Centers profile (Z9; was "Profile") — **Workbooks** and **Codes** show only to a teacher who has a workbook or a codes product (Y13/Z7: `teacher.downtown`, `teacher.shared`; not `teacher.nasrcity`) |
 | Teacher with only a workspace (`teacher.expired`) | Workspaces · Calendar · Exams & homework · Earnings · Assistants · Branches |
@@ -460,15 +559,15 @@ Every date is relative to the seed run's Cairo today, so the statuses hold for a
 One line per role, the account in parentheses: what the sidebar or first screen shows, then what to try. It keeps the X1 lines (premium, assistants, workspaces, the switcher) and adds every Y feature. Sidebar counts are the shared lists in `scripts/lib/expected-nav.ts`; the other figures come from the seed and its Y24 dry run (`seed:verify` section 10). Everything dated is relative to the day of the reseed — test within four days of it (Al Nokhba's "Due soon" turns "Due" on the fifth). Each line works in English and Arabic, at 375px and 1280px.
 
 1. **Platform admin** (`admin@…`, password `SEED_ADMIN_PASSWORD`): 11 items (Z11 added Limits) — Branches · Platform · Catalog · Teachers · Users · Owners · Watch · Audit trail · Billing · Announcements · Limits. Try: **Platform** = the Platform dashboard (money, centers by state, sign-ups, most active branches); **Branches** = health per branch, **Needs attention** includes Al Amal Learning Hub; **Catalog** = Egyptian National's 12 grades in order with Move up/down and "School year ends June 30"; **Teachers** = premium by exact email; **Users** → search `user.banned` → Unban / Ban, Set a temporary password on another account; **Owners**; **Watch**; **Billing** = Al Amal **Overdue** (Suspend), Al Nokhba **Due soon** (in 4 days), Center 60 **Paid up** (three payments, one voided), Future Skills **No plan**, teacher.premium Paid up, teacher.expired Overdue, premium EGP 500/month; **Announcements** = two published (All owners, All students); Al Nokhba's page has the internal note; a branch page → **Open as support** with a reason (60 minutes) → the red banner, money refused, **Exit**, then **Audit trail** shows the support rows (the branch's own trail doesn't). The bell: Al Nokhba due soon, Al Amal overdue, Khaled Fawzy's premium ended.
-2. **Owner, Center 60** (`owner.center60@…`): 16 items — Dashboard · Reception desk · Schedule · Sessions · Approvals · Classes · Students · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Codes · Audit trail · Settings, at both Center 60 branches. Try: Downtown **Users & roles** → `receptionist.former` shows Activate and **Remove**; **Settlements** → Older settlements → **Mark paid** Mona's legacy APPROVED period; **Classes → Holidays** → Founders' Day (demo) 4–13 days ahead → Remove → Restore; Settings → General → **Location**; the bell: "KayEdu: New: your admin dashboard shows branch health" (never the students' one); the branch sidebar foot reads "Powered by KayEdu".
-3. **Manager, Downtown** (`manager.downtown@…`): the same 16 items. Try: **Approvals** → Class requests → Walid Ashour's (not a teacher here, his phone) → **Approve** opens New class prefilled → Create class and approve; Schedule changes → Mona's reschedule (Approve → Reschedule dialog) and Hesham's end class; **Settlements** day view → a day in the last seven → **Pay teacher** → Print slip; **Not settled only** → Pay all; a day 8+ back is Settled; **Sessions** → Revision clinic (discounts) (6 days back): three discounts, one per bearer; Mock exam (session discount) (8 days back): Session discount · 10%; **Classes** → Arabic · Grade 10: "21 of 20 seats" in amber, maximum 30; Physics · Grade 12 → enrol the grade-warning student (printed by the seed) → "Is this the right student?"; **Students** → Grade differs from account chip, **Promote** Grade 10 → 21 students → Grade 11; the Physics · Grade 12 revision 16 days ahead (60 seats, 3 booked); **Workbooks**: Physics revision workbook Owed EGP 100, Algebra problem book Paid ahead EGP 300, Exam-week booklet 17 on hand, Physics past papers (class only) 13 on hand (Students of this teacher), Chemistry summary sheets (sold out) Out of stock and Settled — Delete it; **Codes**: Algebra online sessions (access codes), 17 cards on hand — Receive cards, sell one, void it; a live session → **Discount for this session**.
-4. **Receptionist, Downtown** (`receptionist.downtown@…`): 7 items — Dashboard · Reception desk · Schedule · Sessions · Students · Workbooks · Codes. Try: the desk on today's class session → a student who isn't enrolled → **This session only** (Enrol disabled, "needs the Manage classes permission"); check in with **Bought** ticked on an attached workbook; Workbooks → **Sell** / **Void**, no New workbook, no cut column.
+2. **Owner, Center 60** (`owner.center60@…`): 17 items — Dashboard · Reception desk · Schedule · Sessions · Approvals · Classes · Students · Follow up · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Codes · Audit trail · Settings, at both Center 60 branches. Try: Downtown **Users & roles** → `receptionist.former` shows Activate and **Remove**; **Settlements** → Older settlements → **Mark paid** Mona's legacy APPROVED period; **Classes → Holidays** → Founders' Day (demo) 4–13 days ahead → Remove → Restore; Settings → General → **Location**; the bell: "KayEdu: New: your admin dashboard shows branch health" (never the students' one); the branch sidebar foot reads "Powered by KayEdu".
+3. **Manager, Downtown** (`manager.downtown@…`): the same 17 items. Try: **Approvals** → Class requests → Walid Ashour's (not a teacher here, his phone) → **Approve** opens New class prefilled → Create class and approve; Schedule changes → Mona's reschedule (Approve → Reschedule dialog) and Hesham's end class; **Settlements** day view → a day in the last seven → **Pay teacher** → Print slip; **Not settled only** → Pay all; a day 8+ back is Settled; **Sessions** → Revision clinic (discounts) (6 days back): three discounts, one per bearer; Mock exam (session discount) (8 days back): Session discount · 10%; **Classes** → Arabic · Grade 10: "21 of 20 seats" in amber, maximum 30; Physics · Grade 12 → enrol the grade-warning student (printed by the seed) → "Is this the right student?"; **Students** → Grade differs from account chip, **Promote** Grade 10 → 21 students → Grade 11; the Physics · Grade 12 revision 16 days ahead (60 seats, 3 booked); **Workbooks**: Physics revision workbook Owed EGP 100, Algebra problem book Paid ahead EGP 300, Exam-week booklet 17 on hand, Physics past papers (class only) 13 on hand (Students of this teacher), Chemistry summary sheets (sold out) Out of stock and Settled — Delete it; **Codes**: Algebra online sessions (access codes), 17 cards on hand — Receive cards, sell one, void it; a live session → **Discount for this session**.
+4. **Receptionist, Downtown** (`receptionist.downtown@…`): 8 items — Dashboard · Reception desk · Schedule · Sessions · Students · Follow up · Workbooks · Codes. Try: the desk on today's class session → a student who isn't enrolled → **This session only** (Enrol disabled, "needs the Manage classes permission"); check in with **Bought** ticked on an attached workbook; Workbooks → **Sell** / **Void**, no New workbook, no cut column.
 5. **Accountant, Downtown** (`accountant.downtown@…`): 5 items — Dashboard · Analytics · Expenses · Workbooks · Codes (read-only; every code masked). Try: Analytics over the last ten days → **Discounts**: 6 discounted payments (Z5 added Exam prep); over the last week → **Workbooks and codes**: 21 sold, EGP 1,850 (branch 359, teachers 1,491) — Workbooks 18 copies EGP 1,400, Codes 3 codes EGP 450; Expenses → Categories.
 6. **Former receptionist** (`receptionist.former@…`): no sidebar — the hub's empty state; the bell: "You no longer have access to Center 60 — Downtown." Try: after the Owner's Activate, sign in again → the Receptionist sidebar.
-7. **Manager, Nasr City** (`manager.nasrcity@…`): the 16 items at Nasr City (Workbooks and Codes show by permission; Nasr City's lists are empty). Try: Approvals → Session requests → Salma's (Room C preferred, marked Revision) → New session opens with Revision ticked; Bookings → Biology final revision (17 days ahead): 2 pending, 1 confirmed; Settlements → Salma's legacy APPROVED period (no Mark paid for the manager who drafted it).
+7. **Manager, Nasr City** (`manager.nasrcity@…`): the 17 items at Nasr City (Workbooks and Codes show by permission; Nasr City's lists are empty). Try: Approvals → Session requests → Salma's (Room C preferred, marked Revision) → New session opens with Revision ticked; Bookings → Biology final revision (17 days ahead): 2 pending, 1 confirmed; Settlements → Salma's legacy APPROVED period (no Mark paid for the manager who drafted it).
 8. **Receptionist / Accountant, Nasr City** (`receptionist.nasrcity@…`, `accountant.nasrcity@…`): 6 and 5 items, as at Downtown; Nasr City has no workbooks.
-9. **Owner, Al Nokhba** (`owner.nokhba@…`): the 16 items at Al Nokhba Academy. Try: the bell — "Your KayEdu subscription for Al Nokhba Academy is due on <date>. Contact KayEdu to pay." (opens the dashboard) and the owners' announcement. **Receptionist, Al Nokhba** (`receptionist.nokhba@…`): 6 items.
-10. **Owner, onboarding** (`owner.onboarding@…`): the 16 items at Al Amal Learning Hub (ONBOARDING). Try: the bell — "Your KayEdu subscription for Al Amal Learning Hub is overdue — it was due on <date>. Contact KayEdu to pay."
+9. **Owner, Al Nokhba** (`owner.nokhba@…`): the 17 items at Al Nokhba Academy. Try: the bell — "Your KayEdu subscription for Al Nokhba Academy is due on <date>. Contact KayEdu to pay." (opens the dashboard) and the owners' announcement. **Receptionist, Al Nokhba** (`receptionist.nokhba@…`): 6 items.
+10. **Owner, onboarding** (`owner.onboarding@…`): the 17 items at Al Amal Learning Hub (ONBOARDING). Try: the bell — "Your KayEdu subscription for Al Amal Learning Hub is overdue — it was due on <date>. Contact KayEdu to pay."
 11. **Owner, suspended** (`owner.suspended@…`): no branch — the select-centre empty state.
 12. **New Owner from the invitation** (`owner.invited@…`, no account yet): signed out, open `/en/invite/seed-owner-invite-al-amal-dev-only` → **Create an account** → "You're joining Al Amal Learning Hub as Owner", the email fixed, no intent cards → register → Al Amal's dashboard with "You're now Owner at Al Amal Learning Hub". Once only.
 13. **Teacher at both branches** (`teacher.shared@…`, Hesham): 15 items — Dashboard · Sessions · Calendar · Students · Classes · Branches · Exams & homework · Approvals · Earnings · Settlements · Workbooks · Codes · Assistants · Workspaces · Centers profile. Try: **Classes** → My classes under All branches with the Branch filter; My requests → End class (Mathematics · Grade 11) → **Withdraw**; **Centers profile** → Public profile (bio; hide it); **Workbooks** → Paid ahead EGP 300 (and the codes product, badged Codes); **Codes** → Paid ahead EGP 140, no code shown; **Settlements** per branch (Settled / Held by the branch).
@@ -494,11 +593,11 @@ One line per role, the account in parentheses: what the sidebar or first screen 
 One line per role, the account in parentheses, in the Y list's style: the sidebar, then what to try for each Z feature (the prompt in brackets). Sidebar counts are the shared lists in `scripts/lib/expected-nav.ts` (a teacher's Workbooks and Codes show only with a product at a branch); the figures come from the seed and its Z18 dry run (`seed:verify` sections 9–12). Test within four days of the reseed, in English and Arabic, at 375px and 1280px. Z15–Z17 apply everywhere: on a phone a list's main action sits in a bar at the thumb, filters are one **Filters · n** button opening a bottom sheet, dialogs rise from the bottom, buttons press, nothing moves with reduced motion on.
 
 1. **Platform admin** (`admin@…`): 11 items — Branches · Platform · Catalog · Teachers · Users · Owners · Watch · Audit trail · Billing · Announcements · Limits. Try: **Limits** — 28 limits in eight groups, each with what it counts, the value in force, the default and the range; **Edit** one (type Arabic digits too) → **Changed** and when → **Reset to default**; the **Security floor** badges cap at 3× the default [Z11]; **Audit trail** → Category **Discounts**, **Who**, **From / To** with times, the `platform.limits.update` row and, after the first read of the day, one `audit.prune` row [Z10, Z11]; **Watch** → limits in force, **Change limits** [Z11]; **Users** → an account → Edit asks for the name in English and in Arabic [Z12]; no "Join a private class" anywhere [Z3].
-2. **Owner, Center 60** (`owner.center60@…`): 16 items at both branches. Try: the top bar shows the full branch name, wrapping on a phone [Z3]; **Settings → General** has no scheduling-conflicts card [Z3]; **Analytics** → **See discount details** under Whole Management → the **Branch** filter narrows every section [Z5]; **Audit trail** → the **Discounts** tab, the **Who / From / To** row, "Showing the last 30 days" and how long rows are kept [Z10]; after a tester signs up with `01000001301`, the bell: "Salma Fathy signed up and was linked to their record at Center 60 — Downtown" [Z13].
-3. **Manager, Downtown** (`manager.downtown@…`): 16 items. Try: **Sessions** → English · Grade 6 → a closed session from the history's first two weeks: the late joiner (the seed prints "late joiner: …") is not on the roster and the "/ expected" count is one lower; a later one has their row [Z4]; **Classes → Physics · Grade 12 → Enrol** the grade-warning student (the seed prints the name) → **Move them to Grade 12** → the confirmation lists Arabic · Grade 10 → they leave it and join [Z4]; **Exam prep (percent split)** (about ten days back) → the receipt leads with **Total collected** large, the split line "branch EGP 7.50 (25%), teacher EGP 22.50 (75%)", a bold Total collected row; print it — the totals are on page one [Z5]; a live session → **Record payment** → Discount 20 % → Split → **Branch's part as Percent** 25 → "EGP 6.00 · 25%" for a 120 EGP session [Z5]; **Analytics → See discount details**: 6 payments, EGP 125 — branch 62.50, teachers 62.50 [Z5]; **Workbooks** → Physics past papers (class only), 13 on hand — sell to a student who was never Mona's is refused [Z6, AA8]; Chemistry summary sheets (sold out) — Out of stock, Settled → **Delete workbook** [Z6]; **Codes** → Algebra online sessions, 17 cards on hand → Sell, Void [Z7, AA8]; **Sessions → New session**: Teacher first, picking one narrows the classes; a clash shows the amber list and **I understand** [Z3]; the roster is compact cards with a **⋯** menu (Record payment, Void, Refund open dialogs) [Z15]; **Students → Salma Fathy → Account**: "Not linked yet" → **Link to an account**, or after the sign-up **Unlink** [Z13]; **Register student**: both names required, each in its own script [Z12].
-4. **Receptionist, Downtown** (`receptionist.downtown@…`): 7 items. Try: the grade warning's **Move** is disabled with "Moving a student up needs permission …" [Z4]; **Codes**: in-stock codes masked, no Show, no Add codes; **Sell** shows the sold code in full [Z7]; the class-only workbook refuses a walk-in [Z6]; at the desk the newest **Recent check-in** pulses once [Z17]; on `/ar/…` every list shows Arabic names [Z12].
+2. **Owner, Center 60** (`owner.center60@…`): 17 items at both branches. Try: the top bar shows the full branch name, wrapping on a phone [Z3]; **Settings → General** has no scheduling-conflicts card [Z3]; **Analytics** → **See discount details** under Whole Management → the **Branch** filter narrows every section [Z5]; **Audit trail** → the **Discounts** tab, the **Who / From / To** row, "Showing the last 30 days" and how long rows are kept [Z10]; after a tester signs up with `01000001301`, the bell: "Salma Fathy signed up and was linked to their record at Center 60 — Downtown" [Z13].
+3. **Manager, Downtown** (`manager.downtown@…`): 17 items. Try: **Sessions** → English · Grade 6 → a closed session from the history's first two weeks: the late joiner (the seed prints "late joiner: …") is not on the roster and the "/ expected" count is one lower; a later one has their row [Z4]; **Classes → Physics · Grade 12 → Enrol** the grade-warning student (the seed prints the name) → **Move them to Grade 12** → the confirmation lists Arabic · Grade 10 → they leave it and join [Z4]; **Exam prep (percent split)** (about ten days back) → the receipt leads with **Total collected** large, the split line "branch EGP 7.50 (25%), teacher EGP 22.50 (75%)", a bold Total collected row; print it — the totals are on page one [Z5]; a live session → **Record payment** → Discount 20 % → Split → **Branch's part as Percent** 25 → "EGP 6.00 · 25%" for a 120 EGP session [Z5]; **Analytics → See discount details**: 6 payments, EGP 125 — branch 62.50, teachers 62.50 [Z5]; **Workbooks** → Physics past papers (class only), 13 on hand — sell to a student who was never Mona's is refused [Z6, AA8]; Chemistry summary sheets (sold out) — Out of stock, Settled → **Delete workbook** [Z6]; **Codes** → Algebra online sessions, 17 cards on hand → Sell, Void [Z7, AA8]; **Sessions → New session**: Teacher first, picking one narrows the classes; a clash shows the amber list and **I understand** [Z3]; the roster is compact cards with a **⋯** menu (Record payment, Void, Refund open dialogs) [Z15]; **Students → Salma Fathy → Account**: "Not linked yet" → **Link to an account**, or after the sign-up **Unlink** [Z13]; **Register student**: both names required, each in its own script [Z12].
+4. **Receptionist, Downtown** (`receptionist.downtown@…`): 8 items. Try: the grade warning's **Move** is disabled with "Moving a student up needs permission …" [Z4]; **Codes**: in-stock codes masked, no Show, no Add codes; **Sell** shows the sold code in full [Z7]; the class-only workbook refuses a walk-in [Z6]; at the desk the newest **Recent check-in** pulses once [Z17]; on `/ar/…` every list shows Arabic names [Z12].
 5. **Accountant, Downtown** (`accountant.downtown@…`): 5 items. Try: **Analytics** (a range covering the last two weeks) → Discounts: 6 payments → **See discount details** [Z5]; **Codes**: every code masked, sold ones too [Z7].
-6. **Manager, Nasr City** (`manager.nasrcity@…`): 16 items. Try: **Teachers → Sherif Hamdy** → Identity → **Linked account**: "Not linked yet"; after a sign-up with `01000001302`, the email and **Unlink**; the bell's link notice [Z13].
+6. **Manager, Nasr City** (`manager.nasrcity@…`): 17 items. Try: **Teachers → Sherif Hamdy** → Identity → **Linked account**: "Not linked yet"; after a sign-up with `01000001302`, the email and **Unlink**; the bell's link notice [Z13].
 7. **Teacher at both branches** (`teacher.shared@…`, Hesham): 15 items, the last **Centers profile** [Z9]. Try: **Sessions** opens on **Today**, then **Upcoming** and **Past** tabs with counts [Z9]; a session page → **Session note**, then **Exams and homework** → **Add exam for this session** (the builder names the session; Back returns to it) [Z9]; **Codes** → In stock 17, Sold 3, Earned EGP 360, **Paid ahead EGP 140**, never a code [Z7].
 8. **Teacher, Downtown** (`teacher.downtown@…`, Mona): 15 items. Try: **Sessions → Request a session** (a dialog; at the thumb on a phone) [Z3, Z17]; **Exams & homework → New**: **Publish** is the primary button, **Save as draft** beside it; with items missing, Publish says how many [Z3]; **Earnings** (last week) → the Downtown card's Workbooks line still counts the sold-out workbook after the manager deletes it [Z6].
 9. **Teacher, Nasr City** (`teacher.nasrcity@…`, Salma): 13 items. Try: Sessions' three tabs; nothing seeded for her in Z.

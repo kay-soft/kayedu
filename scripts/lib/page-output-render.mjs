@@ -13,14 +13,18 @@ const { createTranslator } = await import("use-intl/core");
 
 const pages = JSON.parse(readFileSync(0, "utf8"));
 const messages = Object.fromEntries(["en", "ar"].map((locale) => [locale, JSON.parse(readFileSync(join(ROOT, "messages", `${locale}.json`), "utf8"))]));
-const gate = (globalThis.__gatePage = { page: pages[0], flight, prisma: new PrismaClient() });
+const gate = (globalThis.__gatePage = { page: pages[0], flight, prisma: new PrismaClient({ log: [{ emit: "event", level: "query" }] }) });
+let queries = 0;
+gate.prisma.$on("query", () => void (queries += 1));
 // The app's client (lib/db/client.ts) takes the one already on globalThis.
 globalThis.prisma = gate.prisma;
 
 const url = (path) => pathToFileURL(join(ROOT, path)).href;
 const { FORMATS } = await import(url("lib/i18n/formats.ts"));
+gate.messages = messages;
 gate.translator = (namespace) => {
-  const { locale } = gate;
+  // A page may ask for texts in a language of its own (the report for the parent, ADD4).
+  const locale = namespace?.locale ?? gate.locale;
   return createTranslator({ locale, messages: messages[locale], namespace: typeof namespace === "string" ? namespace : namespace?.namespace, formats: FORMATS, timeZone: "UTC" });
 };
 
@@ -35,13 +39,13 @@ const FILES = { "stand-in:icons": CLIENT("lucide-react", [...new Set(icons)]) };
 const STAND_INS = {
   "server-only": "export {}",
   "next/cache": "export const revalidatePath = () => {}; export const revalidateTag = () => {}; export const unstable_cache = (f) => f; export const unstable_noStore = () => {};",
-  "next/headers": "export const cookies = async () => ({ get: () => undefined, getAll: () => [], has: () => false }); export const headers = async () => new Headers();",
+  "next/headers": `${G} const kept = () => g.page.cookies ?? {}; export const cookies = async () => ({ get: (name) => (name in kept() ? { name, value: kept()[name] } : undefined), getAll: () => Object.entries(kept()).map(([name, value]) => ({ name, value })), has: (name) => name in kept() }); export const headers = async () => new Headers();`,
   "next/server": "export const after = () => {}; export const connection = async () => {};",
   "next/navigation": NAVIGATION,
   "next/link": CLIENT("next/link", ["default"]),
   "next/image": CLIENT("next/image", ["default"]),
   "next-intl": `${G} export const useTranslations = (n) => g.translator(n); export const useLocale = () => g.locale; export const hasLocale = (all, one) => all.includes(one);`,
-  "next-intl/server": `${G} export const getTranslations = async (n) => g.translator(n); export const getLocale = async () => g.locale; export const setRequestLocale = () => {};`,
+  "next-intl/server": `${G} export const getTranslations = async (n) => g.translator(n); export const getLocale = async () => g.locale; export const getMessages = async () => g.messages[g.locale]; export const setRequestLocale = () => {};`,
   "@/lib/i18n/navigation": NAVIGATION + CLIENT("navigation", ["Link"]),
   "@/lib/auth/session": `import { cache } from "react"; ${G} export const getCurrentUser = cache(async () => g.prisma.user.findUnique({ where: { id: g.page.userId } })); export const getAuthUser = async () => null; export const getSessionClaims = async () => ({ sessionId: null, signedInAt: null });`,
 };
@@ -97,15 +101,43 @@ const React = require("react");
 /** Every client component is one this map knows. */
 const clientMap = new Proxy({}, { get: (_, id) => ({ id: String(id), chunks: [], name: "*" }) });
 
+/** A page that has not finished after this long is reported as stopped: one stuck page never holds the rest. */
+const PAGE_LIMIT_MS = 60_000;
+
+/** Everything the page sends, or null when it did not finish in time. */
+async function readAll(stream) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let output = "";
+  let timer;
+  const late = new Promise((done) => (timer = setTimeout(done, PAGE_LIMIT_MS, null)));
+  try {
+    for (;;) {
+      const part = await Promise.race([reader.read(), late]);
+      if (part === null) return null;
+      if (part.done) return output + decoder.decode();
+      output += decoder.decode(part.value, { stream: true });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function render(page) {
+  const { default: Page } = await import(url(page.file));
+  const stopped = [];
+  queries = 0;
+  const element = React.createElement(Page, { params: Promise.resolve({ locale: gate.locale, ...page.params }), searchParams: Promise.resolve(page.search ?? {}) });
+  const stream = flight.renderToReadableStream(element, clientMap, { onError: (error) => void stopped.push(String(error?.message ?? error)) });
+  const output = await readAll(stream);
+  return output === null ? { output: "", stopped: [`did not finish in ${PAGE_LIMIT_MS / 1000} seconds`], queries } : { output, stopped, queries };
+}
+
 const results = [];
 for (const page of pages) {
   gate.page = page;
   gate.locale = page.locale ?? "en";
-  const { default: Page } = await import(url(page.file));
-  const stopped = [];
-  const element = React.createElement(Page, { params: Promise.resolve({ locale: gate.locale, ...page.params }), searchParams: Promise.resolve(page.search ?? {}) });
-  const stream = flight.renderToReadableStream(element, clientMap, { onError: (error) => void stopped.push(String(error?.message ?? error)) });
-  results.push({ output: await new Response(stream).text(), stopped });
+  results.push(await render(page));
 }
 process.stdout.write(`\n${JSON.stringify(results)}`);
 await gate.prisma.$disconnect();

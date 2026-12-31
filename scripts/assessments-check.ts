@@ -66,8 +66,11 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { premiumExamCases } from "./lib/bug6-cases.ts";
 import { examAttachCases, examAudienceCases } from "./lib/bug7-cases.ts";
+import { examStaysCases } from "./lib/fix1-cases.ts";
+import { closedNoticeCases, resultNoticeCases } from "./lib/add2-cases.ts";
 import { gateSlugPrefixes } from "./lib/gate-fixtures.ts";
 import { readSource } from "./lib/source.ts";
+import { sameJson } from "./lib/same-json.ts";
 import { allowedOrigins, isSameOriginRequest } from "../lib/same-origin.ts";
 import {
   ASSESSMENT_LIMITS,
@@ -956,7 +959,8 @@ function checkStatics() {
   check(
     "W9: every teacher action falls back from the branch to the actor's own workspace only (teacherBranchContext ?? getWorkspaceContext)",
     (actions.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2 &&
-      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2, // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here
+      // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here. ADD5 OLD -> NEW: 2 -> 3, with "required to enter".
+      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 3,
   );
   const dataSource = readSource(join(ROOT, "lib/db/assessments.ts"));
   check(
@@ -1648,7 +1652,8 @@ async function checkAttemptTablesAndStatics() {
   const publishActions = functionBodies(readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"))).filter((fn) => /Action$/.test(fn.name));
   check(
     `Every publish action re-resolves the branch, then the owning teacher (${publishActions.map((fn) => fn.name).join(", ")})`,
-    publishActions.length === 2 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
+    // ADD5 OLD -> NEW: 2 -> 3, with `setRequiredAction` (D-W08's one new exception).
+    publishActions.length === 3 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
   );
 
   // AA12 (T50) OLD -> NEW, listed in the prompt: "parents read no assessment (D-W11)" ->
@@ -1658,6 +1663,21 @@ async function checkAttemptTablesAndStatics() {
   const groups = ["(center)", "(admin)"];
   const offenders = groups.flatMap((group) => walk(join(ROOT, "app", "[locale]", group)).filter((file) => /assessment-attempts|student\/assessments/.test(readSource(file))));
   check("No centre or admin file reaches the attempts module (D-W11)", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+  // ADD4, OLD -> NEW (named in the prompt): "centre staff never read an exam's score" (D-W11) ->
+  // "only on the report for the parent, and only a score the parent could see". So one module may
+  // name the attempts' reader for them, it asks the student's own list, and no action reaches it.
+  const reportSource = readSource(join(ROOT, "lib/db/parent-report.ts"));
+  const reportReaders = walk(join(ROOT, "app"))
+    .concat(walk(join(ROOT, "components")))
+    .filter((file) => /db\/parent-report"/.test(readSource(file)))
+    .map((file) => relative(ROOT, file).replaceAll("\\", "/"));
+  check(
+    "The one exception (ADD4): the report for the parent reads a score through the student's own list, never an attempt, and only its page reaches it",
+    /listStudentAssessments\(/.test(reportSource) && !/assessmentAttempt\b|assessmentAnswer|assessment-(results|grading)|showScore/.test(reportSource) && sameJson(reportReaders, ["components/student-report/report-views.tsx"]),
+    reportReaders.join(", "),
+  );
+  const printed = walk(join(ROOT, "app", "[locale]", "(print)")).filter((file) => /assessment-attempts|assessment-results|assessment-grading|student\/assessments/.test(readSource(file)));
+  check("No printed page names the attempts, the results or the marking", printed.length === 0, printed.map((f) => relative(ROOT, f)).join(", "));
   const parentFiles = walk(join(ROOT, "app", "[locale]", "(parent)"));
   const parentReaders = parentFiles.filter((file) => /assessment-attempts/.test(readSource(file)));
   // GO-FINAL, OLD -> NEW (approved by the founder, 25 Dec 2026): "no parent file declares a
@@ -2872,6 +2892,10 @@ async function main() {
     // BUG7: an exam attached to an exam session.
     await examAudienceCases(prisma, check);
     await examAttachCases(prisma, check);
+    await examStaysCases(prisma, check);
+    // ADD2: what a parent, and the teacher, are told of them.
+    await resultNoticeCases(prisma, check);
+    await closedNoticeCases(prisma, check);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }

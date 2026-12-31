@@ -16,6 +16,7 @@ import {
 import { removeTeacherPhotoAction, updateTeacherPhotoAction } from "@/app/[locale]/(center)/teachers/photo-actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
+import { PrivateStudentsSwitch } from "@/components/center/private-students-switch";
 import { BLOCK_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
@@ -34,6 +35,8 @@ import { termOption } from "@/lib/term-options";
 import { linkedAccountOf } from "@/lib/db/account-link";
 import { prisma } from "@/lib/db/client";
 import { teacherWorkbookLine } from "@/lib/db/analytics";
+import { privateStudentCount } from "@/lib/db/private-label";
+import { bringRight } from "@/lib/db/private-right";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { scoped } from "@/lib/db/scoped";
 import { formatDayRange, formatMoney, formatNumber, formatRating } from "@/lib/format";
@@ -109,7 +112,7 @@ export default async function TeacherDetailPage({
   const floorDay = db.visibilityFloor ? new Date(`${dateKey(db.visibilityFloor)}T00:00:00.000Z`) : null;
   const workbookFrom = floorDay && floorDay > month.start ? floorDay : month.start;
   const canAddClass = ctxCan(ctx, "class.manage") && teacher.active;
-  const [classes, blocks, rating, workbooks, dialogLists, subjects] = await Promise.all([
+  const [classes, blocks, rating, workbooks, dialogLists, subjects, bring, privateCount] = await Promise.all([
     db.classGroups.list({ teacherId: teacher.userId }),
     db.studentBlocks.list({ scope: "TEACHER", refId: teacher.userId }),
     // M17, spec §5 "Teacher ratings": platform-wide by the teacher's global
@@ -131,6 +134,9 @@ export default async function TeacherDetailPage({
       : Promise.resolve(null),
     // BUG3 (note 16): Default subject on the form, and the dialog's subjects.
     db.subjects.list(),
+    // ADD6: may they bring private students here, and how many are theirs.
+    bringRight(prisma, { centerId: ctx.center.id, teacherUserId: teacher.userId }),
+    privateStudentCount(prisma, ctx.center.id, teacher.userId),
   ]);
   const classDialog = dialogLists && {
     systems: dialogLists[0], grades: dialogLists[1], subjects, rooms: dialogLists[2], roomLinks: dialogLists[3], terms: dialogLists[4],
@@ -320,6 +326,21 @@ export default async function TeacherDetailPage({
                 value={rating.average !== null ? formatRating(rating.average, locale) : t("rating.none")}
               />
             </DetailCard>
+
+            {teacher.active || privateCount > 0 ? (
+              <DetailCard title={t("privateStudents.title")} description={t("privateStudents.description")}>
+                <p className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
+                  <Badge variant={bring.state === "on" ? "success" : bring.state === "hold" ? "warning" : "neutral"}>{t(`privateStudents.state.${bring.state}`)}</Badge>
+                  <span>{t("privateStudents.count", { count: privateCount })}</span>
+                </p>
+                {bring.state === "hold" ? <p className="text-sm text-text-secondary">{t("privateStudents.holdNote")}</p> : null}
+                {bring.state !== "off" || (teacher.active && bring.premium) ? (
+                  <PrivateStudentsSwitch membershipId={teacher.id} on={bring.state !== "off"} name={personName} />
+                ) : teacher.active ? (
+                  <p className="text-sm text-text-secondary">{t("privateStudents.needsPremium")}</p>
+                ) : null}
+              </DetailCard>
+            ) : null}
 
             {workbooks?.any ? (
               <DetailCard

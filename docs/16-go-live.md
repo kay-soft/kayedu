@@ -7,7 +7,7 @@
 
 > Today's site runs on the **dev database with demo people**. It never becomes the real one. The real one is a new, empty project (step 3).
 
-**These can start now, because other people need time:** the lawyer (step 12), the Meta business verification (step 9), the domain (step 1).
+**These can start now, because other people need time:** the lawyer (step 12), the Meta business verification (step 10), the domain (step 1).
 
 ---
 
@@ -54,12 +54,14 @@
   - `ALLOW_AUTO_CONFIRM_DEMO`, `ALLOW_UNVERIFIED_EMAIL_CHANGE`, `PHONE_CODE_ON_SCREEN`, `PHONE_CODE_CONSOLE`, and any `SEED_*`, `DEV_PROJECT_REF` or `ALLOW_DEV_WIPE`.
   - Then deploy.
   - **Proof:** the site opens. The Vercel log has no line starting with `!!! KayEdu`. The page source of `/en/explore` has no `noindex`. Signing in as `admin@example.com` fails.
-- [ ] **9. WhatsApp codes.** Who: **Kamal** at Meta, then **Kayyali** on Vercel. Every step is in `docs/14-whatsapp-setup.md`.
-  - After the two keys are in: set `SIGNUP_PHONE_AUTOLINK=true` and `PARENT_PHONE_AUTOLINK=true`, and deploy. **Never these two without the keys.**
-  - **Proof:** a code arrives on a real phone, in English and in Arabic, and `/admin/platform` counts it.
-- [ ] **10. Turnstile, the robot check.** Who: **Kayyali**.
+- [ ] **9. Turnstile, the robot check.** Who: **Kayyali**.
   - Cloudflare → Turnstile → Add widget → the domain, mode **Managed**. Put `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` on Vercel and deploy. Leave Supabase's own CAPTCHA setting **off**.
+  - You can try it on the Vercel address before there is a domain: `docs/14` §9. On this day, add the real domain to the same widget.
   - **Proof:** sign-in shows the Cloudflare box and works, in both languages, on a phone too.
+- [ ] **10. WhatsApp codes.** Who: **Kamal** at Meta, then **Kayyali** on Vercel. Every step is in `docs/14-whatsapp-setup.md`.
+  - **Step 9 first.** With the WhatsApp keys and without the two Turnstile keys, KayEdu refuses to start.
+  - After the two keys are in: set `SIGNUP_PHONE_AUTOLINK=true` and `PARENT_PHONE_AUTOLINK=true`, and deploy. **Never these two without the keys.**
+  - **Proof:** a code arrives on a real phone, in English and in Arabic, and `/admin/platform` counts it. **Stop all codes** there was tried once, and turned off again. The day's limit on `/admin/limits` is the one you want to pay for (1,000 a day is about $3.60).
 - [ ] **11. Sentry, the error reports.** Who: **Kayyali**.
   - Make the account with its data in the **European Union**: this is asked once and cannot be changed later. New project → Next.js. Copy its **DSN** to `NEXT_PUBLIC_SENTRY_DSN` on Vercel, for Production, and deploy. Skip Sentry's own setup wizard: the code is already there.
   - In Sentry → Settings → Security & Privacy: turn on "Prevent Storing of IP Addresses". Add an alert that emails you when a new problem appears.
@@ -119,8 +121,9 @@
 | What | Do this |
 | --- | --- |
 | A new version is broken | Vercel → Deployments → the previous one → **Instant Rollback**. The database stays as it is: our migrations only add things, so the older code still works |
+| Codes are being wasted | `/admin/platform` → **Stop all codes**, then look at which limit refused most |
 | Data was lost or damaged | `docs/15-backup-and-restore.md` §2. Don't restore in a hurry: note the time, and stop people from writing first |
-| Codes or emails do not arrive | `docs/14` §5 has the error list. Staff can always set a temporary password from `/admin/users` |
+| Codes or emails do not arrive | `docs/14` §5 has the error list. `/admin/platform` says whether the day's codes are used up, or paused. Staff can always set a temporary password from `/admin/users` |
 | "This screen didn't load" everywhere | `docs/deploy-vercel.md` §7 |
 | Someone saw data that is not theirs | Pause the branch, write down who, what and when, and call the lawyer (`docs/13`, question 13) |
 
@@ -132,7 +135,7 @@ Built and tested on a local database. Nothing here needs more code.
 | --- | --- |
 | Terms, Privacy and a guardian's consent (GO1) | Step 12 |
 | Phone codes, password reset, the robot check (GO2) | Steps 9 and 10 |
-| "Is this you?" and "Is this your child?" (GO3, GO3B) | Step 9 |
+| "Is this you?" and "Is this your child?" (GO3, GO3B) | Step 10 |
 | Error reports, without personal data (GO4) | Step 11 |
 | Strict page headers, now **enforced** (GO4) | Nothing |
 | The owner's data export (GO4) | Nothing |

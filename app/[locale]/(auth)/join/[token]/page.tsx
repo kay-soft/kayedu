@@ -5,9 +5,11 @@ import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { WorkspaceDot } from "@/components/shared/workspace-dot";
+import { BranchClassJoin } from "@/app/[locale]/(auth)/join/[token]/branch-class-join";
 import { JoinLinkForm, type JoinLinkSessionOption } from "@/components/workspaces/join-link-form";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
+import { isBranchJoinToken } from "@/lib/db/private-join-links";
 import { previewJoinLink } from "@/lib/db/workspace-join-links";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { displayName } from "@/lib/person-name";
@@ -33,6 +35,9 @@ export async function generateMetadata(): Promise<Metadata> {
  *   Register (`registerThroughLinkAction`).
  *
  * No money is taken here: the student pays at the session, as today.
+ *
+ * ADD6: a link to a teacher's class **at a branch** opens at the same address
+ * and shows its own page (`BranchClassJoin`).
  */
 export default async function JoinLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -58,6 +63,8 @@ export default async function JoinLinkPage({ params }: { params: Promise<{ token
       </AuthCard>
     );
   }
+
+  if (await isBranchJoinToken(prisma, token)) return <BranchClassJoin user={user} token={token} />;
 
   const preview = await previewJoinLink(prisma, { userId: user.id, token, locale });
   if (!preview.ok) {

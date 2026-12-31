@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { AddOwnStudent } from "@/components/teacher/add-own-student";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,8 @@ import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teach
 import { branchName } from "@/lib/branch-name";
 import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
+import { ownPhonesOf } from "@/lib/db/private-contacts";
+import { bringRight } from "@/lib/db/private-right";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
@@ -45,8 +48,9 @@ const SHOWN_SESSIONS = 12;
 
 /**
  * One class the teacher teaches (W2; Y10, D-Y10): its name, branch, weekly
- * slots and period, its **next sessions** and its **roster names** (no phones
- * — backlog 52; BUG5: each opens the student's page, and **Add a student**
+ * slots and period, its **next sessions** and its **roster names** (no phone of
+ * the branch's — ADD6: only a number the teacher has themselves, from their own
+ * copy; BUG5: each opens the student's page, and **Add a student**
  * where the branch grants `student.manage.own`), its exams with "New exam"
  * (docs/04 §11.33), and its requests: **Ask to end the class** and, on each upcoming session,
  * **Reschedule** / **Cancel** requests — where the branch grants
@@ -84,14 +88,18 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
   const ended = dateKey(classGroup.endDate) < todayIso;
   // BUG5 (note 25): their own class, while it runs.
   const canAdd = ctxCan(ctx, "student.manage.own") && classGroup.active && !ended;
-  const [detail, pending, grades, systems, tCommon] = await Promise.all([
+  const [detail, pending, grades, systems, tCommon, tMany, right] = await Promise.all([
     // The next sessions start today: the names-only reads the assistant's class page uses.
     assistantClassDetail(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id, classGroupId: classGroup.id, floor: today }),
     canRequest ? pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : [],
     canAdd ? scoped(ctx).grades.list() : [],
     canAdd ? scoped(ctx).educationSystems.list() : [],
     getTranslations("Settings.common"),
+    getTranslations("BringMany"),
+    // ADD6: may they bring private students here, now?
+    canAdd ? bringRight(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : null,
   ]);
+  const ownPhones = await ownPhonesOf(prisma, { teacherUserId: ctx.user.id }, { centerId: ctx.center.id, studentProfileIds: (detail?.roster ?? []).map((student) => student.id) });
   const sessions = (detail?.sessions ?? []).slice(0, SHOWN_SESSIONS);
   const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: displayName(student, locale) })).sort((a, b) => a.name.localeCompare(b.name));
   const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
@@ -259,28 +267,40 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               {canAdd ? (
-                <AddOwnStudent
-                  centerId={ctx.center.id}
-                  place={{ kind: "class", id: classGroup.id }}
-                  grades={newStudent.grades}
-                  systems={newStudent.systems}
-                  study={{ gradeId: classGroup.gradeId, educationSystemId: classGroup.educationSystemId }}
-                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <AddOwnStudent
+                    centerId={ctx.center.id}
+                    place={{ kind: "class", id: classGroup.id }}
+                    grades={newStudent.grades}
+                    systems={newStudent.systems}
+                    study={{ gradeId: classGroup.gradeId, educationSystemId: classGroup.educationSystemId }}
+                    bring={right?.state ?? "off"}
+                  />
+                  {right?.state === "on" ? (
+                    <LinkButton href={ROUTES.teacherBringStudents({ kind: "class", id: classGroup.id })} variant="outline">
+                      {tMany("openClass")}
+                    </LinkButton>
+                  ) : null}
+                </div>
               ) : null}
               {roster.length === 0 ? (
                 <EmptyState compact icon={<Users />} title={t("rosterEmpty")} />
               ) : (
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
-                    <li key={student.id}>
+                    <li key={student.id} className="flex flex-wrap items-center justify-between gap-x-3">
                       <Link
                         href={ROUTES.teacherStudent(student.id)}
-                        className="flex min-h-11 items-center gap-2 rounded-sm text-sm text-text-primary underline-offset-4 hover:underline focus-ring"
+                        className="flex min-h-11 min-w-0 items-center gap-2 rounded-sm text-sm text-text-primary underline-offset-4 hover:underline focus-ring"
                       >
                         <span dir="auto" className="min-w-0 break-words">
                           {student.name}
                         </span>
                       </Link>
+                      <span className="inline-flex items-center gap-1">
+                        <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                        <OwnContactButton own={ownPhones.get(student.id)} studentProfileId={student.id} name={student.name} place={{ kind: "class", classGroupId: classGroup.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>

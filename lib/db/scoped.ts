@@ -377,13 +377,11 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     /**
-     * D-W31 — counts only, for the delete guards: a hard delete of a student or
-     * a teacher must not cascade attempts away. Centre staff read nothing else
-     * about assessments (D-W11).
+     * D-W31 — a count only, for the delete guard: a hard delete of a teacher
+     * must not cascade attempts away (a student's: `student-bulk.ts`).
+     * Centre staff read nothing else about assessments (D-W11).
      */
     assessmentAttempts: {
-      countForStudent: (studentProfileId: string) =>
-        prisma.assessmentAttempt.count({ where: scopedWhere(centerId, { studentProfileId }) }),
       countOwnedByTeacher: (teacherUserId: string) =>
         prisma.assessment.count({ where: scopedWhere(centerId, { teacherMembership: { userId: teacherUserId } }) }),
     },
@@ -435,6 +433,17 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           skip: args.skip,
         });
       },
+
+      /** ADD7: the ids of a filtered list, in its own order, for "Select all" — never more than `take`. */
+      idsOf: (where: Prisma.StudentProfileWhereInput, take: number) =>
+        prisma.studentProfile
+          .findMany({
+            where: scopedWhere(centerId, where),
+            orderBy: [{ active: "desc" }, { studentCode: "asc" }],
+            select: { id: true },
+            take,
+          })
+          .then((rows) => rows.map((row) => row.id)),
 
       /** AA14 (U1): every match of a query as light rows, ordered — for a list merged across branches. */
       matches: (args: { query: string; options?: StudentSearchOptions; where?: Prisma.StudentProfileWhereInput }) =>
@@ -816,6 +825,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             payment: {
               include: {
                 studentProfile: { include: { user: true } },
+                fastName: true,
                 session: {
                   include: {
                     classGroup: {
@@ -1240,6 +1250,39 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           },
         }),
 
+      /** ADD7 (decision 8) — the Students page's Teacher and Class filters: every class by name and teacher, the active first. */
+      listForFilter: () =>
+        prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          orderBy: [{ active: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            active: true,
+            teacherId: true,
+            subject: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            grade: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            educationSystem: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+          },
+        }),
+
       /**
        * R5 — what the "New session" dialog's "For a class" mode defaults
        * from: every **active** class (a deactivated one takes no new
@@ -1571,6 +1614,8 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           newSession: countOf("NEW_SESSION"),
           // Y10 (D-Y10): the Approvals "Schedule changes" tab — the three schedule types together.
           scheduleChanges: countOf("RESCHEDULE_SESSION") + countOf("CANCEL_SESSION") + countOf("END_CLASS"),
+          // ADD6 (D-ADD6-2): the "Private students" tab.
+          privateStudents: countOf("BRING_STUDENTS"),
         };
       },
 

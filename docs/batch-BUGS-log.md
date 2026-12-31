@@ -22,6 +22,18 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | BUG10 | The founder's plan of 27 Dec 2026, in place of the offline desk | A page **Schedule** above Sessions: nine days, every room, every free time; a free time opens New session filled in; Find a free time and Copy free times; Things to look at; the week printed for the wall | None | The center menu gains Schedule (allowed, OLD → NEW 1) | done |
 | SUB | Asked for in the chat, 29 Dec 2026 | Prices the admin sets, one kind of offer, Give a subscription, plan buttons, no more false "Sign in" | `20270105090000_plan_prices` | The free first month and "prices in a file only" are gone (asked for, OLD → NEW 1) | done, committed `516b4ca` |
 | SUB2 | Asked for in the chat, 29 Dec 2026 | A receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon, a free trial for one center | `20270106090000_payment_receipts_proofs_trial` | None. Only the count of billing actions, 8 → 10 | done |
+| FIX1 | `docs/FINISH-batch.md`, items 1 to 5 (6 was empty) | Staging caught up; a student never sees a private class's room; new hours say that the online exam stays, and its teacher is told; adding a student warns about what they already have at that time | `20270107090000_fix1_exam_times_kept` | A clash with the student's other classes is asked, for this branch only; approvals 4 and 6 (allowed) | done |
+| ADD1 | `docs/FINISH-batch.md`, ADD1 | Notebook homework: given in a class session, checked in the next with one answer for each student; Before this session; the student and the parent see their own; a permission Check homework; free | `20270108090000_add1_notebook_homework` | The permission lists gain Check homework, the export one sheet (allowed); approval 7 | done |
+| ADD2 | `docs/FINISH-batch.md`, ADD2 | A parent is told of an absence, a homework not done, a result and a changed session, with four switches; a teacher is told once when their homework or exam closes; in the app only | `20270109090000_add2_parent_notices` | "Nothing is sent when it is ticked" is now "one kind of notice, to a parent" (allowed) | done |
+| ADD3 | `docs/FINISH-batch.md`, ADD3 | A page **Follow up**: whom to call today and why; one Contact window with this branch's own numbers and ready messages, opened wherever staff see a student; Absent and Tell the students on a session's page; Contacted, with a history; the app sends nothing | `20270110090000_add3_follow_up` | None. Only the lists the prompt names: the center's menu, the permission lists and the export gained it (allowed) | done |
+| ADD4 | `docs/FINISH-batch.md`, ADD4 | **Report for the parent**: one A5 page in Arabic or English, printed or as a picture, with attendance, notebook homework and only the scores the parent could see; from a student's page, for a whole class, in a private workspace, and by the parent from Performance; nothing is stored | None | "Centre staff never read an exam's score" is now "only on this report, and only a score the parent could see" (allowed) | done |
+| FIX2 | `docs/FINISH-batch.md`, FIX2 | Hard limits on WhatsApp codes behind one gate; the day's codes, notices and **Stop all codes** for KayEdu; the robot check before every code; the parent's report reads the whole last month | `20270111090000_fix2_code_limits` (**on dev before staging, by mistake**: see the section) | The limits of D-GO2-2, Cloudflare down, and the window for this one report (all allowed); one count, 8 → 9 admin actions | done |
+| ADD5 | `docs/FINISH-batch.md`, ADD5 | **Required to enter the next session**: a switch on a class's online homework and exams; whoever did not do it is pointed out at check-in, with Let in anyway and Not let in; the teacher sees the numbers and the names; an absence after "not let in" says why everywhere | `20270112090000_add5_required_to_enter` | "Nothing changes once a student has started" (except this switch), "branch staff read nothing about an exam" (the title, and done or not) and the parent's "was absent" (all allowed); one count, 2 → 3 | done |
+| ADD6 | `docs/FINISH-batch.md`, ADD6 | A premium teacher brings **their own private students** to a branch that allows it: by hand, from their lists, from Excel or by a link. The branch gets a name, a grade and a system, never a phone, an email or a parent, and works with them as with any other student. **Not on `main` without ADD7** | `20270113090000_add6_private_students` | The five the prompt names (all allowed); the count of request lists, 4 → 5 | done |
+| ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate (approved at FIX3) | done |
+| ADD8 | `docs/FINISH-batch.md`, ADD8 | **Fast attendance**: names only, at the desk, for people who come once. They pay through the same payment writer and take a seat, and are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only | `20270115090000_add8_fast_attendance` | The two the prompt names (allowed) | done; ten of the older gates were run at FIX3, the rest wait for FINAL |
+| FIX3 | Asked for in the chat, 31 Dec 2026 | **One delete rule for students**: Delete on one student's page counts the same history as Delete for many. Ten older gates run after ADD8, the money ones first: no money bug found | None | None, beyond ADD7's approval 1 | done |
+| SEED | `docs/FINISH-batch.md`, SEED | **Bright Path Center**, a full center only for showing: two branches, three months behind it, three weeks ahead, an example of every feature, twelve accounts. `seed:verify` opens every page of each one and finds none empty. No app code changed | None | Counts of the whole platform only (allowed): ten in `seed:verify`, two lines of `e2e/student.spec.ts` | done, on a local database only; staging has to be wiped and seeded |
 
 ## Needs your approval
 
@@ -40,20 +52,21 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
    - What changed: the parent's schedule may ask "is this a private class?" to hide the room, and for nothing else. The money rule is as strict as before. The old and new text, and the proof, are in "BUG5 follow-up" at the end.
    - Correction: this entry said that the student never sees that room. That is true for their own classes, not for number 4.
 
-4. **A student sees a private class's room on a single session they booked.** Nothing was changed; this is a proposal.
-   - What: on the student's own schedule and calendar, a booked single session in a private class shows the internal room's name. It is so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page hide it.
-   - Why it needs you: you asked that nothing else changes. No test forbids the fix.
-   - Proposed: hide it there too, on both pages, with a case like the parent's.
+4. **A student sees a private class's room on a single session they booked. Approved and done** (at FIX1, 29 Dec 2026): a student sees that room nowhere now, and a test like the parent's checks it.
+   - What it was: on the student's own schedule and calendar, a booked single session in a private class showed the internal room's name. It had been so since AA10 (19 Dec 2026), when those bookings were added to both pages. The sessions of their own classes and the session page already hid it.
 
 5. **BUG8, old code that no screen uses any more.** Nothing was removed; this is a proposal.
    - What: the functions behind Invite again, Cancel invitation and Share code (`inviteWorkspaceStudentAgain`, `cancelWorkspaceInvitation`, `createWorkspaceShareCode`), and later the invitation card on the hub and the page `/workspace-join`.
    - Why they are still there: codes and invitations already sent must work, and the tests use these functions to make such old ones. A share code lives 7 days; an invitation waits until it is answered.
    - Proposed: remove the three functions in a small prompt a month after the release, and the card and the page once no invitation is waiting.
 
-6. **BUG4's new price name, in the browser tests.** Found at BUG10. Nothing was changed; this is a proposal.
-   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still look for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
-   - Why it needs you: a prompt may not change old tests without a line in its OLD → NEW list. BUG-FINAL runs these tests, and they will stop there.
-   - Proposed: in BUG-FINAL, look for the new name (`Cut.price`) on those six lines. What they check stays the same.
+6. **BUG4's new price name, in the browser tests. Approved and done** (at FIX1, 29 Dec 2026): the six lines look for `Cut.price`, and what they check is the same. They are written, not run: BUG-FINAL runs them.
+   - What: BUG4 renamed the price field ("Price per session" → "Price a student pays for one session"). Six lines of the browser tests still looked for the old name: `e2e/manager.spec.ts` (lines 128, 360, 469, 503), `e2e/support/live-session.ts` (46) and `e2e/workspaces.spec.ts` (181).
+
+7. **BUG10's printed week, and a test that counts the prints with a room. Approved and applied** (at ADD1, 29 Dec 2026): the test names the three prints that may show a room, and `check:parent` passes (269, none failed).
+   - File and test: `scripts/lib/bug5-cases.ts`, "…and no other print reads a room", run by `check:parent`. It had failed since BUG10 (`06d5447`): it expected exactly two prints that read a room, a session's sheet for the branch and for its teacher, and BUG10 added **Print the week**.
+   - Now: exactly these three files, by name: `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print` and `(print)/schedule/print`. A fourth, or a different one, fails.
+   - Nobody sees a room they should not: FIX1's test opens the printed week as a parent and as a student, and it opens for neither.
 
 ## Log template (append one section per prompt)
 
@@ -1134,7 +1147,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. "Month free" is said only when the saving is whole months; otherwise "Save EGP …".
   3. A center's plan has a price for its whole period, so 6 months owe EGP 5,000 and not 6 × EGP 1,000.
   4. Free of charge gives a teacher the days and records no payment.
-- Migration: `20270105090000_plan_prices` (adds only). Applied to dev; **not yet to staging or production**.
+- Migration: `20270105090000_plan_prices` (adds only). Applied to dev, and to staging at FIX1 (29 Dec 2026); **not yet to production**.
 - Seed: none.
 - Student pages: none changed.
 - Checks run: `tsc`, `eslint` (0 errors), `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, the seed and `seed:verify`: passed. On the built app, a price saved in the database reached the ready-made page after its 5 minutes. Not run: e2e, `check:all`; no gate on dev or staging.
@@ -1147,6 +1160,17 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. As the admin, Subscriptions → Edit prices: change one, save, open the website. Expected: the new price.
   3. Give a subscription to a center: 6 months, a special price. Expected: the summary says the days and the amount before you save.
 - For review: none open.
+
+## FULL — A full-screen button
+
+- Status: done. Asked for in the chat, 29 Dec 2026, after SUB2.
+- What changed: a button in the top bar, after light/dark, makes the page fill the screen; the same button, with another icon, goes back. Esc and F11 change the icon too. From tablet size up; not on phones, and hidden in a browser that can not do it.
+- Good to know: a full screen opened with the F11 key can only be left with F11 (a browser rule), so the button says that. A reload also ends full screen.
+- Migration, seed, student pages: none.
+- Checks run: `tsc`, `eslint`, `check:design`, `check:rtl`, `check:messages`, `npm run build`. Not opened in a browser.
+- Assertions changed: none.
+- Docs changed: `docs/04` §5.
+- Manual checks: press it, open another page, press it again; press it, then Esc; press F11, then the button. In both languages, light and dark.
 
 ## SUB2 — Receipts, proof, reminders, ending soon, a free trial
 
@@ -1169,7 +1193,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   7. A center on trial does not count in the expected month until its first paid day.
   8. A voided payment can be printed, marked, but not sent.
 - Fixed on the way, before it reached you: on a list with one status open, recording a payment took the row away, and the receipt would not have opened.
-- Migration: `20270106090000_payment_receipts_proofs_trial` (adds only). Applied to dev; **not yet to staging or production**.
+- Migration: `20270106090000_payment_receipts_proofs_trial` (adds only). Applied to dev, and to staging at FIX1 (29 Dec 2026); **not yet to production**.
 - Seed: none.
 - Student pages: none changed.
 - Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, `check:public`, `check:account`; on a throwaway local database `check:admin`, `check:permissions`, `check:security`, `check:notifications`, `check:audit-retention`, `check:isolation`, `check:export`, the seed and `seed:verify`: passed. The database matches the schema with no difference.
@@ -1192,3 +1216,860 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   1. **Read the ten WhatsApp messages** (five in each language) under `AdminBilling.messages` in `messages/ar.json` and `en.json`. They are in KayEdu's voice, so the wording is yours.
   2. **A screenshot of a transfer can show a name, a phone or an account number.** How long to keep it is one more question for the lawyer (`docs/13`).
   3. **The receipt is not a tax invoice.** When KayEdu is registered, an accountant should say what it must carry.
+
+## FIX1 — The last fixes before the additions
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The items of `docs/FINISH-batch.md`:
+
+| Item | Status | What it was | What to look at |
+|---|---|---|---|
+| 1. Staging is behind | done | Two migrations were on dev only. Both are on staging now, and this prompt's too. Compared with the schema, both databases have no difference; `check:rls` passes on staging (99 tables) | Production needs three migrations before the code (For review 1) |
+| 2. Approval 4, a private class's room | done | A single session that a student booked was read with its room | Manual check 1 |
+| 3. Approval 6, the browser tests | done | Six lines looked for the price field's old name | Written, not run |
+| 4. An online exam stays when the hours change | done | It did stay, but nobody was told | Manual checks 2 to 4 |
+| 5. Something else at that time | done | Adding a student never asked about their other classes | Manual checks 5 to 8 |
+| 6. Your own list | nothing to do | It was empty | |
+
+- What changed:
+  - **A student sees the room of a private class nowhere**, also on a single session they booked or asked for: the schedule, the calendar, the session's page, and what is sent to the browser. At a branch the room shows as before.
+  - **New hours say that the online exam stays.** Change hours and Overtime show "The online exam is still from 5:00 PM to 6:00 PM." as soon as you change the time: at the branch, at the desk and in a teacher's private workspace. The exam itself is not touched.
+  - **The exam's teacher gets a notice**: the session's new time, the exam's own time, and a press opens the exam. Whoever made the change gets none.
+  - **Adding a student warns about what they already have at that time**, in the same window as the grade: "Sara already has Physics · Grade 10 at this time: Sunday, January 3, 4:00 – 6:00 PM, and 11 more times." Cancel, or **Continue anyway**. It never blocks.
+  - **A teacher reads only "Sara already has another class at this time."**, unless the class is their own. The name of a colleague's class is not even in what is sent to the browser.
+  - Nothing about another branch or a private class is read or hinted at.
+- Decisions taken (D-FIX1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-FIX1-4.** A branch reads the times of a published exam only: not its name, and not that a draft exists. A teacher in their own workspace reads a draft's too.
+  2. **D-FIX1-5.** It is said when the time changes, not when only the branch's cut does. A session moved to another day still takes its exam along, as in BUG7.
+  3. **D-FIX1-6.** The notice goes to the teacher the exam belongs to. With a substitute that is not whoever gives the lesson, because only the exam's own teacher can change it.
+  4. **D-FIX1-7.** One answer is for both questions, the grade and the time. When there is only the time to ask about, the window is titled "Another class at the same time".
+  5. **D-FIX1-8.** What counts: the lessons of their classes, a single session they booked that is confirmed, and one they are checked in to. A request that nobody answered does not count, nor does a revision they did not book. One that ends when the other starts is no clash.
+  6. **D-FIX1-9.** A lesson that a teacher gives for a colleague is their own, so it is named to them.
+  7. **D-FIX1-10.** It is asked wherever the grade is asked about a student who is already at the branch. It is not asked for a new student, for a student who comes to the session they booked, when you answer a student's own request (their window warned them), in the Excel import, in Copy to next term, or in a private workspace.
+  8. **D-FIX1-11.** Each class is said once, with its first day and time, and how many more times.
+- Migration: `20270107090000_fix1_exam_times_kept` (one new kind of notice and its shape, adds only) — applied to staging and dev. The numbers of sessions, exams and notices were the same before and after on both. `20270105090000_plan_prices` and `20270106090000_payment_receipts_proofs_trial` were applied to staging. No row of the new kind is on dev until this code runs there.
+- Seed: none.
+- Student pages, questions to the database: the schedule 82 before and 82 after, the calendar 56 and 56.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. The named ones, each on its own throwaway local database: `check:student-portal` 367, `check:workspaces` 606, `check:enrollment` 177, `check:reception` 138, `check:one-off-sessions` 136, `check:class-creation` 211, `check:teacher-portal` 164, `check:isolation` 91, `check:assessments` 673, `check:notifications` 314, `check:approvals` 244. Also, because the change touches them: `check:security` 109, `check:permissions` 236, `check:session-lifecycle` 190, `check:public` 179, `check:people` 327, `check:assistants` 204, `check:phone-match` 179, `check:rooms` 124, `check:schedule` 103, `check:timezone` 84, `check:visibility` 68, `check:audit-retention` 43, `check:gate-fixtures` 14: passed. On staging, `check:rls` only, which writes nothing.
+- **One failed, and still does: `check:parent`**, 268 passed and 1 failed. It is an old test that BUG10 made out of date, not a leak: number 7 in "Needs your approval".
+- Two failed once on the way. `check:enrollment` showed a shortcut of mine, and I changed the code, not the test. `check:teacher-portal` is under "Assertions changed".
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: the windows were checked by their code and by the pages' real output, not by eye.
+- Tests written, and run (`scripts/lib/fix1-cases.ts`):
+  - The real student pages in both languages, for a private class and for a branch: no room of the private one, and every room of the branch's as before. The printed week does not open for a student or a parent.
+  - New hours: the exam's row is the same to the last field, one notice for each change, none for whoever made it, none for homework or for an exam that is over, no draft and no exam name for a branch, and the database refuses a notice of any other shape.
+  - Adding a student, through the real actions at the desk, on the session's page, on the class's page and by a teacher: each thing that counts and each that does not, one question with both, Continue, and nothing written by asking.
+  - Another center, another branch of the same center and a private class at the same hour: no question, to staff or to a teacher who teaches them there.
+  - **Fifteen rules were then broken on purpose**, and a test failed for each one: a teacher told every name, another branch read, a cancelled session that counts, a warning that blocks, a branch that hears of a draft, a change with no notice, and nine more.
+- Written, not run: the six `Cut.price` lines in `e2e/manager.spec.ts`, `e2e/support/live-session.ts` and `e2e/workspaces.spec.ts`. No other browser test needed a change.
+- Assertions changed, OLD → NEW:
+  1. **A clash with the student's other classes is not asked → it is asked, for this branch only** (allowed). In `scripts/lib/bug5-cases.ts`, the case "added again later, the same enrolment starts a new period" adds a student who has a colleague's class at that hour. It now answers Continue, and a new line checks that the question was asked, with no name. What it said about the enrolment is the same.
+  2. **The browser tests look for `Cut.price`** (allowed, approval 6).
+  - Approval 4 changed no test: none protected the old behaviour. The list of notice kinds gained its new one (`scripts/lib/expected-notification-kinds.ts`), and one call in `scripts/lib/bug3-cases.ts` passes what the function now needs; what it checks is the same.
+- Docs changed: `docs/00` (§5.1, and notes on D-W11, D-BUG5-5 and D-BUG7-6), `01`, `02`, `03`, `04`, `05` (entry 15), `13`, `CLAUDE.md`, and one sentence of the **Privacy page** in both languages: a teacher who adds a student may be told that the student has another class at the same time, and not which one.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts. **Do 2, 3 and 4 on staging or locally, not on the dev database, until this code is on Vercel** (For review 2):
+  1. As `student.workspace@…`, open Schedule and Calendar. Expected: no room on a session of the workspace "Premium Physics". As a student of Downtown: the rooms as before.
+  2. As `manager.downtown@…`, **New session** for Physics · Grade 11, kind Exam. As `teacher.premium@…`, open it → **New online exam**, and publish it. As the manager again, open the session → **Change hours**, and change the end. Expected: "The online exam is still from … to …" in the window, before you save. Change only the cut. Expected: no such line.
+  3. Save new hours, then open the bell as `teacher.premium@…`. Expected: one notice, with the session's new time and the exam's own. Press it. Expected: the exam opens, with its times as they were.
+  4. As `teacher.premium@…`, do the same in the workspace. Expected: the line in the window, and no notice.
+  5. As `manager.downtown@…`, make two classes on the same day at the same hour. Add a student to the first, then to the second. Expected: "Another class at the same time", with the class, the day, the time and how many more. **Cancel** adds nobody; **Continue anyway** adds them.
+  6. The same with a student of another grade. Expected: one window with both, and one answer.
+  7. As `receptionist.downtown@…`, check in that student to the second class on the day. Expected: the same question for **This session only** and for the whole class; the days are counted for the whole class only.
+  8. As the teacher of one of the two classes, **Add a student** who is in the other teacher's. Expected: "… already has another class at this time.", with no name and no hour. If both classes are yours, the other one is named.
+- For review:
+  1. **Production needs three migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`. All three only add.
+  2. **The code on Vercel today can not read the new notice.** The migration alone changes nothing for the team. But if new hours are saved on the dev database with this code, before it is deployed, that teacher's notices may fail to open on Vercel until it is.
+  3. **Number 7 in "Needs your approval"**: `check:parent` will stop BUG-FINAL until you answer it.
+  4. **With a substitute, the exam's own teacher gets the notice** (decision 3). You wrote "the session's teacher". Only the exam's teacher can open it and change it, so a substitute would get a link that does not open.
+  5. **A branch now reads the times of a published online exam** in the Change hours window. Before, a branch read nothing about it. It is the sentence you asked for, and no name goes with it.
+
+## ADD1 — Notebook homework
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. First, **approval 7 is applied**: `check:parent` names the three printed pages that may show a room, and a fourth or a different one fails (269 passed, 0 failed). Then the decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. Give it | done | Manual checks 1, 7 |
+| 2. Check it | done | Manual checks 2, 3 |
+| 3. Fast on a phone | done, by its code only: nobody has held it in a hand yet | Manual check 4 |
+| 4. Who ticks | done | Manual checks 5, 6 |
+| 5. Before this session | done | Manual check 2 |
+| 6. The student and the parent | done | Manual check 8 |
+| 7. Performance | done | Manual check 8 |
+| 8. The log and the export | done | Manual check 9 |
+
+- What changed:
+  - **On a class session's page the teacher writes "Homework for next time"**, up to 500 characters: before, during or up to 7 days after the session, until a student is ticked.
+  - **The class's next session shows "Homework from last time"**: the text, and Done, Partly or Not done for each student. "Everyone did it" fills whoever has no answer, then the exceptions are changed. One Save for all.
+  - **It is free**, at a branch and in a private workspace.
+  - **Staff can tick too**, on the branch's page of the session, with a new permission **Check homework**: on for the Owner and the Manager, off for the Receptionist until the Owner switches it on, never for an Accountant. Staff never write the homework.
+  - **A co-teacher assistant** writes and ticks for the teacher, and the log names both.
+  - **Before this session**: one card with the homework to check, who did not do the last online homework, who was absent last time, and essays that wait for a mark. The Dashboard has the short version for today.
+  - **The student and the parent** see the text and the student's own answer: on the schedule, on the session's page, and in Homework & exams under "In your notebook". Performance has one line.
+  - **The Owner's export** has a sheet "Notebook homework".
+- Decisions taken (D-ADD1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD1-1.** Which session checks the homework is worked out each time and not stored, so a cancelled, moved or added session needs no repair. The homework of a cancelled session shows nowhere to students. A session that has homework is never removed by the class's schedule, and Delete session refuses it.
+  2. **D-ADD1-2.** Free also in a private workspace whose premium has ended. Every other write there needs premium.
+  3. **D-ADD1-3.** Seven days end with the 7th day after. Ticking opens on the day of the checking session. Homework written ahead is seen by students when its session starts.
+  4. **D-ADD1-4.** The ticks belong to whoever teaches the session that checks them, so a substitute sees the list. An assistant is never wider than the teacher: where the branch switched off the teacher's own exams and homework, the assistant there has none of this, though the teacher has.
+  5. **D-ADD1-5.** A student reads "Not checked" only once the session that checks it has begun. The answer of a student who left stays stored.
+  6. **D-ADD1-6.** Where two people changed the same student, the first answer stays and the second person reads the name. What is not saved yet is kept in that browser tab, without names, until it is saved or the person signs out.
+  7. **D-ADD1-7.** "The last online homework" is the class's own that closed since the session before. The assistant has no such card.
+  8. **D-ADD1-8.** In the export, homework nobody was ticked on has one row, which says "Not checked".
+  9. **D-ADD1-9.** Performance counts the last 10 that were checked. In "7 of 9", the 9 are those checked, not those given.
+- Migration: `20270108090000_add1_notebook_homework` (one enum, two tables with RLS on, and the permission for the Owner and the Manager of each branch; adds only) — applied to staging, then dev. Compared with the schema afterwards, both have no difference. Permission rows: staging 2,325 → 2,375 (25 branches), dev 558 → 570 (6 branches). `check:rls` passes on staging (101 tables). **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data; notebook homework, some of it checked and some not, belongs in it.
+- Student pages, questions to the database, before → after: schedule 82 → 80; a session at a branch 26 → 26, in a workspace 25 → 25; Homework & exams 18 → 17; Performance 31 → 30; calendar 68 → 67; My classes 27 → 26. The new reading is paid for by no longer asking twice for the same rows. The parent's pages ask a little more: a session 21 → 22, Homework & exams 16 → 18, Performance 29 → 31, the schedule 52 → 52.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:homework` 96 (new, and in CI), `check:permissions` 242, `check:security` 109, `check:isolation` 91, `check:teacher-portal` 164, `check:student-portal` 367, `check:parent` 269, `check:assistants` 204, `check:workspaces` 606, `check:session-lifecycle` 190, `check:export` 101, `check:audit-retention` 43: passed. Also, because the change touches them: `check:assessments` 673, `check:people` 327, `check:notifications` 314, `check:approvals` 244, `check:class-creation` 211, `check:class-periods` 152, `check:schedule` 103, `check:visibility` 68, `check:filters` 36, `check:gate-fixtures` 14, `check:performance` 6, `check:account` 182, `check:public` 179: passed.
+- Five gates failed once on the way: `check:security`, `check:assistants`, `check:student-portal`, `check:audit-retention` and `check:rtl`. In each I changed my code, not the test.
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: the pages were checked by their code and by what they really send, not by eye, and not on a phone.
+- Tests written, and run (`scripts/homework-check.ts`):
+  - The next session is cancelled, moved, a revision or an exam; a student who joined or left between the two; two people at once, on different students and on the same one; a tick and a change of the text at once.
+  - By the app's own actions: a colleague, a teacher and a Manager of another branch, a student, a Receptionist before and after the switch, an Accountant with a stored row, a grader and a co-teacher, before and after being removed.
+  - A teacher without premium does all of it; so does the owner of a workspace whose premium has ended.
+  - The real pages of the student, the parent and the teacher, in both languages: "Not checked" and never "Not done", nothing about another student, and a parent of a closed branch.
+  - **Sixteen rules were then broken on purpose**, several at a time, and a test failed for each one. All were put back.
+- Written, not run: no browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW:
+  1. **The permission lists gain Check homework** (allowed): new lines in `scripts/permissions-check.ts`; the lists there grew by themselves.
+  2. **The export has 15 sheets, not 14** (allowed): `scripts/export-check.ts`, with new lines for the sheet.
+  3. **Three printed pages may show a room, each named** (approval 7): `scripts/lib/bug5-cases.ts`.
+  - The lists that must know a new audit action or a new gate gained theirs (`scripts/lib/bug4-audit-cases.ts`, `scripts/lib/gate-fixtures.ts`).
+- Docs changed: `docs/00` (§4 and §5.1), `01`, `02`, `03`, `04`, `13`, `CLAUDE.md`, and the **Privacy page** in both languages: what is kept, what a teacher sees and what a parent sees.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366), with the seeded accounts:
+  1. As `teacher.downtown@…` (no premium), open a class session of today or of the last 7 days. Write "Pages 20 to 25" in **Homework for next time** and save. Expected: "Saved", and the day until which it can change.
+  2. Open the class's next session, on its day or later. Expected: **Homework from last time** with every student and nothing chosen, and **Before this session** above it. Whoever was absent has "Was absent" under the name.
+  3. Press **Everyone did it**, change two students, press **Save**. Expected: one save. Go back to the first session: its homework can no longer change, and it says why.
+  4. **On a real phone**, with a class of about 40: tick with one thumb, switch the internet off, press Save. Expected: a message and Retry, and nothing lost, also after you reload the page.
+  5. As `manager.downtown@…`, open the same session. Expected: the same card, and no place to write homework. As `receptionist.downtown@…`: the card is not there. As the Owner, Settings → Permissions, switch on **Check homework** for the Receptionist. Expected: now it is.
+  6. Open the list in two browsers, as the teacher and as the Manager. Tick the same student differently and save both. Expected: the first one stays, and the second person reads the name.
+  7. Reschedule a session that has homework. Expected: the homework is on the new one. Cancel the next session. Expected: the one after it shows the list.
+  8. As the student, open Schedule, the session, Exams & homework and Performance. Expected: the text and their own answer; "Not checked" where nobody ticked. The same as a parent of that child.
+  9. As the Owner, download the center's data. Expected: a sheet "Notebook homework". In the Audit trail: who gave and who checked, with numbers and no names.
+- For review:
+  1. **Production needs four migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`. All four only add.
+  2. **Free in a workspace whose premium has ended** (decision 2). You wrote "free for every teacher", so I took it literally. If a workspace should need premium for this too, it is one condition.
+  3. **An assistant follows the teacher's switch for exams** (decision 4). A branch that switched it off for its teachers will see that the teacher gives notebook homework and the assistant there can not.
+  4. **"Not done" is what the teacher pressed, and the parent reads it at once.** No notice is sent: that is ADD2.
+
+## ADD2 — Parents are told
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. Four notices for a parent | done | Manual checks 1 to 5 |
+| 2. Only what this parent may see | done | Manual check 6 |
+| 3. One event, one notice; nothing from before | done | Manual checks 2, 7 |
+| 4. The parent chooses | done | Manual check 7 |
+| 5. The teacher is told once | done | Manual check 8 |
+| 6. Nothing outside the app, no job, few questions | done | "Questions to the database" below |
+| 7. "You see these when you open KayEdu." | done | Manual check 7 |
+
+- What changed:
+  - **A parent's bell tells of the child's day**: absent, homework not done, a result is out, a session cancelled or moved. Each says the child's name, the class and the branch, and opens the right page. A result notice never says the score.
+  - **Account → Family has four switches**, all on at first.
+  - **A teacher is told once** when their homework or exam closes: "6 of 24 did not hand it in", or "Everyone handed it in". It opens Results.
+  - **The place where a teacher ticks a notebook** now says that Not done tells the student's parents.
+- Decisions taken (D-ADD2, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD2-1.** A session's new hours count as "moved", as they do for the student.
+  2. **D-ADD2-3.** A switch is kept as "on since this moment". So nothing from before it is told, also when it is switched off and on again. Switched off, what is already in the inbox stays. A change leaves no line in the Audit trail.
+  3. **D-ADD2-4.** Absent is told for a class's ordinary session only: nobody is expected at a revision or an exam session. If the attendance is corrected later, the notice stays as it was told.
+  4. **D-ADD2-5.** Partly tells nobody. A student who opened an online homework counts as having handed it in, as everywhere in the app. A missed **exam** tells the parent nothing.
+  5. **D-ADD2-6.** A tick changed from Not done hides an unread notice, and Not done again brings the same one back. One that was read stays.
+  6. **D-ADD2-7.** The result of an exam in an exam session is told only for a child who was checked in to it.
+  7. **D-ADD2-8.** The teacher's numbers are counted when the notice is read, by the Results page's own rule. It needs no premium. No notice when the homework was for nobody.
+  8. **D-ADD2-10.** The line beside the ticks, so that no teacher tells a parent without knowing.
+- Migration: `20270109090000_add2_parent_notices` (seven notice kinds, five columns on the account, one index, and the rule on what a notice may hold; adds only) — applied to staging, then dev. Compared with the schema afterwards, both have no difference. All switches are on: staging 244 accounts, dev 221. No notice of a new kind was written on either. `check:rls` passes on staging (101 tables). **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data; a parent with some of these notices belongs in it.
+- Student pages: a student's bell asks as many questions as before. Questions to the database, before → after, on the seeded data:
+
+| Who | Every page (the shell) | Account → Family |
+|---|---|---|
+| Student at a branch | 60 → 60 | 87 → 87 |
+| Student of a private teacher | 36 → 36 | 73 → 72 |
+| Parent | 28 → 32 | 70 → 73 |
+| Teacher at a branch | 38 → 41 | 73 → 76 |
+| Teacher with a workspace | 38 → 41 | 73 → 76 |
+| Manager | 38 → 38 | 73 → 73 |
+
+  Twice as many children or notices ask the same number of questions; a test holds this.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:notifications` 358, `check:parent` 283, `check:isolation` 95, `check:security` 117, `check:session-lifecycle` 196, `check:assessments` 695, `check:workspaces` 610, `check:account` 187, `check:homework` 99: passed. Also, because the change touches them: `check:student-portal` 367, `check:people` 327, `check:approvals` 244, `check:permissions` 242, `check:assistants` 204, `check:public` 179, `check:phone-match` 179, `check:teacher-portal` 164, `check:gate-fixtures` 14, `check:performance` 6: passed.
+- **One real mistake was found by the new tests, and fixed.** The teacher's notice read a missing permission as "allowed". A missing one means no, so a teacher whose branch has no such row would have been told about results they may not open. A test now compares the notice with the Results page for no row, off and on.
+- Failed once on the way: `check:notifications` (the teacher's text did not say when it closed; it does now) and `check:parent` (a name in my code; the test is as it was).
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser**: neither the switches nor the notices have been looked at by eye, and not on a phone.
+- Tests written, and run (`scripts/lib/add2-cases.ts`, called by the nine named gates):
+  - GO3B's attacks, against the notices: a parent of another child, of another branch, a closed branch, a parent who also works there; two children and two branches, one closed; a parent removed and let back in.
+  - A session closed by hand, and by the end of its day; the same event twice at the same moment; a homework ticked, changed and ticked again.
+  - A score that is hidden from the child, an essay that is not marked yet, an exam session without a check-in: the parent hears nothing.
+  - Each switch, off and on again; nothing from before the feature, the link or the switch.
+  - The real bell and the real pages, in English and Arabic.
+  - **Twenty-four rules were then broken on purpose**, and a test failed for each one. One was missed at first ("Partly tells too"); I made that test stricter. All were put back.
+- Written, not run: no browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW:
+  1. **A tick sends one kind of notice, to a parent** (allowed: "parents are not notified" → decision 1): `scripts/homework-check.ts`. It said "nothing is sent when it is given or ticked". Now nothing is sent when it is given, and a tick may write that one kind and no other.
+  - The list of notice kinds and the texts that every kind must have gained the seven new ones (`scripts/lib/expected-notification-kinds.ts`, `scripts/notifications-check.ts`).
+  - "The parent portal has one action, the consent" is unchanged.
+- Docs changed: `docs/00` (§4, §5.1), `01`, `02`, `03`, `04`, `05` (36 closed, 71 narrowed), `13`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). Use a parent linked to a child of the class, and only events you make now, because nothing older is told:
+  1. As a teacher or staff, open a class session of today, leave one enrolled student unticked and close it. As the parent, open KayEdu. Expected: "… was absent from … at … on …", and it opens that session.
+  2. As the teacher, open **Homework from last time**, read the new line about parents, tick the child Not done and save. Expected: the parent has one notice. Change the tick to Done before the parent opens it. Expected: the notice is gone.
+  3. Give an online homework that closes in a few minutes and leave it unanswered. Expected: after it closes, the parent reads that it was not handed in.
+  4. Let the child finish an exam that shows the score. Expected: "… result … is out", with no score in it. Do the same with the score hidden. Expected: nothing.
+  5. Cancel one session, move another, and change the hours of a third. Expected: one notice each, with the child's name.
+  6. As a branch, remove the parent on the student's page. Expected: that branch's notices are gone from the parent's bell and inbox, the others stay, and nothing says why.
+  7. As the parent, open Account → Family. Expected: "What you are told about your children", "You see these when you open KayEdu.", four switches that are on. Switch one off, save, make such an event. Expected: no notice. Switch it on again. Expected: still nothing about that event.
+  8. As the teacher, wait for a homework or an exam to close. Expected: one notice with the numbers, and it opens Results. Their assistant has none.
+- For review:
+  1. **Production needs five migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`, `20270109090000`. All five only add.
+  2. **The code on Vercel today can not read the new notices.** The migration alone changes nothing for the team. But if somebody runs this code against the dev database, a parent's or a teacher's inbox may fail to open on Vercel until the code is there.
+  3. **An absence is told when the session is closed.** A session that nobody closes is closed when somebody at the branch opens the app on a later day, and the parent hears then. That is "no job", and it means the evening's absence can arrive the next morning.
+  4. **A missed exam tells the parent nothing** (decision 4). You named homework only. If you want it, it is a small addition.
+  5. **"Everyone at once" at the first deploy:** what happens between the migration and the deploy is told when the parent first opens the new version. It is at most what is new since the migration ran.
+  6. **A session that comes back.** When a pause ends early, cancelled sessions return without a notice, for students today and now for parents. The old "cancelled" notice stays (backlog 38). I did not change it.
+  7. **Taken back and published again:** a homework that closed with no answers, was taken back, and was published with a new date does not ring a second time for the parent, because it is one homework and one notice.
+
+## ADD3 — Follow up, and Contact on WhatsApp
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. The page Follow up, with its own permission | done | Manual checks 1, 9 |
+| 2. Who is on it | done | Manual checks 1, 2 |
+| 3. One Contact button and window, everywhere | done | Manual checks 3 to 6, 8 |
+| 4. Contacted | done | Manual check 2 |
+| 5. Absent (4) on a closed session | done | Manual check 4 |
+| 6. One line on the Dashboard | done | Manual check 1 |
+| 7. The notes are the branch's own | done | Manual checks 2, 7, 10 |
+| 8. No Follow up page in a private workspace | written in the backlog, entry 94 | |
+
+- What changed:
+  - **Follow up**, after Students in the center's menu: each student to call, with every reason, the class and the last time they came. The longest away is first.
+  - **Contact** opens one window: to whom, what about, Arabic or English, a text you can change, then Open WhatsApp or Call. It is on Follow up, the Students list, a student's page, a class's roster, a session's list, Booked but not arrived, and a request in Approvals.
+  - **A session's page** has Absent (4) after it closes, and Tell the students (12) after it is cancelled or moved.
+  - **Contacted** takes the student off the list until something new happens. The student's page shows the history, and the owner's file has a sheet Contacts.
+  - **A private teacher** has the button on their own student's page and their session's list.
+- Decisions taken (D-ADD3, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD3-3.** The 21 days count from the last time they came to **anything** at the branch, and they must have missed a session in those days. So a holiday, a pause or the time between two terms makes nobody "away". **A branch whose staff see less than 21 days of history cannot know who is away**, and the page says so.
+  2. **D-ADD3-4.** "Something new" is another absence, once its session is closed, or another homework ticked Not done. Then all the reasons show again. The same press twice within a minute is one contact.
+  3. **D-ADD3-6.** The numbers are asked for when somebody presses Contact, and never before: no page carries a phone. The right that opens them is the one that shows them on the student's page today. So an Accountant to whom an Owner gave the students has the button too, and switching off Follow up does not take the button away.
+  4. **D-ADD3-7.** In a private workspace the message is in the teacher's name. It also works when their premium has ended. Their assistant has no button, even one who may see phones.
+  5. **D-ADD3-8.** "This parent uses KayEdu, but their number is not on this record" is said only when the record has no parent number at all, and only about a parent who already follows the child **at this branch**.
+  6. **D-ADD3-9.** Tell the students lists who was expected: the class, and whoever had a place booked. It is on the old page and on the new one, also when only the hours changed, until the session starts.
+  7. **D-ADD3-2.** KayEdu in support mode can read the page and cannot write a contact in the branch's name.
+  8. **D-ADD3-11.** The Audit trail says who contacted whom and the result, never the note. It is routine, so it is kept 30 days.
+- Migration: `20270110090000_add3_follow_up` (one table, and one permission row for the Owner, the Manager and the Receptionist of each branch; adds only) — applied to staging, then dev. Permission rows: staging 2,375 → 2,450 (25 branches), dev 570 → 588 (6 branches). Every other count was the same before and after, and both databases match the schema. `check:rls` passes on staging. **Not yet on production.**
+- Seed: none. The prompt SEED makes the demo data, and already names this page.
+- Student pages: none changed. For staff: Follow up asks the database 18 questions for 2 students and 18 for 500; the Dashboard 20 and 20. A test holds both.
+- **One slow thing was found and fixed.** For 500 students the list took more than a second, and the Dashboard asks for it each time. The cause was old: the app built a new clock reader for every row it compared with a branch's time. It builds one for each timezone now (`lib/scheduling.ts`), and gives the same answers. The list takes about 0.1 second for 500 students with a month of history, and 0.2 with three months, on this computer.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 447, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:follow-up` 116 (new), `check:permissions` 250, `check:isolation` 95, `check:security` 117, `check:visibility` 68, `check:branches` 68, `check:people` 327, `check:reception` 138, `check:approvals` 244, `check:teacher-portal` 164, `check:workspaces` 610, `check:session-lifecycle` 196, `check:export` 103, `check:audit-retention` 43: passed. Also, because the change touches them: `check:notifications`, `check:student-portal`, `check:parent`, `check:assistants`, `check:homework`, `check:account`, `check:public`, `check:admin`, `check:phone-match`, `check:enrollment`, `check:catalog`, `check:one-off-sessions`, `check:rooms`, `check:schedule`, `check:timezone`, `check:filters`, `check:performance`, `check:gate-fixtures`: passed.
+- Failed once on the way, each a mistake in my own code, fixed there and not in the test: `check:security` (the workspace's action did not name its sign-in guard), `check:audit-retention` (the log's row held a field that no sentence says; it is gone), `check:timezone` ("today" worked out by hand), `check:account` (how the center's layout is written), `check:public` (a folder with the name of the public Contact form's; it is `components/student-contact` now), `check:design` (a colour, and where the two new lists stood on the session's page).
+- Not run: `check:all`, e2e, the seed; no gate that writes on staging or dev. **No page was opened in a browser, and no chat was opened in WhatsApp.** Manual check 3 is the first time a real phone sees it.
+- Tests written, and run (`scripts/follow-up-check.ts`; its fixtures and the CI step are registered):
+  - All the cases of the prompt: a branch's teacher and their assistant get no phone and no button, on 12 real pages and in the data; a linked parent with no number on the record; an Arabic number typed any way; 108 ready messages in both languages with nothing left unfilled, no money and no other name; a holiday and a pause; a student who joined yesterday; removed, blocked and inactive ones; contacted, then absent again; no phone at all; 500 students; another branch.
+  - The real pages in English and Arabic, and the real actions as each role, KayEdu's support mode included.
+  - **Ten rules were then broken on purpose**, in a copy of the code, and the test failed for each one. An unchanged copy passed.
+- Written, not run: `e2e/navigation.spec.ts` reads the menu from the same list, which has Follow up now. No other browser test needed a change, and none was added.
+- Assertions changed, OLD → NEW, all allowed by the prompt:
+  1. **The center's menu**: `scripts/lib/expected-nav.ts`, Follow up after Students for Owner, Manager and Receptionist.
+  2. **The permission lists**: `scripts/permissions-check.ts` gained "Follow up with students".
+  3. **The export**: `scripts/export-check.ts`, 15 sheets → 16, with lines for the new one.
+- Docs changed: `docs/00` (§3, §4, §5.1), `01`, `02`, `03`, `04` (§28), `05` (94 and 95 new), `06`, `13`, `dev-accounts.md`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `manager.downtown@…`, open the Dashboard. Expected: "… students to follow up" when there are any; it opens Follow up. Each row has its reasons, the class and "Last came". Try each filter.
+  2. Press **Contacted** on a student, choose No answer, write a note, Save. Expected: they leave the list, and the student's page shows it under Contacts with your name. Close a session where they are absent again. Expected: they are back, with "Contacted …" on the row.
+  3. **On a real phone with WhatsApp**, press **Contact**. Expected: the parent is chosen first, the message is in the page's language, and Open WhatsApp opens the right chat with the whole text. Nothing is sent until you press send. Come back: the window is still open. Try the student, the other language, "Write your own", and Call.
+  4. Close a session with absent students. Expected: **Absent (n)** at the top of its page, with a button for each.
+  5. Cancel a coming session, and move another. Expected: **Tell the students (n)** on both, with the new time in the message of the second.
+  6. Open Contact for a student with no numbers. Expected: "No phone on this record" and Add a phone. Take the parent's number off a student whose parent uses KayEdu. Expected: "This parent uses KayEdu, but their number is not on this record", and no number.
+  7. As `teacher.downtown@…`, open a class, a session and a student. Expected: no Contact, no phone, and nothing about contacts.
+  8. As `teacher.premium@…`, open Premium Physics → a student, and a session. Expected: Contact, with the numbers you typed and your own name in the message, and no Contacted. As `assistant.premium@…`: no button.
+  9. As the Owner, Settings → Permissions, switch off **Follow up with students** for the Receptionist. Expected: the page, the Dashboard's line, Contacted and the history are gone for them; Contact stays.
+  10. As the Owner, download the center's data. Expected: a sheet Contacts. In the Audit trail: "… contacted …: will come", without the note.
+- For review:
+  1. **Production needs six migrations before the code**: `20270105090000`, `20270106090000`, `20270107090000`, `20270108090000`, `20270109090000`, `20270110090000`. All six only add.
+  2. **A student marked Stopped comes back** at their next absence, as long as they are still in the class. "Stopped" offers to open the class and removes nobody, as you decided.
+  3. **There is no undo for Contacted** pressed on the wrong student (backlog 95). They stay in Students, and come back to the list at their next absence.
+  4. **Something new for the lawyer**: a branch now keeps notes about its calls with families. The Privacy page says so, and `docs/13` has a new question: must these notes be handed over when a parent asks for everything?
+  5. **Settings → how far back staff can see.** A branch that set fewer than 21 days never sees who is away. The page tells the staff; the owner may want to change it.
+
+## ADD4 — A report for the parent
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Status | What to look at |
+|---|---|---|
+| 1. The report, on a student's page and a private student's page | done | Manual checks 1, 6 |
+| 2. What is on it | done | Manual check 1 |
+| 3. A score only if the parent could see it | done | Manual check 3 |
+| 4. Never on it | done | Manual check 1 |
+| 5. Picture, print, WhatsApp, Arabic or English | done | Manual checks 2, 4 |
+| 6. Print all for a class | done | Manual check 5 |
+| 7. Nothing is stored, one audit row | done | Manual check 8 |
+| 8. The parent's own copy | done | Manual check 7 |
+
+- What changed:
+  - **Report for the parent**, a button on a student's page. Choose this month, last month or other dates, and Arabic or English. Write a comment if you want one. Then Print, Share as a picture, or Send on WhatsApp.
+  - **Print all reports**, on a class's page: one page for each student.
+  - The same two in a teacher's private workspace, under the teacher's name.
+  - **Print this month**, on the parent's Performance page.
+  - KayEdu's own receipt uses the same picture code now. **It had a bug**: its background used a colour name that does not exist. It is fixed, and I looked at the receipt's picture.
+  - On every page that is printed: a small notice ("The picture is saved…") no longer comes out on the paper, and neither does the page's grey.
+- Decisions taken (D-ADD4, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD4-1.** The days end today and are a year at most. If the branch's history is shorter than the days asked for, the page says so, and the paper shows the days it really covers. KayEdu in support mode cannot open a report.
+  2. **D-ADD4-2.** Notebook homework counts on the day it was **checked**: Done, Partly, Not done. "Not checked" is never counted. One-time sessions are one line together.
+  3. **D-ADD4-3.** The score is read from the student's own list in the app, so the paper and the app cannot differ. The other answers are "Not taken", "Not handed in" and "Still open". A record that is not active has no exams on its report.
+  4. **D-ADD4-4.** No teacher's name on a branch's report. A private class's report carries the **teacher's** name, not the workspace's.
+  5. **D-ADD4-5.** Send on WhatsApp opens the Contact window of ADD3 with one short message.
+  6. **D-ADD4-6.** Print all needs both rights, managing classes and managing students. Each page has all the student's classes at the branch, not only this one. More than 100 students are printed in parts.
+  7. **D-ADD4-7.** The audit row is written when the report opens, because that is when a score is seen. The same report again within 10 minutes is one row. It is kept 30 days. A parent's own print writes none.
+- Migration: none.
+- Seed: none. The prompt SEED makes the demo data.
+- Student pages: the parent's Performance gained links only, and asks the database nothing new (23 questions for one child at one place; a test holds it there). The new pages: a student's report 27, the parent's 25, a class of two 49. A class of 100 was read in about a third of a second on this computer.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:report` 76 (new), `check:parent` 283, `check:permissions` 250, `check:isolation` 95, `check:security` 117, `check:assessments` 697, `check:visibility` 68, `check:workspaces` 610, `check:audit-retention` 43: passed. Also, because the change touches them: `check:follow-up` 116, `check:homework` 99, `check:student-portal` 367, `check:teacher-portal` 164, `check:assistants` 204, `check:notifications` 358, `check:admin` 532, `check:people` 327, `check:classes` 63, `check:performance` 6, `check:card-layout` 136, `check:account` 187, `check:public` 179, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed once on the way, each a mistake in my own code, fixed there and not in the test: `check:audit-retention` (it could not read which action the row has), `check:timezone` (a day worked out by hand), `check:design` (the new pages were not in `docs/06`).
+- **Looked at in a headless browser**, on a throwaway local database, with a stand-in for the sign-in: Arabic and English, a long month (15 exams), a short one, a student with nothing, a long name, a class, a private student, the parent's copy; on A5, as a picture, at 375 and at 1366, light and dark. Found and fixed, then looked again:
+  1. The footer went alone to a second page in a normal month. The rows are closer on paper now, and four exams with a comment fit on one page.
+  2. The "picture is saved" notice and the grey of the page were printed.
+  3. "٧٨٪" had its sign on the wrong side in Arabic, and the comment's counter had English digits.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No real printer, no real phone, and no chat in WhatsApp.**
+- Tests written, and run (`scripts/report-check.ts`; its fixtures and the CI step are registered):
+  - All the cases of the prompt: 16 exams and homework with each reveal setting, before and after closing, compared with the parent's own list; two classes, one ended; a student who joined in the middle; another branch's student by address; no other name, phone, note, question, answer or money in what is sent to the browser; the class print word for word as the single ones.
+  - 27 tries by people who may not, or with an id that is not theirs. Nothing opens.
+  - **Eleven rules were then broken on purpose**, in a copy of the code, and the test failed for each one.
+- Written, not run: none. No browser test reads anything that changed.
+- Assertions changed, OLD → NEW: none edited. `check:assessments` gained two lines for the one exception the prompt allows (D-W11): only the report reaches a score, and only through the student's own list. `scripts/lib/page-output-render.mjs`, a test tool, can now read a page's texts in a language other than the page's.
+- Docs changed: `docs/00` (§4, §5.1, D-W11), `02`, `03`, `04` (§29), `05` (96 new), `06`, `13`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As `manager.downtown@…`, open a student → **Report for the parent**. Expected: this month, the branch's logo and name, attendance for each class, homework, exams. No money, and no teacher's name.
+  2. Write a comment, change the language and the dates. Expected: the comment stays. Press **Print**: an A5 page with only the sheet on it. Print one on **real paper**.
+  3. As the student's teacher, turn off "show the score" on a closed exam. Expected: "Not shown yet" on the report. Turn it on: the score is there, the same as in the student's app.
+  4. **On a real phone**, press **Share as a picture**. Expected: the phone's share list, and a picture that is easy to read in a WhatsApp chat. Then **Send on WhatsApp**: a short text with the dates. Nothing is sent until you press send.
+  5. Open a class → **Print all reports**. Expected: one page for each student, the same as their own report, without a comment.
+  6. As `teacher.premium@…`, open Premium Physics → a student, and a class. Expected: the same, with the teacher's name at the top. As `teacher.downtown@…`, on a branch's student: no button.
+  7. As a parent, open Performance → **Print this month**. Expected: the report without a comment and without WhatsApp. A parent who opens two places has a button for each.
+  8. As the Owner, open the Audit trail. Expected: who made a report, for which student or class, and the dates. Not the comment.
+- For review:
+  1. **"Last month" is often cut.** Staff see one month back by default, so on 5 January the report of December starts on 5 December. The page says so. Three ways: make the reports before the month ends, set a longer history in Settings, or tell me to let this report alone read the whole last month. The last one changes a protected rule (what staff may see), so I did not do it.
+  2. **A private class's report has the teacher's name**, not the workspace's. Say if you prefer the workspace's.
+  3. **For the lawyer**: branch staff now meet a student's results in this one place, and may give them on paper to a parent with no account. The Privacy page says it, and question 9 in `docs/13` asks it.
+
+## FIX2 — Hard limits on codes, and the whole last month
+
+- Status: done. Waiting for your review and commit.
+- **One mistake to know about: the migration reached dev before staging, and before my local test.** A command that should have used my throwaway local database had an empty variable, so it used `.env`, which is dev. What happened there: the additive migration was applied once, completely. No row was changed or lost, and the code on Vercel does not notice it. Undoing it would mean dropping tables, so I left it. Then I tested it locally, applied it to staging, and compared both databases with the schema: no difference. Since then every local command goes through a small script that refuses any address except this computer.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before FIX2 (since GO2) | Built now | What to look at |
+|---|---|---|---|
+| 1. One gate | Counts in the database; three callers, each with its own list of limits | One function for all, one lock, nothing sent when it cannot count | `check:phone-verification` |
+| 2. The wait grows | One short limit for a phone | 1 min, 5 min, 30 min, 2 h, shown on the page, also after a refresh | Manual check 1 |
+| 3. The most in a day | Phone, account and network | The new numbers; the browser; the network's day | Manual check 7 |
+| 4. A number that never answers | Nothing | Stopped for 24 hours after 3 | Manual check 2 |
+| 5. All of KayEdu | 500 a day | 1,000, up to 10,000; the last 100 for resets | Manual check 7 |
+| 6. The answer says nothing new | The answer was equal; the limits partly | Waits, limits and words are equal, also when nothing was sent | Manual check 3 |
+| 7. The founder sees it | Sent and not sent today | The tracker, three marks, Stop all codes, Let them ask again | Manual checks 4, 5, 6 |
+| 8. Turnstile | On sign-in, sign-up and reset | On every request for a code; needed beside real keys | Manual check 8 |
+| 9. The report | Cut at the branch's window | From the 1st of last month | Manual check 9 |
+
+- **Limits for the person and for the network** (decision 8). A direct call cannot pass any of them: each is counted in the action, on the server.
+
+| What | For the person | For the network | |
+|---|---|---|---|
+| Sign up | 5 an hour for an email | 10 an hour | was there |
+| Sign in | 10 in 10 minutes for an email, and for a phone | 50 in 10 minutes | was there |
+| Reset by email | 3 an hour for an email | 10 an hour | was there |
+| Reset by code | 3 an hour and 5 a day for a phone, the waits, 10 a day for a browser, 8 a day for an account | 10 an hour for resets; 60 an hour and 200 a day for codes | waits, browser and network's day are new |
+| Send the email again | 3 in 10 minutes for an email | 10 in 10 minutes | was there |
+| Confirm a phone by code | 5 a day for a phone, the waits, 8 for an account, 10 for a browser | 60 an hour and 200 a day | waits, browser and network's day are new |
+| Type a code | 5 tries for a code | 30 in 10 minutes | was there |
+| Link by phone ("Is this you?", "Is this your child?") | 40 answers an hour for an account | **400 an hour: it was missing** | added |
+
+- What changed:
+  - **After a code, the page says how long to wait** for another one. A refresh or another browser does not change it.
+  - **A number that got 3 codes and never typed one correctly** gets no more for 24 hours.
+  - **"Forgot password?"** says the same for a number with an account and one without. It also offers "I already have a code".
+  - **`/admin/platform` has "WhatsApp codes today"**: used of 1,000 with a bar, for what, not delivered, refused and why, when the count starts again, the last 30 days, and an estimated cost.
+  - **Stop all codes**, on the same page. **Let them ask again**, on a person's page.
+  - **KayEdu's admins get a notice** at 50, 80 and 100 % of the day.
+  - **The report for the parent** holds all of last month, one student or Print all.
+- Decisions taken (D-FIX2, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-FIX2-1.** A refused request is not counted, so pressing again never makes the wait longer. The page tells the limit that lasts longest.
+  2. **D-FIX2-2.** The day starts at 00:00 UTC (2 or 3 in the morning in Cairo). A wait that is running goes on after it.
+  3. **D-FIX2-4.** The third unanswered code itself starts the 24 hours. So the waits of 30 minutes and 2 hours are met only by a number that typed a right code in between.
+  4. **D-FIX2-6.** A reset that WhatsApp refused still counts as unanswered, although decision 4 says a message that was not delivered does not. Otherwise the page would show who has an account.
+  5. **D-FIX2-7.** "Not delivered" is what WhatsApp refuses at once. Later failures are told only to a public address, which we don't have.
+  6. **D-FIX2-8.** No new variable: the browser's cookie is signed with a key made from a secret the server already has.
+  7. **D-FIX2-9.** A private class's report has the same rule, for a teacher who chose a shorter history.
+- Migration: `20270111090000_fix2_code_limits` — on staging and dev (the order: see the mistake above). `check:rls` on staging passes.
+- Seed: none. The prompt SEED adds the 30 days of counts.
+- Student pages: none changed.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:phone-verification` 193, `check:security` 118, `check:admin` 535, `check:account` 187, `check:public` 179, `check:notifications` 362, `check:audit-retention` 43, `check:report` 79, `check:visibility` 72: passed. Also, because the change touches them: `check:phone-match` 179, `check:parent` 283, `check:permissions` 250, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed once on the way: `check:audit-retention` (the audit row of Stop all codes held a value no sentence said; the value is gone), `check:admin` (it counted 8 admin actions), `check:report` (my own new case looked for a session on a page that never lists any).
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No real WhatsApp message, no real Cloudflare box, no browser.** The new screens were not looked at: please do manual checks 1 to 6.
+- Tests written, and run:
+  - `scripts/lib/fix2-code-limits.ts` (in `check:phone-verification`): every case of the prompt. Each limit alone and one below it, a new cookie each time, 20 requests at once for one phone and for 20 phones on one network, the last 100, the same answer with and without an account, Stop all codes in the middle of a sign-up, a stopped number after 24 hours, the 80 % notice once, real keys without Turnstile.
+  - `check:report` and `check:visibility`: on 5 January the report holds 1 December. The real pages, at a branch that sees one day back: the report has the 1st of last month, the student's page and the sessions list do not.
+  - `check:security`: the gate counts under its lock, an error sends nothing, only KayEdu's admins reach the two buttons, RLS on the five tables.
+  - **Three rules of the gate were then broken on purpose** (its lock was one of them): 6 cases failed, and the file was put back.
+- Written, not run: `e2e/phone.spec.ts` (its second code no longer waits a minute).
+- Assertions changed, OLD → NEW:
+  - `scripts/phone-verification-check.ts`: the limits of D-GO2-2 → decisions 2 to 5; Cloudflare down → no code either (allowed).
+  - `scripts/report-check.ts`: the two branch reports use the branch's window → `parentReportFloor` of that window (allowed).
+  - `scripts/admin-check.ts`: "every Users action starts with requirePlatformAdmin()" expects 9 actions, not 8, because "Let them ask again" is one more. The rule is the same.
+  - The gates that turn on real keys now set the two Turnstile keys as well, as a real site must.
+- Docs changed: `docs/00` (§1, §2.1, §3, §5.1), `01`, `02`, `03`, `04` (§11.53, §21), `06`, `13`, `14` (§4, §5, §6, new §9), `16` (steps 9 and 10 changed places), `deploy-vercel`, `FINISH-batch`, `CLAUDE.md`, `.env.example`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). Codes are shown on the screen in test mode, so nothing is sent:
+  1. Sign up with a new email → **Send code**. Expected: the code, and a line that counts down from one minute. Refresh the page: the time goes on, and the field for the code is there.
+  2. Ask three times without typing the code (after 1 and 5 minutes). Expected: after the third, the page says when that number may ask again, tomorrow. **Skip for now** works.
+  3. On your own computer, **Forgot password?** with a phone that has an account, then with one that has none. Expected: the same words and the same wait.
+  4. As `admin@example.com`, open **Platform** → **WhatsApp codes today**. Expected: the codes you just used, of 1,000, and why the others were refused. No number or name.
+  5. Press **Stop all codes** and confirm. In another browser ask for a code. Expected: "Codes are paused. Please try again later", Skip for now works, and signing in works. Turn it on again. Both are in the admin's Audit trail.
+  6. Open the person of check 2 in **Users** → **Let them ask again**. Expected: they can ask at once.
+  7. Open **Limits** → One-time codes. Expected: the numbers of decisions 2 to 5, with minutes and hours in words.
+  8. Follow `docs/14` §9 with the Vercel address. Expected: the Cloudflare box on sign-in, sign-up, Forgot password and Send code, on a phone too.
+  9. As `manager.downtown@…`, set the branch's history to one month, open a student → **Report for the parent** → Last month. Expected: it starts on the 1st, with no "older than what you can see". **Print all reports** on a class: the same.
+- For review:
+  1. **Anybody can stop a number for a day** by asking for 3 codes to it. That is decision 4 working: it protects that person from more messages. They still sign in, reset by email, or you press **Let them ask again**.
+  2. **One busy center**: 60 codes an hour for one Wi-Fi. On a first day with many sign-ups at one branch, raise it on **Limits** in the morning.
+  3. **Before the merge**: the site on Vercel uses dev, which has the migration already. A new production database gets it with the others.
+  4. **For the lawyer**: the new cookie, and a phone number kept for a week after its last code, also when it has no account (`docs/13` §2).
+
+## ADD5 — Required homework and exams are checked at the door
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD5 | Built now | What to look at |
+|---|---|---|---|
+| 1. The switch | Nothing | In the builder, and on a published homework or exam of a class | Manual checks 1 and 2 |
+| 2. Which session | Nothing | The class's next regular session, worked out each time, named while the time is chosen | Manual check 1 |
+| 3. Who | Nothing | In the class now, and when it was published | `check:required` |
+| 4. Done | Results says it | The same rule as Results; several are one warning | Manual check 3 |
+| 5. No account | Nothing | Its own words at the door, its own list for the teacher, in no number | Manual check 6 |
+| 6. At the door | The grade warning only | One more question in the same window, at every place that checks in | Manual checks 3 and 8 |
+| 7. Not let in | Nothing | One small record; it stops counting when they come in | Manual check 4 |
+| 8. Not the same as absent | "Absent" | Absent, with the reason, in every place | Manual check 5 |
+| 9. The teacher | Results only | A card on the session's page, and one notice when it closes | Manual checks 5 and 9 |
+| 10. The student and the parent | Nothing | "Required to enter Sunday's session", in three places | Manual check 7 |
+| 11. Branch staff | Nothing about an exam (except the report, ADD4) | The title, and done or not, for that session's students | Manual check 3 |
+| 12. Speed and the log | | One question more for a check-in; ids only | "Counts" below |
+
+- What changed:
+  - **A switch, "Required to enter the next session"**, for the online homework and exams of a class. The builder says for which session: "Needed to enter Sunday, 5:00 PM".
+  - **At check-in**: "Sara did not do the required homework: Kinematics." Then **Let in anyway**, **Not let in** or Cancel. On the desk by scan and by search, on the session's page, in a private workspace, and for the assistant.
+  - **Not let in** records no attendance and no payment. If the student does the homework and comes back, check-in is as always.
+  - **When the session closes** they are Absent, with "Came, but was not let in: homework not done", for the branch, the teacher, the student and the parent. The parent's notice says it too.
+  - **The teacher's session page**: "Required: 18 of 24 did it", who did not, who was let in anyway, who was not.
+  - **Contact** has one more ready message: "Came and was not let in".
+  - **The Owner's export** has one more column, "At the door", on the attendance sheet.
+- Decisions taken (D-ADD5, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD5-2.** More time for the homework moves the requirement to a later session, also while the class is at the door. The builder and the page say the new one.
+  2. **D-ADD5-3.** Who left the class and came back after it was published is not asked.
+  3. **D-ADD5-6.** The desk waits 1.5 seconds for the answer, then checks in without it. The number is `ENTRY_QUESTION_MS` in `lib/limits.ts`.
+  4. **D-ADD5-7.** A refusal is asked again before it is written. When they did it meanwhile, or another desk let them in, nothing is written and the desk is told.
+  5. **D-ADD5-8.** With a homework and an exam both missing, the reason says homework. A student who was not let in counts as "came" for "not seen for 21 days".
+  6. **D-ADD5-8.** The report for the parent (ADD4) still counts it as Absent, with no reason. Tell me if you want the reason there.
+  7. **D-ADD5-9.** Who did it after the door asked stays on the teacher's list, with "Did it after that".
+  8. **D-ADD5-10.** The calendar says only Absent; the session's page says why.
+- Migration: `20270112090000_add5_required_to_enter` — on staging first, then dev. Only adds; no row changed. After it, both databases equal the schema, and `check:rls` passes on both.
+- Seed: none. The prompt SEED adds required homework.
+- Student pages, questions to the database (before → now; with something required):
+
+| Page | Student | Parent |
+|---|---|---|
+| Exams & homework | 19 → 19 (20) | 21 → 21 (22) |
+| One homework or exam | 19 → 19 (20) | 20 → 20 (21) |
+| One session | 28 → 28 (29) | 27 → 27 (28) |
+| Schedule | 73 → 73 | 79 → 79 |
+
+- Counts elsewhere: one check-in of a student of the class, 1 more, the same for a class of 6 and of 66. The branch's session page 95 → 96. The teacher's session page 67 → 72, with something required.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. The named ones, each on its own throwaway local database: `check:required` 111 (new), `check:reception` 138, `check:assessments` 697, `check:assistants` 204, `check:workspaces` 610, `check:session-lifecycle` 196, `check:student-portal` 367, `check:parent` 283, `check:teacher-portal` 164, `check:notifications` 362, `check:follow-up` 116, `check:permissions` 250, `check:security` 118, `check:isolation` 95, `check:payments` 150, `check:audit-retention` 43, `check:export` 104: passed. Also, because the change touches them: `check:homework` 99, `check:report` 79, `check:people` 327, `check:visibility` 72, `check:settlements` 131, `check:enrollment` 177, `check:approvals` 244, `check:class-periods` 152, `check:one-off-sessions` 136, `check:public` 179, `check:account` 187, `check:rooms` 124, `check:schedule` 103, `check:timezone` 84, `check:performance` 6, `check:gate-fixtures`: passed.
+- Failed once on the way: `check:assessments` (it counted two places that publish; the switch is a third), and mistakes in my own new test, not in the app.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No browser.** The new screens were not looked at: please do manual checks 1 to 9.
+- Tests written, and run:
+  - `scripts/required-check.ts` (new, `check:required`): every case of the prompt, through the app's real actions and real pages, in English and Arabic. Each kind of person; a session moved, cancelled, or a revision; two at once; one in progress; let in, refused, refused then let in, each with the payment; two desks at once; no account; premium ended; switched off at the door; an answer that is late (check-in went through after about 1.6 seconds) or fails; and that the desk receives a title and nothing more.
+  - `check:export`: the new column.
+  - **Twelve rules were then broken on purpose**, in four runs: 14, 6, 15 and 2 cases failed. Every file was put back.
+- Written, not run: none. No browser test looks for a text that changed.
+- Assertions changed, OLD → NEW (allowed):
+  - `scripts/assessments-check.ts`: two counts, 2 → 3. Publish and extend were the only actions on a published one; the switch is the third (D-W08).
+  - `scripts/lib/expected-notification-kinds.ts`: one kind more.
+- Docs changed: `docs/00` (§4, D-W08, D-W11, §5.1), `01`, `02`, `03`, `04` (§11.31, §14.5, new §30), `06`, `13`, `FINISH-batch`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As a teacher with premium, New homework for a class → turn on **Required to enter the next session**. Expected: the line under it names the session. Move the deadline past that session: it names the next one.
+  2. Publish it and open it. Expected: a card with the same line and **Stop requiring it**. Press it, then **Make it required to enter**.
+  3. After the deadline, on the day of the session, check in a student of that class who did not do it: by scan, by name, and from the session's page. Expected: "… did not do the required homework: …" with three buttons, and nothing about a score or a time. **Let in anyway** checks in and takes the payment.
+  4. Give a homework whose deadline is the **start** of the session, and check in before it starts. **Not let in**. Expected: no attendance, no payment. Then do the homework as that student and check in again. Expected: no question.
+  5. **End session**. Expected: whoever was not let in is Absent with the reason under it, on the branch's page, the teacher's, the student's and the parent's. The parent's notice says "came … but was not let in". The teacher has one notice with the numbers.
+  6. A student with no KayEdu account. Expected: "No KayEdu account yet, so it could not be done", and on the teacher's card a list of their own.
+  7. As the student, then the parent: Exams & homework, the homework's page and the session's page. Expected: "Required to enter Sunday's session".
+  8. In a private workspace, as the teacher, then as an assistant who may check in: the same question on the session's page.
+  9. As a co-teacher assistant, the class's page. Expected: a folded row "Required: … did it" on the session, and no notice.
+- For review:
+  1. **A child who is sent away.** The parent is told when the session **closes**, not at the door, because that is when absences are told (ADD2). A center that sends a young child home should call the parent: **Contact** is on the session's list. If you want the notice at once, it is a small change; tell me before FINAL.
+  2. **"Does it at the door and comes back" works only while the homework is open**, so when its deadline is the start of the session and the student is early. After the deadline nobody can do it. If the teacher then gives more time, the requirement moves to a later session and check-in asks nothing (decision 2). Tell teachers: a deadline at the session's start leaves this chance, one on the evening before does not.
+  3. **Before the merge**: the site on Vercel uses dev, which has the migration already. Its older code cannot read the teacher's new notice, so until this is deployed don't close a session that something was required for with this code on the dev database. A new production database needs the migration before the code.
+  4. **For the lawyer**: "who was not let in, who decided and when" is kept with no end date, like attendance (`docs/13` §2).
+
+## ADD6 — A teacher's private students, part 1: the wall
+
+- Status: done, and committed on `dev` as you asked. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.** *(ADD7 is done, below: review point 5 is closed by it.)*
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD6 | Built now | What to look at |
+|---|---|---|---|
+| 1. The wall | A new student at a branch needs a phone | The branch's record has none. The teacher's copy is in a table of its own, behind one file | `check:private-students`, "What the database holds" below |
+| 2. The right | Nothing | Premium now **and** this branch's answer. Ask, Allow, Decline, Withdraw, a switch on the teacher's page, on hold | Manual checks 1, 2 and 8 |
+| 3. Adding them | By hand, with the phone going to the branch | By hand, from their lists, from Excel (500), by a link (1 or 7 days) | Manual checks 3 to 6 |
+| 4. The same student | One phone, one record | The same, without telling the teacher whom the branch knows; **Same name** for the branch | Manual check 7 |
+| 5. The branch's work | | Everything but the contact; "Private student of …" and "… contacts this student." | Manual check 4 |
+| 6. Search by phone | Finds the student | Finds nobody, like a number nobody has | Manual check 4 |
+| 7. Money | | No money file changed; a payment and a settlement equal an ordinary student's, to the piastre | `check:private-students` |
+
+- What changed:
+  - **Branches** (teacher): a card **Bring my own students**. They ask each branch once. Without premium the card says what it is, and nothing can be sent.
+  - **Approvals** (branch): a tab **Private students**, with Allow and Decline. **The teacher's page** has the same as a switch, with how many private students are here.
+  - **Add a student** (teacher): the switch **Private student: the center will not get the contact details**, on at first.
+  - **Add many private students** (teacher): from a class or a session of theirs. Their own lists, Excel, and a registration link for the class.
+  - **The branch** finds them by name, code or card, checks them in, takes the money, prints, enrols, blocks and exports them as before. Where a phone, a parent or a Contact button would be, it reads who contacts the student.
+  - **The teacher** sees the numbers they typed on the student's page, the class and the session. Their assistant does too, with "See students' phone numbers".
+  - **Premium** names it on Plans, Account and What is KayEdu.
+- **What the database holds, and what it cannot:**
+  - It **refuses**: a phone, an email or a parent on a private record; a contact on the person behind it while they have no login; making an ordinary student private; a private student in a private workspace; a teacher's copy for a record of another branch; a registration link at a branch without the right.
+  - It **cannot refuse a read**. It cannot stop a page from showing the teacher's copy, or the email of an account that is linked to a private record. Two tests hold that: one follows every import of the branch's pages, prints, export, notices, audit trail and KayEdu's admin, and one opens the pages and looks for the numbers. ADD7 makes the second one open **every** page.
+- Decisions taken (D-ADD6, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD6-5.** When the class is full or the student is blocked, **nothing is saved** for a private student. An ordinary new student is still registered first (BUG3).
+  2. **D-ADD6-5.** Already in the class is also "Added". A student who is blocked or not active gets one answer: "This student can't be added here. Ask the branch." Otherwise the teacher would learn that the branch knows them.
+  3. **D-ADD6-1.** When the right ends while the form is open, nothing is saved, and it says why. A private student never becomes an ordinary one by accident.
+  4. **D-ADD6-2.** The staff switch needs "Manage teachers". Switching it on answers a waiting request.
+  5. **D-ADD6-6.** A contact brought from another branch has no grade with it, so it takes the class's grade and system.
+  6. **D-ADD6-8.** A link joins at once, also when the class is not open for joining online. If the student's phone is on a record of this branch, "Is this you?" comes first.
+  7. **D-ADD6-10.** The teacher's pages show only the numbers they have themselves, and never say whether the student is private or the center's.
+  8. **D-ADD6-4.** The branch's parents' card says "Parent 1", and the Audit trail says "A parent". Staff can unlink an account from a private record, and cannot link one.
+  9. **D-ADD6-4.** When staff type the phone or the email of a private student's **own account** for somebody new, the answer is the one for a contact nobody has.
+  10. **D-ADD6-4.** The branch does not press Contacted for a private student: Follow up shows who contacts them instead of the buttons.
+- Migration: `20270113090000_add6_private_students` — on staging first, then dev. Only adds; no row changed and no student became private. After it, both databases equal the schema, and `check:rls` passes on both.
+- Seed: none. The prompt SEED adds private students.
+- Speed: at the desk, and on a class's and a session's page, nothing more is asked when nobody there is private; with private students, 2 questions for the whole page, however many they are. The students list and a student's page ask 1 more to know that nobody is private at the branch, and at most 5 in all when somebody is (**Same name**).
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:private-students` 149 (new), `check:security` 118, `check:isolation` 95, `check:permissions` 250, `check:teacher-portal` 164, `check:approvals` 244, `check:people` 327, `check:enrollment` 177, `check:class-creation`, `check:reception` 138, `check:workspaces` 610, `check:assistants` 204, `check:notifications` 362, `check:export` 104, `check:audit-retention` 43, `check:settlements` 131, `check:payments` 150, `check:admin` 535, `check:public` 179: passed. Also, because the change touches them: `check:account` 187, `check:phone-match` 179, `check:follow-up` 116, `check:parent` 283, `check:student-portal` 367, `check:report` 79, `check:required` 111, `check:homework` 99, `check:schedule` 103, `check:filters` 36, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed once on the way, and fixed in the app: `check:people` (two new places searched names by themselves; both use `lib/search.ts` now), `check:audit-retention` (five sentences without a test case, and an id in an audit row that nobody reads: removed), `check:account` and `check:security` (which file may write an account's numbers when it is unlinked). `check:design`: the new page was not in `docs/06`.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No browser.** The new screens were not looked at: please do manual checks 1 to 9.
+- Tests written, and run:
+  - `scripts/private-students-check.ts` (new, `check:private-students`, nine parts): every case of the prompt, through the app's real actions, the real import route and real pages, in English and Arabic. The wall in the code and in the database; no premium by page and by direct call, for each way of adding; premium that ends between opening and saving, and its renewal; switched off in another window; every match of decision 4, by hand, by Excel and by link; two teachers with the same student at the same moment; somebody else's contact asked for by id; an assistant with and without the right to phones; the money compared with an ordinary student's; a link used by somebody who is there, blocked, or when the class is full; unlinking an account.
+  - **Seven rules were then broken on purpose**: the wall's import, the premium question, the lock on the phone, the assistant's right, the hidden account, the parent's name, and the refusal of a phone on a private record. Each was caught. Every file was put back.
+- Written, not run: none. No browser test looks for a text that changed.
+- Assertions changed, OLD → NEW (allowed):
+  - `scripts/security-check.ts`, SEC-25: four request lists → five ("the Approvals tabs gain one").
+  - `scripts/lib/expected-notification-kinds.ts`: three kinds more.
+  - `scripts/assistants-check.ts`: "an assistant's right to students' phones opens nothing at a branch" → "it opens the teacher's own copies there" ("except contacts that are his own"). The two other workspace rights still open nothing at a branch.
+  - Not a test, but a rule: the database's "a registration link only in a private workspace" also allows a class of a teacher with this right.
+- Docs changed: `docs/00` (§4, §4.6, five older decisions, §5.1), `01`, `02` (new §21), `03`, `04` (new §31), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 4), and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). You need a teacher with premium and one without, at the same branch:
+  1. As the teacher without premium, **Branches**. Expected: the card says it is part of premium, with a way to contact KayEdu and no button to ask. As the premium teacher: **Ask the branch**, with a note, then **Withdraw**, then ask again.
+  2. As the Owner, **Approvals → Private students → Allow**. Expected: the teacher gets a notice, and their Branches card says **Allowed**. On the teacher's page at the branch: the switch, and "None here yet".
+  3. As the teacher, a class at that branch → **Add a student** → Register a new student. Expected: the switch **Private student** is on. Add one with a parent's phone. Expected: "Added", and the number beside the name on the class page.
+  4. As the Receptionist, find that student by name, then by the phone you typed. Expected: by name yes, with "Private student of …"; by phone nobody. Check in, take the payment, open the student's page, print the card and the paper, and end the session. Expected: nowhere a phone or a parent, and "… contacts this student." in its place.
+  5. As the teacher, the class → **Add many, or share a link**. Tick students of a private workspace; then import an Excel file with one wrong row. Expected: one notice to the Owner for each act, with the number of students, and the wrong row named.
+  6. Make a link for 1 day and open it as a student with an account. Expected: the teacher, the class, the branch, "The center gets your name and grade. Your number goes to your teacher only.", then **Join the class**. As the Owner, that student's page. Expected: Account says linked, with no email.
+  7. As the teacher, add a private student with the phone of a student the branch already has. Expected: "Added", and nothing else. As the Owner: that student is in the class, still the center's, with the phone the center had. Then add a private student with a new phone but the same name and grade as another student. Expected: **Same name** on both, on the Students page.
+  8. End the teacher's premium in the admin. Expected: the card says **On hold**, the switch is gone from Add a student, the link does not open, and the branch's student pages are as before. Renew it: everything works, without asking again.
+  9. Plans, Account → Premium, and What is KayEdu: private students are named in what premium adds.
+- For review:
+  1. **What the teacher can still learn.** A center's own student whom they add by phone joins their class with **the name the branch has**. So a teacher who types a number sees that name in the class afterwards. They may already do this with BUG5's Find, by whole phone. The Owner can switch both off with "Add and remove students in own classes".
+  2. **The branch cannot reach the family.** If a private student is hurt or sick at the branch, only the teacher has a number. The desk reads whose student it is. The lawyer's list has the question (`docs/13` §6, 1b).
+  3. **Two people at the same second**: staff add a new student while the teacher adds the same one as private. Both are saved, and **Same name** shows on both. One combined record is in ADD7.
+  4. **500 at once** are written one after another, in one request. On Vercel a request has a time limit. Whoever was added stays added and pressing again adds the rest; no student is added twice.
+  5. **Until ADD7**: the teacher has no list of their private students and no Contact button for them, "Is this you?" is not asked by the teacher's number, and a private student who joins another teacher's class stays private.
+  6. **Before the merge**: a new production database needs the migration before the code. The site on Vercel uses dev, which has it. Its older code cannot read the three new notices or the new request, so don't ask, allow or bring students with this code on the dev database until this is deployed.
+
+## ADD7 — A teacher's private students, part 2: accounts, contact, and becoming the center's
+
+- Status: done. Staged on `dev`, **not committed** (you asked for ADD6's commit and for ADD7 to start). **ADD6 and ADD7 are one feature: they go to `main` together.**
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD7 | Built now | What to look at |
+|---|---|---|---|
+| 1, 2. The accounts | The teacher's number asked nobody | It asks "Is this you?" and "Is this your child?" about that one record, with the branch, the teacher and the classes | Manual checks 1 and 2 |
+| 3. The limit | | Only while everything on the record is that teacher's, now or once, on the locked record. A parent who came that way sees that teacher's part alone | "The risk that stays" below; manual check 2 |
+| 4. After a link | "Linked" | The same everywhere, also after the student becomes the center's by a typed number; nothing offers the record in "Send it to your centers?" | `check:private-students` |
+| 5. Contact | Nobody had a button | The teacher, and the assistant with "See students' phone numbers"; the branch sees these students apart; a notice when the branch cancels or moves a session | Manual checks 3 and 4 |
+| 6. Becoming the center's | Never | Three ways, each with a contact the center gets itself. The app never copies or compares | Manual checks 5 to 7 |
+| 7. The teacher is not told | | No notice, label, word or answer changes. Two teachers and an assistant read word for word the same before and after | Manual check 5 |
+| 8. The Students page | One student at a time | Filters Teacher, Class, Private students; Remove from class, Deactivate, Delete, up to 500 | Manual check 8 |
+| 9. My private students | | A page for the teacher: search, edit, Excel, delete. It stays theirs | Manual check 9 |
+| 10. The test that matters most | A few pages | Every page, print, Excel, search, notice and action, for 12 visitors, and all 109 tables | "The big test" below |
+| 11. Said honestly | Partly | Where the teacher asks, where they add, on their list, and on the Privacy page | Manual check 10 |
+
+- **The risk that stays, and how it is undone.** A teacher types a phone of their own as the student's, makes a student account with it and answers "That's me" before the student does. While everything on the record is theirs, the app believes the number. They see the student's side of their own classes, nothing else; and nothing of another teacher, because once the student joins anybody else that number asks nobody.
+  - **What the branch sees:** "Linked" on the student's page, for a student who says they have no account.
+  - **The branch undoes it:** the student's page → Account → **Unlink**. That login leaves with its own number and is not asked again. Then **Add the student's number**, with the number the student gives. From then on only the center's number asks, and the real owner is asked "Is this you?".
+  - **KayEdu undoes it:** the admin sees which account is linked, with its phone and email, on the account's page. It can suspend that account or take the number off it, and do the branch's Unlink in support mode.
+- What changed:
+  - **The student** is asked "Is this you?" as for a center's own number. If they later ask for a class or a session of another teacher there, the confirmation says that their phone and email go to the branch.
+  - **The parent** of a private student sees that teacher's classes, sessions, payments, homework and results on every page. They see the rest when the branch writes their number, prints a code, or the student invites them.
+  - **The teacher:** Contact beside each private student; Absent and Tell your private students; a notice when the branch cancels, moves or changes the hours of such a session; **My private students**.
+  - **The assistant** has Contact with "See students' phone numbers", and no list and no file.
+  - **The branch:** **Add the student's number** on a private student; "Is it the same person?" when a new student's phone is one a teacher typed; private students last on Follow up, Absent and Tell the students; the filters and many-at-once actions.
+- Decisions taken (D-ADD7-1 to -24, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD7-3.** When two private teachers brought the same student, neither one's number links anybody. Everything on the record is not one teacher's then.
+  2. **D-ADD7-8.** When the teacher says "Wrong person", the answer is always "Saved", whether or not the account was taken off. A different answer would tell them that the student has something elsewhere at the branch. The window says beforehand when it works.
+  3. **D-ADD7-9.** After staff type a number, the page still says "Linked" and not the account's email: that account came through the teacher.
+  4. **D-ADD7-12.** The line says "12 are private students of Mr Ahmed. Only this teacher contacts them." The app does not know who is a he or a she.
+  5. **D-ADD7-14.** Only the **student's own** number asks "Is it the same person?". The same name, or a parent's number, does not.
+  6. **D-ADD7-15.** The student's email goes to the branch with their number, confirmed or not, as at any branch they join. A session that a stand-in teaches still belongs to the class's teacher.
+  7. **D-ADD7-16.** A parent who came through the teacher's number stays without a name for the branch, also after the student becomes the center's.
+  8. **D-ADD7-19.** The many-at-once buttons need the permission of the single one. All or nothing in one step.
+  9. **D-ADD7-20.** Editing the list needs premium. Reading, calling, downloading and deleting do not.
+  10. **D-ADD7-21.** A number typed while the right is off, or without premium, asks nobody. After a renewal it asks once the contact is saved again.
+  11. **D-ADD7-22.** The teacher's own changes to their list are in no branch's audit trail.
+- Migration: `20270114090000_add7_private_accounts` — on staging first, then dev. Only adds; the only rows it writes are the teachers' contacts, whose names it folds for search. After it, both databases equal the schema, and `check:rls` passes on both.
+- Seed: none. The prompt SEED adds private students.
+- Speed: "Is this you?" and a new student's form ask the database one thing more. The Students page reads the branch's classes for its two new filters, and the ids for **Select all** only while one of them is on. A parent's page reads as many times as before.
+- **The big test** (`check:private-students -- everywhere`, about 2 minutes). One world where 53 phones, emails and names of private students and their parents are known. It lists the 163 pages and frames of the branch, the teacher, the assistant, the prints and KayEdu's admin from the folders, and opens them as the Owner (English and Arabic), the Manager, the Receptionist, the Accountant, KayEdu in support mode, KayEdu's console, another teacher (in both languages, and on the branch's pages) and two assistants. Then the Owner's Excel in both languages, all Server Actions as everybody, and the 109 tables. Each number is looked for in every way it can be written. **Nothing was found.** A new page or action falls under it by itself, and fails until the test knows how to open it.
+  - Two things are left out, on purpose: `/teacher/requests/[id]` only sends the reader on, and KayEdu cannot open the parent's report in support mode.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:private-students` 288, `check:phone-match` 179, `check:parent` 283, `check:security` 118, `check:isolation` 95, `check:people` 327, `check:account` 187, `check:follow-up` 116, `check:student-portal` 367, `check:teacher-portal` 164, `check:assistants` 204, `check:workspaces` 610, `check:reception` 138, `check:enrollment` 177, `check:export` 104, `check:report` 79, `check:notifications` 362, `check:permissions` 250, `check:filters` 36, `check:phone-verification` 193, `check:audit-retention` 43, `check:visibility` 72: passed. Also, because the change touches them: `check:admin` 535, `check:approvals` 244, `check:public` 179, `check:schedule` 103, `check:required` 111, `check:homework` 99, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed on the way, and fixed: `check:security` (many audit rows were written beside the one writer: `writeAuditRows` is its new half), `check:design` (the new page was not in `docs/06`), and source patterns that looked for the old line of code: listed below.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No browser.** The new screens were not looked at: please do manual checks 1 to 10.
+- Tests written, and run:
+  - `scripts/lib/add7-cases.ts` and `scripts/lib/add7-everywhere.ts` (new, in `check:private-students`, 288 cases with ADD6's): the accounts, ten attacks by the teacher, every parent page (42 openings), the three ways and what looks like one and is not, two teachers and an assistant word for word, the race with That's me, a released number, the right off, premium ended and renewed, the teacher gone, many at once with a mix, pressed twice.
+  - **Nine rules were then broken on purpose**: a sale and an ended enrolment left out of the limit, a parent's purchases not limited, an answer about another number accepted, a sale not counted as history, the account's email shown, an action that returns the teacher's contacts, the wall's import, and the student's question skipped in the writer. Each was caught. The last one was missed at first, because the button's own check stood in front of it; the case that calls the writer directly was added for it. Every file was put back.
+- Written, not run: none.
+- Assertions changed, OLD → NEW (allowed):
+  - `scripts/assistants-check.ts`: five action files of the assistant → six (Contact, decision 5).
+  - `scripts/lib/expected-notification-kinds.ts`: two kinds more (decision 5).
+- Only the look of the code changed; what is checked is the same or stricter: `scripts/lib/bug3-cases.ts` (the student's question about grade now also waits for the number), `bug5-cases.ts`, `bug8-cases.ts`, `add2-cases.ts`, `scripts/workspaces-check.ts`, `student-portal-check.ts`, `aa14-money-cases.ts`, `parent-check.ts`, `report-check.ts` (the parent's readers take the part), `scripts/design-check.ts` (Add student also waits for "the same person?"), `scripts/lib/audit-actions.ts` (it now follows rows written many at once).
+- **Needed your approval** (a case of ADD6's own gate, not in the prompt's list). **Approved and applied** (at FIX3, 31 Dec 2026): `scripts/private-students-check.ts` already read this way since ADD7, and it passes.
+  1. **"The branch registers that number itself: an ordinary new student, with the very answer of a free number"** → "it is asked first whether it is the same person; No gives an ordinary new student". Your decision 6 asks for the question, and it does tell the branch that this number is written for a private student here. I built it as decided.
+- Docs changed: `docs/00` (§4, §4.5, §5.1 and three older decisions), `01`, `02` (§21), `03`, `04` (§31.5 to 31.7), `05` (entry 97), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 4, Contact, private students), and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). You need a premium teacher whom a branch allows, with private students in one class, and another teacher there:
+  1. As the teacher, add a private student with the phone of a student account you can open. Sign in as that student. Expected: "Is this you?" with the branch, the teacher and the class. Press **That's me**. As the Owner, the student's page. Expected: "Linked", and no email or phone.
+  2. Give a private student a parent's phone that is a parent account's, and sign in as the parent. Expected: the child, with that teacher's sessions only. Put the student in the other teacher's class as staff. Expected: the parent sees nothing of it. Then, as staff, type the parent's number on the record. Expected: the parent sees both.
+  3. As the teacher, the student's page, the class and a session → **Contact**. Expected: the numbers you typed, and WhatsApp opens with a ready message in your name.
+  4. As staff, cancel a session of that class. Expected: "Tell the students" shows the private students last, with whose they are, and no button. As the teacher: a notice that opens **My private students**, with whom to tell on top.
+  5. As staff, a private student's page → **Add the student's number**. Save with no tick, then with it. Expected: refused, then "is an ordinary student of your branch now", with Contact and search by phone. As the teacher, look at the same student everywhere. Expected: nothing is different.
+  6. At the desk, register a new student with the phone of a private student. Expected: after Save, "This number is already a student here", with a name and a code. **Yes**: the old record, with its history. Do it again with another private student and **No**: a second student. The same from Excel with two such rows.
+  7. As a student linked to a private record, ask to join the other teacher's class on Discover. Expected: before Confirm it says that your number and email go to the branch. After it, staff see them.
+  8. As the Owner, **Students** → Teacher → tick **Select all** → **Delete**. Expected: how many are deleted and how many only deactivated, with the names of those who are also with another teacher, before anything happens. Then filter by class → **Remove from class**.
+  9. As the teacher, **My private students**: search by name and by phone, edit a phone (it asks whose it is), download the Excel, delete one. Then end the premium. Expected: you can still read, call, download and delete.
+  10. Read the words where the teacher asks a branch, where they add a student, on My private students and on the Privacy page. Expected: the center can still have a number of its own, and the teacher is not told.
+- For review:
+  1. **"Is it the same person?" tells the branch something**: that this number is written for a student a teacher brought, with that student's name and code. It is asked only when a complete form is saved, and it counts on the lookup limit.
+  2. **A teacher can guess.** They are never told. But a teacher who sees their student in another teacher's class at the branch can think of it themselves.
+  3. **"Delete" for one student** still looks only at attendance, payments and exams, as before. The new one also counts a workbook, a booking, a notebook tick and an answer at the door as history. Say if the single one should too. **Done at FIX3: one rule for both.**
+  4. **After a renewal** old numbers typed during the pause ask nobody until the teacher saves that contact again.
+  5. **"My child" about a number typed as the student's** is asked only of an account that is a parent's, as for every branch (GO3B).
+  6. **A student who was private once and whose account was then unlinked**: in the branch's audit trail their old parent stays without a name.
+  7. **Before the merge**: the migration first, then the code. The older code on Vercel uses the dev database and works with it; it cannot read the two new notices.
+
+## ADD8 — Fast attendance with names only, and a quick session
+
+- Status: done. Staged on `dev`, not committed. SEED was not started.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD8 | Built now | What to look at |
+|---|---|---|---|
+| 1. The button | Everybody at the desk had to be registered | **Fast attendance** on the desk and on a session's page, for today's sessions that can take a check-in now. No new permission | Manual checks 1 and 6 |
+| 2. One field | | A name, Enter, and the field is empty. **Add many**, 100 at most, with a look first. The same name is asked about | Manual checks 2 and 3 |
+| 3. The money | | The same payment writer. A session of 10 students and 10 names equals one of 20 students, figure by figure | `check:fast-attendance` |
+| 4. How it is stored | Every row had a student | The preferred way: a student **or** a fast name, exactly one, held by the database on both tables | "How it is stored" below |
+| 5. A group of its own | | **Fast attendance (12)** on the session's page, the receipt and the prints: pay, void, refund, correct the method, correct the name, remove | Manual check 6 |
+| 6. Present | | Always Present. They take a seat, and the desk's room warning counts them | `check:fast-attendance` |
+| 7. Names from last time | | From the class's session before, or the teacher's one-time session before; nobody ticked | Manual check 4 |
+| 8. Quick session | New session, with a registered teacher | One window; the teacher may be new with a name only; Fast attendance opens after it | Manual check 5 |
+| 9. Never a student | | In no list, search, count or notice of students. One line in Analytics, marked in the Owner's file | Manual check 7 |
+| 10. Who sees them | | The session's teacher and their assistant, names only | Manual check 8 |
+| 11. Later | | Backlog 98 (a name becomes a student) and 99 (a private workspace) | |
+
+- **How it is stored, and why it is safe.** I first listed every reader of attendance and payments. A reader that starts from the student cannot reach a fast name, because the row has no student id. For the rest, the student is now "may be empty" in the types, so the type checker stopped at each place that shows whose a row is, and each one was decided. A hidden student record was not needed.
+- What changed:
+  - **The desk** has **Fast attendance**. It asks which session, or opens on the one the desk is attending.
+  - **Fast attendance** (`/reception/fast`): the name, a payment method that stays chosen or **Not paid**, Add many, Names from last time, and the names that are in. A list is saved whole or not at all. If the connection drops, **Try again** adds nobody twice.
+  - **The session's page**, its short receipt, Details and both prints have the group. The teacher's session page and print show the names; the assistant sees them under each session of the class.
+  - **Quick session**, on the same page, for whoever may create sessions. It is today's one-time session, with the same warnings.
+  - **Analytics** has one line under its cards. **The Owner's file** says "Fast attendance" where a student's code would be, and has a new column for why a name was removed.
+  - **The audit trail** has two new sentences: a name was corrected, a name was removed.
+- Decisions taken (D-ADD8-1 to -12, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD8-2.** A line with a phone number or an email is refused: "Type the name only". Nothing else is kept about these people, so the field must not become a place for it.
+  2. **D-ADD8-3.** After a void or a refund the name stays in the session as **Not paid**. A student goes back to "Not arrived", but nobody expected this person.
+  3. **D-ADD8-4.** No workbook is sold to a name.
+  4. **D-ADD8-5.** Removing a name needs the right to correct attendance, and its reason may be left empty: the payment's void already has one.
+  5. **D-ADD8-6.** KayEdu in support mode may add a name as Not paid, never with a payment.
+  6. **D-ADD8-7.** Only the one session just before is looked at. If it had no names, nothing is offered.
+  7. **D-ADD8-8.** Quick session starts now, rounded down to 5 minutes, and lasts 2 hours until changed. It cannot run past midnight. A new teacher needs the right to add teachers.
+  8. **D-ADD8-9.** "People in the session" counts them. "Students" never does.
+  9. **D-ADD8-12.** Correcting and removing are audited, ids only, for 5 years. Adding is not, as a check-in is not; its payment is.
+- Migration: `20270115090000_add8_fast_attendance` — on staging first, then dev. Additive: a new table with RLS on, two new columns, one column that may be empty, and CHECKs. Before it, no attendance row and no payment was without a student, on both. **After it, every count and total is the same:**
+
+| | Attendance rows | Payments | Amount (piastres) | Branch | Teachers | Discounts | Voided / refunded | Refunds | Settlements | Claims |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Staging, before = after | 1,086 | 947 | 13,434,500 | 2,291,750 | 11,142,750 | 42,500 | 42 / 1 | 1 / 15,000 | 77 / 6,460,600 | 536 |
+| Dev, before = after | 1,071 | 883 | 12,913,300 | 2,113,850 | 10,799,450 | 17,700 | 13 / 2 | 2 / 33,000 | 77 / 6,478,550 | 538 |
+
+  - One rule of an old key changed with it: deleting a student who has an attendance row is refused by the database. Before, that row would have lost its student; now it would be about nobody. The app never deletes such a student.
+  - `check:rls` passes on both, and both equal the schema.
+- Seed: nothing changed in `prisma/seed*`. **For SEED:** a session of the demo center with some fast names, through `addFastNames` (paid, one Not paid, one voided and removed), and one Quick session with a teacher who has a name only.
+- Student pages: none changed.
+- Checks run (only the ones the prompt names): `tsc`, `eslint` (0 errors), `prisma validate`, `check:messages`, `check:design`, `check:rtl`: passed. `check:fast-attendance`, 48 checks on a throwaway local database: passed. `check:rls` and the read-only comparison with the schema, on staging and on dev: passed. `npm run build`: passed.
+- Failed on the way, and fixed: `check:design` twice (the new page was not in `docs/06`; the group stood outside the check-in's own frame on the session's page). The new gate's first run had 6 wrong expectations of its own. After it passed I changed one thing it tests, the time a long list may take, so I ran it again.
+- Not run: every other `check:*`, `check:all`, e2e (the founder, 31 Dec 2026). **No browser:** the new screens were not looked at. Please do the manual checks.
+- Tests written, and run: `scripts/fast-attendance-check.ts` (`check:fast-attendance`, in CI after `check:payment-methods`, so `check:all` runs it), with the prompt's cases and no more.
+- **For FINAL to look at first** (the old gates this touches, the money ones first; **the first ten but `check:security`, and `check:people`, were run at FIX3 and pass**): `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:export`, `check:isolation`, `check:security`, `check:private-students`; then `check:permissions`, `check:admin`, `check:class-creation`, `check:approvals`, `check:people`, `check:audit-retention`, `check:workbooks`, `check:assistants`, `check:teacher-portal`, `check:one-off-sessions`, `check:timezone`, `check:schedule`, `check:branches`, `check:gate-fixtures`.
+- **Changed, not run** (old gates that this would have made stale):
+  - `scripts/lib/add7-everywhere.ts` (`check:private-students`): examples for the new page and its four actions.
+  - `scripts/permissions-check.ts`: adding a name with a payment joins the money actions that support mode refuses.
+  - `scripts/admin-check.ts`: its test world had one attendance row with no student. That row is the student's own now, with the voided payment on it (OLD → NEW allowed).
+  - `scripts/lib/bug1-cases.ts`: the short receipt prints the method through one shared line now.
+  - `scripts/lib/bug1b-cases.ts`: two type fixes.
+  - `scripts/lib/bug2-cases.ts`: Quick session joins the forms whose warning belongs to its question.
+  - `scripts/class-creation-check.ts`: Quick session joins the callers of the one teacher writer.
+  - `scripts/seed-verify.ts`: two lines more, a name on another center's session.
+- Assertions changed, OLD → NEW (allowed by the prompt): "every attendance row and payment has a student" → "a student or a fast name, exactly one" (`admin-check`, above). "A new teacher needs a phone" → "not in Quick session": no old test had to change for it.
+- Needs your approval: none.
+- Docs changed: `docs/00` (§4.1, §5.1), `01`, `02`, `03`, `04` (§32), `05` (entries 98 and 99), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 2 and one line on Fast attendance), and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, at 375 and at 1366; once in dark). As a Receptionist unless it says otherwise, with a session today that has a price:
+  1. **The desk** → **Fast attendance**. Expected: today's open sessions as cards. Go back, press **Start attending** on one, then **Fast attendance** again. Expected: it opens on that session.
+  2. **Fast attendance:** type a name in Arabic, Enter, then one in English, Enter. Expected: the field is empty and ready each time; both are in the list as paid. Choose **Not paid** and add one more. Type a phone number. Expected: "Type the name only".
+  3. Type one of the names again. Expected: it asks whether this is another person. Then **Add many** with ten lines, one of them a repeat and one of them just "5". Expected: a look first, with both marked, and nothing saved until you press Add.
+  4. The next session of a class that had fast names. Expected: **Names from last time**, nobody ticked. Tick two and add them.
+  5. **Quick session** (as the Owner or a Manager): **New teacher**, a name in both languages, a room, a price and the branch's part. Expected: Fast attendance opens on it. Then Teachers: the teacher is there with no phone. Do it again with a room that is busy now. Expected: it asks first.
+  6. **The session's page:** the group **Fast attendance** under the students. Void one payment, refund one, correct a method, correct a name, remove the voided name. Then **End session**, look at the receipt and Details, and print both. Expected: a group of their own on paper, the totals include them, and after the end nothing but a method can change.
+  7. **Students**, the desk's search and the class: look for one of the names. Expected: nowhere. **Analytics:** one line, "Fast attendance: … people, EGP …". **Pay teacher** on that session. Expected: their money is in it.
+  8. As that session's teacher, then as the teacher's assistant. Expected: the names, with no payment beside them. As another teacher: nothing.
+- For review:
+  1. **A center could use it for everybody.** Then there are no students, parents, cards or reports, only names. Nothing in the app limits how often it is used.
+  2. **A child's name with no consent.** Nobody asks about their age or a guardian. It is on the Privacy page and is question 7b for the lawyer (`docs/13`).
+  3. **A list of 100 paid names** takes a second or two beside the database. From a laptop against staging it can take a minute or two, and its limit grows with the list for that reason.
+  4. **Refunded, and still Present.** Somebody who was refunded still counts as a person in the session, until the name is removed.
+  5. **Before the merge:** the migration first, then the code. Production needs it before the new code runs. The code on Vercel now does not know of a payment without a student: **add no fast names on the dev database until the new code is there.**
+
+## FIX3 — One delete rule for students, and the money checks after fast attendance
+
+- Status: done. Staged on `dev`, not committed. SEED was not started.
+- Notes: none of the 44. What was asked in the chat, 31 Dec 2026:
+
+| Item | Result | What to look at |
+|---|---|---|
+| 1. ADD7's approval 1 | Marked approved and applied. The test already read this way, so nothing in it changed now | "ADD7", Needed your approval |
+| 2. One delete rule | Done: one function for one student and for many | Manual check 1 |
+| 3. Ten older gates, `tsc`, `eslint`, the build | All pass. No app bug and no stale line was found in them | "Checks run" below |
+| 4. Failures | One, in my own new test | "Failed on the way" below |
+
+- What changed:
+  - **Delete on a student's page** now also refuses a student who only has a booking (a cancelled one too), a workbook, a notebook tick, or an answer at the door. Before, it deleted them: the tick and the door's answer went with them, and a workbook sale or a booking stayed without the student's record. Attendance, payments and exams counted already.
+  - It says why: "This student has history at this branch, such as attendance, a booking, a payment, a workbook, homework or an exam, so they cannot be deleted. Deactivate them instead." The student stays as they were, active. The card above the button says the same beforehand.
+  - A delete is now one step: the student, the blocks on them, the person nobody else knows and the audit row are saved together or not at all. A student who pays at the same moment is kept.
+- Decisions taken (D-FIX3-1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **The single Delete refuses, and deactivates nobody by itself.** The Delete for many deactivates whoever has history, because its confirmation says so first. On one student's page the button said Delete, so the person presses Deactivate.
+  2. **The person behind the record** follows the stricter rule of the Delete for many: they also stay while a request to join, a class, a session or a payout still names them.
+  3. **The Privacy page** and `docs/13` said "a record with attendance or payments cannot be deleted". They name the other history too now, in both languages.
+- Migration: none.
+- Seed: none.
+- Student pages: none changed.
+- Checks run, on a throwaway local database (each gate on its own copy): `check:payments` 150, `check:settlements` 131, `check:analytics` 107, `check:payment-methods` 52, `check:export` 104, `check:reception` 138, `check:session-lifecycle` 196, `check:isolation` 95, `check:people` 327, `check:private-students` 293: passed. Then `tsc`, `eslint` (0 errors) and `npm run build`: passed.
+- `check:private-students` was run in five parts side by side, all of its parts, to be quicker.
+- Failed on the way, and fixed: one of the five new cases. A stranger to the branch is sent away by a redirect, and the test took any redirect for "deleted". It looks at the record itself now. Only the part of the gate it is in was run again.
+- Not run: every other `check:*` (also `check:messages`, `check:design`, `check:rtl` and `check:public`, although three texts changed in both languages), `check:all`, e2e. No browser, and no rule was broken on purpose.
+- Tests written, and run: five cases in `scripts/lib/add7-cases.ts` (`check:private-students`): each of seven kinds of history alone is refused, attendance of more than a year ago too; nothing is written then; the preview for many says the same of the same students; the desk and a stranger delete nobody; pressed twice at once deletes once, with one audit row.
+- Assertions changed: none. ADD7's approval 1 was in the test already.
+- Needs your approval: none.
+- **For FINAL:** ADD8's list, without the ten gates above: `check:security` first.
+- Docs changed: `docs/00` (§5.1), `01`, `02`, `03`, `05`, `13`, `FINISH-batch`, `CLAUDE.md` (one line), this log, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, at 375 and at 1366), as the Owner or a Manager:
+  1. Open a student who never came and only booked a session, or only bought a workbook → **Delete**. Expected: refused, with the reason above, and the student is still active. Then **Deactivate**. Expected: it works.
+  2. Register a new student, put them in a class, then **Delete**. Expected: you are back on the Students list, and they are gone.
+- For review:
+  1. **A family that asks for deletion:** more students can now only be deactivated. There is still no erase button (`docs/13`, question 11).
+
+## SEED — A full demo center
+
+- Status: done. Staged on `dev`, not committed. Staging and dev were not touched: everything ran on a throwaway local database. FINAL was not started.
+- Notes:
+
+| Item of the prompt | Result | What to look at |
+|---|---|---|
+| 1. A new center only for showing | Done: Bright Path Center (مركز الطريق المشرق), Maadi and Heliopolis. The older world is as it was | "Demo tour" in `docs/dev-accounts.md` |
+| 2. Its size | Done, see "The real numbers" | `owner.demo`, both branches |
+| 3. It looks real | Done: it grows, some days are busy and some quiet; about 80% come on time, 10% late, 10% not | Analytics, three months |
+| 4. Everything has an example | Done, but for "Not in it" below | The second table of the tour |
+| 5. Accounts | Done: the ten asked for, and two more | The account table |
+| 6. Money by `lib/money.ts`, everybody invented | Done | `seed:verify`, section 13 |
+| 7. Questions counted, time estimated, stop and start again | Done | "How long" below |
+| 8. `seed:verify` opens every page of every demo account | Done: 323 pages, none empty that should not be | Section 13; "Pages it cannot read" below |
+
+- What changed:
+  - **The seed adds Bright Path Center** after the older world: 90 days behind it, three weeks ahead, and a "today" with finished, running and coming sessions at any hour.
+  - **`seed:verify` has a section 13**: totals against their rows, at least so many examples of each feature, and every page of the twelve accounts opened for today, 7 days, this month and last month, without a browser.
+  - **`docs/dev-accounts.md` starts with the tour**: ten minutes for the owner of a center, then everything, account by account.
+  - Nothing in the app itself changed.
+- **The real numbers** (seeded 31 Dec 2026):
+
+| | Maadi | Heliopolis | Karim's Physics (private) |
+|---|---|---|---|
+| Rooms | 6 | 4 | |
+| Teachers | 12, and one with a name only | 8 | 1 |
+| Active students | 225 (49 of them private, brought by two teachers; one more has become the center's own) | 90 | 22 |
+| Classes | 24 | 12 | 2 |
+| Past sessions, the weekly ones | 614 | 306 | 50 |
+| Payments in them | 7,598 | 3,703 | 429 |
+| Payouts to teachers | 561 | 280 | none, by rule |
+
+  Also: 41 past revisions, one-time and quick sessions; 52 expenses; 12 workbooks and codes; 26 corrected methods; 26 exams and homework with 175 taken; 11 requests of teachers waiting; 32 notes on who was contacted. On the seeded day (a Thursday) Maadi had 11 sessions and Heliopolis 7: one or two more than asked, because the "today" of any hour is added to the weekly ones.
+- Decisions taken (D-SEED-1 to -10, in full in `docs/00` §5.1). The ones to know:
+  1. **The dates are fixed by the first run.** A second run changes nothing. To have a fresh "today", wipe and seed again.
+  2. **Numbers are `0159 00x xxxx`.** Egypt's mobile numbers start with 010, 011, 012 or 015, and no public list says which numbers after 0159 are given out. So a real person is unlikely to have one, and it is not certain. None was opened or called. Do not send a prepared WhatsApp message from the demo.
+  3. **Many students read as having an account, and nobody can sign in as them.** The id behind it is made up.
+  4. **No sessions of classes on Fridays**, only revisions and one-time ones.
+  5. **Audit rows of what the app's own writers did carry the day of the seed**, not the day the story says; the past's money rows carry their own day.
+- **Found on the way:** straight after the seed, Settlements took more than two minutes. Postgres had not counted the new rows yet. The seed now asks it to (`ANALYZE`) at the end, and the page opens at once.
+- **How long:** the whole seed sends about 56,000 statements to the database, and the demo center's part is 32,520 of the app's questions. On this computer it takes 45 seconds, and a second run 9. From Cairo to Frankfurt: **56 minutes**, 28 of them for the demo center. That was measured, not guessed: the same seed on a local database, behind a small program that holds every message for 35 ms each way. The real line may be faster or slower. Section 13 of `seed:verify` took under 5 minutes the same way (about 12,000 questions). It is under the 2 hours asked for, so nothing was shortened.
+- **Pages it cannot read** (please look at them by hand): `/admin/teachers` (it shows nothing until you search), Settings' own first page, the data export and the permissions table (no list that could be empty), Fast attendance before a session is chosen, every window that opens on a click, and what the browser draws by itself from the list it was sent (for the reception cards, the Schedule, the catalog and the rosters, the list sent is checked). The staff's pages were opened in English only.
+- **Not in it:** photos and a logo; a changed KayEdu price or an offer (it would change the platform for everybody); a subject KayEdu added on request; a picture as proof of payment (there is a note). "Is this you?" and the new number of `student.joining` show only where phone codes and `SIGNUP_PHONE_AUTOLINK` are on.
+- Migration: none.
+- Seed: this prompt.
+- Student pages: none changed.
+- Checks run, all on a local database:
+  - The whole `db:seed` on an empty database, then again: both finished. The second run changed **nothing** of Bright Path; in the older world it renews its codes and saves some settings again, as it always did.
+  - The demo part also under a clock set to four other moments: Friday 1 January 08:30 (also the first morning of a month), Sunday 21:50, Saturday 16:00, and the evening of 31 December. Section 13 passes at each.
+  - The demo part stopped by force and started again, six times in two rounds, at different steps. It went on where it was, and section 13 passes after each round.
+  - `seed:verify`: everything passes but one line, which failed before this prompt too: "downtown INSTANT: sessions in the coming two weeks". In these two weeks that class's lesson falls on a holiday. It depends on the day of the seed.
+  - `tsc`, and `eslint` (0 errors).
+- Failed on the way, and fixed: `seed:verify` stood still on Settlements (above). On the first days of a month "New students" and KayEdu's income were 0: two students now register on the seeded day at each branch, and two payments to KayEdu are dated that day. Seven lines of the older sections counted "at Downtown and nowhere else".
+- Not run, as the prompt says: every `check:*`, `check:all`, e2e, the build. No browser.
+- Tests written: section 13 (run). Two lines of `e2e/student.spec.ts` (written, not run).
+- Assertions changed, all of the kind the prompt allows (counts of the whole platform, and their order), OLD -> NEW:
+
+| Where | Old | New |
+|---|---|---|
+| `scripts/seed-verify.ts`, the money of each active branch (section 3) | every active branch | the branches of before; Bright Path's is in section 13, which also proves refunds and payouts |
+| the same, a payment's shares are the class's cut | every branch | the branches of before: Bright Path has classes whose cut was changed, as the app allows |
+| the same, "default cut" on the settings | no branch | no branch but Bright Path's two |
+| the same, opening hours and special days | only Downtown | only Downtown, and Bright Path's two |
+| the same, the discounted payments | exactly 6, everywhere | exactly 6, in the branches of before |
+| the same, unpaid sessions of the last days | everywhere | in the branches of before |
+| the same, six workbooks | everywhere | in the branches of before |
+| the same, KayEdu's internal notes | no other | no other but Bright Path's |
+| the same, premium accounts | the listed ones | the listed ones, `teacher.demo` and `teacher.private` |
+| the same, the list of accounts in the docs | 32 | 44 (it reads the plan) |
+| `e2e/student.spec.ts`, two lines | the first Physics revision on Discover | the first Physics revision **at Downtown** |
+
+- Needs your approval: none.
+- **For FINAL to look at first** (these see the whole platform, and now see Bright Path too; nothing in them was seen to be wrong, none was run):
+  1. `e2e/student.spec.ts`: Discover and Explore have more classes, revisions and branches; the sign-up test takes the first class that offers Enrol, which may now be one at Bright Path.
+  2. `e2e/admin.spec.ts`: Branches, Subscriptions and the platform's page have more rows; the test looks for its own by name.
+  3. `check:phone-verification` and `check:security`: thirty days of code counts are in the database now.
+  4. `check:admin`, `check:workspaces`, `check:student-portal`: totals of the platform, compared before and after, so they should hold.
+  5. `check:private-students`, `check:parent`, `check:security`, `check:report`: they use the page reader (`scripts/lib/page-output.ts`), which now also takes cookies and stops a page after 60 seconds.
+- Docs changed: `docs/00` (§5.1), `02`, `03`, `FINISH-batch`, `dev-accounts` (the tour, the accounts), `staging` (§4, §6b, §7), this log.
+- Manual checks, after staging is wiped and seeded (English and Arabic, light and dark, at 375 and at 1366):
+  1. Follow the ten minutes of the tour with a watch. Expected: every step finds what the table says.
+  2. Sign in as each of the twelve accounts and open every page of its menu. Expected: no empty list.
+  3. `receptionist.demo` → Reception desk → today's last Physics lesson, Grade 12 (Karim Darwish) → check in a student without the homework. Expected: the desk is warned and may let them in.
+  4. The pages of "Pages it cannot read" above.
+- For review:
+  1. **Staging has to be wiped before this seed**, or its "today" will be the day it is first run beside the old rows. The steps are in `docs/staging.md` §7.
+  2. **The demo ages.** After a week "today" and "this week" get thin; three months of history stay.

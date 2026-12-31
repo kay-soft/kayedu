@@ -7,6 +7,7 @@ import { selectedChild } from "@/app/[locale]/(parent)/parent/child-heading";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScoreDisplay } from "@/components/shared/score-display";
+import { RequiredToEnter } from "@/components/student/required-to-enter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
 import { workspaceTeacherNames } from "@/lib/db/notifications";
+import { requiredForItems } from "@/lib/db/required-entry";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
@@ -77,6 +79,7 @@ export default async function ParentAssessmentPage({
   const durationLine = view.durationMinutes === null ? tStudent("noTimer") : tStudent("minutes", { count: view.durationMinutes });
 
   // The child's own reveal rules, read through the child's profile (rule 11).
+  const neededFor = (await requiredForItems(prisma, place.student, [view], now)).get(view.id);
   const reveal = view.finished ? await readAttemptReveal(prisma, place.student, view.finished.attemptId, now) : null;
   const revealLater = view.finished?.showCorrectAnswers && view.state === "SUBMITTED" && view.finished.hasChoice;
   const essays = view.finished?.hasEssay ? await readEssayAnswers(prisma, place.student, view.finished.attemptId, now) : null;
@@ -120,6 +123,7 @@ export default async function ParentAssessmentPage({
                 <dd className="font-medium tabular-nums text-text-primary">{formatNumber(view.totalPoints, locale)}</dd>
               </div>
             </dl>
+            <RequiredToEnter session={neededFor} timeZone={zone} now={now} />
             {view.finished ? null : view.state === "IN_PROGRESS" ? (
               <FormMessage tone="warning">{t("inProgress")}</FormMessage>
             ) : view.state === "MISSED" ? (

@@ -83,6 +83,8 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { workspaceCorrectionCases } from "./lib/bug1b-cases.ts";
 import { registrationLinkLengths, sessionListCases, workspacePhoneWriterCase, workspaceStudentCases } from "./lib/bug8-cases.ts";
+import { workspaceExamStaysCases } from "./lib/fix1-cases.ts";
+import { privateClassNoticeCases } from "./lib/add2-cases.ts";
 import { workspaceAddTwiceCase } from "./lib/bug3-cases.ts";
 import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
@@ -987,6 +989,8 @@ async function main() {
   await workspaceStudentCases(prisma, check);
   workspacePhoneWriterCase(check);
   await sessionListCases(prisma, check);
+  await workspaceExamStaysCases(prisma, check);
+  await privateClassNoticeCases(prisma, check);
 }
 
 // ── 13. W8b: workspace students and invitations (D-W27, D-W39) ─────────────
@@ -2045,7 +2049,7 @@ async function workspaceMoney(fx: {
   // AA14 (A2, D-AA14-22, OLD -> NEW): "no paid amount on a workspace row
   // (D-AA9-10)" → "the child's own paid amount on branch and workspace rows;
   // never a share or cut".
-  const childPaid = await childSessionPayments(prisma, ws, s2, [freshId]);
+  const childPaid = await childSessionPayments(prisma, ws, s2, [freshId], null);
   const paidRow = childPaid.get(freshId);
   check(
     "AA14 (A2): a parent reads the child's own paid amount on a workspace row — 200 EGP, and nothing but the amount and its state",
@@ -2056,13 +2060,13 @@ async function workspaceMoney(fx: {
   // asks whether the place is a workspace" → "…asks it for the room alone". The
   // three places below are the whole of that question; anywhere else — so
   // anything about the payment — still fails, by either name.
-  const ROOM_ONLY = ["{ hideRoom: selected.workspace }", "{ hideRoom }: { hideRoom: boolean }", "roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),"];
+  const ROOM_ONLY = ["{ hideRoom: selected.workspace, onlyTeachers: selected.onlyTeachers }", "{ hideRoom, onlyTeachers }: { hideRoom: boolean; onlyTeachers: RecordPart }", "roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),"];
   const moneyPart = ROOM_ONLY.reduce((text, part) => text.replace(part, ""), read("app/[locale]/(parent)/parent/page.tsx"));
   check(
     "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)",
-    (await childSessionPayments(prisma, ws, s1, [freshId])).size === 0 &&
-      (await childSessionPayments(prisma, branchId, s2, [freshId])).size === 0 &&
-      (await childSessionPayments(prisma, otherId, s2, [freshId])).size === 0 &&
+    (await childSessionPayments(prisma, ws, s1, [freshId], null)).size === 0 &&
+      (await childSessionPayments(prisma, branchId, s2, [freshId], null)).size === 0 &&
+      (await childSessionPayments(prisma, otherId, s2, [freshId], null)).size === 0 &&
       !/selected\.workspace|hideRoom/.test(moneyPart),
   );
 

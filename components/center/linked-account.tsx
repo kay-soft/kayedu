@@ -28,23 +28,27 @@ export function LinkedAccountPanel({
   recordId,
   account,
   canManage,
+  canLink = true,
 }: {
   relation: "student" | "teacher";
   /** This branch's record: a student profile id, or a TEACHER membership id. */
   recordId: string;
-  account: { linked: false } | { linked: true; email: string | null; phone: string | null };
+  account: { linked: false } | { linked: true; email: string | null; phone: string | null; contactHidden?: true };
   canManage: boolean;
+  /** ADD6: a teacher's private student: an account is not linked here by hand. */
+  canLink?: boolean;
 }) {
   const t = useTranslations("AccountLink");
   const locale = useLocale();
   const [unlinkState, unlinkAction] = useGuardedActionState(unlinkAccountAction, IDLE_ACCOUNT_LINK_STATE);
   useActionFeedback(unlinkState, { success: () => t("unlinked") });
 
-  const shown = account.linked ? (account.email ?? (account.phone ? formatPhone(account.phone) : t("noContact"))) : null;
+  const hidden = account.linked && account.contactHidden;
+  const shown = account.linked && !hidden ? (account.email ?? (account.phone ? formatPhone(account.phone) : t("noContact"))) : null;
 
   return (
     <div className="flex flex-col gap-3">
-      <DetailRow label={t("label")} value={shown ?? t("notLinked")} ltr={Boolean(shown)} />
+      <DetailRow label={t("label")} value={hidden ? t("linkedOnly") : (shown ?? t("notLinked"))} ltr={Boolean(shown)} />
       {unlinkState.error ? <FormMessage>{t(`errors.${unlinkState.error}`)}</FormMessage> : null}
       {canManage ? (
         account.linked ? (
@@ -58,9 +62,9 @@ export function LinkedAccountPanel({
             action={unlinkAction}
             fields={{ locale, relation, recordId }}
           />
-        ) : (
+        ) : canLink ? (
           <LinkAccountDialog relation={relation} recordId={recordId} />
-        )
+        ) : null
       ) : null}
     </div>
   );

@@ -13,6 +13,7 @@ import { removeOwnSignatureAction, saveOwnSignatureAction } from "@/app/[locale]
 import { StudyDetailsForm } from "@/app/[locale]/account/study-details-form";
 import { YearEndChoice } from "@/components/student/year-end-choice";
 import { DefaultSubjectForm } from "@/app/[locale]/account/default-subject-form";
+import { ParentTopicsForm } from "@/app/[locale]/account/parent-topics-form";
 import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
@@ -37,6 +38,7 @@ import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { workspaceCap } from "@/lib/db/workspaces";
 import { showsStudyDetails } from "@/lib/db/account-study";
 import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
+import { topicsOn } from "@/lib/notifications/parent-topics";
 import { schoolYearLabel } from "@/lib/school-year";
 import { yearPromptView } from "@/lib/year-prompt-view";
 import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
@@ -214,16 +216,18 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
  * "Invite a parent"; a parent (or a staff member or teacher, who may be one)
  * sees their children, Unlink and "Link another child"; a brand-new account
  * with no relation anywhere sees both, since nothing says yet which it is. A
- * platform admin sees nothing (`familyForAccount`).
+ * platform admin sees nothing (`familyForAccount`). ADD2: whoever has a linked
+ * child also chooses what they are told about them.
  */
 export async function FamilySection({ user }: AccountSectionProps) {
   const family = await familyForAccount(prisma, user.id);
   if (!family.showParentView && !family.showStudentView) return null;
 
-  const [t, tStudent, tParent, locale, slip] = await Promise.all([
+  const [t, tStudent, tParent, tNotices, locale, slip] = await Promise.all([
     getTranslations("Family.section"),
     getTranslations("Family.student"),
     getTranslations("Family.parent"),
+    getTranslations("Family.notices"),
     getLocale(),
     parentCodeSlipTexts(),
   ]);
@@ -354,6 +358,18 @@ export async function FamilySection({ user }: AccountSectionProps) {
             </CardContent>
           </Card>
         ) : null}
+
+        {family.children.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle as="h3">{tNotices("title")}</CardTitle>
+              <CardDescription>{tNotices("description")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ParentTopicsForm on={topicsOn(user)} />
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
     </PageSection>
   );
@@ -425,7 +441,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
   const [t, locale, cap, yearlyCap] = await Promise.all([getTranslations("Account.premium"), getLocale(), workspaceCap(false), workspaceCap(true)]);
   const now = new Date();
   const status = premiumStatus(user, now);
-  const features = ["assessments", "assistants", "workspaces"] as const;
+  const features = ["assessments", "assistants", "workspaces", "privateStudents"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (

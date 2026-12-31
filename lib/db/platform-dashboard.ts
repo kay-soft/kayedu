@@ -10,7 +10,7 @@ import { dateKey, dayMarker, weekRangeUtc, zonedDateTimeToUtc } from "../schedul
 import { activePlansMonthly, organizationStandings } from "./billing.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { moneyNumber, sumMoney } from "./money-sums.ts";
-import { phoneCodeCounts } from "./phone-codes.ts";
+import { phoneCodeTracker, type PhoneCodeTracker } from "./phone-code-gate.ts";
 import {
   PLATFORM_CENTER,
   PLATFORM_ORGANIZATION,
@@ -73,7 +73,7 @@ export type ActiveBranch = {
 
 export type PlatformDashboard = {
   /** GO2 (D-GO2): WhatsApp codes KayEdu paid for — counts only, never a number. */
-  phoneCodes: { today: number; month: number; failedMonth: number };
+  phoneCodes: PhoneCodeTracker;
   /** Non-voided platform payments by the Cairo month they were paid in. */
   revenue: RevenueMonth[];
   /** Active plans (an organization with a live branch) at their monthly price, plus each premium account at its package's month (lib/plans.ts). */
@@ -277,7 +277,7 @@ export async function platformDashboard(
     signupsByWeek(db, dashboardWeeks(now)),
     activityByMonth(db, months, branchIds),
     mostActiveBranches(db, now),
-    phoneCodeCounts(db, now),
+    phoneCodeTracker(db, now),
   ]);
   return {
     ok: true,

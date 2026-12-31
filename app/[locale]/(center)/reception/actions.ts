@@ -15,6 +15,7 @@ import {
 } from "@/lib/db/attendance";
 import { prisma } from "@/lib/db/client";
 import { earlierSales } from "@/lib/db/offline-mutations";
+import { askAtDoor, letInAnyway, refuseEntry } from "@/lib/db/entry-decisions";
 import { recordPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import {
   discountNeedsPermission,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/validation/discounts";
 import {
   resolveStudentInput,
+  toReceptionStudents,
   studentSessionState,
   validateReceptionSession,
   type ReceptionSessionRefusal,
@@ -39,8 +41,9 @@ import {
 import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
-import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
-import type { GradeChanged } from "@/lib/grade-warning";
+import { askNumberAfter, movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
+import { NO_STUDY, type GradeChanged } from "@/lib/grade-warning";
+import { entryAbout } from "@/lib/required-entry";
 import { formatClockTime, formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -56,7 +59,7 @@ import {
   searchArgs,
 } from "@/lib/validation/action-args";
 import { localDisplayName } from "@/lib/person-name";
-import { studentFacts, studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
+import { studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
 
 /**
  * Reception Desk (spec §4.1 item 8): search a student, pick today's session
@@ -78,6 +81,11 @@ import { studentFacts, studentFactsInclude, type StudentFacts } from "@/lib/stud
  * Action` only READ (who is this, are they blocked, already in?); the scan
  * never records anything. The write is still `checkInAction`, reached by one
  * explicit confirm.
+ *
+ * **ADD5 (D-ADD5-6)** — an enrolled student who did not do what their class was
+ * required to do before this session is asked about once, before anything is
+ * written (`requiredNotDone`): Let in anyway, or Not let in. A question that is
+ * late or fails is not asked, so it never stops the queue.
  *
  * **The same form sent again (docs/10 §5.7).** When an answer is lost on the
  * network the desk sends the same form again. The roster row and the payment
@@ -301,14 +309,7 @@ export async function resolveReceptionStudentAction(
     include: studentFactsInclude(ctx.center.id),
   });
   if (!row) return { kind: "notFound" };
-  const student: ReceptionStudent = {
-    id: row.id,
-    userId: row.userId,
-    name: localDisplayName(row, row.user, locale),
-    code: row.studentCode,
-    facts: studentFacts(validLocale, row),
-    active: row.active,
-  };
+  const [student] = await toReceptionStudents(prisma, ctx.center.id, [row], validLocale);
   if (!student.active) return { kind: "inactive", name: student.name };
   return describeStudent(ctx, session, student, validLocale);
 }
@@ -341,6 +342,28 @@ export async function checkInAction(
   return { ...answer, registeredOnly: { studentProfileId: student.id } };
 }
 
+/**
+ * ADD5 (D-ADD5-7) — "Not let in": no attendance and no payment, one small
+ * record. Whoever may check in may answer it, on a session that is open today;
+ * the question is asked again on the record's own transaction.
+ */
+async function refuseAtDoor(
+  ctx: TenantContext,
+  { locale, sessionId, studentProfileId }: { locale: string; sessionId: string; studentProfileId: string },
+): Promise<SessionActionState> {
+  if (!ctxCan(ctx, "attendance.record")) return FORBIDDEN;
+  const centerId = ctx.center.id;
+  const now = new Date();
+  const check = await validateReceptionSession(prisma, { centerId, sessionId, timeZone: timeZoneOf(ctx), now });
+  if (!check.ok) return { error: SESSION_REFUSAL_ERROR[check.reason] };
+  if (!(await scoped(ctx).students.findById(studentProfileId))) return NOT_FOUND;
+  const result = await refuseEntry(prisma, { centerId, session: check.session, studentProfileId, actorUserId: ctx.user.id, now });
+  revalidateReception(locale);
+  revalidateAffectedSession(locale, sessionId);
+  if (!result.ok) return { error: result.error === "alreadyCheckedIn" ? "alreadyOnRoster" : result.error };
+  return { status: "notLetIn" };
+}
+
 async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return PICK_BRANCH;
@@ -351,7 +374,8 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
   const fields = Object.fromEntries(formData);
   const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision, moveClassIds, arrivedLate } = parsed.data;
+  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision, moveClassIds, arrivedLate, entryAnswer } = parsed.data;
+  if (entryAnswer === "notLetIn") return refuseAtDoor(ctx, { locale, sessionId, studentProfileId });
   // Y20 (D-Y20): a check-in with a payment is money — read-only in support
   // mode, refused before anything is written. A check-in alone is allowed.
   if (paymentMethodId && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
@@ -446,21 +470,20 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    let enrolGradeChanged: GradeChanged | null = null;
-    let enrolMove: GradeStepMove | null = null;
-    if (!attendee) {
-      const step = await runGradeStep(ctx, {
-        studentProfileId,
-        target: session,
-        targetKind: "class",
-        decision: gradeDecision,
-        moveClassIds,
-        locale,
-      });
-      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-      enrolGradeChanged = step.changed;
-      enrolMove = step.move;
-    }
+    // On the list already ("Not arrived"): their grade was asked about when they
+    // were added to this session. The class's other days were not (FIX1).
+    const step = await runGradeStep(ctx, {
+      studentProfileId,
+      target: attendee ? NO_STUDY : session,
+      targetKind: "class",
+      place: { kind: "class", id: session.classGroupId },
+      decision: gradeDecision,
+      moveClassIds,
+      locale,
+    });
+    if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+    let enrolGradeChanged: GradeChanged | null = step.changed;
+    const enrolMove: GradeStepMove | null = step.move;
     // Z4 (D-Z04) — with "Move them up", the move runs first on the same
     // transaction as the enrolment, check-in and payment: any refusal rolls
     // all of it back.
@@ -512,9 +535,14 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
       attendanceStatus: result.attendee.attendanceStatus,
       added: "enrolledCheckedIn",
       ...changed,
+      ...(await askNumberAfter(ctx, { studentProfileId, classGroupId: session.classGroupId, locale })),
       ...(await describeSessionSales(prisma, centerId, result.workbooks)),
     };
   }
+
+  // ADD5 — asked of an enrolled student only, before anything is written.
+  const door = { centerId, session, studentProfileId, actorUserId: ctx.user.id, now: new Date() };
+  const askEntry = () => (enrolled ? askAtDoor(prisma, door) : null);
 
   let gradeChanged: GradeChanged | null = null;
   if (attendee && attendee.attendanceStatus === "ABSENT") {
@@ -526,11 +554,11 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    const rechecked = await recheckInAttendee(
-      prisma,
-      { centerId, attendeeId: attendee.id, recordedBy: ctx.user.id },
-      { arrivedLate },
-    );
+    const entry = await askEntry();
+    if (entry && entryAnswer !== "letIn") return { error: "requiredNotDone", entryWarning: entry };
+    const rechecked = entry
+      ? await letInAnyway(prisma, { ...door, about: entryAbout(entry.missing) }, { recheck: { attendeeId: attendee.id, arrivedLate } })
+      : await recheckInAttendee(prisma, { centerId, attendeeId: attendee.id, recordedBy: ctx.user.id }, { arrivedLate });
     if (!rechecked.ok) {
       if (rechecked.error === "notFound") return NOT_FOUND;
       if (rechecked.error !== "alreadyCheckedIn") return { error: rechecked.error };
@@ -555,6 +583,7 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
         studentProfileId,
         target: session,
         targetKind: session.classGroupId ? "class" : "session",
+        place: { kind: "session", id: sessionId },
         decision: gradeDecision,
         moveClassIds,
         locale,
@@ -563,6 +592,8 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
       gradeChanged = step.changed;
       move = step.move;
     }
+    const entry = await askEntry();
+    if (entry && entryAnswer !== "letIn") return { error: "requiredNotDone", entryWarning: entry };
     const checkInParams = {
       centerId,
       sessionId,
@@ -592,6 +623,14 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
         attendee = moved.result.attendee;
         gradeChanged = movedNote(move, moved.move);
         for (const leftId of move.plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
+      } else if (entry) {
+        const letIn = await letInAnyway(
+          prisma,
+          { ...door, about: entryAbout(entry.missing) },
+          { create: { enrollmentId: checkInParams.enrollmentId, isDropIn: checkInParams.isDropIn }, arrivedLate },
+        );
+        if (!letIn.ok) return { error: letIn.error };
+        attendee = letIn.attendee;
       } else {
         attendee = await createAttendance(prisma, checkInParams, { arrivedLate });
       }

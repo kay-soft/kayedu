@@ -56,6 +56,8 @@ npm run seed:preflight               # optional: can Supabase Auth create the @e
 npm run db:seed
 ```
 
+**How long (SEED).** About an hour from Cairo: 56 minutes, measured through a line slowed to 70 ms for each question and answer (31 Dec 2026). The demo center is half of it. `seed:verify`'s section 13 takes about 5 minutes the same way. A slower line takes longer in proportion. It can be stopped and started again: it goes on where it was, and a second run changes nothing in the demo center.
+
 **Images (Z2).** With the three `CLOUDINARY_*` values and `MEDIA_UPLOADS_ENABLED="true"` in `.env.staging`, the seed also uploads its placeholder images (two logos, four teacher photos, two covers, two student photos) — private, under `kayedu/staging/…`, never dev's folder — and `seed:verify` section 11 checks them; without them it skips both with one line. `npm run check:cloudinary` (with `KAYEDU_ENV=staging`) proves the account and the folder first, with no database. Files uploaded before Z2 are copied once with `npm run media:to-cloudinary` (dry run, then `-- --apply`; `docs/deploy-vercel.md` §5).
 
 ## 5. Verify the seed
@@ -189,6 +191,8 @@ Every `check:*` gate creates its own centres (slug), users (email) and a few glo
 
 **The seed's Z-batch world (Z1–Z17, checked by Z18).** Nothing new is seeded by Z18; `seed:verify` **section 12** walks the Z prompts in order with hand-written values: Z3 (every branch WARN), Z4 (the late joiner; no Absent before an enrolment began, seed-wide), Z5 (Downtown's Discounts page: 6 payments, EGP 125, branch 62.50 / teachers 62.50), Z9 (teacher.downtown has upcoming and past sessions), Z10 (every seeded audit action on `lib/audit-retention.ts`'s list), Z11 (no `PlatformLimit` override — a **WARN**, not a FAIL: an admin's change on `/admin/limits` survives a reseed without a wipe, and the gates that loop to a default need it reset first), Z12 (both names), Z13 (Salma `01000001301`, Sherif `01000001302`); Z2 → section 11, Z5's split, Z6 and Z7 → section 10, Z8 → section 9. **No gate fixture touches any of it**, so `--strict-clean` is unaffected. Two things a gate or e2e run changes on staging: the first read of an Audit trail page or the admin console deletes routine audit rows older than 30 days (Z10 — a fresh seed has none), and an e2e Z13 journey may link Salma or Sherif (still a pass). **On a local database** (Z18's dry run) section 4 excuses `student.workspace` (no login, so never invited), section 9 SKIPs the login steps and section 11 is INFO.
 
+**The demo center (SEED).** Bright Path Center is for showing, and no gate or e2e test uses it. `seed:verify` **section 13** proves that its totals equal their rows, that there is an example of every feature, and that no page of its twelve accounts is empty (it opens them without a browser, for today, 7 days, this month and last month). It counts from the day the seed first ran: on a later day an empty page is only listed (INFO), and a page that does not open still fails.
+
 - **Cleanup.** A gate deletes its fixtures at the start of a run and again in a `finally`. A gate that is **killed or crashes before the `finally`** leaves them behind; re-running that gate cleans up (it deletes first). Global catalog rows do not cascade with a centre, so a leftover one is visible to every centre.
 - **`npm run check:gate-fixtures`** (no database; in CI beside `check:public`) scans `scripts/*-check.ts` and **fails on a fixture stem that is not registered**. Adding a gate means adding its stem to the registry, or `seed:verify` would count its rows as seed data. (The gates still spell their own slug literals; this check, not a shared constant, is what keeps them in step.)
 - **`seed:verify` and fixtures.** Sections 1 (baseline), 3 (money), 4 (orphans) and 7 (counts) **leave gate fixtures out**; nothing is weakened for the seed world. Section 8 **"Gate fixtures left behind"** lists them: younger than 30 minutes is a **WARN** (a gate may still be running), 30 minutes or older is a **FAIL** (an interrupted gate left it). `npm run seed:verify -- --strict-clean` fails on *any* fixture, and `check:all` ends with exactly that. Sections 2, 5 and 6 and the SEC-2b invariants stay global: a leftover global catalog row can still fail section 6's name-uniqueness checks until its gate is re-run.
@@ -198,6 +202,8 @@ Every `check:*` gate creates its own centres (slug), users (email) and a few glo
 - **The expected teacher nav is one hand-written list.** `EXPECTED_TEACHER_NAV` lives in `scripts/lib/expected-nav.ts` and is imported by `seed-verify.ts` and `permissions-check.ts`. It is deliberately **not** derived from `TEACHER_NAV` (an independent oracle). **A change to the teacher nav (`components/shell/nav.ts`) must update that file in the same change**, or both fail.
 
 ## 7. Reset staging
+
+**Before a demo:** "today" in Bright Path Center is the day of the seed. Reset and seed on the morning of the demo, never on a Friday if you can choose (`docs/dev-accounts.md`, "Demo tour").
 
 Staging's own wipe ritual — the same fences as dev's, aimed at the staging project. It empties the `public` tables and puts back the rows a migration seeds (Z10's `AuditPruneMarker` row — `check:admin` asserts it; Z-FIX1); `_prisma_migrations`, `auth.*` and `storage.*` stay.
 

@@ -2,7 +2,9 @@ import { z } from "zod";
 
 // Relative imports on purpose, like the other validation modules: the gates
 // (`npm run check:workspaces`) parse through the real schemas.
+import type { EntryQuestion } from "../required-entry.ts";
 import { localeSchema } from "./auth.ts";
+import { entryAnswerField } from "./staff-add.ts";
 
 /**
  * W8c (D-W40) form schemas: check-in, a correction, recording, voiding and
@@ -20,7 +22,8 @@ const requiredReason = z.string().trim().min(1, "required").max(200, "tooLong");
 
 const base = { locale: localeSchema, workspaceId: recordId, sessionId: recordId };
 
-export const workspaceCheckInSchema = z.object({ ...base, studentProfileId: recordId });
+/** ADD5: with `entryAnswer` once the question about required homework has been seen. */
+export const workspaceCheckInSchema = z.object({ ...base, studentProfileId: recordId, entryAnswer: entryAnswerField });
 
 /**
  * A correction on a checked-in row. `confirmVoid` is "true" from the Absent
@@ -59,7 +62,9 @@ export const workspaceCloseSessionSchema = z.object(base);
 export type WorkspaceSessionActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "checkedIn" | "saved" | "paid" | "voided" | "refunded" | "closed";
+  /** ADD5 — with `requiredNotDone`: what was required and not done, titles only. */
+  entryWarning?: EntryQuestion;
+  status?: "checkedIn" | "notLetIn" | "saved" | "paid" | "voided" | "refunded" | "closed";
   /**
    * Z8 (D-Z08 item 3) — a refused "Bought …" part of Record payment, as a
    * `Sessions.errors` key (`sessionSaleErrorKey`); nothing was recorded.

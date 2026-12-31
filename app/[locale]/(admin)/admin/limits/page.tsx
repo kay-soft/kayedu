@@ -11,7 +11,7 @@ import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { listPlatformLimits, type PlatformLimitRow } from "@/lib/db/platform-limits";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { LIMIT_GROUPS, LIMITS, type LimitKey } from "@/lib/limits";
+import { LIMIT_GROUPS, LIMITS, type LimitDefinition, type LimitKey } from "@/lib/limits";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,7 +48,9 @@ export default async function AdminLimitsPage() {
   const n = (value: number) => formatNumber(value, locale);
 
   const counts = (key: LimitKey) => {
-    const definition = LIMITS[key];
+    const definition: LimitDefinition = LIMITS[key];
+    // FIX2: a number inside one of the phone-code rules — a time, or a number of codes.
+    if (definition.unit) return t(`counts.${definition.unit}`, { per: t(`per.${definition.per}`) });
     if (definition.windowMs === null) return t("counts.cap", { per: t(`per.${definition.per}`) });
     const { unit, count } = windowParts(definition.windowMs);
     return t("counts.rate", { per: t(`per.${definition.per}`), window: t(`window.${unit}`, { count }) });

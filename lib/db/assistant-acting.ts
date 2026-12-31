@@ -105,9 +105,12 @@ export type AssistantActing = {
  * assistant's action is the teacher's action there). `null` = no teacher cell
  * beyond the ACTIVE TEACHER membership itself (the teacher's ungated Sessions
  * and class pages). `false` = nothing at a branch: the workspace keys act only
- * in PERSONAL workspaces (`WORKSPACE_EQUIVALENT`), and `students.phones`
- * reveals nothing at a branch because the teacher's own portal shows no
- * student phone (D-W37).
+ * in PERSONAL workspaces (`WORKSPACE_EQUIVALENT`).
+ *
+ * `students.phones` (ADD6, D-ADD6-10, over D-W37's "nothing at a branch"): at a
+ * branch it opens **the teacher's own copies** and only them — the contacts of
+ * the students they brought, or typed themselves (`lib/db/private-contacts.ts`).
+ * A number of the branch's is still on no page of the teacher's or theirs.
  */
 const TEACHER_EQUIVALENT: Readonly<Record<AssistantPermission, Permission | null | false>> = {
   "assessments.review": "assessment.manage.own",
@@ -117,7 +120,7 @@ const TEACHER_EQUIVALENT: Readonly<Record<AssistantPermission, Permission | null
   "checkin.workspace": false,
   "payments.workspace": false,
   "analytics.view": "analytics.own.view",
-  "students.phones": false,
+  "students.phones": null,
 };
 
 /**

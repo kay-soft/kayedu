@@ -35,6 +35,7 @@ export type AuditRefKind =
   | "expense"
   | "expenseCategory"
   | "familyLink"
+  | "fastName"
   | "grade"
   | "holiday"
   | "limit"
@@ -205,6 +206,7 @@ const ASSESSMENT_FIELDS: FieldSpec[] = [
   f("showScore", asWord),
   f("showCorrectAnswers", asWord),
   f("scoreMode", asWord),
+  f("requiredToEnter", asWord),
 ];
 const SETTINGS_FIELDS: FieldSpec[] = [
   f("teacherTimeoutDays", asDays),
@@ -290,6 +292,12 @@ type Spec = {
 const amountOf = (json: AuditJson, w: AuditWords, key = "amount") => (num(json, key) === null ? null : w.money(num(json, key)!));
 /** BUG7: an online exam on an exam session is named by that session, which may have no class. */
 const onExamSession = (side: "before" | "after") => (row: AuditFacts) => (has(row[side], "examSessionId") ? "examSession" : null);
+/** ADD5: what the door answered about a student. `about` is "homework" or "exam", never which one. */
+const DOOR_ANSWER: Spec = {
+  record: entity("session"),
+  names: { student: after("student", "studentProfileId") },
+  values: (row, w) => ({ type: w.word(text(row.after, "about") ?? "HOMEWORK") }),
+};
 const byTeacher = (row: AuditFacts) => (row.after?.via === "teacher" ? "teacher" : null);
 const byOption = (row: AuditFacts) => (row.after?.via === "joiningOption" ? "option" : null);
 const fromTo = (show: Shown, key: string) => (row: AuditFacts, w: AuditWords) => ({
@@ -436,8 +444,10 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     names: { class: after("class", "classGroupId"), session: after("session", "examSessionId") },
     variant: onExamSession("after"),
     values: (row, w) => ({ type: w.word(text(row.after, "type") ?? "EXAM") }),
-    lines: (row, w) => holds(row.after, w, [f("questions", asNumber, "questionCount"), f("essays", asNumber, "essayCount")]),
+    lines: (row, w) => holds(row.after, w, [f("questions", asNumber, "questionCount"), f("essays", asNumber, "essayCount"), f("requiredToEnter", asWord)]),
   },
+  // ADD5 (D-ADD5-1): the switch of a published one. A draft's is in its settings, below.
+  "assessment.required": { record: entity("assessment"), variant: (row) => (row.after?.requiredToEnter === false ? "off" : null) },
   "assessment.update": {
     record: entity("assessment"),
     edit: true,
@@ -511,6 +521,14 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     variant: (row) => (has(row.after, "voidedPaymentId") ? "voided" : has(row.after, "refundedPaymentId") ? "refunded" : null),
     values: (row, w) => ({ student: w.name({ kind: "attendee", id: row.entityId }).label, ...fromTo(asWord, "attendanceStatus")(row, w) }),
   },
+  // ADD5 (D-ADD5-6, -7): what the door answered. `about` is "homework" or "exam", never which one.
+  "attendance.entry.allowed": DOOR_ANSWER,
+  "attendance.entry.refused": DOOR_ANSWER,
+
+  // ADD8 (D-ADD8-5): a name of Fast attendance corrected, or taken off its session.
+  // It reads the name it has now; neither the old one nor the reason is in the row (D-20).
+  "fastName.rename": { record: after("session", "sessionId"), names: { name: entity("fastName") } },
+  "fastName.remove": { record: after("session", "sessionId"), names: { name: entity("fastName") } },
 
   "audit.prune": {
     values: (row, w) => ({ routine: asNumber(row.after?.thirtyDay ?? 0, w, null), kept: asNumber(row.after?.fiveYear ?? 0, w, null) }),
@@ -590,6 +608,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     lines: (row, w) => holds(row.after, w, [f("sessionsRemoved", asNumber, "sessionsDeleted"), f("sessionsCancelled", asNumber)]),
   },
   "classGroup.reactivate": { record: entity("class"), lines: (row, w) => holds(nested(row.after, "sessions"), w, REPORT) },
+  // ADD4 (D-ADD4-7): the reports of a class, or one student's, were opened: the days, and how many.
+  "classGroup.report": { record: entity("class"), values: (row, w) => ({ from: asDay(row.after?.from, w, null), to: asDay(row.after?.to, w, null) }), lines: (row, w) => holds(row.after, w, [f("reportStudents", asNumber, "students")]) },
   "classGroup.delete": {
     names: { teacher: before("teacher", "teacherId") },
     lines: (row, w) => holds(row.before, w, [f("price", asMoney), f("startDate", asDay), f("endDate", asDay)]),
@@ -826,6 +846,8 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     values: (_row, w) => ({ r: w.word("theBranch") }),
     lines: (row, w) => changes(row, w, [f("centerDataVisibilityDays", asDays), f("teacherDataVisibilityDays", asDays)]),
   },
+  "platform.codes.pause": {},
+  "platform.codes.resume": {},
   "platform.limits.update": {
     record: entity("limit"),
     variant: (row) => (row.after?.isDefault === true ? "reset" : null),
@@ -861,6 +883,7 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   "platform.user.signOut": { record: entity("person") },
   "platform.user.temporaryPassword": { record: entity("person") },
   "platform.user.phone.release": { record: entity("person") },
+  "platform.user.codes.clear": { record: entity("person") },
   "platform.user.update": {
     record: entity("person"),
     values: (row, w) => ({ what: w.list(strings(row.after?.fields).map((key) => w.word(`the_${key}`))) || w.word("the_details") }),
@@ -962,6 +985,20 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     record: entity("session"),
     variant: (row) => (row.after?.hasNote === false ? "removed" : row.before?.hadNote === true ? "changed" : null),
   },
+  "homework.notebook.give": {
+    record: entity("session"),
+    variant: (row) => (row.after?.hasHomework === false ? "removed" : row.before?.hadHomework === true ? "changed" : null),
+  },
+  "homework.notebook.check": {
+    record: entity("session"),
+    lines: (row, w) =>
+      holds(row.after, w, [
+        f("homeworkTicked", asNumber, "students"),
+        f("notebookDone", asNumber, "done"),
+        f("notebookPartly", asNumber, "partly"),
+        f("notebookNotDone", asNumber, "notDone"),
+      ]),
+  },
   "session.workbook.attach": { record: after("session", "sessionId"), names: { workbook: after("workbook", "workbookId") } },
   "session.workbook.detach": { record: before("session", "sessionId"), names: { workbook: before("workbook", "workbookId") } },
 
@@ -998,11 +1035,29 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     },
     values: (row, w) => ({ method: asWord(row.after?.method, w, null) }),
   },
+  "student.contact": {
+    record: entity("student"),
+    variant: (row) => ({ WILL_COME: "willCome", NO_ANSWER: "noAnswer", STOPPED: "stopped" })[text(row.after, "result") ?? ""] ?? null,
+  },
+  "student.report": { record: entity("student"), values: (row, w) => ({ from: asDay(row.after?.from, w, null), to: asDay(row.after?.to, w, null) }) },
+  // ADD6 (D-ADD6-9): one act of a teacher with many private students, in numbers.
+  "student.bring": {
+    record: (row) => ref(row.entityType === "Session" ? "session" : "class", row.entityId),
+    variant: (row) => (text(row.after, "via") === "excel" ? "excel" : null),
+    values: (row, w) => ({ n: asNumber(row.after?.count ?? 0, w, null) }),
+  },
   "student.create": {
     record: entity("student"),
-    variant: (row) => (row.after?.linked === true ? "linked" : text(row.after, "via") === "import" ? "import" : null),
+    // ADD6: a teacher's private student, or one who joined a class by a teacher's link.
+    variant: (row) => {
+      const via = text(row.after, "via");
+      return via === "link" ? "link" : row.after?.linked === true ? "linked" : via === "import" || via === "private" ? via : null;
+    },
     values: (row) => ({ code: text(row.after, "studentCode") }),
   },
+  // ADD7 (decision 8): many at once from the Students page. One row for each student.
+  "student.classes.leave": { record: entity("student"), lines: (row, w) => holds(row.after, w, [f("classesLeft", asNames("class"), "classGroupIds")]) },
+  "student.deactivate": { record: entity("student") },
   "student.delete": {
     values: (row) => ({ code: text(row.before, "studentCode") }),
     variant: (row) => (row.after?.personDeleted === true ? "whole" : null),
@@ -1032,6 +1087,17 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   "student.photo.remove": { record: entity("student") },
   "student.promote": { record: entity("student"), values: fromGrades },
   "teacher.import": { lines: importLines, values: (row, w) => ({ n: asNumber(row.after?.created ?? 0, w, null) }) },
+  // ADD6 (D-ADD6-2): the branch lets a teacher bring private students, or stops; or the teacher gives it up.
+  "teacher.privateStudents": {
+    record: entity("member"),
+    variant: (row) => (row.after?.privateStudents === true ? null : text(row.after, "via") === "teacher" ? "own" : "off"),
+  },
+  // ADD7: on the branch's trail, whose student somebody is; and the teacher's own list, which only KayEdu's trail holds.
+  "student.private.end": { record: entity("student"), variant: (row) => ({ newStudent: "new", student: "student" })[text(row.after, "how") ?? ""] ?? null },
+  "student.private.unlink": { record: entity("student") },
+  "teacher.contact.phone": { variant: (row) => (row.after?.set === false ? "removed" : text(row.after, "how") === "wrongPerson" ? "wrong" : null) },
+  "teacher.contact.delete": {},
+  "teacher.contact.export": { values: (row, w) => ({ n: asNumber(row.after?.count ?? 0, w, null) }) },
   "teacher.photo.update": { record: entity("member"), variant: (row) => (row.before?.hadPhoto === true ? "replaced" : null) },
   "teacher.photo.remove": { record: entity("member") },
   "teacherRequestBlock.create": { names: { person: after("person", "userId") } },

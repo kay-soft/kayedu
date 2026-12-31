@@ -101,7 +101,7 @@ export function DetailCard({
   contentClassName,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   /** A lucide icon element; drawn muted beside the title. */
   icon?: ReactNode;
   action?: ReactNode;

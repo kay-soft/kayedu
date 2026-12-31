@@ -14,6 +14,7 @@ import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { PlaceRefusal } from "@/components/center/place-refusal";
+import { useSamePerson } from "@/components/center/same-person";
 import { EducationSystemField, GradeField } from "@/components/center/student-fields";
 import { LinkButton } from "@/components/shared/link-button";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
@@ -212,6 +213,7 @@ function NewAttendeeForm({
       ? state.match
       : null;
   const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
+  const samePerson = useSamePerson(state, pending);
   const registered = state.registeredOnly ?? null;
   // The warning's answer goes with the person already confirmed, or the match would be asked again.
   const linkUserId = match?.userId ?? (warning ? state.match?.userId : null) ?? null;
@@ -232,6 +234,7 @@ function NewAttendeeForm({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <MutationIdField />
+      {samePerson.fields}
       <SlotQuestionField question={question} />
       {linkUserId ? <input type="hidden" name="linkUserId" value={linkUserId} /> : null}
 
@@ -289,7 +292,8 @@ function NewAttendeeForm({
       ) : null}
       </div>
 
-      {warning ? null : match ? (
+      {samePerson.panel}
+      {warning || samePerson.panel ? null : match ? (
         <MatchPanel
           match={match}
           linkLabel={t("linkAsStudent")}

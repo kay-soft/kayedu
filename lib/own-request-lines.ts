@@ -1,4 +1,5 @@
 import type { OwnRequest } from "@/lib/db/own-requests";
+import { readBringRequest } from "@/lib/db/private-right";
 import { formatDay, formatTimeRange } from "@/lib/format";
 import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { sessionDisplayName } from "@/lib/session-label";
@@ -10,7 +11,7 @@ export type OwnRequestLines = { headline: string; facts: string[]; reason: strin
 export function ownRequestLines(
   locale: string,
   request: OwnRequest,
-  text: { dayNames: string[]; targetGone: string; proposed: (slot: string) => string; lastDate: (date: string) => string },
+  text: { dayNames: string[]; targetGone: string; proposed: (slot: string) => string; lastDate: (date: string) => string; bringStudents: string },
 ): OwnRequestLines {
   if (isScheduleRequestType(request.type)) {
     const summary = summarizeScheduleRequest(locale, { type: request.type, payload: request.payload }, request.targets);
@@ -24,6 +25,7 @@ export function ownRequestLines(
       reason: summary.reason,
     };
   }
+  if (request.type === "BRING_STUDENTS") return { headline: text.bringStudents, facts: [], reason: readBringRequest(request.payload).note };
   const headline = sessionDisplayName(locale, request.proposal ?? {});
   if (request.type === "NEW_CLASS") {
     const { slots, note } = readClassRequest(request.payload);

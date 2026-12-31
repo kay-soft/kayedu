@@ -6,7 +6,7 @@ import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.t
 import { expenseCategoryLabel } from "../expense-category.ts";
 import { MethodMoneyBook } from "../method-money.ts";
 import { piastresToInputValue } from "../money.ts";
-import { PERSON_NAME_SELECT, displayName, localPersonName, type PersonNameFields } from "../person-name.ts";
+import { PERSON_NAME_SELECT, displayName, localDisplayName, localPersonName, type PersonNameFields } from "../person-name.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { dateKey, dayMarker, zonedClock } from "../scheduling.ts";
 import { sessionDisplayName, sessionKind, sessionLabelSelect } from "../session-label.ts";
@@ -19,8 +19,8 @@ import { workbookFigures } from "./workbooks.ts";
 /**
  * **An owner's copy of one branch's data (GO4, OD-4, D-GO4-1…6)** — one Excel
  * file: students with their parents' contacts, teachers, classes, sessions,
- * attendance, payments, expenses, workbooks, their sales and what their teachers
- * were paid, settlements, the corrected payment methods, the money by payment
+ * attendance, notebook homework, contacts with students and parents, payments,
+ * expenses, workbooks, their sales and what their teachers were paid, settlements, the corrected payment methods, the money by payment
  * method, and a page of totals. The rules, here and nowhere else:
  *
  * 1. **This branch's own records only (rule 1).** Every read names `centerId`.
@@ -221,6 +221,9 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
   const studentSelect = { studentCode: true, ...personSelect, user: { select: personSelect } } as const;
   const student = (profile: (PersonNameFields & { studentCode: string; user: PersonNameFields }) | null): XlsxCell[] =>
     profile ? [text(profile.studentCode), text(displayName(localPersonName(profile, profile.user), locale))] : [null, null];
+  /** ADD8 (D-ADD8-9): a fast name has no code; that column says what the row is. */
+  const who = (row: { studentProfile: Parameters<typeof student>[0]; fastName: { name: string } | null }): XlsxCell[] =>
+    row.fastName ? [text(t("values.fastAttendance")), text(row.fastName.name)] : student(row.studentProfile);
   const sessionSelect = { id: true, date: true, startTime: true, teacherId: true, ...sessionLabelSelect(centerId) } as const;
 
   const totals = emptyTotals();
@@ -249,11 +252,23 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       }
     : {};
 
+  /** ADD5: which of these rows were let in anyway. One question for each page of rows. */
+  type AttendeeRow = Prisma.SessionAttendeeGetPayload<{ select: typeof attendeeRow }> & { letIn: boolean };
+  const withLetIn = async (rows: Omit<AttendeeRow, "letIn">[]): Promise<AttendeeRow[]> => {
+    const answers = rows.length === 0 ? [] : await db.sessionEntryDecision.findMany({
+      where: { centerId, outcome: "ALLOWED", sessionId: { in: [...new Set(rows.map((row) => row.session.id))] } },
+      select: { sessionId: true, studentProfileId: true },
+    });
+    const letIn = new Set(answers.map((answer) => `${answer.sessionId}:${answer.studentProfileId}`));
+    return rows.map((row) => ({ ...row, letIn: row.attendanceStatus !== "ABSENT" && letIn.has(`${row.session.id}:${row.studentProfileId}`) }));
+  };
+
   const sheet = (key: string, columns: readonly string[], pages: AsyncIterable<XlsxCell[][]>): XlsxSheet => ({
     name: t(`sheets.${key}`),
     headers: columns.map((column) => t(`columns.${column}`)),
     pages,
   });
+  const teacherNames = new Map(members.filter((member) => member.role === "TEACHER").map((member) => [member.userId, localDisplayName(member, member.user, locale)]));
   const names = (person: PersonNameFields, account: PersonNameFields): XlsxCell[] => {
     const own = localPersonName(person, account);
     return [text(own.firstName), text(own.lastName), text(own.firstNameAr), text(own.lastNameAr)];
@@ -266,6 +281,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       [
         "studentCode", "firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "grade", "educationSystem",
         "parentFirstName", "parentLastName", "parentFirstNameAr", "parentLastNameAr", "parentPhone", "parentAltPhone", "active", "addedOn",
+        // ADD6 (D-ADD6-4): why a row has no contact — whose private student it is.
+        "privateStudentOf",
       ],
       paged(
         take,
@@ -287,6 +304,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           text(row.parentAltPhone),
           yesNo(row.active),
           when(row.createdAt),
+          row.privateAt ? text(row.privateTeachers.map((teacher) => teacherNames.get(teacher.teacherUserId)).filter(Boolean).join(" · ") || t("values.privateStudent")) : text(null),
         ],
       ),
     );
@@ -362,27 +380,83 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "attendance",
-      ["date", "startTime", "session", "studentCode", "student", "attendance", "dropIn", "recordedAt", "recordedBy", "sessionRef"],
+      ["date", "startTime", "session", "studentCode", "student", "attendance", "atTheDoor", "dropIn", "recordedAt", "recordedBy", "removedReason", "sessionRef"],
       paged(
         take,
-        (last: Prisma.SessionAttendeeGetPayload<{ select: typeof attendeeRow }> | null) =>
-          db.sessionAttendee.findMany({
+        async (last: AttendeeRow | null) =>
+          withLetIn(await db.sessionAttendee.findMany({
             where: { centerId, ...(sessionDays ? { session: { date: sessionDays } } : {}), ...after("recordedAt", last) },
             orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
             take,
             select: attendeeRow,
-          }),
+          })),
         (row) => [
           day(row.session.date),
           text(row.session.startTime),
           text(sessionDisplayName(locale, row.session)),
-          ...student(row.studentProfile),
-          label(`attendance.${row.attendanceStatus}`),
+          ...who(row),
+          // ADD8: a name taken off its session never came; it is not an absence.
+          label(row.fastName?.removedAt ? "removed" : `attendance.${row.attendanceStatus}`),
+          // ADD5: what the branch answered at the door about something required and not done; blank for everybody else.
+          row.notLetIn ? label(`door.notLetIn.${row.notLetIn}`) : row.letIn ? label("door.letIn") : null,
           yesNo(row.isDropIn),
           when(row.recordedAt),
           staff(row.recordedBy),
+          text(row.fastName?.removeReason),
           text(row.session.id),
         ],
+      ),
+    );
+
+    // ADD1: the homework given in a class session, one row for each student ticked — and one for
+    // homework nobody was ticked on, which says "Not checked".
+    yield sheet(
+      "homework",
+      ["date", "startTime", "session", "homework", "studentCode", "student", "tick", "checkedAt", "checkedBy", "sessionRef"],
+      (async function* () {
+        // A class of ticks hangs on each, so fewer at a time.
+        const size = Math.min(take, 25);
+        let last: Prisma.NotebookHomeworkGetPayload<{ select: typeof notebookRow }> | null = null;
+        for (;;) {
+          const rows: Prisma.NotebookHomeworkGetPayload<{ select: typeof notebookRow }>[] = await db.notebookHomework.findMany({
+            where: { centerId, ...(sessionDays ? { session: { date: sessionDays } } : {}), ...after("createdAt", last) },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: size,
+            select: notebookRow,
+          });
+          if (rows.length === 0) return;
+          yield rows.flatMap((row) => {
+            const given = [day(row.session.date), text(row.session.startTime), text(sessionDisplayName(locale, row.session)), text(row.text)];
+            const line = (mark: (typeof row.marks)[number] | null): XlsxCell[] => [
+              ...given,
+              ...student(mark?.studentProfile ?? null),
+              label(`homework.${mark?.status ?? "none"}`),
+              when(mark?.markedAt),
+              mark ? staff(mark.markedBy) : null,
+              text(row.session.id),
+            ];
+            return row.marks.length > 0 ? row.marks.map(line) : [line(null)];
+          });
+          if (rows.length < size) return;
+          last = rows[rows.length - 1];
+        }
+      })(),
+    );
+
+    // ADD3: when the branch called or wrote to a student or a parent, what came of it, and its own note.
+    yield sheet(
+      "contacts",
+      ["contactedAt", "studentCode", "student", "contactResult", "note", "contactedBy"],
+      paged(
+        take,
+        (last: Prisma.StudentContactGetPayload<{ select: typeof contactRow }> | null) =>
+          db.studentContact.findMany({
+            where: { centerId, ...(soldAt ? { AND: [{ contactedAt: soldAt }] } : {}), ...after("contactedAt", last) },
+            orderBy: [{ contactedAt: "asc" }, { id: "asc" }],
+            take,
+            select: contactRow,
+          }),
+        (row) => [when(row.contactedAt), ...student(row.studentProfile), label(`contactResult.${row.result}`), text(row.note), staff(row.contactedBy)],
       ),
     );
 
@@ -419,7 +493,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             day(row.session.date),
             text(sessionDisplayName(locale, row.session)),
             staff(row.teacherId),
-            ...student(row.studentProfile),
+            ...who(row),
             label(row.voided ? "money.voided" : row.refunded ? "money.refunded" : "money.counted"),
             money(row.priceSnapshot),
             money(row.discountSnapshot),
@@ -699,7 +773,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             staff(row.correctedBy),
             label(`moneyKind.${kind}`),
             paid
-              ? student(paid.studentProfile)[1]
+              ? who(paid)[1]
               : settlement
                 ? staff(settlement.teacherId)
                 : expense
@@ -760,6 +834,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     parentAltPhone: true,
     active: true,
     createdAt: true,
+    privateAt: true,
+    privateTeachers: { select: { teacherUserId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     grade: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
     educationSystem: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
     user: { select: personSelect },
@@ -777,13 +853,34 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
   } as const satisfies Prisma.SessionSelect;
   const attendeeRow = {
     id: true,
+    studentProfileId: true,
     attendanceStatus: true,
     isDropIn: true,
+    notLetIn: true,
     recordedAt: true,
     recordedBy: true,
     studentProfile: { select: studentSelect },
+    fastName: { select: { name: true, removedAt: true, removeReason: true } },
     session: { select: sessionSelect },
   } as const satisfies Prisma.SessionAttendeeSelect;
+  const notebookRow = {
+    id: true,
+    text: true,
+    createdAt: true,
+    session: { select: sessionSelect },
+    marks: {
+      select: { status: true, markedAt: true, markedBy: true, studentProfile: { select: studentSelect } },
+      orderBy: { studentProfile: { studentCode: "asc" } },
+    },
+  } as const satisfies Prisma.NotebookHomeworkSelect;
+  const contactRow = {
+    id: true,
+    result: true,
+    note: true,
+    contactedAt: true,
+    contactedBy: true,
+    studentProfile: { select: studentSelect },
+  } as const satisfies Prisma.StudentContactSelect;
   const paymentRow = {
     id: true,
     teacherId: true,
@@ -803,6 +900,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     recordedBy: true,
     refund: { select: { amount: true, centerShareReversed: true, teacherShareReversed: true, reason: true, refundedAt: true, methodLabelSnapshot: true } },
     studentProfile: { select: studentSelect },
+    fastName: { select: { name: true } },
     session: { select: sessionSelect },
   } as const satisfies Prisma.PaymentSelect;
   const expenseRow = {
@@ -872,7 +970,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     session: { select: sessionSelect },
     parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
   } as const satisfies Prisma.SettlementSelect;
-  const paidRow = { select: { id: true, studentProfile: { select: studentSelect }, session: { select: sessionSelect } } } as const;
+  const paidRow = { select: { id: true, studentProfile: { select: studentSelect }, fastName: { select: { name: true } }, session: { select: sessionSelect } } } as const;
   const correctionRow = {
     id: true,
     correctedAt: true,

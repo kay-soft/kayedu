@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { FullscreenToggle } from "@/components/shell/fullscreen-toggle";
 import type { ShellUser } from "@/components/shell/app-shell";
 import { ExperienceSwitcher } from "@/components/shell/experience-switcher";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
@@ -51,6 +52,7 @@ export async function HubShell({
           <div className="content-edge-end ms-auto flex items-center sm:gap-2">
             <LocaleToggle />
             <ThemeToggle />
+            <FullscreenToggle />
             <NotificationBell unread={unreadNotifications} from={ACCOUNT_HUB_HINT} />
             {experiences ? <ExperienceSwitcher data={experiences} /> : null}
             <UserMenu user={user} experience={ACCOUNT_HUB_HINT} />

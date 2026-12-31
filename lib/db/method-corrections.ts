@@ -13,6 +13,7 @@ import {
   type RowMethod,
 } from "../method-correction.ts";
 import type { PaidWithInput } from "../money.ts";
+import { FAST_NAME_SELECT, whoName } from "../fast-name.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { lockMutation } from "./offline-mutations.ts";
@@ -434,7 +435,7 @@ export function sessionSaleMethods(
   );
 }
 
-/** Whose money a row is: a student or a teacher, a walk-in's typed name, or an expense's category. */
+/** Whose money a row is: a student, a fast name (ADD8) or a teacher, a walk-in's typed name, or an expense's category. */
 export type MoneySubject = {
   person: PersonNameValues | null;
   text: string | null;
@@ -452,8 +453,10 @@ export async function moneySubjects(
   const where = (kind: MoneyRowKind) => scopedWhere(centerId, { id: { in: rows.filter((row) => row.kind === kind).map((row) => row.rowId) } });
   const none = <T>(kind: MoneyRowKind, read: () => Promise<T[]>) => (rows.some((row) => row.kind === kind) ? read() : Promise.resolve([]));
   const [payments, refunds, sales, settlements, payouts, expenses] = await Promise.all([
-    none("payment", () => db.payment.findMany({ where: where("payment"), select: { id: true, studentProfile: STUDENT } })),
-    none("refund", () => db.refund.findMany({ where: where("refund"), select: { id: true, payment: { select: { studentProfile: STUDENT } } } })),
+    none("payment", () => db.payment.findMany({ where: where("payment"), select: { id: true, studentProfile: STUDENT, fastName: FAST_NAME_SELECT } })),
+    none("refund", () =>
+      db.refund.findMany({ where: where("refund"), select: { id: true, payment: { select: { studentProfile: STUDENT, fastName: FAST_NAME_SELECT } } } }),
+    ),
     none("workbookSale", () => db.workbookSale.findMany({ where: where("workbookSale"), select: { id: true, buyerName: true, studentProfile: STUDENT } })),
     none("settlement", () => db.settlement.findMany({ where: where("settlement"), select: { id: true, teacherId: true } })),
     none("workbookTeacherPayment", () =>
@@ -471,8 +474,8 @@ export async function moneySubjects(
   const subject = (id: string, part: Partial<MoneySubject>): [string, MoneySubject] => [id, { person: null, text: null, category: null, ...part }];
   const student = (profile: Prisma.StudentProfileGetPayload<typeof STUDENT> | null) => (profile ? localPersonName(profile, profile.user) : null);
   return new Map([
-    ...payments.map((row) => subject(row.id, { person: student(row.studentProfile) })),
-    ...refunds.map((row) => subject(row.id, { person: student(row.payment.studentProfile) })),
+    ...payments.map((row) => subject(row.id, { person: whoName(row) })),
+    ...refunds.map((row) => subject(row.id, { person: whoName(row.payment) })),
     ...sales.map((row) => subject(row.id, { person: student(row.studentProfile), text: row.buyerName })),
     ...paidTeachers.map((row) => subject(row.id, { person: teachers.get(row.teacherId) ?? null })),
     ...expenses.map((row) => subject(row.id, { text: row.note, category: row.category })),

@@ -14,6 +14,7 @@ import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { PersonFields } from "@/components/center/person-fields";
 import { PlaceRefusal } from "@/components/center/place-refusal";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
+import { useSamePerson } from "@/components/center/same-person";
 import {
   EducationSystemField,
   GradeField,
@@ -124,6 +125,7 @@ export function StudentForm({
       ? state.match
       : null;
 
+  const samePerson = useSamePerson(state, pending);
   const registered = state.registeredOnly ?? null;
   const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
   // The warning's answer goes with the person already confirmed, or the match would be asked again.
@@ -147,10 +149,11 @@ export function StudentForm({
       cancelLabel={registered ? tAdded("close") : tCommon("cancel")}
       submitLabel={registered ? tAdded("tryAgain") : classGroupId ? t("addToClassSubmit") : t("add")}
       submitPending={pending}
-      submitDisabled={match !== null || warning !== null}
+      submitDisabled={match !== null || warning !== null || samePerson.panel !== null}
     >
       <input type="hidden" name="locale" value={locale} />
       <MutationIdField />
+      {samePerson.fields}
       {linkUserId ? (
         <input type="hidden" name="linkUserId" value={linkUserId} />
       ) : null}
@@ -221,7 +224,7 @@ export function StudentForm({
                 </>
               }
               belowPhone={
-                match ? (
+                samePerson.panel ?? (match ? (
                   <MatchPanel
                     match={match}
                     linkLabel={t("linkAsStudent")}
@@ -229,7 +232,7 @@ export function StudentForm({
                     onCancel={() => setDismissedMatch(match.userId)}
                     pending={pending}
                   />
-                ) : null
+                ) : null)
               }
             />
           </FormSection>

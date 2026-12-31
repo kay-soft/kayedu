@@ -6,6 +6,7 @@ import { requireParentUser } from "@/lib/auth/tenant";
 import { childSessionPayments } from "@/lib/db/child-money";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
+import { studentNotebook } from "@/lib/db/notebook-homework";
 import { studentSessionAt } from "@/lib/db/student-session";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -27,19 +28,22 @@ export default async function ParentSessionPage({
   const [session, { sessionId }, { child }, locale] = await Promise.all([requireParentUser(), params, searchParams, getLocale()]);
   const selected = session.children.find((option) => option.studentProfileId === child?.trim());
   if (!selected) return notFound();
-  const { centerId, studentProfileId } = selected;
-  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId }, new Date());
+  const { centerId, studentProfileId, onlyTeachers } = selected;
+  const now = new Date();
+  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId, onlyTeachers }, now);
   if (!detail) notFound();
   if ("movedTo" in detail) return redirect({ href: ROUTES.parentSession(detail.movedTo, studentProfileId), locale });
 
-  const [t, names, payments] = await Promise.all([
+  const [t, names, payments, notebook] = await Promise.all([
     getTranslations("StudentSession"),
     teacherDisplayNames(prisma, centerId, [detail.teacherId], locale),
-    childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId]),
+    childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId], onlyTeachers),
+    studentNotebook(prisma, centerId, studentProfileId, { now, sessionId: detail.sessionId, part: onlyTeachers }),
   ]);
   return (
     <StudentSessionView
       detail={detail}
+      notebook={notebook}
       teacherName={names.get(detail.teacherId) ?? "—"}
       payment={payments.get(detail.sessionId) ?? null}
       showMoney

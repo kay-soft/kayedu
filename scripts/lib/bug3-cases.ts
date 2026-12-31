@@ -220,7 +220,7 @@ export async function staffStudyCases(prisma: PrismaClient, check: Check): Promi
       json(named),
     );
     check("a system alone offers no change of grade and no move", named !== null && named.currentClasses === undefined && named.move === undefined);
-    check("…and in Arabic, the Arabic names", (await studyQuestion(prisma, { centerId: a.id, locale: "ar", studentProfileId: sara.id, target: ig, targetKind: "session" }))?.system?.target === `${w.run} IG ع`);
+    check("…and in Arabic, the Arabic names", (await studyQuestion(prisma, { centerId: a.id, locale: "ar", studentProfileId: sara.id, target: ig, targetKind: "session", place: { kind: "session", id: "none" }, reader: "branch", timeZone: TZ }))?.system?.target === `${w.run} IG ع`);
     check("the same system, or none on the class: no question", (await studentStudyCheck(prisma, a.id, sara.id, pair(study.g1, study.american))) === null && (await studentStudyCheck(prisma, a.id, sara.id, NONE)) === null);
     check("a student of another branch is nobody here (tenant isolation)", (await studentStudyCheck(prisma, b.id, sara.id, ig)) === null);
 
@@ -302,7 +302,7 @@ export async function studentStudyCases(prisma: PrismaClient, check: Check): Pro
     ["Explore", "components/explore/enrol-action.tsx", "class"],
   ];
   for (const [where, path, kind] of pages) check(`${where} asks before the student joins`, new RegExp(`joinStudy\\([^)]*"${kind}"\\)`).test(code(path)));
-  check("the class's page asks for its sessions with the same answer", (code("app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx").match(/summary=\{\{ \.\.\.summary,[^}]*\bstudy \}\}/g) ?? []).length === 2);
+  check("the class's page asks for its sessions with the same answer", (code("app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx").match(/summary=\{\{ \.\.\.summary,[^}]*\bstudy, number \}\}/g) ?? []).length === 2);
   for (const path of ["reserve-button.tsx", "book-session-button.tsx"]) check(`…and ${path} opens again with the words when only the server knew`, /useStudyAsked\(state, /.test(code(`app/[locale]/(student)/student/discover/${path}`)));
   // By direct call: the action itself asks, before its transaction, and one field answers it.
   for (const [name, path, kind] of [
@@ -311,8 +311,8 @@ export async function studentStudyCases(prisma: PrismaClient, check: Check): Pro
   ] as const) {
     const body = actionBody(path, name) || code(path).slice(code(path).indexOf("reserveOrEnroll") > 0 ? 0 : undefined);
     check(`${name}, called directly, answers studyMismatch until it is told "Continue anyway"`,
-      new RegExp(`if \\(!studyOk\\) \\{[\\s\\S]*joinStudy\\(centerId, target, "${kind}"\\)[\\s\\S]*return \\{ error: "studyMismatch", study \\};`).test(body) && before(body, "if (!studyOk)", "runInTransaction("));
-    check(`…after the rate limit, so it cannot be used to read freely (${name})`, before(body, "checkRateLimits(", "if (!studyOk)"));
+      new RegExp(`if \\(!studyOk \\|\\| !numberOk\\) \\{[\\s\\S]*const study = target && !studyOk \\? await joinStudy\\(centerId, target, "${kind}"\\) : \\[\\];[\\s\\S]*if \\(study\\.length > 0\\) return \\{ error: "studyMismatch", study, number \\};`).test(body) && before(body, "if (!studyOk || !numberOk)", "runInTransaction("));
+    check(`…after the rate limit, so it cannot be used to read freely (${name})`, before(body, "checkRateLimits(", "if (!studyOk || !numberOk)"));
   }
   const list = code("components/student/join-summary-list.tsx");
   check("the confirmation shows the lines, says so with its answer, and Confirm reads \"Continue anyway\"", /name="studyOk" value="true"/.test(list) && /summary\.study\?\.length/.test(list));

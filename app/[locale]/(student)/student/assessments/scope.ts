@@ -29,6 +29,22 @@ export async function studentBranches(userId: string): Promise<StudentBranch[]> 
 }
 
 /**
+ * The same places for a page that only **reads** the student's own lists (ADD1:
+ * the list of exams & homework, and Performance): the ACTIVE profile
+ * this request's own context has just read for this account, without asking for
+ * it a second time at every place. An action, and a page that opens one session
+ * or one exam, keeps `studentBranches`.
+ */
+export async function studentReadPlaces(userId: string): Promise<StudentBranch[]> {
+  const contexts = await getStudentScheduleContexts(userId);
+  return contexts.flatMap((ctx) => {
+    const profile = ctx.studentProfile;
+    if (!profile?.active || profile.userId !== userId || profile.centerId !== ctx.center.id) return [];
+    return [{ ctx, student: { centerId: ctx.center.id, studentProfileId: profile.id, userId } }];
+  });
+}
+
+/**
  * W9 (D-W42 item 4): the teacher's name for each PERSONAL workspace among
  * `branches` — the owner's own local record there (`workspaceTeacherNames`) —
  * so a workspace assessment is labelled with the workspace's name, the

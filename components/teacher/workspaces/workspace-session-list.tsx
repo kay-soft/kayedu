@@ -14,12 +14,13 @@ import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SessionDateFilter, SessionListGroups } from "@/components/teacher/session-list-groups";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
+import { examLines } from "@/lib/db/session-exams";
 import type { SessionEntry } from "@/lib/db/session-overview";
 import type { WorkspaceSessionListData } from "@/lib/db/workspace-session-list";
 import type { WorkspaceSessionRow } from "@/lib/db/workspaces";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { dateKey } from "@/lib/scheduling";
+import { centreTimeZone, dateKey } from "@/lib/scheduling";
 import { scheduledStart } from "@/lib/session-hours";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { sessionDatesRange, sessionListHref } from "@/lib/validation/session-list";
@@ -140,6 +141,7 @@ async function WorkspaceSessionList({
                 cut: null,
                 activePayments: row._count.payments,
                 canVoid: true,
+                exams: examLines(row.assessments, row, centreTimeZone(row), locale),
               }}
             />
           ) : null;

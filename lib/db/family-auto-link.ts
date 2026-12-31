@@ -12,8 +12,11 @@ import {
   FAMILY_LIMITS,
   familyRecord,
   openForParent,
+  openForParentOfTeacher,
   opensRecord,
+  opensWhole,
   parentPhonesOf,
+  partOpened,
   recordSlotsInUse,
   rowOf,
   type AccessRow,
@@ -22,6 +25,7 @@ import { notify } from "./notifications.ts";
 import { activeChildLinks, lockParent, lockStudent, parentWays } from "./parents.ts";
 import { lastReleaseOf, numbersStillGood, writtenSince } from "./phone-release.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { lockStudentRecord, onlyTheirs, PARENT_FIELDS, privateNumbersWith, type NumberField } from "./private-door.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -74,8 +78,15 @@ import { scopedWhere } from "./tenant-scope.ts";
  * 7. **A released number starts clean (GO2).** A parent phone written before
  *    KayEdu released that number links nobody until the centre writes it again
  *    (`lib/db/phone-release.ts`).
+ * 8. **A teacher's private student (ADD7, D-ADD7-3, -4).** The parent phones a
+ *    teacher keeps for one link by the same rules, limits and switch, and open that
+ *    teacher's classes and sessions of that one record — only while everything on it
+ *    is theirs (`onlyTheirs`), decided on the locked record. The numbers themselves
+ *    are not read here: an account's own number is looked up through the door
+ *    (`lib/db/private-door.ts`), and the teacher's writer hands over what it has just
+ *    saved (`linkParentsOfOwnContact`). A teacher's number never links the teacher.
  *
- * Locks: every student first (sorted), then every parent (sorted) — the same
+ * Locks: a teacher's private records first (sorted), then every student (sorted), then every parent (sorted) — the same
  * advisory keys as lib/db/parents.ts, whose single-pair paths take student
  * then parent, so no two orders can deadlock.
  */
@@ -87,7 +98,10 @@ type Env = Record<string, string | undefined>;
 export const FAMILY_AUTO_LINK_SOURCE = "PARENT_PHONE" as const;
 
 /** Why a record was not opened — a log label, never shown with a name or a phone. */
-export type AutoLinkSkip = "alreadyLinked" | "recordGone" | "removedHere" | "revokedPair" | "studentAccount" | "capReached" | "childLimit";
+export type AutoLinkSkip =
+  | "alreadyLinked" | "recordGone" | "removedHere" | "revokedPair" | "studentAccount" | "capReached" | "childLimit"
+  /** ADD7: a teacher's number, and the student has something here that is not that teacher's. */
+  | "notOnlyTheirs";
 
 export type AutoLinkOutcome = {
   /** The FamilyLink id of each record opened. */
@@ -128,8 +142,11 @@ async function parentPhonesThatLink(db: Db, profile: ParentPhones): Promise<stri
 
 export type AutoLinkVia = "staffSave" | "signup" | "phoneChange" | "phoneConfirm" | "workspaceMove" | "recordMove" | "backfill";
 
-/** One branch's record that names a parent. */
-type Match = { centerId: string; studentProfileId: string; studentUserId: string; hasLogin: boolean };
+/** A number a teacher typed for their private student: whose, which of the two, and when. */
+type TeacherNumber = { teacherUserId: string; field: NumberField; writtenAt: Date | null };
+
+/** One branch's record that names a parent — or a teacher's copy beside it, which opens that teacher's part alone. */
+type Match = { centerId: string; studentProfileId: string; studentUserId: string; hasLogin: boolean; teacher?: TeacherNumber };
 
 /**
  * Whether this parent's phone would open this record now, and if not why —
@@ -138,8 +155,10 @@ type Match = { centerId: string; studentProfileId: string; studentUserId: string
  */
 export async function autoLinkDecision(
   db: Db,
-  target: { parentUserId: string; centerId: string; studentProfileId: string },
+  target: { parentUserId: string; centerId: string; studentProfileId: string; teacher?: TeacherNumber },
 ): Promise<{ ok: true; link: { id: string } | null } | { ok: false; reason: AutoLinkSkip }> {
+  const { teacher } = target;
+  if (teacher && !(await onlyTheirs(db, { ...target, teacherUserId: teacher.teacherUserId }))) return { ok: false, reason: "notOnlyTheirs" };
   const record = await familyRecord(db, target.centerId, target.studentProfileId);
   if (!record) return { ok: false, reason: "recordGone" };
   const row = rowOf(record, target.parentUserId);
@@ -149,14 +168,22 @@ export async function autoLinkDecision(
     select: { id: true, status: true, source: true },
   });
   if (link?.status === "REVOKED") return { ok: false, reason: "revokedPair" };
-  if (link && opensRecord(link, record, row)) return { ok: false, reason: "alreadyLinked" };
+  if (link && opens(link, record, row, teacher)) return { ok: false, reason: "alreadyLinked" };
   if ((await parentWays(db, target.parentUserId)) !== "every") return { ok: false, reason: "studentAccount" };
   // One number of theirs in place of another, on this very save: they were in, and stay in, however many there are (BUG3, note 14).
-  const wasIn = link !== null && row !== undefined && row.phone !== null && row.phoneOffAt === null;
+  // A parent who sees a part of it has a place already, and the whole takes no second one (ADD7).
+  const wasIn = link !== null && ((row !== undefined && row.phone !== null && row.phoneOffAt === null) || opensRecord(link, record, row));
   if (!wasIn && (await recordSlotsInUse(db, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, reason: "capReached" };
   if (link) return { ok: true, link };
   const children = await db.familyLink.count({ where: { parentUserId: target.parentUserId, status: "ACTIVE" } });
   return children >= FAMILY_LIMITS.childrenPerParent ? { ok: false, reason: "childLimit" } : { ok: true, link: null };
+}
+
+/** Whether the link opens already what this number would: the whole record, or that teacher's part of it. */
+function opens(link: Parameters<typeof partOpened>[0], record: Parameters<typeof partOpened>[1], row: AccessRow | undefined, teacher: TeacherNumber | undefined): boolean {
+  if (!teacher) return opensWhole(link, record, row);
+  const part = partOpened(link, record, row);
+  return part !== null && (part.onlyTeachers === null || part.onlyTeachers.includes(teacher.teacherUserId));
 }
 
 /**
@@ -168,11 +195,22 @@ async function openByPhone(
   target: Match & { parentUserId: string; phone: string },
   audit: { actorUserId: string | null; via: AutoLinkVia },
 ): Promise<{ ok: true; linkId: string } | { ok: false; reason: AutoLinkSkip }> {
-  const { parentUserId, studentUserId, centerId } = target;
+  const { parentUserId, studentUserId, centerId, teacher } = target;
   const now = new Date();
   const record = { id: target.studentProfileId, centerId };
   const here = { studentProfileId: record.id, parentUserId };
   const decision = await autoLinkDecision(tx, target);
+  const teacherWay = teacher && { numberField: teacher.field, numberWrittenAt: teacher.writtenAt, phoneAt: now };
+  if (teacher && teacherWay && !decision.ok) {
+    // In already: the number is one more way into that teacher's part, kept without a word (the ways add up).
+    if (decision.reason === "alreadyLinked" && (await parentWays(tx, parentUserId)) === "every") {
+      const way = (await familyRecord(tx, centerId, record.id))?.familyAccess.find((row) => row.parentUserId === parentUserId)?.teacherWays.find((entry) => entry.teacherUserId === teacher.teacherUserId);
+      if (way?.numberField !== teacher.field || way.numberWrittenAt?.getTime() !== teacher.writtenAt?.getTime()) {
+        await openForParentOfTeacher(tx, record, parentUserId, teacher.teacherUserId, { ...teacherWay, phoneAt: way?.phoneAt ?? now });
+      }
+    }
+    return decision;
+  }
   // One number of theirs in place of another, on this very save: it was open and stays open.
   const replaced = decision.ok && decision.link !== null && (await tx.familyAccess.count({ where: scopedWhere(centerId, { ...here, phone: { not: null }, phoneOffAt: null }) })) === 1;
   if (!decision.ok || replaced) {
@@ -194,7 +232,8 @@ async function openByPhone(
         select: { id: true },
       })
     ).id;
-  await openForParent(tx, record, parentUserId, { phone: target.phone, phoneAt: now });
+  if (teacher && teacherWay) await openForParentOfTeacher(tx, record, parentUserId, teacher.teacherUserId, teacherWay);
+  else await openForParent(tx, record, parentUserId, { phone: target.phone, phoneAt: now });
   await writeAuditRow(tx, {
     centerId,
     actorUserId: audit.actorUserId,
@@ -366,6 +405,53 @@ export async function linkParentsOfProfile(
 }
 
 /**
+ * (c) ADD7 — a teacher saved their own contact of a private student: the accounts that
+ * hold the parent phones they typed see that teacher's part of that record. The caller
+ * is the teacher's own writer (`lib/db/private-students.ts`), which has just written the
+ * copy and hands over its numbers; nothing here keeps or logs one. Whether everything on
+ * the record is theirs is asked on the locked record, for each number.
+ */
+export async function linkParentsOfOwnContact(
+  tx: Tx,
+  input: { centerId: string; studentProfileId: string; teacherUserId: string; numbers: readonly { field: NumberField; phone: string; writtenAt: Date | null }[] },
+  env: Env = process.env,
+): Promise<AutoLinkOutcome> {
+  const { centerId, studentProfileId, teacherUserId } = input;
+  const typed = input.numbers.filter((number) => PARENT_FIELDS.includes(number.field));
+  if (typed.length === 0 || !parentPhoneAutoLinkEnabled(env)) return NONE;
+  const good = await numbersStillGood(tx, typed);
+  const parents = good.length === 0 ? [] : await tx.user.findMany({
+    where: { ...parentAccount(env), phone: { in: good }, id: { not: teacherUserId } },
+    select: { id: true, phone: true },
+  });
+  if (parents.length === 0) return NONE;
+  await lockStudentRecord(tx, centerId, studentProfileId);
+  const record = await tx.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId, privateAt: { not: null }, ...LINKABLE_PROFILE }),
+    select: { userId: true, user: { select: { authId: true } } },
+  });
+  if (!record) return NONE;
+  await lockAll(tx, [record.userId], parents.map((parent) => parent.id));
+  const outcome: AutoLinkOutcome = { linked: [], skipped: [] };
+  for (const parent of parents) {
+    if (parent.id === record.userId) continue;
+    const number = typed.find((entry) => entry.phone === parent.phone)!;
+    const result = await openByPhone(
+      tx,
+      {
+        centerId, studentProfileId, studentUserId: record.userId, hasLogin: record.user.authId !== null,
+        parentUserId: parent.id, phone: number.phone, teacher: { teacherUserId, field: number.field, writtenAt: number.writtenAt },
+      },
+      { actorUserId: teacherUserId, via: "staffSave" },
+    );
+    if (result.ok) outcome.linked.push(result.linkId);
+    else outcome.skipped.push({ studentUserId: record.userId, parentUserId: parent.id, reason: result.reason });
+  }
+  logSkips(outcome);
+  return outcome;
+}
+
+/**
  * The records whose parent phone is this account's (rule 4 (b)), oldest first —
  * each opens by itself. Reads only; [] for anything but an account with a login
  * and a phone (rule 1).
@@ -391,20 +477,33 @@ export async function childrenMatchingAccount(
       ],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, userId: true, centerId: true, user: { select: { authId: true } } },
+    select: MATCHED,
     take: 50,
   });
-  return {
-    accountId: account.id,
-    phone: account.phone,
-    records: profiles.map((profile) => ({
-      centerId: profile.centerId,
-      studentProfileId: profile.id,
-      studentUserId: profile.userId,
-      hasLogin: profile.user.authId !== null,
-    })),
-  };
+  const matches: Match[] = profiles.map(matchOf);
+  // ADD7 (rule 8): the numbers teachers typed for their private students, never the teacher's own.
+  const typed = (await privateNumbersWith(db, account.phone, { fields: PARENT_FIELDS, asking: true })).filter((number) => number.teacherUserId !== account.id);
+  if (typed.length > 0) {
+    const theirs = await db.studentProfile.findMany({
+      where: { ...LINKABLE_PROFILE, id: { in: typed.map((number) => number.studentProfileId) }, userId: { not: account.id } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: MATCHED,
+    });
+    for (const profile of theirs) {
+      const { teacherUserId, field, writtenAt } = typed.find((number) => number.studentProfileId === profile.id)!;
+      matches.push({ ...matchOf(profile), teacher: { teacherUserId, field, writtenAt } });
+    }
+  }
+  return { accountId: account.id, phone: account.phone, records: matches };
 }
+
+const MATCHED = { id: true, userId: true, centerId: true, user: { select: { authId: true } } } as const;
+const matchOf = (profile: Prisma.StudentProfileGetPayload<{ select: typeof MATCHED }>): Match => ({
+  centerId: profile.centerId,
+  studentProfileId: profile.id,
+  studentUserId: profile.userId,
+  hasLogin: profile.user.authId !== null,
+});
 
 /**
  * (b) This account signed up, changed or confirmed its `User.phone` — every
@@ -421,6 +520,9 @@ export async function linkChildrenOfAccount(
   const { accountId, phone, records } = await childrenMatchingAccount(tx, input.userId, env);
   if (!phone || records.length === 0) return NONE;
 
+  // ADD7: what is on a private record is asked while nothing more can be written on it.
+  const theirs = records.filter((record) => record.teacher).sort((a, b) => (a.studentProfileId < b.studentProfileId ? -1 : 1));
+  for (const record of theirs) await lockStudentRecord(tx, record.centerId, record.studentProfileId);
   await lockAll(tx, records.map((record) => record.studentUserId), [accountId]);
   const outcome: AutoLinkOutcome = { linked: [], skipped: [] };
   for (const record of records) {

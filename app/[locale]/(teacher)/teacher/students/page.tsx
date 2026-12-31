@@ -5,6 +5,7 @@ import { searchTaughtStudentsTypeAheadAction } from "@/app/[locale]/(teacher)/te
 import { TeacherStudentFilters, type FilterOption } from "@/app/[locale]/(teacher)/teacher/students/student-filters";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import {
   Card,
@@ -23,6 +24,7 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { rankStudents } from "@/lib/db/people-search";
 import { enrolledInClassWhere, enrolledWithTeacherWhere, teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
+import { ownContactPlaces } from "@/lib/db/private-contacts";
 import { listOwnedWorkspaces } from "@/lib/db/workspaces";
 import { formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -78,6 +80,7 @@ export default async function TeacherStudentsPage({
   const tDays = await getTranslations("Classes");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
+  const [tOwn, own] = await Promise.all([getTranslations("OwnStudents"), ownContactPlaces(prisma, scope.user.id)]);
 
   // Every place the Class filter lists: the branches in view and, unless one
   // branch is picked, the teacher's workspaces — each read on its own (rule 1).
@@ -216,6 +219,8 @@ export default async function TeacherStudentsPage({
       <PageHeader
         title={t("title")}
         description={withBranch ? t("subtitleAll", { count: rosterSize }) : t("subtitle", { count: rosterSize })}
+        // ADD7: their own private students, with the contacts. Drawn once they have one.
+        action={own.centerIds.length > 0 || own.gone ? <LinkButton href={ROUTES.teacherPrivateStudents()}>{tOwn("open")}</LinkButton> : undefined}
       />
 
       <Card>

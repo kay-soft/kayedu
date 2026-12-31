@@ -2,15 +2,17 @@
 import { logBestEffort } from "../log.ts";
 
 /**
- * **Cloudflare Turnstile on sign-in, sign-up and password reset (GO2, D-GO2)**
+ * **Cloudflare Turnstile on sign-in, sign-up, password reset (GO2, D-GO2) and phone codes (FIX2)**
  * — a check, on the server, that a person and not a script sent the form. Off
- * until both keys are set (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`).
+ * until both keys are set (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`); with real
+ * WhatsApp keys they must be (`phoneCodeProblems`, lib/auth/phone-verification.ts).
  *
  * It answers one of three things, and each form decides:
  * - `ok` — passed, or Turnstile is off here;
  * - `failed` — Cloudflare says no: a missing, wrong, used or old token;
  * - `unavailable` — Cloudflare did not answer (or refused our key). Sign-in
- *   goes on under its rate limits; sign-up and reset ask to try again.
+ *   goes on under its rate limits; sign-up, reset and — since FIX2 — every
+ *   request for a phone code ask to try again, and nothing is sent.
  *
  * Cloudflare is asked even when the form sent no token, so leaving it out is
  * `failed`, never a way around the check. The visitor's address is not sent.
@@ -21,7 +23,7 @@ type Env = Record<string, string | undefined>;
 
 export type BotCheck = "ok" | "failed" | "unavailable";
 /** Which form — sent to the widget and checked in Cloudflare's answer, so a token for one is no use in another. */
-export type TurnstileAction = "sign_in" | "sign_up" | "reset";
+export type TurnstileAction = "sign_in" | "sign_up" | "reset" | "phone_code";
 
 /** The hidden field Cloudflare's widget adds to the form. */
 export const TURNSTILE_FIELD = "cf-turnstile-response";

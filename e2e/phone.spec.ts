@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import type { Page } from "@playwright/test";
 
 import { phoneCodeSender, resetWays } from "../lib/auth/phone-verification";
+import { normalizePhone } from "../lib/phone";
 import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { expect, expectHealthy, signInField, test } from "./support/fixtures";
@@ -24,6 +25,16 @@ const passwordField = (page: Page, locale: AppLocale) => page.getByLabel(t(local
 /** A visitor with nothing: no session, no saved draft. */
 async function guest(page: Page) {
   await page.context().clearCookies();
+}
+
+/** FIX2: this test's own number may ask for its next code now. */
+async function codeWaitsOver(phone: string) {
+  const db = new PrismaClient();
+  try {
+    await db.phoneCodeState.updateMany({ where: { phone: normalizePhone(phone)! }, data: { nextAt: new Date(0) } });
+  } finally {
+    await db.$disconnect();
+  }
 }
 
 /** What test mode shows: the message, its six digits, and that nothing was sent. */
@@ -109,6 +120,8 @@ test("@write confirm the phone after sign-up, sign in with it, and reset a forgo
 
     // Forgot password by phone works on a developer's machine only while codes are on the page.
     test.skip(!resetWays().phone, "a reset by phone is off in test mode on a deployment");
+    // FIX2: a second code for one number waits a minute. The waits are tested in check:phone-verification; here they are over.
+    await codeWaitsOver(phone);
     await guest(other);
     await other.goto(`/${appLocale}/forgot-password`);
     await other.locator('input[name="contact"]').fill(phone);

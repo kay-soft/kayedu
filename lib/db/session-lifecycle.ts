@@ -25,6 +25,8 @@ import {
 } from "../scheduling.ts";
 import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { notifyChildrenAbsent } from "./parent-notices.ts";
+import { notifyRequiredEntryClosed, stampNotLetIn } from "./required-entry.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
 import { CUT_CHANGED_REASON } from "../session-hours.ts";
 import { isOptionalSession } from "../session-kinds.ts";
@@ -355,7 +357,9 @@ export async function lockAttendeeRow(
   centerId: string,
 ): Promise<{
   attendanceStatus: AttendanceStatus;
+  /** Whose row it is: a student's, or — ADD8 — a fast name's. Exactly one is set. */
   studentProfileId: string | null;
+  fastNameId: string | null;
   /** A payment neither voided nor refunded (T5 — a refund frees the slot, like a void). */
   hasActivePayment: boolean;
   /**
@@ -378,8 +382,8 @@ export async function lockAttendeeRow(
   classCenterShareValue: number | null;
 } | null> {
   const locked = await tx.$queryRaw<
-    { attendanceStatus: AttendanceStatus; studentProfileId: string | null }[]
-  >`SELECT a."attendanceStatus", a."studentProfileId"
+    { attendanceStatus: AttendanceStatus; studentProfileId: string | null; fastNameId: string | null }[]
+  >`SELECT a."attendanceStatus", a."studentProfileId", a."fastNameId"
     FROM "SessionAttendee" a
     WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}
     FOR UPDATE OF a`;
@@ -560,6 +564,10 @@ export async function materializeAbsences(
  *
  * A CANCELLED or rescheduled session (SEC-2b, D-07) keeps its status and gets
  * no absences — the class never met in that slot; `closedAt` only locks it.
+ *
+ * ADD2 (D-ADD2-4): the parents of whoever was absent are told here, in the same
+ * transaction — by hand or at the end of the day, a session closes once. ADD5
+ * (D-ADD5-8, -9): so is the teacher, when something was required to enter.
  */
 async function closeLockedSession(
   tx: Db,
@@ -582,6 +590,12 @@ async function closeLockedSession(
   const absentCreated = terminal
     ? 0
     : await materializeAbsences(tx, session, params.closedAt, gateTimeZone(session));
+  if (!terminal) {
+    // ADD5 (D-ADD5-8): who of them came and was not let in — before the parents are told.
+    await stampNotLetIn(tx, session);
+    await notifyChildrenAbsent(tx, session, gateTimeZone(session));
+    await notifyRequiredEntryClosed(tx as Prisma.TransactionClient, session, params.closedAt);
+  }
 
   // A MANUAL close is audited by the Server Action that performed it
   // (`endSessionAction`, the docs/02 §7 shape). An AUTO close has no action

@@ -438,7 +438,8 @@ function staticChecks() {
     // W8d (approved old → new): 2 → 3 files — assessments, requests and the workspace check-in and payments.
     // Z-FIX2 (approved old → new): 3 → 4 files — Z8's workspace workbook sales (workspaces/workbook-actions.ts).
     // AA12: 4 → 5 files — the Note for students (student-note-actions.ts). Approved at AA13 (item 23).
-    serverActionFiles.length === 5 && actionProblems.length === 0,
+    // ADD7 (decision 5): 5 → 6 files — Contact for the teacher's own private students (contact-actions.ts).
+    serverActionFiles.length === 6 && actionProblems.length === 0,
     actionProblems.join(", "),
   );
   const assessmentActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"));
@@ -1311,7 +1312,8 @@ async function checkActingOnBehalf(input: {
     CO_TEACHER: ["assessments.review", "assessments.manage", "classes.view", "requests.manage"],
     GRADER: ["assessments.review"],
     FULL: ["assessments.review", "assessments.manage", "classes.view", "requests.manage", "analytics.view"],
-    CUSTOM: ["classes.view"],
+    // ADD6 (allowed OLD → NEW): at a branch it opens the teacher's own copies, never a number of the branch's.
+    CUSTOM: ["classes.view", "students.phones"],
   };
   for (const [label, who] of [["CO_TEACHER", coTeacher], ["GRADER", grader], ["FULL", full], ["CUSTOM", custom]] as const) {
     const got: AssistantPermission[] = [];
@@ -1319,8 +1321,8 @@ async function checkActingOnBehalf(input: {
     check(`${label}: allowed exactly ${expectAllowed[label].join(", ")} at the teacher's branch`, got.join() === expectAllowed[label].join(), got.join());
   }
   check(
-    "The workspace keys and students.phones grant nothing at a branch (W8; the teacher's portal shows no phone)",
-    !(await can(full.assistant.id, "checkin.workspace", b1.id)) && !(await can(full.assistant.id, "payments.workspace", b1.id)) && !(await can(custom.assistant.id, "students.phones", b1.id)),
+    "The workspace keys grant nothing at a branch (W8)",
+    !(await can(full.assistant.id, "checkin.workspace", b1.id)) && !(await can(full.assistant.id, "payments.workspace", b1.id)),
   );
 
   const teacherCell: Partial<Record<AssistantPermission, Permission>> = {

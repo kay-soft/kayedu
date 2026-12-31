@@ -1,17 +1,21 @@
-import { ClipboardPen, MessageSquareText } from "lucide-react";
+import { ClipboardPen, DoorOpen, MessageSquareText } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { childPaymentText } from "@/components/parent/child-payment-text";
 import { DetailRow } from "@/components/shared/field";
 import { LinkButton } from "@/components/shared/link-button";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { SessionNotebook } from "@/components/student/notebook-homework";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { branchName } from "@/lib/branch-name";
 import type { ChildPayment } from "@/lib/db/child-money";
+import type { NotebookItem } from "@/lib/db/notebook-homework";
 import type { StudentSessionDetail } from "@/lib/db/student-session";
 import { formatClockTime, formatDay, formatFullDate, formatTime, formatTimeRange } from "@/lib/format";
+import { Link } from "@/lib/i18n/navigation";
 import { optionalKind, sessionDisplayName } from "@/lib/session-label";
 
 const STATUS_BADGE = { PRESENT: "success", LATE: "warning", ABSENT: "danger", NOT_MARKED: "neutral" } as const;
@@ -25,6 +29,7 @@ const PHASE_BADGE = { UPCOMING: "info", LIVE: "success", ENDED: "neutral" } as c
  */
 export async function StudentSessionView({
   detail,
+  notebook,
   teacherName,
   payment,
   showMoney,
@@ -33,19 +38,22 @@ export async function StudentSessionView({
   back,
 }: {
   detail: StudentSessionDetail;
+  /** ADD1: the notebook homework for this session and given in it, with their own tick. */
+  notebook: NotebookItem[];
   teacherName: string;
   /** Their own payment for this session; null when none is recorded. */
   payment: ChildPayment | null;
   showMoney: boolean;
   /** Parent only: whose session it is. */
   childName?: string;
-  /** BUG7: this exam's page for the reader. Used only for a student who is checked in. */
+  /** An exam or homework's page for the reader: BUG7's, for a student who is checked in, and (ADD5) one this session requires. */
   examHref: (id: string) => string;
   back: { href: string; label: string };
 }) {
   const t = await getTranslations("StudentSession");
   const tAttendance = await getTranslations("Sessions.attendance");
   const tPayment = await getTranslations("ParentPortal");
+  const tEntry = await getTranslations("RequiredEntry");
   const locale = await getLocale();
   const place = branchName(detail.center, locale);
 
@@ -104,6 +112,7 @@ export async function StudentSessionView({
                     {detail.status === "NOT_MARKED" ? t("notMarked") : tAttendance(detail.status)}
                   </Badge>
                 </DetailRow>
+                {detail.notLetIn ? <NotLetInNote type={detail.notLetIn} className="pb-2" /> : null}
                 <DetailRow label={t("cameAs")} value={t(`place.${detail.place}`)} />
                 {detail.checkedInAt ? (
                   <DetailRow label={t("checkedInAt")} value={formatClockTime(detail.checkedInAt, locale, detail.timeZone)} />
@@ -114,6 +123,35 @@ export async function StudentSessionView({
               </CardContent>
             </Card>
           )}
+
+          {/* ADD5 (D-ADD5-10): the online homework and exams this session asks for, with their own "done". */}
+          {detail.required.length > 0 ? (
+            <Card data-required-to-enter>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <DoorOpen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                  {tEntry("forThisSession")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="flex flex-col divide-y divide-border">
+                  {detail.required.map((item) => (
+                    <li key={item.id} className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                      <Link
+                        href={examHref(item.id)}
+                        className="inline-flex min-h-11 min-w-0 items-center rounded-lg font-medium break-words text-brand focus-ring hover:underline"
+                      >
+                        <bdi>{item.title}</bdi>
+                      </Link>
+                      <Badge variant={item.done ? "success" : "warning"} className="shrink-0">
+                        {tEntry(item.done ? "done" : "notDoneYet")}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {detail.onlineExam ? (
             <Card data-online-exam>
@@ -132,6 +170,17 @@ export async function StudentSessionView({
                     {t(childName ? "onlineExam.see" : "onlineExam.go")}
                   </LinkButton>
                 )}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {notebook.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("notebook")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <SessionNotebook items={notebook} sessionId={detail.sessionId} />
               </CardContent>
             </Card>
           ) : null}

@@ -39,6 +39,7 @@ export default async function ParentClassPage({
       timeZone: await centerTimeZone(prisma, selected.centerId),
       // AA9 (T49): a child's workspace class is a private class.
       privateClass: selected.workspace,
+      onlyTeachers: selected.onlyTeachers,
     },
     classId,
     new Date(),

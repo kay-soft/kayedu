@@ -170,7 +170,7 @@
 
 ## 15. ~~Student schedule-conflict warnings~~ — delivered at Y17 (D-Y17)
 
-**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
+**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. **FIX1 (D-FIX1-7)** added the staff side within **one branch**: adding a student warns about what they already have there at that time. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
 
 ---
 
@@ -378,13 +378,9 @@
 
 ---
 
-## 36. Notify parents
+## 36. ~~Notify parents~~ — delivered at ADD2 (D-ADD2)
 
-**What it is.** A parent gets the notices their linked child gets — an enrolment or booking decision, a session cancelled or moved — in the parent portal's bell, one per child, naming the child.
-
-**Why deferred.** W1 decided parents are not notified in v1 (decision 10 of the W1 prompt). A parent's reach is through `FamilyLink` (a per-child view, M16/F3), not a relation of their own, so the read-time access re-check needs a second rule ("the child is still linked, and the child still reaches the branch"), and the text would name a child — a person's name rendered in a notice, which needs its own decision on what a parent may see after a link ends.
-
-**Depends on.** A `PARENT`-audience rule in `lib/notifications/kinds.ts` and `visibleWhere` that re-checks the active `FamilyLink` at read time; fan-out at the producer (one row per linked parent, in the event's transaction); a decision on whether a revoked link hides the parent's past notices. **Since GO3B (D-GO3B-4)** the rule must also ask `opensRecord`: a parent is told only about the branches their link opens, and a branch that closes for them hides its notices, as `hiddenFamilyNoticeIds` does for the family ones.
+**Delivered, not dropped.** A parent hears, in the app's own notices, that a child was absent, did not do a homework, has a result, or that a session was cancelled or moved, with four switches on Account → Family. The questions that this entry waited for are answered: the parents of a record are asked for by one rule (`openParentsOf`, `lib/db/family-access.ts`), each notice is checked again when it is read, and a link that ends or a branch that closes hides its notices. The answer to an enrolment or a booking request still goes to the student only: the founder's list of four does not name it.
 
 ---
 
@@ -578,7 +574,7 @@
 
 **What it is.** Taking a student out of a workspace — deactivating the profile (history kept) or deleting one that never attended or paid.
 
-**Why deferred.** W8b adds, invites and enrols; removing a student from a class (REMOVED) covers the day-to-day need. A delete must honour the delete blockers (`studentDeleteBlockers`) and the placeholder's own removal, which waits for attendance and payments in workspaces (W8c).
+**Why deferred.** W8b adds, invites and enrols; removing a student from a class (REMOVED) covers the day-to-day need. A delete must honour the rule of what is history (`withHistory`, `lib/db/student-bulk.ts`) and the placeholder's own removal, which waits for attendance and payments in workspaces (W8c).
 
 **Depends on.** W8c (attendance and payments in workspaces), then the centre's deactivate / delete rules applied with `workspaceCan`.
 
@@ -696,13 +692,13 @@
 
 ---
 
-## 71. Exam and homework notices to the teacher
+## 71. Exam and homework notices to the teacher *(the close is delivered at ADD2)*
 
-**What it is.** The teacher (and their assistants) told when a student submits, when an assessment closes, or when everyone has submitted — at a branch or in a workspace.
+**What it is.** The teacher told when a student submits, or when everyone has submitted before the end; and their **assistants** told anything at all — at a branch or in a workspace. *(**Narrowed at ADD2, D-ADD2-8:** the teacher is told once when their homework or exam closes, with how many did not hand it in.)*
 
-**Why deferred.** D-W32 sends assessment notices to students only, and W9 kept that for workspaces (D-W42). The teacher reads the same facts on the list, the calendar and Results.
+**Why deferred.** One notice for each student would flood a large class, and the founder decided that the assistant is not told. The teacher reads the same facts on the list, the calendar and Results.
 
-**Depends on.** A decision on which events notify and how often (one per submit would flood a large class); a kind of its own in `lib/notifications/kinds.ts` with a teacher audience and a re-check against `workspace.assessments.manage` / `assessment.manage.own`; computed on read or written by the submit (no cron, rule 12).
+**Depends on.** A decision that they are wanted. The rest is there: the audience `results` and its re-check (`lib/db/closed-assessments.ts`). For an assistant, a re-check against their link and its permissions.
 
 ---
 
@@ -895,6 +891,66 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 **Why it is not planned.** The founder's decision of 27 Dec 2026. It is the largest single piece since the money ledger, and two desks without internet cannot see each other's payments.
 
 **Depends on.** A new decision by the founders, with real numbers on how often a center loses its internet. The constraints are in `02-architecture.md` §15. **No code goes away:** the "one form, one record" table (`OfflineMutation`, OF-FIX1) is used by every sale and every new student today.
+
+---
+
+## 94. Follow up in a private workspace (ADD3)
+
+**What it is.** The **Follow up** page, **Contacted** and its history for a teacher's own private students. Today their workspace has the Contact button only, on a student's page and a session's list.
+
+**Why deferred.** The founder's decision in the ADD3 prompt: the page is for branches first. A private teacher knows their few students by name.
+
+**Depends on.** Teachers asking for it. The rule already works for any center (`lib/follow-up.ts`, `followUpRows`); it needs a page, `student.contact` written in the teacher's name, and the refusal in `markContacted` lifted for a workspace that is not archived.
+
+---
+
+## 95. Undo or correct a contact (ADD3)
+
+**What it is.** Taking back a **Contacted** that was pressed on the wrong student, or changing its result or note.
+
+**Why deferred.** Not in the prompt, and nothing is lost: the student stays findable, and comes back to the list at the next absence. A second contact with the right result stands above the wrong one.
+
+**Depends on.** A decision: may only the person who wrote it change it, and for how long.
+
+---
+
+## 96. Send the report for the parent by itself (ADD4)
+
+**What it is.** The report sent to every parent of a class at the end of the month, without a person printing it or sharing each picture; or kept in the portal as a list of past reports.
+
+**Why deferred.** The founder's decision in the ADD4 prompt: nothing is stored, and the picture is shared by hand. Sending needs the WhatsApp provider and a paid message for each parent; keeping it needs a table of children's marks.
+
+**Depends on.** Entry 9's provider accounts, the lawyer's answer on marks sent through WhatsApp (`docs/13`, question 9), and centers asking for it.
+
+---
+
+## 97. One combined record when the same person is there twice under two numbers (ADD7)
+
+**What it is.** A branch has two records of one student: one with the number it typed, one that a teacher brought with another number (a mother's phone and a father's). **Same name** shows on both, and staff want one record with both histories.
+
+**Why deferred.** The founder's decision in the ADD7 prompt. "Is it the same person?" asks before a second record is made, and only when the number is the same. Joining two records that both have attendance, payments, exams and parents has to say, for each of them, which one stays, and frozen money must not be touched. Until then staff use one record and deactivate the other.
+
+**Depends on.** Decisions: which code and name stay, what happens when both were in one session or one exam, whose account and parents remain, and whether it can be undone. Also what a teacher whose private student it was is shown (D-ADD7-17: nothing).
+
+---
+
+## 98. Turning a fast name into a student (ADD8)
+
+**What it is.** Somebody came by a name alone (Fast attendance) and now joins the center. The desk wants one button that registers them, with the visits and payments they already have.
+
+**Why deferred.** The founder's decision in the ADD8 prompt: a name typed there never becomes a student by itself, and there is no button for it now. A name proves nobody: two people may have the same one, and the same person may have been typed in two ways. Moving a payment from a name to a student also touches a recorded payment, which must stay as it was written. Until then staff register the student as new, and the old visits stay where they are.
+
+**Depends on.** Decisions: whether old visits and payments move or only a link is kept, who may do it, whether it can be undone, and what the teacher sees. Also how a closed session's paper stays the same.
+
+---
+
+## 99. Fast attendance in a private workspace (ADD8)
+
+**What it is.** A teacher with their own workspace types names only for people who come once to a private class, as the desk of a branch does.
+
+**Why deferred.** The founder's decision in the ADD8 prompt. A workspace has no desk: the teacher checks students in on the class's page, and its students pay the teacher, with no cut and no settlement. It would need its own screen, and a second look at every place that lists a workspace's students.
+
+**Depends on.** Teachers asking for it, and entry 98's answer. The writer (`lib/db/fast-attendance.ts`) and the table are ready: both work for any center id, and no page or action of a workspace reaches them today.
 
 ---
 

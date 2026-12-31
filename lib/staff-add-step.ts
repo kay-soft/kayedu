@@ -1,13 +1,17 @@
 import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
+import { addClashes, type AddPlace } from "@/lib/db/add-clashes";
 import { prisma } from "@/lib/db/client";
+import { numberToAskFor, type NumberToAsk } from "@/lib/db/private-ends";
 import {
   changeStudentGradeHere,
+  describeClashWarning,
   describeGradeWarning,
   planGradeMove,
   studentStudyCheck,
   type GradeMovePlan,
 } from "@/lib/db/staff-add";
 import type { GradeChanged, GradeDecision, GradeWarning, StudyPair } from "@/lib/grade-warning";
+import { centreTimeZone } from "@/lib/scheduling";
 
 /**
  * Y8 (D-Y08) — the grade warning step every staff add runs **before anything
@@ -32,6 +36,10 @@ import type { GradeChanged, GradeDecision, GradeWarning, StudyPair } from "@/lib
  * the add as ONE transaction (the move-then-add writer in `lib/db/staff-add.ts`, or `enrolAndCheckIn`'s `move` —
  * this module writes nothing and names no writer, which `check:enrollment` asserts),
  * so a refused add moves nothing.
+ *
+ * FIX1 (D-FIX1-7): the same step says what the student already has at this
+ * branch at that time (`addClashes`), beside the grade or alone — then with
+ * Cancel and Continue. One answer, whichever it is, goes for both.
  */
 export type GradeStepResult =
   | { proceed: true; changed: GradeChanged | null; move: GradeStepMove | null }
@@ -51,16 +59,24 @@ export async function runGradeStep(
     /** The class's grade and education system, or a one-time session's own. */
     target: StudyPair;
     targetKind: GradeWarning["targetKind"];
+    /** FIX1 — what they are being added to: the whole class, or this one session. */
+    place: AddPlace;
     decision: GradeDecision | undefined;
     /** Z4 — the classes the move's confirmation named (posted back with "move"). */
     moveClassIds?: string[];
     locale: string;
   },
 ): Promise<GradeStepResult> {
-  const { studentProfileId, target, targetKind, decision, locale } = params;
+  const { studentProfileId, target, targetKind, place, decision, locale } = params;
   const centerId = ctx.center.id;
   const layers = await studentStudyCheck(prisma, centerId, studentProfileId, target, locale);
-  if (!layers) return { proceed: true, changed: null, move: null };
+  const clashesHere = () =>
+    addClashes(prisma, { centerId, studentProfileId, place, reader: "branch", timeZone: centreTimeZone(ctx.settings), locale });
+  if (!layers) {
+    const clashes = decision ? null : await clashesHere();
+    const gradeWarning = clashes && (await describeClashWarning(prisma, { centerId, locale, studentProfileId, targetKind, clashes }));
+    return gradeWarning ? { proceed: false, error: "gradeMismatch", gradeWarning } : { proceed: true, changed: null, move: null };
+  }
   const targetGradeId = layers.differs.grade ? target.gradeId : null;
 
   // "Change their grade here" only with `student.promote` (the student page's
@@ -68,18 +84,23 @@ export async function runGradeStep(
   const canChange = ctxCan(ctx, "student.promote") && targetGradeId !== null && layers.branchGradeId !== targetGradeId;
   // Z4 — the move ends enrolments (`class.manage`) and changes the grade (`student.promote`).
   const canMove = ctxCan(ctx, "class.manage") && ctxCan(ctx, "student.promote");
-  const describe = (blockingClassIds?: string[]) =>
-    describeGradeWarning(prisma, {
-      centerId,
-      locale,
-      studentProfileId,
-      target,
-      targetKind,
-      layers,
-      canChange,
-      canMove,
-      blockingClassIds,
-    });
+  const describe = async (blockingClassIds?: string[]): Promise<GradeWarning> => {
+    const [warning, clashes] = await Promise.all([
+      describeGradeWarning(prisma, {
+        centerId,
+        locale,
+        studentProfileId,
+        target,
+        targetKind,
+        layers,
+        canChange,
+        canMove,
+        blockingClassIds,
+      }),
+      clashesHere(),
+    ]);
+    return { ...warning, ...(clashes ? { clashes } : {}) };
+  };
 
   if (!decision) return { proceed: false, error: "gradeMismatch", gradeWarning: await describe() };
   if (decision === "continue") return { proceed: true, changed: null, move: null };
@@ -123,6 +144,17 @@ export async function runGradeStep(
       ? { name: layers.firstName, askAccount: result.accountGradeId !== targetGradeId }
       : null,
   };
+}
+
+/**
+ * ADD7 (D-ADD7-15) — after staff enrolled somebody: whether to ask for a number now. Only
+ * for a teacher's private student in a class of another teacher, and only of staff who may
+ * write it down. The enrolment itself gives the branch no number.
+ */
+export async function askNumberAfter(ctx: TenantContext, params: { studentProfileId: string; classGroupId: string; locale: string }): Promise<{ askNumber?: NumberToAsk }> {
+  if (!ctxCan(ctx, "student.manage")) return {};
+  const askNumber = await numberToAskFor(prisma, { centerId: ctx.center.id, ...params });
+  return askNumber ? { askNumber } : {};
 }
 
 /** Z4 — after a move committed with its add: the same hint as a change, plus how many classes they left. */

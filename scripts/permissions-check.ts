@@ -367,6 +367,8 @@ async function main() {
   checkBranchCreatePermission();
   checkDiscountPermissions();
   checkHoursPermission();
+  checkHomeworkPermission();
+  checkFollowUpPermission();
   checkWorkbookPermissions();
   await checkTeacherOnlyActions(centerA.id);
   await checkSupportMode(centerA.id, centerB.id);
@@ -495,6 +497,8 @@ async function checkSupportMode(centerId: string, otherCenterId: string) {
       "changeSessionHoursAction",
     ],
     "app/[locale]/(center)/reception/actions.ts": ["checkInAction"],
+    // ADD8: a name with a payment. Without one it is no money, and support may add it.
+    "app/[locale]/(center)/reception/fast/actions.ts": ["addFastNamesAction"],
     "app/[locale]/(center)/settlements/actions.ts": [
       "createSessionSettlementAction",
       "payAllForTeacherAction",
@@ -745,6 +749,57 @@ function checkHoursPermission() {
   for (const locale of ["en", "ar"]) {
     const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
     check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.session_hours_change));
+  }
+}
+
+// ── ADD1 (D-ADD1-4): Check homework ─────────────────────────────────────────
+
+/** OLD -> NEW (the ADD1 prompt): the permission lists gain "Check homework". */
+function checkHomeworkPermission() {
+  console.log("");
+  console.log("ADD1 — homework.check");
+  const action = "homework.check" as const;
+  const holders = (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check("OWNER and MANAGER hold it by baseline, nobody else", PERMISSIONS.includes(action) && holders.join() === "MANAGER,OWNER", holders.join());
+  check("RECEPTIONIST has the cell, off until an Owner switches it on", editableActionsFor("RECEPTIONIST").includes(action) && !can("RECEPTIONIST", action, {}) && can("RECEPTIONIST", action, { [action]: true }));
+  check(
+    "ACCOUNTANT and TEACHER never hold it, even with a stray stored row",
+    (["ACCOUNTANT", "TEACHER"] as const).every((role) => !can(role, action, { [action]: true }) && !editableActionsFor(role).includes(action)),
+  );
+  const read = (...path: string[]) => readSource(join(ROOT, ...path));
+  const actions = read("app", "[locale]", "(center)", "sessions", "homework-actions.ts");
+  check("The staff action checks it server-side before anything is written", actions.indexOf('"homework.check"') > 0 && actions.indexOf('"homework.check"') < actions.indexOf("checkNotebookHomework(prisma"));
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
+    check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.homework_check));
+  }
+}
+
+// ── ADD3 (D-ADD3-1): Follow up with students ────────────────────────────────
+
+/** OLD -> NEW (the ADD3 prompt): the permission lists and the center's menu gain "Follow up with students". */
+function checkFollowUpPermission() {
+  console.log("");
+  console.log("ADD3 — student.followUp");
+  const action = "student.followUp" as const;
+  const holders = (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check("OWNER, MANAGER and RECEPTIONIST hold it by baseline, nobody else", PERMISSIONS.includes(action) && holders.join() === "MANAGER,OWNER,RECEPTIONIST", holders.join());
+  check(
+    "an Owner can switch it off for a Manager and a Receptionist",
+    (["MANAGER", "RECEPTIONIST"] as const).every((role) => editableActionsFor(role).includes(action) && can(role, action, { [action]: true }) && !can(role, action, { [action]: false })),
+  );
+  check(
+    "ACCOUNTANT and TEACHER never hold it, even with a stray stored row",
+    (["ACCOUNTANT", "TEACHER"] as const).every((role) => !can(role, action, { [action]: true }) && !editableActionsFor(role).includes(action)),
+  );
+  const read = (...path: string[]) => readSource(join(ROOT, ...path));
+  const actions = read("app", "[locale]", "(center)", "contact-actions.ts");
+  check("Contacted checks it server-side before anything is written", actions.indexOf('"student.followUp"') > 0 && actions.indexOf('"student.followUp"') < actions.indexOf("markContacted(prisma"));
+  check("a phone is read behind the permission that shows it on the student's page", actions.indexOf('"student.manage"') > 0 && actions.indexOf('"student.manage"') < actions.indexOf("contactCard(prisma"));
+  check("the page and the menu ask for the same permission", read("app", "[locale]", "(center)", "follow-up", "page.tsx").includes('"student.followUp"') && CENTER_NAV.some((def) => def.labelKey === "followUp" && def.permission === action));
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read("messages", `${locale}.json`)) as { Settings: { permissions: { actions: Record<string, string> } } };
+    check(`The matrix names it in ${locale}`, Boolean(messages.Settings.permissions.actions.student_followUp));
   }
 }
 

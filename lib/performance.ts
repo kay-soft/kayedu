@@ -19,6 +19,8 @@
 
 export const PERFORMANCE_SESSIONS = 10;
 export const PERFORMANCE_RESULTS = 5;
+/** ADD1 (D-ADD1-9): the last pieces of notebook homework that were checked. A line of its own, in no average. */
+export const PERFORMANCE_NOTEBOOK = 10;
 
 export type MarkedStatus = "PRESENT" | "LATE" | "ABSENT";
 

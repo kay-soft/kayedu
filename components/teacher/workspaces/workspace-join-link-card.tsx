@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState } from "react";
+import { startTransition, useId, useState } from "react";
 import { Check, Copy, Link2, MessageCircle, Share2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -19,9 +19,34 @@ import { notify } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/format";
 import { joinLinkUrl, whatsAppShareUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKSPACE_JOIN_LINK_STATE, JOIN_LINK_DURATIONS } from "@/lib/validation/workspace-join-links";
+import { IDLE_WORKSPACE_JOIN_LINK_STATE, JOIN_LINK_DURATIONS, type WorkspaceJoinLinkActionState } from "@/lib/validation/workspace-join-links";
 
 export type JoinLinkView = { id: string; createdAt: string; expiresAt: string };
+
+type LinkAction = (state: WorkspaceJoinLinkActionState, formData: FormData) => Promise<WorkspaceJoinLinkActionState>;
+
+/** "Share registration link" on a workspace class or session: `JoinLinkCard` with the workspace's own actions. */
+export function WorkspaceJoinLinkCard({
+  workspaceId,
+  target,
+  ...rest
+}: {
+  workspaceId: string;
+  target: { classId: string } | { sessionId: string };
+  links: JoinLinkView[];
+  canShare: boolean;
+  timeZone: string;
+}) {
+  return (
+    <JoinLinkCard
+      kind={"classId" in target ? "class" : "session"}
+      place={{ workspaceId, ...target }}
+      create={createWorkspaceJoinLinkAction}
+      revoke={revokeWorkspaceJoinLinkAction}
+      {...rest}
+    />
+  );
+}
 
 /**
  * "Share registration link" on a workspace class or session (AA10, T33,
@@ -31,16 +56,23 @@ export type JoinLinkView = { id: string; createdAt: string; expiresAt: string };
  * work, each with **Revoke** (no premium needed — it only withdraws). The
  * server decides owner, premium, archive and "still open"; the token is
  * stored hashed and never comes back.
+ *
+ * ADD6: the same card for a teacher's class at a branch (`branchClass`), with
+ * that link's own actions. `place` is what both post beside the link.
  */
-export function WorkspaceJoinLinkCard({
-  workspaceId,
-  target,
+export function JoinLinkCard({
+  kind,
+  place,
+  create,
+  revoke,
   links,
   canShare,
   timeZone,
 }: {
-  workspaceId: string;
-  target: { classId: string } | { sessionId: string };
+  kind: "class" | "session" | "branchClass";
+  place: Record<string, string>;
+  create: LinkAction;
+  revoke: LinkAction;
   links: JoinLinkView[];
   canShare: boolean;
   timeZone: string;
@@ -48,10 +80,10 @@ export function WorkspaceJoinLinkCard({
   const t = useTranslations("WorkspaceJoinLinks");
   const tErrors = useTranslations("WorkspaceJoinLinks.errors");
   const locale = useLocale() === "en" ? "en" : "ar";
-  const [state, formAction, pending] = useGuardedActionState(createWorkspaceJoinLinkAction, IDLE_WORKSPACE_JOIN_LINK_STATE);
+  const [state, formAction, pending] = useGuardedActionState(create, IDLE_WORKSPACE_JOIN_LINK_STATE);
   const [copied, setCopied] = useState(false);
   const [origin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
-  const kind = "classId" in target ? "class" : "session";
+  const durationId = useId();
   const link = state.token ? joinLinkUrl(origin, locale, state.token) : null;
   const message = (key: string) => (tErrors.has(key) ? tErrors(key) : tErrors("generic"));
 
@@ -127,11 +159,12 @@ export function WorkspaceJoinLinkCard({
           }}
         >
           <input type="hidden" name="locale" value={locale} />
-          <input type="hidden" name="workspaceId" value={workspaceId} />
-          {"classId" in target ? <input type="hidden" name="classId" value={target.classId} /> : <input type="hidden" name="sessionId" value={target.sessionId} />}
-          <Field id={`join-duration-${workspaceId}`} label={t("duration")} className="sm:w-56">
+          {Object.entries(place).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
+          <Field id={durationId} label={t("duration")} className="sm:w-56">
             <Select
-              id={`join-duration-${workspaceId}`}
+              id={durationId}
               name="duration"
               defaultValue="7d"
               options={JOIN_LINK_DURATIONS.map((value) => ({ value, label: t(`durations.${value}`) }))}
@@ -159,7 +192,7 @@ export function WorkspaceJoinLinkCard({
                     until: formatDateTime(new Date(row.expiresAt), locale, timeZone),
                   })}
                 </span>
-                <RevokeJoinLinkButton workspaceId={workspaceId} linkId={row.id} target={target} />
+                <RevokeJoinLinkButton place={place} revoke={revoke} linkId={row.id} />
               </li>
             ))}
           </ul>
@@ -169,19 +202,11 @@ export function WorkspaceJoinLinkCard({
   );
 }
 
-function RevokeJoinLinkButton({
-  workspaceId,
-  linkId,
-  target,
-}: {
-  workspaceId: string;
-  linkId: string;
-  target: { classId: string } | { sessionId: string };
-}) {
+function RevokeJoinLinkButton({ place, revoke, linkId }: { place: Record<string, string>; revoke: LinkAction; linkId: string }) {
   const t = useTranslations("WorkspaceJoinLinks");
   const tErrors = useTranslations("WorkspaceJoinLinks.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(revokeWorkspaceJoinLinkAction, IDLE_WORKSPACE_JOIN_LINK_STATE);
+  const [state, formAction] = useGuardedActionState(revoke, IDLE_WORKSPACE_JOIN_LINK_STATE);
   useActionFeedback(state, { success: t("revoked"), error: (key) => (tErrors.has(key) ? tErrors(key) : tErrors("generic")) });
   return (
     <ConfirmAction
@@ -193,7 +218,7 @@ function RevokeJoinLinkButton({
       description={t("revokeDescription")}
       confirmLabel={t("revokeConfirm")}
       action={formAction}
-      fields={{ locale, workspaceId, linkId, ...target }}
+      fields={{ locale, linkId, ...place }}
     />
   );
 }

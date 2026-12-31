@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import {
   BanUserButton,
   EditUserButton,
+  LetAskAgainButton,
   ReleasePhoneButton,
   SignOutEverywhereButton,
   TemporaryPasswordControl,
@@ -354,6 +355,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                   />
                   {!isSelf ? (
                     <>
+                      {verifiesPhones && account.authId && (account.pendingPhone ?? account.phone) ? <LetAskAgainButton userId={account.id} name={name} /> : null}
                       {account.phone ? <ReleasePhoneButton userId={account.id} name={name} /> : null}
                       <SignOutEverywhereButton userId={account.id} name={name} />
                       {account.isPlatformAdmin ? null : account.authId ? (

@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient, Role, User } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:security` exercises this
 // module outside the Next.js runtime (same reasoning as lib/db/payments.ts).
+import { PARENT_TOPICS, TOPIC_SELECT, TOPIC_SINCE, type ParentTopic } from "../notifications/parent-topics.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
@@ -323,6 +324,20 @@ export async function setDefaultSubject(
   }
   await db.user.update({ where: { id: userId }, data: { defaultSubjectId: subjectId } });
   return { ok: true };
+}
+
+/**
+ * The four switches of Account → Family (ADD2, D-ADD2-3): what this person is
+ * told about their children. Their own row only, never audited (a preference),
+ * and it opens nothing. A switch that was already on keeps its moment; one
+ * switched on now starts now, so nothing from while it was off is told.
+ */
+export async function setParentTopics(db: Db, userId: string, on: Record<ParentTopic, boolean>, now: Date = new Date()): Promise<void> {
+  const row = await db.user.findUniqueOrThrow({ where: { id: userId }, select: TOPIC_SELECT });
+  await db.user.update({
+    where: { id: userId },
+    data: Object.fromEntries(PARENT_TOPICS.map((topic) => [TOPIC_SINCE[topic], on[topic] ? (row[TOPIC_SINCE[topic]] ?? now) : null])),
+  });
 }
 
 export type TeacherHistoryResult = { ok: true } | { ok: false; error: "forbidden" };

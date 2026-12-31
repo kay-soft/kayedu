@@ -22,6 +22,7 @@ import {
   describeMatch,
   resolveContact,
 } from "@/lib/db/identity";
+import { switchBringRightByStaff } from "@/lib/db/private-right";
 import { createTeacherMembership } from "@/lib/db/teacher-membership";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
 import { teacherDeleteBlockers } from "@/lib/db/students";
@@ -47,6 +48,7 @@ import {
   parseActionArgs,
   searchArgs,
 } from "@/lib/validation/action-args";
+import { staffBringSchema, type BringStudentsState } from "@/lib/validation/private-students";
 import { localDisplayName } from "@/lib/person-name";
 
 /**
@@ -357,6 +359,31 @@ export async function setTeacherActiveAction(
   revalidateTeacherList(locale);
   revalidateTeacherDetail(locale, teacher.id);
   return { status: "saved" };
+}
+
+/**
+ * ADD6 (D-ADD6-2) — let this teacher bring private students to the branch, or
+ * stop, without a request (`teacher.manage`). On needs an active teacher with
+ * premium now; a request that waits is answered with it. The students already
+ * here are not touched either way.
+ */
+export async function setBringRightAction(_state: BringStudentsState, formData: FormData): Promise<BringStudentsState> {
+  const scope = await teacherScope();
+  if (isPickBranch(scope)) return { error: "pickBranch" };
+  if (!scope) return { error: "forbidden" };
+  const parsed = staffBringSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, membershipId, on } = parsed.data;
+  const result = await switchBringRightByStaff(prisma, {
+    centerId: scope.ctx.center.id,
+    membershipId,
+    on,
+    actorUserId: scope.ctx.user.id,
+  });
+  if (!result.ok) return { error: result.error };
+  revalidateTeacherDetail(locale, membershipId);
+  revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+  return { status: on ? "switchedOn" : "switchedOff" };
 }
 
 // ── Delete ─────────────────────────────────────────────────────────────────

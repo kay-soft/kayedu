@@ -8,12 +8,15 @@ import { AttendanceControl } from "@/components/center/attendance-control";
 import { MethodRecord, type ChangeMethodScope } from "@/components/center/change-method";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
+import { EntryQuestionStep } from "@/components/shared/entry-question-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,6 +77,9 @@ const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" }
  * sold on the payment's own transaction, and the answer names what was sold
  * (each code shown once, to the seller) and what had run out. A refused
  * workbook part records nothing and says why.
+ *
+ * ADD5 (D-ADD5-6): when a student did not do what the session requires, the
+ * question takes the Check in button's place on their own row.
  */
 export function WorkspaceSessionRoster({
   workspaceId,
@@ -86,6 +92,7 @@ export function WorkspaceSessionRoster({
   extraFields,
   canCheckIn = true,
   canPay = true,
+  canContact = false,
   offers = [],
   methods,
   timeZone,
@@ -102,6 +109,8 @@ export function WorkspaceSessionRoster({
   extraFields?: Record<string, string>;
   canCheckIn?: boolean;
   canPay?: boolean;
+  /** ADD3 (D-ADD3-7): Contact on each student, for the workspace's own teacher — never on an assistant's page. */
+  canContact?: boolean;
   /** Z8 — the workbooks this session offers ("Bought …" on Record payment). */
   offers?: WorkbookOffer[];
   /** BUG1B — the workspace's active methods; with its one hidden Cash, only a "Not recorded" row can change. */
@@ -126,6 +135,7 @@ export function WorkspaceSessionRoster({
           extraFields={extraFields}
           canCheckIn={canCheckIn}
           canPay={canPay}
+          canContact={canContact}
           offers={offers}
           methods={methods}
           timeZone={timeZone}
@@ -145,6 +155,7 @@ function RosterRow({
   extraFields,
   canCheckIn,
   canPay,
+  canContact,
   offers,
   methods,
   timeZone,
@@ -158,6 +169,7 @@ function RosterRow({
   extraFields?: Record<string, string>;
   canCheckIn: boolean;
   canPay: boolean;
+  canContact: boolean;
   offers: WorkbookOffer[];
   methods: PaymentMethodOption[];
   timeZone: string;
@@ -184,7 +196,9 @@ function RosterRow({
     setRefundOpen(action === "refund");
   }, []);
   useMoneyRowLink(row.studentProfileId, rowRef, openMoneyForm);
-  const [checkInState, checkInAction] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
+  const [checkInState, checkInAction, checkInPending] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
+  const [dismissed, setDismissed] = useState<object | null>(null);
+  const entry = checkInState.entryWarning && dismissed !== checkInState ? checkInState.entryWarning : null;
   const [attendanceState, attendanceAction, attendancePending] = useGuardedActionState(
     async (previous: WorkspaceSessionActionState, formData: FormData) => {
       const next = await actions.setAttendance(previous, formData);
@@ -238,21 +252,37 @@ function RosterRow({
           </p>
         </div>
         {/* The status is always a word (never colour alone); "Not arrived" and "Not checked in" are neutral. */}
-        <Badge variant={checkedIn && row.status ? STATUS_VARIANT[row.status] : "neutral"} className="shrink-0">
-          {statusLabel}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-1">
+          <Badge variant={checkedIn && row.status ? STATUS_VARIANT[row.status] : "neutral"} className="shrink-0">
+            {statusLabel}
+          </Badge>
+          {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={name} place={{ kind: "session", sessionId }} icon className="-my-1.5 -me-1.5" /> : null}
+        </div>
       </div>
 
       {attendanceLive && !checkedIn && (row.enrolled || row.booked) ? (
         <form action={checkInAction}>
           {studentFields}
-          <SubmitButton className="h-11 w-full px-4 sm:w-auto">
-            <LogIn className="size-4" aria-hidden />
-            {tRoster("checkIn")}
-          </SubmitButton>
+          {entry ? (
+            <EntryQuestionStep
+              name={name}
+              question={entry}
+              pending={checkInPending}
+              asSubmit
+              takeFocus
+              onCancel={() => setDismissed(checkInState)}
+            />
+          ) : (
+            <SubmitButton className="h-11 w-full px-4 sm:w-auto">
+              <LogIn className="size-4" aria-hidden />
+              {tRoster("checkIn")}
+            </SubmitButton>
+          )}
         </form>
       ) : null}
-      {checkInState.error ? <FormMessage>{tErrors(checkInState.error)}</FormMessage> : null}
+      {/* ADD5 (D-ADD5-8): said for as long as it is true, so a second person at the door reads it too. */}
+      {row.notLetIn && !entry ? <NotLetInNote type={row.notLetIn} /> : null}
+      {checkInState.error && !checkInState.entryWarning ? <FormMessage>{tErrors(checkInState.error)}</FormMessage> : null}
 
       {attendanceLive && checkedIn && row.status ? (
         <div className="flex flex-col gap-2">

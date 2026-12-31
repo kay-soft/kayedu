@@ -1,7 +1,7 @@
 import { SessionNotesCard } from "@/components/center/session-notes-card";
 import { newStudentOptions } from "@/lib/new-student-prefill";
 import { notFound } from "next/navigation";
-import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
+import { Clock, DoorOpen, Lock, Printer, Users, Zap } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { cancelBookingAction } from "@/app/[locale]/(center)/approvals/actions";
@@ -10,6 +10,8 @@ import { AddAttendeeSearch } from "@/app/[locale]/(center)/sessions/[id]/add-att
 import { BookedNotArrived, type BookedStudent } from "@/app/[locale]/(center)/sessions/[id]/booked-not-arrived";
 import { DeleteSessionButton } from "@/app/[locale]/(center)/sessions/[id]/delete-session-button";
 import { MethodRecord } from "@/components/center/change-method";
+import { FastNames } from "@/components/center/fast-names";
+import { ContactListCard } from "@/components/student-contact/contact-list-card";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
@@ -22,6 +24,13 @@ import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-c
 import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
+import { checkHomeworkAsStaffAction } from "@/app/[locale]/(center)/sessions/homework-actions";
+import { CheckHomeworkCard } from "@/components/shared/notebook-cards";
+import { homeworkToCheck } from "@/lib/db/notebook-homework";
+import { privateLabels, privateStudentsAmong } from "@/lib/db/private-label";
+import { notLetInAt } from "@/lib/db/required-entry";
+import { studentsToTell } from "@/lib/db/student-contact";
+import { centreReadFloor } from "@/lib/db/visibility";
 import { DetailRow } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
@@ -41,10 +50,13 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { examLines, sessionOpenExams } from "@/lib/db/session-exams";
 import { pricePerStudent, sessionHoursView } from "@/lib/db/session-hours";
 import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
 import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
+import { validateReceptionSession } from "@/lib/db/reception";
+import { fastNameRow } from "@/lib/fast-name-rows";
 import { singleMethod } from "@/lib/method-correction";
 import { PaidWithText } from "@/components/shared/paid-with-text";
 import { isOptionalSession } from "@/lib/session-kinds";
@@ -136,7 +148,7 @@ export default async function SessionDetailPage({
   const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
   const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
   const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf, openExams, notLetIn] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session, timeZone),
@@ -172,6 +184,10 @@ export default async function SessionDetailPage({
       ),
       offersMethodChange(ctx, "payment"),
     ),
+    // FIX1 — when its online exam is open, for Change hours: the times alone (D-W11).
+    canChangeHours ? sessionOpenExams(prisma, ctx.center.id, session.id, new Date(), { drafts: false }) : Promise.resolve([]),
+    // ADD5 (D-ADD5-8): who came and was not let in — the reason, never more (D-ADD5-11).
+    notLetInAt(prisma, ctx.center.id, session.id),
   ]);
   const settledBy = settlementRow?.state === "settled" ? settlementRow.settlement : null;
   const [saleMethods, settledMethods] = await Promise.all([
@@ -245,6 +261,18 @@ export default async function SessionDetailPage({
 
   const rosterMap = new Map<string, RosterRowData>();
 
+  // ADD6 (D-ADD6-4): of a teacher's private students here, whose they are.
+  const privateOf = await privateLabels(
+    prisma,
+    ctx.center.id,
+    [
+      ...expectedEnrollments.map((enrollment) => enrollment.studentProfile),
+      ...session.attendees.flatMap((attendee) => attendee.studentProfile ?? []),
+      ...bookedProfiles,
+    ],
+    locale,
+  );
+
   // AA9 (T1): what the confirm panel shows under a name — set below on the
   // rows that can still be checked in (no photo any more, T7).
   const factsByStudentId = new Map<string, StudentFacts>();
@@ -259,7 +287,8 @@ export default async function SessionDetailPage({
     },
     enrolled: boolean,
   ): RosterRowData => {
-    factsByStudentId.set(studentProfileId, studentFacts(locale, profile));
+    const teachers = privateOf.get(studentProfileId);
+    factsByStudentId.set(studentProfileId, studentFacts(locale, profile, { privateOf: teachers }));
     const attendee = attendeeByStudentId.get(studentProfileId);
     // The row's payment is its active one — neither voided nor refunded (T5:
     // a refund frees the slot, so a student checked in again pays anew). A
@@ -274,6 +303,7 @@ export default async function SessionDetailPage({
       name: localDisplayName(profile, profile.user, locale),
       altName: otherLanguageName(localPersonName(profile, profile.user), locale),
       studentCode: profile.studentCode,
+      privateOf: teachers?.teachers,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
       enrolled,
@@ -292,6 +322,7 @@ export default async function SessionDetailPage({
           }
         : null,
       consecutiveAbsences: 0,
+      notLetIn: notLetIn.get(studentProfileId) ?? null,
       workbooks: workbookSalesByStudent.get(studentProfileId) ?? [],
     };
   };
@@ -311,6 +342,12 @@ export default async function SessionDetailPage({
   }
 
   const roster = [...rosterMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+  // ADD8 (D-ADD8-5) — who came by a name alone, in the order typed: a group of its own, never on the roster.
+  const fastNames = session.attendees
+    .flatMap(({ id: attendeeId, fastName, payments }) => (fastName && !fastName.removedAt ? [{ ...fastName, attendeeId, payments }] : []))
+    .sort((a, b) => a.addedAt.getTime() - b.addedAt.getTime() || a.formId.localeCompare(b.formId) || a.position - b.position)
+    .map((record) => fastNameRow(record, paymentMethodsOf));
 
   // F6 — "Booked — not arrived": a CONFIRMED booking with no roster row yet.
   // A student who has since enrolled is on the roster already and not listed.
@@ -376,6 +413,16 @@ export default async function SessionDetailPage({
   // day, book or enrol — never on a one-time session (it has no class).
   const canAdd = future ? canSearch && session.classGroupId !== null && (canBook || canEnrol) : canCheckIn;
   const canRecordPayment = ctxCan(ctx, "payment.record");
+  // ADD8 — Fast attendance opens from here by the desk's own rule: the session can take a check-in now.
+  const canAddNames = canCheckIn && canRecordPayment && !rosterReadOnly;
+  const fastAttendanceOpen =
+    canAddNames &&
+    (await validateReceptionSession(prisma, {
+      centerId: ctx.center.id,
+      sessionId: session.id,
+      timeZone: centreTimeZone(ctx.settings),
+      now: new Date(),
+    })).ok;
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
@@ -399,6 +446,7 @@ export default async function SessionDetailPage({
   // be on the page before the panel opens — nothing is fetched on click. Only
   // rows that can still be checked in, and the search candidates, get one.
   const candidateRows = canAdd && !rosterReadOnly ? (candidateProfiles ?? []) : [];
+  const candidatePrivateOf = await privateLabels(prisma, ctx.center.id, candidateRows, locale);
   const canCheckInHere = canCheckIn && !rosterReadOnly;
   // T7 — cancelling a booked no-show is the same gate as confirming it.
   const canCancelBooking = ctxCan(ctx, "approvals.manage") && !rosterReadOnly;
@@ -413,7 +461,7 @@ export default async function SessionDetailPage({
       studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
-      facts: studentFacts(locale, profile),
+      facts: studentFacts(locale, profile, { privateOf: candidatePrivateOf.get(profile.id) }),
     }),
   );
   const bookedNotArrived = notArrivedProfiles.map(
@@ -422,9 +470,11 @@ export default async function SessionDetailPage({
       studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
-      facts: canCheckInHere ? studentFacts(locale, profile) : null,
+      privateOf: privateOf.get(profile.id)?.teachers,
+      facts: canCheckInHere ? studentFacts(locale, profile, { privateOf: privateOf.get(profile.id) }) : null,
     }),
   );
+  const tFast = await getTranslations("FastAttendance");
   const tClosure = await getTranslations("Sessions.closure");
   const tEnd = await getTranslations("Sessions.endSession");
 
@@ -435,6 +485,7 @@ export default async function SessionDetailPage({
   // BUG2 (note 3): a revision's online booking can be changed until it starts.
   const canChangeBooking = canReschedule && isOptionalSession(session) && displayStatus === "SCHEDULED";
   const hasActions =
+    fastAttendanceOpen ||
     canEnd ||
     canDelete ||
     canSetSessionDiscount ||
@@ -451,6 +502,7 @@ export default async function SessionDetailPage({
     ),
     canVoid,
     canChangeCut: canChangeHours && priced && !moneyReadOnly(ctx),
+    exams: examLines(openExams, session, timeZone, locale),
   });
 
   const receiptCard = (
@@ -481,6 +533,7 @@ export default async function SessionDetailPage({
             unpaid={receipt.unpaid}
             discounts={receipt.discounts}
             workbooks={receipt.workbooks}
+            fastNames={receipt.fastNames}
             showOpenNote={!closed && !rosterReadOnly}
           />
         }
@@ -549,6 +602,28 @@ export default async function SessionDetailPage({
 
   // BUG5 (note 28): both of the teacher's notes, to read — only the teacher writes them.
   const noteCard = <SessionNotesCard forStudents={session.studentNote} forBranch={session.description} />;
+  // ADD1 (D-ADD1-4): "Check homework" — the session before's, inside the branch's window. Staff never write it.
+  const homework = ctxCan(ctx, "homework.check")
+    ? await homeworkToCheck(prisma, ctx.center.id, session.id, { floor: centreReadFloor(ctx), now: new Date() })
+    : null;
+  const homeworkCard = homework ? (
+    <CheckHomeworkCard check={homework} action={checkHomeworkAsStaffAction} hidden={{ sessionId: session.id }} />
+  ) : null;
+  // ADD3: Contact is for whoever may see a student's phone. No number is on this page or in what it sends.
+  const canContact = ctxCan(ctx, "student.manage");
+  const tFollowUp = await getTranslations("FollowUp");
+  const toTell = canContact
+    ? await studentsToTell(prisma, { centerId: ctx.center.id, sessionId: session.id, floor: centreReadFloor(ctx), zone: centreTimeZone(ctx.settings), now: new Date(), locale })
+    : null;
+  const absent =
+    canContact && closed
+      ? roster.filter((row) => row.status === "ABSENT" && !row.notArrived).map((row) => ({ id: row.studentProfileId, name: row.name, studentCode: row.studentCode }))
+      : [];
+  // ADD6: a teacher's private student on these lists is the teacher's to tell.
+  const contactPrivateOf = await privateStudentsAmong(prisma, ctx.center.id, [...(toTell?.students ?? []), ...absent].map((row) => row.id), locale);
+  const withPrivate = (rows: readonly { id: string; name: string; studentCode: string }[]) =>
+    rows.map((row) => ({ ...row, privateOf: contactPrivateOf.get(row.id)?.teachers }));
+  const ownOf = (rows: readonly { id: string }[]) => rows.filter((row) => !contactPrivateOf.has(row.id)).length;
   // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
   const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
@@ -600,6 +675,12 @@ export default async function SessionDetailPage({
         action={
           hasActions ? (
             <ActionBar inHeader>
+              {fastAttendanceOpen ? (
+                <LinkButton href={`${ROUTES.centerFastAttendance}?session=${encodeURIComponent(session.id)}`}>
+                  <Zap className="size-4" aria-hidden />
+                  {tFast("open")}
+                </LinkButton>
+              ) : null}
               {canEnd ? <EndSessionButton sessionId={session.id} /> : null}
               <SessionLifecycleActions
                 sessionId={session.id}
@@ -677,6 +758,32 @@ export default async function SessionDetailPage({
         </div>
       ) : null}
 
+      {/* ADD3 (D-ADD3-9): whom to tell that it is cancelled or moved, and once it is closed, who was absent. */}
+      {toTell && toTell.students.length > 0 ? (
+        <ContactListCard
+          title={tFollowUp("tell.title", { count: formatNumber(toTell.students.length, locale) })}
+          description={
+            toTell.change.kind === "sessionMoved"
+              ? tFollowUp("tell.moved", { date: formatDay(toTell.change.newDate, locale), time: formatTime(toTell.change.newTime, locale) })
+              : tFollowUp("tell.cancelled")
+          }
+          sessionId={session.id}
+          students={withPrivate(toTell.students)}
+          moreLabel={tFollowUp("more", { count: formatNumber(ownOf(toTell.students), locale) })}
+          apartLabel={tFollowUp("apart")}
+        />
+      ) : null}
+      {absent.length > 0 ? (
+        <ContactListCard
+          title={tFollowUp("absent.title", { count: formatNumber(absent.length, locale) })}
+          description={tFollowUp("absent.description")}
+          sessionId={session.id}
+          students={withPrivate(absent)}
+          moreLabel={tFollowUp("more", { count: formatNumber(ownOf(absent), locale) })}
+          apartLabel={tFollowUp("apart")}
+        />
+      ) : null}
+
       {/* Z15 (D-Z15) — the roster is a full-width card grid (1 / 2 / 3 columns), so it
           sits in `top`, above the columns; the receipt (the record, with its own
           tiles and tables) takes the wide column and the facts the narrow one.
@@ -712,12 +819,14 @@ export default async function SessionDetailPage({
               discount={discountSetup}
               workbookOffers={purchaseOffers}
               canVoidWorkbook={canSellWorkbooks}
+              canContact={canContact}
               timeZone={timeZone}
             />
 
             <BookedNotArrived
               students={bookedNotArrived}
               canCheckIn={canCheckInHere}
+              contactSessionId={canContact ? session.id : undefined}
               cancelAction={canCancelBooking ? cancelBookingAction : undefined}
             />
 
@@ -770,15 +879,38 @@ export default async function SessionDetailPage({
             )}
           </DetailCard>
           </BranchWorkbookScope>
+          {/* ADD8 — absent when nobody came this way: most sessions have none. */}
+          {fastNames.length > 0 ? (
+            <DetailCard title={tFast("list.title", { count: fastNames.length })} description={tFast("list.description")}>
+              <FastNames
+                rows={fastNames}
+                rights={{
+                  rename: canAddNames,
+                  remove: ctxCan(ctx, "attendance.correct"),
+                  recordPayment: canRecordPayment,
+                  void: ctxCan(ctx, "payment.void"),
+                  refund: ctxCan(ctx, "payment.refund"),
+                }}
+                paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
+                discount={discountSetup}
+                readOnly={rosterReadOnly}
+                timeZone={timeZone}
+              />
+            </DetailCard>
+          ) : null}
           </SessionCheckInProvider>
         }
         // UI1: while a session is open its receipt is short, so the note joins the wide
         // column and the two end closer; a closed one has the long list of payments.
         main={
           rosterReadOnly ? (
-            receiptCard
+            <>
+              {receiptCard}
+              {homeworkCard}
+            </>
           ) : (
             <>
+              {homeworkCard}
               {receiptCard}
               {noteCard}
             </>

@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn } from "@prisma/client";
+import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn, SessionStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:reception` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
@@ -22,10 +22,12 @@ import {
   sessionDiscountView,
   type SessionDiscountView,
 } from "./discounts.ts";
+import { examLines, openExamsOf } from "./session-exams.ts";
 import { sessionHoursView } from "./session-hours.ts";
 import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { inIdOrder, studentMatches } from "./people-search.ts";
+import { privateLabels } from "./private-label.ts";
 import { localDisplayName } from "../person-name.ts";
 import { studentFacts, studentFactsInclude, type StudentFacts } from "../student-facts.ts";
 
@@ -140,6 +142,8 @@ export async function loadReceptionSessions(
       originalStartTime: true,
       classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
       _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
+      // FIX1 — when its online exam is open: Overtime does not move it. The times alone (D-W11).
+      assessments: openExamsOf(now, { drafts: false }),
     },
   });
   if (rows.length === 0) return [];
@@ -202,6 +206,7 @@ export async function loadReceptionSessions(
                 canVoid: permissions.hours.voidPayments,
                 // Nothing to cut on a free session.
                 canChangeCut: permissions.hours.cut && row.priceSnapshot > 0,
+                exams: examLines(row.assessments, row, row.timezone ?? timeZone, locale),
               }),
               slot: {
                 teacherId: row.teacherId,
@@ -255,6 +260,10 @@ export type ReceptionSessionCheck =
         gradeId: string | null;
         /** BUG3: with the grade, what a student being added is checked against. */
         educationSystemId: string | null;
+        /** ADD5: with the rest above, what "required to enter" asks about this session. */
+        status: SessionStatus;
+        rescheduledToId: string | null;
+        timezone: string | null;
       };
     }
   | { ok: false; reason: ReceptionSessionRefusal };
@@ -321,6 +330,9 @@ export async function validateReceptionSession(
       teacherId: row.teacherId,
       classGroupId: row.classGroupId,
       kind: row.kind,
+      status: row.status,
+      rescheduledToId: row.rescheduledToId,
+      timezone: zone,
       priceSnapshot: row.priceSnapshot,
       gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
       educationSystemId: row.classGroup ? row.classGroup.educationSystemId : row.educationSystemId,
@@ -357,15 +369,17 @@ const MAX_CANDIDATES = 8;
 
 type StudentRow = Prisma.StudentProfileGetPayload<{ include: ReturnType<typeof studentFactsInclude> }>;
 
-function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
-  return {
+/** What the desk shows of the students it found. ADD6: of a teacher's private student, whose they are and who contacts them. */
+export async function toReceptionStudents(db: Db, centerId: string, rows: readonly StudentRow[], locale: string): Promise<ReceptionStudent[]> {
+  const labels = await privateLabels(db, centerId, rows, locale);
+  return rows.map((row) => ({
     id: row.id,
     userId: row.userId,
     name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
-    facts: studentFacts(locale, row),
+    facts: studentFacts(locale, row, { privateOf: labels.get(row.id) }),
     active: row.active,
-  };
+  }));
 }
 
 /**
@@ -387,8 +401,8 @@ export async function resolveStudentInput(
   const byCode = (studentCode: string) =>
     db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentFactsInclude(centerId) });
 
-  const one = (row: StudentRow): ResolveStudentResult => {
-    const student = toReceptionStudent(row, params.locale);
+  const one = async (row: StudentRow): Promise<ResolveStudentResult> => {
+    const [student] = await toReceptionStudents(db, centerId, [row], params.locale);
     return student.active ? { kind: "student", student } : { kind: "inactive", student };
   };
 
@@ -402,7 +416,7 @@ export async function resolveStudentInput(
     );
     if (rows.length === 0) return { kind: "notFound" };
     if (rows.length === 1) return one(rows[0]);
-    return { kind: "candidates", students: rows.map((row) => toReceptionStudent(row, params.locale)) };
+    return { kind: "candidates", students: await toReceptionStudents(db, centerId, rows, params.locale) };
   };
 
   switch (parsed.kind) {

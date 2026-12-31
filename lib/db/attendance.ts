@@ -15,8 +15,7 @@ import {
   resolveLateThreshold,
   sessionOpenDay,
 } from "../scheduling.ts";
-import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
-import { periodCovers, sessionStartsAt } from "../expected-at.ts";
+import { absencesInARow, EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { applyAttendanceChange } from "./attendance-change.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
@@ -200,6 +199,8 @@ export async function createAttendance(
   // data-modifying CTE, so the roster row and the link commit together or not
   // at all, still in one round trip. A booking changes nothing else: the row
   // is a drop-in exactly as before, at the same price.
+  //
+  // ADD5 (D-ADD5-7): and it stamps an earlier "Not let in" as over, the same way.
   const openOnly = options.historicalBackfill ? Prisma.empty : Prisma.sql`AND s."closedAt" IS NULL`;
   const inserted = await db.$queryRaw<SessionAttendee[]>`
     WITH ins AS (
@@ -222,6 +223,13 @@ export async function createAttendance(
         AND b."studentId" = sp."userId" AND b."status" = 'CONFIRMED'
         AND b."sessionAttendeeId" IS NULL
       RETURNING b."id"
+    ), came AS (
+      UPDATE "SessionEntryDecision" d
+      SET "cameInAt" = CURRENT_TIMESTAMP
+      FROM ins
+      WHERE d."centerId" = ins."centerId" AND d."sessionId" = ins."sessionId"
+        AND d."studentProfileId" = ins."studentProfileId" AND d."cameInAt" IS NULL
+      RETURNING d."id"
     )
     SELECT * FROM ins`;
   if (inserted[0]) return inserted[0];
@@ -517,9 +525,9 @@ export async function consecutiveAbsenceCount(
   fromDate: Date | null = null,
 ): Promise<number> {
   // Z4 (D-Z04): the streak counts only the enrolment's current period — the
-  // sessions from its `activeSince` on (`periodCovers`, lib/expected-at.ts).
-  // A rejoin starts a fresh streak; absences from before the gap stay on
-  // record but are not "in a row" with the new ones.
+  // sessions from its `activeSince` on. A rejoin starts a fresh streak;
+  // absences from before the gap stay on record but are not "in a row" with the
+  // new ones. The rule is `absencesInARow`, the Follow up page's too (ADD3).
   const [enrolment, settings] = await Promise.all([
     db.enrollment.findFirst({
       where: { centerId, classGroupId, studentProfileId },
@@ -527,11 +535,12 @@ export async function consecutiveAbsenceCount(
     }),
     db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
-  const centreZone = settings?.timezone ?? DEFAULT_TIMEZONE;
+  // ADD5 (D-ADD5-8): they came and were not let in — neither absent nor present here.
   const rows = await db.sessionAttendee.findMany({
     where: {
       centerId,
       studentProfileId,
+      notLetIn: null,
       session: { classGroupId, date: { lte: uptoDate, ...(fromDate ? { gte: fromDate } : {}) } },
       ...EXCLUDE_DROP_IN_NO_SHOWS,
     },
@@ -539,17 +548,5 @@ export async function consecutiveAbsenceCount(
     select: { attendanceStatus: true, session: { select: { date: true, startTime: true, timezone: true } } },
     take: 50,
   });
-
-  let count = 0;
-  for (const row of rows) {
-    if (
-      enrolment &&
-      !periodCovers(enrolment.activeSince, sessionStartsAt(row.session, row.session.timezone ?? centreZone))
-    ) {
-      break;
-    }
-    if (row.attendanceStatus !== "ABSENT") break;
-    count++;
-  }
-  return count;
+  return absencesInARow(rows, enrolment?.activeSince ?? null, settings?.timezone ?? DEFAULT_TIMEZONE);
 }

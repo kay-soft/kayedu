@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AssessmentType } from "@prisma/client";
 import { AlertTriangle, ArrowLeftRight, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -30,9 +31,12 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
+import { PrivateStudentBadge } from "@/components/center/private-student";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { MethodCorrections } from "@/components/shared/method-corrections";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,6 +79,8 @@ export type RosterRowData = {
   /** The name in the other language — found by, never shown. */
   altName: string;
   studentCode: string;
+  /** ADD6: a teacher's private student: whose. The branch has no contact for them. */
+  privateOf?: string[];
   isDropIn: boolean;
   /** F6 — this drop-in's check-in fulfilled an online booking: "Booked" instead of Drop-in. */
   booked?: boolean;
@@ -102,6 +108,8 @@ export type RosterRowData = {
     method: RowMethod;
   } | null;
   consecutiveAbsences: number;
+  /** ADD5 (D-ADD5-8): came, and was not let in: what it was about. Null when they came in, or never came. */
+  notLetIn: AssessmentType | null;
   /** Y14 — this student's non-voided workbook sales at this session: the book badge and their Void. */
   workbooks: { saleId: string; workbookId: string; title: string; unitPrice: number; quantity: number; amount: number; method: RowMethod }[];
 };
@@ -170,6 +178,7 @@ export function SessionRoster({
   discount,
   workbookOffers = [],
   canVoidWorkbook = false,
+  canContact,
   timeZone,
 }: {
   sessionId: string;
@@ -189,6 +198,8 @@ export function SessionRoster({
   workbookOffers?: WorkbookOffer[];
   /** Y14 — `workbook.sell` on a session that is still open: a sale's Void on its row. */
   canVoidWorkbook?: boolean;
+  /** ADD3 — `student.manage`, which shows a student's phone: a Contact button on every card. */
+  canContact: boolean;
   /** The session's, for when a method was corrected. */
   timeZone: string;
 }) {
@@ -260,6 +271,7 @@ export function SessionRoster({
               discount={discount}
               workbookOffers={workbookOffers}
               canVoidWorkbook={canVoidWorkbook && !readOnly}
+              canContact={canContact}
               timeZone={timeZone}
             />
           ))}
@@ -294,6 +306,7 @@ function AttendeeRow({
   discount,
   workbookOffers,
   canVoidWorkbook,
+  canContact,
   timeZone,
 }: {
   sessionId: string;
@@ -308,6 +321,7 @@ function AttendeeRow({
   discount?: PaymentDiscountSetup;
   workbookOffers: WorkbookOffer[];
   canVoidWorkbook: boolean;
+  canContact: boolean;
   timeZone: string;
 }) {
   const t = useTranslations("Sessions.roster");
@@ -445,6 +459,7 @@ function AttendeeRow({
             {row.isDropIn ? (
               <Badge variant="info">{row.booked ? t("booked") : t("dropIn")}</Badge>
             ) : null}
+            {row.privateOf ? <PrivateStudentBadge teachers={row.privateOf} /> : null}
             {/* Y14 — bought a workbook here; the titles are in its accessible name. */}
             {row.workbooks.length > 0 ? (
               <Badge
@@ -465,6 +480,16 @@ function AttendeeRow({
             ) : null}
           </p>
         </div>
+
+        {canContact && !row.privateOf ? (
+          <ContactButton
+            studentProfileId={row.studentProfileId}
+            name={row.name}
+            place={{ kind: "session", sessionId }}
+            icon
+            className="-my-1 md:size-9"
+          />
+        ) : null}
 
         {showCheckIn ? (
           // Opens the confirm panel; nothing is written until its confirm button.
@@ -622,6 +647,7 @@ function AttendeeRow({
       </div>
       {row.payment ? <MethodCorrections corrections={row.payment.method.corrections} timeZone={timeZone} /> : null}
 
+      {row.notLetIn ? <NotLetInNote type={row.notLetIn} /> : null}
       {row.consecutiveAbsences >= 2 ? (
         <p className="flex items-start gap-1.5 text-xs text-warning-fg">
           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />

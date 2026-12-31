@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, Undo2 } from "lucide-react";
+import { CalendarClock, DoorOpen, Undo2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   extendAssessmentAction,
+  setRequiredAction,
   unpublishAssessmentAction,
 } from "@/app/[locale]/(teacher)/teacher/assessments/publish-actions";
 import {
   assistantExtendAssessmentAction,
+  assistantSetRequiredAction,
   assistantUnpublishAssessmentAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -54,7 +56,39 @@ export function UnpublishAssessment({ centerId, assessmentId, surface = TEACHER_
   );
 }
 
-/** A later closing time or deadline: the only change allowed once students have started (D-W08). */
+/**
+ * ADD5 (D-ADD5-1): "Required to enter the next session" on a published one. One
+ * button that says what it will do; the card around it says what is true now.
+ */
+export function RequiredSwitch({ centerId, assessmentId, on, surface = TEACHER_SURFACE }: Identity & { on: boolean }) {
+  const t = useTranslations("TeacherAssessments.required");
+  const tErrors = useTranslations("TeacherAssessments.errors");
+  const locale = useLocale();
+  const [state, action] = useGuardedActionState(
+    surface.kind === "assistant" ? assistantSetRequiredAction : setRequiredAction,
+    IDLE_ASSESSMENT_STATE,
+  );
+  useActionFeedback(state, { success: (status) => t(status === "requiredOn" ? "doneOn" : "doneOff") });
+
+  return (
+    <form action={action} className="flex flex-col gap-2">
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="centerId" value={centerId} />
+      <input type="hidden" name="assessmentId" value={assessmentId} />
+      <input type="hidden" name="required" value={on ? "off" : "on"} />
+      {Object.entries(surfaceFields(surface)).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+      <SubmitButton variant="outline" className="self-start">
+        <DoorOpen className="size-4" aria-hidden />
+        {t(on ? "turnOff" : "turnOn")}
+      </SubmitButton>
+      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+    </form>
+  );
+}
+
+/** A later closing time or deadline: with `RequiredSwitch`, the only change allowed once students have started (D-W08). */
 export function ExtendAssessment({
   centerId,
   assessmentId,

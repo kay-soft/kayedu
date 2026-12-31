@@ -63,6 +63,8 @@ export function studentListSelect(centerId: string) {
     userId: true,
     studentCode: true,
     active: true,
+    // ADD6: a teacher's private student — the page then asks whose (`lib/db/private-label.ts`).
+    privateAt: true,
     firstName: true,
     lastName: true,
     firstNameAr: true,
@@ -103,24 +105,6 @@ export const TEACHER_LIST_SELECT = {
   email: true,
   user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
 } satisfies Prisma.MembershipSelect;
-
-/**
- * Money and attendance history are append-only (CLAUDE.md rule 2), so a
- * student who has ever been on a roster is deactivated, never deleted. D-W31:
- * the same for a student with an exam or homework attempt, which the delete
- * would otherwise take with it.
- */
-export async function studentDeleteBlockers(
-  db: ScopedDb,
-  studentProfileId: string,
-): Promise<number> {
-  const [attendees, payments, attempts] = await Promise.all([
-    db.attendees.count({ studentProfileId }),
-    db.payments.count({ studentProfileId }),
-    db.assessmentAttempts.countForStudent(studentProfileId),
-  ]);
-  return attendees + payments + attempts;
-}
 
 /**
  * A teacher who already carries classes or sessions here is deactivated, not

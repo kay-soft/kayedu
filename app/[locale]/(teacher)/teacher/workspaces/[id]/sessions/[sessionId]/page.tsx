@@ -1,5 +1,11 @@
 import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher)/teacher/sessions/homework-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { RequiredCard } from "@/components/teacher/required-card";
+import { requiredAtSession } from "@/lib/db/required-entry";
+import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
@@ -40,6 +46,7 @@ import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
+import { examLines, sessionOpenExams } from "@/lib/db/session-exams";
 import { workspaceCan } from "@/lib/db/workspaces";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
@@ -122,7 +129,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const mayChangeMethod = writable && workspaceCan(ctx, "workspace.payments.manage");
   const canSellWorkbooks = mayChangeMethod && !readOnly && sessionToday;
-  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks] = await Promise.all([
+  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks, openExams] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
     offeredWorkbooks(prisma, centerId, session),
@@ -131,6 +138,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
     // AA10 (T33): the session's registration links that still work.
     activeJoinLinks(prisma, centerId, { sessionId }),
+    // FIX1 — the online exams that Change hours leaves alone.
+    sessionOpenExams(prisma, centerId, session.id, new Date(), { drafts: true }),
   ]);
   const { methods, sales: saleMethods } = await workspaceMethodChange(prisma, centerId, workbookSales, mayChangeMethod);
   // A link can be made until the session starts (the server re-checks).
@@ -140,6 +149,20 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const canChangeHours =
     writable && (displayStatus === "SCHEDULED" || displayStatus === "LIVE") && workspaceCan(ctx, "workspace.sessions.manage");
   const priceLabel = formatMoney(session.priceSnapshot, locale);
+
+  // ADD1 (D-ADD1-2): notebook homework is free, so only an archived workspace is read-only here — not one whose premium ended.
+  const now = new Date();
+  const mayWriteHomework = !ctx.workspace.archivedAt && workspaceCan(ctx, "workspace.sessions.manage");
+  const [given, check, before, required] = await Promise.all([
+    givenHomework(prisma, centerId, session.id, now),
+    homeworkToCheck(prisma, centerId, session.id, { floor, now }),
+    displayStatus === "SCHEDULED" || displayStatus === "LIVE"
+      ? beforeSession(prisma, { centerId, sessionId: session.id, teacherUserId: ctx.user.id, assessments: true, floor, now })
+      : null,
+    // ADD5 (D-ADD5-9): what this session requires, and who did not do it.
+    requiredAtSession(prisma, centerId, session.id, now),
+  ]);
+  const homeworkPlace = { centerId, sessionId: session.id };
 
   const receiptCard = (
     <DetailCard title={t("receiptTitle")} description={t("receiptDescription")}>
@@ -220,6 +243,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                       cut: null,
                       activePayments: rows.filter((row) => row.payment && !row.payment.refunded).length,
                       canVoid: workspaceCan(ctx, "workspace.payments.manage"),
+                      exams: examLines(openExams, session, timeZone, locale),
                     }}
                   />
                 ) : null}
@@ -253,6 +277,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
       <DetailLayout
         main={
           <>
+            {before ? <BeforeSessionCard before={before} /> : null}
+            <RequiredCard required={required} />
             {/* AA10 (T33, D-AA10-5): a registration link to this session. BUG8 (D-BUG8-8): above the students it brings. */}
             {canShareLink || joinLinks.length > 0 ? (
               <DetailCard title={t("joinLinkTitle")}>
@@ -277,11 +303,14 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 writable={writable}
                 readOnly={readOnly}
                 actions={TEACHER_ACTIONS}
+                canContact
                 offers={offers}
                 methods={methods}
                 timeZone={timeZone}
               />
             </DetailCard>
+            {given ? <GiveHomeworkCard given={given} action={giveHomeworkAction} hidden={homeworkPlace} canWrite={mayWriteHomework} /> : null}
+            {check ? <CheckHomeworkCard check={check} action={checkHomeworkAction} hidden={homeworkPlace} canWrite={mayWriteHomework} /> : null}
             {/* W9 (D-W42 item 7): homework set from this session, as at a branch (D-W03); none while read-only. */}
             <LinkedAssessments
               ctx={ctx}

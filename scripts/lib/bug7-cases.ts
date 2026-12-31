@@ -79,7 +79,7 @@ const must = <T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> =>
   return result as Extract<T, { ok: true }>;
 };
 const errorOf = (result: { ok: true } | { ok: false; error: string }) => (result.ok ? "ok" : result.error);
-const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+export const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** The first option is always the right one. */
 const question = (points = 1): DraftQuestion => ({
@@ -90,7 +90,7 @@ const question = (points = 1): DraftQuestion => ({
 });
 
 /** One branch with an Owner, a teacher (premium) and a colleague (premium), and a class of the teacher's at EGP 100, the branch takes 25. */
-async function hall(prisma: PrismaClient, w: FamilyWorld, tag = "hall") {
+export async function hall(prisma: PrismaClient, w: FamilyWorld, tag = "hall") {
   const now = new Date();
   const at = await w.place(tag);
   await prisma.centerSettings.upsert({ where: { centerId: at.id }, update: { timezone: TZ }, create: { centerId: at.id, timezone: TZ } });

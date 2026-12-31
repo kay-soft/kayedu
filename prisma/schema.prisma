@@ -186,6 +186,10 @@ enum ChangeRequestType {
   RESCHEDULE_SESSION
   CANCEL_SESSION
   END_CLASS
+  // ADD6 (D-ADD6-2): "Bring my own students". The payload is the note alone;
+  // Allow switches `Membership.bringsPrivateStudents` on. Never changed by the
+  // branch, so never AWAITING_TEACHER.
+  BRING_STUDENTS
 }
 
 enum ChangeRequestStatus {
@@ -420,6 +424,43 @@ enum NotificationKind {
   TEACHER_REGISTERED_STUDENT
   // …and to the student the teacher took off a class: {classGroupId}.
   CLASS_REMOVED
+  // FIX1 (D-FIX1-3): a session's hours changed and its online exam did not move.
+  // To the exam's teacher: payload exactly {assessmentId, sessionId}.
+  EXAM_TIMES_KEPT
+  // ADD2 (D-ADD2): a child's day, to the parents whose link opens that record.
+  // Every payload has {studentProfileId} (that branch's own record, the name read
+  // at render) and what it is about: the session; the session the notebook
+  // homework was given in, with {homeworkId}; the online homework or exam; or the
+  // session it moved to, {newSessionId} (the same id twice = only its hours).
+  CHILD_ABSENT
+  CHILD_NOTEBOOK_NOT_DONE
+  CHILD_HOMEWORK_MISSED
+  CHILD_RESULT_OUT
+  CHILD_SESSION_CANCELLED
+  CHILD_SESSION_MOVED
+  // ADD2 (D-ADD2): a teacher's own online homework or exam closed. Payload
+  // exactly {assessmentId}; how many did not hand it in is counted at render.
+  ASSESSMENT_CLOSED
+  /// FIX2 (D-FIX2-7): today's WhatsApp codes passed 50, 80 or 100 % — to KayEdu's admins only.
+  PHONE_CODES_USED
+  // ADD5 (D-ADD5-9): a session that homework or an exam was required for has
+  // closed. To its teacher, once: payload exactly {sessionId}; the numbers are
+  // counted at render.
+  REQUIRED_ENTRY_CLOSED
+  // ADD6 (D-ADD6-9): a teacher brought their own private students. To the branch's
+  // OWNERs and MANAGERs. One notice for one act: {teacherUserId, count} and the
+  // class or session; or, for a registration link, one for each link once somebody
+  // joined through it: {teacherUserId, classGroupId}. Never a number of theirs.
+  TEACHER_BROUGHT_STUDENTS
+  TEACHER_LINK_USED
+  // …and to the teacher, each time a student joins through their link:
+  // {studentProfileId, classGroupId}.
+  STUDENT_JOINED_BY_LINK
+  // ADD7 (D-ADD7-11): the branch cancelled or moved a session of a teacher who
+  // keeps a contact of their own for one of its students: {sessionId}, and
+  // {sessionId, newSessionId} (the same id twice: new hours). To that teacher.
+  OWN_STUDENTS_SESSION_CANCELLED
+  OWN_STUDENTS_SESSION_MOVED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -566,6 +607,18 @@ model User {
   // the default; 1–3650 otherwise. The teacher's own preference only — it
   // never widens any centre window and no centre-side read consults it.
   teacherHistoryDays Int    @default(0)
+  // ADD2 (D-ADD2): what a parent is told about their children, one switch each
+  // (Account → Family). The moment it was switched on; null = off. Nothing that
+  // happened before that moment is ever told, so an account that was there
+  // before ADD2 starts at the migration. Own row only, never audited, and it
+  // opens nothing: what a parent may see is `opensRecord`.
+  childAbsentSince   DateTime? @default(now())
+  childHomeworkSince DateTime? @default(now())
+  childResultsSince  DateTime? @default(now())
+  childSessionsSince DateTime? @default(now())
+  // ADD2 (D-ADD2): a teacher is told once when their homework or exam closes,
+  // and never about one that closed before this moment.
+  closedNoticesSince DateTime  @default(now())
   // W6 (D-W14, D-W35): premium belongs to the person, not a centre. The end of
   // the last covered day in Africa/Cairo, as an exclusive instant (UTC); null =
   // never premium. Premium is `(premiumFrom is null or premiumFrom <= now) and
@@ -679,6 +732,11 @@ model User {
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
   // AA10 (T33): registration links this teacher made for their workspace.
   workspaceJoinLinksCreated WorkspaceJoinLink[] @relation("WorkspaceJoinLinkCreatedBy")
+  // ADD6 — the private students this teacher brought to branches, and their own copies of the contacts.
+  privateStudents        PrivateStudentTeacher[] @relation("PrivateStudentTeacher")
+  // ADD7 — the parents who came in through a number this teacher typed.
+  familyTeacherAccess    FamilyTeacherAccess[] @relation("FamilyTeacherAccess")
+  teacherStudentContacts TeacherStudentContact[] @relation("TeacherStudentContact")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
   // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
@@ -733,13 +791,61 @@ model PhoneCode {
 }
 
 /**
- * How many WhatsApp codes KayEdu paid to send, per day (GO2, D-GO2): two
- * counts, never a number or an account. The admin console shows them.
+ * WhatsApp codes per day (GO2; FIX2, D-FIX2): counts, never a number or an
+ * account. The day is a UTC day. `confirm` + `reset` = the day's codes, what
+ * the platform's limit counts (sign-up and Account; password resets); a code
+ * that could not be sent is given back. `sent` and `failed` are the messages
+ * KayEdu pays for: taken and refused by WhatsApp. `noticed` is the highest mark
+ * (50, 80 or 100 %) KayEdu's admins were told about that day.
  */
 model PhoneCodeDay {
-  day    DateTime @id @db.Date
-  sent   Int      @default(0)
-  failed Int      @default(0)
+  day     DateTime @id @db.Date
+  sent    Int      @default(0)
+  failed  Int      @default(0)
+  confirm Int      @default(0)
+  reset   Int      @default(0)
+  noticed Int      @default(0)
+}
+
+/**
+ * Requests for a code that were refused, per day and reason (FIX2, D-FIX2-7):
+ * a count, never a number or an account. `reason` is one of a closed list
+ * (CHECK, hand-written; `CODE_REFUSALS` in lib/db/phone-code-gate.ts).
+ */
+model PhoneCodeRefusal {
+  day    DateTime @db.Date
+  reason String
+  count  Int      @default(0)
+
+  @@id([day, reason])
+}
+
+/**
+ * Where one phone stands (FIX2, D-FIX2-2, -4): when it may be sent the next
+ * code, how many in a row nobody typed correctly, and until when it is stopped
+ * for that. The number is in no other way tied to anyone: a row is written for
+ * a number with an account and for one without. It goes seven days after the
+ * last request. Written only by lib/db/phone-code-gate.ts. Global.
+ */
+model PhoneCodeState {
+  phone        String    @id
+  nextAt       DateTime
+  unanswered   Int       @default(0)
+  stoppedUntil DateTime?
+  lastAt       DateTime
+
+  @@index([lastAt])
+}
+
+/**
+ * "Stop all codes" (FIX2, D-FIX2-7): one row (`id` = 1, CHECK) while codes are
+ * stopped, none while they run. `pausedById` is the admin's User id — no FK,
+ * like AuditLog's actor. Written only by lib/db/phone-code-gate.ts, audited.
+ */
+model PhoneCodePause {
+  id         Int      @id @default(1)
+  pausedAt   DateTime @default(now())
+  pausedById String
 }
 
 /**
@@ -970,6 +1076,14 @@ model Center {
   attendees         SessionAttendee[]
   attendanceChanges SessionAttendanceChange[]
   sessionCutChanges SessionCutChange[]
+  // ADD1 — notebook homework and its ticks.
+  notebookHomework      NotebookHomework[]
+  notebookMarks         NotebookHomeworkMark[]
+  // ADD3 — when staff said they contacted a student or a parent.
+  studentContacts       StudentContact[]
+  // ADD5 — who was not let in, or let in anyway, at the door.
+  entryDecisions        SessionEntryDecision[]
+  fastNames             SessionFastName[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -1023,6 +1137,11 @@ model Center {
   workspaceShareCodes  WorkspaceShareCode[]
   // AA10 (T33) — a PERSONAL workspace's registration links.
   workspaceJoinLinks   WorkspaceJoinLink[]
+  // ADD6 — the branch's private students' teachers; the contacts are the teachers' own.
+  privateStudentTeachers PrivateStudentTeacher[]
+  // ADD7 — which parents see only one teacher's classes of a record here.
+  familyTeacherAccess    FamilyTeacherAccess[]
+  teacherStudentContacts TeacherStudentContact[]
   // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
   workbooks               Workbook[]
   workbookStockMovements  WorkbookStockMovement[]
@@ -1220,6 +1339,11 @@ model Membership {
   // M7/M9 behavior ("every active TEACHER membership is trusted") is
   // unchanged until a manager deliberately revokes trust for one teacher.
   isTrustedTeacher Boolean   @default(true)
+  // Teacher-only (ADD6, D-ADD6-1): this branch lets them bring their own private
+  // students. Off for everybody at first; written only by
+  // lib/db/private-right.ts, which also reads it together with premium: with no
+  // premium the right is on hold, and this answer is kept.
+  bringsPrivateStudents Boolean @default(false)
   // Teacher-only (BUG3, note 16): the subject this branch's New class and New
   // session start with for them; null falls back to the one in their own
   // account (`User.defaultSubjectId`). It limits nothing.
@@ -1790,6 +1914,20 @@ model StudentProfile {
   phoneWrittenAt          DateTime?
   parentPhoneWrittenAt    DateTime?
   parentAltPhoneWrittenAt DateTime?
+  // ADD6 (D-ADD6-3): a teacher's private student since then; null = an ordinary
+  // student of the branch. While it is set, every contact column above is NULL
+  // (CHECK `StudentProfile_private_no_contact`) and so is the contact of a person
+  // with no login behind it (trigger `kayedu_private_student`): the number is not
+  // here at all, it is on `TeacherStudentContact`.
+  privateAt          DateTime?
+  // ADD7 (D-ADD7-14): when it became the branch's own student, with a contact the
+  // branch was given. Never set together with `privateAt`, and for the branch
+  // alone: nothing a teacher or their assistant opens reads it.
+  privateEndedAt     DateTime?
+  // ADD7 (D-ADD7-9): the record was linked to a login before the branch had a
+  // contact of its own, so its Account card says "Linked" and no email or phone.
+  // False again when the login proves the branch's own number.
+  accountHidden      Boolean       @default(false)
   // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
   // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
   // the column and the stored objects stay until the photo backlog line
@@ -1842,6 +1980,16 @@ model StudentProfile {
   newNumber            StudentNewNumber?
   // GO3B (D-GO3B-1) — the parents this very record was opened for, or closed to.
   familyAccess         FamilyAccess[]
+  // ADD1 (D-ADD1-5) — this student's notebook homework, as it was checked.
+  notebookMarks        NotebookHomeworkMark[]
+  // ADD3 (D-ADD3-4) — when staff said they contacted this student or their parent.
+  contacts             StudentContact[]
+  // ADD5 — what the door answered about them.
+  entryDecisions       SessionEntryDecision[]
+  // ADD6 — whose private student this is (no contact there), and the teachers'
+  // own copies of the contact: read only by lib/db/private-contacts.ts.
+  privateTeachers        PrivateStudentTeacher[]
+  teacherStudentContacts TeacherStudentContact[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -1851,6 +1999,74 @@ model StudentProfile {
   @@index([centerId, educationSystemId])
   // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
   @@index([phone])
+}
+
+// ADD6 (D-ADD6-3): whose private student a private record is — what "Private
+// student of Mr Ahmed" reads. The branch may see it: ids only, never a contact.
+// Two teachers can have the same private student at a branch.
+model PrivateStudentTeacher {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  teacherUserId    String
+  teacher          User           @relation("PrivateStudentTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
+
+  @@unique([studentProfileId, teacherUserId])
+  @@index([centerId, teacherUserId])
+}
+
+// ADD6 (D-ADD6-3) — **the teacher's own copy of a student's contact.** The branch
+// never gets it: ONE file reads and writes this table, lib/db/private-contacts.ts,
+// for the teacher themself or their assistant with `students.phones`, and
+// `check:private-students` fails when anything the branch opens reaches that
+// file. It belongs to the teacher, not to the record: it stays when the branch
+// deletes the student or goes itself (both ids become NULL).
+model TeacherStudentContact {
+  id                String          @id @default(uuid())
+  teacherUserId     String
+  teacher           User            @relation("TeacherStudentContact", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  centerId          String?
+  center            Center?         @relation(fields: [centerId], references: [id], onDelete: SetNull)
+  studentProfileId  String?
+  studentProfile    StudentProfile? @relation(fields: [studentProfileId], references: [id], onDelete: SetNull)
+  firstName         String
+  lastName          String
+  firstNameAr       String?
+  lastNameAr        String?
+  // ADD7: the four name columns folded for search (see User).
+  nameSearch        String          @default("")
+  phone             String?
+  altPhone          String?
+  email             String?
+  parentFirstName   String?
+  parentLastName    String?
+  parentFirstNameAr String?
+  parentLastNameAr  String?
+  parentPhone       String?
+  parentAltPhone    String?
+  // When each number was written here, as on a branch's record (GO2): a number
+  // KayEdu released since then names somebody else. Only the trigger
+  // `TeacherStudentContact_phone_written` sets them.
+  phoneWrittenAt          DateTime?
+  parentPhoneWrittenAt    DateTime?
+  parentAltPhoneWrittenAt DateTime?
+  // ADD7 (D-ADD7-3): whether these numbers may ask "Is this you?" and open the
+  // record to a parent. False when they were written while the branch did not let
+  // this teacher bring students, or after the student had something else here.
+  numbersAsk        Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([teacherUserId, studentProfileId])
+  @@index([centerId, phone])
+  @@index([studentProfileId])
+  // ADD7: an account's number is looked for in all three (`kayedu_private_numbers`).
+  @@index([phone])
+  @@index([parentPhone])
+  @@index([parentAltPhone])
 }
 
 /**
@@ -2159,6 +2375,11 @@ model Session {
   sessionWorkbooks  SessionWorkbook[]
   // AA10 (T33) — registration links to this (workspace) session.
   joinLinks         WorkspaceJoinLink[]
+  // ADD1 (D-ADD1-1) — the notebook homework given in this session, checked in the class's next one.
+  notebookHomework  NotebookHomework?
+  // ADD5 (D-ADD5-7) — who was not let in, or let in anyway, at its door.
+  entryDecisions    SessionEntryDecision[]
+  fastNames         SessionFastName[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -2188,12 +2409,21 @@ model SessionAttendee {
   center           Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
   sessionId        String
   session          Session          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // ADD8 (D-ADD8-1) — who is on this row: a student, or a fast name. Exactly one,
+  // always (the CHECK `SessionAttendee_who_check`). Restrict: a student with
+  // attendance is never deleted, and a row never loses who it is about.
   studentProfileId String?
-  studentProfile   StudentProfile?  @relation(fields: [studentProfileId], references: [id])
+  studentProfile   StudentProfile?  @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  fastNameId       String?          @unique
+  fastName         SessionFastName? @relation(fields: [fastNameId], references: [id], onDelete: Restrict)
   enrollmentId     String?
   enrollment       Enrollment?      @relation(fields: [enrollmentId], references: [id])
   attendanceStatus AttendanceStatus @default(PRESENT)
   isDropIn         Boolean          @default(false)
+  // ADD5 (D-ADD5-8): they came and were not let in, because a required homework
+  // or exam was not done — which of the two. Written once, when the session
+  // closes, and only on an ABSENT row (a CHECK). Null: a plain absence.
+  notLetIn         AssessmentType?
   recordedBy       String
   recordedAt       DateTime         @default(now())
   createdAt        DateTime         @default(now())
@@ -2214,6 +2444,44 @@ model SessionAttendee {
   @@index([sessionId])
   // SYS: a student's history and absence streak read by studentProfileId.
   @@index([studentProfileId])
+}
+
+/**
+ * ADD8 (D-ADD8) — **fast attendance**: someone who came to one session and gave a
+ * name and nothing else. Not a student: no code, phone, account or parent, and in
+ * no list, search or count of students. The name belongs to this one session;
+ * the same name at another session is another row, and nothing joins the two.
+ *
+ * Its attendance is one `SessionAttendee` row and its money the same `Payment`
+ * rows as a student's, both pointing here, so a corrected name changes this row
+ * and no other. `formId` + `position`: the form that added it and its line, so the
+ * same list sent twice adds it once. A name added by mistake is **removed**, never
+ * deleted: `removedAt` is set and its attendance row stops counting (ABSENT on a
+ * drop-in, which every reader already leaves out). `addedBy`, `renamedBy` and
+ * `removedBy` are plain User ids. Written by lib/db/fast-attendance.ts only.
+ */
+model SessionFastName {
+  id           String    @id @default(uuid())
+  centerId     String
+  center       Center    @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId    String
+  session      Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  name         String
+  formId       String
+  position     Int
+  addedBy      String
+  addedAt      DateTime  @default(now())
+  renamedBy    String?
+  renamedAt    DateTime?
+  removedBy    String?
+  removedAt    DateTime?
+  removeReason String?
+
+  attendee SessionAttendee?
+  payments Payment[]
+
+  @@unique([centerId, formId, position])
+  @@index([sessionId])
 }
 
 /**
@@ -2279,6 +2547,118 @@ model SessionCutChange {
   @@index([centerId, sessionId])
 }
 
+// ADD1 (D-ADD1-1) — "Homework for next time": what the teacher gave in a class
+// session, to be done in the student's notebook. One per session, 1 to 500
+// characters (a hand-written CHECK). Which session checks it is worked out when
+// it is read, never stored: the class's next regular one that is neither
+// cancelled nor moved. A rescheduled session takes its row along. Written only
+// by lib/db/notebook-homework.ts.
+model NotebookHomework {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId String   @unique
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  text      String
+  givenBy   String
+  givenAt   DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  marks NotebookHomeworkMark[]
+
+  @@index([centerId])
+}
+
+// ADD1 (D-ADD1-5) — one student's tick. No row means **not checked**, which is
+// never shown, counted or exported as "Not done".
+model NotebookHomeworkMark {
+  id               String           @id @default(uuid())
+  centerId         String
+  center           Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  homeworkId       String
+  homework         NotebookHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile   @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           NotebookMark
+  markedBy         String
+  markedAt         DateTime         @default(now())
+
+  @@unique([homeworkId, studentProfileId])
+  @@index([centerId])
+  @@index([studentProfileId])
+}
+
+enum NotebookMark {
+  DONE
+  PARTLY
+  NOT_DONE
+}
+
+// ADD5 (D-ADD5-7) — what the person at the door answered about a student who had
+// not done a required homework or exam: not let in, or let in anyway. One row for
+// each student and session, the last answer. It is no attendance and no payment.
+// A REFUSED row counts only while `cameInAt` is null: a check-in after it stamps
+// that. `about`: HOMEWORK when any homework was missing, else EXAM. Never a title,
+// a score or a time. `decidedBy` is a plain User id. Written and read only by
+// lib/db/required-entry.ts, by the check-in statement that stamps `cameInAt`, and
+// by the Owner's export.
+model SessionEntryDecision {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId        String
+  session          Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  outcome          EntryOutcome
+  about            AssessmentType
+  decidedBy        String
+  decidedAt        DateTime       @default(now())
+  cameInAt         DateTime?
+
+  @@unique([sessionId, studentProfileId])
+  @@index([centerId])
+  @@index([studentProfileId])
+}
+
+enum EntryOutcome {
+  REFUSED
+  ALLOWED
+}
+
+// ADD3 (D-ADD3-4) — "Mark as contacted": a staff member of this branch says they
+// reached (or tried to reach) a student or their parent, and what came of it.
+// Written by hand only — opening WhatsApp writes nothing. The student leaves the
+// Follow up list until something new happens after `contactedAt`. The note is the
+// branch's own: never shown to a student, a parent, a teacher or another branch,
+// and never in an audit row. `contactedBy` is a plain User id (the record
+// outlives the account). Written and read only by lib/db/student-contact.ts and
+// lib/db/follow-up.ts, and by the Owner's export. Append-only in practice: no
+// screen changes or deletes one.
+model StudentContact {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  result           ContactResult
+  note             String?
+  contactedBy      String
+  contactedAt      DateTime       @default(now())
+  createdAt        DateTime       @default(now())
+
+  @@index([centerId])
+  @@index([studentProfileId, contactedAt])
+}
+
+enum ContactResult {
+  WILL_COME
+  NO_ANSWER
+  STOPPED
+  OTHER
+}
+
 // The financial ledger. Money fields are FROZEN at record time. Never recompute.
 model Payment {
   id                   String                    @id @default(uuid())
@@ -2304,8 +2684,12 @@ model Payment {
   // See docs/01-data-model.md §3.
   sessionAttendeeId    String
   sessionAttendee      SessionAttendee           @relation(fields: [sessionAttendeeId], references: [id], onDelete: Cascade)
-  studentProfileId     String
-  studentProfile       StudentProfile            @relation(fields: [studentProfileId], references: [id])
+  // ADD8 (D-ADD8-1) — who paid: a student, or a fast name. Exactly one, always
+  // (the CHECK `Payment_who_check`), and the one its attendance row names.
+  studentProfileId     String?
+  studentProfile       StudentProfile?           @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  fastNameId           String?
+  fastName             SessionFastName?          @relation(fields: [fastNameId], references: [id], onDelete: Restrict)
   amount               Int // piastres collected
   // The centre's configured method (R1). `methodLabelSnapshot` is the
   // method's name FROZEN at record time — renaming the method later never
@@ -2370,6 +2754,7 @@ model Payment {
   updatedAt            DateTime                  @updatedAt
 
   @@index([sessionAttendeeId])
+  @@index([fastNameId])
   @@index([centerId])
   @@index([paymentMethodId])
   @@index([centerId, recordedAt])
@@ -3311,9 +3696,38 @@ model FamilyAccess {
   removedReason    String?
   createdAt        DateTime       @default(now())
 
+  teacherWays FamilyTeacherAccess[]
+
   @@unique([parentUserId, studentProfileId])
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// ADD7 (D-ADD7-4) — a parent who came in through the number a **teacher** typed for
+// their private student: they see that teacher's classes and sessions of the record,
+// and nothing else of it, whatever she joins later. One row for a parent's
+// `FamilyAccess` and a teacher; the ways on the `FamilyAccess` itself open the whole
+// record. `numberField` ("parentPhone" or "parentAltPhone") and `numberWrittenAt` say
+// which number of the teacher's copy opened it, never the number.
+model FamilyTeacherAccess {
+  id              String       @id @default(uuid())
+  centerId        String
+  center          Center       @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  accessId        String
+  access          FamilyAccess @relation(fields: [accessId], references: [id], onDelete: Cascade)
+  teacherUserId   String
+  teacher         User         @relation("FamilyTeacherAccess", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  numberField     String?
+  numberWrittenAt DateTime?
+  // When the number opened it; null once it was taken off the teacher's copy.
+  phoneAt         DateTime?
+  // "My child", about the number written as the student's own.
+  answeredAt      DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@unique([accessId, teacherUserId])
+  @@index([centerId])
+  @@index([teacherUserId])
 }
 
 /**
@@ -3693,6 +4107,10 @@ model Assessment {
   // limit for every essay answer of this assessment (CHECK 1–2000).
   scoreMode           AssessmentScoreMode @default(PERCENT)
   essayWordLimit      Int              @default(200)
+  // ADD5 (D-ADD5-1): "Required to enter the next session". Only on a class's own
+  // homework or exam, never one attached to an exam session (a CHECK). Which
+  // session that is, is worked out and never stored (lib/db/required-entry.ts).
+  requiredToEnter     Boolean          @default(false)
   createdByUserId     String
   updatedByUserId     String
   createdAt           DateTime         @default(now())
@@ -3709,6 +4127,8 @@ model Assessment {
   // W3b (D-W32): the "soon" reads and the calendar's range reads.
   @@index([centerId, status, windowStart])
   @@index([centerId, status, deadline])
+  // ADD2 (D-ADD2): a teacher's own homework and exams, whatever the branch.
+  @@index([teacherMembershipId, status])
 }
 
 // Text only in v1 (D-W04). Points 1–100 (a CHECK). AA11: `kind` — an ESSAY
@@ -3975,7 +4395,9 @@ model WorkspaceShareCode {
 // `WorkspaceJoinLink_personal_only`). Expires at `expiresAt` (default: the
 // session's start, or the class's last day); revoked by the teacher. Many
 // people may join through one link. The only writer is
-// lib/db/workspace-join-links.ts.
+// lib/db/workspace-join-links.ts. ADD6 (D-ADD6-8): also for a class (never a
+// session) at a BRANCH, made by the class's own teacher while the branch lets
+// them bring private students — written by lib/db/private-join-links.ts.
 model WorkspaceJoinLink {
   id              String      @id @default(uuid())
   centerId        String

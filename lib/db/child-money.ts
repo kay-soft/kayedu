@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports only: the gates run this module outside the Next.js runtime.
+import { salePart, sessionPart, type RecordPart } from "./record-part.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -37,10 +38,11 @@ export async function childSessionPayments(
   centerId: string,
   studentProfileId: string,
   sessionIds: readonly string[],
+  part: RecordPart,
 ): Promise<Map<string, ChildPayment>> {
   if (sessionIds.length === 0) return new Map();
   const rows = await db.payment.findMany({
-    where: scopedWhere(centerId, { studentProfileId, sessionId: { in: [...new Set(sessionIds)] } }),
+    where: scopedWhere(centerId, { studentProfileId, sessionId: { in: [...new Set(sessionIds)] }, session: sessionPart(part) }),
     select: { sessionId: true, amount: true, voided: true, refunded: true },
     orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
   });
@@ -65,9 +67,9 @@ export type ChildPurchase = {
 };
 
 /** The workbooks and code cards sold to the child at one place, newest first (the last 100). */
-export async function childPurchases(db: Db, centerId: string, studentProfileId: string): Promise<ChildPurchase[]> {
+export async function childPurchases(db: Db, centerId: string, studentProfileId: string, part: RecordPart): Promise<ChildPurchase[]> {
   const rows = await db.workbookSale.findMany({
-    where: scopedWhere(centerId, { studentProfileId }),
+    where: scopedWhere(centerId, { studentProfileId, ...salePart(part) }),
     select: {
       id: true,
       quantity: true,

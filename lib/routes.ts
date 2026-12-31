@@ -98,11 +98,16 @@ export const ROUTES = {
   centerTeachers: "/teachers",
   centerTeacher: (id: string) => `/teachers/${id}`,
   centerStudents: "/students",
+  // ADD3: whom to call today.
+  centerFollowUp: "/follow-up",
   centerStudent: (id: string) => `/students/${id}`,
   // F4: the previewable, undoable bulk grade promotion (`student.promote`).
   centerStudentsPromote: "/students/promote",
   centerStudentCard: (id: string) => `/students/${id}/card`,
   centerStudentPaper: (id: string) => `/students/${id}/paper`,
+  /** ADD4 (D-ADD4): the report for the parent — one student, and a page for each student of a class (print group). */
+  centerStudentReport: (id: string) => `/students/${id}/report`,
+  centerClassReport: (id: string) => `/classes/${id}/report`,
   // GO1 (D-GO1-8): the guardian consent form to sign, printed in either language.
   centerStudentConsent: (id: string, language: "ar" | "en") => `/students/${id}/consent?lang=${language}`,
   // Classes, schedules & enrollment (M4).
@@ -116,6 +121,8 @@ export const ROUTES = {
   centerSession: (id: string) => `/sessions/${id}`,
   centerSessionPrint: (id: string) => `/sessions/${id}/print`,
   centerReception: "/reception",
+  /** ADD8 — Fast attendance; with `?session=<id>`, on that session. */
+  centerFastAttendance: "/reception/fast",
   // Analytics & expenses (M6).
   centerAnalytics: "/analytics",
   // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.
@@ -165,6 +172,12 @@ export const ROUTES = {
   teacherSessionPrint: (id: string) => `/teacher/sessions/${id}/print`,
   teacherStudents: "/teacher/students",
   teacherStudent: (id: string) => `/teacher/students/${id}`,
+  /** ADD6: private students of their own, many at once or by a link, into one class or session of theirs. */
+  // ADD7: their private students at every branch; `tell` puts the ready messages
+  // for one cancelled or moved session on top.
+  teacherPrivateStudents: ({ tell, q }: { tell?: string; q?: string } = {}) =>
+    `/teacher/students/private${tell ? `?tell=${encodeURIComponent(tell)}` : q ? `?q=${encodeURIComponent(q)}` : ""}`,
+  teacherBringStudents: (place: { kind: "class" | "session"; id: string }) => `/teacher/students/bring?${place.kind}=${encodeURIComponent(place.id)}`,
   teacherClasses: "/teacher/classes",
   // W2: one class the teacher teaches — its exams and homework.
   teacherClass: (id: string) => `/teacher/classes/${id}`,
@@ -203,6 +216,8 @@ export const ROUTES = {
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
   teacherWorkspaceStudent: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}`,
+  teacherWorkspaceStudentReport: (id: string, studentId: string) => `/teacher/workspaces/${id}/students/${studentId}/report`,
+  teacherWorkspaceClassReport: (id: string, classId: string) => `/teacher/workspaces/${id}/classes/${classId}/report`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
   // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
   teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,
@@ -271,6 +286,8 @@ export const ROUTES = {
   parentAssessments: "/parent/assessments",
   parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,
   parentPerformance: "/parent/performance",
+  /** ADD4 (D-ADD4-8): the child's report at one place, `?child=` (print group). */
+  parentReport: "/parent/performance/report",
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
   // Y20 (D-Y20): everything audited at one branch, support rows marked.

@@ -27,6 +27,7 @@ import { examSessionLabelSelect } from "./assessment-audience.ts";
 import { assistantMayAt, onBehalfOf } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { deleteAssessmentNotices, notifyAssessmentExtended, notifyAssessmentPublished } from "./notifications.ts";
+import { entryTarget } from "./required-entry.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan, type WorkspaceAccess } from "./workspaces.ts";
@@ -481,6 +482,10 @@ export type AssessmentWriteError =
   | "passed"
   /** W3a: extend refused — the new end is not later than the current one. */
   | "notLater"
+  /** ADD5: switched off refused — the session it is needed for has started. */
+  | "sessionStarted"
+  /** ADD5: switched on refused — an exam on an exam session is taken in it. */
+  | "notForExamSession"
   /** W9: a workspace write while the owner is not premium (D-W15, D-W42 item 5). */
   | "premiumRequired"
   /** W9: a workspace write while the workspace is archived (D-W28). */
@@ -575,7 +580,8 @@ async function writeGate(
   return premium.ok ? null : { ok: false, error: premium.error };
 }
 
-function draftColumns(draft: AssessmentDraft) {
+/** `onExamSession`: such an exam is never "required to enter" (D-ADD5-1), whatever was posted. */
+function draftColumns(draft: AssessmentDraft, onExamSession: boolean) {
   return {
     title: draft.title.trim(),
     instructions: draft.instructions?.trim() ? draft.instructions.trim() : null,
@@ -590,6 +596,7 @@ function draftColumns(draft: AssessmentDraft) {
     // AA11 (D-AA11-2, D-AA11-3): how the result shows, and the one essay word limit.
     scoreMode: draft.scoreMode,
     essayWordLimit: draft.essayWordLimit,
+    requiredToEnter: draft.requiredToEnter && !onExamSession,
   };
 }
 
@@ -699,7 +706,7 @@ export async function createAssessment(
         status: "DRAFT",
         createdByUserId: actor.userId,
         updatedByUserId: actor.userId,
-        ...draftColumns(input.draft),
+        ...draftColumns(input.draft, examSessionId !== null),
       }),
       select: { id: true },
     });
@@ -723,6 +730,7 @@ export async function createAssessment(
         essayCount: essayCount(input.draft.questions),
         scoreMode: input.draft.scoreMode,
         ...(examSessionId ? { examSessionId } : {}),
+        ...(input.draft.requiredToEnter && !examSessionId ? { requiredToEnter: true } : {}),
       },
     });
     return { ok: true, id: created.id } as const;
@@ -782,7 +790,8 @@ export async function setExamSession(
     }
     await tx.assessment.updateMany({
       where: scopedWhere(centerId, { id: assessmentId, status: "DRAFT" as const }),
-      data: { ...place, updatedByUserId: actor.userId },
+      // ADD5: on an exam session it is taken in that session, so it cannot be needed to enter one.
+      data: { ...place, ...(place.examSessionId ? { requiredToEnter: false } : {}), updatedByUserId: actor.userId },
     });
     await writeAuditRow(tx, {
       centerId,
@@ -864,7 +873,7 @@ export async function saveAssessmentDraft(
     if (refused) return refused;
     const current = await tx.assessment.findFirst({
       where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
-      select: { id: true, type: true, status: true, _count: { select: { questions: true } } },
+      select: { id: true, type: true, status: true, examSessionId: true, _count: { select: { questions: true } } },
     });
     if (!current) return { ok: false, error: "notFound" } as const;
     if (current.status !== "DRAFT") return { ok: false, error: "notDraft" } as const;
@@ -875,7 +884,7 @@ export async function saveAssessmentDraft(
     // The UPDATE takes the row lock first, so two saves of one draft serialise.
     const updated = await tx.assessment.updateMany({
       where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId, status: "DRAFT" as const }),
-      data: { ...draftColumns(draft), updatedByUserId: actor.userId },
+      data: { ...draftColumns(draft, current.examSessionId !== null), updatedByUserId: actor.userId },
     });
     if (updated.count === 0) return { ok: false, error: "notFound" } as const;
     if (await replaceQuestions(tx, centerId, assessmentId, draft.questions)) {
@@ -900,6 +909,7 @@ export async function saveAssessmentDraft(
         essayCount: essayCount(draft.questions),
         scoreMode: draft.scoreMode,
         essayWordLimit: draft.essayWordLimit,
+        requiredToEnter: draft.requiredToEnter && !current.examSessionId,
       },
     });
     return { ok: true, id: assessmentId } as const;
@@ -1112,6 +1122,62 @@ export async function extendAssessment(
       entityId: assessmentId,
       before: { [column]: oldEnd.toISOString() },
       after: { [column]: newEnd.toISOString(), finalisedAttempts, teacherMembershipId: teacher.membershipId },
+    });
+    return { ok: true, id: assessmentId } as const;
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+/**
+ * "Required to enter the next session" on a published homework or exam (ADD5,
+ * D-ADD5-1). It changes no question, time or score, so it may be switched after
+ * students have started — the one exception to D-W08 beside an extension.
+ *
+ * - **On** needs what every edit needs (the teacher's premium), and only until it closes.
+ * - **Off** works without premium too, and only until the session it is needed
+ *   for starts: from then on the door has already asked, and the record stands.
+ *
+ * A draft carries it as one of its settings (`saveAssessmentDraft`).
+ */
+export async function setRequiredToEnter(
+  db: PrismaClient,
+  actor: AssessmentActor,
+  teacher: AssessmentTeacher,
+  assessmentId: string,
+  on: boolean,
+  now: Date,
+): Promise<AssessmentWriteResult> {
+  const { centerId } = teacher;
+  return db.$transaction(async (tx) => {
+    const refused = await writeGate(tx, actor, teacher, now, { needsPremium: on });
+    if (refused) return refused;
+    await lockAssessment(tx, centerId, assessmentId);
+    const current = await tx.assessment.findFirst({
+      where: scopedWhere(centerId, { id: assessmentId, teacherMembershipId: teacher.membershipId }),
+      select: { status: true, type: true, classGroupId: true, examSessionId: true, windowEnd: true, deadline: true, requiredToEnter: true },
+    });
+    if (!current) return { ok: false, error: "notFound" } as const;
+    if (current.status !== "PUBLISHED") return { ok: false, error: "notPublished" } as const;
+    if (current.requiredToEnter === on) return { ok: true, id: assessmentId } as const;
+    if (on) {
+      if (current.examSessionId || !current.classGroupId) return { ok: false, error: "notForExamSession" } as const;
+      if (hasClosed(current, now)) return { ok: false, error: "passed" } as const;
+    } else {
+      const target = await entryTarget(tx, centerId, assessmentId);
+      if (target && target.start <= now) return { ok: false, error: "sessionStarted" } as const;
+    }
+    await tx.assessment.updateMany({
+      where: scopedWhere(centerId, { id: assessmentId }),
+      data: { requiredToEnter: on, updatedByUserId: actor.userId },
+    });
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId: actor.userId,
+      onBehalfOfUserId: onBehalfOf(actor.userId, teacher.userId),
+      action: "assessment.required",
+      entityType: "Assessment",
+      entityId: assessmentId,
+      before: { requiredToEnter: !on },
+      after: { requiredToEnter: on, teacherMembershipId: teacher.membershipId },
     });
     return { ok: true, id: assessmentId } as const;
   }, WRITE_TRANSACTION_OPTIONS);

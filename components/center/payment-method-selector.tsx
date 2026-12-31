@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Wallet } from "lucide-react";
+import { CircleSlash, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { cn } from "@/lib/utils";
@@ -24,31 +24,40 @@ export function PaymentMethodSelector({
   methods,
   name = "paymentMethodId",
   defaultMethodId,
+  noneLabel,
+  onSelect,
 }: {
   methods: PaymentMethodOption[];
   name?: string;
   /** Preselect this method when it is still offered (R7: the last one used at the desk). */
   defaultMethodId?: string | null;
+  /** ADD8 — "Not paid" as a choice of its own (it posts nothing). Absent: a method is always chosen. */
+  noneLabel?: string;
+  /** Says what is chosen ("" = not paid), for a page that sends more than this one form. */
+  onSelect?: (methodId: string) => void;
 }) {
   const t = useTranslations("Sessions.paymentMethod");
   const [selected, setSelected] = useState<string>(
     methods.find((method) => method.id === defaultMethodId)?.id ?? methods[0]?.id ?? "",
   );
 
-  if (methods.length === 0) {
+  if (methods.length === 0 && !noneLabel) {
     return <p className="text-sm text-text-muted">{t("noneActive")}</p>;
   }
 
   return (
     <div role="group" aria-label={t("groupLabel")} className="flex flex-wrap gap-2">
       <input type="hidden" name={name} value={selected} />
-      {methods.map((method) => {
+      {[...methods, ...(noneLabel ? [{ id: "", name: noneLabel }] : [])].map((method) => {
         const isSelected = selected === method.id;
         return (
           <button
             key={method.id}
             type="button"
-            onClick={() => setSelected(method.id)}
+            onClick={() => {
+              setSelected(method.id);
+              onSelect?.(method.id);
+            }}
             aria-pressed={isSelected}
             className={cn(
               // 48px: a desk control, larger than the 44px floor (docs/04 §6, §14.5).
@@ -58,7 +67,11 @@ export function PaymentMethodSelector({
                 : "border-border-control bg-surface text-text-secondary hover:border-border-control-hover hover:bg-surface-hover active:bg-surface-active",
             )}
           >
-            <Wallet className="size-4 shrink-0" aria-hidden />
+            {method.id === "" ? (
+              <CircleSlash className="size-4 shrink-0" aria-hidden />
+            ) : (
+              <Wallet className="size-4 shrink-0" aria-hidden />
+            )}
             <span className="truncate">{method.name}</span>
           </button>
         );

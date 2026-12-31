@@ -1,17 +1,22 @@
+import type { AssessmentType } from "@prisma/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History, Link2, Users } from "lucide-react";
 
 import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
+import type { RecordPart } from "@/lib/db/record-part";
 import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type ScheduleStatus } from "@/lib/db/student-portal";
 import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
+import { SessionNotebook } from "@/components/student/notebook-homework";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { notebookOf, studentNotebook, type NotebookItem } from "@/lib/db/notebook-homework";
 import { SessionTitleLink } from "@/components/student/session-title-link";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { ROUTES } from "@/lib/routes";
@@ -60,6 +65,8 @@ type UpcomingRow = {
   movedFrom: { date: Date; startTime: string } | null;
   /** AA12 (T36): the teacher's note for students. */
   note: string | null;
+  /** ADD1: the notebook homework to have ready for it. */
+  notebook: NotebookItem[];
   /** BUG7 — a revision or an exam session says so. */
   kind: SessionKind | undefined;
   /** AA14 (A2): the child's own payment for it, when they paid already. */
@@ -79,9 +86,12 @@ type PastRow = {
   /** AA14 (A2, D-AA14-22): what the child paid, at a branch or a workspace — never a share or a cut. */
   payment: ChildPayment | null;
   teacherName: string;
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in. */
+  notLetIn: AssessmentType | null;
   /** AA12 (T51): running now — also under "Now". */
   live: boolean;
   note: string | null;
+  notebook: NotebookItem[];
   kind: SessionKind | undefined;
 };
 
@@ -101,14 +111,15 @@ async function loadChildSchedule(
   studentProfileId: string,
   timeZone: string,
   locale: string,
-  { hideRoom }: { hideRoom: boolean },
+  { hideRoom, onlyTeachers }: { hideRoom: boolean; onlyTeachers: RecordPart },
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
   const now = new Date();
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
-  const [schedule, booked, child] = await Promise.all([
-    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now),
-    childBookedUpcoming(prisma, centerId, studentProfileId, now).then((rows) => splitBookedSessions(rows, now)),
-    resolveChildAssessmentStudent(prisma, centerId, studentProfileId),
+  const [schedule, booked, child, notebook] = await Promise.all([
+    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now, onlyTeachers),
+    childBookedUpcoming(prisma, centerId, studentProfileId, now, onlyTeachers).then((rows) => splitBookedSessions(rows, now)),
+    resolveChildAssessmentStudent(prisma, centerId, studentProfileId, onlyTeachers),
+    studentNotebook(prisma, centerId, studentProfileId, { now, part: onlyTeachers }),
   ]);
   // AA12 (T50): which sessions have homework (or a linked exam) the child can see — the row's link.
   const homeworkSessions = new Set(
@@ -134,7 +145,7 @@ async function loadChildSchedule(
       ...schedule.upcoming.map((row) => row.id),
       ...bookedSessions.map((entry) => entry.session.id),
       ...schedule.started.map((row) => row.session.id),
-    ]),
+    ], onlyTeachers),
   ]);
 
   const toUpcoming = (row: (typeof schedule.upcoming)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
@@ -148,6 +159,7 @@ async function loadChildSchedule(
     bookingStatus,
     movedFrom: row.rescheduledFrom,
     note: row.studentNote,
+    notebook: bookingStatus ? [] : notebookOf(notebook, row.id),
     kind: optionalKind(row),
     payment: payments.get(row.id) ?? null,
   });
@@ -165,11 +177,13 @@ async function loadChildSchedule(
       // R5 — a one-time (drop-in only) session shows its own title here.
       ...sessionLabelParts(locale, row.session),
       attendanceStatus: row.status,
+      notLetIn: row.notLetIn,
       isDropIn: row.isDropIn,
       payment: payments.get(row.session.id) ?? null,
       teacherName: names.get(row.session.teacherId) ?? "—",
       live: row.live,
       note: row.session.studentNote,
+      notebook: notebookOf(notebook, row.session.id),
       kind: optionalKind(row.session),
     })),
     // AA12 (T51): a booked session that has started — "Not marked yet" until recorded.
@@ -180,11 +194,13 @@ async function loadChildSchedule(
       endTime: entry.session.endTime,
       ...sessionLabelParts(locale, entry.session),
       attendanceStatus: "NOT_MARKED",
+      notLetIn: null,
       isDropIn: false,
       payment: null,
       teacherName: names.get(entry.session.teacherId) ?? "—",
       live: entry.live,
       note: entry.session.studentNote,
+      notebook: [],
       kind: optionalKind(entry.session),
     })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
@@ -279,12 +295,12 @@ export default async function ParentPage({
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
   const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
-    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace }),
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace, onlyTeachers: selected.onlyTeachers }),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
       sameChild(session.children, selected).map(async (place) => {
         const [rows, zone] = await Promise.all([
-          childPurchases(prisma, place.centerId, place.studentProfileId),
+          childPurchases(prisma, place.centerId, place.studentProfileId, place.onlyTeachers),
           centerTimeZone(prisma, place.centerId),
         ]);
         return rows.map((row) => ({ ...row, place: place.centerName, zone }));
@@ -294,7 +310,8 @@ export default async function ParentPage({
     // consent — a branch's own record, so one read per branch; never a private workspace.
     Promise.all(
       sameChild(session.children, selected)
-        .filter((place) => !place.workspace)
+        // ADD7: only a parent the child, the branch or a code brought is asked for it, never one a teacher's number did.
+        .filter((place) => !place.workspace && place.onlyTeachers === null)
         .map(async (place) => ({ place, consent: await consentForChild(prisma, place.centerId, place.studentProfileId) })),
     ),
   ]);
@@ -319,6 +336,7 @@ export default async function ParentPage({
       endTime: row.endTime,
       status: row.attendanceStatus,
       note: row.note,
+      notebook: row.notebook,
       extra: (
         <>
           {homeworkLink(row.sessionId)}
@@ -409,6 +427,7 @@ export default async function ParentPage({
                         })}
                       </p>
                     ) : null}
+                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -453,6 +472,8 @@ export default async function ParentPage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
                     </p>
+                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
+                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">

@@ -36,16 +36,26 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
  *    reach the branch — "you no longer have access" is exactly the notice a
  *    relation re-check would hide. It names the branch and a role, nothing else.
- *  - `platform` (BUG4) — a branch wrote to KayEdu: visible only while the
+ *  - `platform` (BUG4) — a branch wrote to KayEdu, or KayEdu's own phone codes
+ *    are running out (FIX2): visible only while the
  *    reader is a platform admin (`NotificationReach.platformAdmin`), never
  *    through a relation at that branch.
+ *  - `child` (ADD2, D-ADD2-1) — a parent, about one record of their child:
+ *    visible only while their link opens **that very record**
+ *    (`NotificationReach.childRecords`, read through `activeChildLinks` and so
+ *    through `opensRecord`, GO3B's one rule). A branch that closes to them
+ *    hides its notices; working or studying at the branch opens none. The rest
+ *    of the re-check is `hiddenChildNoticeIds` (lib/db/parent-notices.ts).
+ *  - `results` (ADD2, D-ADD2-8) — a teacher, about their own homework or exam
+ *    that closed, or their own session it was required for (ADD5): visible only
+ *    while they may open its results (`NotificationReach.closedNoticeIds`).
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self" | "platform" | "child" | "results";
 
 /**
  * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
@@ -55,9 +65,22 @@ export type NotificationAudience = "relation" | "requester" | "invitation" | "se
 export const ACCESS_CHANGE_VALUES = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "removed"] as const;
 export type AccessChangeValue = (typeof ACCESS_CHANGE_VALUES)[number];
 
+/**
+ * FIX2 (D-FIX2-7): how much of the day's phone codes is used when KayEdu's
+ * admins are told — a `PHONE_CODES_USED` notice's `level`, in percent. A closed
+ * list (the migration's CHECK holds the same one).
+ */
+export const PHONE_CODE_LEVELS = ["50", "80", "100"] as const;
+export type PhoneCodeLevel = (typeof PHONE_CODE_LEVELS)[number];
+
+/** ADD6 (D-ADD6-9): how many students a teacher brought in one act — "1" to "999" (the migration's CHECK holds the same). */
+const BROUGHT_COUNT_PATTERN = /^[1-9][0-9]{0,2}$/;
+
 type KindSpec = {
   /** The payload's keys — every value an id (a uuid). */
   ids: readonly string[];
+  /** ADD6: keys of which a notice carries exactly one — an id as well. */
+  oneOfIds?: readonly string[];
   /** Y2: keys whose value is one of a closed list instead of an id. */
   values?: Readonly<Record<string, readonly string[]>>;
   /** Y18: keys whose value matches a fixed pattern instead of an id (a four-digit year — never a name or text). */
@@ -364,6 +387,16 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.centerCatalogRequests,
   },
+  // FIX2 (D-FIX2-7): today's WhatsApp codes passed a mark — to every KayEdu
+  // admin, once a day for each mark, written by the code that passed it. A count
+  // and nothing else: no number, no account, no branch.
+  PHONE_CODES_USED: {
+    ids: [],
+    values: { level: PHONE_CODE_LEVELS },
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "platform",
+    href: () => `${ROUTES.adminPlatform}#phone-codes`,
+  },
   // BUG4 (D-BUG4-6): a center's new Owner accepted — to the Owner before them
   // and every other Owner. `userId` is the new Owner; the name is read at
   // render. About the reader's own center, so `self`: the Owner before may be
@@ -417,7 +450,121 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.studentClasses,
   },
+  // FIX1 (D-FIX1-3): the hours of a session changed and its online exam did not
+  // move — to the exam's own teacher, who opens it. Not one of the students'
+  // assessment notices below: a teacher reads it through their own membership.
+  EXAM_TIMES_KEPT: {
+    ids: ["assessmentId", "sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherAssessment(payload.assessmentId),
+  },
+  // ADD2 (D-ADD2): a child's day, to the parents whose link opens that record.
+  // `studentProfileId` is always that branch's own record of the child. The
+  // absence and the notebook open the session — for the notebook, the one the
+  // homework was given in; a cancelled or moved session opens the child's page.
+  CHILD_ABSENT: {
+    ids: ["studentProfileId", "sessionId"],
+    audience: "child",
+    href: (payload) => ROUTES.parentSession(payload.sessionId, payload.studentProfileId),
+  },
+  CHILD_NOTEBOOK_NOT_DONE: {
+    ids: ["studentProfileId", "homeworkId", "sessionId"],
+    audience: "child",
+    href: (payload) => ROUTES.parentSession(payload.sessionId, payload.studentProfileId),
+  },
+  CHILD_HOMEWORK_MISSED: {
+    ids: ["studentProfileId", "assessmentId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentAssessment(payload.assessmentId), payload),
+  },
+  // …never the score: the page shows it, by its own rule.
+  CHILD_RESULT_OUT: {
+    ids: ["studentProfileId", "assessmentId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentAssessment(payload.assessmentId), payload),
+  },
+  CHILD_SESSION_CANCELLED: {
+    ids: ["studentProfileId", "sessionId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentHome, payload),
+  },
+  // The same session twice = its hours changed, as for the student.
+  CHILD_SESSION_MOVED: {
+    ids: ["studentProfileId", "sessionId", "newSessionId"],
+    audience: "child",
+    href: (payload) => ofChild(ROUTES.parentHome, payload),
+  },
+  // ADD2 (D-ADD2-8): the teacher's own homework or exam closed. How many did not
+  // hand it in is counted at render, by the results page's own rule.
+  ASSESSMENT_CLOSED: {
+    ids: ["assessmentId"],
+    audience: "results",
+    href: (payload) => ROUTES.teacherAssessmentResults(payload.assessmentId),
+  },
+  // ADD5 (D-ADD5-9): a session that homework or an exam was required for has
+  // closed — to its teacher, once. The numbers are counted at render.
+  REQUIRED_ENTRY_CLOSED: {
+    ids: ["sessionId"],
+    audience: "results",
+    href: (payload) => ROUTES.teacherSession(payload.sessionId),
+  },
+  // ADD6 (D-ADD6-9): a teacher brought private students of their own to a class
+  // or a session at the branch — one notice for one act, with how many.
+  TEACHER_BROUGHT_STUDENTS: {
+    ids: ["teacherUserId"],
+    oneOfIds: ["classGroupId", "sessionId"],
+    patterns: { count: BROUGHT_COUNT_PATTERN },
+    audience: "relation",
+    href: (payload) => (payload.classGroupId ? ROUTES.centerClass(payload.classGroupId) : ROUTES.centerSession(payload.sessionId)),
+  },
+  // …or by a registration link: once for each link, when the first student joins.
+  TEACHER_LINK_USED: {
+    ids: ["teacherUserId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerClass(payload.classGroupId),
+  },
+  // …and the teacher hears of each student who joined through their link.
+  STUDENT_JOINED_BY_LINK: {
+    ids: ["studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherClass(payload.classGroupId),
+  },
+  // ADD7 (D-ADD7-12): a session with private students of this teacher's was
+  // cancelled or moved. The branch has no number for them, so their teacher tells
+  // them: it opens their own list, with the ready messages for that session.
+  OWN_STUDENTS_SESSION_CANCELLED: {
+    ids: ["sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherPrivateStudents({ tell: payload.sessionId }),
+  },
+  // The same session twice = its hours changed, as for the student.
+  OWN_STUDENTS_SESSION_MOVED: {
+    ids: ["sessionId", "newSessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherPrivateStudents({ tell: payload.sessionId }),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
+
+/** A parent page, at the child the notice is about. */
+function ofChild(path: string, payload: Record<string, string>): string {
+  return `${path}?child=${payload.studentProfileId}`;
+}
+
+/** ADD2: every notice to a parent about their child's day — each payload names the record (`studentProfileId`). */
+export const CHILD_KINDS = [
+  "CHILD_ABSENT",
+  "CHILD_NOTEBOOK_NOT_DONE",
+  "CHILD_HOMEWORK_MISSED",
+  "CHILD_RESULT_OUT",
+  "CHILD_SESSION_CANCELLED",
+  "CHILD_SESSION_MOVED",
+] as const satisfies readonly NotificationKind[];
+
+/** ADD2: the two a parent's bell works out by itself (rule 12: no job), and asks again each time they are read. */
+export const CHILD_COMPUTED_KINDS = ["CHILD_HOMEWORK_MISSED", "CHILD_RESULT_OUT"] as const satisfies readonly NotificationKind[];
+
+/** ADD2: …and with them the notebook tick, whose notice hides, while unread, once it is not "Not done". */
+export const CHILD_RECHECKED_KINDS = [...CHILD_COMPUTED_KINDS, "CHILD_NOTEBOOK_NOT_DONE"] as const satisfies readonly NotificationKind[];
 
 /** AA14 (U4): the four about a request the branch changed — each names the teacher or the branch and what was asked. */
 export const REQUEST_OFFER_KINDS = [
@@ -437,6 +584,9 @@ export const TEACHER_STUDENT_KINDS = [
   "TEACHER_REMOVED_FROM_CLASS",
   "TEACHER_REGISTERED_STUDENT",
 ] as const satisfies readonly NotificationKind[];
+
+/** ADD2, ADD5: a teacher's own, about something that closed — only `openClosedNoticeIds` opens one. */
+export const RESULTS_KINDS = ["ASSESSMENT_CLOSED", "REQUIRED_ENTRY_CLOSED"] as const satisfies readonly NotificationKind[];
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
 export const BILLING_NOTICE_KINDS = [
@@ -458,7 +608,7 @@ export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as Notific
  */
 export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
 
-/** BUG4: what a branch wrote to KayEdu — a platform admin's, never a relation's. */
+/** BUG4: what KayEdu itself is told — a platform admin's, never a relation's. */
 export const PLATFORM_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "platform");
 
 /** BUG4: the four about a catalog request — each names the entry asked for, and its branch. */
@@ -554,14 +704,16 @@ export function isIdsOnlyPayload(kind: NotificationKind, payload: unknown): payl
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   const spec: KindSpec = NOTIFICATION_KINDS[kind];
   const expected: readonly string[] = spec.ids;
+  const oneOf = spec.oneOfIds ?? [];
   const values = spec.values ?? {};
   const patterns = spec.patterns ?? {};
   const entries = Object.entries(payload);
   return (
-    entries.length === expected.length + Object.keys(values).length + Object.keys(patterns).length &&
+    entries.length === expected.length + (oneOf.length > 0 ? 1 : 0) + Object.keys(values).length + Object.keys(patterns).length &&
+    entries.filter(([key]) => oneOf.includes(key)).length === (oneOf.length > 0 ? 1 : 0) &&
     entries.every(([key, value]) => {
       if (typeof value !== "string") return false;
-      if (expected.includes(key)) return ID.test(value);
+      if (expected.includes(key) || oneOf.includes(key)) return ID.test(value);
       if (patterns[key]) return patterns[key].test(value);
       return values[key]?.includes(value) ?? false;
     })
@@ -634,11 +786,18 @@ export const dedupeKeys = {
   // BUG4: one notice per line of the exchange, and one per change of Owner.
   catalogRequest: (step: "sent" | "added" | "rejected" | "changes", requestId: string, at: Date) => `catalog-request-${step}:${requestId}:${at.getTime()}`,
   ownerChanged: (ownerChangeId: string) => `owner-changed:${ownerChangeId}`,
+  // FIX2: one per mark per day.
+  phoneCodesUsed: (day: string, level: PhoneCodeLevel) => `phone-codes-used:${day}:${level}`,
   // BUG5: one notice per answer; one per add or removal (the same student can
   // leave a class and come back).
   requestAnswered: (outcome: "approved" | "declined", requestId: string, at: Date) => `request-${outcome}:${requestId}:${at.getTime()}`,
   teacherStudent: (kind: (typeof TEACHER_STUDENT_KINDS)[number], studentProfileId: string, placeId: string, at: Date) =>
     `${kind}:${studentProfileId}:${placeId}:${at.getTime()}`,
+  // ADD6: one per act, one per link, and one per student who joined through a link.
+  teacherBrought: (teacherUserId: string, placeId: string, at: Date) => `teacher-brought:${teacherUserId}:${placeId}:${at.getTime()}`,
+  teacherLinkUsed: (linkId: string) => `teacher-link-used:${linkId}`,
+  studentJoinedByLink: (studentProfileId: string, classGroupId: string, at: Date) =>
+    `student-joined-by-link:${studentProfileId}:${classGroupId}:${at.getTime()}`,
   classRemoved: (enrollmentId: string, at: Date) => `class-removed:${enrollmentId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
@@ -648,6 +807,24 @@ export const dedupeKeys = {
   assessmentExtended: (assessmentId: string, newEnd: Date) => `assessment:${assessmentId}:extended:${newEnd.getTime()}`,
   assessmentSoon: (assessmentId: string, kind: AssessmentSoonKind, at: Date) =>
     `assessment:${assessmentId}:${kind}:${at.getTime()}`,
+  // FIX1: one per change of the session's hours; deleted with the exam, like the rest.
+  examTimesKept: (assessmentId: string, at: Date) => `assessment:${assessmentId}:times-kept:${at.getTime()}`,
+  // ADD2 (D-ADD2-6): one notice per event for each parent and child, however often it is saved.
+  childAbsent: (sessionId: string, studentProfileId: string) => `child-absent:${sessionId}:${studentProfileId}`,
+  childNotebook: (homeworkId: string, studentProfileId: string) => `child-notebook:${homeworkId}:${studentProfileId}`,
+  childSessionCancelled: (sessionId: string, studentProfileId: string) => `child-session-cancelled:${sessionId}:${studentProfileId}`,
+  childSessionMoved: (sessionId: string, studentProfileId: string) => `child-session-moved:${sessionId}:${studentProfileId}`,
+  childSessionHours: (sessionId: string, studentProfileId: string, at: Date) => `child-session-hours:${sessionId}:${studentProfileId}:${at.getTime()}`,
+  // ADD7: one per session for the teacher whose private students it reaches, and one per change of its hours.
+  ownStudentsCancelled: (sessionId: string) => `own-students-cancelled:${sessionId}`,
+  ownStudentsMoved: (sessionId: string) => `own-students-moved:${sessionId}`,
+  ownStudentsHours: (sessionId: string, at: Date) => `own-students-hours:${sessionId}:${at.getTime()}`,
+  childHomeworkMissed: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-missed:${studentProfileId}`,
+  childResult: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-result:${studentProfileId}`,
+  // …and one per homework or exam for its teacher.
+  assessmentClosed: (assessmentId: string) => `assessment:${assessmentId}:closed`,
+  // ADD5: one per session.
+  requiredEntryClosed: (sessionId: string) => `required-entry-closed:${sessionId}`,
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

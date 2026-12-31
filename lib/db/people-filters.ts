@@ -11,6 +11,9 @@ import type { Prisma } from "@prisma/client";
  * - **A student's grade** — the grade on file at this branch
  *   (`StudentProfile.gradeId`) only; never a past grade or the account grade.
  *   AA4: the education system on file (`.educationSystemId`) the same way.
+ *   ADD7 (decision 8): **Teacher** and **Class** are a place they hold now (an
+ *   ACTIVE enrolment) in a class of this branch, and **Private students** the
+ *   records still private (`privateAt`).
  * - **A teacher's subject / grade / education system** — "taught at this branch, ever": any
  *   class whose teacher they are **at this `centerId`**, inactive and
  *   deactivated classes included; with **Current only**, a class that is
@@ -51,12 +54,32 @@ export function studentListFilterWhere(filters: {
   consentMissing?: boolean;
   gradeId?: string | null;
   educationSystemId?: string | null;
+  /** ADD7: the classes of one teacher, or one class. Both need the branch they are at. */
+  place?: { centerId: string; teacherUserId?: string | null; classGroupId?: string | null };
+  /** ADD7: only teachers' private students. */
+  privateOnly?: boolean;
 }): Prisma.StudentProfileWhereInput {
+  const { centerId, teacherUserId, classGroupId } = filters.place ?? {};
+  const inPlace =
+    centerId && (teacherUserId || classGroupId)
+      ? {
+          enrollments: {
+            some: {
+              centerId,
+              status: "ACTIVE" as const,
+              ...(classGroupId ? { classGroupId } : {}),
+              classGroup: { centerId, ...(teacherUserId ? { teacherId: teacherUserId } : {}) },
+            },
+          },
+        }
+      : {};
   return {
     ...statusWhere(filters.status),
     ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
     ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
     ...(filters.consentMissing ? CONSENT_MISSING_WHERE : {}),
+    ...inPlace,
+    ...(filters.privateOnly ? { privateAt: { not: null } } : {}),
   };
 }
 

@@ -55,6 +55,9 @@ export const examSessionSchema = assessmentDeleteSchema.extend({
 /** Publish and unpublish carry the same identity as a delete. */
 export const assessmentPublishSchema = assessmentDeleteSchema;
 
+/** ADD5 (D-ADD5-1): "Required to enter the next session", switched on a published row. */
+export const assessmentRequiredSchema = assessmentDeleteSchema.extend({ required: z.enum(["on", "off"]) });
+
 /** An extension: the new end, typed as a date and a time in the row's timezone. */
 export const assessmentExtendSchema = assessmentDeleteSchema.extend({
   date: z.string().max(10),
@@ -81,6 +84,8 @@ export const assessmentPayloadSchema = z.object({
   scoreMode: text(16),
   /** AA11 (D-AA11-3): the essay word limit as typed ("200"); `draftErrors` checks 1–2,000. */
   essayWordLimit: text(6),
+  /** ADD5: a page opened before this shipped posts none, which is "off". */
+  requiredToEnter: z.boolean().default(false),
   questions: z
     .array(
       z.object({
@@ -160,6 +165,7 @@ export function draftFromPayload(
       showCorrectAnswers: payload.showCorrectAnswers,
       scoreMode: payload.scoreMode as AssessmentDraft["scoreMode"],
       essayWordLimit,
+      requiredToEnter: payload.requiredToEnter,
       questions: payload.questions.map((question) => ({
         kind: question.kind,
         text: question.text,
@@ -177,7 +183,7 @@ export type AssessmentActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   draftErrors?: DraftError[];
-  status?: "saved" | "deleted" | "published" | "unpublished" | "extended" | "attached" | "detached";
+  status?: "saved" | "deleted" | "published" | "unpublished" | "extended" | "attached" | "detached" | "requiredOn" | "requiredOff";
   /** Bumped on every successful save, so the form can mark itself clean. */
   savedAt?: number;
 };

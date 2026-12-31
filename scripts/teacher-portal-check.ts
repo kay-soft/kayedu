@@ -44,6 +44,7 @@ import { can } from "../lib/auth/permissions.ts";
 import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
 import { addDays, startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 import { branchesPopUpCases, sessionCutCases, teacherAddsStudentsCases } from "./lib/bug5-cases.ts";
+import { teacherClashCases } from "./lib/fix1-cases.ts";
 import { teacherSessionsPageCases } from "./lib/bug8-cases.ts";
 
 const prisma = await gatePrisma();
@@ -482,6 +483,7 @@ async function main() {
   sessionCutCases(check);
   branchesPopUpCases(check);
   await teacherAddsStudentsCases(prisma, check);
+  await teacherClashCases(prisma, check);
   await teacherSessionsPageCases(prisma, check);
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry

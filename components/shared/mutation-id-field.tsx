@@ -6,7 +6,7 @@ import { useOnClient } from "@/lib/client/form-draft";
 import { MUTATION_ID_FIELD } from "@/lib/validation/mutation-id";
 
 /** A UUID. `randomUUID` needs https or localhost; a phone on the LAN's plain http has only `getRandomValues`. */
-function newMutationId(): string {
+export function newMutationId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;

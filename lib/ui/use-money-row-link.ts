@@ -4,9 +4,9 @@ import { useEffect, type RefObject } from "react";
 
 export type MoneyRowAction = "void" | "refund";
 
-/** `#void-<student>` / `#refund-<student>` — a link to one roster row's Void or Refund (AA6, T17). */
-export function moneyRowHash(action: MoneyRowAction, studentProfileId: string): string {
-  return `#${action}-${studentProfileId}`;
+/** `#void-<row>` / `#refund-<row>` — a link to one row's Void or Refund (AA6, T17): the student, or the fast name (ADD8). */
+export function moneyRowHash(action: MoneyRowAction, rowId: string): string {
+  return `#${action}-${rowId}`;
 }
 
 /**
@@ -16,14 +16,14 @@ export function moneyRowHash(action: MoneyRowAction, studentProfileId: string): 
  * again and a reload opens nothing. `onAction` decides what may open.
  */
 export function useMoneyRowLink(
-  studentProfileId: string,
+  rowId: string,
   row: RefObject<HTMLElement | null>,
   onAction: (action: MoneyRowAction) => void,
 ): void {
   useEffect(() => {
     const follow = () => {
       const action = (["void", "refund"] as const).find(
-        (name) => window.location.hash === moneyRowHash(name, studentProfileId),
+        (name) => window.location.hash === moneyRowHash(name, rowId),
       );
       if (!action) return;
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
@@ -38,5 +38,5 @@ export function useMoneyRowLink(
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", onHashChange);
     };
-  }, [studentProfileId, row, onAction]);
+  }, [rowId, row, onAction]);
 }

@@ -53,18 +53,20 @@ export type PhoneChangeResult =
   | { ok: false; error: "tooManyPhoneChanges"; minutes: number }
   /** Somebody else — the student pressing "That's me", another member of staff — moved the record meanwhile. */
   | { ok: false; error: "recordChanged" }
+  /** ADD6 (D-ADD6-3): a teacher's private student: this branch keeps no number. */
+  | { ok: false; error: "privateStudent" }
   | { ok: false; error: "notFound" };
 
 /** The stored number as the app writes it today (an old row may hold another shape). */
 const stored = (phone: string | null): string | null => normalizePhone(phone) ?? phone;
 
-/** Locks the student's person, then the record — the order of `lib/db/phone-questions.ts` — and reads both. */
-async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
+/** (ADD7: the teacher's own edit locks and reads it here too.) Locks the student's person, then the record — the order of `lib/db/phone-questions.ts` — and reads both. */
+export async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
   const read = () =>
     tx.studentProfile.findFirst({
       where: scopedWhere(centerId, { id: studentProfileId }),
       select: {
-        id: true, userId: true, phone: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true,
+        id: true, userId: true, phone: true, privateAt: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true,
         user: { select: { authId: true, phone: true, phoneConfirmedAt: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, locale: true } },
       },
     });
@@ -77,7 +79,7 @@ async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
   return record && record.userId === seen.userId ? record : ("recordChanged" as const);
 }
 
-type LockedRecord = Exclude<Awaited<ReturnType<typeof lockRecord>>, string>;
+export type LockedRecord = Exclude<Awaited<ReturnType<typeof lockRecord>>, string>;
 
 /**
  * How many minutes until this record's number may change again, or 0 (D-GO3-5):
@@ -124,6 +126,7 @@ export async function changeStudentPhone(
   const { centerId, studentProfileId, phone, actorUserId } = input;
   const record = await lockRecord(tx, centerId, studentProfileId);
   if (typeof record === "string") return { ok: false, error: record };
+  if (record.privateAt && phone !== null) return { ok: false, error: "privateStudent" };
   const current = stored(record.phone);
   if (current === phone) return { ok: true, changed: false };
 
@@ -168,7 +171,7 @@ export async function changeStudentPhone(
  * branch — classes, attendance, payments, the parents it is open to. The account
  * keeps everything else it has and gets a short notice.
  */
-async function separateFromAccount(
+export async function separateFromAccount(
   tx: Tx,
   { centerId, record, actorUserId }: { centerId: string; record: LockedRecord; actorUserId: string },
   now: Date,
@@ -195,10 +198,14 @@ async function separateFromAccount(
 
 export type ShareAsk = { phone: string; centers: { id: string; name: string; nameEn: string | null }[] };
 
-/** The records of this account whose branch has another number: its own ACTIVE student records at live branches, never a workspace. */
+/**
+ * The records of this account whose branch has another number: its own ACTIVE
+ * student records at live branches, never a workspace — and never one where they
+ * are a teacher's private student (ADD6, D-ADD6-3): that branch gets no number.
+ */
 async function recordsToTell(db: Db, userId: string, phone: string) {
   return db.studentProfile.findMany({
-    where: { userId, active: true, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
+    where: { userId, active: true, privateAt: null, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
     select: { id: true, center: { select: { id: true, name: true, nameEn: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -275,7 +282,7 @@ export async function waitingNewNumber(
 ): Promise<WaitingNumber | null> {
   if (!phoneVerificationOn(env)) return null;
   const row = await db.studentNewNumber.findFirst({
-    where: scopedWhere(params.centerId, { studentProfileId: params.studentProfileId }),
+    where: scopedWhere(params.centerId, { studentProfileId: params.studentProfileId, studentProfile: { privateAt: null } }),
     select: {
       id: true, phone: true,
       studentProfile: { select: { phone: true, user: { select: { authId: true, phone: true, phoneConfirmedAt: true } } } },

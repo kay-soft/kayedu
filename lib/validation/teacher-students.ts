@@ -7,7 +7,7 @@ import { SEARCH_QUERY_MAX } from "./action-args.ts";
 import { localeSchema } from "./auth.ts";
 import { mutationIdField } from "./mutation-id.ts";
 import { personNameFields } from "./person-name.ts";
-import { requiredPhone } from "./phone-schema.ts";
+import { optionalPhone, requiredPhone } from "./phone-schema.ts";
 
 /**
  * BUG5 (notes 25 and 26) — what a teacher sends to add a student to their own
@@ -50,6 +50,17 @@ export const teacherRegisterStudentSchema = z.object({
   gradeId: requiredChoice,
   educationSystemId: requiredChoice,
   gradeDecision: continueAnyway,
+  /**
+   * ADD6: "Private student: the center will not get the contact details". The
+   * writer asks the right again; without it nothing is saved — a private student
+   * is never quietly registered as an ordinary one.
+   */
+  privateStudent: z
+    .unknown()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
+  /** Read for a private student only: it goes to the teacher's own copy. */
+  parentPhone: optionalPhone,
   /** D-BUG3-13 — the form's own number: sent again it registers the same student, never a second one. */
   mutationId: mutationIdField,
 });
@@ -74,6 +85,8 @@ export type TeacherStudentState = {
   phoneHere?: boolean;
   /** BUG3: the class's grade or education system differs from the student's (`gradeMismatch`). */
   gradeWarning?: GradeWarning;
+  /** ADD6: with "created" — a private student, so the center has no number. */
+  privateStudent?: boolean;
   /** With `error`: the student IS registered, only the place was refused. */
   registeredOnly?: { studentProfileId: string };
 };

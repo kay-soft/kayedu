@@ -10,9 +10,9 @@ import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
-import { isWholeZip } from "@/lib/zip-end";
+import { downloadExcel } from "@/lib/client/download-file";
 
-const LEFT_OUT = ["accounts", "exams", "pictures", "codes", "others"] as const;
+const LEFT_OUT = ["accounts", "exams", "pictures", "codes", "privateStudents", "others"] as const;
 type Outcome = { tone: "error" | "success"; text: string };
 
 /**
@@ -41,37 +41,12 @@ export function DataExportForm({ todayIso }: { todayIso: string }) {
       return;
     }
     setPending(true);
-    try {
-      const response = await fetch("/api/center-export", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ password, locale, from, to }),
-      });
-      if (!response.ok) {
-        const answer = (await response.json().catch(() => ({ error: "failed" }))) as { error?: string };
-        const key = answer.error ?? "failed";
-        if (key === "wrongPassword") setWrongPassword(true);
-        else setOutcome({ tone: "error", text: t.has(`errors.${key}`) ? t(`errors.${key}`) : t("errors.failed") });
-        return;
-      }
-      const file = await response.blob();
-      if (!(await isWholeZip(file))) throw new Error("incomplete");
-      const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "kayedu-data.xlsx";
-      const url = URL.createObjectURL(file);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      form.reset();
-      setOutcome({ tone: "success", text: t("done") });
-    } catch {
-      setOutcome({ tone: "error", text: t("errors.incomplete") });
-    } finally {
-      setPending(false);
-    }
+    const error = await downloadExcel("/api/center-export", { password, locale, from, to }, "kayedu-data.xlsx");
+    setPending(false);
+    if (error === "wrongPassword") return setWrongPassword(true);
+    if (error) return setOutcome({ tone: "error", text: t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.failed") });
+    form.reset();
+    setOutcome({ tone: "success", text: t("done") });
   }
 
   return (

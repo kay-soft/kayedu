@@ -344,7 +344,8 @@ export async function updateWorkspaceStudent(
       { centerId, studentProfileId, phone, choice: input.phoneChange ?? null, actorUserId, perHour: options.perHour },
       now,
     );
-    if (!changed.ok) return changed;
+    // A workspace has no teacher's private students (ADD6): the database refuses one.
+    if (!changed.ok) return changed.error === "privateStudent" ? { ok: false, error: "notFound" } : changed;
     await tx.studentProfile.updateMany({
       where: scopedWhere(centerId, { id: studentProfileId }),
       data: { firstName, lastName, firstNameAr: namePart(input.firstNameAr), lastNameAr: namePart(input.lastNameAr), ...study },

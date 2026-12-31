@@ -2,6 +2,7 @@
 
 import { after } from "next/server";
 
+import { keepBrowserId } from "@/lib/auth/browser-cookie";
 import { requestPasswordReset, resetPasswordByCode, resetPasswordByLink, type PasswordResetPort } from "@/lib/auth/password-reset";
 import { isDeveloperMachine } from "@/lib/auth/phone-verification";
 import { clientIp } from "@/lib/auth/request-ip";
@@ -10,6 +11,7 @@ import { TURNSTILE_FIELD, checkTurnstile } from "@/lib/auth/turnstile";
 import { prisma } from "@/lib/db/client";
 import { redirect } from "@/lib/i18n/navigation";
 import { logBestEffort } from "@/lib/log";
+import { codeWaitOf } from "@/lib/phone-code/wait";
 import { ROUTES, authConfirmUrl } from "@/lib/routes";
 import { setPasswordAfterCode } from "@/lib/supabase/reset-auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -56,8 +58,11 @@ export async function requestResetAction(_prev: RequestResetState, formData: For
     contact: { kind, value: contact },
     locale,
     ip: await clientIp(),
+    browser: kind === "phone" ? await keepBrowserId() : null,
   });
   if (!request.ok) {
+    if (request.error === "refused") return { phone: contact, wait: codeWaitOf(request) };
+    if (request.error === "unavailable") return { error: "codeUnavailable" };
     return request.error === "resetOff"
       ? { fieldErrors: { contact: kind === "phone" ? "resetNeedsEmail" : "resetNeedsPhone" } }
       : { error: request.error };
@@ -71,14 +76,15 @@ export async function requestResetAction(_prev: RequestResetState, formData: For
     await new Promise((resolve) => setTimeout(resolve, EMAIL_ANSWER_MS));
     return { status: "emailAsked" };
   }
+  const wait = codeWaitOf({ reason: null, until: request.nextAt });
   if (isDeveloperMachine()) {
     // Test mode on a developer's machine only: the code comes back to the page.
     const sent = await request.send();
-    return { status: "codeAsked", phone: contact, onScreen: sent.onScreen };
+    return { status: "codeAsked", phone: contact, wait, onScreen: sent.onScreen };
   }
   // After the answer: how long finding and messaging an account takes says nothing.
   after(() => request.send().catch(logBestEffort("password reset code")));
-  return { status: "codeAsked", phone: contact };
+  return { status: "codeAsked", phone: contact, wait };
 }
 
 export async function resetByCodeAction(_prev: NewPasswordState, formData: FormData): Promise<NewPasswordState> {

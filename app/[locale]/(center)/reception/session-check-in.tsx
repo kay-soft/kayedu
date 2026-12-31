@@ -92,6 +92,7 @@ export function SessionCheckIn({
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
+  const tEntry = useTranslations("RequiredEntry");
   const locale = useLocale();
   const workbookText = useWorkbookOutcomeText();
 
@@ -138,6 +139,11 @@ export function SessionCheckIn({
 
   function saved(result: SessionActionState, methodId: string, name: string) {
     if (methodId) setLastMethodId(methodId);
+    if (result.status === "notLetIn") {
+      setPanel({ kind: "notice", tone: "warning", message: tEntry("notLetInDone", { name }) });
+      controlRef.current?.clear();
+      return;
+    }
     const status = tAttendance(result.attendanceStatus ?? "PRESENT");
     setPanel({
       kind: "done",

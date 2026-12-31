@@ -171,6 +171,7 @@ export type SessionDisqualifier =
   | "shareOverride"
   | "description"
   | "rescheduled"
+  | "notebookHomework"
   | "teacherChanged"
   | "roomsChanged"
   /** AA6 (D-AA6-5) — its hours were changed in place by hand; it keeps them. */
@@ -254,6 +255,7 @@ const SESSION_STATE_SELECT = {
   extraRooms: { select: { roomId: true } },
   // D-14 — "has it started" is the session's own frozen timezone.
   timezone: true,
+  notebookHomework: { select: { id: true } },
   _count: {
     select: {
       attendees: true,
@@ -287,7 +289,8 @@ function sessionRoomIds(session: SessionState): string[] {
  * values before the edit), and — R5 — not created by hand (`isManual`) and —
  * F6 — no open (PENDING/CONFIRMED) booking, so a booked session is cancelled
  * (its bookings with it) rather than silently deleted — and, D-W31, no
- * assessment on it, so the homework keeps its session — and, AA6, its hours
+ * assessment on it, so the homework keeps its session — and, ADD1, no notebook
+ * homework written for it ahead of time — and, AA6, its hours
  * not changed by hand, so an edit of the class never puts the old ones back.
  * The one definition every caller shares.
  */
@@ -305,6 +308,8 @@ export function sessionDisqualifiers(
     description: string | null;
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
+    /** Optional so a pure fixture predating ADD1 can omit it (= none). */
+    notebookHomework?: { id: string } | null;
     /** `bookings` optional so a fixture predating F6 can omit it (= 0). */
     _count: { attendees: number; payments: number; settlements: number; ratings: number; bookings?: number; assessments?: number };
   },
@@ -320,6 +325,7 @@ export function sessionDisqualifiers(
   if (session._count.ratings > 0) reasons.push("ratings");
   if ((session._count.bookings ?? 0) > 0) reasons.push("bookings");
   if ((session._count.assessments ?? 0) > 0) reasons.push("assessments");
+  if (session.notebookHomework) reasons.push("notebookHomework");
   if (session.centerShareType !== null || session.centerShareValue !== null) reasons.push("shareOverride");
   if (session.description !== null && session.description.trim() !== "") reasons.push("description");
   if (session.rescheduledToId || session.rescheduledFrom) reasons.push("rescheduled");
@@ -334,7 +340,7 @@ export function sessionDisqualifiers(
  * Nothing has happened on this session — the part of "pristine" every
  * delete shares (R5: including `deleteManualSession`): still SCHEDULED, not
  * closed, no attendee, payment, settlement or rating, no open booking (F6),
- * no assessment (D-W31), no reschedule link.
+ * no assessment (D-W31), no notebook homework (ADD1), no reschedule link.
  * A closed session can therefore never match any session delete.
  */
 const UNTOUCHED = {
@@ -348,6 +354,7 @@ const UNTOUCHED = {
   ratings: { none: {} },
   bookings: { none: { status: { in: ["PENDING", "CONFIRMED"] } } },
   assessments: { none: {} },
+  notebookHomework: { is: null },
 } satisfies Prisma.SessionWhereInput;
 
 /** `UNTOUCHED`, and no per-session centre-cut override. */
@@ -2383,6 +2390,7 @@ export type ManualSessionDeleteBlocker =
   | "assessments"
   /** Y16 — an open booking (a revision): cancel it instead, bookings with it. */
   | "bookings"
+  | "notebookHomework"
   | "shareOverride"
   | "rescheduled";
 
@@ -2409,6 +2417,7 @@ export function manualSessionDeleteBlockers(
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
     timezone?: string | null;
+    notebookHomework?: { id: string } | null;
     _count: { attendees: number; payments: number; settlements: number; ratings: number; assessments?: number; bookings?: number };
   },
   now: Date,
@@ -2424,6 +2433,7 @@ export function manualSessionDeleteBlockers(
   if (session._count.settlements > 0) blockers.push("settlement");
   if (session._count.ratings > 0) blockers.push("ratings");
   if ((session._count.assessments ?? 0) > 0) blockers.push("assessments");
+  if (session.notebookHomework) blockers.push("notebookHomework");
   if ((session._count.bookings ?? 0) > 0) blockers.push("bookings");
   const inheritsCut = session.classGroupId !== null && !isOptionalSession(session);
   if (inheritsCut && (session.centerShareType !== null || session.centerShareValue !== null)) {

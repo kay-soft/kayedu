@@ -35,6 +35,9 @@ import { centerLogoSrc } from "@/lib/storage-paths";
 import { centreTimeZone } from "@/lib/scheduling";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { LinkButton } from "@/components/shared/link-button";
+import { PrepareToday, type PrepareRow } from "@/components/teacher/before-session";
+import { beforeSession, sessionsToPrepare } from "@/lib/db/notebook-homework";
+import { sessionDisplayName } from "@/lib/session-label";
 
 /**
  * The teacher dashboard (spec §4.2 item 0/1, docs/03 M7): a combined summary
@@ -119,6 +122,55 @@ export default async function TeacherDashboardPage() {
   const gradePlaces = await toGradePlaces(contexts, user, now, !scope.selected);
   const toGrade = gradePlaces.length > 0 ? await teacherToGradeTotal(prisma, user.id, gradePlaces) : null;
 
+  // ADD1 (D-ADD1-7): today's class sessions still coming or running, with what waits for each — every
+  // place in view, and under All branches the teacher's workspaces; each its own scoped read.
+  const preparePlaces = [
+    ...contexts.map((ctx) => ({
+      centerId: ctx.center.id,
+      name: branchName(ctx.center, locale),
+      timeZone: centreTimeZone(ctx.settings),
+      floor: teacherPortalHistoryFloor({ user, settings: ctx.settings }, now),
+      assessments: ctxCan(ctx, "assessment.manage.own"),
+      href: ROUTES.teacherSession,
+    })),
+    ...(scope.selected
+      ? []
+      : workspaceSources.map((place) => ({
+          centerId: place.centerId,
+          name: place.name,
+          timeZone: place.timeZone,
+          floor: place.floor,
+          assessments: true,
+          href: (id: string) => ROUTES.teacherWorkspaceSession(place.centerId, id),
+        }))),
+  ];
+  const prepare = (
+    await Promise.all(
+      preparePlaces.map(async (place): Promise<PrepareRow[]> => {
+        const { today } = teacherDashboardAnchors(place.timeZone, now);
+        const rows = await Promise.all(
+          (await sessionsToPrepare(prisma, place.centerId, user.id, today)).map(async (session) => {
+            const before = await beforeSession(prisma, { ...place, sessionId: session.id, teacherUserId: user.id, now });
+            return before === null
+              ? []
+              : {
+                  id: session.id,
+                  href: place.href(session.id),
+                  name: sessionDisplayName(locale, session),
+                  place: preparePlaces.length > 1 ? place.name : null,
+                  startTime: session.startTime,
+                  endTime: session.endTime,
+                  before,
+                };
+          }),
+        );
+        return rows.flat();
+      }),
+    )
+  )
+    .flat()
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -173,6 +225,8 @@ export default async function TeacherDashboardPage() {
           icon={<Star className="size-4" />}
         />
       </StatGrid>
+
+      <PrepareToday rows={prepare} />
 
       {toGrade !== null ? (
         <Card data-to-grade={toGrade}>

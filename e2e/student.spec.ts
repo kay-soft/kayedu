@@ -255,7 +255,7 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
   await expectHealthy(page, appLocale);
   // The seeded Downtown class revision is Instant: Book confirms at once.
-  const card = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
+  const card = page.locator("article[data-revision-card]", { hasText: "Physics" }).filter({ hasText: SEED.downtown }).first();
   await card.getByRole("button", { name: msg("Revisions.book"), exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(msg("StudentActions.join.bookInstantOutcome"))).toBeVisible();
@@ -269,7 +269,7 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   // The save finishes (and the form goes) before the next page is opened.
   await expect(profileHeading).toBeHidden();
   await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
-  const booked = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
+  const booked = page.locator("article[data-revision-card]", { hasText: "Physics" }).filter({ hasText: SEED.downtown }).first();
   await expect(booked.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
 });
 

@@ -1,10 +1,12 @@
 import { FileQuestion } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { privateTeacherNames, studentBranches } from "@/app/[locale]/(student)/student/assessments/scope";
+import { privateTeacherNames, studentReadPlaces } from "@/app/[locale]/(student)/student/assessments/scope";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScoreDisplay } from "@/components/shared/score-display";
+import { NotebookSection, type NotebookRow } from "@/components/student/notebook-homework";
+import { RequiredToEnter } from "@/components/student/required-to-enter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -16,6 +18,8 @@ import {
   type StudentAssessmentListItem,
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
+import { studentNotebook } from "@/lib/db/notebook-homework";
+import { requiredForItems } from "@/lib/db/required-entry";
 import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -39,17 +43,38 @@ export default async function StudentAssessmentsPage() {
   const locale = await getLocale();
   const now = new Date();
 
-  const branches = await studentBranches(session.user.id);
+  const branches = await studentReadPlaces(session.user.id);
   const teachers = await privateTeacherNames(branches);
   const perBranch = await Promise.all(
-    branches.map(async ({ ctx, student }) => ({
-      centerId: ctx.center.id,
-      branch: branchName(ctx.center, locale),
-      teacher: teachers.get(ctx.center.id) ?? null,
-      zone: centreTimeZone(ctx.settings),
-      items: await listStudentAssessments(prisma, student, now),
-    })),
+    branches.map(async ({ ctx, student }) => {
+      const items = await listStudentAssessments(prisma, student, now);
+      return {
+        centerId: ctx.center.id,
+        branch: branchName(ctx.center, locale),
+        teacher: teachers.get(ctx.center.id) ?? null,
+        zone: centreTimeZone(ctx.settings),
+        items,
+        // ADD5 (D-ADD5-10): which of them a session needs — asked only when one carries the switch.
+        required: await requiredForItems(prisma, student, items, now),
+      };
+    }),
   );
+  // ADD1 (D-ADD1-8): notebook homework, in a part of its own — one read for each place.
+  const notebook = (
+    await Promise.all(
+      branches.map(async ({ ctx, student }) =>
+        (await studentNotebook(prisma, ctx.center.id, student.studentProfileId, { now })).map(
+          (item): NotebookRow => ({
+            ...item,
+            place: branchName(ctx.center, locale),
+            privateLabel: ctx.center.kind === "PERSONAL" ? tPrivate("privateClass") : null,
+          }),
+        ),
+      ),
+    )
+  )
+    .flat()
+    .sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
   const total = perBranch.reduce((sum, branch) => sum + branch.items.length, 0);
 
   const timeLine = (item: StudentAssessmentListItem, branchZone: string): string => {
@@ -65,7 +90,8 @@ export default async function StudentAssessmentsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
-      {total === 0 ? (
+      <NotebookSection rows={notebook} reader="student" />
+      {total === 0 && notebook.length > 0 ? null : total === 0 ? (
         <Card>
           <CardContent>
             <EmptyState icon={<FileQuestion />} title={t("empty")} description={t("emptyHint")} />
@@ -109,6 +135,7 @@ export default async function StudentAssessmentsPage() {
                               {t(`type.${item.type}`)} · {sessionDisplayName(locale, item.about)}
                             </span>
                             <span className="text-xs text-text-muted">{timeLine(item, group.zone)}</span>
+                            <RequiredToEnter session={group.required.get(item.id)} timeZone={group.zone} now={now} />
                             {item.score ? (
                               <ScoreDisplay score={item.score.score} maxScore={item.score.maxScore} size="sm" mode={item.score.mode} className="mt-1" />
                             ) : item.awaitingMark ? (

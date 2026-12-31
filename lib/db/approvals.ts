@@ -62,6 +62,7 @@ import { addTeacherMembership, type TeacherRefusal } from "./teacher-membership.
 import { writeAuditRow } from "./audit-row.ts";
 import { blockTeacherRequests } from "./teacher-requests.ts";
 import { notifyRequestAnswered } from "./notifications.ts";
+import { setBringRight, type SwitchBringError } from "./private-right.ts";
 
 /**
  * One page of each Approvals queue (SEC-25): a queue somebody floods must not
@@ -998,6 +999,42 @@ export async function approveCancelRequest(
     });
     await markApproved(tx, centerId, requestId, APPROVE, options, { sessionId });
     return { ok: true, sessionId };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+export type ApproveBringResult = { ok: true } | { ok: false; error: "forbidden" | "notFound" | "notPending" | SwitchBringError };
+
+/**
+ * ADD6 (D-ADD6-2): **Allow** on a `BRING_STUDENTS` request: this teacher may
+ * bring private students of their own from now on, once for all of them. Whoever
+ * answers class requests answers it (`approvals.manage` and `class.manage`).
+ * A teacher whose premium ended while it waited cannot be allowed until they
+ * renew: the request stays. Decline is `declineTeacherRequest`, as for the others.
+ */
+export async function approveBringRequest(
+  db: PrismaClient,
+  centerId: string,
+  requestId: string,
+  options: { actorUserId: string; can: (permission: "approvals.manage" | "class.manage") => boolean; now?: Date },
+): Promise<ApproveBringResult> {
+  if (!options.can("approvals.manage") || !options.can("class.manage")) return { ok: false, error: "forbidden" };
+  const now = options.now ?? new Date();
+  return db.$transaction(async (tx): Promise<ApproveBringResult> => {
+    const locked = await tx.$queryRaw<{ status: ChangeRequestStatus; type: ChangeRequestType; requestedBy: string }[]>`
+      SELECT "status", "type", "requestedBy" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
+    if (locked.length === 0 || locked[0].type !== "BRING_STUDENTS") return { ok: false, error: "notFound" };
+    if (locked[0].status !== PENDING) return { ok: false, error: "notPending" };
+    const allowed = await setBringRight(tx, {
+      centerId,
+      teacherUserId: locked[0].requestedBy,
+      on: true,
+      by: "request",
+      actorUserId: options.actorUserId,
+      now,
+    });
+    if (!allowed.ok) return allowed;
+    await markApproved(tx, centerId, requestId, APPROVE, { ...options, now }, {});
+    return { ok: true };
   }, WRITE_TRANSACTION_OPTIONS);
 }
 

@@ -2,15 +2,18 @@ import type { Notification, NotificationKind } from "@prisma/client";
 import { getTranslations } from "next-intl/server";
 
 import { branchName, orgName } from "@/lib/branch-name";
+import { closedAssessmentCounts } from "@/lib/db/closed-assessments";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
+import { requiredEntryCounts } from "@/lib/db/required-entry";
 import { prisma } from "@/lib/db/client";
-import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
+import { formatDateTime, formatDay, formatNumber, formatPercent, formatRelativeTime, formatTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isClosedNotice, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
+import { keptExamTimes } from "@/lib/session-hours";
 import { assessmentPlaceLabel, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
@@ -54,11 +57,15 @@ export async function presentNotifications(
   now: Date = new Date(),
 ): Promise<PresentedNotification[]> {
   if (rows.length === 0) return [];
-  const [t, tRoles, subjects] = await Promise.all([
+  const [t, tRoles, subjects, closedCounts, entryCounts] = await Promise.all([
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
     getTranslations({ locale, namespace: "Roles" }),
     loadNotificationSubjects(prisma, rows, locale),
+    // ADD2 (D-ADD2-8): "6 of 24 did not hand it in", counted now.
+    closedAssessmentCounts(prisma, rows, now),
+    // ADD5 (D-ADD5-9): "18 of 24 did it", counted now too.
+    requiredEntryCounts(prisma, rows, now),
   ]);
   const fallback = t("fallback");
   const today = billingToday(now);
@@ -70,8 +77,15 @@ export async function presentNotifications(
           name: sessionDisplayName(locale, session),
           date: formatDay(session.date, locale),
           time: formatTimeRange(session.startTime, session.endTime, locale),
+          starts: formatTime(session.startTime, locale),
         }
-      : { name: fallback, date: fallback, time: fallback };
+      : { name: fallback, date: fallback, time: fallback, starts: fallback };
+
+  /** ADD2: the child as this notice's own branch has them on file. */
+  const childOf = (row: Notification, payload: Record<string, string>) => {
+    const name = subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`);
+    return name ? isolate(name) : fallback;
+  };
 
   return rows.map((row) => {
     const payload = isIdsOnlyPayload(row.kind, row.payload) ? row.payload : {};
@@ -132,6 +146,96 @@ export async function presentNotifications(
           branch,
           start: when(assessment?.windowStart),
           end: when(assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline),
+        });
+        break;
+      }
+      // FIX1 (D-FIX1-3): the session's time as it is now, and when its exam is open.
+      case "EXAM_TIMES_KEPT": {
+        const about = subjects.sessions.get(payload.sessionId ?? "");
+        const session = sessionParts(about);
+        const exam = subjects.assessments.get(payload.assessmentId ?? "");
+        const zone = exam?.session?.timezone ?? branchRow?.timeZone;
+        const times =
+          about && zone && exam?.windowStart && exam.windowEnd
+            ? keptExamTimes({ windowStart: exam.windowStart, windowEnd: exam.windowEnd }, about.date, zone, locale)
+            : { start: fallback, end: fallback };
+        text = t("kinds.EXAM_TIMES_KEPT", {
+          className: session.name,
+          branch,
+          date: session.date,
+          time: session.time,
+          title: exam ? isolate(exam.title) : fallback,
+          ...times,
+        });
+        break;
+      }
+      // ADD2 (D-ADD2): a child's day, for their parent. The name is the one on
+      // that branch's own record, which the parent's link opens, so it says
+      // nothing about any other branch.
+      case "CHILD_ABSENT":
+      case "CHILD_NOTEBOOK_NOT_DONE":
+      case "CHILD_SESSION_CANCELLED":
+      case "CHILD_SESSION_MOVED": {
+        const student = childOf(row, payload);
+        const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const about = { student, branch, className: from.name, date: from.date };
+        if (row.kind !== "CHILD_SESSION_MOVED") {
+          // ADD5 (D-ADD5-8): they came. The parent is told that, and why they were not let in.
+          const notLetIn = row.kind === "CHILD_ABSENT" ? subjects.notLetIn.get(`${payload.sessionId}:${payload.studentProfileId}`) : undefined;
+          text = notLetIn
+            ? t("childNotLetIn", { ...about, time: from.starts, type: notLetIn })
+            : t(`kinds.${row.kind}`, { ...about, time: row.kind === "CHILD_ABSENT" ? from.starts : from.time });
+          break;
+        }
+        const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        text =
+          payload.sessionId && payload.sessionId === payload.newSessionId
+            ? t("childSessionHoursChanged", { ...about, time: to.time })
+            : t("kinds.CHILD_SESSION_MOVED", { ...about, oldDate: from.date, oldTime: from.time, newDate: to.date, newTime: to.time });
+        break;
+      }
+      // …and never the score: the notice says that the result is there.
+      case "CHILD_HOMEWORK_MISSED":
+      case "CHILD_RESULT_OUT":
+      // ADD2 (D-ADD2-8): the teacher's own, and how many did not hand it in.
+      case "ASSESSMENT_CLOSED": {
+        const assessment = subjects.assessments.get(payload.assessmentId ?? "");
+        const zone = assessment?.session?.timezone ?? branchRow?.timeZone;
+        const closes = assessment?.type === "EXAM" ? assessment.windowEnd : assessment?.deadline;
+        const about = {
+          type: assessment?.type ?? "other",
+          title: assessment ? isolate(assessment.title) : fallback,
+          className: assessment ? sessionDisplayName(locale, assessmentPlaceLabel(assessment)) : fallback,
+          branch,
+          end: closes && zone ? formatDateTime(closes, locale, zone) : fallback,
+        };
+        if (row.kind !== "ASSESSMENT_CLOSED") {
+          text = t(`kinds.${row.kind}`, { ...about, student: childOf(row, payload) });
+          break;
+        }
+        const { eligible, missed } = closedCounts.get(payload.assessmentId ?? "") ?? { eligible: 0, missed: 0 };
+        text = t("kinds.ASSESSMENT_CLOSED", {
+          ...about,
+          who: eligible === 0 ? "nobody" : missed === 0 ? "everyone" : "some",
+          missed: formatNumber(missed, locale),
+          eligible: formatNumber(eligible, locale),
+        });
+        break;
+      }
+      // ADD5 (D-ADD5-9): the teacher's own session, and how many did what it asked for.
+      case "REQUIRED_ENTRY_CLOSED": {
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const counts = entryCounts.get(payload.sessionId ?? "") ?? { of: 0, did: 0, letIn: 0, notLetIn: 0 };
+        text = t("kinds.REQUIRED_ENTRY_CLOSED", {
+          className: session.name,
+          branch,
+          date: session.date,
+          did: formatNumber(counts.did, locale),
+          of: formatNumber(counts.of, locale),
+          letIn: counts.letIn,
+          letInText: formatNumber(counts.letIn, locale),
+          notLetIn: counts.notLetIn,
+          notLetInText: formatNumber(counts.notLetIn, locale),
         });
         break;
       }
@@ -196,6 +300,10 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // FIX2 (D-FIX2-7): how much of that day's codes is used — a percentage and nothing else.
+      case "PHONE_CODES_USED":
+        text = t(`kinds.${row.kind}`, { level: payload.level, percent: formatPercent(Number(payload.level), locale), date: billingDate(payload.day) });
+        break;
       // GO2 (D-GO2): the reader's own sign-in — nothing to fill in.
       case "PASSWORD_RESET":
       case "PHONE_REMOVED": {
@@ -298,6 +406,48 @@ export async function presentNotifications(
           time: session.time,
           branch,
         });
+        break;
+      }
+      // ADD6 (D-ADD6-9): "<teacher> added 40 students to <class>": the teacher and
+      // the place by this branch's own records, and never which students.
+      case "TEACHER_BROUGHT_STUDENTS":
+      case "TEACHER_LINK_USED": {
+        const teacher = row.centerId && payload.teacherUserId ? subjects.linkedPeople.get(`${row.centerId}:${payload.teacherUserId}`) : undefined;
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const values = { teacher: teacher ? isolate(teacher) : fallback, className: classGroup ? sessionDisplayName(locale, { classGroup }) : session.name, branch };
+        text =
+          row.kind === "TEACHER_LINK_USED"
+            ? t("kinds.TEACHER_LINK_USED", values)
+            : t(payload.sessionId ? "teacherBroughtToSession" : "kinds.TEACHER_BROUGHT_STUDENTS", { ...values, count: Number(payload.count), date: session.date });
+        break;
+      }
+      // …and the teacher's own: who joined their class through their link, by the
+      // name on this branch's record.
+      case "STUDENT_JOINED_BY_LINK": {
+        const student = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        text = t("kinds.STUDENT_JOINED_BY_LINK", {
+          name: student ? isolate(student) : fallback,
+          className: classGroup ? sessionDisplayName(locale, { classGroup }) : fallback,
+          branch,
+        });
+        break;
+      }
+      // ADD7 (D-ADD7-12): "…was cancelled. Tell your private students."
+      case "OWN_STUDENTS_SESSION_CANCELLED":
+      case "OWN_STUDENTS_SESSION_MOVED": {
+        const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const about = { branch, className: from.name, date: from.date };
+        if (row.kind === "OWN_STUDENTS_SESSION_CANCELLED") {
+          text = t("kinds.OWN_STUDENTS_SESSION_CANCELLED", { ...about, time: from.time });
+          break;
+        }
+        const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        text =
+          payload.sessionId && payload.sessionId === payload.newSessionId
+            ? t("ownStudentsHoursChanged", { ...about, time: to.time })
+            : t("kinds.OWN_STUDENTS_SESSION_MOVED", { ...about, oldDate: from.date, oldTime: from.time, newDate: to.date, newTime: to.time });
         break;
       }
       // BUG5 (note 26): "You are no longer in <class> at <branch>".

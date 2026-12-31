@@ -1,5 +1,7 @@
-import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { assistantCheckHomeworkAction, assistantGiveHomeworkAction, saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
@@ -29,9 +31,11 @@ import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { RequiredCard } from "@/components/teacher/required-card";
 import { Badge } from "@/components/ui/badge";
 import { getAssistantScope, scopeCan, scopeWorkspace } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
+import { requiredAtSession } from "@/lib/db/required-entry";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
@@ -136,6 +140,18 @@ export default async function AssistantWorkspaceSessionPage({
   const newBase = assessmentRoutes({ kind: "assistant", teacherId }).newBase;
   const tAssessments = await getTranslations("TeacherAssessments");
 
+  // ADD1 (D-ADD1-4): the teacher's notebook homework, for a co-teacher assistant only.
+  const now = new Date();
+  // ADD5 (D-ADD5-9): and what this session requires, by the same grant.
+  const [given, check, required] = scopeCan(scope, "assessments.manage", centerId)
+    ? await Promise.all([
+        givenHomework(prisma, centerId, session.id, now),
+        homeworkToCheck(prisma, centerId, session.id, { floor: workspace.floor, now }),
+        requiredAtSession(prisma, centerId, session.id, now),
+      ])
+    : [null, null, null];
+  const homeworkPlace = { teacherId, centerId, sessionId: session.id };
+
   return (
     <AssistantWorkbookScope teacherId={teacherId} workspaceId={centerId}>
     <div className="flex flex-col gap-6">
@@ -175,6 +191,8 @@ export default async function AssistantWorkspaceSessionPage({
       ) : null}
       <DetailLayout
         main={
+          <>
+          <RequiredCard required={required} />
           <DetailCard title={t("rosterTitle")} description={session.classGroupId ? t("rosterDescription") : t("oneTimeNote")}>
             <WorkspaceSessionRoster
               workspaceId={centerId}
@@ -192,6 +210,9 @@ export default async function AssistantWorkspaceSessionPage({
               timeZone={timeZone}
             />
           </DetailCard>
+          {given ? <GiveHomeworkCard given={given} action={assistantGiveHomeworkAction} hidden={homeworkPlace} canWrite={writable} /> : null}
+          {check ? <CheckHomeworkCard check={check} action={assistantCheckHomeworkAction} hidden={homeworkPlace} canWrite={writable} /> : null}
+          </>
         }
         side={
           <>

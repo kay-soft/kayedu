@@ -5,6 +5,7 @@ import type { AttendanceStatus, EnrollmentStatus, Prisma, PrismaClient, SessionK
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
 import { DEFAULT_TIMEZONE, parseTimeToMinutes, zonedClock, dateKey } from "../scheduling.ts";
+import { classPart, type RecordPart } from "./record-part.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
@@ -59,12 +60,12 @@ function classSelect(centerId: string) {
  * class is active (R4 — a deactivated class is off every forward-looking list)
  * and has not ended before `today` (the centre's own day).
  */
-export function studentActiveClasses(db: Db, centerId: string, studentProfileId: string, today: Date) {
+export function studentActiveClasses(db: Db, centerId: string, studentProfileId: string, today: Date, part?: RecordPart) {
   return db.enrollment.findMany({
     where: scopedWhere(centerId, {
       studentProfileId,
       status: ACTIVE_ENROLLMENT,
-      classGroup: { active: true, endDate: { gte: today } },
+      classGroup: { active: true, endDate: { gte: today }, ...classPart(part) },
     }),
     select: { enrolledAt: true, classGroup: { select: classSelect(centerId) } },
     orderBy: { enrolledAt: "asc" },
@@ -80,13 +81,14 @@ export async function studentActiveClass(
   studentProfileId: string,
   classGroupId: string,
   today: Date,
+  part?: RecordPart,
 ): Promise<StudentActiveClass | null> {
   const row = await db.enrollment.findFirst({
     where: scopedWhere(centerId, {
       studentProfileId,
       classGroupId,
       status: ACTIVE_ENROLLMENT,
-      classGroup: { active: true, endDate: { gte: today } },
+      classGroup: { active: true, endDate: { gte: today }, ...classPart(part) },
     }),
     select: { classGroup: { select: classSelect(centerId) } },
   });

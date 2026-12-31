@@ -10,6 +10,7 @@ import {
   workspaceCloseSession,
   workspaceRecordPayment,
   workspaceRefundPayment,
+  workspaceRefuseEntry,
   workspaceSetAttendance,
   workspaceVoidPayment,
   type WorkspaceActor,
@@ -64,13 +65,24 @@ export async function assistantWorkspaceCheckInAction(
   const parsed = workspaceCheckInSchema.safeParse(entries);
   if (!who.success || !parsed.success) return NOT_FOUND;
   const { teacherId } = who.data;
-  const { locale, workspaceId, sessionId, studentProfileId } = parsed.data;
+  const { locale, workspaceId, sessionId, studentProfileId, entryAnswer } = parsed.data;
 
   const scope = await assistantActionScope(teacherId);
   if (!scope) return FORBIDDEN;
   const workspace = scopeWorkspace(scope, workspaceId);
   if (!workspace) return NOT_FOUND;
-  const result = await workspaceCheckIn(prisma, actorOf(scope), workspace.centerId, { sessionId, studentProfileId });
+  if (entryAnswer === "notLetIn") {
+    const refused = await workspaceRefuseEntry(prisma, actorOf(scope), workspace.centerId, { sessionId, studentProfileId });
+    revalidateSession(locale, teacherId, workspace.centerId, sessionId);
+    return refused.ok ? { status: "notLetIn" } : { error: refused.error };
+  }
+  const result = await workspaceCheckIn(prisma, actorOf(scope), workspace.centerId, {
+    sessionId,
+    studentProfileId,
+    letIn: entryAnswer === "letIn",
+  });
+  // ADD5: a question changes nothing, so the page is not built again for it.
+  if (!result.ok && result.question) return { error: result.error, entryWarning: result.question };
   revalidateSession(locale, teacherId, workspace.centerId, sessionId);
   if (!result.ok) return { error: result.error };
   return { status: "checkedIn" };

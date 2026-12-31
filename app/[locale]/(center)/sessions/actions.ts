@@ -14,6 +14,7 @@ import {
   isStudentBlockedFromSession,
   SessionClosedError,
 } from "@/lib/db/attendance";
+import type { AddPlace } from "@/lib/db/add-clashes";
 import { writeAuditLog } from "@/lib/db/audit";
 import {
   createManualSession,
@@ -33,6 +34,8 @@ import {
 } from "@/lib/db/identity";
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import { refundPayment } from "@/lib/db/refunds";
+import { samePersonStep, sameStudentHere } from "@/lib/db/private-ends";
+import { privateLabels } from "@/lib/db/private-label";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { validateReceptionSession } from "@/lib/db/reception";
@@ -40,9 +43,9 @@ import { staffBookSession } from "@/lib/db/session-bookings";
 import { enrolAndCheckIn, enrolStudent, moveThenAdd, newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { CONFLICT_POLICY, DEFAULT_TIMEZONE, dateKey } from "@/lib/scheduling";
+import { CONFLICT_POLICY, DEFAULT_TIMEZONE, centreTimeZone, dateKey } from "@/lib/scheduling";
 import { isOptionalSession } from "@/lib/session-kinds";
-import { movedNote, runGradeStep } from "@/lib/staff-add-step";
+import { askNumberAfter, movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
@@ -51,6 +54,7 @@ import {
   type DatedConflict,
 } from "@/lib/db/sessions";
 import { changeRevisionBooking } from "@/lib/db/joining-options";
+import { createQuickSession } from "@/lib/db/quick-session";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { placeAgainOnRace, registerStudentOnce, studentOfForm, writeStudentRecord } from "@/lib/db/student-writes";
@@ -77,6 +81,7 @@ import {
   type SessionActionState,
 } from "@/lib/validation/sessions";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
+import { quickSessionSchema } from "@/lib/validation/fast-attendance";
 import {
   discountInputFrom,
   discountNeedsPermission,
@@ -184,12 +189,13 @@ export async function searchAddAttendeeCandidatesAction(
     take: 8,
   });
 
+  const labels = await privateLabels(prisma, ctx.center.id, rows, locale);
   return rows.map((row) => ({
     id: row.id,
     primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
-    facts: studentFacts(locale, row),
+    facts: studentFacts(locale, row, { privateOf: labels.get(row.id) }),
   }));
 }
 
@@ -205,6 +211,7 @@ function revalidateSessionList(locale: string): void {
 
 function revalidateReceptionDesk(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerReception}`);
+  revalidatePath(`/${locale}${ROUTES.centerFastAttendance}`);
 }
 
 /**
@@ -358,7 +365,7 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs, gradeDecision, mutationId } =
+  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs, gradeDecision, samePerson, samePersonPhone, mutationId } =
     parsed.data;
   const centerId = ctx.center.id;
   if (!mutationId) return { error: "formOutdated" };
@@ -397,6 +404,25 @@ export async function addNewAttendeeAction(
   if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return refused(FORBIDDEN);
   if (future && !session.classGroupId && !revision) return refused({ error: "oneOffNotToday" });
 
+  /** The place in the session for a student who is registered, and what the form is told. */
+  const placed = async (profileId: string): Promise<SessionActionState> => {
+    const result = await placeAgainOnRace(() => placeInSession(ctx, db, { session, studentProfileId: profileId, enrol, future, locale }));
+    if (!result.ok) {
+      // In already: this form's own first send did it — said as done, not as a refusal.
+      if (registeredId && result.already) return { status: "created", added: result.already };
+      return result.inSession ? result.state : refused(result.state);
+    }
+    const { added } = result;
+
+    revalidateSessionDetail(locale, sessionId);
+    revalidateSessionList(locale);
+    revalidateReceptionDesk(locale);
+    if (session.classGroupId && added.startsWith("enrolled")) {
+      revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+    }
+    return { status: "created", added };
+  };
+
   let studentProfileId = sent;
   if (!studentProfileId) {
     const contact = { email, phone };
@@ -405,6 +431,22 @@ export async function addNewAttendeeAction(
       contact,
     );
     if (resolution.kind === "rateLimited") return { error: "rateLimited" };
+    const target = session.classGroup ?? session;
+    const targetKind = session.classGroup && !isOptionalSession(session) ? ("class" as const) : ("session" as const);
+    const aboutPlace = { centerId, locale, target, targetKind, place: placeOfAdd(session, enrol), reader: "branch" as const, timeZone: centreTimeZone(ctx.settings) };
+
+    // ADD7 (D-ADD7-14): a teacher typed this very number for a student here — asked before anything else.
+    const same = await samePersonStep(prisma, { centerId, locale, phone, samePerson, samePersonPhone });
+    if (same.kind === "ask") return { status: "samePerson", samePerson: same.samePerson };
+    if (same.kind === "same") {
+      const there = session.classGroupId ? await db.enrollments.findExisting(session.classGroupId, same.studentProfileId) : null;
+      const gradeWarning = there || gradeDecision === "continue" ? null : await studyQuestion(prisma, { ...aboutPlace, studentProfileId: same.studentProfileId });
+      if (gradeWarning) return { error: "gradeMismatch", gradeWarning };
+      const kept = await sameStudentHere(prisma, { centerId, actorUserId: ctx.user.id, studentProfileId: same.studentProfileId, contact: { phone, email } });
+      if (!kept.ok) return { error: kept.error };
+      revalidatePath(`/${locale}${ROUTES.centerStudents}`);
+      return placed(kept.studentProfileId);
+    }
     if (resolution.kind === "conflict") return { error: "contactConflict" };
 
     let userId: string | null = null;
@@ -431,10 +473,8 @@ export async function addNewAttendeeAction(
     // class's or session's — asked before anyone is registered or added. A
     // person shown without a name is not compared.
     if (gradeDecision !== "continue") {
-      const target = session.classGroup ?? session;
-      const targetKind = session.classGroup && !isOptionalSession(session) ? ("class" as const) : ("session" as const);
       const gradeWarning = described?.existingProfileId
-        ? await studyQuestion(prisma, { centerId, locale, studentProfileId: described.existingProfileId, target, targetKind })
+        ? await studyQuestion(prisma, { ...aboutPlace, studentProfileId: described.existingProfileId })
         : await newStudentStudyWarning(prisma, {
             centerId,
             locale,
@@ -503,25 +543,15 @@ export async function addNewAttendeeAction(
     if (registeredId) revalidatePath(`/${locale}${ROUTES.centerStudents}`);
   }
 
-  const profileId = studentProfileId;
-  const placed = await placeAgainOnRace(() => placeInSession(ctx, db, { session, studentProfileId: profileId, enrol, future, locale }));
-  if (!placed.ok) {
-    // In already: this form's own first send did it — said as done, not as a refusal.
-    if (registeredId && placed.already) return { status: "created", added: placed.already };
-    return placed.inSession ? placed.state : refused(placed.state);
-  }
-  const { added } = placed;
-
-  revalidateSessionDetail(locale, sessionId);
-  revalidateSessionList(locale);
-  revalidateReceptionDesk(locale);
-  if (session.classGroupId && added.startsWith("enrolled")) {
-    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
-  }
-  return { status: "created", added };
+  return placed(studentProfileId);
 }
 
 type Added = NonNullable<SessionActionState["added"]>;
+
+/** FIX1 — what an add from a session's page is to: its class ("Enrol in the class"), or only this session. */
+function placeOfAdd(session: { id: string; classGroupId: string | null }, enrol: boolean): AddPlace {
+  return enrol && session.classGroupId ? { kind: "class", id: session.classGroupId } : { kind: "session", id: session.id };
+}
 
 /** The registered student's place: a check-in, an enrolment, both, or a booking. */
 async function placeInSession(
@@ -658,6 +688,7 @@ export async function addToFutureSessionAction(
     studentProfileId,
     target: session.classGroup ?? session,
     targetKind: revision ? "session" : "class",
+    place: placeOfAdd(session, enrol),
     decision: gradeDecision,
     moveClassIds,
     locale,
@@ -709,7 +740,8 @@ export async function addToFutureSessionAction(
 
   revalidateSessionDetail(locale, sessionId);
   revalidateSessionList(locale);
-  return { status: "created", added: enrol ? "enrolled" : "booked", ...changed };
+  const askNumber = enrol && session.classGroupId ? await askNumberAfter(ctx, { studentProfileId, classGroupId: session.classGroupId, locale }) : {};
+  return { status: "created", added: enrol ? "enrolled" : "booked", ...changed, ...askNumber };
 }
 
 // ── Payment (money-critical) ────────────────────────────────────────────────
@@ -756,14 +788,17 @@ export async function recordPaymentAction(
         discount: discount.choice,
       });
       if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
+      // ADD8: a fast name is nobody's record, so no workbook is sold to it here.
+      const buyerId = recorded.ok ? recorded.payment.studentProfileId : null;
+      if (recorded.ok && purchases.length > 0 && !buyerId) throw new SessionWorkbookRefusal("notOffered");
       const sold =
-        recorded.ok && purchases.length > 0
+        recorded.ok && buyerId && purchases.length > 0
           ? await sellSessionWorkbooksOrThrow(tx, {
               centerId: ctx.center.id,
               sessionId: recorded.payment.sessionId,
               purchases,
               paymentMethodId,
-              buyer: { kind: "student", studentProfileId: recorded.payment.studentProfileId },
+              buyer: { kind: "student", studentProfileId: buyerId },
               sessionAttendeeId,
               actorUserId: ctx.user.id,
               mutationId,
@@ -1391,6 +1426,8 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   cutRequired: "shareValue",
   // Y16 — a revision's own seat limit.
   invalidSeatLimit: "seatLimit",
+  // ADD8 — Quick session asks for a length, not an end.
+  quickPastMidnight: "lengthMinutes",
 };
 
 /** BUG7: a revision's or an exam's cut on a class has its own field, there whichever of the two set it. */
@@ -1494,6 +1531,47 @@ export async function createSessionAction(
     conflicts: await shownConflicts(ctx, result.conflicts),
     conflictPolicy: policy,
   };
+}
+
+/**
+ * **Quick session** (ADD8, D-ADD8-8), from the desk: `session.manage`, like New
+ * session, and `teacher.manage` as well when its teacher is new. The day is the
+ * branch's today; the warnings are New session's own.
+ */
+export async function createQuickSessionAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx } = scope;
+  if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
+
+  const parsed = quickSessionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, session, confirmConflicts } = parsed.data;
+  if ("name" in session.teacher && !ctxCan(ctx, "teacher.manage")) return FORBIDDEN;
+
+  const result = await createQuickSession(prisma, ctx.center.id, session, {
+    confirmConflicts,
+    actorUserId: ctx.user.id,
+    timeZone: centreTimeZone(ctx.settings),
+    locale,
+  });
+  if (!result.ok) {
+    if ("conflicts" in result) {
+      return { error: result.error, conflicts: await shownConflicts(ctx, result.conflicts), conflictPolicy: CONFLICT_POLICY };
+    }
+    if (ROOM_SET_ERRORS.has(result.error)) return roomSetFieldErrors(result.error);
+    const field = NEW_SESSION_FIELD_ERRORS[result.error];
+    return field ? { fieldErrors: { [field]: result.error } } : { error: result.error };
+  }
+
+  revalidateSessionList(locale);
+  revalidateReceptionDesk(locale);
+  revalidatePath(`/${locale}${ROUTES.centerDashboard}`);
+  if ("name" in session.teacher) revalidatePath(`/${locale}${ROUTES.centerTeachers}`);
+  return { status: "created", newSessionId: result.sessionId };
 }
 
 /**

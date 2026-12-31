@@ -731,6 +731,11 @@
     --text-secondary: #1e293b;
     --text-muted: #334155;
   }
+  /* ADD4: the page around a sheet is not on the paper, with "background graphics" on too. */
+  html,
+  body {
+    background: transparent;
+  }
   h1,
   h2,
   h3 {

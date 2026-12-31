@@ -800,7 +800,7 @@ Every Critical and High was re-confirmed by the lead with `file:line` evidence.
 
 ### W1 — Notifications foundation (delivered 3 Nov 2026)
 **Build:** the `Notification` table and `NotificationKind` enum (`01-data-model.md` "Notifications layer"); `lib/db/notifications.ts` (`notify` in the causing transaction, the four producers, the reads with the access re-check, mark one / all read, the read-time name loader); `lib/notifications/kinds.ts` (each kind's payload ids, audience and deep link); `lib/notifications/present.ts` (text from next-intl at read time) and `reach.ts` (the per-request reach and the bell's cached count); the **bell** with an unread count in **every** shell header — centre, teacher, student, parent, admin, the hub shell, and the `(auth)` header on the branch hub — opening a panel with the latest 10 and a **See all** link; the **inbox** `/notifications` (inside the shell it came from, `?from=`, paged 20, Mark all as read); `EMAIL_ENABLED` (off) and its one hook point (`lib/notify/email.ts`); `formatRelativeTime` in `lib/format.ts`; Account settings and the inbox share one shell selector (`components/shell/experience-frame.ts`).
-**Producers (v1)** — this milestone's prompt **widened the plan**, which had emitted no kinds before W3/W7 (D-W12's producers list): an **enrolment request** approved or declined, and a **single-session booking** approved or declined (both on the student's "My requests", so both count as "their request") → the student; a **session cancelled** (by staff, its teacher, a **branch pause** or a class deactivation — all `cancelSession`) or **rescheduled** (old and new time) → every ACTIVE enrolled student and every CONFIRMED booker. Each producer runs inside its event writer, on the event's own `tx`. Parents are not notified, nothing is pruned, and an "End pause now" restore sends no notice (backlog 36–38).
+**Producers (v1)** — this milestone's prompt **widened the plan**, which had emitted no kinds before W3/W7 (D-W12's producers list): an **enrolment request** approved or declined, and a **single-session booking** approved or declined (both on the student's "My requests", so both count as "their request") → the student; a **session cancelled** (by staff, its teacher, a **branch pause** or a class deactivation — all `cancelSession`) or **rescheduled** (old and new time) → every ACTIVE enrolled student and every CONFIRMED booker. Each producer runs inside its event writer, on the event's own `tx`. Parents are not notified *(they are since ADD2)*, nothing is pruned, and an "End pause now" restore sends no notice (backlog 37, 38).
 **DB:** yes — migration `20261103120000_w1_notifications`: the enum, the table (unique `(userId, dedupeKey)`, index `(userId, readAt, createdAt)`, `centerId` cascade), **RLS on with zero policies**, and a CHECK that the payload is a flat object of uuids (ids only). Additive; generated with the read-only `migrate diff --from-url`, no `DROP INDEX` to remove; applied with `migrate deploy` to staging and dev.
 **Done when:** a student whose request is approved or declined, or whose session is cancelled or moved, sees the bell count rise, opens the item and lands on the right page (My schedule / My requests); another user sees nothing; producing the same event twice creates one row; nothing is emailed.
 **Gates (staging, 3 Nov, one at a time):** new **`check:notifications`** (registered in CI, so in `check:all`, and in the gate-fixtures registry — stem `notifications-check`; it needs no seeded fixture, so `staging.md` is unchanged): every producer writes one row per recipient and nobody unrelated gets one; a rolled-back approval, decline, booking approval or cancellation leaves no row, and every producer call passes the event's `tx` (static); dedupe; own rows only (list, open by id, mark all); the access re-check hides on a deactivated profile, a suspended and a deleted branch, deletes nothing, and restores; ids-only payloads, refused by the writer and by the CHECK; RLS on, zero policies; `EMAIL_ENABLED` off sends nothing and no cron exists — **passed**. `check:rls`, `check:approvals`, `check:isolation`, `check:gate-fixtures` — passed. `check:session-lifecycle` — passed on the re-run; the first run hit the known same-millisecond ordering flake (U8 note above), unrelated. `check:branches` — **one static failure, pre-existing and environmental, not W1**: "requirePlatformAdmin() is its first statement" regex-matches `{\n` in `app/[locale]/(admin)/admin/centers/branch-actions.ts`, untouched here; this Windows checkout (`core.autocrlf=true`) has CRLF endings, so it matches 0 of 5 actions — with LF endings all 5 match. Statics: `tsc`, `eslint`, `prisma validate`, `check:design`, `check:rtl`, `check:public`. **E2E (staging):** `navigation.spec` en-1280 and ar-375 — **71 passed** (the setup project, plus every role and the hub in both projects — 24 of the runs are the new bell tests). **No existing assertion was edited**; `navigation.spec` gains a per-role "the header's bell opens the notification inbox" test and a hub-bell test.
@@ -1606,6 +1606,102 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 **Built:** no migration. A page **Schedule** above Sessions: nine days with how full the rooms are, the chosen day room by room, free times that open New session filled in, Find a free time with Copy free times, Things to look at, waiting requests drawn and never counted, filters in the address, the week printed on A4, and a link from the Dashboard. One rule for free (`freeRanges`), a fixed number of questions, no polling. The offline desk (M21) is **not planned** (the founder, 27 Dec 2026).
 
 **Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:schedule`, `check:rooms`, `check:one-off-sessions`, `check:permissions`, `check:isolation`, `check:visibility`, `check:branches` and `check:approvals` pass.
+
+#### FIX1 — The last fixes before the additions (29 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "FIX1" in `docs/batch-BUGS-log.md`; decisions D-FIX1-1…11 (`docs/00` §5.1). Migration `20270107090000_fix1_exam_times_kept` (one notice kind, adds only): apply it **before** the code.
+
+**Built:** a student no longer sees the room of a private class on a single session they booked. Changing a session's hours says that its online exam stays as it was, and the exam's teacher gets a notice with a link. Adding a student to a class or a session warns about what they already have at that time at the same branch, in the grade's own window. Staging has every migration that dev has.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:student-portal`, `check:workspaces`, `check:enrollment`, `check:reception`, `check:one-off-sessions`, `check:class-creation`, `check:teacher-portal`, `check:isolation`, `check:assessments`, `check:notifications` and `check:approvals` pass.
+
+#### ADD1 — Notebook homework (29 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD1" in `docs/batch-BUGS-log.md`; decisions D-ADD1-1…9 (`docs/00` §5.1). Migration `20270108090000_add1_notebook_homework` (two tables and one permission row for the Owner and the Manager of each branch, adds only): apply it **before** the code.
+
+**Built:** a teacher or their co-teacher assistant writes the homework of a class session, and it is checked in the class's next one, with one answer for each student and one Save; staff may tick with **Check homework**. Before this session, on the teacher's page and the Dashboard. The student and the parent see the text and their own tick. One line in Performance, one sheet in the export. Free, no premium.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:homework`, `check:permissions`, `check:security`, `check:isolation`, `check:teacher-portal`, `check:student-portal`, `check:parent`, `check:assistants`, `check:workspaces`, `check:session-lifecycle`, `check:export` and `check:audit-retention` pass.
+
+#### ADD2 — Parents are told (30 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD2" in `docs/batch-BUGS-log.md`; decisions D-ADD2-1…10 (`docs/00` §5.1). Migration `20270109090000_add2_parent_notices` (seven notice kinds, five columns on the account, one index; adds only): apply it **before** the code.
+
+**Built:** a parent hears, in the bell and the inbox, that a child was absent, did not do a homework, has a result, or that a session was cancelled or moved. Only about the records their link opens, one notice for each event, and four switches on Account → Family. A teacher hears once when their homework or exam closes, with how many did not hand it in. Nothing leaves the app, and there is no job.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:notifications`, `check:parent`, `check:isolation`, `check:security`, `check:session-lifecycle`, `check:assessments`, `check:workspaces`, `check:account` and `check:homework` pass.
+
+#### ADD3 — Follow up, and Contact on WhatsApp (30 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD3" in `docs/batch-BUGS-log.md`; decisions D-ADD3-1…11 (`docs/00` §5.1). Migration `20270110090000_add3_follow_up` (one table, and one permission row for the Owner, the Manager and the Receptionist of each branch; adds only): apply it **before** the code.
+
+**Built:** a page **Follow up** that says whom to call today and why, one line about it on the Dashboard, and one Contact window with this branch's own numbers and ready messages in Arabic and English, opened from every place where staff see a student. **Absent (n)** on a closed session and **Tell the students (n)** on a cancelled or moved one. **Contacted** with a result and a note, its history on the student's page and in the export. In a private workspace, the button for its teacher. The app sends nothing, and there is no job.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:follow-up`, `check:permissions`, `check:isolation`, `check:security`, `check:visibility`, `check:branches`, `check:people`, `check:reception`, `check:approvals`, `check:teacher-portal`, `check:workspaces`, `check:session-lifecycle`, `check:export` and `check:audit-retention` pass.
+
+#### ADD4 — A report for the parent (30 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD4" in `docs/batch-BUGS-log.md`; decisions D-ADD4-1…8 (`docs/00` §5.1). No migration.
+
+**Built:** one A5 page for the parent, in Arabic or English, as a print or a picture: attendance for each class, notebook homework, and online exams with only the scores the parent could see. From a student's page at a branch, from a private student's page, for a whole class at once, and from the parent's own Performance. A comment for this report only, and a short WhatsApp text. Nothing is stored except one audit row with ids and dates.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:report`, `check:parent`, `check:permissions`, `check:isolation`, `check:security`, `check:assessments`, `check:visibility`, `check:workspaces` and `check:audit-retention` pass.
+
+#### FIX2 — Hard limits on codes, and the whole last month (30 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "FIX2" in `docs/batch-BUGS-log.md`; decisions D-FIX2-1…9 (`docs/00` §5.1). Migration `20270111090000_fix2_code_limits` (three tables, three columns, one kind of notice; adds only): apply it **before** the code.
+
+**Built:** one gate before every WhatsApp code, with a wait that grows, limits for a phone, an account, a browser, a network and all of KayEdu, and a number stopped after 3 unanswered codes. On `/admin/platform` the day's codes with their limit, and **Stop all codes**; on an account's page **Let them ask again**. Real WhatsApp keys need the two Turnstile keys, and every request for a code passes that check. The report for the parent reads from the 1st of last month.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:phone-verification`, `check:security`, `check:admin`, `check:account`, `check:public`, `check:notifications`, `check:audit-retention`, `check:report` and `check:visibility` pass.
+
+#### ADD5 — Required to enter the next session (31 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD5" in `docs/batch-BUGS-log.md`; decisions D-ADD5-1…12 (`docs/00` §5.1). Migration `20270112090000_add5_required_to_enter` (one table, two columns, one kind of notice; adds only): apply it **before** the code.
+
+**Built:** a switch on a class's online homework and exams. Whoever did not do it is pointed out when they are checked in to the class's next regular session, on the desk, the session's page, in a private workspace and by the assistant, with **Let in anyway**, **Not let in** and Cancel. The teacher sees who did it and what the door answered; the student and the parent see "Required to enter Sunday's session"; an absence after not being let in says why everywhere.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:required`, `check:reception`, `check:assessments`, `check:assistants`, `check:workspaces`, `check:session-lifecycle`, `check:student-portal`, `check:parent`, `check:teacher-portal`, `check:notifications`, `check:follow-up`, `check:permissions`, `check:security`, `check:isolation`, `check:payments`, `check:audit-retention` and `check:export` pass.
+
+#### ADD6 — A teacher's private students, part 1: the wall (31 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD6" in `docs/batch-BUGS-log.md`; decisions D-ADD6-1…13 (`docs/00` §5.1). Migration `20270113090000_add6_private_students` (two tables, two columns, four enum values; adds only): apply it **before** the code. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.**
+
+**Built:** a premium teacher asks a branch once to bring their own private students; the branch allows it in Approvals or on the teacher's page. Then the teacher adds them to their own classes and sessions by hand, from their own lists, from Excel, or by a registration link. The branch gets a name, a grade and a system, and works with them as with any other student; it never gets a phone, an email or a parent. The teacher's own copy of the contact is behind one file.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:private-students`, `check:security`, `check:isolation`, `check:permissions`, `check:teacher-portal`, `check:approvals`, `check:people`, `check:enrollment`, `check:class-creation`, `check:reception`, `check:workspaces`, `check:assistants`, `check:notifications`, `check:export`, `check:audit-retention`, `check:settlements`, `check:payments`, `check:admin` and `check:public` pass.
+
+#### ADD7 — A teacher's private students, part 2: accounts, contact, and becoming the center's (31 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD7" in `docs/batch-BUGS-log.md`; decisions D-ADD7-1…24 (`docs/00` §5.1). Migration `20270114090000_add7_private_accounts` (one table, four columns, three indexes, two kinds of notice; adds only): apply it **before** the code. **ADD6 and ADD7 go to `main` together.**
+
+**Built:** the number a teacher typed asks "Is this you?" and "Is this your child?" about that one record, only while everything on it is that teacher's; a parent who came that way sees that teacher's part alone. The teacher has Contact, a notice when the branch cancels or moves a session, and **My private students**, which stays theirs. The student becomes the center's own only by a contact the center gets itself, in three ways, and the teacher is not told. The Students page has filters and many-at-once actions. One test opens every page, file and action of a branch and looks for the numbers.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`, and on a local database `check:private-students`, `check:phone-match`, `check:parent`, `check:security`, `check:isolation`, `check:people`, `check:account`, `check:follow-up`, `check:student-portal`, `check:teacher-portal`, `check:assistants`, `check:workspaces`, `check:reception`, `check:enrollment`, `check:export`, `check:report`, `check:notifications`, `check:permissions`, `check:filters`, `check:phone-verification`, `check:audit-retention` and `check:visibility` pass.
+
+#### ADD8 — Fast attendance with names only, and a quick session (31 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "ADD8" in `docs/batch-BUGS-log.md`; decisions D-ADD8-1…12 (`docs/00` §5.1). Migration `20270115090000_add8_fast_attendance` (one table, two columns, one column that may be empty, CHECKs; adds only): apply it **before** the code.
+
+**Built:** a **Fast attendance** page from the desk and from a session: one field for a name, a payment choice that stays, a list of up to 100, names from last time. The names are a group of their own on the session's page, its receipt and its prints, with the desk's own payment, void, refund and corrected method. They are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only.
+
+**Done when:** `tsc`, `eslint`, `prisma validate`, `npm run build`, `check:messages`, `check:design`, `check:rtl` and, on a local database, `check:fast-attendance` pass. The older gates it touches run in FINAL (the founder, 31 Dec 2026); the log lists them, the money ones first.
+
+#### FIX3 — One delete rule for students, and the money checks after fast attendance (31 Dec 2026)
+
+Asked for in the chat; log: "FIX3" in `docs/batch-BUGS-log.md`; decision D-FIX3-1 (`docs/00` §5.1). No migration.
+
+**Built:** Delete on a student's own page and Delete for many are one function, with one list of what is history. **Checked:** ten older gates that ADD8 touches, the money ones first.
+
+**Done when:** `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:export`, `check:reception`, `check:session-lifecycle`, `check:isolation`, `check:people` and `check:private-students` pass on a local database, with `tsc`, `eslint` and `npm run build`.
+
+#### SEED — A full demo center (31 Dec 2026)
+
+Instructions: `docs/FINISH-batch.md`; log: "SEED" in `docs/batch-BUGS-log.md`; decisions D-SEED-1…10 (`docs/00` §5.1). No migration, no app code.
+
+**Built:** "Bright Path Center" with two branches, three months behind it and three weeks ahead, an example of every feature, and twelve accounts (`prisma/seed-data/demo/`); section 13 of `seed:verify` (`scripts/lib/demo-verify.ts`); "Demo tour" in `docs/dev-accounts.md`.
+
+**Done when:** `tsc` and `eslint` pass, the whole seed runs twice on an empty local database and the second run changes nothing of the new center, and section 13 passes. The older gates run in FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

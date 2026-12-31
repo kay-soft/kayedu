@@ -86,6 +86,7 @@ export function SessionCheckInProvider({
 }) {
   const t = useTranslations("Reception");
   const tAttendance = useTranslations("Sessions.attendance");
+  const tEntry = useTranslations("RequiredEntry");
   const gradeChangedText = useGradeChangedText();
   const workbookText = useWorkbookOutcomeText();
 
@@ -107,6 +108,10 @@ export function SessionCheckInProvider({
     (result: SessionActionState, methodId: string, name: string) => {
       if (methodId) setLastMethodId(methodId);
       setOpen(false);
+      if (result.status === "notLetIn") {
+        notify("info", tEntry("notLetInDone", { name }));
+        return;
+      }
       const status = tAttendance(result.attendanceStatus ?? "PRESENT");
       const workbooks = workbookText(result);
       notify(
@@ -128,7 +133,7 @@ export function SessionCheckInProvider({
       // Y8 — after a grade change here: the account grade is the student's to change.
       if (result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
     },
-    [t, tAttendance, gradeChangedText, workbookText],
+    [t, tAttendance, tEntry, gradeChangedText, workbookText],
   );
 
   return (

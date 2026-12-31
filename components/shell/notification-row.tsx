@@ -4,16 +4,21 @@ import {
   BookPlus,
   CalendarClock,
   CalendarX2,
+  ChartNoAxesColumn,
   CircleCheck,
   CircleX,
   ClipboardList,
   Clock,
+  DoorOpen,
   FileQuestion,
+  FileX2,
   GraduationCap,
   Crown,
   KeyRound,
   Link2,
+  NotebookPen,
   Megaphone,
+  MessageCircle,
   Phone,
   PhoneOff,
   ReceiptText,
@@ -22,6 +27,7 @@ import {
   UserMinus,
   UserPlus,
   UserRoundSearch,
+  UserRoundX,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -70,6 +76,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   PLATFORM_ANNOUNCEMENT: { icon: Megaphone, tone: "bg-info-bg text-info-fg" },
   // GO2: the reader's own sign-in changed — amber: check it was you.
   PASSWORD_RESET: { icon: KeyRound, tone: "bg-warning-bg text-warning-fg" },
+  // FIX2: the day's codes are running out — amber, for KayEdu's admins.
+  PHONE_CODES_USED: { icon: MessageCircle, tone: "bg-warning-bg text-warning-fg" },
   PHONE_REMOVED: { icon: PhoneOff, tone: "bg-warning-bg text-warning-fg" },
   // GO3: a branch's record waits for "that's me" — pending, amber, like a
   // number a student sent for the branch to use; a record taken off — information.
@@ -110,6 +118,27 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   TEACHER_REGISTERED_STUDENT: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
   TEACHER_REMOVED_FROM_CLASS: { icon: UserMinus, tone: "bg-info-bg text-info-fg" },
   CLASS_REMOVED: { icon: UserMinus, tone: "bg-danger-bg text-danger-fg" },
+  // ADD6: a teacher brought private students of their own, or one joined by their link — information, blue; for the teacher, green.
+  TEACHER_BROUGHT_STUDENTS: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
+  TEACHER_LINK_USED: { icon: Link2, tone: "bg-info-bg text-info-fg" },
+  STUDENT_JOINED_BY_LINK: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
+  // ADD7: …and their own students have to be told, by the teacher — amber.
+  OWN_STUDENTS_SESSION_CANCELLED: { icon: CalendarX2, tone: "bg-warning-bg text-warning-fg" },
+  OWN_STUDENTS_SESSION_MOVED: { icon: CalendarClock, tone: "bg-warning-bg text-warning-fg" },
+  // FIX1: the session's hours changed and the exam's did not — for the teacher to look at, amber.
+  EXAM_TIMES_KEPT: { icon: CalendarClock, tone: "bg-warning-bg text-warning-fg" },
+  // ADD2: a child's day, for their parent — absent and not handed in red, a
+  // result green, a session as the student sees it; a teacher's own exam that
+  // closed is information, blue.
+  CHILD_ABSENT: { icon: UserRoundX, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_NOTEBOOK_NOT_DONE: { icon: NotebookPen, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_HOMEWORK_MISSED: { icon: FileX2, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_RESULT_OUT: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
+  CHILD_SESSION_CANCELLED: { icon: CalendarX2, tone: "bg-danger-bg text-danger-fg" },
+  CHILD_SESSION_MOVED: { icon: CalendarClock, tone: "bg-info-bg text-info-fg" },
+  ASSESSMENT_CLOSED: { icon: ChartNoAxesColumn, tone: "bg-info-bg text-info-fg" },
+  // ADD5 (D-ADD5): a session that something was required for has closed.
+  REQUIRED_ENTRY_CLOSED: { icon: DoorOpen, tone: "bg-info-bg text-info-fg" },
 };
 
 /** D-BUG2-9: requests closed for now — information, blue, not a refusal. */

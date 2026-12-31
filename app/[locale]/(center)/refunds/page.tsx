@@ -22,7 +22,8 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { singleMethod } from "@/lib/method-correction";
 import { centreTimeZone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
-import { localDisplayName } from "@/lib/person-name";
+import { whoName } from "@/lib/fast-name";
+import { displayName } from "@/lib/person-name";
 
 /**
  * The refunds ledger (spec §4.1 item 12): every payment marked `REFUNDED` at
@@ -89,8 +90,7 @@ export default async function RefundsPage() {
             />
           ) : (
             refunds.map((refund) => {
-              const studentProfile = refund.payment.studentProfile;
-              const studentName = localDisplayName(studentProfile, studentProfile.user, locale);
+              const studentName = displayName(whoName(refund.payment), locale);
               return (
                 <div
                   key={refund.id}

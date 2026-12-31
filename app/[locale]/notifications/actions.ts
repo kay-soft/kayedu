@@ -1,8 +1,10 @@
 "use server";
 
+import type { Notification } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { prisma } from "@/lib/db/client";
 import {
   countUnread,
@@ -13,7 +15,7 @@ import {
   markNotificationRead,
 } from "@/lib/db/notifications";
 import { redirect } from "@/lib/i18n/navigation";
-import { notificationHref } from "@/lib/notifications/kinds";
+import { isIdsOnlyPayload, notificationHref } from "@/lib/notifications/kinds";
 import { presentNotifications, type PresentedNotification } from "@/lib/notifications/present";
 import { ensureSoonNotices, notificationReach } from "@/lib/notifications/reach";
 import { ROUTES } from "@/lib/routes";
@@ -69,7 +71,15 @@ export async function openNotificationAction(formData: FormData): Promise<never>
   const row = await markNotificationRead(prisma, user.id, await notificationReach(user.id), parsed.data.id);
   // The bell sits in every shell's layout: refresh it on the way out.
   revalidatePath("/", "layout");
-  return redirect({ href: row ? notificationHref(row.kind, row.payload) : ROUTES.notifications, locale });
+  return redirect({ href: row ? await linkOf(row) : ROUTES.notifications, locale });
+}
+
+/** ADD5: a session's page in a private workspace is under that workspace — the one link a payload alone cannot say. */
+async function linkOf(row: Notification): Promise<string> {
+  if (row.kind === "REQUIRED_ENTRY_CLOSED" && row.centerId && isIdsOnlyPayload(row.kind, row.payload) && (await getWorkspaceContext(row.centerId))) {
+    return ROUTES.teacherWorkspaceSession(row.centerId, row.payload.sessionId);
+  }
+  return notificationHref(row.kind, row.payload);
 }
 
 /** "Mark all as read" on the inbox — every notice the reader can see. */

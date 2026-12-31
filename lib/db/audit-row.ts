@@ -126,8 +126,11 @@ export function assertAuditPayload(input: Pick<AuditRowInput, "action" | "before
   if (key) throw new AuditPayloadError(input.action, key);
 }
 
+declare const checked: unique symbol;
+type CheckedAuditRow = Prisma.AuditLogUncheckedCreateInput & { readonly [checked]: true };
+
 /** The `data` of one AuditLog create, checked. */
-export function auditRowData(input: AuditRowInput): Prisma.AuditLogUncheckedCreateInput {
+export function auditRowData(input: AuditRowInput): CheckedAuditRow {
   assertAuditPayload(input);
   return {
     centerId: input.centerId,
@@ -139,10 +142,15 @@ export function auditRowData(input: AuditRowInput): Prisma.AuditLogUncheckedCrea
     entityId: input.entityId,
     before: input.before ?? undefined,
     after: input.after ?? undefined,
-  };
+  } as CheckedAuditRow;
 }
 
 /** Writes one audit row on `db` — pass the money transaction's client (SEC-60). */
 export function writeAuditRow(db: Db, input: AuditRowInput) {
   return db.auditLog.create({ data: auditRowData(input) });
+}
+
+/** The same for many at once (ADD7: up to 500 students), in one statement. Each row comes from `auditRowData`, and from nowhere else. */
+export function writeAuditRows(db: Db, rows: CheckedAuditRow[]) {
+  return db.auditLog.createMany({ data: rows });
 }

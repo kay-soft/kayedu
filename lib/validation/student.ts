@@ -25,11 +25,15 @@ const studyOk = z
   .optional()
   .transform((value) => value === "true");
 
+/** ADD7 (D-ADD7-15) — a teacher's private student saw that the branch gets their own number with this request. */
+const numberOk = studyOk;
+
 export const reserveClassSchema = z.object({
   locale: localeSchema,
   centerId: recordId,
   classGroupId: recordId,
   studyOk,
+  numberOk,
 });
 
 export const cancelReservationSchema = z.object({
@@ -54,6 +58,7 @@ export const bookSessionSchema = z.object({
   centerId: recordId,
   sessionId: recordId,
   studyOk,
+  numberOk,
 });
 
 /** F6 — a student withdrawing their own booking. */
@@ -87,6 +92,8 @@ export type StudentActionState = {
   fieldErrors?: Record<string, string>;
   /** BUG3 — `studyMismatch`: what differs, already worded; the confirmation shows it and asks. */
   study?: string[];
+  /** ADD7 — with `studyMismatch` or `numberAsk`: the student's number goes to the branch with this, already worded. */
+  number?: string;
 };
 
 export const IDLE_STUDENT_STATE: StudentActionState = {};

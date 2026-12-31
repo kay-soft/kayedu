@@ -37,9 +37,11 @@ import {
   workbookSalesTotals,
 } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
+import { fastAttendanceTotals } from "@/lib/db/fast-attendance";
 import {
   discountTotalsRollup,
   expenseTotalsRollup,
+  fastAttendanceTotalsRollup,
   methodCorrectionCountRollup,
   moneyByMethodRollup,
   revenueByBranch,
@@ -169,7 +171,7 @@ export default async function AnalyticsPage({
   const rollupBranchIds = rollupBranches?.map((row) => row.branch.id) ?? null;
   const rollupRanges = new Map(rollupBranches?.map((row) => [row.branch.id, row.range]) ?? []);
 
-  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, workbooks, byMethod, correctedMethods] =
+  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, workbooks, byMethod, correctedMethods, fast] =
     await Promise.all([
       rollupBranchIds
         ? revenueTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
@@ -228,6 +230,10 @@ export default async function AnalyticsPage({
               filters.teacherId,
             )
           : methodCorrectionCount(prisma, centerId, range, timeZone, filters.teacherId),
+      // ADD8 (D-ADD8-9) — who came by a name alone. Their money is in Collected already.
+      rollupBranchIds
+        ? fastAttendanceTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
+        : fastAttendanceTotals(prisma, centerId, range, filters.teacherId),
     ]);
   // The same period on a page of its own (Discounts; the corrections, with the teacher too).
   const samePeriod = (href: string, keys: readonly ("range" | "date" | "from" | "to" | "teacherId")[]) => {
@@ -390,6 +396,12 @@ export default async function AnalyticsPage({
             />
           ) : null}
         </StatGrid>
+        {/* ADD8 — one line, never a card: the figures above already hold it. */}
+        {fast.people > 0 || fast.collected > 0 ? (
+          <p data-fast-attendance className="text-sm text-text-secondary">
+            {t("fastAttendance", { count: fast.people, amount: formatMoney(fast.collected, locale) })}
+          </p>
+        ) : null}
         </PageSection>
 
         {/* Y11 — discounts given in the period: the total and who bore them.

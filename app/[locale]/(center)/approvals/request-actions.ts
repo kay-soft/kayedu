@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
 import {
+  approveBringRequest,
   approveCancelRequest,
   approveEndClassRequest,
   declineTeacherRequest,
@@ -338,6 +339,27 @@ export async function declineTeacherRequestAction(
   revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
   if (result.blocked) revalidatePath(`/${locale}${ROUTES.centerSettings}`);
   return { status: "declined" };
+}
+
+/**
+ * ADD6 (D-ADD6-2) — **Allow** a teacher to bring private students of their own.
+ * `approvals.manage` and `class.manage`, checked again in the data layer with
+ * the teacher's premium now.
+ */
+export async function approveBringRequestAction(_state: ApprovalsActionState, formData: FormData): Promise<ApprovalsActionState> {
+  const ctx = await approvalsScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const result = await approveBringRequest(prisma, ctx.center.id, parsed.data.id, {
+    actorUserId: ctx.user.id,
+    can: (permission) => ctxCan(ctx, permission),
+  });
+  if (!result.ok) return { error: result.error };
+  revalidatePath(`/${parsed.data.locale}${ROUTES.centerApprovals}`);
+  revalidatePath(`/${parsed.data.locale}${ROUTES.centerTeachers}`, "layout");
+  return { status: "approved" };
 }
 
 // ── Y10 (D-Y10): schedule requests ─────────────────────────────────────────

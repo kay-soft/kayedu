@@ -2,6 +2,7 @@
 // the gates all read the same answer outside Next.
 import { appOrigin } from "../app-origin.ts";
 import { allowAutoConfirmDemo, isProductionDeployment, requireEmailConfirmation } from "./auth-config.ts";
+import { turnstileSiteKey } from "./turnstile.ts";
 
 /**
  * **Is a phone number proved here, and who sends the code? (GO2, D-GO2)**
@@ -12,7 +13,9 @@ import { allowAutoConfirmDemo, isProductionDeployment, requireEmailConfirmation 
  * before GO2.
  *
  * - `meta` — WhatsApp Cloud API, when both keys are set
- *   (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`).
+ *   (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) — and, since FIX2, both
+ *   Turnstile keys with them: without the robot check a script could spend our
+ *   messages, so it is a refused setting.
  * - `console` — `PHONE_CODE_CONSOLE=yes`: the code is printed in the terminal
  *   of a developer's machine. Refused on any deployment.
  * - `screen` — `PHONE_CODE_ON_SCREEN=yes`: **test mode**, nothing is sent and
@@ -55,6 +58,9 @@ export function phoneCodeProblems(env: Env = process.env): string[] {
   const problems: string[] = [];
   if (codeInConsoleRequested(env) && !isDeveloperMachine(env)) {
     problems.push("PHONE_CODE_CONSOLE=yes prints codes in a terminal and works on a developer's machine only (unset it here)");
+  }
+  if (whatsAppKeysSet(env) && !turnstileSiteKey(env)) {
+    problems.push("the WhatsApp keys are set without the robot check: set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY too (docs/16-go-live.md)");
   }
   if (codeOnScreenRequested(env)) {
     if (set(env.WHATSAPP_ACCESS_TOKEN) || set(env.WHATSAPP_PHONE_NUMBER_ID)) {

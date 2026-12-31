@@ -87,6 +87,8 @@ import { readSource } from "./lib/source.ts";
 import { backdatedSessionCases } from "./lib/aa5-cases.ts";
 import { sessionHoursCases, sessionHoursPureCases } from "./lib/aa6-cases.ts";
 import { methodAfterCloseCases } from "./lib/bug1b-cases.ts";
+// ADD2 — the close tells the parents of whoever was absent.
+import { absenceNoticeCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -1403,6 +1405,7 @@ async function main() {
   sessionHoursPureCases(check);
   await sessionHoursCases(prisma, check);
   await methodAfterCloseCases(prisma, check);
+  await absenceNoticeCases(prisma, check);
 }
 
 /**

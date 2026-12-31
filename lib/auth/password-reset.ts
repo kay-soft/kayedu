@@ -3,6 +3,7 @@ import type { PrismaClient, User } from "@prisma/client";
 // Relative imports only: `npm run check:phone-verification` runs these flows
 // outside Next with a fake port, so the gate exercises the real order of checks.
 import { accountByConfirmedPhone, utcDay } from "../db/account.ts";
+import { askForCode, type CodeRefused } from "../db/phone-code-gate.ts";
 import { checkPhoneCode, forgetPhoneCode, returnPhoneCode, sendPhoneCode, spendPhoneCode } from "../db/phone-codes.ts";
 import { PASSWORD_RESET_PHONE_ONLY_DAYS, PASSWORD_RESET_VISIT_MINUTES } from "../limits.ts";
 import type { PhoneCodeSender } from "../phone-code/index.ts";
@@ -18,7 +19,10 @@ import type { SessionClaims } from "./session-cutoff.ts";
  * - **The answer never says whether an account exists.** Asking always gets the
  *   same sentence, after a time that does not depend on it: a phone is looked up
  *   after the answer (`send`), an email only by Supabase. A wrong code gets the
- *   same words, and costs the same work, with and without an account.
+ *   same words, and costs the same work, with and without an account. Since FIX2
+ *   that holds for the waits and limits too: a request for a code is counted
+ *   before anybody knows whether the number is an account's, and a refusal that
+ *   only an account could cause is silent (lib/db/phone-code-gate.ts).
  * - **The 60-day rule.** A phone number can pass to a stranger. The code alone
  *   is enough only while the account was open in the last
  *   `PASSWORD_RESET_PHONE_ONLY_DAYS` days (`User.lastUsedOn`; unknown counts as
@@ -47,37 +51,52 @@ export type ResetContact = { kind: "email" | "phone"; value: string };
 
 export type ResetRequest =
   | { ok: false; error: "rateLimited" | "resetOff" }
-  /** `send` does the rest — after the answer, so its time says nothing. `onScreen` in test mode only. */
-  | { ok: true; send: () => Promise<{ onScreen?: string }> };
+  | CodeRefused
+  /**
+   * `send` does the rest — after the answer, so its time says nothing. `onScreen` in test mode only.
+   * `nextAt` — by phone, when the next code may be asked: the same with and without an account.
+   */
+  | { ok: true; nextAt: Date | null; send: () => Promise<{ onScreen?: string }> };
 
 /** Asks for a link or a code. Counted per contact and per address before anything is looked up. */
 export async function requestPasswordReset(
   db: PrismaClient,
   port: Pick<PasswordResetPort, "sendResetLink">,
-  input: { contact: ResetContact; locale: "ar" | "en"; ip: string },
+  input: { contact: ResetContact; locale: "ar" | "en"; ip: string; browser?: string | null },
   env: Env = process.env,
   options: { sender?: PhoneCodeSender | null; now?: Date } = {},
 ): Promise<ResetRequest> {
   const { contact } = input;
   if (!resetWays(env)[contact.kind]) return { ok: false, error: "resetOff" };
-  const allowed = await checkRateLimits([
-    { name: "resetPerIp", key: input.ip },
-    { name: contact.kind === "email" ? "resetPerEmail" : "resetPerPhone", key: contact.value },
-  ]);
-  if (!allowed) return { ok: false, error: "rateLimited" };
-
-  return {
-    ok: true,
-    send: async () => {
-      if (contact.kind === "email") {
+  if (contact.kind === "email") {
+    const allowed = await checkRateLimits([
+      { name: "resetPerIp", key: input.ip },
+      { name: "resetPerEmail", key: contact.value },
+    ]);
+    if (!allowed) return { ok: false, error: "rateLimited" };
+    return {
+      ok: true,
+      nextAt: null,
+      send: async () => {
         await port.sendResetLink(contact.value);
         return {};
-      }
+      },
+    };
+  }
+
+  // FIX2: the one gate, before the number is looked up — it counts `resetPerIp` and `resetPerPhone` with the rest.
+  const asked = await askForCode(db, { phone: contact.value, userId: null, purpose: "RESET", ip: input.ip, browser: input.browser }, options.now);
+  if (!asked.ok) return asked;
+  const { turn } = asked;
+  return {
+    ok: true,
+    nextAt: asked.nextAt,
+    send: async () => {
       const account = await accountByConfirmedPhone(db, contact.value, env);
-      if (!account || account.bannedAt) return {};
+      if (!turn || !account || account.bannedAt) return {};
       const sent = await sendPhoneCode(
         db,
-        { phone: contact.value, userId: account.id, purpose: "RESET", locale: input.locale, ip: input.ip },
+        { phone: contact.value, userId: account.id, purpose: "RESET", locale: input.locale, ip: input.ip, turn },
         env,
         options.sender,
         options.now,

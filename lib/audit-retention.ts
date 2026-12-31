@@ -60,12 +60,21 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   // Permissions, roles and branch grants (rule 6, rule 7).
   "permission.",
   "membership.",
+  // ADD6 (D-ADD6-2): whether a teacher may bring private students of their own.
+  "teacher.privateStudents",
+  // ADD7: a private student became the center's own, or their record was taken off an
+  // account by their teacher; and a teacher's own copies changed, deleted or downloaded
+  // (written with no centre, so no branch's trail holds them).
+  "student.private.",
+  "teacher.contact.",
   "invitation.",
   "assistant.",
   // Attendance corrections (rule 7) — and, AA13 (D-AA13-5), an essay's marks,
   // given or corrected: what a student's result was changed from and to.
   "attendance.correct",
   "attempt.grade",
+  // ADD8 (D-ADD8-5): a name of Fast attendance corrected, or taken off its session.
+  "fastName.",
   // Security: sign-ins, credentials, identity links and access to a person's data.
   "user.sessions.cutoff",
   "account.",
@@ -106,6 +115,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "platform.organization.",
   // Z11 (D-Z11): a limit changed on /admin/limits — security (sign-in and lookup floors live there).
   "platform.limits.",
+  // FIX2 (D-FIX2-7): all phone codes stopped, and started again.
+  "platform.codes.",
   // The audit log's own maintenance.
   "audit.",
 ];
@@ -129,6 +140,14 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.workbook.detach",
   // AA12 (T36, D-AA12-1): the note for students — ids only, never the text.
   "session.studentNote.update",
+  // ADD1 (D-ADD1-8): notebook homework given and checked — ids and counts only.
+  "homework.notebook.",
+  // ADD5 (D-ADD5-12): what the door answered about a student — ids, and "homework" or "exam".
+  "attendance.entry.",
+  // ADD3 (D-ADD3-4): a student or parent contacted — the result only, never the note.
+  "student.contact",
+  // ADD4 (D-ADD4-7): a report for the parent opened — ids and dates only. (A class's is "classGroup.", above.)
+  "student.report",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",
@@ -150,8 +169,13 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // Students and teachers: records, grades, photos (old rows), imports (AA9 — counts only).
   "student.create",
   "student.import",
+  // ADD6: how many private students a teacher brought in one act.
+  "student.bring",
   "teacher.import",
   "student.delete",
+  // ADD7 (decision 8): many at once from the Students page, one row for each student.
+  "student.classes.leave",
+  "student.deactivate",
   "student.promote",
   "student.grade.account",
   "student.grade.promote",

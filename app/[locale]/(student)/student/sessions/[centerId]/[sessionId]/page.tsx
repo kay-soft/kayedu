@@ -7,6 +7,7 @@ import { requireStudentUser } from "@/lib/auth/tenant";
 import { childSessionPayments } from "@/lib/db/child-money";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
+import { studentNotebook } from "@/lib/db/notebook-homework";
 import { studentSessionAt } from "@/lib/db/student-session";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -28,20 +29,23 @@ export default async function StudentSessionPage({ params }: { params: Promise<{
     studentBranches(session.user.id),
   ]);
   const studentProfileId = places.find((place) => place.ctx.center.id === centerId)?.student.studentProfileId ?? null;
-  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId, studentUserId: session.user.id }, new Date());
+  const now = new Date();
+  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId, studentUserId: session.user.id }, now);
   if (!detail) notFound();
   if ("movedTo" in detail) return redirect({ href: ROUTES.studentSession(centerId, detail.movedTo), locale });
 
   // W8c (D-W40 item 10): a student is shown no money in a private class.
   const showMoney = !detail.privateClass;
-  const [t, names, payments] = await Promise.all([
+  const [t, names, payments, notebook] = await Promise.all([
     getTranslations("StudentSession"),
     teacherDisplayNames(prisma, centerId, [detail.teacherId], locale),
-    showMoney && studentProfileId ? childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId]) : null,
+    showMoney && studentProfileId ? childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId], null) : null,
+    studentProfileId ? studentNotebook(prisma, centerId, studentProfileId, { now, sessionId: detail.sessionId }) : [],
   ]);
   return (
     <StudentSessionView
       detail={detail}
+      notebook={notebook}
       teacherName={names.get(detail.teacherId) ?? "—"}
       payment={payments?.get(detail.sessionId) ?? null}
       showMoney={showMoney}

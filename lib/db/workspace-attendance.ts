@@ -1,4 +1,4 @@
-import type { AttendanceStatus, EnrollmentStatus, Payment, Prisma, PrismaClient, Refund, SessionAttendee } from "@prisma/client";
+import type { AssessmentType, AttendanceStatus, EnrollmentStatus, Payment, Prisma, PrismaClient, Refund, SessionAttendee } from "@prisma/client";
 
 // Relative imports on purpose: `npm run check:workspaces` runs this module
 // directly, outside the Next.js runtime. The client is injected.
@@ -6,6 +6,9 @@ import { attendanceDisplay } from "../attendance-rules.ts";
 import { expectedAt } from "../expected-at.ts";
 import { changeAttendanceStatus, createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { askAtDoor, letInAnyway, refuseEntry } from "./entry-decisions.ts";
+import { notLetInAt } from "./required-entry.ts";
+import { entryAbout, type EntryQuestion } from "../required-entry.ts";
 import { correctPaymentMethod, moneyRow, rowMethodsOf, sessionSaleMethods, type MethodCorrectionInput, type MethodCorrectionResult } from "./method-corrections.ts";
 import { singleMethod, type RowMethod } from "../method-correction.ts";
 import { listActivePaymentMethods } from "./payment-methods.ts";
@@ -101,7 +104,10 @@ export type WorkspaceSessionError =
   | "alreadyCheckedIn"
   | "notCheckedIn"
   | "reasonRequired"
-  | "voidConfirmationRequired";
+  | "voidConfirmationRequired"
+  // ADD5: what was required to enter is not done (the question comes with it); it is done meanwhile.
+  | "requiredNotDone"
+  | "entryNotNeeded";
 
 /** The assistant key that stands for each workspace capability an assistant may exercise (D-W41 item 9). */
 const ASSISTANT_KEY_FOR: Partial<Record<WorkspaceCapability, AssistantPermission>> = {
@@ -176,7 +182,10 @@ async function authorize(
 function findWorkspaceSession(db: Db, centerId: string, sessionId: string) {
   return db.session.findFirst({
     where: scopedWhere(centerId, { id: sessionId }),
-    select: { id: true, classGroupId: true, teacherId: true, date: true },
+    select: {
+      id: true, classGroupId: true, teacherId: true, date: true,
+      kind: true, status: true, rescheduledToId: true, startTime: true, timezone: true,
+    },
   });
 }
 
@@ -240,7 +249,21 @@ async function hasConfirmedBooking(db: Db, centerId: string, sessionId: string, 
 
 export type WorkspaceCheckInResult =
   | { ok: true; attendee: SessionAttendee }
-  | { ok: false; error: WorkspaceSessionError };
+  | { ok: false; error: WorkspaceSessionError; question?: EntryQuestion };
+
+/** The enrolment that lets a student into this session (D-W40 item 4), or null. */
+async function enrolmentHere(db: Db, centerId: string, session: { classGroupId: string | null }, studentProfileId: string) {
+  if (!session.classGroupId) return null;
+  return db.enrollment.findFirst({
+    where: scopedWhere(centerId, {
+      classGroupId: session.classGroupId,
+      studentProfileId,
+      status: ACTIVE,
+      studentProfile: { active: true },
+    }),
+    select: { id: true },
+  });
+}
 
 /**
  * Checks an enrolled student in (D-W23, D-W40 item 4). The status — PRESENT
@@ -249,12 +272,16 @@ export type WorkspaceCheckInResult =
  * arrived" row (ABSENT on a live session — reset by a void or refund, or
  * corrected to Absent) is checked in again on the same row
  * (`recheckInAttendee`, T5). A checked-in row is `alreadyCheckedIn`.
+ *
+ * **ADD5 (D-ADD5-6):** an enrolled student who did not do what this session
+ * requires answers `requiredNotDone` with the question, once; `letIn` checks
+ * them in and says so beside it. "Not let in" is `workspaceRefuseEntry`.
  */
 export async function workspaceCheckIn(
   db: PrismaClient,
   actor: WorkspaceActor,
   workspaceId: string,
-  input: { sessionId: string; studentProfileId: string },
+  input: { sessionId: string; studentProfileId: string; letIn?: boolean },
   now: Date = new Date(),
 ): Promise<WorkspaceCheckInResult> {
   const auth = await authorize(db, actor, workspaceId, "workspace.attendance.manage", now);
@@ -265,23 +292,40 @@ export async function workspaceCheckIn(
   // D-W40 item 4: an ACTIVE enrolment in this session's class — or, since
   // AA10 (D-AA10-6), a CONFIRMED booking for this very session, made through
   // the workspace's registration link. Nobody else: still no walk-in.
-  const enrollment = session.classGroupId
-    ? await db.enrollment.findFirst({
-        where: scopedWhere(centerId, {
-          classGroupId: session.classGroupId,
-          studentProfileId: input.studentProfileId,
-          status: ACTIVE,
-          studentProfile: { active: true },
-        }),
-        select: { id: true },
-      })
-    : null;
+  const enrollment = await enrolmentHere(db, centerId, session, input.studentProfileId);
   const booked = enrollment ? false : await hasConfirmedBooking(db, centerId, session.id, input.studentProfileId);
   if (!enrollment && !booked) return { ok: false, error: "notEnrolled" };
 
   const existing = await findAttendee(db, centerId, session.id, input.studentProfileId);
+  if (existing && existing.attendanceStatus !== "ABSENT") return { ok: false, error: "alreadyCheckedIn" };
+
+  // ADD5: asked of the class's own students only, and only for a moment (`askAtDoor`).
+  const door = {
+    centerId,
+    session,
+    studentProfileId: input.studentProfileId,
+    actorUserId: actor.actorUserId,
+    onBehalfOfUserId: auth.onBehalfOfUserId,
+    now,
+  };
+  const question = enrollment ? await askAtDoor(db, door) : null;
+  if (question && !input.letIn) return { ok: false, error: "requiredNotDone", question };
+  if (question && enrollment) {
+    try {
+      const letIn = await letInAnyway(
+        db,
+        { ...door, about: entryAbout(question.missing) },
+        existing ? { recheck: { attendeeId: existing.id } } : { create: { enrollmentId: enrollment.id, isDropIn: false } },
+      );
+      if (!letIn.ok) return { ok: false, error: letIn.error === "branchPaused" ? "forbidden" : letIn.error };
+      return { ok: true, attendee: letIn.attendee };
+    } catch (error) {
+      if (await isCheckedIn(db, centerId, session.id, input.studentProfileId)) return { ok: false, error: "alreadyCheckedIn" };
+      throw error;
+    }
+  }
+
   if (existing) {
-    if (existing.attendanceStatus !== "ABSENT") return { ok: false, error: "alreadyCheckedIn" };
     const again = await recheckInAttendee(
       db,
       { centerId, attendeeId: existing.id, recordedBy: actor.actorUserId },
@@ -313,6 +357,41 @@ export async function workspaceCheckIn(
     if (await findAttendee(db, centerId, session.id, input.studentProfileId)) return { ok: false, error: "alreadyCheckedIn" };
     throw error;
   }
+}
+
+/** In, by another tap or another device, while this one was asking. */
+async function isCheckedIn(db: Db, centerId: string, sessionId: string, studentProfileId: string): Promise<boolean> {
+  const row = await findAttendee(db, centerId, sessionId, studentProfileId);
+  return row !== null && row.attendanceStatus !== "ABSENT";
+}
+
+/**
+ * ADD5 (D-ADD5-7): **Not let in**, in a workspace — the same authority as the
+ * check-in it answers. No attendance and no payment (`refuseEntry`).
+ */
+export async function workspaceRefuseEntry(
+  db: PrismaClient,
+  actor: WorkspaceActor,
+  workspaceId: string,
+  input: { sessionId: string; studentProfileId: string },
+  now: Date = new Date(),
+): Promise<{ ok: true } | { ok: false; error: WorkspaceSessionError }> {
+  const auth = await authorize(db, actor, workspaceId, "workspace.attendance.manage", now);
+  if (!auth.ok) return { ok: false, error: auth.error };
+  const centerId = auth.access.centerId;
+  const session = await findWorkspaceSession(db, centerId, input.sessionId);
+  if (!session || (auth.floor && session.date < auth.floor)) return { ok: false, error: "notFound" };
+  if (!(await enrolmentHere(db, centerId, session, input.studentProfileId))) return { ok: false, error: "notEnrolled" };
+  const refused = await refuseEntry(db, {
+    centerId,
+    session,
+    studentProfileId: input.studentProfileId,
+    actorUserId: actor.actorUserId,
+    onBehalfOfUserId: auth.onBehalfOfUserId,
+    now,
+  });
+  if (!refused.ok) return { ok: false, error: refused.error };
+  return { ok: true };
 }
 
 // ── Correction (and the Absent switch) ────────────────────────────────────
@@ -728,6 +807,8 @@ export type WorkspaceSessionRosterRow = {
   status: AttendanceStatus | null;
   /** T5 — an ABSENT row that reads "Not arrived" (every one on a live session). */
   notArrived: boolean;
+  /** ADD5 (D-ADD5-8): came, and was not let in — what it was about. Null when they came in, or never came. */
+  notLetIn: AssessmentType | null;
   /** The active payment — or, once closed, a refunded one, as history. */
   payment: {
     id: string;
@@ -765,7 +846,7 @@ export async function workspaceSessionRoster(
   const withPhones = options.withPhones === true;
   const profileSelect = { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true, phone: withPhones } as const;
   const zone = sessionTimeZone(session, null);
-  const [enrollments, attendees, bookings] = await Promise.all([
+  const [enrollments, attendees, bookings, notLetIn] = await Promise.all([
     session.classGroupId
       ? db.enrollment
           .findMany({
@@ -799,6 +880,7 @@ export async function workspaceSessionRoster(
       where: scopedWhere(centerId, { sessionId: session.id, status: "CONFIRMED" as const }),
       select: { studentId: true },
     }),
+    notLetInAt(db, centerId, session.id),
   ]);
   const bookedProfiles =
     bookings.length > 0
@@ -852,6 +934,7 @@ export async function workspaceSessionRoster(
       booked: !enrolledIds.has(profile.id) && bookedIds.has(profile.id),
       status: attendee?.attendanceStatus ?? null,
       notArrived: attendee ? attendanceDisplay(attendee, closed) === "NOT_ARRIVED" : false,
+      notLetIn: notLetIn.get(profile.id) ?? null,
       payment: payment
         ? {
             id: payment.id,

@@ -8,6 +8,7 @@ import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { KayEduLogo, PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { FullscreenToggle } from "@/components/shell/fullscreen-toggle";
 import {
   BranchSwitcher,
   type BranchOption,
@@ -512,6 +513,7 @@ export function AppShell({
             <div className="content-edge-end ms-auto flex items-center sm:gap-2">
               <LocaleToggle />
               <ThemeToggle />
+              <FullscreenToggle />
               <NotificationBell unread={unreadNotifications} from={experience} />
               {/* Keyed by what is current: a switch closes the sheet, even when
                   the destination keeps this same layout (one branch to another). */}

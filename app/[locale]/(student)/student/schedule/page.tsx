@@ -1,9 +1,11 @@
+import type { AssessmentType } from "@prisma/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History } from "lucide-react";
 
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
 import { LeaveClassButton } from "@/app/[locale]/(student)/student/reservations/leave-class-button";
 import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +22,9 @@ import {
   type ScheduleStatus,
 } from "@/lib/db/student-portal";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
+import { SessionNotebook } from "@/components/student/notebook-homework";
 import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { notebookOf, studentNotebook, type NotebookItem } from "@/lib/db/notebook-homework";
 import { SessionTitleLink } from "@/components/student/session-title-link";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
@@ -64,6 +68,8 @@ type UpcomingRow = {
   privateClass?: boolean;
   /** AA12 (T36): the teacher's note for students (the dot and its detail). */
   note: string | null;
+  /** ADD1: the notebook homework to have ready for it. */
+  notebook: NotebookItem[];
   /** BUG7 — a revision or an exam session says so. */
   kind: SessionKind | undefined;
 };
@@ -84,9 +90,12 @@ type PastRow = {
   paidAmount: number | null;
   teacherName: string;
   privateClass?: boolean;
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in. */
+  notLetIn: AssessmentType | null;
   /** AA12 (T51): running now — also shown under "Now". */
   live: boolean;
   note: string | null;
+  notebook: NotebookItem[];
   kind: SessionKind | undefined;
 };
 
@@ -102,7 +111,10 @@ async function loadCenterSchedule(
   // AA12 (T51, D-AA12-8): one split for the student and the parent — what has
   // not started is upcoming; what has (live, closed early, past its end) is
   // past, with its status. R7b: each centre's own calendar day and zone.
-  const schedule = await studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now);
+  const [schedule, notebook] = await Promise.all([
+    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now),
+    studentNotebook(prisma, centerId, studentProfileId, { now }),
+  ]);
 
   const teacherIds = [
     ...new Set([
@@ -127,6 +139,7 @@ async function loadCenterSchedule(
     movedFrom: row.rescheduledFrom,
     privateClass,
     note: row.studentNote,
+    notebook: notebookOf(notebook, row.id),
     kind: optionalKind(row),
   }));
 
@@ -140,6 +153,7 @@ async function loadCenterSchedule(
     // R5 — a one-time (drop-in only) session shows its own title here.
     ...sessionLabelParts(locale, row.session),
     attendanceStatus: row.status,
+    notLetIn: row.notLetIn,
     isDropIn: row.isDropIn,
     // W8c (D-W40 item 10): a Private class row shows attendance, never money —
     // a branch row keeps its paid amount, as before.
@@ -148,6 +162,7 @@ async function loadCenterSchedule(
     privateClass,
     live: row.live,
     note: row.session.studentNote,
+    notebook: notebookOf(notebook, row.session.id),
     kind: optionalKind(row.session),
   }));
 
@@ -191,6 +206,8 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
     teacherName: namesByCenter.get(centerId)?.get(row.teacherId) ?? "—",
     bookingStatus,
     note: row.studentNote,
+    // Homework belongs to the class: a booking for one session has none.
+    notebook: [],
     kind: optionalKind(row),
   }));
 }
@@ -289,11 +306,13 @@ export default async function StudentSchedulePage({
         subjectName: row.subjectName,
         gradeName: row.gradeName,
         attendanceStatus: "NOT_MARKED",
+        notLetIn: null,
         isDropIn: false,
         paidAmount: null,
         teacherName: row.teacherName,
         live: bookedRows.live.has(row.sessionId),
         note: row.note,
+        notebook: row.notebook,
         kind: row.kind,
       })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
@@ -308,6 +327,7 @@ export default async function StudentSchedulePage({
       endTime: row.endTime,
       status: row.attendanceStatus,
       note: row.note,
+      notebook: row.notebook,
       extra: row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : <SessionKindBadge kind={row.kind} />,
     }));
 
@@ -366,6 +386,7 @@ export default async function StudentSchedulePage({
                         })}
                       </p>
                     ) : null}
+                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -418,6 +439,8 @@ export default async function StudentSchedulePage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
                     </p>
+                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
+                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">

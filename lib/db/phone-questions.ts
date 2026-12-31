@@ -9,12 +9,14 @@ import { dedupeKeys } from "../notifications/kinds.ts";
 import { fillStudyFromRecords } from "./account-study.ts";
 import { accountIsBlank, moveLogin, personReachesBeyond } from "./account-link.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { ACCESS_COLUMNS, FAMILY_LIMITS, familyRecord, openForParent, opensRecord, recordSlotsInUse, rowOf } from "./family-access.ts";
+import { ACCESS_COLUMNS, FAMILY_LIMITS, familyRecord, openForParent, openForParentOfTeacher, opensRecord, opensWhole, recordSlotsInUse, rowOf, type AccessRow } from "./family-access.ts";
 import { notify, workspaceTeachers } from "./notifications.ts";
-import type { PersonNameValues } from "../person-name.ts";
+import { localPersonName, PERSON_NAME_SELECT, type PersonNameValues } from "../person-name.ts";
+import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { asksAboutChildren, lockParent, lockStudent } from "./parents.ts";
 import { lastReleaseOf, writtenSince } from "./phone-release.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { onlyTheirs, privateNumbersWith } from "./private-door.ts";
 import { lockUsers, moveStudentRecord, moveTeacherRecord, removeEmptiedPerson, teacherHasNoHistory } from "./record-move.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -63,6 +65,15 @@ import { scopedWhere } from "./tenant-scope.ts";
  *    again, and after two more times in 30 days for good (`isClosed`). "Not
  *    mine" does the same to "is this your child?" alone.
  *
+ * 7. **A teacher's private student (ADD7, D-ADD7-3).** The branch's record holds
+ *    no number; the one its teacher typed asks the same two questions about that one
+ *    record, by the same rules, limits and switches, and names the teacher and the
+ *    classes. Only while everything on the record is that teacher's (`onlyTheirs`),
+ *    asked again on the locked record: a student who has joined anybody else at the
+ *    branch is asked about by the branch's own number alone. **My child** then opens
+ *    that teacher's classes and sessions, not the record. The teacher is never asked
+ *    about their own students, and is not told what was answered.
+ *
  * The questions are **computed on read** and never stored; only the answers are
  * (`PhoneAnswer`). `SIGNUP_PHONE_AUTOLINK` turns "is this you?" on, and
  * `PARENT_PHONE_AUTOLINK` "is this your child?".
@@ -79,8 +90,12 @@ export type PhoneQuestion = {
   branch: { name: string; nameEn: string | null };
   /** BUG8: the record is a workspace's — a teacher's private classes. */
   workspace: boolean;
-  /** …and whose they are. Null at a centre. */
+  /** …and whose they are. At a centre: of a teacher's private student (ADD7), else null. */
   teacher: PersonNameValues | null;
+  /** ADD7: that teacher's classes and sessions the student is in here. */
+  classes: SessionLabelSource[];
+  /** ADD7: the number is one this teacher typed for their private student, not the branch's. For the server only. */
+  teacherUserId: string | null;
   /** The name on that branch's record. */
   person: { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null };
   /** "Is this you?" — **That's me** is an answer. */
@@ -111,7 +126,8 @@ const RECORD_SELECT = {
 /** …and, of a student's, what says whether a parent sees it already. */
 const STUDENT_SELECT = { ...RECORD_SELECT, parentPhone: true, parentAltPhone: true } as const;
 type RecordRow = Prisma.StudentProfileGetPayload<{ select: typeof RECORD_SELECT }>;
-type StudentRow = Prisma.StudentProfileGetPayload<{ select: typeof STUDENT_SELECT }>;
+/** `teacherUserId`: the number is this teacher's, and `phoneWrittenAt` says when they wrote it (rule 7). */
+type StudentRow = Prisma.StudentProfileGetPayload<{ select: typeof STUDENT_SELECT }> & { teacherUserId?: string };
 type AnswerRow = Prisma.PhoneAnswerGetPayload<object>;
 
 type Account = { id: string; signupIntent: SignupIntent | null; alsoStudiesAt: Date | null };
@@ -156,7 +172,7 @@ async function asksAboutStudents(db: Db, account: Account): Promise<boolean> {
 /** Rules 1, 2 and 4: the records this number is written on, whoever is or is not asked about them. */
 async function recordsWith(db: Db, account: Asker): Promise<{ students: StudentRow[]; teachers: RecordRow[] }> {
   const holds = { phone: account.phone, active: true, user: { authId: null, isPlatformAdmin: false } };
-  const [students, teachers] = await Promise.all([
+  const [students, teachers, theirs] = await Promise.all([
     db.studentProfile.findMany({
       where: { ...holds, center: { OR: [ACCESSIBLE_CENTER, { ...LIVE_WORKSPACE, organization: { ownerUserId: { not: account.id } } }] } },
       select: STUDENT_SELECT,
@@ -173,12 +189,32 @@ async function recordsWith(db: Db, account: Asker): Promise<{ students: StudentR
       select: RECORD_SELECT,
       orderBy: { createdAt: "asc" },
     }),
+    privateRecordsWith(db, account),
   ]);
-  if (students.length + teachers.length === 0) return { students, teachers };
+  if (students.length + teachers.length === 0) return { students: theirs, teachers };
   // Rule 4, on the few rows left.
   const since = writtenSince(await lastReleaseOf(db, account.phone));
   const counts = (record: RecordRow) => !since || (record.phoneWrittenAt !== null && record.phoneWrittenAt > since.gt);
-  return { students: students.filter(counts), teachers: teachers.filter(counts) };
+  return { students: [...students.filter(counts), ...theirs], teachers: teachers.filter(counts) };
+}
+
+/** Rule 7: the private records a teacher wrote this number for, while all that is on them is that teacher's. */
+async function privateRecordsWith(db: Db, account: Asker): Promise<StudentRow[]> {
+  const typed = (await privateNumbersWith(db, account.phone, { fields: ["phone"], asking: true })).filter((number) => number.teacherUserId !== account.id);
+  if (typed.length === 0) return [];
+  const [records, own] = await Promise.all([
+    db.studentProfile.findMany({
+      where: { id: { in: typed.map((number) => number.studentProfileId) }, active: true, user: { authId: null, isPlatformAdmin: false }, center: ACCESSIBLE_CENTER },
+      select: STUDENT_SELECT,
+      orderBy: { createdAt: "asc" },
+    }),
+    Promise.all(typed.map((number) => onlyTheirs(db, number))),
+  ]);
+  const asks = typed.filter((_, index) => own[index]);
+  return records.flatMap((record) => {
+    const number = asks.find((entry) => entry.studentProfileId === record.id);
+    return number ? [{ ...record, phoneWrittenAt: number.writtenAt, teacherUserId: number.teacherUserId }] : [];
+  });
 }
 
 const answered = (answer: AnswerRow): string | null => answer.studentProfileId ?? answer.membershipId;
@@ -240,6 +276,8 @@ function question(
     branch: { name: record.center.name, nameEn: record.center.nameEn },
     workspace: record.center.kind === "PERSONAL",
     teacher: null,
+    classes: [],
+    teacherUserId: "teacherUserId" in record && typeof record.teacherUserId === "string" ? record.teacherUserId : null,
     person: {
       firstName: named.firstName ?? "",
       lastName: named.lastName ?? "",
@@ -277,10 +315,17 @@ async function studentQuestions(db: Db, account: Asker, records: readonly Studen
     const sees = Boolean(link && opensRecord(link, record, row));
     const unlinkedByOthers = link?.status === "REVOKED" && link.revokedBy !== account.id;
     // Once she said "My child", it is not her own.
-    const forMe = asMe && !taken.has(record.centerId) && !(sees && row?.answeredAt);
-    const forChild = asParent && !sees && !row?.removedAt && !unlinkedByOthers;
+    const forMe = asMe && !taken.has(record.centerId) && !(sees && saidMyChild(row));
+    const forChild = asParent && !(link && seesAsked(link, record, row, record.teacherUserId ?? null)) && !row?.removedAt && !unlinkedByOthers;
     return forMe || forChild ? [{ record, question: question("student", record, { forMe, forChild, childOfMine: sees, movesLogin: false }) }] : [];
   });
+}
+
+const saidMyChild = (row: AccessRow | undefined): boolean => Boolean(row && (row.answeredAt || row.teacherWays.some((way) => way.answeredAt)));
+
+/** Whether this link opens already what "My child" would: a teacher's number, their part; the branch's own, the whole record. */
+function seesAsked(link: Parameters<typeof opensWhole>[0], record: Parameters<typeof opensWhole>[1], row: AccessRow | undefined, teacherUserId: string | null): boolean {
+  return teacherUserId ? opensRecord(link, record, row) : opensWhole(link, record, row);
 }
 
 async function readQuestions(db: Db, userId: string, env: Env, now: Date): Promise<Asked> {
@@ -316,14 +361,43 @@ async function readQuestions(db: Db, userId: string, env: Env, now: Date): Promi
   return withTeachers(db, asked);
 }
 
-/** Names the teacher of each workspace asked about — one more read, and only when there is one. */
+/** Names the teacher of each workspace, and of each private student, asked about — more reads, and only when there is one. */
 async function withTeachers(db: Db, asked: Asked): Promise<Asked> {
-  const all = [...asked.questions, ...asked.undoable.map((entry) => entry.question)].filter((item) => item.workspace);
-  if (all.length === 0) return asked;
-  const teachers = await workspaceTeachers(db, all.map((item) => item.centerId));
-  for (const item of all) item.teacher = teachers.get(item.centerId) ?? null;
+  const all = [...asked.questions, ...asked.undoable.map((entry) => entry.question)];
+  const workspaces = all.filter((item) => item.workspace);
+  if (workspaces.length > 0) {
+    const teachers = await workspaceTeachers(db, workspaces.map((item) => item.centerId));
+    for (const item of workspaces) item.teacher = teachers.get(item.centerId) ?? null;
+  }
+  await Promise.all(all.filter((item) => item.teacherUserId).map((item) => nameTeacherAndClasses(db, item, item.teacherUserId!)));
   return asked;
 }
+
+/** Whoever is asked must see whose student it is: the teacher as this branch names them, and what the student is in. */
+async function nameTeacherAndClasses(db: Db, item: PhoneQuestion, teacherUserId: string): Promise<void> {
+  const { centerId, recordId, personId } = item;
+  const session = sessionLabelSelect(centerId);
+  const [teacher, enrolments, bookings] = await Promise.all([
+    db.membership.findFirst({ where: scopedWhere(centerId, { userId: teacherUserId, role: "TEACHER" as const }), select: { ...PERSON_NAME_SELECT, user: { select: PERSON_NAME_SELECT } } }),
+    db.enrollment.findMany({
+      where: scopedWhere(centerId, { studentProfileId: recordId, status: "ACTIVE" as const, classGroup: { teacherId: teacherUserId } }),
+      select: { classGroup: session.classGroup },
+      orderBy: { enrolledAt: "asc" },
+      take: CLASSES_NAMED,
+    }),
+    db.sessionBooking.findMany({
+      where: scopedWhere(centerId, { studentId: personId, status: "CONFIRMED" as const, session: { teacherId: teacherUserId } }),
+      select: { session: { select: session } },
+      orderBy: { requestedAt: "desc" },
+      take: CLASSES_NAMED,
+    }),
+  ]);
+  item.teacher = teacher ? localPersonName(teacher, teacher.user) : null;
+  item.classes = enrolments.length > 0 ? enrolments : bookings.map((booking) => booking.session);
+}
+
+/** How many classes a question names: enough to know the teacher by. */
+const CLASSES_NAMED = 3;
 
 /** Everything this account is asked right now — "is this you?" and "is this your child?". */
 export async function openRecordQuestions(
@@ -479,8 +553,9 @@ export async function answerMyChild(
     // A code accepted, or the branch's own removal, while we waited for the locks.
     const row = record ? rowOf(record, pair.parentUserId) : undefined;
     const closed = row?.removedAt || (link?.status === "REVOKED" && link.revokedBy !== pair.parentUserId);
-    if (!record || closed || (link && opensRecord(link, record, row))) return GONE;
-    if ((await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, error: "parentLimit" };
+    if (!record || closed || (link && seesAsked(link, record, row, item.teacherUserId))) return GONE;
+    // ADD7: a parent who sees one teacher's part has a place already.
+    if (!(link && opensRecord(link, record, row)) && (await recordSlotsInUse(tx, record)) >= FAMILY_LIMITS.slotsPerStudent) return { ok: false, error: "parentLimit" };
     const linked = link?.status === "ACTIVE";
     if (!linked && (await tx.familyLink.count({ where: { parentUserId: pair.parentUserId, status: "ACTIVE" } })) >= FAMILY_LIMITS.childrenPerParent) {
       return { ok: false, error: "childLimit" };
@@ -491,7 +566,8 @@ export async function answerMyChild(
       : link
         ? (await tx.familyLink.update({ where: { id: link.id }, data: { ...made, invitationId: null, revokedAt: null, revokedBy: null, revokedReason: null }, select: { id: true } })).id
         : (await tx.familyLink.create({ data: { ...pair, ...made }, select: { id: true } })).id;
-    await openForParent(tx, record, pair.parentUserId, { answeredAt: now });
+    if (item.teacherUserId) await openForParentOfTeacher(tx, record, pair.parentUserId, item.teacherUserId, { answeredAt: now });
+    else await openForParent(tx, record, pair.parentUserId, { answeredAt: now });
     await writeAuditRow(tx, {
       centerId: item.centerId,
       actorUserId: pair.parentUserId,

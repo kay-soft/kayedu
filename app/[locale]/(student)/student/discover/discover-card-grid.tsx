@@ -7,6 +7,7 @@ import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { buildJoinSummary } from "@/lib/join-summary";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 
 /**
@@ -48,6 +49,8 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
             : [];
           // BUG3 (note 12): another grade or system than the student's.
           const study = joinable ? await joinStudy(card.centerId, card.study, "class") : [];
+          // ADD7: a teacher's private student gives the branch their own number with this one.
+          const number = joinable ? await joinNumber(card.centerId, card.teacherUserId) : undefined;
           return (
             <ClassCard
               key={`${card.centerId}:${card.classGroupId}`}
@@ -71,7 +74,7 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
                   classGroupId={card.classGroupId}
                   requiresConfirmation={card.requiresConfirmation}
                   labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-                  summary={{ ...summary, clashes, study }}
+                  summary={{ ...summary, clashes, study, number }}
                 />
               }
             />

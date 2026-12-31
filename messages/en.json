@@ -152,7 +152,13 @@
     "pendingNavLabel": "{label}, {count} pending",
     "pendingCapped": "{max}+",
     "allBranches": "All branches",
-    "allBranchesHint": "{count, plural, one {# branch} other {# branches, together}}"
+    "allBranchesHint": "{count, plural, one {# branch} other {# branches, together}}",
+    "fullscreen": {
+      "enter": "Full screen",
+      "exit": "Exit full screen",
+      "useKey": "Full screen was opened with F11. Press F11 again to leave it.",
+      "failed": "This browser did not allow full screen. Press F11 instead."
+    }
   },
   "Experiences": {
     "title": "Switch role",
@@ -198,6 +204,7 @@
     "classes": "Classes",
     "assessments": "Exams & homework",
     "students": "Students",
+    "followUp": "Follow up",
     "teachers": "Teachers",
     "analytics": "Analytics",
     "expenses": "Expenses",
@@ -393,7 +400,6 @@
       "botCheckUnavailable": "The security check is not answering right now. Try again in a few minutes.",
       "codeFormat": "Enter the 6 digits of the code.",
       "codeInvalid": "This code is wrong or no longer works. Check it, or ask for a new one.",
-      "codeRateLimited": "Too many codes were asked for. Wait an hour, then try again.",
       "codeNotSent": "The code could not be sent. Check that this number uses WhatsApp, then try again.",
       "nothingToConfirm": "There is no number to confirm on this account.",
       "phoneTaken": "Another account has already confirmed this number. Sign in with it instead. Is this a new number for you? Contact KayEdu.",
@@ -403,7 +409,8 @@
       "resetAskKayEdu": "This account has not been used for a while, so the code is not enough. Contact KayEdu to get back in.",
       "resetLinkEnded": "This link no longer works. Ask for a new one.",
       "weakPassword": "This password is too easy to guess. Choose another one.",
-      "failed": "That didn't work. Try again."
+      "failed": "That didn't work. Try again.",
+      "codeUnavailable": "We could not check this just now, so no code was sent. Try again in a minute."
     },
     "shell": {
       "headline": "Run the whole center from one screen.",
@@ -487,7 +494,9 @@
       "newPassword": "New password",
       "save": "Change password",
       "emailToo": "The code is right. This account has not been used for a while, so we need one more step. We also sent a link to the email on this account: open it on this device to choose your new password.",
-      "again": "Didn't get it? Ask for another code"
+      "again": "Didn't get it? Ask for another code",
+      "haveCode": "I already have a code",
+      "another": "Use another number or email"
     },
     "reset": {
       "title": "Choose a new password",
@@ -650,7 +659,7 @@
       "alreadyStudent": "They are already registered as a student at this branch.",
       "alreadyBlocked": "This student is already on that teacher's block-list.",
       "teacherInUse": "This teacher still has classes or sessions here, so they cannot be deleted. Deactivate them instead.",
-      "studentInUse": "This student has attendance or payment history, so they cannot be deleted. Deactivate them instead.",
+      "studentInUse": "This student has history at this branch, such as attendance, a booking, a payment, a workbook, homework or an exam, so they cannot be deleted. Deactivate them instead.",
       "noStudentsToPromote": "No active students are in that grade.",
       "photoMissing": "Choose a photo first.",
       "photoType": "Photos must be PNG, JPEG or WebP.",
@@ -684,7 +693,13 @@
       "studentBlocked": "This student is blocked from this class or teacher.",
       "alreadyEnrolled": "This student is already enrolled in this class.",
       "subjectNotOffered": "This branch doesn't offer this subject. Choose another one.",
-      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved."
+      "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
+      "privateStudent": "This is a teacher's private student. The teacher contacts them, so this branch keeps no phone, email or parent here.",
+      "numberRequired": "Add a phone or an email, the student's or a parent's.",
+      "givenRequired": "Confirm that the student or the parent gave you this.",
+      "contactThere": "This student has a contact at your branch already. Refresh the page to see it.",
+      "contactMissing": "Add a phone or an email, the student's or a parent's.",
+      "samePersonGone": "This student's record was changed meanwhile. Send the form again."
     },
     "listFilters": {
       "open": "Filters",
@@ -706,7 +721,14 @@
       "taughtSystem": "System taught here",
       "consent": "Guardian consent",
       "consentAny": "All students",
-      "consentMissing": "Consent missing"
+      "consentMissing": "Consent missing",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "class": "Class",
+      "allClasses": "All classes",
+      "private": "Private students",
+      "privateAny": "All students",
+      "privateOnly": "Private students only"
     }
   },
   "Teachers": {
@@ -816,6 +838,39 @@
       "hint": "Filled in on new classes and sessions for this teacher. They can still teach any subject.",
       "none": "No default",
       "fromAccount": "From their account: {subject}"
+    },
+    "privateStudents": {
+      "title": "Private students",
+      "description": "Students this teacher brings to their own classes. You get the name, grade and education system; the teacher keeps the phone numbers.",
+      "state": {
+        "on": "Allowed",
+        "hold": "On hold",
+        "off": "Not allowed"
+      },
+      "count": "{count, plural, =0 {None here yet} one {# private student here} other {# private students here}}",
+      "holdNote": "The teacher’s premium has ended, so no more can be added until it is renewed. The students here stay as they are.",
+      "needsPremium": "This needs a premium teacher.",
+      "cancel": "Cancel",
+      "on": {
+        "button": "Allow private students",
+        "title": "Let {name} bring private students?",
+        "body": "The teacher can add students to their own classes and sessions here without giving you their numbers. You check them in, take the money and settle as usual. You can stop it at any time."
+      },
+      "off": {
+        "button": "Stop private students",
+        "title": "Stop {name} from bringing private students?",
+        "body": "No more can be added, and the teacher’s registration links stop working. The students already here stay as they are, and stay private."
+      },
+      "switchedOn": "Allowed. The teacher can add private students now.",
+      "switchedOff": "Stopped. The students already here stay as they are.",
+      "errors": {
+        "forbidden": "You are not allowed to do this.",
+        "pickBranch": "Pick a branch first.",
+        "notFound": "This teacher is no longer at this branch.",
+        "notActive": "This teacher is deactivated here. Activate them first.",
+        "premiumRequired": "This needs a premium teacher.",
+        "failed": "Something went wrong. Try again."
+      }
     }
   },
   "Students": {
@@ -964,7 +1019,7 @@
     },
     "danger": {
       "title": "Delete this student",
-      "description": "Removes the student from this branch. A student who already has attendance or payments cannot be deleted."
+      "description": "Removes the student from this branch. A student with any history here, such as attendance, a booking, a payment, a workbook, homework or an exam, cannot be deleted, only deactivated."
     },
     "subtitleFiltered": "{count, plural, =0 {No students match “{query}”.} one {# student matches “{query}”.} other {# students match “{query}”.}}",
     "deactivateConfirm": {
@@ -1059,6 +1114,42 @@
       "tryAgain": "Try again",
       "open": "Open the student's page",
       "close": "Close"
+    },
+    "bulk": {
+      "label": "Many students at once",
+      "tick": "Select {name}",
+      "selectAll": "{count, plural, one {Select # student} other {Select all # students}}",
+      "selectFirst": "Select the first {count} of {total} students",
+      "chosen": "{count, plural, one {# student selected} other {# students selected}}",
+      "counting": "Counting…",
+      "acts": {
+        "remove": "Remove from class",
+        "deactivate": "Deactivate",
+        "delete": "Delete"
+      },
+      "titles": {
+        "remove": "{kind, select, teacher {{count, plural, one {Remove # student from the classes of {place}?} other {Remove # students from the classes of {place}?}}} other {{count, plural, one {Remove # student from {place}?} other {Remove # students from {place}?}}}}",
+        "deactivate": "{count, plural, one {Deactivate # student?} other {Deactivate # students?}}",
+        "delete": "{count, plural, one {Delete # student?} other {Delete # students?}}"
+      },
+      "plan": {
+        "removed": "{count, plural, one {# leaves the class.} other {# leave the class.}} Attendance and payments stay as they are.",
+        "deactivated": "{count, plural, one {# is deactivated.} other {# are deactivated.}} Their history is kept, and you can activate them again.",
+        "deleted": "{count, plural, one {# never attended, booked or paid, and is deleted.} other {# never attended, booked or paid, and are deleted.}} This cannot be undone.",
+        "kept": "{count, plural, one {# has history here, so is only deactivated.} other {# have history here, so are only deactivated.}}",
+        "unchanged": "{count, plural, one {Nothing changes for #: it is done already.} other {Nothing changes for #: it is done already.}}",
+        "staysElsewhere": "{count, plural, one {# is also in another teacher’s class, and stays there:} other {# are also in another teacher’s class, and stay there:}}",
+        "alsoElsewhere": "{count, plural, one {# is also in another teacher’s class, and leaves it too:} other {# are also in another teacher’s class, and leave it too:}}"
+      },
+      "done": "Done. {removed, plural, =0 {} one {Removed from the class: #. } other {Removed from the class: #. }}{deactivated, plural, =0 {} other {Deactivated: #. }}{deleted, plural, =0 {} other {Deleted: #.}}",
+      "errors": {
+        "generic": "Something went wrong. Nothing was changed. Try again.",
+        "forbidden": "You do not have permission for this.",
+        "pickBranch": "Choose a branch first.",
+        "bulkNobody": "Select at least one student.",
+        "bulkTooMany": "Up to 500 students at a time.",
+        "bulkNoClass": "Choose a class or a teacher in the filter first."
+      }
     }
   },
   "Classes": {
@@ -1652,6 +1743,7 @@
       "liveNote": "The session has started, so only its end can change.",
       "isReschedule": "That's a reschedule. This session was scheduled at {time}; here its start can move up to 2 hours from that, on the same day.",
       "openReschedule": "Open Reschedule",
+      "examStays": "The online exam is still from {start} to {end}.",
       "cutTitle": "The branch's part of each student's payment",
       "cutHint": "For this session only.",
       "cutNeedsVoid": "This session has payments. A new cut records them again, so it needs the right to void payments.",
@@ -1759,8 +1851,12 @@
         "boughtCode": "+ code {title}",
         "changes": "Changes",
         "voidedAmount": "Payment voided {amount}",
-        "refundedAmount": "Refunded {amount}"
-      }
+        "refundedAmount": "Refunded {amount}",
+        "fastNames": "Fast attendance ({count})",
+        "refundedPeople": "Refunded: {count, plural, one {# person} other {# people}}"
+      },
+      "fastAttendance": "Fast attendance",
+      "fastNotPaid": "Not paid"
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -1780,6 +1876,8 @@
       "attendanceNotPayable": "Only a Present or Late attendee can have a payment recorded.",
       "alreadyPaid": "This attendee already has an active payment. Void it first to record a new one.",
       "alreadyVoided": "This payment was already voided.",
+      "requiredNotDone": "Something required to enter was not done. Choose whether to let this student in.",
+      "entryNotNeeded": "It has been done, or is no longer required. Check this student in as usual.",
       "alreadyRefunded": "This payment was already refunded.",
       "contactConflict": "The email and the phone belong to two different people. Correct one of them, or ask a super admin to merge the identities.",
       "contactInUse": "Those contact details already belong to someone else.",
@@ -1891,7 +1989,9 @@
       "sessionDiscountExceedsShare": "With this cut, this session's discount would be more than the share of the side that bears it. Change the session's discount first, or choose another cut.",
       "methodRequired": "Choose a payment method.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
-      "invalidSessionKind": "Choose Regular, Revision or Exam."
+      "invalidSessionKind": "Choose Regular, Revision or Exam.",
+      "samePersonGone": "This student's record was changed meanwhile. Send the form again.",
+      "quickPastMidnight": "This session would end after midnight. Choose a shorter length."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -2282,6 +2382,9 @@
     },
     "gradeWarning": {
       "title": "Is this the right student?",
+      "clashTitle": "Another class at the same time",
+      "clash": "{name} already has {label} at this time: {day}, {time}{more, plural, =0 {.} one {, and one more time.} other {, and # more times.}}",
+      "clashOther": "{name} already has another class at this time.",
       "cancel": "Cancel",
       "continue": "Continue anyway",
       "change": "Change their grade here to {grade} and continue",
@@ -2305,7 +2408,112 @@
       "ask": "Continue?"
     },
     "arrivedLate": "Arrived late",
-    "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this."
+    "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this.",
+    "fastAttendance": "Fast attendance"
+  },
+  "FastAttendance": {
+    "title": "Fast attendance",
+    "subtitle": "Names only, for people who come once and give no details. They take a seat and pay, and they are not students of the branch.",
+    "back": "Back to the desk",
+    "open": "Fast attendance",
+    "openSession": "Open the session",
+    "pick": {
+      "title": "Which session?",
+      "description": "Today's sessions that can take a check-in now.",
+      "empty": "No session can take a check-in now",
+      "emptyHint": "Today's sessions show here until they are closed.",
+      "unavailable": "That session can't take a check-in now. Choose another one."
+    },
+    "form": {
+      "title": "Add a name",
+      "description": "Type a name and press Enter. The name is added as Present.",
+      "name": "Name",
+      "placeholder": "Name in Arabic or English",
+      "add": "Add",
+      "notPaid": "Not paid",
+      "each": "{price} each",
+      "supportNoMoney": "Money is read-only in support mode: names are added as Not paid.",
+      "methodStays": "This stays chosen for the next names.",
+      "sending": "{count, plural, one {Adding # name…} other {Adding # names…}}",
+      "sameName": "{count, plural, one {{names} is in this session already. Is this another person?} other {These names are in this session already: {names}. Are these other people?}}",
+      "sameNameYes": "Yes, add",
+      "sameNameNo": "No, leave out",
+      "notAdded": "{count, plural, one {Not added: {names}.} other {# names not added: {names}{more, select, yes {…} other {.}}}}",
+      "tryAgain": "Try again",
+      "many": {
+        "open": "Add many",
+        "title": "Add many names",
+        "description": "Paste or type a list, one name on each line. {max} names at most.",
+        "lookDescription": "Check the names, then add them. Nothing is saved yet.",
+        "list": "Names",
+        "listHint": "Numbers at the start of a line and empty lines are left out.",
+        "look": "Check the list",
+        "back": "Back to the list",
+        "count": "{count, plural, one {# name} other {# names}}",
+        "paidWith": "Payment: {method}",
+        "tooMany": "That is more than {max} names. Add them in two parts.",
+        "wrong": "{count, plural, one {# line is not a name. Take it out, or go back and correct it.} other {# lines are not names. Take them out, or go back and correct them.}}",
+        "repeated": "{count, plural, one {Add the repeated name too} other {Add the # repeated names too}}",
+        "repeatedHint": "They are in the session already, or twice in the list. Tick only if they are other people.",
+        "repeatedBadge": "Repeated",
+        "takeOut": "Take out {name}",
+        "add": "{count, plural, =0 {Add} one {Add # name} other {Add # names}}"
+      }
+    },
+    "last": {
+      "title": "Names from last time",
+      "description": "From {when}. Tick who came today. They are added with the payment chosen under Add a name.",
+      "all": "{count, plural, one {Tick # name} other {Tick all # names}}"
+    },
+    "list": {
+      "title": "Fast attendance ({count})",
+      "description": "Names only. They are present and take a seat, and they are not students of the branch.",
+      "empty": "No names yet",
+      "emptyHint": "The names you add show here, with what each one paid.",
+      "find": "Find a name",
+      "findCount": "{shown} of {total}",
+      "noMatches": "No name matches.",
+      "notPaid": "Not paid",
+      "rename": "Correct the name",
+      "renameHelp": "A name can be corrected until the session closes.",
+      "renameSubmit": "Save",
+      "renamed": "Name corrected.",
+      "remove": "Remove",
+      "removeTitle": "Remove {name}?",
+      "removeHelp": "For a name added by mistake. It leaves the session and its seat is free again.",
+      "removeReason": "Reason",
+      "removed": "Name removed.",
+      "reversalKeeps": "{name} stays in the session as Not paid. You can remove the name after that."
+    },
+    "quick": {
+      "button": "Quick session",
+      "title": "Quick session",
+      "description": "A one-time session that starts today, for a teacher who is here now. Fast attendance opens after you save.",
+      "submit": "Save and add names",
+      "teacher": {
+        "existing": "A teacher here",
+        "new": "New teacher",
+        "newHint": "A name is enough. You can add a phone and other details later, on the Teachers page."
+      },
+      "length": "Length",
+      "ends": "Ends at {time}",
+      "minutes": "{hours, plural, =0 {{minutes} minutes} one {{minutes, plural, =0 {1 hour} other {1 hour # minutes}}} other {{minutes, plural, =0 {{hours} hours} other {{hours} hours # minutes}}}}",
+      "more": "More details",
+      "moreHint": "All of this can stay as it is.",
+      "titleDefault": "One-time session"
+    },
+    "errors": {
+      "nameTooShort": "Type a name, 2 letters or more.",
+      "nameTooLong": "A name can be 80 letters at most.",
+      "nameNotAName": "Type a name with letters.",
+      "nameHasContact": "Type the name only, with no phone number or email.",
+      "tooManyNames": "Add 100 names at most at one time.",
+      "sameName": "This name is in the session already.",
+      "formAlreadyUsed": "This list was saved already with other names. Reload the page and look at the session.",
+      "fastNamePaid": "Void or refund the payment first, then remove the name.",
+      "invalidNames": "Check the names and try again.",
+      "notSent": "Nothing came back. Check your connection and press Try again: the names are added once only."
+    }
   },
   "Analytics": {
     "title": "Analytics",
@@ -2463,7 +2671,8 @@
       "emptyDescription": "No payment method was corrected for the money of {period}.",
       "periodNote": "Money of {period}, whenever it was corrected. Voided money is left out.",
       "openSession": "Open the session"
-    }
+    },
+    "fastAttendance": "Fast attendance: {count, plural, one {# person} other {# people}}, {amount}. Already in the figures above."
   },
   "Expenses": {
     "title": "Expenses",
@@ -2547,7 +2756,8 @@
       "sessionRequests": "Session requests",
       "enrolments": "Enrollments",
       "bookings": "Session bookings",
-      "scheduleChanges": "Schedule changes"
+      "scheduleChanges": "Schedule changes",
+      "privateStudents": "Private students"
     },
     "pageCapped": "Showing {shown} of {total}. Resolve some to see the rest.",
     "title": "Approvals",
@@ -2623,7 +2833,9 @@
       "notBeforeEnd": "The class already ends on or before that day.",
       "endClassConflict": "What remains of the class clashes with other bookings. Change the class's period from its page instead.",
       "noPrimary": "This class has no room. Set its rooms on its page first.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "notActive": "This teacher no longer teaches here. Decline the request instead.",
+      "premiumRequired": "This needs a premium teacher. Their premium has ended: you can allow it when they renew."
     },
     "emptyHint": "Class requests, session requests and student reservations all land here. Nothing needs a decision right now.",
     "kinds": {
@@ -2635,7 +2847,8 @@
       "oneOff": "One-time session",
       "RESCHEDULE_SESSION": "Reschedule",
       "CANCEL_SESSION": "Cancel session",
-      "END_CLASS": "End class"
+      "END_CLASS": "End class",
+      "BRING_STUDENTS": "Private students"
     },
     "onboarding": {
       "headline": "Wants to teach at this branch",
@@ -2741,6 +2954,18 @@
       "endSubmit": "End class and approve",
       "endDone": "Class ended — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {kept, plural, =0 {none kept} other {# kept}}.",
       "endDeactivated": "The class hadn't started, so it was deactivated — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {cancelled, plural, =0 {none cancelled} other {# cancelled}}."
+    },
+    "privateStudents": {
+      "title": "Private students",
+      "description": "Teachers who want to bring students of their own to their classes here. You allow the teacher once, not each student.",
+      "empty": "No requests waiting.",
+      "emptyHint": "When a teacher asks to bring their own students, it appears here.",
+      "headline": "Wants to bring their own students",
+      "allow": "Allow",
+      "allowedBadge": "Allowed",
+      "allowed": "{teacher} can bring private students now.",
+      "confirmTitle": "Allow {teacher} to bring private students?",
+      "confirmBody": "The branch gets each student’s name, grade and education system, and works with them as with any other: code, card, attendance and payments. It does not get their phone, email or parent. You can stop this later on the teacher’s page."
     }
   },
   "Refunds": {
@@ -3276,6 +3501,7 @@
         "teacher_manage": "Manage teachers",
         "teacher_delete": "Delete teachers",
         "student_manage": "Manage students",
+        "student_followUp": "Follow up with students",
         "student_delete": "Delete students",
         "student_promote": "Promote students",
         "student_block": "Block students",
@@ -3287,6 +3513,7 @@
         "reception_use": "Use reception desk",
         "attendance_record": "Record attendance",
         "attendance_correct": "Correct attendance",
+        "homework_check": "Check homework",
         "payment_record": "Record payments",
         "payment_void": "Void payments",
         "payment_refund": "Refund payments",
@@ -3422,6 +3649,7 @@
   },
   "CenterDashboard": {
     "title": "{center}",
+    "followUp": "{count, plural, one {{countText} student} other {{countText} students}} to follow up",
     "subtitle": "Today at a glance.",
     "today": {
       "title": "Today",
@@ -3832,7 +4060,11 @@
       "essayNoCorrect": "There's no correct answer to set: you mark it after students submit.",
       "addEssay": "Add essay question",
       "showScoreHintEssay": "With an essay, students see their score once you've marked it and the closing time has passed.",
-      "showCorrectHintEssay": "Multiple-choice questions only: their correct answers appear after the closing time or deadline. An essay has none."
+      "showCorrectHintEssay": "Multiple-choice questions only: their correct answers appear after the closing time or deadline. An essay has none.",
+      "requiredToEnter": "Required to enter the next session",
+      "requiredToEnterHint": "Whoever did not do it is pointed out at the door. They can still be let in.",
+      "neededFor": "Needed to enter {day}, {time}",
+      "neededForNext": "Needed to enter the class's next session"
     },
     "ready": {
       "title": "Ready to publish",
@@ -3862,7 +4094,9 @@
       "notReady": "It isn't ready yet. Finish the list under Ready to publish and save first.",
       "classInactive": "This class is inactive, so no student could take it.",
       "notPublished": "Only something published can be changed here.",
-      "passed": "It has already closed, so it can no longer be extended.",
+      "passed": "It has already closed, so this can no longer be changed.",
+      "sessionStarted": "The session it is needed for has started, so this can no longer be switched off.",
+      "notForExamSession": "An exam attached to an exam session can't be required to enter the next session.",
       "notLater": "Choose a time later than the current one.",
       "premiumRequired": "Creating, changing or publishing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
       "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
@@ -3927,6 +4161,13 @@
       "date": "New date",
       "time": "New time",
       "done": "Extended."
+    },
+    "required": {
+      "turnOn": "Make it required to enter",
+      "turnOff": "Stop requiring it",
+      "doneOn": "It is now required to enter the next session.",
+      "doneOff": "It is no longer required to enter.",
+      "started": "That session has started, so this can no longer be changed."
     },
     "published": {
       "lockedHint": "Published. To change the questions, unpublish it first. Once a student has started they're locked.",
@@ -4139,6 +4380,37 @@
       "openTo": "Who can open it",
       "openToValue": "Students checked in to the exam session",
       "pickTitle": "For an exam session"
+    }
+  },
+  "RequiredEntry": {
+    "title": "Required to enter, and not done",
+    "notDone": "<b>{name}</b> did not do the required {type, select, EXAM {exam} other {homework}}: <b>{title}</b>.",
+    "itemNoAccount": "Required {type, select, EXAM {exam} other {homework}} for <b>{name}</b>: <b>{title}</b>.",
+    "noAccount": "No KayEdu account yet, so it could not be done.",
+    "cancel": "Cancel",
+    "notLetIn": "Not let in",
+    "letIn": "Let in anyway",
+    "notLetInDone": "{name} was not let in. No attendance or payment was recorded.",
+    "cameNotLetIn": "Came, but was not let in: {type, select, EXAM {exam} other {homework}} not done",
+    "forNext": "Required to enter the class's next session",
+    "forWeekday": "Required to enter {day}'s session",
+    "forDate": "Required to enter the session on {day}",
+    "forThisSession": "Required to enter this session",
+    "done": "Done",
+    "notDoneYet": "Not done",
+    "card": {
+      "title": "Required to enter",
+      "count": "Required: {did} of {of} did it",
+      "nobody": "No student with a KayEdu account has to do it.",
+      "notDone": "Did not do it",
+      "didItSince": "Did it after that",
+      "noAccount": "No KayEdu account yet",
+      "letIn": "Let in anyway",
+      "notLetIn": "Not let in",
+      "type": {
+        "EXAM": "Exam",
+        "HOMEWORK": "Homework"
+      }
     }
   },
   "TeacherClass": {
@@ -4420,7 +4692,8 @@
       "continueAnyway": "Continue anyway",
       "study": "You're in {mine}. {kind, select, class {This class is {target}.} other {This session is {target}.}}",
       "studyTitle": "Is this the right one for you?",
-      "studyNote": "Continue if it is. If your own details are out of date, change them in Account → Study details."
+      "studyNote": "Continue if it is. If your own details are out of date, change them in Account → Study details.",
+      "number": "Your phone number and email go to the branch with this request. Until now only your teacher had a number for you."
     }
   },
   "StudentSchedule": {
@@ -4534,7 +4807,8 @@
       "classFull": "This class is full — every seat is taken.",
       "coolingOff": "Your last request for this class was declined. You can request it again from {date}.",
       "sessionFull": "The session on {date} is fully booked, so you can't enroll in the whole class yet. You can still book other single sessions.",
-      "studyMismatch": "This is for another grade or education system than yours. Check it, then continue."
+      "studyMismatch": "This is for another grade or education system than yours. Check it, then continue.",
+      "numberAsk": "Nothing was sent. Your number goes to the branch with this request."
     },
     "emptyHint": "No published class matches these filters. Clear one to see more.",
     "sessions": {
@@ -4561,7 +4835,8 @@
         "bookingLimit": "You have 10 open session bookings — the most allowed. Cancel one or wait until one has happened.",
         "sessionFull": "This session is full.",
         "failed": "Something went wrong. Try again.",
-        "studyMismatch": "This is for another grade or education system than yours. Check it, then continue."
+        "studyMismatch": "This is for another grade or education system than yours. Check it, then continue.",
+        "numberAsk": "Nothing was sent. Your number goes to the branch with this request."
       }
     },
     "pageSubtitle": "Browse branches and the classes open to new students.",
@@ -5173,10 +5448,51 @@
     },
     "phoneCodes": {
       "title": "WhatsApp codes",
-      "description": "Each message costs KayEdu money. Counts only, by UTC day.",
-      "today": "Sent today",
-      "month": "Sent in the last 30 days",
-      "failed": "Not sent: {count}"
+      "description": "Counts only, never a number or an account.",
+      "today": "WhatsApp codes today: {used} / {limit}",
+      "startsAgain": "The count starts again on {when}",
+      "reserve": "Sign-up and Account stop at {limit}. The last {reserve} are kept for password resets.",
+      "paused": "All codes have been stopped since {when}. Nothing is sent. Sign-in works, and a phone can be confirmed later.",
+      "testMode": "Test mode: codes are counted here, but no message is sent and nothing is paid.",
+      "confirm": "Sign-up and Account today",
+      "reset": "Password resets today",
+      "failed": "Not delivered today",
+      "failedHint": "WhatsApp refused the message",
+      "cost": "Cost today, about",
+      "costHint": "About {month} in the last 30 days",
+      "refused": {
+        "title": "Requests refused today: {count}",
+        "none": "No request was refused today.",
+        "paused": "Codes were stopped by KayEdu",
+        "stopped": "A number that never answers",
+        "wait": "Asked before the wait was over",
+        "phone": "The limit of one phone",
+        "account": "The limit of one account",
+        "browser": "The limit of one browser",
+        "network": "The limit of one network",
+        "total": "The day's limit for all of KayEdu"
+      },
+      "month": "The last 30 days: {count} codes, {failed} not delivered",
+      "dayFailed": "{count} not delivered",
+      "openLimits": "Change the limits",
+      "stop": {
+        "open": "Stop all codes",
+        "title": "Stop all WhatsApp codes?",
+        "description": "Nobody gets a code until you start them again: not at sign-up, in Account or for a password reset. Sign-in still works, and confirming a phone can be skipped.",
+        "confirm": "Stop all codes",
+        "done": "All codes are stopped."
+      },
+      "start": {
+        "open": "Send codes again",
+        "title": "Send WhatsApp codes again?",
+        "description": "People can ask for codes from now on, within the same limits.",
+        "confirm": "Send codes again",
+        "done": "Codes are sent again."
+      },
+      "errors": {
+        "forbidden": "Only a platform administrator can do this.",
+        "failed": "That did not work. Try again."
+      }
     }
   },
   "AdminAnnouncements": {
@@ -5377,7 +5693,8 @@
       "TEACHER_STUDENTS": "Students of this teacher"
     },
     "viaAssistant": "via assistant",
-    "notStaff": "someone not on this branch's staff"
+    "notStaff": "someone not on this branch's staff",
+    "aParent": "A parent"
   },
   "Toasts": {
     "saved": "Saved.",
@@ -5600,7 +5917,8 @@
       "adds": {
         "assessments": "Exams and homework for your classes, at every branch and in your workspaces",
         "assistants": "Assistants who work on your behalf",
-        "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with a yearly plan"
+        "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with a yearly plan",
+        "privateStudents": "Bring your own students to a center that allows it, and keep their contact details to yourself"
       },
       "contact": "Contact KayEdu to subscribe or renew.",
       "scheduledNote": "Your premium starts on {start} and runs to the end of {end}, Cairo time.",
@@ -5855,6 +6173,30 @@
       "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you.",
       "missingCenter": "Missing a center? Ask it for a parent code, or ask your child to invite you."
     },
+    "notices": {
+      "title": "What you are told about your children",
+      "description": "You see these when you open KayEdu.",
+      "absent": {
+        "label": "Absent from a session",
+        "hint": "Once the session is closed."
+      },
+      "homework": {
+        "label": "Homework not done",
+        "hint": "Homework in the notebook that was ticked “Not done”, and online homework that closed with no answer."
+      },
+      "results": {
+        "label": "A result is out",
+        "hint": "An exam or homework result that your child can see. The notice does not say the score."
+      },
+      "sessions": {
+        "label": "A session cancelled or moved",
+        "hint": "New hours count too."
+      },
+      "from": "They are for all your linked children. When you switch one on, it tells you what happens from then on.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Saved."
+    },
     "join": {
       "title": "Link your child",
       "description": "Enter the 8-character code your child or their branch gave you.",
@@ -5904,7 +6246,9 @@
       "done": "Done",
       "slotsFullHint": "A student can have at most 2 parents, waiting codes included. The student can cancel an unused invitation, or remove a parent's access first.",
       "autoLinkCapReached": "A KayEdu account has a parent phone on this record, but the student already has the most parents allowed (2). Remove a parent or cancel a waiting code, then save the record again to link it.",
-      "slotsOver": "{used} parents and waiting codes. The limit is now {max}. Everyone already linked stays."
+      "slotsOver": "{used} parents and waiting codes. The limit is now {max}. Everyone already linked stays.",
+      "unnamed": "Parent {number}",
+      "unnamedHint": "A parent who came through a teacher's own contact is shown without a name."
     },
     "slip": {
       "title": "Parent access code",
@@ -6272,7 +6616,7 @@
   },
   "Notifications": {
     "title": "Notifications",
-    "description": "Updates about your requests, your sessions, and your exams and homework.",
+    "description": "Updates about your requests, your sessions, your exams and homework, and your children.",
     "bell": "Notifications",
     "bellUnread": "Notifications, {count} unread",
     "capped": "{max}+",
@@ -6286,11 +6630,13 @@
     "unread": "Unread",
     "fallback": "—",
     "sessionHoursChanged": "The time of {className} at {branch} on {date} has changed. It is now {time}.",
+    "childSessionHoursChanged": "The time of {student}'s session has changed: {className} at {branch} on {date}. It is now {time}.",
+    "childNotLetIn": "{student} came to {className} at {branch} on {date}, {time}, but was not let in: {type, select, EXAM {exam} other {homework}} not done.",
     "enrolmentClosed": "New requests to join {className} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "bookingClosed": "New requests to attend {className} on {date}, {time} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "empty": {
       "title": "No notifications yet",
-      "description": "When a branch answers one of your requests or changes one of your sessions, or a teacher sets an exam or homework, you'll see it here."
+      "description": "When a branch answers one of your requests or changes one of your sessions, a teacher sets an exam or homework, or there is news about your child's classes, you'll see it here."
     },
     "kinds": {
       "ENROLLMENT_APPROVED": "{branch} approved your request to join {className}.",
@@ -6337,13 +6683,28 @@
       "CATALOG_REQUEST_REJECTED": "KayEdu did not add {entry} to the catalog for {branch}. Open the request to see why.",
       "CATALOG_REQUEST_CHANGES": "KayEdu asks for changes to {branch}'s request for {entry}.",
       "OWNER_CHANGED": "{name} is now an Owner of {organization}.",
-      "REQUEST_APPROVED": "{type, select, NEW_CLASS {{branch} accepted your request for a new class.} NEW_SESSION {{branch} accepted your request for a session.} RESCHEDULE_SESSION {{branch} accepted your request to move a session.} CANCEL_SESSION {{branch} accepted your request to cancel a session.} END_CLASS {{branch} accepted your request to end a class.} other {{branch} accepted your request.}}",
-      "REQUEST_DECLINED": "{type, select, NEW_CLASS {{branch} declined your request for a new class.} NEW_SESSION {{branch} declined your request for a session.} RESCHEDULE_SESSION {{branch} declined your request to move a session.} CANCEL_SESSION {{branch} declined your request to cancel a session.} END_CLASS {{branch} declined your request to end a class.} other {{branch} declined your request.}}",
+      "REQUEST_APPROVED": "{type, select, NEW_CLASS {{branch} accepted your request for a new class.} NEW_SESSION {{branch} accepted your request for a session.} RESCHEDULE_SESSION {{branch} accepted your request to move a session.} CANCEL_SESSION {{branch} accepted your request to cancel a session.} END_CLASS {{branch} accepted your request to end a class.} BRING_STUDENTS {{branch} said yes: you can bring your own students there.} other {{branch} accepted your request.}}",
+      "REQUEST_DECLINED": "{type, select, NEW_CLASS {{branch} declined your request for a new class.} NEW_SESSION {{branch} declined your request for a session.} RESCHEDULE_SESSION {{branch} declined your request to move a session.} CANCEL_SESSION {{branch} declined your request to cancel a session.} END_CLASS {{branch} declined your request to end a class.} BRING_STUDENTS {{branch} declined your request to bring your own students.} other {{branch} declined your request.}}",
       "TEACHER_ADDED_TO_CLASS": "{teacher} added {student} to their class {className} at {branch}.",
       "TEACHER_ADDED_TO_SESSION": "{teacher} added {student} to {className} on {date}, {time} at {branch}, for this session only.",
       "TEACHER_REMOVED_FROM_CLASS": "{teacher} removed {student} from their class {className} at {branch}.",
       "TEACHER_REGISTERED_STUDENT": "{teacher} registered a new student at {branch}: {student}. They are not in a class yet.",
-      "CLASS_REMOVED": "You are no longer in {className} at {branch}."
+      "CLASS_REMOVED": "You are no longer in {className} at {branch}.",
+      "EXAM_TIMES_KEPT": "The time of {className} at {branch} on {date} has changed. It is now {time}. Your online exam “{title}” did not move: it is from {start} to {end}.",
+      "CHILD_ABSENT": "{student} was absent from {className} at {branch} on {date}, {time}.",
+      "CHILD_NOTEBOOK_NOT_DONE": "{student} did not do the homework given in {className} at {branch} on {date}.",
+      "CHILD_HOMEWORK_MISSED": "{student} did not hand in the homework “{title}” for {className} at {branch}. It closed {end}.",
+      "CHILD_RESULT_OUT": "{type, select, EXAM {{student}'s result in the exam “{title}” for {className} at {branch} is out.} other {{student}'s result in the homework “{title}” for {className} at {branch} is out.}}",
+      "CHILD_SESSION_CANCELLED": "{student}'s session was cancelled: {className} at {branch} on {date}, {time}.",
+      "CHILD_SESSION_MOVED": "{student}'s session moved: {className} at {branch}, from {oldDate}, {oldTime} to {newDate}, {newTime}.",
+      "ASSESSMENT_CLOSED": "{type, select, EXAM {The exam “{title}” for {className} at {branch} closed {end}.} other {The homework “{title}” for {className} at {branch} closed {end}.}}{who, select, some { {missed} of {eligible} did not hand it in.} everyone { Everyone handed it in.} other {}}",
+      "REQUIRED_ENTRY_CLOSED": "Required to enter {className} at {branch} on {date}: {did} of {of} did it.{letIn, plural, =0 {} one { {letInText} was let in anyway.} other { {letInText} were let in anyway.}}{notLetIn, plural, =0 {} one { {notLetInText} was not let in.} other { {notLetInText} were not let in.}}",
+      "PHONE_CODES_USED": "{level, select, 100 {All the WhatsApp codes for {date} are used. Nobody gets a code until the count starts again.} 80 {{percent} of the WhatsApp codes for {date} are used. The last ones are kept for password resets.} other {{percent} of the WhatsApp codes for {date} are used.}}",
+      "TEACHER_BROUGHT_STUDENTS": "{teacher} added {count, plural, one {# student} other {# students}} to {className} at {branch}.",
+      "TEACHER_LINK_USED": "Students are joining {className} at {branch} through {teacher}’s registration link.",
+      "STUDENT_JOINED_BY_LINK": "{name} joined {className} at {branch} through your registration link.",
+      "OWN_STUDENTS_SESSION_CANCELLED": "{className} at {branch} on {date}, {time} was cancelled. Tell your private students.",
+      "OWN_STUDENTS_SESSION_MOVED": "{className} at {branch} moved from {oldDate}, {oldTime} to {newDate}, {newTime}. Tell your private students."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6354,7 +6715,9 @@
     "deleteReadConfirm": {
       "title": "Delete all read notifications?",
       "body": "They leave your list for good. Unread notifications stay."
-    }
+    },
+    "teacherBroughtToSession": "{teacher} added {count, plural, one {# student} other {# students}} to {className} on {date} at {branch}, for this session only.",
+    "ownStudentsHoursChanged": "{className} at {branch} on {date} is now at {time}. Tell your private students."
   },
   "StudentAssessments": {
     "title": "Exams & homework",
@@ -6683,7 +7046,8 @@
       "tooLong": "Too long.",
       "invalidPhone": "An Egyptian mobile has 11 digits and starts with 010, 011, 012 or 015.",
       "noPhone": "This account has no phone number.",
-      "releaseReasonRequired": "Write why the number is released."
+      "releaseReasonRequired": "Write why the number is released.",
+      "privateStudent": "This person has no login and is a teacher's private student, so no phone can be written here."
     },
     "detail": {
       "metaTitle": "Account",
@@ -6746,6 +7110,13 @@
       "reasonHint": "Up to {max} characters. Don't write the number or a name.",
       "confirm": "Release number",
       "done": "The number was released from {name}'s account."
+    },
+    "askAgain": {
+      "open": "Let them ask again",
+      "title": "Let {name} ask for a code again?",
+      "description": "The waits and today's count of codes for this account's phone start from nothing, once. The limits stay the same.",
+      "confirm": "Let them ask again",
+      "done": "{name} can ask for a code now."
     }
   },
   "AdminOwners": {
@@ -6795,7 +7166,10 @@
     "updatedAt": "Changed {when}",
     "counts": {
       "rate": "Counted {per}, every {window}",
-      "cap": "Held at once, {per}"
+      "cap": "Held at once, {per}",
+      "minutes": "Minutes, {per}",
+      "hours": "Hours, {per}",
+      "codes": "A number of codes, {per}"
     },
     "per": {
       "account": "per account",
@@ -6805,7 +7179,8 @@
       "link": "per link",
       "phone": "per phone number",
       "total": "for all of KayEdu",
-      "student": "per student"
+      "student": "per student",
+      "browser": "per browser"
     },
     "window": {
       "minutes": "{count, plural, one {minute} other {# minutes}}",
@@ -6847,7 +7222,7 @@
       },
       "phoneCodes": {
         "title": "Phone codes (WhatsApp)",
-        "description": "Every code sent to confirm a phone or reset a password, and every try. KayEdu pays for each message. A security floor."
+        "description": "Every code asked for to confirm a phone or reset a password, how long a phone waits for the next one, and every try. KayEdu pays for each message. A security floor."
       },
       "catalog": {
         "title": "Requests to KayEdu",
@@ -6895,11 +7270,11 @@
       "resetPerPhone": "\"Forgot password?\" per phone",
       "resetPerIp": "\"Forgot password?\" per network",
       "phoneCodePerPhone": "Codes sent to one phone in an hour",
-      "phoneCodePerPhoneDay": "Codes sent to one phone in a day",
+      "phoneCodePerPhoneDay": "Codes for one phone in a day",
       "phoneCodePerUser": "Codes sent for one account in an hour",
-      "phoneCodePerUserDay": "Codes sent for one account in a day",
-      "phoneCodePerIp": "Codes asked for from one network",
-      "phoneCodeTotalPerDay": "Codes sent in a day, all accounts",
+      "phoneCodePerUserDay": "Codes for one account in a day",
+      "phoneCodePerIp": "Codes asked for from one network in an hour",
+      "phoneCodeTotalPerDay": "Codes in a day, for all of KayEdu",
       "phoneCodeTryPerIp": "Code tries per network",
       "studentPhoneChangePerStudent": "Phone changes on one student's record",
       "phoneAnswerPerUser": "“That's me”, “My child” and “Not me” answers per account",
@@ -6907,7 +7282,20 @@
       "dataExportPerUser": "Data exports per owner",
       "dataExportPerCenter": "Data exports per branch",
       "openCatalogRequests": "Open catalog requests per branch",
-      "workspaceActiveYearly": "Active workspaces per teacher, with a yearly plan"
+      "workspaceActiveYearly": "Active workspaces per teacher, with a yearly plan",
+      "phoneCodePerBrowserDay": "Codes asked for from one browser in a day",
+      "phoneCodePerIpDay": "Codes asked for from one network in a day",
+      "phoneCodeWait1": "Wait after a phone's 1st code of the day",
+      "phoneCodeWait2": "Wait after a phone's 2nd code of the day",
+      "phoneCodeWait3": "Wait after a phone's 3rd code of the day",
+      "phoneCodeWait4": "Wait after a phone's 4th code of the day",
+      "phoneCodeUnanswered": "Codes in a row nobody typed before a phone is stopped",
+      "phoneCodeStopHours": "How long such a phone is stopped",
+      "phoneCodeResetReserve": "The day's last codes, kept for password resets",
+      "phoneAnswerPerIp": "“That's me”, “My child” and “Not me” answers per network",
+      "privateStudentsFilePerUser": "Files of private students a teacher reads, per account",
+      "privateStudentsBringPerUser": "Adds of many private students at once, per account",
+      "ownContactsExportPerUser": "Excel files of their own private students a teacher downloads, per account"
     },
     "edit": {
       "open": "Edit",
@@ -7144,7 +7532,8 @@
         "period": "Period",
         "rosterTitle": "Students",
         "rosterHint": "Names only.",
-        "rosterEmpty": "No students are enrolled yet."
+        "rosterEmpty": "No students are enrolled yet.",
+        "rosterHintOwn": "Names, and the phone numbers the teacher has."
       },
       "requests": {
         "title": "Requests",
@@ -7424,6 +7813,8 @@
       "invalidMethod": "This workspace can't record a payment right now. Try again later.",
       "missingCut": "This session can't take a payment. Try again later.",
       "alreadyVoided": "This payment was already voided.",
+      "requiredNotDone": "Something required to enter was not done. Choose whether to let this student in.",
+      "entryNotNeeded": "It has been done, or is no longer required. Check this student in as usual.",
       "alreadyRefunded": "This payment was already refunded.",
       "alreadyClosed": "This session is already closed.",
       "notStarted": "This session hasn't started yet, so it can't be ended.",
@@ -7721,7 +8112,8 @@
       "NEW_SESSION": "New session",
       "RESCHEDULE_SESSION": "Reschedule",
       "CANCEL_SESSION": "Cancel session",
-      "END_CLASS": "End class"
+      "END_CLASS": "End class",
+      "BRING_STUDENTS": "Private students"
     },
     "viaAssistant": "Via assistant",
     "targetGone": "No longer available",
@@ -7785,7 +8177,8 @@
     },
     "waitingForYou": "Waiting for you",
     "waitingForTeacher": "Waiting for the teacher",
-    "seeOffer": "See the branch's offer"
+    "seeOffer": "See the branch's offer",
+    "bringStudents": "Bring my own students"
   },
   "Discounts": {
     "button": "Discount",
@@ -9047,8 +9440,10 @@
       "notFound": "This record no longer exists.",
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first.",
-      "rateLimited": "Too many lookups — wait a minute, then try again."
-    }
+      "rateLimited": "Too many lookups — wait a minute, then try again.",
+      "privateStudent": "This is a teacher's private student, so staff can't link an account here."
+    },
+    "linkedOnly": "Linked"
   },
   "Landing": {
     "meta": {
@@ -9191,7 +9586,11 @@
           "title": "Workbooks and codes",
           "body": "Sell your own workbooks and online-session codes in your private classes, with stock and payments."
         },
-        "plans": "Plans and prices"
+        "plans": "Plans and prices",
+        "privateStudents": {
+          "title": "Your own students at a center",
+          "body": "Bring your own students to a center that allows it. It checks them in and takes payments as usual, and does not get their contact details from you."
+        }
       },
       "mock": {
         "label": "Illustration: a teacher's day across two branches",
@@ -9391,7 +9790,8 @@
           "assistants": "Assistants with only the rights you switch on",
           "workspaces": "Your own private workspaces: up to {workspaces}, or {yearly} with the 12-month plan",
           "students": "In a workspace: your own students, sessions, attendance and payments, and a link students register with",
-          "workbooks": "Your own workbooks and online-session codes, sold in your workspace"
+          "workbooks": "Your own workbooks and online-session codes, sold in your workspace",
+          "privateStudents": "At a center that allows it: bring your own students, and the center does not get their contact details"
         }
       },
       "free": {
@@ -9493,11 +9893,13 @@
     "button": "Import from Excel",
     "title": {
       "students": "Import students from Excel",
-      "teachers": "Import teachers from Excel"
+      "teachers": "Import teachers from Excel",
+      "private": "Add your students from Excel"
     },
     "description": {
       "students": "Add many students at once from a filled template: their records only — no classes and no enrollments.",
-      "teachers": "Add many teachers at once from a filled template: their records only — no classes."
+      "teachers": "Add many teachers at once from a filled template: their records only — no classes.",
+      "private": "Your private students, into this class. The branch gets the names, grades and education systems; the numbers stay with you."
     },
     "templateHint": "Start from the template: one row per person, the notes on each column say what goes there, and the Lists sheet has the allowed values.",
     "download": "Download template",
@@ -9600,9 +10002,44 @@
       "matchFound": "Matches an existing person — import again to link them.",
       "matchGone": "The matched person changed. Import again.",
       "staffMember": "Already a staff member here.",
-      "privilegedPerson": "This contact can't be added as a teacher."
+      "privilegedPerson": "This contact can't be added as a teacher.",
+      "samePersonGone": "This student's record was changed meanwhile. Check the file again.",
+      "recordChanged": "This student's record was changed meanwhile. Check the file again."
     },
-    "differs": "Their KayEdu account says {account}. This file says {file}. The import records what the file says; check before importing."
+    "differs": "Their KayEdu account says {account}. This file says {file}. The import records what the file says; check before importing.",
+    "private": {
+      "fileHint": "An .xlsx file, at most 2 MB and 500 rows.",
+      "import": "{count, plural, =0 {Nothing to add} one {Add # student} other {Add # students}}",
+      "otherStudy": "{count, plural, one {# of them is in another grade or education system than this class. Adding means you accept that.} other {# of them are in another grade or education system than this class. Adding means you accept that.}}",
+      "resultDescription": "Who is in your class now. A row that failed can be fixed in the file and added again.",
+      "resultSummary": "{created} added, {failed} not added, {skipped} skipped for errors or repeats.",
+      "createdTitle": "Added ({count})",
+      "notes": {
+        "phone": "Required. An Egyptian mobile, e.g. 01012345678. It stays with you.",
+        "altPhone": "Optional. An Egyptian mobile. It stays with you.",
+        "email": "Optional. It stays with you.",
+        "grade": "Optional. A grade from the Lists sheet. Empty means the class’s grade.",
+        "educationSystem": "Optional. An education system from the Lists sheet. Empty means the class’s.",
+        "parentPhone": "Optional. An Egyptian mobile. It stays with you.",
+        "parentAltPhone": "Optional. An Egyptian mobile. It stays with you."
+      },
+      "errors": {
+        "phoneRequired": "A private student needs a phone number.",
+        "tooManyRows": "The file has more than 500 rows. Split it into smaller files.",
+        "rateLimited": "Too many files for now. Try again in an hour.",
+        "forbidden": "You can’t add students at this branch. Ask the branch owner.",
+        "notAllowed": "This branch doesn’t allow private students from you any more.",
+        "premiumRequired": "Your premium has ended, so private students can’t be added.",
+        "notFound": "This class is no longer available.",
+        "classInactive": "This class is not active, so nobody can be added.",
+        "classFull": "The class is full. Ask the branch for a bigger room.",
+        "sessionFull": "One of the class’s sessions is full, so this student can’t join yet.",
+        "cannotBeAdded": "This student can’t be added here. Ask the branch."
+      }
+    },
+    "questionsTitle": "{count, plural, one {# row needs an answer} other {# rows need an answer}}",
+    "questionsHint": "A row without an answer is not imported. Yes keeps the student's own name, grade, code and history here, and adds the contact in the row.",
+    "sameBadge": "Already here"
   },
   "JoinLink": {
     "title": "Register for a private class",
@@ -9664,7 +10101,25 @@
       "classFull": "This class is full.",
       "notFound": "This session is no longer open.",
       "busy": "Something else was saving at the same moment. Try again.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "ownClass": "This is a link to your own class. Send it to your students.",
+      "answerFirst": "Say first whether the record with your phone number is yours. Reload the page.",
+      "studyMismatch": "This class is for another grade or education system. Read the note, then join if it is right."
+    },
+    "class": {
+      "title": "Join a class",
+      "description": "Check the branch, the teacher and the class before you join.",
+      "gives": "The center gets your name and grade. Your number goes to your teacher only.",
+      "givesMore": "So do your second number and your email, if your account has them.",
+      "givesCenter": "You are already registered at this branch, so it keeps the details it has. Your teacher gets your number too.",
+      "join": "Join the class",
+      "joinAnyway": "Join anyway",
+      "joining": "Joining…",
+      "joined": "You’re in the class. Its sessions are on your schedule; you pay at the branch.",
+      "openClass": "Open the class",
+      "alreadyIn": "You’re already in this class.",
+      "answerFirst": "This branch has a record with your phone number. Say first whether it is yours, then join the class.",
+      "answer": "Answer the question"
     }
   },
   "AdminWorkspaces": {
@@ -9756,7 +10211,8 @@
   "WorkspaceJoinLinks": {
     "howItWorks": {
       "class": "Send your students a link. Whoever opens it signs in, then enrolls in this class or registers for one of its sessions — no payment; they pay at the session.",
-      "session": "Send your students a link. Whoever opens it signs in and registers for this session — no payment; they pay at the session."
+      "session": "Send your students a link. Whoever opens it signs in and registers for this session — no payment; they pay at the session.",
+      "branchClass": "Send your students a link. Whoever opens it signs in and joins this class. The branch gets the student’s name and grade; the number comes to you only."
     },
     "duration": "Link works",
     "durations": {
@@ -9775,11 +10231,13 @@
     "whatsApp": "Share on WhatsApp",
     "shareText": {
       "class": "Register for my class on KayEdu:",
-      "session": "Register for my session on KayEdu:"
+      "session": "Register for my session on KayEdu:",
+      "branchClass": "Join my class on KayEdu:"
     },
     "closed": {
       "class": "This class has ended or is turned off, so no new link can be made.",
-      "session": "This session has started or is no longer open, so no new link can be made."
+      "session": "This session has started or is no longer open, so no new link can be made.",
+      "branchClass": "This class has ended or is turned off, so no new link can be made."
     },
     "activeTitle": "Links that still work",
     "activeLine": "Made {made} · works until {until}",
@@ -9798,7 +10256,8 @@
       "classInactive": "This class has ended or is turned off.",
       "linkGone": "This link was already revoked or has expired.",
       "generic": "Something went wrong. Try again.",
-      "duration": "Choose 1 day or 7 days. Reload the page if you don't see them."
+      "duration": "Choose 1 day or 7 days. Reload the page if you don't see them.",
+      "notAllowed": "This branch doesn’t allow private students from you any more."
     }
   },
   "OwnSchedule": {
@@ -9832,6 +10291,249 @@
       "premiumRequired": "Your premium has ended, so this workspace is read-only.",
       "workspaceArchived": "This workspace is archived, so it is read-only."
     }
+  },
+  "NotebookHomework": {
+    "marks": {
+      "DONE": "Done",
+      "PARTLY": "Partly",
+      "NOT_DONE": "Not done",
+      "none": "Not checked"
+    },
+    "give": {
+      "title": "Homework for next time",
+      "has": "Has homework",
+      "hintAhead": "Students and their parents see it when the session starts. No notification is sent. You can change it until {date}, or until a student is ticked.",
+      "hintBegun": "Students and their parents see it on their schedule. No notification is sent. You can change it until {date}, or until a student is ticked.",
+      "locked": {
+        "ticked": "At least one student has been ticked, so the homework can no longer change.",
+        "tooLate": "More than 7 days have passed since the session, so the homework can no longer change.",
+        "notEditable": "This session was cancelled or moved, so the homework is read-only."
+      },
+      "readOnly": "What the students were asked to do.",
+      "label": "Homework in the notebook",
+      "placeholder": "For example: pages 20 to 25",
+      "limit": "Up to {max} characters.",
+      "save": "Save homework",
+      "saved": "Saved. You check it at the start of the next session.",
+      "unchanged": "Nothing changed.",
+      "errors": {
+        "forbidden": "You can't write the homework of this session.",
+        "notFound": "This session wasn't found.",
+        "workspaceArchived": "This workspace is archived, so it is read-only.",
+        "tooLong": "Keep the homework to 500 characters.",
+        "changed": "Something changed since you opened the page. Reload it and try again.",
+        "tooEarly": "It is too early for this.",
+        "tooLate": "More than 7 days have passed since the session, so the homework can't change.",
+        "ticked": "A student was ticked just now, so the homework can't change.",
+        "notEditable": "This session gives no homework: it was cancelled or moved, or it is not a class's regular session.",
+        "pickBranch": "Pick one branch first."
+      }
+    },
+    "check": {
+      "title": "Homework from last time",
+      "given": "Given on {date}. You can change the ticks for 7 days after this session. When you tick “Not done”, the student's parents are told in KayEdu.",
+      "tooEarly": "You can check it from {date}, the day of this session.",
+      "nobody": "None of the students who were in the class then is still in it.",
+      "counts": "{checked} of {all} checked. Done: {done}. Partly: {partly}. Not done: {notDone}.",
+      "everyone": "Everyone did it",
+      "wasAbsent": "Was absent",
+      "save": "Save",
+      "saved": "Saved.",
+      "unsaved": "{count, plural, one {{countText} student} other {{countText} students}} not saved yet",
+      "conflicts": "Somebody else ticked these students while you were working, and their tick stays: {names}. Look at them, and change them if you need to.",
+      "errors": {
+        "forbidden": "You can't check the homework of this session.",
+        "notFound": "This session wasn't found.",
+        "workspaceArchived": "This workspace is archived, so it is read-only.",
+        "tooLong": "This is too long.",
+        "changed": "The class's sessions or the homework changed since you opened the page. Reload it and look again.",
+        "tooEarly": "You can check it from the day of this session.",
+        "tooLate": "More than 7 days have passed since this session, so the ticks can't change.",
+        "ticked": "The homework can't change now.",
+        "notEditable": "This session can't be changed now.",
+        "pickBranch": "Pick one branch first."
+      }
+    },
+    "student": {
+      "title": "In your notebook",
+      "titleParent": "In the notebook",
+      "hint": "Homework your teachers give in class and check at the start of the next session.",
+      "hintParent": "Homework your child's teachers give in class and check at the start of the next session.",
+      "forThis": "Homework for this session",
+      "given": "Homework for next time",
+      "givenDue": "Homework for {date}",
+      "givenOn": "Given on {date}",
+      "dueOn": "For {date}",
+      "noNext": "For the next session",
+      "more": "{count, plural, one {Show # more} other {Show # more}}"
+    }
+  },
+  "FollowUp": {
+    "title": "Follow up",
+    "subtitle": "{count, plural, =0 {Nobody to call today.} one {{countText} student to call today.} other {{countText} students to call today.}}",
+    "awayUnknown": "This branch shows staff a shorter history than {days} days, so students who stayed away for {days} days can't be listed here. The owner can change this in Settings.",
+    "listTitle": "Whom to call",
+    "listDescription": "Absent {absences} times in a row, not seen for {days} days, or homework not done {homework} times in a row. The longest away comes first.",
+    "noMatches": "Nobody on the list matches these filters",
+    "noMatchesHint": "Try another reason, class or teacher.",
+    "clearFilters": "Clear filters",
+    "empty": "Nobody to call",
+    "emptyHint": "Students appear here when they keep missing sessions, stay away, or don't do their homework.",
+    "reasons": {
+      "absent": "Absent {countText} times in a row",
+      "away": "Not seen for {countText} days",
+      "homework": "Homework not done {countText} times in a row"
+    },
+    "seen": {
+      "came": "Last came: {date}",
+      "never": "Has not come yet. Joined: {date}",
+      "before": "Has not come since before {date}"
+    },
+    "lastContact": "Contacted {date}: {result}",
+    "filters": {
+      "reason": "Reason",
+      "allReasons": "All reasons",
+      "class": "Class",
+      "allClasses": "All classes",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "reasons": {
+        "absent": "Absent in a row",
+        "away": "Has not come for a while",
+        "homework": "Homework not done"
+      }
+    },
+    "history": {
+      "title": "Contacts",
+      "description": "When this branch called or wrote, and what came of it. Only this branch's staff see it.",
+      "empty": "Nobody has marked a contact yet.",
+      "meta": "{date} · {by}",
+      "unknown": "Someone who left",
+      "more": "Show older contacts ({count})"
+    },
+    "absent": {
+      "title": "Absent ({count})",
+      "description": "Call or write to them. Nothing is sent by itself."
+    },
+    "tell": {
+      "title": "Tell the students ({count})",
+      "cancelled": "This session is cancelled. These students expected it. The message is ready for each one.",
+      "moved": "This session moved to {date} at {time}. These students expected it. The new time is in the message."
+    },
+    "more": "Show all ({count})",
+    "apart": "Show the private students"
+  },
+  "ContactWindow": {
+    "button": "Contact",
+    "buttonFor": "Contact {name}",
+    "title": "Contact {name}",
+    "description": "The app sends nothing. You send the message from your own WhatsApp.",
+    "close": "Close",
+    "loading": "Loading the numbers",
+    "retry": "Try again",
+    "noPhone": "No phone on this record",
+    "noPhoneHint": "Add the parent's or the student's number to contact them from here.",
+    "addPhone": "Add a phone",
+    "parentUsesApp": "This parent uses KayEdu, but their number is not on this record.",
+    "to": "To whom",
+    "about": "What about",
+    "language": "Message language",
+    "languages": {
+      "ar": "العربية",
+      "en": "English"
+    },
+    "message": "Message",
+    "messageHint": "You can change it before you send it.",
+    "whatsApp": "Open WhatsApp",
+    "call": "Call",
+    "people": {
+      "parent": "Parent",
+      "parentAlt": "Parent's second number",
+      "student": "Student"
+    },
+    "topics": {
+      "absentOnce": "Absent once",
+      "absentSeveral": "Absent several times",
+      "notLetIn": "Came and was not let in",
+      "away": "Has not come for a while",
+      "homeworkNotDone": "Homework not done",
+      "sessionCancelled": "Session cancelled",
+      "sessionMoved": "Session moved",
+      "bookingMissed": "Booked and did not arrive",
+      "report": "The report",
+      "own": "Write your own"
+    },
+    "results": {
+      "WILL_COME": "Will come",
+      "NO_ANSWER": "No answer",
+      "STOPPED": "Stopped",
+      "OTHER": "Other"
+    },
+    "errors": {
+      "forbidden": "You can't do this here.",
+      "notFound": "This student wasn't found.",
+      "pickBranch": "Pick one branch first.",
+      "tooLong": "Keep the note to 300 characters.",
+      "lost": "The numbers didn't load. Check your connection."
+    },
+    "mark": {
+      "button": "Contacted",
+      "buttonFor": "{name} was contacted",
+      "title": "{name} was contacted",
+      "description": "The student leaves the Follow up list until something new happens.",
+      "notByItself": "Nothing is marked by itself. When you are done, write down what came of it.",
+      "open": "Mark as contacted",
+      "note": "Note",
+      "noteHint": "Up to {max} characters. Only this branch's staff see it.",
+      "result": "What came of it?",
+      "saved": "Saved."
+    },
+    "stopped": {
+      "title": "Saved. Remove the student from a class?",
+      "body": "{name} is still in these classes. Open one to remove the student. Nobody was removed.",
+      "askManager": "If {name} is still in a class, ask a manager to remove the student there. Nobody was removed."
+    }
+  },
+  "ContactMessages": {
+    "greeting": {
+      "parent": "Hello, this is {sender}.",
+      "student": "Hello {name}, this is {sender}."
+    },
+    "noSubject": "class",
+    "parent": {
+      "absentOnce": "{name} was absent from the {subject} session on {date} at {time}. Is everything all right?",
+      "absentSeveral": "{name} was absent from the last {countText} {subject} sessions. Is everything all right?",
+      "notLetIn": "{name} came to the {subject} session on {date} at {time}, but was not let in, because the required {type, select, EXAM {exam} other {homework}} was not done. Is everything all right?",
+      "away": "{since, select, date {We have not seen {name} since {date}.} other {We have not seen {name} for a while.}} Is everything all right?",
+      "homeworkNotDone": "{name} did not do the {subject} homework the last {countText} times. Could you please check on it before the next session?",
+      "sessionCancelled": "{name}'s {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
+      "sessionMoved": "{name}'s {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
+      "bookingMissed": "{name} had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?",
+      "report": "Here is {name}'s report for {dates}. You will find it in the picture."
+    },
+    "student": {
+      "absentOnce": "You were absent from the {subject} session on {date} at {time}. Is everything all right?",
+      "absentSeveral": "You were absent from the last {countText} {subject} sessions. Is everything all right?",
+      "notLetIn": "You came to the {subject} session on {date} at {time}, but were not let in, because the required {type, select, EXAM {exam} other {homework}} was not done. Is everything all right?",
+      "away": "{since, select, date {We have not seen you since {date}.} other {We have not seen you for a while.}} Is everything all right?",
+      "homeworkNotDone": "You did not do the {subject} homework the last {countText} times. Please do it before the next session.",
+      "sessionCancelled": "Your {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
+      "sessionMoved": "Your {subject} session on {date} at {time} has moved. The new time is {newDate} at {newTime}.",
+      "bookingMissed": "You had a place booked in the {subject} session on {date} at {time}, and did not arrive. Is everything all right?",
+      "report": "Here is your report for {dates}. You will find it in the picture."
+    }
+  },
+  "BeforeSession": {
+    "title": "Before this session",
+    "todayTitle": "Before today's sessions",
+    "homework": "Homework from last time",
+    "check": "Check homework",
+    "toCheck": "Homework to check",
+    "online": "{count, plural, one {{countText} student} other {{countText} students}} did not do the online homework “{title}”",
+    "onlineShort": "{count, plural, one {{countText} student} other {{countText} students}} did not do the online homework",
+    "absent": "{count, plural, one {{countText} student was} other {{countText} students were}} absent last time",
+    "essays": "{count, plural, one {{countText} submission waits} other {{countText} submissions wait}} for an essay mark",
+    "mark": "Mark essays"
   },
   "ScheduleNow": {
     "title": "Now",
@@ -9873,6 +10575,7 @@
     "paid": "Payment",
     "notPaid": "No payment recorded",
     "note": "Note for students",
+    "notebook": "Homework in the notebook",
     "noNote": "The teacher hasn't left a note.",
     "onlineExam": {
       "title": "Online exam",
@@ -9927,6 +10630,8 @@
     "examsTitle": "Last 5 exams",
     "homeworkTitle": "Last 5 homework",
     "resultsHint": "Graded results that are shown, newest first. The average is compared with the 5 before.",
+    "notebook": "Notebook homework: {done} of {checked} done{partly, plural, =0 {} other {, {partlyText} partly}}",
+    "notebookHint": "The last 10 the teacher checked. It is not part of any average.",
     "average": "Average",
     "percent": "{value}%",
     "noBefore": "Nothing before to compare with yet.",
@@ -10075,7 +10780,7 @@
         "roles": {
           "title": "Who decides what",
           "blocks": [
-            "Your branch decides what it records about its students and staff, and why. A teacher decides the same for the students of their own private workspace. KayEdu runs the system that keeps those records, and decides about your account itself.",
+            "Your branch decides what it records about its students and staff, and why. A teacher decides the same for the students of their own private workspace, and for the contact details they keep of the private students they bring to a center. KayEdu runs the system that keeps those records, and decides about your account itself.",
             "Which legal role each one has is still under legal review."
           ]
         },
@@ -10096,15 +10801,24 @@
             [
               "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date. If you gave no grade or system and a center's record is linked to your account, that center's are copied to your account. You can change them.",
               "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
+              "If a teacher brought you to a center as their private student: the teacher keeps your mobile number, your email and your parent's name and number, as the teacher typed them or as your account has them. The center's record has your name, grade and education system, and none of these. The center can still have a number of its own, if you or your parent gave it one.",
+              "At each branch: when the branch called or wrote to you or your parent, what came of it, and a short note it may add. We do not keep the message.",
               "Your classes, sessions, attendance, bookings and requests.",
               "Payments, discounts, refunds, and the workbooks and code cards you bought.",
-              "Your answers in exams and homework, your marks and your teacher's comments.",
+              "Your answers in exams and homework, your marks and your teacher's comments. For homework in your notebook: whether it was done, partly done or not done, as the teacher or the branch ticked it.",
+              "If a teacher made a homework or an exam required to enter a session and it was not done: whether you were let in anyway or not let in, who decided, and when.",
               "The ratings you gave to sessions."
             ],
             "Parents, as well:",
             [
               "The children you are linked to, and how the link was made.",
-              "A consent you confirmed for your child."
+              "A consent you confirmed for your child.",
+              "Which notices about your children you want, and since when."
+            ],
+            "People a branch writes down by name only, for one session (fast attendance):",
+            [
+              "The name the branch typed, that they came, and what they paid and how. If a payment was cancelled or returned, or the name was corrected or removed: when, by whom, and the reason if one was written.",
+              "They have no code, phone number, account or parent in KayEdu, and they are not in the branch's list of students. KayEdu does not connect a name to a student, or to the same name at another session."
             ],
             "Teachers and assistants, as well:",
             [
@@ -10122,7 +10836,7 @@
               "What was paid to KayEdu: the amount, the day, the period and how it was paid.",
               "What KayEdu keeps to remember that payment by: a transfer number, a picture of the transfer, or a note. Only KayEdu staff see these."
             ],
-            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day.",
+            "From every visitor, our systems and the companies that host them see the network (IP) address. We use it to stop repeated wrong attempts, and our own counters are cleared after about a day. When somebody asks for a code by WhatsApp, we also count it for the mobile number, the account and the browser, so that nobody can waste codes or send them to other people. The count for a mobile number is deleted a week after its last code; the others, after about a day.",
             "If you email KayEdu: your email address and what you wrote. The Contact us page itself keeps nothing: it writes the message in your browser, and you send it from your own email."
           ]
         },
@@ -10143,10 +10857,12 @@
           "title": "Who can see it",
           "blocks": [
             [
-              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions.",
-              "Teachers see the students in their classes and sessions: name, code, grade, attendance, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
+              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions. The branch's notes about its calls are read by its own staff only: not by students, parents, teachers or another branch. When a teacher made a homework or an exam required to enter a session, whoever checks students in is told its title and that a student did not do it: never an answer, a time or a result. If a parent has an account and their number is not on the branch's record, the branch is told that the parent uses KayEdu, not the number. Of a teacher's private student, the branch sees whose student it is, and no number, email or parent's name, until the branch gets one of its own from the student or a parent. If an account is linked to the record, the branch sees only that it is.",
+              "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number, except one they have themselves: they typed it for their own student, or the student joined their class by their link. The branch does not see that one, and the teacher is not told when the branch has a number too. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
+              "Somebody whom a branch wrote down by name only is seen by that branch's staff, and by the teacher of that session and their assistant. No other teacher, no student and no parent sees the name.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework and visible results. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
+              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, came and was not let in, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. A parent linked by the number that a teacher typed for their private student sees that teacher's classes and sessions only. They do not see other students.",
+              "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
             ]
@@ -10161,7 +10877,7 @@
               "KayEdu staff can look at a branch's details without opening it: its numbers, its settings and the log of what its staff did. The visit is recorded in KayEdu's own log. **The branch is not told**, and its copy of its records does not mention it.",
               "KayEdu staff can suspend a branch, and change who owns a center. They must write a reason, which only KayEdu sees. For a change of owner we keep the new owner's email, what was chosen for the owner before, and when it was accepted. The owners are told who the new one is.",
               "KayEdu staff can open a teacher's private workspace, for support or to check abuse. They can only read it. They must write a reason. **The teacher is not told.**",
-              "KayEdu staff can see an account's details, keep notes about it, suspend it, end its sign-ins or set a temporary password for it. They can also take a mobile number off an account when the number now belongs to someone else. They must write a reason, and the account is told."
+              "KayEdu staff can see an account's details, its mobile number and email included, keep notes about it, suspend it, end its sign-ins or set a temporary password for it. They can also take a mobile number off an account when the number now belongs to someone else. They must write a reason, and the account is told."
             ]
           ]
         },
@@ -10169,10 +10885,11 @@
           "title": "Each branch keeps its own record",
           "blocks": [
             "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it.",
-            "The owner of a branch can download that branch's records as an Excel file. Another branch's records, exam answers and pictures are not in it.",
-            "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it. You choose which records are yours. They cannot see each other's records.",
+            "The owner of a branch can download that branch's records as an Excel file, with the names of people who were written down by name only. Another branch's records, exam answers and pictures are not in it.",
+            "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it, and the centers where a teacher brought one with it. You choose which records are yours. They cannot see each other's records.",
             "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children.",
-            "If you change your number, no center or private teacher is told unless you choose to send it."
+            "If you change your number, no center or private teacher is told unless you choose to send it.",
+            "A teacher with Premium can bring their own private students to a center, if the center allows it. KayEdu does not give the center the contact details the teacher typed. The center sees your name, grade, attendance and payments, and KayEdu's admins can see contact details for support. The center can still have a number of its own: when you or a parent give it one, when it registers you with your number, or when you ask to join another teacher's class there, which sends your number and email and tells you so first. **The teacher is not told when it does.** When you join a teacher's class at a center by the teacher's link, the center gets your name, grade and education system, and your number goes to the teacher only. If the center registered you before, it keeps the details it has."
           ]
         },
         "where": {
@@ -10184,14 +10901,14 @@
               "Vercel: runs the website, in Frankfurt, Germany, and delivers its pages from servers in other countries too.",
               "Cloudinary: photos, logos, signatures, student cards and pictures of transfers to KayEdu, on its own servers outside Egypt.",
               "Google (Gmail): KayEdu's own mailbox. It receives the email you send us, and our answer.",
-              "WhatsApp (Meta): when KayEdu writes to a center's owner or a teacher with Premium about a payment, their mobile number and the message."
+              "WhatsApp (Meta): when KayEdu writes to a center's owner or a teacher with Premium about a payment, their mobile number and the message. And when someone at a branch, a private teacher, or a teacher (or their assistant) with private students at a center presses “Contact”: KayEdu opens their own WhatsApp with the parent's or the student's number and a ready message, and they send it themselves."
             ],
             "We plan to use these later. They receive nothing today:",
             [
               "Resend, to send emails.",
               "WhatsApp (Meta), to send codes: your mobile number, the code and your language.",
               "Sentry, to tell us about errors: the kind of error, the page and the place in our code. No name, number, email or message. Your browser contacts it directly, so it sees your network address; we tell it not to keep it.",
-              "Cloudflare, to tell people from robots when someone signs in, signs up or resets a password."
+              "Cloudflare, to tell people from robots when someone signs in, signs up, resets a password or asks for a code."
             ],
             "This means the data leaves Egypt. What the law asks for this is under legal review."
           ]
@@ -10203,7 +10920,9 @@
               "The log of routine actions: 30 days.",
               "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
-              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted.",
+              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with history, such as attendance, bookings, payments or exams, cannot be deleted.",
+              "The names of people who were written down by name only: they stay with the session. A name that was removed stays in the branch's records as removed. How long is under legal review.",
+              "The contact details a teacher keeps of their private students: they stay with the teacher, also when the center deletes the student or the teacher leaves it, until the teacher deletes them. How long is under legal review.",
               "Payments to KayEdu, with the pictures and notes kept with them: how long is under legal review.",
               "The emails you send to KayEdu: how long is under legal review."
             ]
@@ -10243,7 +10962,8 @@
             [
               "To keep you signed in.",
               "To remember your language, and light or dark.",
-              "To remember the branch or view you opened last, and small choices such as a closed menu."
+              "To remember the branch or view you opened last, and small choices such as a closed menu.",
+              "To count how many codes this browser asks for, so that nobody can waste them: a random number that says nothing about you. It goes two days after the last code you asked for."
             ],
             "When you change the language in the middle of a form, what you typed is kept in that browser tab so that it is not lost. Passwords are never kept this way. There are no advertising or analytics cookies."
           ]
@@ -10426,7 +11146,18 @@
       "security": "For your security, do not share this code.",
       "expires": "This code expires in {minutes} minutes."
     },
-    "testModeFor": "This is the message <phone></phone> will get."
+    "testModeFor": "This is the message <phone></phone> will get.",
+    "wait": {
+      "wait": "You can ask for a new code in <time></time>.",
+      "stopped": "Several codes were asked for this number and none was typed. You can ask again in <time></time>.",
+      "phone": "This number reached its limit of codes. You can ask again in <time></time>.",
+      "account": "This account reached today's limit of codes. You can ask again in <time></time>.",
+      "browser": "This browser reached today's limit of codes. You can ask again in <time></time>.",
+      "network": "Too many codes were asked for on this network. You can ask again in <time></time>.",
+      "total": "KayEdu can send no more codes today. You can ask again in <time></time>.",
+      "paused": "Codes are paused. Please try again later.",
+      "hours": "{hours} h {minutes} min"
+    }
   },
   "PhoneRecords": {
     "title": {
@@ -10448,8 +11179,8 @@
     "yesDone": "Done. This record is in your account now.",
     "childDone": "Done. You can now follow this child there.",
     "noTitle": "Are you sure?",
-    "noBody": "The record at {branch} will not be added to your account. {place, select, workspace {The teacher} other {The center}} is not told. You can undo this in Account for 7 days.",
-    "notMineBody": "You will not be linked to the student at {branch}. {place, select, workspace {The teacher} other {The center}} is not told. You can undo this in Account for 7 days.",
+    "noBody": "The record at {branch} will not be added to your account. {place, select, workspace {The teacher is} both {The center and the teacher are} other {The center is}} not told. You can undo this in Account for 7 days.",
+    "notMineBody": "You will not be linked to the student at {branch}. {place, select, workspace {The teacher is} both {The center and the teacher are} other {The center is}} not told. You can undo this in Account for 7 days.",
     "noDone": "Done. You can undo this in Account for 7 days.",
     "childTitle": "Is this record yours, not your child's?",
     "childBody": "This record belongs to a child who is linked to you. If you go on, it becomes yours and leaves your child.",
@@ -10513,14 +11244,15 @@
     "preparing": "Preparing the file…",
     "done": "The file is in your downloads. Keep it somewhere safe.",
     "aboutTitle": "What is in the file",
-    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
+    "inside": "One sheet each for students (with their parents' contacts as you typed them), teachers, classes, sessions, attendance, notebook homework, contacts with students and parents, payments, expenses, workbooks, workbook sales and settlements, then the totals. Voided and refunded payments are there, and marked. The totals match Analytics for the same period.",
     "leftOut": "Not in the file:",
     "leftOutItems": {
       "accounts": "whether someone has a KayEdu account",
       "exams": "exams, homework, answers and marks",
       "pictures": "photos and signatures",
       "codes": "parent codes and access codes",
-      "others": "anything from another branch"
+      "others": "anything from another branch",
+      "privateStudents": "the contact details of a teacher's private students, which this branch does not have"
     },
     "careful": "Every export is written in the branch's audit trail. The file is not protected once it is on your device: do not send it to anyone who should not see these contacts.",
     "errors": {
@@ -10545,6 +11277,8 @@
       "classes": "Classes",
       "sessions": "Sessions",
       "attendance": "Attendance",
+      "homework": "Notebook homework",
+      "contacts": "Contacts",
       "payments": "Payments",
       "expenses": "Expenses",
       "workbooks": "Workbooks",
@@ -10594,7 +11328,12 @@
       "sessionRef": "Session reference",
       "student": "Student",
       "attendance": "Attendance",
+      "atTheDoor": "At the door",
       "dropIn": "Drop-in",
+      "homework": "Homework",
+      "tick": "Checked as",
+      "checkedAt": "Checked at",
+      "checkedBy": "Checked by",
       "recordedAt": "Recorded at",
       "recordedBy": "Recorded by",
       "state": "State",
@@ -10655,7 +11394,12 @@
       "methodAfter": "Method after",
       "correctionReason": "Reason for the correction",
       "rowRef": "Record reference",
-      "defaultSubject": "Default subject"
+      "defaultSubject": "Default subject",
+      "contactedAt": "Contacted on",
+      "contactResult": "Result",
+      "contactedBy": "Contacted by",
+      "privateStudentOf": "Private student of",
+      "removedReason": "Why removed"
     },
     "days": {
       "0": "Sunday",
@@ -10710,6 +11454,13 @@
         "LATE": "Late",
         "ABSENT": "Absent"
       },
+      "door": {
+        "letIn": "Let in anyway",
+        "notLetIn": {
+          "EXAM": "Not let in: exam not done",
+          "HOMEWORK": "Not let in: homework not done"
+        }
+      },
       "money": {
         "counted": "Counted",
         "voided": "Voided",
@@ -10738,7 +11489,22 @@
         "refund": "Refund",
         "expense": "Expense",
         "workbookTeacherPayment": "Teacher's workbook pay"
-      }
+      },
+      "homework": {
+        "DONE": "Done",
+        "PARTLY": "Partly",
+        "NOT_DONE": "Not done",
+        "none": "Not checked"
+      },
+      "contactResult": {
+        "WILL_COME": "Will come",
+        "NO_ANSWER": "No answer",
+        "STOPPED": "Stopped",
+        "OTHER": "Other"
+      },
+      "privateStudent": "A teacher",
+      "fastAttendance": "Fast attendance",
+      "removed": "Removed"
     }
   },
   "PaidWith": {
@@ -10942,6 +11708,8 @@
     "account_claim_reject": "{who} declined a request to link an account to a record here",
     "assessment_create": "{who} created the {type} <a>{r}</a> for {class}",
     "assessment_update": "{who} edited the settings of <a>{r}</a>",
+    "assessment_required": "{who} made <a>{r}</a> required to enter the next session",
+    "assessment_required__off": "{who} made <a>{r}</a> no longer required to enter",
     "assessment_delete": "{who} deleted the {type} of {class}",
     "assessment_publish": "{who} published <a>{r}</a> for {class}",
     "assessment_unpublish": "{who} took <a>{r}</a> back to a draft",
@@ -10960,6 +11728,8 @@
     "attendance_correct": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>",
     "attendance_correct__voided": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>, and the payment was voided",
     "attendance_correct__refunded": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>, and the payment was refunded",
+    "attendance_entry_allowed": "{who} let {student} into the session <a>{r}</a>, with the required {type} not done",
+    "attendance_entry_refused": "{who} did not let {student} into the session <a>{r}</a>: the required {type} was not done",
     "audit_prune": "KayEdu deleted old activity: {routine} routine entries and {kept} entries past five years",
     "branch_hours_update": "{who} changed the opening hours",
     "branch_hours_update__off": "{who} removed the opening hours, so every hour is allowed",
@@ -10993,6 +11763,7 @@
     "classGroup_update": "{who} saved the class <a>{r}</a> with no change",
     "classGroup_deactivate": "{who} stopped the class <a>{r}</a>",
     "classGroup_reactivate": "{who} started the class <a>{r}</a> again",
+    "classGroup_report": "{who} opened the parents' reports of the class <a>{r}</a>, from {from} to {to}",
     "classGroup_delete": "{who} deleted a class of {teacher}",
     "classGroup_sessions_resync": "{who} changed the weekly times of the class <a>{r}</a>, and its coming sessions followed",
     "classGroup_copyToTerm": "{who} copied the class {source} to the term {term}: <a>{r}</a>",
@@ -11152,6 +11923,10 @@
     "session_studentNote_update": "{who} wrote a note to the students of the session <a>{r}</a>",
     "session_studentNote_update__changed": "{who} changed the note to the students of the session <a>{r}</a>",
     "session_studentNote_update__removed": "{who} removed the note to the students of the session <a>{r}</a>",
+    "homework_notebook_give": "{who} gave notebook homework in the session <a>{r}</a>",
+    "homework_notebook_give__changed": "{who} changed the notebook homework of the session <a>{r}</a>",
+    "homework_notebook_give__removed": "{who} removed the notebook homework of the session <a>{r}</a>",
+    "homework_notebook_check": "{who} checked the notebook homework in the session <a>{r}</a>",
     "session_workbook_attach": "{who} put {workbook} on sale at the session <a>{r}</a>",
     "session_workbook_detach": "{who} stopped selling {workbook} at the session <a>{r}</a>",
     "settlement_create": "{who} drafted a payment of {amount} to the teacher <a>{r}</a> for {period}",
@@ -11169,6 +11944,11 @@
     "student_consent__notNeeded": "{who} noted that <a>{r}</a> needs no guardian's consent",
     "student_consent__received": "{who} recorded the guardian's consent of <a>{r}</a>: {method}",
     "student_consent__removed": "{who} removed the guardian's consent of <a>{r}</a>",
+    "student_contact": "{who} contacted <a>{r}</a>",
+    "student_contact__willCome": "{who} contacted <a>{r}</a>: will come",
+    "student_contact__noAnswer": "{who} tried to contact <a>{r}</a>: no answer",
+    "student_contact__stopped": "{who} contacted <a>{r}</a>: stopped coming",
+    "student_report": "{who} opened the report for the parent of <a>{r}</a>, from {from} to {to}",
     "student_create": "{who} registered the student <a>{r}</a>, code {code}",
     "student_create__linked": "{who} registered the student <a>{r}</a>, who already has an account, code {code}",
     "student_create__import": "{who} registered the student <a>{r}</a> from a file, code {code}",
@@ -11318,7 +12098,9 @@
       "plan_center_6": "the center plan for 6 months",
       "plan_premium_1": "Premium for 1 month",
       "plan_premium_6": "Premium for 6 months",
-      "plan_premium_12": "Premium for 12 months"
+      "plan_premium_12": "Premium for 12 months",
+      "request_BRING_STUDENTS": "bringing private students",
+      "nameNotShown": "(name not shown)"
     },
     "gone": {
       "announcement": "(deleted announcement)",
@@ -11355,7 +12137,8 @@
       "term": "(deleted term)",
       "workbook": "(deleted workbook)",
       "workbookSale": "(deleted buyer)",
-      "workspaceInvitation": "(deleted student)"
+      "workspaceInvitation": "(deleted student)",
+      "fastName": "(deleted name)"
     },
     "fields": {
       "price": "Price",
@@ -11413,6 +12196,11 @@
       "keptConflicts": "Kept cancelled because the time is taken",
       "keptOther": "Kept cancelled for another reason",
       "unitPrice": "Price of a copy",
+      "reportStudents": "Students",
+      "homeworkTicked": "Students ticked or changed",
+      "notebookDone": "Done",
+      "notebookPartly": "Partly",
+      "notebookNotDone": "Not done",
       "copiesHere": "Copies at the branch",
       "copiesSold": "Copies sold",
       "owedToTeacher": "Owed to the teacher",
@@ -11471,6 +12259,7 @@
       "shuffle": "Questions in a different order for each student",
       "showScore": "Students see their mark",
       "showCorrectAnswers": "Students see the right answers after it closes",
+      "requiredToEnter": "Required to enter the next session",
       "scoreMode": "Mark shown as",
       "preset": "Kind of assistant",
       "sessionsOutside": "Sessions now outside the hours",
@@ -11495,7 +12284,8 @@
       "periodPrice": "Price for the whole period",
       "picture": "Picture",
       "note": "Note",
-      "trialFrom": "Free trial from"
+      "trialFrom": "Free trial from",
+      "classesLeft": "Classes"
     },
     "inText": {
       "price": "the price",
@@ -11558,7 +12348,30 @@
     "assessment_attach__moved": "{who} moved an exam session, and its online exam <a>{r}</a> moved with it to {session}",
     "assessment_detach": "{who} took <a>{r}</a> off the exam session {session}",
     "platform_payment_proof_add": "{who} kept a proof or a note with a payment to KayEdu by <a>{r}</a>",
-    "platform_payment_proof_remove": "{who} removed a proof or a note from a payment to KayEdu by <a>{r}</a>"
+    "platform_payment_proof_remove": "{who} removed a proof or a note from a payment to KayEdu by <a>{r}</a>",
+    "platform_codes_pause": "{who} stopped all WhatsApp codes",
+    "platform_codes_resume": "{who} started WhatsApp codes again",
+    "platform_user_codes_clear": "{who} let <a>{r}</a> ask for a WhatsApp code again",
+    "teacher_privateStudents": "{who} allowed <a>{r}</a> to bring private students",
+    "teacher_privateStudents__off": "{who} stopped <a>{r}</a> from bringing private students",
+    "teacher_privateStudents__own": "{who} stopped bringing private students",
+    "student_bring": "{who} added private students of their own to <a>{r}</a> from their lists (added: {n})",
+    "student_bring__excel": "{who} added private students of their own to <a>{r}</a> from a file (added: {n})",
+    "student_create__private": "{who} registered the private student <a>{r}</a>, code {code}",
+    "student_create__link": "<a>{r}</a> registered with a teacher’s registration link, code {code}",
+    "student_private_end": "{who} added a contact of <a>{r}</a>. The student is the center’s own now, and no longer a teacher’s private student",
+    "student_private_end__new": "{who} registered a number of <a>{r}</a>, who was a teacher’s private student. The student is the center’s own now",
+    "student_private_end__student": "<a>{r}</a> joined something of another teacher and gave the center their number. The student is the center’s own now",
+    "student_private_unlink": "{who} said the record of <a>{r}</a> was linked to the wrong person, so it was taken off that account",
+    "teacher_contact_phone": "{who} changed a phone number on their own list of private students",
+    "teacher_contact_phone__removed": "{who} removed a phone number from their own list of private students",
+    "teacher_contact_phone__wrong": "{who} changed a phone number on their own list of private students, because the old one belonged to someone else",
+    "teacher_contact_delete": "{who} deleted a contact from their own list of private students",
+    "teacher_contact_export": "{who} downloaded their own list of private students (contacts: {n})",
+    "student_classes_leave": "{who} removed <a>{r}</a> from class",
+    "student_deactivate": "{who} deactivated the student <a>{r}</a>",
+    "fastName_rename": "{who} corrected the name {name} of Fast attendance in the session <a>{r}</a>",
+    "fastName_remove": "{who} removed {name} of Fast attendance from the session <a>{r}</a>"
   },
   "TeacherAddStudent": {
     "button": "Add a student",
@@ -11615,7 +12428,20 @@
       "sessionUnavailable": "This session is over, closed, moved or cancelled.",
       "notEnrolled": "This student is not in this class any more.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "notAllowed": "You can’t add private students at this branch any more. Nothing was saved.",
+      "premiumRequired": "Your premium has ended, so private students can’t be added. Nothing was saved.",
+      "cannotBeAdded": "This student can't be added here. Ask the branch."
+    },
+    "privateStudent": {
+      "label": "Private student: the center will not get the contact details",
+      "on": "The center gets the name, grade and education system, and sees attendance and payments. KayEdu does not give it the contacts you type.",
+      "off": "An ordinary student of the center. It gets the phone number you type.",
+      "hold": "Your premium has ended, so you can’t add private students. A student you register now is an ordinary one: the center gets the number.",
+      "parentPhone": "Parent’s phone",
+      "parentPhoneHint": "Optional. KayEdu does not give it to the center.",
+      "created": "Added. The center did not get a phone number from you.",
+      "honest": "The center can still get a number of its own, from the student or the parent, and you are not told when it does. KayEdu’s admins can see contacts for support."
     }
   },
   "ContactLink": {
@@ -11741,11 +12567,317 @@
       "next30": "Next 30 days"
     }
   },
+  "StudentReport": {
+    "open": "Report for the parent",
+    "classOpen": "Print all reports",
+    "parentOpen": "Print this month",
+    "parentOpenAt": "Print this month: {place}",
+    "title": "Report for the parent",
+    "classTitle": "Reports for parents",
+    "hint": "A5 paper. Only the sheet below is printed.",
+    "classHint": "{count, plural, one {One student, one page.} other {{countText} students, each on their own page (A5).}}",
+    "nobody": "No students in this class now.",
+    "print": "Print",
+    "backToStudent": "Back to the student",
+    "backToClass": "Back to the class",
+    "backToPerformance": "Back to Performance",
+    "thisMonth": "This month",
+    "lastMonth": "Last month",
+    "language": "Report's language",
+    "languages": {
+      "ar": "العربية",
+      "en": "English"
+    },
+    "cut": {
+      "window": "The report starts later than you chose: older days are outside what you can see.",
+      "long": "A report covers one year at most, so it starts later than you chose."
+    },
+    "unreadable": "These days are older than what you can see. Choose later ones.",
+    "comment": "Comment for the parent",
+    "commentHint": "{left, plural, one {{leftText} character left.} other {{leftText} characters left.}} It goes on the paper and in the picture, and is not saved.",
+    "picture": "Share as a picture",
+    "pictureSaved": "The picture is saved in your downloads.",
+    "pictureFailed": "The picture could not be made. Print the report instead.",
+    "whatsApp": "Send on WhatsApp",
+    "whatsAppHint": "WhatsApp opens with a short message. Share the picture in the same chat yourself.",
+    "parts": "Parts of the class",
+    "partsHint": "One print takes {max} students at most.",
+    "part": "Students {from} to {to}"
+  },
+  "StudentReportSheet": {
+    "title": "Student report",
+    "code": "Code: {code}",
+    "attendance": "Attendance",
+    "came": "Came to {came} of {count, plural, one {{held} session} other {{held} sessions}}",
+    "class": "Class",
+    "present": "Present",
+    "late": "Late",
+    "absent": "Absent",
+    "total": "Total",
+    "oneTime": "One-time sessions",
+    "unnamedClass": "Class",
+    "noSessions": "No sessions in these dates.",
+    "notebook": "Notebook homework",
+    "done": "Done",
+    "partly": "Partly",
+    "notDone": "Not done",
+    "noNotebook": "No homework was checked in these dates.",
+    "online": "Online exams and homework",
+    "exams": "Online exams",
+    "homework": "Online homework",
+    "noOnline": "No online exams or homework in these dates.",
+    "notShown": "Not shown yet",
+    "notTaken": "Not taken",
+    "notHandedIn": "Not handed in",
+    "open": "Still open",
+    "comment": "Comment"
+  },
   "PlanPrice": {
     "months": "{count, plural, one {# month} other {# months}}",
     "save": "Save {amount}",
     "freeMonths": "{count, plural, one {# month free} other {# months free}}",
     "before": "Before:",
     "now": "Now:"
+  },
+  "BringStudents": {
+    "title": "Bring my own students",
+    "description": "Add students of your own to your classes at a branch, without giving it their phone numbers.",
+    "points": {
+      "branch": "The branch gets the student’s name, grade and education system. It checks them in, takes the money and settles with you as usual.",
+      "you": "KayEdu does not give the center the phone, the email or the parent’s number that you type.",
+      "once": "The branch allows you once, not each student.",
+      "own": "The center can still get a number of its own, from the student or the parent. You are not told when it does.",
+      "sees": "The center sees the student’s name, grade, attendance and payments. KayEdu’s admins can see contacts for support."
+    },
+    "premiumOnly": "This is part of premium.",
+    "state": {
+      "on": "Allowed",
+      "hold": "On hold",
+      "waiting": "Waiting for the branch"
+    },
+    "hint": {
+      "on": "Open one of your classes or sessions there and choose Add a student.",
+      "hold": "Your premium has ended, so you can’t add private students and your links don’t work. The students already there stay as they are, and stay private. When you renew, everything works again without asking the branch.",
+      "waiting": "Sent {date}. You get a notification when the branch answers.",
+      "off": "Ask this branch to allow it.",
+      "closed": "This branch isn’t taking requests from you."
+    },
+    "ask": "Ask the branch",
+    "askTitle": "Bring your own students to {branch}",
+    "askBody": "The branch decides. It learns nothing about your students from this request.",
+    "note": "Note to the branch",
+    "noteHint": "Optional. Up to 300 characters.",
+    "askSubmit": "Send request",
+    "asked": "Your request is with {branch}.",
+    "stop": "Stop",
+    "stopTitle": "Stop bringing your own students to {branch}?",
+    "stopBody": "You can’t add more private students there, and your registration links stop working. The students already there stay as they are, and stay private. To start again you ask the branch again.",
+    "stopped": "Stopped. Your students there stay private.",
+    "errors": {
+      "forbidden": "You can’t do this at this branch. Ask the branch owner.",
+      "notTrusted": "This branch has switched off your requests.",
+      "closed": "This branch isn’t taking requests right now.",
+      "blocked": "This branch isn’t taking requests right now.",
+      "premiumRequired": "This needs premium.",
+      "alreadyAllowed": "This branch already allows it.",
+      "alreadyRequested": "You already have a request waiting at this branch.",
+      "notFound": "This is no longer available.",
+      "notActive": "You no longer teach at this branch.",
+      "rateLimited": "Too many tries. Wait a while and try again.",
+      "tooLong": "This is too long.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "BringMany": {
+    "title": "Add many private students",
+    "subtitle": "{place} · {branch}",
+    "open": "Add many at once",
+    "openClass": "Add many, or share a link",
+    "intro": "Everyone you add here is your private student. The branch gets the name, grade and education system, and sees attendance and payments. KayEdu does not give the center the contacts you type. The center can still get a number of its own, from the student or the parent, and you are not told when it does. KayEdu’s admins can see contacts for support.",
+    "backToClass": "Back to the class",
+    "backToSession": "Back to the session",
+    "lists": {
+      "title": "From my lists",
+      "description": "Students of your private workspaces, and students you already brought to another branch. Only students with a phone number.",
+      "empty": "No students to add",
+      "emptyHint": "Your private workspaces have no students with a phone number."
+    },
+    "excel": {
+      "title": "From Excel",
+      "description": "Fill the template with up to 500 students. You see every row before anything is saved."
+    },
+    "link": {
+      "title": "Registration link"
+    },
+    "search": "Search by name or phone",
+    "searchEmpty": "No student matches your search.",
+    "elsewhere": "Students you brought to another branch",
+    "all": "All ({count})",
+    "showAll": "Show all {count}",
+    "add": "{count, plural, =0 {Add students} one {Add # student} other {Add # students}}",
+    "addAnyway": "{count, plural, one {Add # student anyway} other {Add # students anyway}}",
+    "adding": "Adding…",
+    "addMore": "Add more students",
+    "otherStudy": "{count, plural, one {# of them is in another grade or education system than this one. Untick that student, or add them anyway.} other {# of them are in another grade or education system than this one. Untick them, or add them anyway.}}",
+    "doneSummary": "{added} added, {failed} not added.",
+    "stopped": {
+      "off": {
+        "title": "This branch doesn’t allow it now",
+        "description": "To add your private students here, ask the branch on your Branches page. The students already here stay as they are.",
+        "action": "Open Branches"
+      },
+      "hold": {
+        "title": "On hold: your premium has ended",
+        "description": "You can’t add private students, and your links don’t work, until you renew. The students already here stay as they are, and stay private."
+      },
+      "classClosed": {
+        "title": "This class is not open",
+        "description": "It has ended or is switched off, so nobody can be added."
+      },
+      "sessionClosed": {
+        "title": "This session is not open",
+        "description": "It is over, closed, moved or cancelled, so nobody can be added."
+      }
+    },
+    "errors": {
+      "forbidden": "You can’t add students at this branch. Ask the branch owner.",
+      "notAllowed": "This branch doesn’t allow private students from you any more.",
+      "premiumRequired": "Your premium has ended, so private students can’t be added.",
+      "notFound": "This class or session is no longer available.",
+      "classInactive": "This class is not active, so nobody can be added.",
+      "classFull": "The class is full. Ask the branch for a bigger room.",
+      "sessionFull": "The session is full.",
+      "sessionFullOn": "The session on {date} is full, so this student can’t join yet.",
+      "sessionUnavailable": "This session is over, closed, moved or cancelled.",
+      "cannotBeAdded": "This student can’t be added here. Ask the branch.",
+      "chooseOne": "Choose at least one student.",
+      "tooMany": "Choose at most 500 students at once.",
+      "rateLimited": "Too many tries. Wait a while and try again.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "OwnContact": {
+    "yours": "Your contact",
+    "title": "Your contact details",
+    "description": "What you typed for this student. KayEdu does not give it to the branch.",
+    "phone": "Phone",
+    "altPhone": "Second phone",
+    "email": "Email",
+    "parent": "Parent",
+    "parentPhone": "Parent’s phone",
+    "parentAltPhone": "Parent’s second phone",
+    "tell": {
+      "title": "Tell your private students ({count})",
+      "cancelled": "The session on {date} at {time} is cancelled. You contact these students yourself. The message is ready for each one.",
+      "moved": "The session on {date} at {time} moved to {newDate} at {newTime}. You contact these students yourself. The new time is in the message."
+    },
+    "absent": {
+      "title": "Your private students who were absent ({count})",
+      "description": "Call or write to them. Nothing is sent by itself."
+    },
+    "edit": "Edit or delete"
+  },
+  "PrivateStudent": {
+    "of": "{count, plural, =0 {Private student} other {Private student of {names}}}",
+    "contact": "{count, plural, =0 {Their teacher contacts this student.} one {{names} contacts this student.} other {{names} contact this student.}}",
+    "sameName": "Same name",
+    "sameNameHint": "Another student here has the same name and grade. They may be the same person.",
+    "same": {
+      "ask": "This number is already a student here: {name}, code <ltr>{code}</ltr>. Is it the same person?",
+      "askMany": "{count, plural, other {This number is already on # students here. Is it one of them?}}",
+      "hint": "Yes keeps one record: the student's code, classes and history stay, and the number you typed goes on it.",
+      "yes": "Yes, the same person",
+      "yesNamed": "Yes, {name} ({code})",
+      "no": "No, another student"
+    },
+    "number": {
+      "button": "Add the student's number",
+      "title": "Add a number for {name}",
+      "description": "A phone or an email that the student or a parent gave you. After that this is an ordinary student of your branch: you can contact them, find them by phone and export them.",
+      "afterEnrol": "{name} is now in a class of another teacher. If the student or a parent gave you a number, add it here. You can skip this.",
+      "note": "KayEdu does not show you the contacts the teacher typed, and does not say if a number is the same one.",
+      "student": "The student",
+      "given": "The student or the parent gave us this",
+      "skip": "Skip",
+      "saved": "Saved. {name} is an ordinary student of your branch now."
+    },
+    "apart": "{count, plural, one {1 is a private student of {names}.} other {# are private students of {names}.}} {teachers, plural, =0 {Only their teacher contacts them.} one {Only this teacher contacts them.} other {Only these teachers contact them.}}"
+  },
+  "OwnStudents": {
+    "title": "My private students",
+    "subtitle": "The students you brought yourself, at all your branches.",
+    "open": "My private students",
+    "hint": "The contacts of your private students are yours, also after you leave a branch.",
+    "about": "These are the contacts you typed. KayEdu does not give them to the center. The center can still get a number of its own, from the student or the parent, and you are not told when it does. KayEdu’s admins can see contacts for support.",
+    "back": "Students",
+    "backToBranches": "Branches",
+    "searchLabel": "Search my private students",
+    "searchPlaceholder": "Name, code or phone",
+    "searchSubmit": "Search",
+    "filters": {
+      "branch": "Branch",
+      "allBranches": "All branches",
+      "none": "No longer at a branch",
+      "class": "Class",
+      "allClasses": "All classes"
+    },
+    "empty": "No private students yet",
+    "emptyHint": "When a branch lets you bring your own students, open one of your classes there and choose Add a student.",
+    "noMatches": "No student matches",
+    "noMatchesHint": "Check the spelling, or remove a filter.",
+    "gone": "No longer at the branch. Only the contact is left.",
+    "hold": "Your premium has ended, so you can’t change these contacts. You can still open, call, write, download and delete.",
+    "edit": {
+      "button": "Edit",
+      "buttonFor": "Edit the contact of {name}",
+      "title": "Edit the contact of {name}",
+      "description": "Your own copy only. The branch’s record of the student does not change.",
+      "submit": "Save",
+      "saved": "Saved."
+    },
+    "delete": {
+      "button": "Delete",
+      "title": "Delete the contact of {name}?",
+      "description": "Everything you typed about this student is deleted: the phone, the email and the parent’s number. The student stays at the branch and in your classes. A parent who follows the student through your number stops seeing them. You can’t undo this.",
+      "descriptionGone": "Everything you typed about this student is deleted. You can’t undo this.",
+      "confirm": "Delete the contact",
+      "done": "Deleted from your list."
+    },
+    "download": {
+      "button": "Download Excel",
+      "preparing": "Preparing…"
+    },
+    "phoneChange": {
+      "question": "Whose is the new number?",
+      "sameStudent": "Same student, new number",
+      "sameStudentHint": "Only the number changes.",
+      "wrongPerson": "Wrong person",
+      "wrongPersonHint": "The old number was somebody else’s. If that person’s account took this student’s record, it is taken off. This works only while the student is in your classes only. Otherwise, ask the center.",
+      "pickOne": "Choose one, then save again. Nothing was saved yet."
+    },
+    "errors": {
+      "notFound": "This contact is no longer on your list.",
+      "premiumRequired": "Your premium has ended, so you can’t change this contact.",
+      "tryAgain": "This student was just changed. Try again.",
+      "rateLimited": "Too many tries. Wait a while and try again.",
+      "incomplete": "The file did not arrive in full. Try again.",
+      "failed": "Something went wrong. Try again."
+    },
+    "file": {
+      "sheet": "My private students",
+      "columns": {
+        "nameEn": "Name in English",
+        "nameAr": "Name in Arabic",
+        "phone": "Phone",
+        "altPhone": "Second phone",
+        "email": "Email",
+        "parentEn": "Parent’s name in English",
+        "parentAr": "Parent’s name in Arabic",
+        "parentPhone": "Parent’s phone",
+        "parentAltPhone": "Parent’s second phone",
+        "branch": "Branch",
+        "classes": "Class"
+      }
+    }
   }
 }

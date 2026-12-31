@@ -1,5 +1,12 @@
-import { MessageSquareText } from "lucide-react";
-import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { DoorOpen, ListChecks, MessageSquareText, NotebookPen, Zap } from "lucide-react";
+import { FastNameList } from "@/components/shared/fast-name-list";
+import { fastNamesBySession } from "@/lib/db/fast-attendance";
+import { RequiredBody, requiredCountLine } from "@/components/teacher/required-card";
+import { requiredAtSessions, type RequiredAtSession } from "@/lib/db/required-entry";
+import { CheckHomeworkBody, GiveHomeworkBody, givesNothing } from "@/components/shared/notebook-cards";
+import { givenHomeworkBySession, homeworkToCheck } from "@/lib/db/notebook-homework";
+import { hasNotebook, notebookCheckState } from "@/lib/notebook-homework";
+import { assistantCheckHomeworkAction, assistantGiveHomeworkAction, saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
 import { StudentNoteForm } from "@/components/shared/student-note-form";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { notFound } from "next/navigation";
@@ -12,6 +19,8 @@ import {
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
+import { TellStudentsCard } from "@/components/teacher/tell-students-card";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
@@ -24,6 +33,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { findAtBranches, getAssistantScope, scopeBranches, scopeCan } from "@/lib/auth/assistant-context";
 import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
+import { ownStudentsToTell } from "@/lib/db/private-contact-card";
+import { ownPhonesOf } from "@/lib/db/private-contacts";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
@@ -41,7 +52,9 @@ const STATUS_BADGE = {
 /**
  * One of the teacher's classes, for their assistant (W7b, D-W37 item 4) —
  * read-only: its schedule and period, the teacher's own sessions of it inside
- * the assistant's window (D-W19), and the roster's **names only**. Found at
+ * the assistant's window (D-W19), and the roster's **names only** — ADD6: with
+ * `students.phones`, also a number the teacher has themselves, from the
+ * teacher's own copy (`lib/db/private-contacts.ts` asks for the permission). Found at
  * the branch that holds it among those granting `classes.view`; another
  * teacher's class, or one at a branch with assistants off, is a 404. With
  * `assessments.manage` there it also offers New exam and, per session, Add
@@ -70,6 +83,12 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const now = new Date();
+  // ADD6: the numbers the teacher has themselves; empty without `students.phones`.
+  const ownPhones = await ownPhonesOf(
+    prisma,
+    { teacherUserId: teacherId, assistantUserId: scope.user.id },
+    { centerId: branch.centerId, studentProfileIds: roster.map((student) => student.id), now },
+  );
   const canManage = scopeCan(scope, "assessments.manage", branch.centerId);
   const routes = assessmentRoutes({ kind: "assistant", teacherId });
   const canRequest = scopeCan(scope, "requests.manage", branch.centerId);
@@ -81,6 +100,43 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const className = sessionDisplayName(locale, { classGroup });
   const ended = dateKey(classGroup.endDate) < todayIso;
   const canEnd = canRequest && classGroup.active && !ended && !pendingEnd;
+  // ADD1 (D-ADD1-4): the teacher's notebook homework, for a co-teacher assistant only — what each
+  // session gives, and the ticks of the ones that can be ticked now (the last week's).
+  const tHomework = await getTranslations("NotebookHomework");
+  const given = canManage ? await givenHomeworkBySession(prisma, branch.centerId, sessions.map((session) => session.id), now) : new Map();
+  const [fastNames, tFast] = await Promise.all([
+    fastNamesBySession(prisma, branch.centerId, sessions.map((session) => session.id)),
+    getTranslations("FastAttendance.list"),
+  ]);
+  const checks = new Map(
+    canManage
+      ? await Promise.all(
+          sessions
+            .filter((session) => hasNotebook(session) && notebookCheckState(session, branch.zone, now) === "open")
+            .map(async (session) => [session.id, await homeworkToCheck(prisma, branch.centerId, session.id, { floor: branch.floor, now })] as const),
+        )
+      : [],
+  );
+  // ADD5 (D-ADD5-9): what each session requires and who did not do it, for a co-teacher assistant — one read for the page.
+  const required = canManage
+    ? await requiredAtSessions(prisma, branch.centerId, sessions.map((session) => session.id), now)
+    : new Map<string, RequiredAtSession>();
+  const requiredLines = new Map(
+    await Promise.all([...required].map(async ([sessionId, { counts }]) => [sessionId, await requiredCountLine(counts)] as const)),
+  );
+  // ADD7 (D-ADD7-12): of the sessions cancelled or moved and still ahead, whom to tell — the teacher's own students only.
+  const toTell =
+    ownPhones.size > 0
+      ? (
+          await Promise.all(
+            sessions
+              .filter((session) => ["CANCELLED", "RESCHEDULED"].includes(deriveSessionDisplayStatus(session, now, branch.zone)) || session.scheduledStartTime !== null)
+              .map((session) =>
+                ownStudentsToTell(prisma, { viewer: { teacherUserId: teacherId, assistantUserId: scope.user.id }, centerId: branch.centerId, sessionId: session.id, locale, now }),
+              ),
+          )
+        ).filter((tell) => tell !== null)
+      : [];
   const slotOf = (date: string, start: string, end: string) =>
     `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(start, end, locale)}`;
 
@@ -132,8 +188,12 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
           </CardContent>
         </Card>
       ) : null}
+      {toTell.map((tell) => (
+        <TellStudentsCard key={tell.sessionId} tell={tell} studentHref={null} />
+      ))}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <Card>
+        {/* Not clipped: Save sticks to the bottom of the screen inside it (ADD1). */}
+        <Card className="overflow-visible">
           <CardHeader>
             <CardTitle as="h2">{t("sessionsTitle")}</CardTitle>
             <CardDescription>{t("sessionsHint")}</CardDescription>
@@ -147,6 +207,11 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                   const display = deriveSessionDisplayStatus(session, now, branch.zone);
                   const open = display !== "CANCELLED" && display !== "RESCHEDULED";
                   const waiting = pendingBySession.get(session.id);
+                  const homework = given.get(session.id);
+                  const names = fastNames.get(session.id);
+                  const check = checks.get(session.id);
+                  const entry = required.get(session.id);
+                  const homeworkPlace = { teacherId, centerId: branch.centerId, sessionId: session.id };
                   const requestable =
                     canRequest &&
                     !waiting &&
@@ -242,6 +307,52 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                         </RowActions>
                       </div>
                       </div>
+                      {entry ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-required>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <DoorOpen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {requiredLines.get(session.id)}
+                          </summary>
+                          <div className="pb-3">
+                            <RequiredBody required={entry} />
+                          </div>
+                        </details>
+                      ) : null}
+                      {check ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-homework-check>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <ListChecks className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tHomework("check.title")}
+                          </summary>
+                          <div className="pb-3">
+                            <CheckHomeworkBody check={check} action={assistantCheckHomeworkAction} hidden={homeworkPlace} />
+                          </div>
+                        </details>
+                      ) : null}
+                      {homework && !givesNothing({ given: homework }) ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-homework-give>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <NotebookPen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tHomework("give.title")}
+                            {homework.text ? <span className="size-2 rounded-full bg-brand" role="img" aria-label={tHomework("give.has")} /> : null}
+                          </summary>
+                          <div className="pb-3">
+                            <GiveHomeworkBody given={homework} action={assistantGiveHomeworkAction} hidden={homeworkPlace} />
+                          </div>
+                        </details>
+                      ) : null}
+                      {/* ADD8 (D-ADD8-10): names only, like the class's own roster here. */}
+                      {names ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-fast-names>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary">
+                            <Zap className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tFast("title", { count: names.length })}
+                          </summary>
+                          <div className="pb-3">
+                            <FastNameList names={names} />
+                          </div>
+                        </details>
+                      ) : null}
                       {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, under assessments.manage, until the session starts. */}
                       {canManage && studentNoteLock(session, branch.zone, now) === null ? (
                         <details className="rounded-lg border border-border px-3 text-sm" data-assistant-student-note>
@@ -296,7 +407,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
           <Card>
             <CardHeader>
               <CardTitle as="h2">{t("rosterTitle")}</CardTitle>
-              <CardDescription>{t("rosterHint")}</CardDescription>
+              <CardDescription>{t(ownPhones.size > 0 ? "rosterHintOwn" : "rosterHint")}</CardDescription>
             </CardHeader>
             <CardContent>
               {roster.length === 0 ? (
@@ -304,8 +415,14 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
               ) : (
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
-                    <li key={student.id} dir="auto" className="flex min-h-11 items-center text-sm text-text-primary">
-                      {displayName(student, locale)}
+                    <li key={student.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm text-text-primary">
+                      <span dir="auto" className="min-w-0 break-words">
+                        {displayName(student, locale)}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                        <OwnContactButton own={ownPhones.get(student.id)} studentProfileId={student.id} name={displayName(student, locale)} place={{ kind: "class", classGroupId: classGroup.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>

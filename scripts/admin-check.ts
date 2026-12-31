@@ -1581,7 +1581,8 @@ async function checkAdminUsers(adminId: string, centerId: string) {
   const usersActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/actions.ts")));
   const exportedActions = [...usersActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
   check("Every Users action starts with requirePlatformAdmin()",
-    exportedActions.length === 8 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    // FIX2 (D-FIX2-7): 8 -> 9, "Let them ask again".
+    exportedActions.length === 9 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
     exportedActions.map(([, name]) => name).join(", "));
   for (const page of ["users/page.tsx", "users/[id]/page.tsx", "owners/page.tsx", "watch/page.tsx"]) {
     const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
@@ -2368,7 +2369,10 @@ async function checkDashboardHealthNotes(adminId: string) {
   });
   const method = await prisma.centerPaymentMethod.findFirst({ where: { centerId: branch.id, active: true } });
   const pay = async (centerId: string, sessionId: string, studentProfileId: string, methodId: string, voided: boolean) => {
-    const attendee = await prisma.sessionAttendee.create({ data: { centerId, sessionId, studentProfileId: voided ? null : studentProfileId, recordedBy: adminId } });
+    // ADD8, OLD -> NEW (given): a row is a student's or a fast name's, so the voided payment is on the student's own row, as the app leaves it.
+    const attendee =
+      (await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId } })) ??
+      (await prisma.sessionAttendee.create({ data: { centerId, sessionId, studentProfileId, recordedBy: adminId } }));
     return prisma.payment.create({
       data: {
         centerId, sessionId, teacherId: teacher.id, sessionAttendeeId: attendee.id, studentProfileId, amount: 12_345,
@@ -2431,6 +2435,7 @@ async function checkDashboardHealthNotes(adminId: string) {
   }
   const b = before.dashboard;
   const a = after.dashboard;
+  check("FIX2: today's WhatsApp codes are on it, as counts: 30 days, today first", a.phoneCodes.days.length === 30 && a.phoneCodes.limit >= a.phoneCodes.confirmLimit && a.phoneCodes.used === a.phoneCodes.confirm + a.phoneCodes.reset && a.phoneCodes.startsAgainAt > new Date());
   const last = <T,>(rows: T[]) => rows[rows.length - 1];
   check("Collected this month grows by exactly the premium payment (EGP 777)",
     last(a.revenue).total - last(b.revenue).total === 77_700 && last(a.revenue).premium - last(b.revenue).premium === 77_700,
@@ -2621,6 +2626,11 @@ async function checkPlatformLimits(adminId: string) {
     const missing = LIMIT_KEYS.filter((key) => !data.AdminLimits?.items?.[key]);
     check(`Every registry limit has a ${locale} label, and Nav.limits exists`, missing.length === 0 && Boolean(data.Nav?.limits), missing.join(", "));
   }
+  // FIX2 (D-FIX2): every number of the phone-code rules is one of these limits.
+  const numbers = { phoneCodePerPhoneDay: 5, phoneCodePerUserDay: 8, phoneCodePerBrowserDay: 10, phoneCodePerIp: 60, phoneCodePerIpDay: 200, phoneCodeWait1: 1, phoneCodeWait2: 5, phoneCodeWait3: 30, phoneCodeWait4: 120, phoneCodeUnanswered: 3, phoneCodeStopHours: 24, phoneCodeTotalPerDay: 1000, phoneCodeResetReserve: 100 } as const;
+  check("FIX2: every number of the phone codes is a default an admin can change", Object.entries(numbers).every(([key, value]) => LIMITS[key as keyof typeof numbers].default === value && LIMITS[key as keyof typeof numbers].group === "phoneCodes"));
+  const section = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/platform/phone-codes-section.tsx")));
+  check("FIX2: the tracker shows counts and an estimate, the price from its one constant", /PHONE_CODE_COST_USD/.test(section) && !/0\.0036/.test(section) && !/\bphone:|userId|formatPhone|displayName/.test(section) && /0\.0036/.test(readSource(join(process.cwd(), "lib/phone-code/cost.ts"))) && /0\.0036/.test(readSource(join(process.cwd(), "docs/14-whatsapp-setup.md"))));
 }
 
 main()

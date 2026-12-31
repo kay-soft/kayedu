@@ -40,6 +40,7 @@ export async function OwnPendingRequests({ teacherUserId }: { teacherUserId: str
     targetGone: tRequests("targetGone"),
     proposed: (slot: string) => tRequests("proposedLine", { slot }),
     lastDate: (date: string) => tRequests("lastDateLine", { date }),
+    bringStudents: tRequests("bringStudents"),
   };
   const awaiting = requests.filter((request) => request.status === "AWAITING_TEACHER");
   const views = new Map(

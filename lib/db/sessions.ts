@@ -39,6 +39,7 @@ import { resolveRoomSet, writeSessionExtraRooms, type RoomSetError } from "./roo
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import { cancelSessionBookings } from "./session-bookings.ts";
 import { moveOnlineExam } from "./assessments.ts";
+import { moveNotebookHomework } from "./notebook-homework.ts";
 import { notifySessionCancelled, notifySessionRescheduled } from "./notifications.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
@@ -179,11 +180,11 @@ export async function cancelSession(
         ...(options.holiday ? { holidayId: options.holiday.id, updatedAt: options.holiday.stampedAt } : {}),
       },
     });
-    // W1: enrolled students and confirmed bookers are told, in this
-    // transaction — read before the bookings below are cancelled. A branch
+    // W1: enrolled students and confirmed bookers are told (ADD2: and their
+    // parents), in this transaction — read before the bookings below are cancelled. A branch
     // pause and a class deactivation cancel through here too. AA5: not for a
     // backdated session — its day is over, so there is nothing to tell them.
-    if (!gate.session.backdatedAt) await notifySessionCancelled(tx, centerId, sessionId);
+    if (!gate.session.backdatedAt) await notifySessionCancelled(tx, centerId, sessionId, options.now);
     // F6: its open bookings are cancelled with it, in this transaction.
     const bookingsCancelled = await cancelSessionBookings(tx, centerId, sessionId, "SESSION_CANCELLED", options.now);
     return { ok: true, session: updated, bookingsCancelled };
@@ -470,10 +471,12 @@ export async function rescheduleSession(
         data: { rescheduledToId: created.id },
       });
       // BUG7 (D-BUG7-6): its online exam goes with it, by as much as it moved.
+      // ADD1 (D-ADD1-1): so does the notebook homework given in it.
+      await moveNotebookHomework(tx, centerId, sessionId, created.id);
       if (session.kind === "EXAM") await moveOnlineExam(tx, centerId, session, created, centreZone, options.actorUserId ?? null);
-      // W1: enrolled students and confirmed bookers are told (old and new
-      // time), in this transaction — before the bookings below are cancelled.
-      await notifySessionRescheduled(tx, centerId, sessionId, created.id);
+      // W1: enrolled students and confirmed bookers are told (ADD2: and their
+      // parents; old and new time), in this transaction — before the bookings below are cancelled.
+      await notifySessionRescheduled(tx, centerId, sessionId, created.id, options.now);
       // F6: a booking is for one dated session — the student books the
       // replacement again ("This session moved to <date> — book again").
       await cancelSessionBookings(tx, centerId, sessionId, "SESSION_RESCHEDULED", options.now);
@@ -726,7 +729,8 @@ export function sessionListSelect(centerId: string) {
       select: { room: { select: { id: true, name: true, capacity: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     },
-    _count: { select: { attendees: true } },
+    // ADD8: a name taken off its session keeps its row, and is counted nowhere.
+    _count: { select: { attendees: { where: { OR: [{ fastNameId: null }, { fastName: { removedAt: null } }] } } } },
   } satisfies Prisma.SessionSelect;
 }
 
@@ -759,6 +763,8 @@ export function sessionDetailInclude(centerId: string) {
     attendees: {
       include: {
         studentProfile: { include: { user: true } },
+        // ADD8: a row with no student is a fast name's, shown in its own group.
+        fastName: true,
         enrollment: true,
         payments: { orderBy: [{ recordedAt: "desc" }, { id: "desc" }] },
       },

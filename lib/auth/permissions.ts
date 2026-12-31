@@ -36,6 +36,12 @@ export const PERMISSIONS = [
   "student.delete",
   "student.promote",
   "student.block",
+  // ADD3 (D-ADD3-2) — "Follow up with students": the Follow up page, "Mark as
+  // contacted" and the history of contacts on a student's page. OWNER, MANAGER
+  // and RECEPTIONIST in the baseline, Owner-switchable; never ACCOUNTANT or
+  // TEACHER (the ceiling). The Contact button itself shows a phone, so it asks
+  // for `student.manage`, which shows that phone today.
+  "student.followUp",
   // Academic
   "class.manage",
   "class.delete",
@@ -55,6 +61,13 @@ export const PERMISSIONS = [
   "reception.use",
   "attendance.record",
   "attendance.correct",
+  // ADD1 (D-ADD1-4) — "Check homework": tick who did the notebook homework of
+  // the session before (Done, Partly, Not done). OWNER and MANAGER in the
+  // baseline; RECEPTIONIST grantable, off by default; never ACCOUNTANT. The
+  // teacher ticks by teaching the session, not by this cell, so it is above
+  // TEACHER's ceiling; giving homework is the teacher's and their assistant's
+  // alone and has no cell (lib/db/notebook-homework.ts).
+  "homework.check",
   "payment.record",
   "payment.void",
   "payment.refund",
@@ -182,6 +195,10 @@ const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
     "session.discount",
     // BUG1B: nor corrects how a branch's money was paid.
     "payment.method.correct",
+    // ADD1: staff's cell; a teacher ticks in the sessions they teach.
+    "homework.check",
+    // ADD3: a teacher sees no phone at a branch, and calls nobody for it.
+    "student.followUp",
     "workbook.view",
     "workbook.manage",
     "workbook.sell",
@@ -192,7 +209,8 @@ const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
   // class reservations are TEACHER-only too — no other role has an "own" to see.
   MANAGER: TEACHER_ONLY_ACTIONS,
   RECEPTIONIST: TEACHER_ONLY_ACTIONS,
-  ACCOUNTANT: TEACHER_ONLY_ACTIONS,
+  // ADD1: the accountant never checks homework. ADD3: nor calls students.
+  ACCOUNTANT: [...TEACHER_ONLY_ACTIONS, "homework.check", "student.followUp"],
 };
 
 /** Resolved-role actions that are not Memberships and never go through the matrix. */
@@ -325,6 +343,7 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "student.delete",
   "student.promote",
   "student.block",
+  "student.followUp",
   "class.manage",
   "class.delete",
   "session.manage",
@@ -335,6 +354,7 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "reception.use",
   "attendance.record",
   "attendance.correct",
+  "homework.check",
   "payment.record",
   "payment.void",
   "payment.refund",
@@ -364,6 +384,7 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
     "payment.record",
     "payment.method.correct",
     "student.manage",
+    "student.followUp",
     "workbook.view",
     "workbook.sell",
   ],

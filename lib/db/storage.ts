@@ -219,6 +219,12 @@ export async function removeStoredObject(
   await storage().remove(bucket, [path]);
 }
 
+/** The same for many at once (ADD7: students deleted together), some at a time. */
+export async function removeStoredObjects(centerId: string, bucket: StorageBucket, paths: readonly string[]): Promise<void> {
+  for (const path of paths) assertPathInCenter(centerId, path);
+  for (let from = 0; from < paths.length; from += 50) await storage().remove(bucket, paths.slice(from, from + 50));
+}
+
 /** When a student's card was last generated, or null if there isn't one. */
 export async function idCardGeneratedAt(
   centerId: string,

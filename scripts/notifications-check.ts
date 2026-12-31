@@ -49,6 +49,10 @@
  *     a student's bell has the students' one and an Owner's does not;
  *     unpublish hides unread notices and keeps read ones; the edit trigger;
  *     the text in both languages; RLS on the new tables.
+ *  31. ADD2 (D-ADD2), through the real writers and the bell itself
+ *     (`lib/notifications/reach.ts`): the four notices to a parent and the pages
+ *     they open, one event one notice (at the same moment too), each switch by
+ *     its real action, nothing from before (`scripts/lib/add2-cases.ts`).
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -128,6 +132,8 @@ import {
 import { emailEnabled, queueNotificationEmails } from "../lib/notify/email.ts";
 import { readSource } from "./lib/source.ts";
 import { EXPECTED_NOTIFICATION_KINDS } from "./lib/expected-notification-kinds.ts";
+// ADD2 — parents are told about their child's day.
+import { parentNoticeCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -359,9 +365,23 @@ function checkSoonRulesPure() {
   );
 }
 
+/** FIX2 (D-FIX2-7): the day's phone codes, told to KayEdu's admins (who gets one: check:phone-verification). */
+async function checkPhoneCodeNotices() {
+  console.log("\nFIX2. The day's WhatsApp codes");
+  for (const locale of ["en", "ar"]) {
+    const text = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds.PHONE_CODES_USED;
+    const said = ["50", "80", "100"].map((level) => String(new IntlMessageFormat(text, locale).format({ level, percent: `P${level}`, date: "DAY" })));
+    check(`${locale}: each mark has its own sentence with the day; 100 % never promises codes for resets`, new Set(said).size === 3 && said.every((line) => line.includes("DAY")) && said[0].includes("P50") && said[1].includes("P80") && !said[2].includes("P100"), said.join(" | "));
+  }
+  const good = { day: "2026-12-30", level: "80" };
+  check("Its payload is a day and one of three marks, and nothing else", isIdsOnlyPayload("PHONE_CODES_USED", good) && [{ day: good.day }, { ...good, level: "90" }, { ...good, phone: "+201012345678" }, { ...good, day: "today" }].every((payload) => !isIdsOnlyPayload("PHONE_CODES_USED", payload as Record<string, string>)));
+  check("It opens the codes on the admin's dashboard, and only an admin's inbox has it", notificationHref("PHONE_CODES_USED", good) === "/admin/platform#phone-codes" && !JSON.stringify(visibleWhere("u", { centerIds: [], accessibleCenterIds: [] } as never)).includes('{"kind":{"in":["CATALOG_REQUEST_SENT"') && JSON.stringify(visibleWhere("u", { centerIds: [], accessibleCenterIds: [], platformAdmin: true } as never)).includes("PHONE_CODES_USED"));
+}
+
 function checkAssessmentNoticeTexts() {
   console.log("\n15. The notice texts and the statics");
-  const values = { title: "T", className: "C", branch: "B", start: "S", end: "E" };
+  // ADD2: and how many of how many did not hand it in, for ASSESSMENT_CLOSED.
+  const values = { title: "T", className: "C", branch: "B", start: "S", end: "E", who: "some", missed: "6", eligible: "24" };
   for (const locale of ["en", "ar"]) {
     const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
     for (const kind of NOTIFICATION_KIND_LIST.filter((row) => row.startsWith("ASSESSMENT_"))) {
@@ -799,6 +819,7 @@ async function checkAssessmentNotices() {
   check("A homework reads its session's frozen timezone", subjects.assessments.get(zonedHomework.id)?.session?.timezone === "Asia/Dubai", JSON.stringify(subjects.assessments.get(zonedHomework.id)?.session ?? null));
   check("The subjects never carry a question or a correct mark", !JSON.stringify([...subjects.assessments.values()]).includes("isCorrect"));
 
+  await checkPhoneCodeNotices();
   checkAssessmentNoticeTexts();
 }
 
@@ -1883,6 +1904,7 @@ async function main() {
   await checkYearEnd();
   await checkBillingReminders();
   await checkAnnouncements();
+  await parentNoticeCases(prisma, check);
   checkAccountLinkNotices();
 }
 

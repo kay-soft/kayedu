@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Printer } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import {
@@ -18,6 +19,7 @@ import { workspaceCatalogPicker, workspaceClassLabel } from "@/components/teache
 import { BackLink } from "@/components/shared/back-link";
 import { RowActions } from "@/components/shared/action-bar";
 import { DetailRow } from "@/components/shared/field";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -75,8 +77,9 @@ export default async function WorkspaceClassPage({
   const row = await workspaceClass(prisma, ctx.center.id, classId, today);
   if (!row) notFound();
 
-  const [t, tClasses, tFields, tSchedule, tCommon, tRoster, locale] = await Promise.all([
+  const [t, tReport, tClasses, tFields, tSchedule, tCommon, tRoster, locale] = await Promise.all([
     getTranslations("Workspaces.classes"),
+    getTranslations("StudentReport"),
     getTranslations("Classes"),
     getTranslations("Classes.fields"),
     getTranslations("Classes.schedule"),
@@ -192,7 +195,19 @@ export default async function WorkspaceClassPage({
         </PageSection>
       ) : null}
 
-      <PageSection title={tRoster("title")} description={tRoster("description", { count: roster.roster.length })}>
+      <PageSection
+        title={tRoster("title")}
+        description={tRoster("description", { count: roster.roster.length })}
+        action={
+          // ADD4 (D-ADD4-6): a page for each student's parent. It reads, so it stays without premium.
+          roster.roster.length > 0 ? (
+            <LinkButton href={ROUTES.teacherWorkspaceClassReport(ctx.center.id, row.id)} prefetch={false}>
+              <Printer className="size-4" aria-hidden />
+              {tReport("classOpen")}
+            </LinkButton>
+          ) : undefined
+        }
+      >
         <div className="flex flex-col gap-4">
           {roster.roster.length === 0 ? (
             <p className="text-sm text-text-secondary">{tRoster("empty")}</p>

@@ -25,6 +25,7 @@ import {
   type TeacherCounts,
   type WorkbookSalesTotals,
 } from "./analytics.ts";
+import { fastAttendanceTotals, type FastAttendanceTotals } from "./fast-attendance.ts";
 import { MethodMoneyBook, type MethodMoney } from "../method-money.ts";
 import { sumMoney } from "./money-sums.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -100,6 +101,19 @@ export async function discountTotalsRollup(
     teacherPart: sumMoney(rows.map((row) => row.teacherPart)),
     count: sumMoney(rows.map((row) => row.count)),
   };
+}
+
+/** ADD8 — the "Fast attendance" line over every branch: each one's own total, summed. */
+export async function fastAttendanceTotalsRollup(
+  db: Db,
+  branchIds: string[],
+  range: BranchRange,
+  teacherId?: string | null,
+): Promise<FastAttendanceTotals> {
+  const rows = await Promise.all(
+    branchIds.map((centerId) => fastAttendanceTotals(db, centerId, rangeFor(range, centerId), teacherId)),
+  );
+  return { people: sumMoney(rows.map((row) => row.people)), collected: sumMoney(rows.map((row) => row.collected)) };
 }
 
 /** Per-branch figures, for a roll-up breakdown table — never fetched as one query. */

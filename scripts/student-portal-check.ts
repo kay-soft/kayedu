@@ -86,6 +86,7 @@ import { parseExploreFilters } from "../lib/validation/explore.ts";
 import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
 import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
 import { sessionNoteReaderCases, studentSessionCases } from "./lib/bug5-cases.ts";
+import { studentRoomCases } from "./lib/fix1-cases.ts";
 import { examScreenCases, examStudentPageCases } from "./lib/bug7-cases.ts";
 
 const prisma = await gatePrisma();
@@ -2239,8 +2240,8 @@ async function checkSessionBookings(
       (await scheduleOf((await makeStudentUser("t7-nobody")).id)).length === 0,
   );
   const t7Profile = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: t7Confirmed.id } });
-  const childRows = await childBookedUpcoming(prisma, centerA.id, t7Profile.id);
-  const childFromB = await childBookedUpcoming(prisma, centerB.id, t7Profile.id);
+  const childRows = await childBookedUpcoming(prisma, centerA.id, t7Profile.id, new Date(), null);
+  const childFromB = await childBookedUpcoming(prisma, centerB.id, t7Profile.id, new Date(), null);
   check(
     "The parent portal reads the same bookings for that child at that branch, and nothing through another branch",
     childRows.length === 1 && childRows[0].bookingStatus === "CONFIRMED" && childFromB.length === 0,
@@ -2552,6 +2553,7 @@ G1 — the centre's day at 00:30 Cairo`);
   await ownStudentListingCases(prisma, check);
   await teacherProfileCases(prisma, check);
   await studentSessionCases(prisma, check);
+  await studentRoomCases(prisma, check);
   sessionNoteReaderCases(check);
   await examStudentPageCases(prisma, check);
   examScreenCases(check);

@@ -13,7 +13,9 @@ import { auditWord, auditWords, type AuditTranslator } from "../audit-words.ts";
 import { branchName, orgName } from "../branch-name.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.ts";
 import { expenseCategoryLabel } from "../expense-category.ts";
+import { FAST_NAME_SELECT } from "../fast-name.ts";
 import { formatDay, formatMoney, formatTime } from "../format.ts";
+import { namedToBranch, onceIsPrivate } from "./family-access.ts";
 import { displayName, localDisplayName, PERSON_NAME_SELECT, type PersonNameFields } from "../person-name.ts";
 import { ROUTES } from "../routes.ts";
 import { sessionDisplayName, sessionLabelSelect, classDisplayName, type ClassLabelSource, type SessionLabelSource } from "../session-label.ts";
@@ -142,6 +144,9 @@ export async function loadAuditNames(
     label: localDisplayName(row, row.user, locale),
     href: open("student.manage", ROUTES.centerStudent(row.id)) ?? account(row.userId),
   });
+  /** ADD8 (D-ADD8-4): a payment or an attendance row is a student's, or a fast name's — which opens nothing. */
+  const whoIs = (row: { studentProfile: StudentRow | null; fastName: { name: string } | null }): AuditName =>
+    row.studentProfile ? studentName(row.studentProfile) : { label: row.fastName?.name ?? "", href: null };
   const session = {
     select: { id: true, date: true, startTime: true, ...sessionLabelSelect(centerId ?? "") },
   } as const;
@@ -185,9 +190,9 @@ export async function loadAuditNames(
       }
     }),
     ids("attendee", (list) =>
-      db.sessionAttendee.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student } }),
+      db.sessionAttendee.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student, fastName: FAST_NAME_SELECT } }),
     ).then((rows) => {
-      for (const row of rows) if (row.studentProfile) put("attendee", row.id, studentName(row.studentProfile));
+      for (const row of rows) put("attendee", row.id, whoIs(row));
     }),
     ids("batch", (list) =>
       db.gradePromotionBatch.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, fromGrade: catalog, toGrade: catalog } }),
@@ -265,16 +270,26 @@ export async function loadAuditNames(
         where: { id: { in: list }, ...(centerId ? { studentUser: { studentProfiles: { some: { centerId } } } } : {}) },
         select: {
           id: true,
+          parentUserId: true,
           parentUser: NAMED,
           studentUser: { select: { ...PERSON_NAME_SELECT, id: true, studentProfiles: { where: { ...mine }, select: student.select, take: 1 } } },
         },
       }),
-    ).then((rows) => {
+    ).then(async (rows) => {
+      const once = centerId ? await onceIsPrivate(db, centerId, rows.flatMap((row) => row.studentUser.studentProfiles[0]?.id ?? [])) : null;
       for (const row of rows) {
         const record = row.studentUser.studentProfiles[0];
         const child = centerId && record ? studentName(record) : { label: displayName(row.studentUser, locale), href: account(row.studentUser.id) };
-        put("familyLink", row.id, { ...child, parts: { parent: displayName(row.parentUser, locale) } });
+        // ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): a parent the branch does not know by name is not named to it.
+        const privately = record && once?.get(record.id);
+        const parent = privately && !namedToBranch(privately, row.parentUserId) ? word("nameNotShown") : displayName(row.parentUser, locale);
+        put("familyLink", row.id, { ...child, parts: { parent } });
       }
+    }),
+    ids("fastName", (list) =>
+      db.sessionFastName.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, name: true } }),
+    ).then((rows) => {
+      for (const row of rows) put("fastName", row.id, { label: row.name, href: null });
     }),
     ids("holiday", (list) => db.holiday.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, date: true } })).then((rows) => {
       for (const row of rows) put("holiday", row.id, { label: formatDay(row.date, locale), href: open("center.settings.edit", ROUTES.centerSettingsHours) });
@@ -310,9 +325,9 @@ export async function loadAuditNames(
       for (const row of rows) put("organization", row.id, { label: orgName(row, locale), href: kayedu(ROUTES.adminOrganization(row.id)) });
     }),
     ids("payment", (list) =>
-      db.payment.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student } }),
+      db.payment.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student, fastName: FAST_NAME_SELECT } }),
     ).then((rows) => {
-      for (const row of rows) put("payment", row.id, studentName(row.studentProfile));
+      for (const row of rows) put("payment", row.id, whoIs(row));
     }),
     ids("pick", (list) =>
       db.centerCatalogSelection.findMany({
@@ -499,6 +514,8 @@ type RequestTarget =
 
 function targetOf(type: ChangeRequestType, payload: unknown): RequestTarget {
   if (type === "NEW_CLASS") return { kind: "proposal", title: null, ...pick(readClassRequest(payload)) };
+  // ADD6: a request to bring private students is about no class and no session.
+  if (type === "BRING_STUDENTS") return { kind: "proposal", title: null, subjectId: null, gradeId: null, educationSystemId: null };
   if (type === "NEW_SESSION") {
     const details = readSessionRequest(payload);
     return details.classGroupId ? { kind: "class", id: details.classGroupId } : { kind: "proposal", title: details.title, ...pick(details) };

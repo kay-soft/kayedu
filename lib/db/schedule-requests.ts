@@ -1,4 +1,4 @@
-import type { ChangeRequestStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { ChangeRequestStatus, ChangeRequestType, Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:approvals`, `check:assistants`
 // and the seed call this module directly, outside the Next.js runtime.
@@ -242,9 +242,11 @@ export async function withdrawChangeRequest(
       });
       if (!allowed) return { ok: false, error: "forbidden" };
     }
-    const locked = await tx.$queryRaw<{ status: ChangeRequestStatus; requestedBy: string }[]>`
-      SELECT "status", "requestedBy" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
+    const locked = await tx.$queryRaw<{ status: ChangeRequestStatus; requestedBy: string; type: ChangeRequestType }[]>`
+      SELECT "status", "requestedBy", "type" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
     if (locked.length === 0 || locked[0].requestedBy !== teacherUserId) return { ok: false, error: "notFound" };
+    // ADD6: "bring my own students" is the teacher's own to ask and to take back.
+    if (actor.kind === "assistant" && locked[0].type === "BRING_STUDENTS") return { ok: false, error: "notFound" };
     if (!WAITING.includes(locked[0].status)) return { ok: false, error: "notPending" };
     const actorUserId = actor.kind === "assistant" ? actor.assistantUserId : teacherUserId;
     await tx.changeRequest.update({

@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
 import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
 import { addToFutureSessionAction } from "@/app/[locale]/(center)/sessions/actions";
+import { useAskNumber } from "@/components/center/center-number";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import {
@@ -19,6 +20,7 @@ import {
 import { PlaceRefusal } from "@/components/center/place-refusal";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
+import { EntryQuestionStep } from "@/components/shared/entry-question-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
+import type { EntryAnswer, EntryQuestion } from "@/lib/required-entry";
 import type { StudentFacts } from "@/lib/student-facts";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
@@ -63,6 +66,11 @@ export type CheckInConfirmHandle = { submit: () => void };
  * `addToFutureSessionAction`. When the server answers `gradeMismatch`, the
  * grade warning step replaces the body (the choice and the method stay as
  * they were, only hidden) and its answer is sent with the same form.
+ *
+ * **ADD5 (D-ADD5-6).** When the server answers `requiredNotDone`, "did not do
+ * the required homework" takes the body's place the same way
+ * (`EntryQuestionStep`); **Not let in** answers with `status: "notLetIn"`, and
+ * the host says so.
  *
  * `inline` is the reception desk's boxed panel under the scan field; `sheet`
  * is the same content filling a dialog (the session page), with the actions in
@@ -145,18 +153,23 @@ export function CheckInConfirmPanel({
   const showChoice = !enrolled && joinChoice !== "hidden";
   const formRef = useRef<HTMLFormElement>(null);
   const confirming = useRef(false);
-  // After a grade answer, a retry (a refusal further on) keeps it: the step is not shown twice.
-  const answered = useRef<GradeDecision | undefined>(undefined);
+  // After an answer, a retry (a refusal further on) keeps it: the step is not shown twice. FIX1: for the
+  // choice it was given for — "this session only" may be free at a time the class is not.
+  const answered = useRef<{ decision: GradeDecision; joinAs: JoinAs } | undefined>(undefined);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
   // BUG2 (note 4) — an error belongs to the choice it was sent with ("full" for the class is not "full" for today).
   const [lastError, setError] = useState<{ key: string; date?: string; joinAs: JoinAs; notPlaced?: boolean } | null>(null);
   const error = lastError?.joinAs === joinAs ? lastError : null;
   const [warning, setWarning] = useState<GradeWarning | null>(null);
+  // ADD5 — what was required and not done, until it is answered.
+  const [entry, setEntry] = useState<EntryQuestion | null>(null);
+  const asking = warning !== null || entry !== null;
   const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | "gradeMoveChanged" | null>(null);
   // Z4 — the classes the move's confirmation named, sent with "move" (and with a retry of it).
   const moveIds = useRef<string[]>([]);
   const [gradeChanged, setGradeChanged] = useState<GradeChanged | null>(null);
   const [pending, startTransition] = useTransition();
+  const askNumber = useAskNumber();
   const router = useRouter();
   // Y11 — the discount dialog is open: Enter and Escape are its own.
   const discountOpen = useRef(false);
@@ -164,7 +177,7 @@ export function CheckInConfirmPanel({
   useImperativeHandle(controlRef, () => ({
     // An Enter pressed while the panel is waiting is the confirm key — never an answer to the warning.
     submit: () => {
-      if (!confirming.current && !warning && !discountOpen.current) formRef.current?.requestSubmit();
+      if (!confirming.current && !asking && !discountOpen.current) formRef.current?.requestSubmit();
     },
   }));
 
@@ -177,12 +190,13 @@ export function CheckInConfirmPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onCancel]);
 
-  function send(decision: GradeDecision | undefined) {
+  function send(decision: GradeDecision | undefined, entryAnswer?: EntryAnswer) {
     if (confirming.current || !formRef.current) return;
     confirming.current = true;
     const formData = new FormData(formRef.current);
     if (decision) formData.set("gradeDecision", decision);
     if (decision === "move") formData.set("moveClassIds", moveIds.current.join(","));
+    if (entryAnswer) formData.set("entryAnswer", entryAnswer);
     const methodId = String(formData.get("paymentMethodId") ?? "");
 
     startTransition(async () => {
@@ -192,7 +206,7 @@ export function CheckInConfirmPanel({
           : await checkInAction(IDLE_SESSION_STATE, formData);
         if (result.gradeChanged) {
           setGradeChanged(result.gradeChanged);
-          answered.current = "continue";
+          answered.current = { decision: "continue", joinAs };
         }
         if (result.error === "gradeMismatch" && result.gradeWarning) {
           setWarning(result.gradeWarning);
@@ -208,8 +222,14 @@ export function CheckInConfirmPanel({
           setRefusal(result.error);
           return;
         }
+        if (result.error === "requiredNotDone" && result.entryWarning) {
+          setEntry(result.entryWarning);
+          setError(null);
+          return;
+        }
         if (result.error) {
           setWarning(null);
+          setEntry(null);
           setError({ key: result.error, date: result.errorDate, joinAs, notPlaced: result.registeredOnly !== undefined });
           // Y11 — the session's discount changed since this page loaded: fetch
           // the current one, so the line (and its stamp) shows what applies now.
@@ -220,8 +240,10 @@ export function CheckInConfirmPanel({
         }
         setError(null);
         onSaved(result, methodId);
+        askNumber(result);
       } catch {
         setWarning(null);
+        setEntry(null);
         setError({ key: "failed", joinAs });
       } finally {
         confirming.current = false;
@@ -232,11 +254,11 @@ export function CheckInConfirmPanel({
   function confirm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (discountOpen.current) return;
-    send(answered.current);
+    send(answered.current?.joinAs === joinAs ? answered.current.decision : undefined);
   }
 
   function answer(decision: GradeDecision) {
-    answered.current = decision;
+    answered.current = { decision, joinAs };
     send(decision);
   }
 
@@ -293,8 +315,19 @@ export function CheckInConfirmPanel({
           />
         ) : null}
 
-        {/* Hidden, not unmounted, during the warning step: the choice and the method stay as chosen. */}
-        <div className={cn("flex flex-col gap-4", sheet && "gap-3", warning && "hidden")}>
+        {entry && !warning ? (
+          <EntryQuestionStep
+            name={student.name}
+            question={entry}
+            pending={pending}
+            takeFocus={sheet}
+            onCancel={onCancel}
+            onAnswer={(value) => send(answered.current?.decision, value)}
+          />
+        ) : null}
+
+        {/* Hidden, not unmounted, during a warning step: the choice and the method stay as chosen. */}
+        <div className={cn("flex flex-col gap-4", sheet && "gap-3", asking && "hidden")}>
           {priceLabel && !future ? (
             <p className="flex items-baseline justify-between gap-3 rounded-lg bg-surface px-3 py-2 text-sm">
               <span className="text-text-secondary">{t("sessionMode.price")}</span>
@@ -375,7 +408,7 @@ export function CheckInConfirmPanel({
           // The dialog's footer band: the device's safe area under the stacked buttons on a phone.
           sheet &&
             "border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
-          warning && "hidden",
+          asking && "hidden",
         )}
       >
         {/* A phone has no Enter key (docs/04 §14.5). */}

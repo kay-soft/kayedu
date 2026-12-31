@@ -189,6 +189,14 @@ export function formatMoney(
 }
 
 /**
+ * US dollars, for what WhatsApp charges KayEdu (FIX2) — a figure for KayEdu's
+ * own console, never money of a center. Always two decimals.
+ */
+export function formatUsd(dollars: number, locale: string): string {
+  return new Intl.NumberFormat(NUMBER_LOCALE[locale] ?? "en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(dollars);
+}
+
+/**
  * Calendar chrome (docs/04-design-system.md §5 "Date control"). The month
  * heading, the weekday initials and the day numbers all render through here
  * for the same reason every other figure does: Arabic-Indic digits in `ar`,

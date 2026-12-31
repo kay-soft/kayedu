@@ -28,7 +28,7 @@ const shared = globalThis as unknown as { __gateSigned?: Signed };
 
 const STAND_INS: Record<string, string> = {
   "next/cache": "export const revalidatePath = () => {}; export const revalidateTag = () => {};",
-  "next-intl/server": "export const getLocale = async () => 'en'; export const getTranslations = async () => (key) => key;",
+  "next-intl/server": "export const getLocale = async () => 'en'; export const getTranslations = async () => Object.assign((key) => key, { has: () => true });",
   "@/lib/auth/request-ip": "export const clientIp = async () => `gate-${globalThis.__gateSigned.userId ?? 'guest'}`;",
   "@/lib/i18n/navigation": "export const redirect = () => { throw new Error('gate: the action redirected'); };",
   "@/lib/auth/active-center":
@@ -46,6 +46,11 @@ function prepare(): void {
     resolve(specifier, context, next) {
       const standIn = STAND_INS[specifier];
       if (standIn) return { url: `data:text/javascript,${encodeURIComponent(standIn)}`, shortCircuit: true };
+      // A route handler's own classes (ADD6): the real ones, by the file name Node needs. What runs after the answer (stored files) does not run here (ADD7).
+      if (specifier === "next/server") {
+        const real = JSON.stringify(pathToFileURL(join(ROOT, "node_modules/next/server.js")).href);
+        return { url: `data:text/javascript,${encodeURIComponent(`export * from ${real}; export const after = () => {};`)}`, shortCircuit: true };
+      }
       if (specifier.startsWith("@/")) {
         const base = join(ROOT, specifier.slice(2));
         const file = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((path) => /\.\w+$/.test(path) && existsSync(path));

@@ -8,7 +8,7 @@ import type { PhoneCodePurpose, Prisma, PrismaClient } from "@prisma/client";
 import { PHONE_CODE } from "../limits.ts";
 import { logBestEffort } from "../log.ts";
 import { currentPhoneCodeSender, type PhoneCodeSender } from "../phone-code/index.ts";
-import { checkRateLimits } from "../rate-limit.ts";
+import { askForCode, codeAnswered, codeNotDelivered, takeTurn, type CodeRefused, type CodeTurn } from "./phone-code-gate.ts";
 
 /**
  * **Phone codes (GO2, D-GO2)** — the only place one is made, stored or checked.
@@ -18,6 +18,9 @@ import { checkRateLimits } from "../rate-limit.ts";
  * compared in constant time, and every try is counted in the database before
  * the answer is known — so two tries at once cannot both be the fifth. A code
  * belongs to one account and one purpose. Never logged, never in an audit row.
+ *
+ * Whether one may be sent at all is the gate's answer (FIX2,
+ * lib/db/phone-code-gate.ts): `sendPhoneCode` asks it first, always.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -44,17 +47,19 @@ export type SendPhoneCodeInput = {
   locale: "ar" | "en";
   /** The client address, for its limit; null = a caller that has none (a gate). */
   ip: string | null;
+  /** The signed browser id, for its limit; null = a caller that has none. */
+  browser?: string | null;
+  /** A reset that already asked the gate (`requestPasswordReset`): only the half that names the account is left. */
+  turn?: CodeTurn;
 };
 
 export type SendPhoneCodeResult =
-  /** `onScreen` only in test mode (`lib/phone-code/screen.ts`). */
-  | { ok: true; onScreen?: string }
-  | { ok: false; error: "off" | "rateLimited" | "notSent" };
+  /** `onScreen` only in test mode (`lib/phone-code/screen.ts`); `nextAt` — when the next one may be asked. */
+  | { ok: true; nextAt: Date | null; onScreen?: string }
+  | { ok: false; error: "off" | "notSent" }
+  | CodeRefused;
 
-/**
- * Makes a code for this account and number, and sends it. The limits come
- * first, the whole platform's day last, so a refused request spends none of it.
- */
+/** Makes a code for this account and number, and sends it — once the gate has let it through. */
 export async function sendPhoneCode(
   db: PrismaClient,
   input: SendPhoneCodeInput,
@@ -63,15 +68,15 @@ export async function sendPhoneCode(
   now: Date = new Date(),
 ): Promise<SendPhoneCodeResult> {
   if (!sender) return { ok: false, error: "off" };
-  const allowed = await checkRateLimits([
-    ...(input.ip ? [{ name: "phoneCodePerIp" as const, key: input.ip }] : []),
-    { name: "phoneCodePerUser", key: input.userId },
-    { name: "phoneCodePerUserDay", key: input.userId },
-    { name: "phoneCodePerPhone", key: input.phone },
-    { name: "phoneCodePerPhoneDay", key: input.phone },
-    { name: "phoneCodeTotalPerDay", key: "all" },
-  ]);
-  if (!allowed) return { ok: false, error: "rateLimited" };
+  let nextAt: Date | null = null;
+  if (input.turn) {
+    // Refused here is silent: the person was already answered.
+    if (!(await takeTurn(db, input.turn, input, now))) return { ok: false, error: "notSent" };
+  } else {
+    const asked = await askForCode(db, input, now);
+    if (!asked.ok) return asked;
+    nextAt = asked.nextAt;
+  }
 
   const code = String(randomInt(0, 10 ** PHONE_CODE.digits)).padStart(PHONE_CODE.digits, "0");
   const codeHash = await hashCode(code, randomBytes(16).toString("hex"));
@@ -89,9 +94,10 @@ export async function sendPhoneCode(
   const sent = await sender.send({ phone: input.phone, code, locale: input.locale, minutes: PHONE_CODE.minutes });
   if (sender.paid) await countSend(db, sent.ok, now).catch(logBestEffort("phone code count"));
   await db.phoneCode.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - DAY_MS) } } }).catch(logBestEffort("phone code prune"));
-  if (sent.ok) return sent.onScreen ? { ok: true, onScreen: sent.onScreen } : { ok: true };
+  if (sent.ok) return sent.onScreen ? { ok: true, nextAt, onScreen: sent.onScreen } : { ok: true, nextAt };
   // Nobody received it, so nobody may use it.
   await db.phoneCode.deleteMany({ where: { phone: input.phone, codeHash } });
+  await codeNotDelivered(db, input, now).catch(logBestEffort("phone code not delivered"));
   return { ok: false, error: "notSent" };
 }
 
@@ -127,7 +133,14 @@ export async function checkPhoneCode(
       })
     : [];
   const right = await matchesHash(input.code, live?.codeHash ?? `none:${"0".repeat(HASH_BYTES * 2)}`);
-  return live && right ? live : null;
+  if (!live || !right) return null;
+  await codeAnswered(db, input.phone);
+  return live;
+}
+
+/** Whether a code this account was sent can still be typed — so a refreshed page shows the field again. */
+export async function phoneCodeWaiting(db: Db, input: { phone: string; userId: string; purpose: PhoneCodePurpose }, now: Date = new Date()): Promise<boolean> {
+  return (await db.phoneCode.count({ where: { ...input, usedAt: null, expiresAt: { gt: now }, tries: { lt: PHONE_CODE.tries } } })) > 0;
 }
 
 /** Spends a right code: true for exactly one caller, however many hold it. */
@@ -144,18 +157,4 @@ export async function returnPhoneCode(db: Db, live: LivePhoneCode): Promise<void
 /** Removes a spent code — the number has no reason to stay. */
 export async function forgetPhoneCode(db: Db, live: LivePhoneCode): Promise<void> {
   await db.phoneCode.deleteMany({ where: live });
-}
-
-/** The console's figures: today, and the last 30 days (UTC). Counts only. */
-export async function phoneCodeCounts(
-  db: Db,
-  now: Date = new Date(),
-): Promise<{ today: number; month: number; failedMonth: number }> {
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const days = await db.phoneCodeDay.findMany({ where: { day: { gt: new Date(today.getTime() - 30 * DAY_MS), lte: today } } });
-  return {
-    today: days.find((row) => row.day.getTime() === today.getTime())?.sent ?? 0,
-    month: days.reduce((sum, row) => sum + row.sent, 0),
-    failedMonth: days.reduce((sum, row) => sum + row.failed, 0),
-  };
 }

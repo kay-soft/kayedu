@@ -5,6 +5,7 @@ import { MailCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { requestResetAction, resetByCodeAction } from "@/app/[locale]/(auth)/reset-actions";
+import { CodeWaitText, useSecondsLeft } from "@/components/auth/code-wait";
 import { PhoneCodeField } from "@/components/auth/phone-code-field";
 import { TestCodeBox } from "@/components/auth/test-code-box";
 import { TurnstileField } from "@/components/auth/turnstile-field";
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 import { formatPhone } from "@/lib/phone";
+import type { CodeWait } from "@/lib/phone-code/wait";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { IDLE_NEW_PASSWORD_STATE, IDLE_REQUEST_RESET_STATE, codeResetSchema, requestResetSchema } from "@/lib/validation/phone-code";
@@ -27,7 +29,9 @@ import { IDLE_NEW_PASSWORD_STATE, IDLE_REQUEST_RESET_STATE, codeResetSchema, req
  * Both steps of "Forgot password?" (GO2). The first asks for a phone or an
  * email, and answers the same way whether or not an account exists. By email
  * that is the end: the link does the rest. By phone the code and the new
- * password follow here.
+ * password follow here. FIX2: the wait before another code, and why, are the
+ * same words with and without an account; somebody who has a code already (the
+ * page was refreshed) goes on to type it.
  */
 type Way = "both" | "email" | "phone";
 type Props = { way: Way; turnstileKey: string | null };
@@ -40,6 +44,8 @@ function ForgotPasswordFormFields({ way, turnstileKey, onAgain }: Props & { onAg
   useDraftSaved(state.status ? state : null);
   const form = useKeptForm({ schema: requestResetSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   const error = form.error("contact");
+  const left = useSecondsLeft(state.wait);
+  const [typing, setTyping] = useState(false);
 
   if (state.status === "emailAsked") {
     return (
@@ -52,8 +58,8 @@ function ForgotPasswordFormFields({ way, turnstileKey, onAgain }: Props & { onAg
       </div>
     );
   }
-  if (state.status === "codeAsked" && state.phone) {
-    return <CodeStep phone={state.phone} onScreen={state.onScreen} onAgain={onAgain} />;
+  if ((state.status === "codeAsked" || typing) && state.phone) {
+    return <CodeStep phone={state.phone} onScreen={state.onScreen} wait={state.wait} onAgain={onAgain} />;
   }
 
   return (
@@ -75,20 +81,27 @@ function ForgotPasswordFormFields({ way, turnstileKey, onAgain }: Props & { onAg
           required
         />
       </Field>
+      <CodeWaitText wait={state.wait} left={left} />
       <TurnstileField siteKey={turnstileKey} action="reset" resetOn={state} />
       <SubmitButton className="w-full" pending={pending}>
         {t("submit")}
       </SubmitButton>
+      {state.wait && state.phone ? (
+        <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setTyping(true)}>
+          {t("haveCode")}
+        </Button>
+      ) : null}
     </form>
   );
 }
 
-function CodeStep({ phone, onScreen, onAgain }: { phone: string; onScreen?: string; onAgain: () => void }) {
+function CodeStep({ phone, onScreen, wait, onAgain }: { phone: string; onScreen?: string; wait?: CodeWait; onAgain: () => void }) {
   const t = useTranslations("Auth.forgot");
   const tFields = useTranslations("Auth.fields");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
   const [code, setCode] = useState("");
+  const left = useSecondsLeft(wait);
   const [state, formAction, pending] = useGuardedActionState(resetByCodeAction, IDLE_NEW_PASSWORD_STATE);
   const form = useKeptForm({ schema: codeResetSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   const fieldError = (name: string) => {
@@ -114,9 +127,15 @@ function CodeStep({ phone, onScreen, onAgain }: { phone: string; onScreen?: stri
           {t("save")}
         </SubmitButton>
       </form>
-      <Button type="button" variant="outline" className="h-11 w-full" onClick={onAgain}>
-        {t("again")}
-      </Button>
+      <div className="flex flex-col gap-3">
+        <CodeWaitText wait={wait} left={left} />
+        <Button type="button" variant="outline" className="h-11 w-full" onClick={onAgain} disabled={left > 0}>
+          {t("again")}
+        </Button>
+        <Button type="button" variant="ghost" className="h-11 w-full" onClick={onAgain}>
+          {t("another")}
+        </Button>
+      </div>
     </div>
   );
 }

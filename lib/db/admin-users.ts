@@ -25,13 +25,15 @@ import { PLATFORM_CENTER } from "./platform.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
 import { notify } from "./notifications.ts";
+import { clearCodeWaits } from "./phone-code-gate.ts";
 import { lockPhone } from "./phone-release.ts";
 import { SEARCH_ORDER_CAP, inIdOrder } from "./people-search.ts";
 
 /**
  * **The platform admin's accounts console (Y19, D-Y19)** — Users, one user's
  * page, Owners, the abuse watch, and the account-support writers: ban, unban,
- * sign out everywhere, a temporary password, releasing a phone (GO2), and
+ * sign out everywhere, a temporary password, releasing a phone (GO2), letting
+ * someone ask for a phone code again (FIX2), and
  * editing the platform name, contact phone, language and account grade.
  *
  * Every function starts by loading the acting user fresh and refusing
@@ -63,6 +65,8 @@ export const ADMIN_USER_AUDIT_ACTIONS = {
   temporaryPassword: "platform.user.temporaryPassword",
   // GO2 (D-GO2).
   phoneRelease: "platform.user.phone.release",
+  // FIX2 (D-FIX2-7).
+  codesClear: "platform.user.codes.clear",
 } as const;
 
 export { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS };
@@ -708,6 +712,34 @@ export async function releasePhone(
   });
 }
 
+/**
+ * **Let them ask again** (FIX2, D-FIX2-7): this account's number — the one it
+ * waits to confirm, else its own — may ask for a code now. Its waits, its stop
+ * and today's count, and the account's own count, start from nothing, once; the
+ * limits themselves are unchanged. Ids only in the audit row.
+ */
+export async function letUserAskAgain(
+  db: Db,
+  input: { actorUserId: string | null | undefined; userId: string },
+): Promise<AdminWriteResult<"forbidden" | "accountNotFound" | "noPhone">> {
+  return runInTransaction(db, async (tx): Promise<AdminWriteResult<"forbidden" | "accountNotFound" | "noPhone">> => {
+    if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false, error: "forbidden" };
+    const target = await tx.user.findUnique({ where: { id: input.userId }, select: { phone: true, pendingPhone: true } });
+    if (!target) return { ok: false, error: "accountNotFound" };
+    const phone = target.pendingPhone ?? target.phone;
+    if (!phone) return { ok: false, error: "noPhone" };
+    await clearCodeWaits(tx, { phone, userId: input.userId });
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: input.actorUserId!,
+      action: ADMIN_USER_AUDIT_ACTIONS.codesClear,
+      entityType: "User",
+      entityId: input.userId,
+    });
+    return { ok: true };
+  });
+}
+
 /** **Unban**: clears the three ban columns and audits `platform.user.unban`. The person signs in again as usual. */
 export async function unbanUser(
   db: Db,
@@ -831,15 +863,19 @@ export type AdminProfileInput = {
 export async function updateUserByAdmin(
   db: Db,
   input: { actorUserId: string | null | undefined; userId: string; profile: AdminProfileInput },
-): Promise<{ ok: true; changed: string[] } | { ok: false; error: "forbidden" | "accountNotFound" }> {
+): Promise<{ ok: true; changed: string[] } | { ok: false; error: "forbidden" | "accountNotFound" | "privateStudent" }> {
   return runInTransaction(db, async (tx) => {
     if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false as const, error: "forbidden" as const };
     const current = await tx.user.findUnique({
       where: { id: input.userId },
-      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, contactPhone: true, locale: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, contactPhone: true, locale: true, authId: true },
     });
     if (!current) return { ok: false as const, error: "accountNotFound" as const };
     const next = input.profile;
+    // ADD6 (D-ADD6-3): the person behind a teacher's private student has no contact until they have a login — the database refuses it too.
+    if (next.contactPhone && !current.authId && (await tx.studentProfile.count({ where: { userId: input.userId, privateAt: { not: null } } })) > 0) {
+      return { ok: false as const, error: "privateStudent" as const };
+    }
     // Z12: the Arabic name counts as a change only when the form sent it (a gate may not).
     const changed = (["firstName", "lastName", "firstNameAr", "lastNameAr", "contactPhone", "locale"] as const).filter(
       (field) => next[field] !== undefined && (current[field] ?? null) !== (next[field] ?? null),

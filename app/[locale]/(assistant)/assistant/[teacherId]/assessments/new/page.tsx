@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { assistantAssessmentBranches, withinAssistantFloor, type AssistantAssessmentBranch } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/scope";
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
 import { examSessionOptions, sessionWhen } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
+import { namedEntrySessions } from "@/app/[locale]/(teacher)/teacher/assessments/entry-sessions";
 import { newPayload } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
@@ -85,6 +86,7 @@ export default async function AssistantNewAssessmentPage({
     const zone = sessionZone(session, entry.zone);
     const { deadline, basis } = await homeworkDeadlineFor(prisma, entry.branch.centerId, { ...session, classGroupId: session.classGroupId! }, entry.zone);
     const label = sessionDisplayName(locale, { classGroup: session.classGroup });
+    const entrySessions = entry.readOnly ? undefined : await namedEntrySessions(entry.branch.centerId, session.classGroupId!, zone, locale, now);
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -111,6 +113,7 @@ export default async function AssistantNewAssessmentPage({
             todayIso={dateKey(todayInTimezone(zone, now))}
             deadlineBasis={basis}
             initial={newPayload("HOMEWORK", deadline, zone)}
+            entrySessions={entrySessions}
             surface={surface}
           />
         )}
@@ -134,6 +137,7 @@ export default async function AssistantNewAssessmentPage({
     const linked = query.session ? await findClassSessionForExam(prisma, entry.teacher, classGroup.id, query.session) : null;
     if (query.session && (!linked || !withinAssistantFloor(entry, linked.date))) notFound();
     const zone = linked ? sessionZone(linked, entry.zone) : entry.zone;
+    const entrySessions = entry.readOnly ? undefined : await namedEntrySessions(entry.branch.centerId, classGroup.id, zone, locale, now);
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -160,6 +164,7 @@ export default async function AssistantNewAssessmentPage({
             nowMs={now.getTime()}
             todayIso={dateKey(todayInTimezone(zone, now))}
             initial={newPayload("EXAM", null, zone)}
+            entrySessions={entrySessions}
             surface={surface}
           />
         )}

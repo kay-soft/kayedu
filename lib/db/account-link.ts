@@ -16,9 +16,11 @@ import { dedupeKeys } from "../notifications/kinds.ts";
 import { bindInvitesToRecords } from "./family-access.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
+import { numbersOfLogin } from "./login-numbers.ts";
 import { lockStudent } from "./parents.ts";
 import { checkPhoneCode, forgetPhoneCode, spendPhoneCode, type LivePhoneCode } from "./phone-codes.ts";
 import { lockPhone } from "./phone-release.ts";
+import { privateNumbersWith } from "./private-door.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -477,10 +479,10 @@ async function giveNumber(
   return { ok: true, userId, linked: false };
 }
 
-/** Whether a branch this student is linked to has another number for them, or none (D-GO3-9). */
+/** Whether a branch this student is linked to has another number for them, or none (D-GO3-9) — never one where they are a teacher's private student (ADD7). */
 async function otherNumberOnFile(db: Db, userId: string, phone: string): Promise<boolean> {
   const record = await db.studentProfile.findFirst({
-    where: { userId, active: true, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
+    where: { userId, active: true, privateAt: null, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
     select: { id: true },
   });
   return record !== null;
@@ -602,15 +604,25 @@ export async function personReachesBeyond(db: Db, userId: string, centerId: stri
  * "Linked account: <email/phone>" on a student's or teacher's page — the login's
  * own contact. GO3 (D-GO3-9): its phone only while it is the one this branch
  * already has, so a number the student changed and did not send stays theirs.
+ * ADD6 (D-ADD6-3): of a teacher's private student the branch learns that an
+ * account is linked, and never its email or phone (`contactHidden`). ADD7 (D-ADD7-15):
+ * nor when they were linked while private and the branch wrote a number of its own
+ * later (`accountHidden`): a contact it typed does not show it the login's.
  */
-export type LinkedAccountSummary = { linked: false } | { linked: true; email: string | null; phone: string | null };
+export type LinkedAccountSummary =
+  | { linked: false }
+  | { linked: true; email: string | null; phone: string | null; contactHidden?: true };
 
 export function linkedAccountOf(record: {
   phone: string | null;
+  /** Of a student's record; a teacher's has none. */
+  privateAt?: Date | null;
+  accountHidden?: boolean;
   user: { authId: string | null; email: string | null; phone: string | null };
 }): LinkedAccountSummary {
   const { user } = record;
   if (!user.authId) return { linked: false };
+  if (record.privateAt || record.accountHidden) return { linked: true, email: null, phone: null, contactHidden: true };
   return { linked: true, email: user.email, phone: user.phone === record.phone ? user.phone : null };
 }
 
@@ -618,8 +630,26 @@ export type AccountLinkResult =
   | { ok: true; userId: string }
   | {
       ok: false;
-      error: "notFound" | "notLinked" | "alreadyLinked" | "usedElsewhere" | "recordElsewhere" | "accountNotFound" | "accountInUse" | "sameAccount";
+      error:
+        | "notFound"
+        | "notLinked"
+        | "alreadyLinked"
+        | "usedElsewhere"
+        | "recordElsewhere"
+        | "accountNotFound"
+        | "accountInUse"
+        | "sameAccount"
+        | "privateStudent";
     };
+
+/**
+ * ADD6 (D-ADD6-3): the person behind a teacher's private student here. Staff do
+ * not link an account to them: to do it they would type a contact of the
+ * student, and what the app answers would tell them whose it is.
+ */
+export async function isPrivateStudentHere(db: Db, centerId: string, userId: string): Promise<boolean> {
+  return (await db.studentProfile.count({ where: { centerId, userId, privateAt: { not: null } } })) > 0;
+}
 
 /**
  * **Unlink** (decision 4): the login leaves the person and becomes a new,
@@ -650,6 +680,8 @@ export async function unlinkAccount(
     if (await personReachesBeyond(tx, person.id, params.centerId)) return { ok: false, error: "usedElsewhere" } as const;
     // GO3B: whoever could invite leaves with the login — their parents keep this record, and no later one.
     await bindInvitesToRecords(tx, person.id, new Date());
+    // ADD6 (D-ADD6-3): behind a teacher's private student no contact stays, so the other two numbers go with the login too.
+    const numbers = (await isPrivateStudentHere(tx, params.centerId, person.id)) ? await numbersOfLogin(tx, person.id) : null;
 
     const detached = await tx.user.updateMany({
       where: { id: person.id, authId: person.authId },
@@ -674,6 +706,7 @@ export async function unlinkAccount(
         signupIntent: null,
         alsoStudiesAt: null,
         phoneShareAskAt: null,
+        ...numbers?.taken,
       },
     });
     if (detached.count !== 1) return { ok: false, error: "notLinked" } as const;
@@ -700,6 +733,7 @@ export async function unlinkAccount(
         declaredUnder15: person.declaredUnder15,
         signupIntent: person.signupIntent,
         alsoStudiesAt: person.alsoStudiesAt,
+        ...numbers?.kept,
       },
     });
     await tx.phoneAnswer.updateMany({ where: { userId: person.id }, data: { userId: account.id } });
@@ -738,8 +772,17 @@ async function closeQuestionsHere(
     phone: record.phone!,
     phoneWrittenAt: record.phoneWrittenAt,
   });
+  // ADD7: the login's own number may be one a teacher typed for this very student: that question is closed as well.
+  const account = await tx.user.findUnique({ where: { id: accountUserId }, select: { phone: true, pendingPhone: true } });
+  const typed = (
+    await Promise.all([...new Set([account?.phone, account?.pendingPhone])].flatMap((phone) => (phone ? [privateNumbersWith(tx, phone, { fields: ["phone"], centerId, asking: false }).then((rows) => rows.map((row) => ({ ...row, phone })))] : [])))
+  ).flat();
+  const theirs = typed.length > 0 ? await tx.studentProfile.findMany({ where: { centerId, userId: recordUserId, id: { in: typed.map((number) => number.studentProfileId) } }, select: { id: true } }) : [];
   await tx.phoneAnswer.createMany({
     data: [
+      ...typed
+        .filter((number) => theirs.some((record) => record.id === number.studentProfileId))
+        .map((number) => ({ ...answer({ phone: number.phone, phoneWrittenAt: number.writtenAt }), studentProfileId: number.studentProfileId })),
       ...profiles.map((record) => ({ ...answer(record), studentProfileId: record.id })),
       ...memberships.map((record) => ({ ...answer(record), membershipId: record.id })),
     ],
@@ -799,6 +842,7 @@ export async function linkAccountByHand(
     });
     if (!person) return { ok: false, error: "notFound" } as const;
     if (person.authId) return { ok: false, error: "alreadyLinked" } as const;
+    if (await isPrivateStudentHere(tx, params.centerId, person.id)) return { ok: false, error: "privateStudent" } as const;
     // UI1 (D-UI1-9): the login would open everything this person holds, so a
     // branch gives one only to a person who is nobody else's — the rule Unlink
     // already follows — and never a teacher's through their student record.
@@ -816,6 +860,8 @@ export async function linkAccountByHand(
     if (await accountIsSomeone(tx, account.id)) return { ok: false, error: "accountInUse" } as const;
 
     if (!(await moveLogin(tx, account, person))) return { ok: false, error: "accountNotFound" } as const;
+    // ADD7 (D-ADD7-15): staff typed this login's own phone or email: there is nothing left to hide of it.
+    if (params.relation === "student") await tx.studentProfile.updateMany({ where: { centerId: params.centerId, userId: person.id }, data: { accountHidden: false } });
     // BUG3 (note 13): this branch's record fills the study details the account left empty.
     const record = await tx.studentProfile.findUnique({
       where: { userId_centerId: { userId: person.id, centerId: params.centerId } },

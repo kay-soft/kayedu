@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPreview } from "@/components/center/id-card-preview";
+import { PrivateContactNote } from "@/components/center/private-student";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { DetailRow } from "@/components/shared/field";
 import { Ltr } from "@/components/shared/ltr";
@@ -10,7 +11,9 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { classDisplayName, sessionLabelParts } from "@/lib/session-label";
+import { prisma } from "@/lib/db/client";
 import { studentCardSvg } from "@/lib/db/id-cards";
+import { privateStudentOf } from "@/lib/db/private-label";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -40,7 +43,10 @@ export default async function StudentPaperPrintPage({
   const t = await getTranslations("Students");
   const tCommon = await getTranslations("Settings.common");
 
-  const enrollments = await db.enrollments.listForStudent(student.id);
+  const [enrollments, privateOf] = await Promise.all([
+    db.enrollments.listForStudent(student.id),
+    student.privateAt ? privateStudentOf(prisma, ctx.center.id, student.id, locale) : null,
+  ]);
   const svg = await studentCardSvg(ctx, student, {
     dir: locale === "ar" ? "rtl" : "ltr",
     codeLabel: t("card.codeLabel"),
@@ -87,18 +93,22 @@ export default async function StudentPaperPrintPage({
                 label={t("fields.grade")}
                 value={sessionLabelParts(locale, student).gradeName ?? tCommon("none")}
               />
-              <DetailRow
-                stacked
-                label={t("fields.phone")}
-                value={student.phone}
-                phone
-              />
-              <DetailRow
-                stacked
-                label={t("fields.email")}
-                value={student.email}
-                ltr
-              />
+              {privateOf ? null : (
+                <>
+                  <DetailRow
+                    stacked
+                    label={t("fields.phone")}
+                    value={student.phone}
+                    phone
+                  />
+                  <DetailRow
+                    stacked
+                    label={t("fields.email")}
+                    value={student.email}
+                    ltr
+                  />
+                </>
+              )}
               <DetailRow
                 stacked
                 label={tCommon("status")}
@@ -111,25 +121,32 @@ export default async function StudentPaperPrintPage({
             <h3 className="text-sm font-semibold text-text-primary">
               {t("parentTitle")}
             </h3>
-            <div className="mt-2">
-              <DetailRow
-                stacked
-                label={t("fields.parentName")}
-                value={displayName(parentNameFields(student), locale)}
-              />
-              <DetailRow
-                stacked
-                label={t("fields.parentPhone")}
-                value={student.parentPhone}
-                phone
-              />
-              <DetailRow
-                stacked
-                label={t("fields.parentAltPhone")}
-                value={student.parentAltPhone}
-                phone
-              />
-            </div>
+            {/* ADD6 (D-ADD6-4): a teacher's private student has no contact here. */}
+            {privateOf ? (
+              <p className="mt-2 text-sm text-text-secondary">
+                <PrivateContactNote teachers={privateOf.teachers} />
+              </p>
+            ) : (
+              <div className="mt-2">
+                <DetailRow
+                  stacked
+                  label={t("fields.parentName")}
+                  value={displayName(parentNameFields(student), locale)}
+                />
+                <DetailRow
+                  stacked
+                  label={t("fields.parentPhone")}
+                  value={student.parentPhone}
+                  phone
+                />
+                <DetailRow
+                  stacked
+                  label={t("fields.parentAltPhone")}
+                  value={student.parentAltPhone}
+                  phone
+                />
+              </div>
+            )}
           </section>
         </div>
 

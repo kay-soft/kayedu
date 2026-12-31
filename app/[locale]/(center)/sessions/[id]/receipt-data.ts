@@ -3,6 +3,7 @@ import type { AttendanceStatus, SessionCloseMode, WorkbookKind } from "@prisma/c
 
 import { prisma } from "@/lib/db/client";
 import {
+  sessionReceiptFastNames,
   sessionReceiptLines,
   sessionReceiptStudents,
   sessionReceiptTotals,
@@ -167,10 +168,15 @@ export type ReceiptStudent = {
   methodCorrected: boolean;
 };
 
+/** ADD8 (D-ADD8-5) — someone who came by a name alone: name · paid · how. They came, so no status. */
+export type ReceiptFastName = Pick<ReceiptStudent, "attendeeId" | "name" | "paid" | "method" | "methodCorrected">;
+
 export type SessionReceiptView = {
   totals: SessionReceiptTotals;
   /** AA7 — everyone on the roster, by name. */
   students: ReceiptStudent[];
+  /** ADD8 — the group "Fast attendance", in the order typed. Their money is in the totals. */
+  fastNames: ReceiptFastName[];
   /**
    * Z5 (D-Z05 item 3) — the summary's "attended / expected": attended is
    * Present + Late; expected is who the class expects at this session (Z4's
@@ -216,7 +222,7 @@ export async function loadSessionReceiptView(
 ): Promise<SessionReceiptView> {
   // Z12 (D-Z12): names in the page's language — the receipt and both prints.
   const locale = await getLocale();
-  const [totals, closure, changes, lines, workbookLines, workbookTotals, students, expected] = await Promise.all([
+  const [totals, closure, changes, lines, workbookLines, workbookTotals, students, expected, fastNames] = await Promise.all([
     sessionReceiptTotals(prisma, centerId, session.id),
     sessionClosure(prisma, centerId, session),
     sessionChangeLog(prisma, centerId, session.id),
@@ -225,6 +231,7 @@ export async function loadSessionReceiptView(
     sessionWorkbookTotals(prisma, centerId, session.id),
     sessionReceiptStudents(prisma, centerId, session.id, session.closedAt !== null),
     expectedCountsForSessions(prisma, centerId, [session], centreZone),
+    sessionReceiptFastNames(prisma, centerId, session.id),
   ]);
 
   return {
@@ -240,6 +247,7 @@ export async function loadSessionReceiptView(
         methodCorrected: row.methodCorrected,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
+    fastNames: fastNames.map((row) => ({ ...row, name: displayName(row.name, locale) })),
     attendance: {
       attended: totals.presentCount + totals.lateCount,
       expected: session.classGroupId ? (expected.get(session.id) ?? 0) : null,

@@ -4,7 +4,7 @@ import { getLocale } from "next-intl/server";
 import { AreaMessages } from "@/components/shell/area-messages";
 import { isCenterStaffRole } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
-import { getUserCenterRelations } from "@/lib/auth/tenant";
+import { getParentChildren, getUserCenterRelations } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { redirect } from "@/lib/i18n/navigation";
@@ -28,6 +28,8 @@ import { ROUTES } from "@/lib/routes";
  * workspace-only teacher has none; the receipt resolves the workspace itself.
  * D-SUB-7: a platform admin prints KayEdu's own receipts, and may have no
  * branch at all; that page asks for the platform admin itself.
+ * ADD4 (D-ADD4-8): a parent with a child to read prints that child's report,
+ * and nothing else: every other page here asks for its own role.
  */
 export default async function PrintLayout({
   children,
@@ -41,7 +43,9 @@ export default async function PrintLayout({
   const printable = relations.some((relation) =>
     relation.roles.some((role) => role === "TEACHER" || isCenterStaffRole(role)),
   );
-  if (!printable && !user!.isPlatformAdmin && !(await ownsAnyWorkspace(prisma, user!.id))) redirect({ href: "/", locale });
+  if (!printable && !user!.isPlatformAdmin && !(await ownsAnyWorkspace(prisma, user!.id)) && (await getParentChildren(user!.id)).options.length === 0) {
+    redirect({ href: "/", locale });
+  }
 
   return (
     // AA3: what is on this page is what comes out on paper, so it stays light in dark mode.

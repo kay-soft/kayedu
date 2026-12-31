@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
+import { classLinkStudy, joinClassByLink } from "@/lib/db/private-join-links";
 import { joinThroughLink, type JoinChoice } from "@/lib/db/workspace-join-links";
 import { ROUTES } from "@/lib/routes";
+import { joinStudy } from "@/lib/student-study";
+import { joinClassSchema, type JoinClassState } from "@/lib/validation/private-students";
 import { joinLinkRegisterSchema, type JoinLinkState } from "@/lib/validation/workspace-join-links";
 
 /**
@@ -32,4 +35,28 @@ export async function registerThroughLinkAction(_state: JoinLinkState, formData:
   revalidatePath(`/${locale}${ROUTES.studentCalendar}`);
   revalidatePath(`/${locale}`, "layout");
   return { status: result.outcome };
+}
+
+/**
+ * ADD6 (D-ADD6-8) — **Join** a teacher's class at a branch by their link. The
+ * account is the session's; every rule lives in `lib/db/private-join-links.ts`,
+ * inside its own transaction. Another grade or system than the student's is asked
+ * about once, as for every join (BUG3).
+ */
+export async function joinClassByLinkAction(_state: JoinClassState, formData: FormData): Promise<JoinClassState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "signInRequired" };
+  const parsed = joinClassSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "invalidLink" };
+  const { locale, token, studyOk } = parsed.data;
+  const opened = await classLinkStudy(prisma, token);
+  if (!opened) return { error: "invalidLink" };
+  if (!studyOk) {
+    const study = await joinStudy(opened.centerId, opened.target, "class");
+    if (study.length > 0) return { error: "studyMismatch", study };
+  }
+  const result = await joinClassByLink(prisma, { userId: user.id, token });
+  if (!result.ok) return { error: result.error };
+  revalidatePath(`/${locale}`, "layout");
+  return { status: "joined", href: ROUTES.studentClass(opened.centerId, opened.classGroupId) };
 }

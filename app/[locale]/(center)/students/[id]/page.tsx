@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
-import { IdCard, Printer, ShieldOff, Users } from "lucide-react";
+import { FileText, IdCard, Printer, ShieldOff, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
+import { ContactHistoryCard } from "@/app/[locale]/(center)/students/[id]/contact-history-card";
 import { GuardianConsentCard } from "@/app/[locale]/(center)/students/[id]/guardian-consent-card";
 import { NewNumberCard } from "@/app/[locale]/(center)/students/[id]/new-number-card";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
@@ -16,9 +17,12 @@ import { deleteStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
 import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
+import { CenterNumberButton } from "@/components/center/center-number";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
+import { PrivateContactNote, SameNameBadge } from "@/components/center/private-student";
 import { StudentFactsLine } from "@/components/center/student-facts-line";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
@@ -42,11 +46,13 @@ import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
 import { actorNames } from "@/lib/db/payments";
+import { byUnnamedParent, privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
 import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
 import { waitingNewNumber } from "@/lib/db/student-phone";
 import { idCardGeneratedAt } from "@/lib/db/storage";
+import { listContacts } from "@/lib/db/student-contact";
 import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -91,12 +97,13 @@ export default async function StudentDetailPage({
   const tEnrol = await getTranslations("Students.enrol");
   const tTeachers = await getTranslations("Teachers");
   const tFamily = await getTranslations("Family.branch");
+  const tReport = await getTranslations("StudentReport");
 
   const hasStorage = storageConfigured();
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts, privateOf, sameName] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -115,6 +122,11 @@ export default async function StudentDetailPage({
       // GO3 (D-GO3-9): a number the student confirmed and sent to this branch.
       waitingNewNumber(prisma, { centerId: ctx.center.id, studentProfileId: student.id }),
       parentCodeSlipTexts(),
+      // ADD3 (D-ADD3-4): when the branch called or wrote, for whoever may follow up.
+      ctxCan(ctx, "student.followUp") ? listContacts(prisma, ctx.center.id, student.id) : null,
+      // ADD6 (D-ADD6-4): a teacher's private student — whose; and another student here with this name and grade.
+      student.privateAt ? privateStudentOf(prisma, ctx.center.id, student.id, locale) : null,
+      sameNameAmong(prisma, ctx.center.id, [student.id]),
     ]);
 
   // A TEACHER block names the teacher by their User id; a CLASS block names
@@ -196,10 +208,14 @@ export default async function StudentDetailPage({
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
 
   // GO1: who recorded or confirmed the guardian's consent — this branch's own
-  // name for a staff member, the account's name for a parent.
-  const consentBy = student.guardianConsentByUserId
-    ? (await actorNames(prisma, ctx.center.id, [student.guardianConsentByUserId])).get(student.guardianConsentByUserId)
-    : undefined;
+  // name for a staff member, the account's name for a parent. ADD3: and who made each contact.
+  const people = await actorNames(prisma, ctx.center.id, [
+    ...new Set([...(student.guardianConsentByUserId ? [student.guardianConsentByUserId] : []), ...(contacts ?? []).map((row) => row.contactedBy)]),
+  ]);
+  // ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): a parent the branch does not know by name is not named here either.
+  const consent = student.guardianConsentByUserId && student.guardianConsentAt ? { id: student.id, actorUserId: student.guardianConsentByUserId, studentProfileId: student.id, at: student.guardianConsentAt } : null;
+  const consentUnnamed = consent !== null && (await byUnnamedParent(prisma, ctx.center.id, [consent])).size > 0;
+  const consentBy = consent && !consentUnnamed ? people.get(consent.actorUserId) : undefined;
 
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
@@ -243,8 +259,10 @@ export default async function StudentDetailPage({
                 system: systemLabel,
                 phone: student.phone ? formatPhone(student.phone) : null,
                 linked: student.user.authId !== null,
+                ...(privateOf ? { privateOf: privateOf.teachers } : {}),
               }}
             />
+            {sameName.has(student.id) ? <SameNameBadge /> : null}
             {accountDiffers && accountGradeLabel ? (
               <AccountGradeMismatch
                 studentProfileId={student.id}
@@ -256,6 +274,15 @@ export default async function StudentDetailPage({
         }
         action={
           <ActionBar inHeader>
+            {/* ADD6: the teacher contacts their private student, not the branch. ADD7: until the branch has a number of its own. */}
+            {privateOf ? <CenterNumberButton student={{ studentProfileId: student.id, name: personName }} className="w-full sm:w-auto" /> : <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />}
+            {/* ADD4 (D-ADD4-1): not from KayEdu's support mode, which hands no paper to a parent. Opening it is written down, so it is not fetched ahead. */}
+            {ctx.support ? null : (
+              <LinkButton href={ROUTES.centerStudentReport(student.id)} prefetch={false} className="w-full sm:w-auto">
+                <FileText className="size-4" aria-hidden />
+                {tReport("open")}
+              </LinkButton>
+            )}
             <LinkButton href={ROUTES.centerStudentCard(student.id)} className="w-full sm:w-auto">
               <IdCard className="size-4" aria-hidden />
               {t("card.printCard")}
@@ -279,6 +306,7 @@ export default async function StudentDetailPage({
               <StudentProfileForm
                 studentProfileId={student.id}
                 name={localPersonName(student, student.user)}
+                privateOf={privateOf?.teachers}
                 contact={{
                   email: student.email ?? "",
                   phone: student.phone ?? "",
@@ -445,11 +473,32 @@ export default async function StudentDetailPage({
               description={t("parentDescription")}
               contentClassName="gap-0"
             >
-              <DetailRow label={t("fields.parentName")} value={parentName} />
-              <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
-              <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
+              {privateOf ? (
+                <p className="pb-2 text-sm text-text-secondary">
+                  <PrivateContactNote teachers={privateOf.teachers} />
+                </p>
+              ) : (
+                <>
+                  <DetailRow label={t("fields.parentName")} value={parentName} />
+                  <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
+                  <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
+                </>
+              )}
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
             </DetailCard>
+
+            {/* ADD3 (D-ADD3-4): the branch's own notes about its calls. Never a student's, a parent's or a teacher's to read. */}
+            {contacts && (!privateOf || contacts.length > 0) ? (
+              <ContactHistoryCard
+                canMark={!privateOf}
+                studentProfileId={student.id}
+                name={personName}
+                contacts={contacts}
+                by={people}
+                locale={locale}
+                timeZone={centreTimeZone(ctx.settings)}
+              />
+            ) : null}
 
             {/* GO1 (D-GO1-7): recorded only — nothing on this page waits for it. */}
             <DetailCard title={t("consent.title")} description={t("consent.description")}>
@@ -479,6 +528,7 @@ export default async function StudentDetailPage({
                 recordId={student.id}
                 account={linkedAccountOf(student)}
                 canManage
+                canLink={!privateOf}
               />
             </DetailCard>
 
@@ -550,14 +600,14 @@ async function ParentAccessCard({
         <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />
       ) : (
         <ul className="flex flex-col gap-2">
-          {access.links.map((link) => {
-            const parentName = displayName(parentNameFields(link), locale);
+          {access.links.map((link, index) => {
+            const parentName = link.named ? displayName(parentNameFields(link), locale) : t("unnamed", { number: formatNumber(index + 1, locale) });
             return (
               <li key={link.id} className="flex flex-col gap-3 rounded-xl border border-border p-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="text-sm font-medium break-words text-text-primary">{parentName}</p>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-                    <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge>
+                    {link.origin ? <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge> : null}
                     <span>{t("since", { date: formatDate(link.since, locale) })}</span>
                   </div>
                   {link.declaredParent ? (
@@ -574,6 +624,8 @@ async function ParentAccessCard({
           })}
         </ul>
       )}
+
+      {access.links.some((link) => !link.named) ? <p className="text-xs text-text-secondary">{t("unnamedHint")}</p> : null}
 
       <p className="text-xs text-text-secondary">
         {t(access.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", {

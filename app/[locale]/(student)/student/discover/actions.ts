@@ -11,6 +11,7 @@ import { reserveOrEnroll } from "@/lib/db/reservations";
 import { formatDate } from "@/lib/format";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -41,7 +42,7 @@ export async function reserveClassAction(
   if (!parsed.success) {
     return { error: Object.values(fieldErrorsFrom(parsed.error))[0] ?? "notFound" };
   }
-  const { locale, centerId, classGroupId, studyOk } = parsed.data;
+  const { locale, centerId, classGroupId, studyOk, numberOk } = parsed.data;
 
   // D-18 (SEC-26): per account and per client IP, in the shared store; the
   // per-account caps on what is held live in `reserveOrEnroll` itself.
@@ -57,14 +58,18 @@ export async function reserveClassAction(
 
   // BUG3 (note 12): another grade or system than theirs — asked here too, for a
   // page left open or a direct call. It warns; "Continue anyway" goes on.
-  if (!studyOk) {
+  // ADD7 (D-ADD7-15): and, for a teacher's private student, that their own number goes
+  // to the branch with it. Both are asked at once, so one confirmation answers both.
+  if (!studyOk || !numberOk) {
     const target = await classStudyTarget(prisma, centerId, classGroupId);
-    const study = target ? await joinStudy(centerId, target, "class") : [];
-    if (study.length > 0) return { error: "studyMismatch", study };
+    const study = target && !studyOk ? await joinStudy(centerId, target, "class") : [];
+    const number = target && !numberOk ? await joinNumber(centerId, target.teacherUserId) : undefined;
+    if (study.length > 0) return { error: "studyMismatch", study, number };
+    if (number) return { error: "numberAsk", number };
   }
 
   const result = await runInTransaction(prisma, (tx) =>
-    reserveOrEnroll(tx, { centerId, classGroupId, studentUserId: user.id }),
+    reserveOrEnroll(tx, { centerId, classGroupId, studentUserId: user.id, numberOk }),
   );
 
   if (!result.ok) {

@@ -6,6 +6,8 @@ import { auditCategoryWhere, BRANCH_TRAIL_WHERE, type AuditCategory } from "../a
 import { isKayEduAction } from "../audit-sentence.ts";
 import { methodCorrectionViews } from "./method-corrections.ts";
 import { actorNames } from "./payments.ts";
+import { byUnnamedParent } from "./private-label.ts";
+import { FAST_NAME_SELECT, whoName } from "../fast-name.ts";
 import { englishName, localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
@@ -74,6 +76,8 @@ export type AuditEntry = {
   actorName: Name | null;
   /** BUG4 (D-BUG4-13): KayEdu's own decision about the branch — never which person there. */
   byKayEdu: boolean;
+  /** ADD6 (D-ADD6-3): a parent of a teacher's private student, whom the branch is not told the name of. */
+  byParent: boolean;
   viaAssistant: boolean;
   /** The person the row is about (the paying student; the paid teacher). */
   subjectName: Name | null;
@@ -167,6 +171,7 @@ export async function loadAuditFeed(
             voidReason: true,
             discountReason: true,
             studentProfile: { select: studentSelect },
+            fastName: FAST_NAME_SELECT,
           },
         })
       : [],
@@ -218,6 +223,16 @@ export async function loadAuditFeed(
       ...workbookTeacherIds,
     ]),
   ]);
+  const recordOf = (row: { entityType: string; entityId: string }, after: Record<string, unknown> | null) =>
+    row.entityType === "StudentProfile" ? row.entityId : str(after?.studentProfileId);
+  const parentDeeds = await byUnnamedParent(
+    db,
+    centerId,
+    parsed.flatMap(({ row, after }) => {
+      const studentProfileId = recordOf(row, after);
+      return row.actorUserId && studentProfileId ? [{ id: row.id, actorUserId: row.actorUserId, studentProfileId, at: row.createdAt }] : [];
+    }),
+  );
   const student = (
     profile: (Parameters<typeof localPersonName>[0] & { user: Parameters<typeof localPersonName>[1] }) | null | undefined,
   ): Name | null => (profile ? localPersonName(profile, profile.user) : null);
@@ -246,20 +261,24 @@ export async function loadAuditFeed(
     const shown = row.onBehalfOfUserId ?? row.actorUserId;
     // An actor the branch may not be told the name of is KayEdu's (`actorNames`).
     const byKayEdu = isKayEduAction(row.action) || (shown !== null && !people.has(shown));
+    const byParent = !byKayEdu && parentDeeds.has(row.id);
     return {
       id: row.id,
       action: row.action,
       entityType: row.entityType,
       entityId: row.entityId,
       createdAt: row.createdAt,
-      actorName: shown && !byKayEdu ? (people.get(shown) ?? null) : null,
+      actorName: shown && !byKayEdu && !byParent ? (people.get(shown) ?? null) : null,
       byKayEdu,
+      byParent,
       viaAssistant: row.onBehalfOfUserId !== null,
       subjectName: settlement
         ? people.get(settlement.teacherId) ?? null
         : workbookTeacherId
           ? people.get(workbookTeacherId) ?? null
-          : student(payment?.studentProfile ?? change?.studentProfile ?? workbookSale?.studentProfile),
+          : payment
+            ? whoName(payment)
+            : student(change?.studentProfile ?? workbookSale?.studentProfile),
       amount:
         payment?.amount ??
         expense?.amount ??
@@ -313,7 +332,7 @@ export type UnpaidCheckIn = {
 
 /**
  * PRESENT/LATE attendees with no payment standing (SEC-07: "a present-but-
- * unpaid student is flagged nowhere"), newest session first, never older
+ * unpaid student is flagged nowhere"; ADD8: a fast name too), newest session first, never older
  * than `floor` (the visibility window — `null` only for a platform admin).
  */
 export async function loadUnpaidCheckIns(
@@ -325,7 +344,6 @@ export async function loadUnpaidCheckIns(
   const where: Prisma.SessionAttendeeWhereInput = {
     centerId,
     attendanceStatus: { in: ["PRESENT", "LATE"] },
-    studentProfileId: { not: null },
     // T5 — "standing" = neither voided nor refunded: a refund resets the
     // student on a live session, so one re-checked-in and not yet re-paid is unpaid.
     payments: { none: { voided: false, refunded: false } },
@@ -345,6 +363,7 @@ export async function loadUnpaidCheckIns(
         recordedAt: true,
         session: { select: { date: true } },
         studentProfile: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } } },
+        fastName: FAST_NAME_SELECT,
       },
     }),
     db.sessionAttendee.count({ where }),
@@ -356,7 +375,7 @@ export async function loadUnpaidCheckIns(
       attendeeId: row.id,
       sessionId: row.sessionId,
       sessionDate: row.session.date,
-      studentName: localPersonName(row.studentProfile, row.studentProfile?.user),
+      studentName: whoName(row),
       status: row.attendanceStatus === "LATE" ? "LATE" : "PRESENT",
       recordedByName: recorders.get(row.recordedBy) ?? null,
       recordedAt: row.recordedAt,

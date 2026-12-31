@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { updateStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { ContactFields, type ContactValues } from "@/components/center/contact-fields";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
+import { PrivateContactNote } from "@/components/center/private-student";
 import { WhoseNumber } from "@/components/center/whose-number";
 import {
   EducationSystemField,
@@ -50,9 +51,12 @@ function StudentProfileFormFields({
   grades,
   systems,
   noneLabel,
+  privateOf,
 }: {
   studentProfileId: string;
   name: PersonValues;
+  /** ADD6 (D-ADD6-4): a teacher's private student: the names, grade and system are the branch's to correct; the rest is the teacher's. */
+  privateOf?: string[];
   contact: ContactValues;
   student: StudentValues;
   grades: GradeOption[];
@@ -86,6 +90,7 @@ function StudentProfileFormFields({
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      {privateOf ? <input type="hidden" name="contactHidden" value="true" /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "saved" ? (
@@ -94,25 +99,31 @@ function StudentProfileFormFields({
 
       <FormGroup
         title={tSections("person")}
-        description={t("centerSectionDescription")}
+        description={privateOf ? undefined : t("centerSectionDescription")}
       >
         <PersonFields
           idPrefix={idPrefix}
           values={name}
           fieldErrors={fieldErrors}
         />
-        <ContactFields
-          idPrefix={idPrefix}
-          values={contact}
-          fieldErrors={fieldErrors}
-          phoneHint={t("phoneChange.hint")}
-          phoneError={
-            fieldErrors?.phone === "tooManyPhoneChanges"
-              ? tErrors("tooManyPhoneChanges", { minutes: state.minutes ?? 60 })
-              : undefined
-          }
-          belowPhone={state.status === "askWhose" ? <WhoseNumber /> : undefined}
-        />
+        {privateOf ? (
+          <p className="text-sm text-text-secondary">
+            <PrivateContactNote teachers={privateOf} />
+          </p>
+        ) : (
+          <ContactFields
+            idPrefix={idPrefix}
+            values={contact}
+            fieldErrors={fieldErrors}
+            phoneHint={t("phoneChange.hint")}
+            phoneError={
+              fieldErrors?.phone === "tooManyPhoneChanges"
+                ? tErrors("tooManyPhoneChanges", { minutes: state.minutes ?? 60 })
+                : undefined
+            }
+            belowPhone={state.status === "askWhose" ? <WhoseNumber /> : undefined}
+          />
+        )}
       </FormGroup>
 
       <FormGroup title={tSections("grade")}>
@@ -137,13 +148,15 @@ function StudentProfileFormFields({
         </div>
       </FormGroup>
 
-      <FormGroup title={tSections("parent")} description={tSections("parentHint")}>
-        <ParentFields
-          idPrefix={idPrefix}
-          values={student}
-          fieldErrors={fieldErrors}
-        />
-      </FormGroup>
+      {privateOf ? null : (
+        <FormGroup title={tSections("parent")} description={tSections("parentHint")}>
+          <ParentFields
+            idPrefix={idPrefix}
+            values={student}
+            fieldErrors={fieldErrors}
+          />
+        </FormGroup>
+      )}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <SubmitButton pending={pending} className="w-full sm:w-auto">

@@ -106,7 +106,7 @@ export default async function TeacherClassesPage({
     Promise.all(
       granting
         .filter((ctx) => listed.includes(ctx))
-        .map((ctx) => scoped(ctx).changeRequests.count({ requestedBy: ctx.user.id, status: { in: ["PENDING", "AWAITING_TEACHER"] } })),
+        .map((ctx) => scoped(ctx).changeRequests.count({ requestedBy: ctx.user.id, type: { not: "BRING_STUDENTS" }, status: { in: ["PENDING", "AWAITING_TEACHER"] } })),
     ),
   ]);
   const classes = classesPerBranch

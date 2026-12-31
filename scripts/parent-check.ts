@@ -112,7 +112,10 @@ import { parentConsentCases } from "./lib/go1-cases.ts";
 import { parentBranchCases } from "./lib/go3b-cases.ts";
 import { branchTeacherCodeCases, oneTimeWindowCases, twoParentCases } from "./lib/bug3-cases.ts";
 import { parentRoomCases, parentSessionCases } from "./lib/bug5-cases.ts";
+import { schedulePrintCases } from "./lib/fix1-cases.ts";
 import { workspaceChildCases } from "./lib/bug8-cases.ts";
+// ADD2 — GO3B's attacks against the notices about a child.
+import { noticeAccessCases } from "./lib/add2-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -321,7 +324,7 @@ function staticChecks() {
     /requireParentUser\(\)/.test(assessmentSource) &&
       (assessmentSource.match(/selectedChild\(session\.children,/g) ?? []).length === 2 &&
       (assessmentSource.match(/childPlaces\(session\.children,/g) ?? []).length === 2 &&
-      /resolveChildAssessmentStudent\(prisma, option\.centerId, option\.studentProfileId\)/.test(read("app/[locale]/(parent)/parent/child-places.ts")) &&
+      /resolveChildAssessmentStudent\(prisma, option\.centerId, option\.studentProfileId, option\.onlyTeachers\)/.test(read("app/[locale]/(parent)/parent/child-places.ts")) &&
       /option\.linkId === selected\.linkId/.test(read("app/[locale]/(parent)/parent/child-places.ts")),
   );
   check(
@@ -339,7 +342,7 @@ function staticChecks() {
   );
   check(
     "AA12: the parent's schedule and Performance read the child's own readers (studentScheduleAt, loadPerformance through childPlaces)",
-    /studentScheduleAt\(prisma, centerId, studentProfileId, timeZone, now\)/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
+    /studentScheduleAt\(prisma, centerId, studentProfileId, timeZone, now, onlyTeachers\)/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
       /loadPerformance\(/.test(read("app/[locale]/(parent)/parent/performance/page.tsx")) &&
       /childPlaces\(session\.children, selected\)/.test(read("app/[locale]/(parent)/parent/performance/page.tsx")),
   );
@@ -743,7 +746,9 @@ async function main() {
   await branchTeacherCodeCases(prisma, check);
   await parentSessionCases(prisma, check);
   await parentRoomCases(prisma, check);
+  await schedulePrintCases(prisma, check);
   await workspaceChildCases(prisma, check);
+  await noticeAccessCases(prisma, check);
 }
 
 /**
@@ -789,12 +794,12 @@ async function checkChildAssessments() {
   await prisma.assessmentOption.create({ data: scopedData(branch.id, { questionId: question.id, position: 1, text: "5" }) });
 
   const self = await resolveAssessmentStudent(prisma, branch.id, child.user.id);
-  const viaParent = await resolveChildAssessmentStudent(prisma, branch.id, child.profile.id);
+  const viaParent = await resolveChildAssessmentStudent(prisma, branch.id, child.profile.id, null);
   check(
     "The parent's view resolves the child's own student at that branch — the same identity the child's pages use",
     self !== null && viaParent !== null && JSON.stringify(self) === JSON.stringify(viaParent),
   );
-  check("…and nothing at another branch (centerId-scoped)", (await resolveChildAssessmentStudent(prisma, other.id, child.profile.id)) === null);
+  check("…and nothing at another branch (centerId-scoped)", (await resolveChildAssessmentStudent(prisma, other.id, child.profile.id, null)) === null);
   check(
     "Every attempt action refuses a parent: the parent has no student identity of their own (resolveAssessmentStudent → null)",
     (await resolveAssessmentStudent(prisma, branch.id, parent.id)) === null,
