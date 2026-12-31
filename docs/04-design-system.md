@@ -1939,3 +1939,30 @@ The teacher's own number beside a student is `OwnPhone`: 12px, `Phone` icon, alw
 ### 31.7 Many students at once (ADD7)
 
 The branch's Students page: **Teacher**, **Class** and **Private students** join the filter bar. While one of them is on, each row has a check box (44px target) and a bar says how many are selected, with **Select all 40 students**, then **Remove from class**, **Deactivate** and **Delete**, each only for who may do the single act. The ticks stay while the list turns its pages and go when a filter changes. Every act opens one window with the numbers for each outcome and the names of whoever is also in another teacher's class; its button waits until the numbers are there.
+
+## 32. Fast attendance and Quick session (ADD8)
+
+The desk is in a hurry: one field, one key, and nothing to close. The mark of the feature is `Zap`, in `text-muted`, never a colour of its own.
+
+### 32.1 The way in
+
+A **Fast attendance** outline button in the header of the desk, and one on a session's page while that session can take a check-in now. When the desk is attending a session it opens on it. Without a session the page asks **Which session?**: the desk's own session cards, each one a link, and nothing else on the page.
+
+### 32.2 Add a name
+
+- The chosen session stands on top as a banner: its name, teacher, time and room, how many people are in it, and the desk's own warning in `warning` once the room is over its seats. Its two buttons are the desk's **Change** and **Open the session**.
+- **Add a name** is one card: the field and **Add** side by side from `sm`, stacked below it, both 48px: this is the one thing on the page that is pressed again and again. Enter adds, and the field is empty and keeps the focus. One line says "Adding 3 names…" while they are on their way. Names that were not added stay under the field in a `warning` panel, with the reason, **Try again** and **Cancel**.
+- **The payment choice** is the desk's own method selector with one more choice, **Not paid**, last. It stays as it was for the next names, and a line under it says so. The price of one name stands beside the label.
+- **The same name** is a `warning` panel under the field: "Sara Ali is in this session already. Is this another person?", with **Yes, add** and **No, leave out**. It is the same panel as above, and it never stops the next name from being typed.
+- **Add many** opens a window with a list, then a look at it: a line that is no name in `danger` with its reason and a button that takes it out, a name that is there twice with a `warning` badge **Repeated**, struck through until one check box says that they are other people. The button counts: **Add 12 names**.
+- **Names from last time** stands beside the card from `xl` and under it below: the date, a check box for each name (none ticked), **Tick all 12 names**, and a button that counts.
+
+### 32.3 The group on a session
+
+**Fast attendance (12)**, after the roster and never in it; absent when nobody came this way. Bordered cards in a grid, one column on a phone and up to six: the name in the script it was typed in (`dir="auto"`), then the amount and the method in `success`, or the badge **Not paid** in `warning`. One menu (⋮, 44px on a phone) holds what a student's card has, record payment, void, refund and correct the method, and **Correct the name** and **Remove**. There is no attendance control, code, phone or link. More than 8 names bring a **Find a name** box. On the Fast attendance page the last one typed is first; on the session's page they are in the order typed. The teacher's page shows the names only, two columns from the card's own `md`; the assistant's class page folds them under each session.
+
+**On paper** and on the short receipt they are a list of their own after the students, "Fast attendance (12)", in the students' own columns: the name, the amount and the method, with no attendance word. Details has a tile and the same list.
+
+### 32.4 Quick session
+
+The one `brand` button of the page's header. One window (a full-screen sheet on a phone) in three sections: **Teacher** (a segmented control, **A teacher here** or **New teacher**, which shows the two name pairs and "A name is enough"), **When and where** (start, length with "Ends at 5:30 PM" under it, the room list with its busy times) and **Money** (the price and the shared cut field). **More details** is closed: title, subject, grade and system, all filled or optional. The usual `warning` panel asks about a clash or the opening hours. **Save and add names** opens Fast attendance on the new session. A draft is kept across a change of language.

@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Gift } from "lucide-react";
 
-import type { SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
+import type { ReceiptFastName, SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { PrintedMethod } from "@/components/shared/method-corrections";
 import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SessionCut } from "@/lib/session-hours";
@@ -52,7 +52,7 @@ export async function SessionReceiptShort({
     getTranslations("Sessions.attendance"),
     getTranslations("Workbooks.checkIn"),
   ]);
-  const { totals, students } = receipt;
+  const { totals, students, fastNames } = receipt;
   const money = (piastres: number) => formatMoney(piastres, locale);
   const cutText = (cut: SessionCut) => (cut.type === "FIXED" ? money(cut.value) : formatPercent(cut.value, locale));
   const discountTotal = totals.discountCenter + totals.discountTeacher;
@@ -76,7 +76,12 @@ export async function SessionReceiptShort({
 
   const changes = receiptShortChanges(receipt);
   const cutChanges = showProfit ? receipt.cutChanges : [];
-  const dense = students.length >= DENSE_FROM;
+  const dense = students.length + fastNames.length >= DENSE_FROM;
+  const listClass = cn("gap-x-6 text-xs", dense ? "columns-3xs print:columns-3" : "columns-3xs print:columns-2");
+  const rowClass = cn(
+    "flex break-inside-avoid items-baseline justify-between gap-2 border-b border-border-subtle py-1",
+    dense ? "print:py-px print:text-[10px] print:leading-tight" : "print:py-0.5 print:text-[11px]",
+  );
 
   return (
     <div data-receipt-short className="@container flex flex-col gap-4 print:gap-3">
@@ -114,7 +119,8 @@ export async function SessionReceiptShort({
           <dl className="flex min-w-0 flex-col gap-2">
             {totals.refundedCount > 0 ? (
               <Line
-                label={t("short.refunded", { count: totals.refundedStudents })}
+                // ADD8: with fast names here, whoever was paid back may not be a student.
+                label={t(fastNames.length > 0 ? "short.refundedPeople" : "short.refunded", { count: totals.refundedStudents })}
                 value={money(totals.refundedAmount)}
               />
             ) : null}
@@ -160,15 +166,9 @@ export async function SessionReceiptShort({
           <p className="text-xs text-text-secondary">{t("short.noStudents")}</p>
         ) : (
           // As many columns as fit: one on a phone, two on A4, three for a big class.
-          <ul className={cn("gap-x-6 text-xs", dense ? "columns-3xs print:columns-3" : "columns-3xs print:columns-2")}>
+          <ul className={listClass}>
             {students.map((student) => (
-              <li
-                key={student.attendeeId}
-                className={cn(
-                  "flex break-inside-avoid items-baseline justify-between gap-2 border-b border-border-subtle py-1",
-                  dense ? "print:py-px print:text-[10px] print:leading-tight" : "print:py-0.5 print:text-[11px]",
-                )}
-              >
+              <li key={student.attendeeId} className={rowClass}>
                 <span className="min-w-0 break-words text-text-primary">
                   {student.name}
                   {(bought.get(student.studentProfileId) ?? []).map((sale) => (
@@ -178,30 +178,27 @@ export async function SessionReceiptShort({
                     </span>
                   ))}
                 </span>
-                {/* The method wraps under the amount before it squeezes the name. */}
-                <span className="max-w-[65%] shrink-0 text-end text-text-secondary">
-                  <span className="whitespace-nowrap">
-                    {tAttendance(student.status)} ·{" "}
-                    <span className="tabular-nums text-text-primary">
-                      {student.paid === null ? "—" : money(student.paid)}
-                    </span>
-                  </span>
-                  {student.method ? (
-                    <>
-                      {" · "}
-                      <span data-receipt-method className="break-words">
-                        <PrintedMethod corrected={student.methodCorrected}>
-                          <bdi>{student.method}</bdi>
-                        </PrintedMethod>
-                      </span>
-                    </>
-                  ) : null}
-                </span>
+                <Paid line={student} money={money} status={tAttendance(student.status)} />
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {/* ADD8 (D-ADD8-5) — a group of their own: a name, what they paid and how. */}
+      {fastNames.length > 0 ? (
+        <section data-receipt-fast-names className="flex flex-col gap-1.5">
+          <h3 className="text-sm font-semibold text-text-primary">{t("short.fastNames", { count: fastNames.length })}</h3>
+          <ul className={listClass}>
+            {fastNames.map((line) => (
+              <li key={line.attendeeId} className={rowClass}>
+                <bdi className="min-w-0 break-words text-text-primary">{line.name}</bdi>
+                <Paid line={line} money={money} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {changes.length > 0 || cutChanges.length > 0 ? (
         <section data-receipt-short-changes className="flex flex-col gap-1.5">
@@ -245,6 +242,37 @@ export async function SessionReceiptShort({
       .filter(Boolean)
       .join(" · ");
   }
+}
+
+/** "Present · EGP 100.00 · Cash" at the end of a name's line. The method wraps under the amount before it squeezes the name. */
+function Paid({
+  line,
+  money,
+  status,
+}: {
+  line: ReceiptFastName;
+  money: (piastres: number) => string;
+  /** A student's. A fast name came, and has none. */
+  status?: string;
+}) {
+  return (
+    <span className="max-w-[65%] shrink-0 text-end text-text-secondary">
+      <span className="whitespace-nowrap">
+        {status ? <>{status} · </> : null}
+        <span className="tabular-nums text-text-primary">{line.paid === null ? "—" : money(line.paid)}</span>
+      </span>
+      {line.method ? (
+        <>
+          {" · "}
+          <span data-receipt-method className="break-words">
+            <PrintedMethod corrected={line.methodCorrected}>
+              <bdi>{line.method}</bdi>
+            </PrintedMethod>
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 function Line({ label, value, note, strong = false }: { label: string; value: string; note?: string; strong?: boolean }) {

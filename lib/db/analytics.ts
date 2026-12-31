@@ -993,7 +993,8 @@ export async function attendanceStatusCounts(
   const rows = await db.sessionAttendee.groupBy({
     by: ["attendanceStatus"],
     // T5 — a drop-in's ABSENT row is never an absence (lib/attendance-rules.ts).
-    where: { centerId, ...EXCLUDE_DROP_IN_NO_SHOWS, ...(date ? { session: { date } } : {}) },
+    // ADD8: students; the day's fast names have their own line (`fastAttendanceTotals`).
+    where: { centerId, studentProfileId: { not: null }, ...EXCLUDE_DROP_IN_NO_SHOWS, ...(date ? { session: { date } } : {}) },
     _count: { attendanceStatus: true },
   });
 

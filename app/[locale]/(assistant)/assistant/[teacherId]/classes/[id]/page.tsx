@@ -1,4 +1,6 @@
-import { DoorOpen, ListChecks, MessageSquareText, NotebookPen } from "lucide-react";
+import { DoorOpen, ListChecks, MessageSquareText, NotebookPen, Zap } from "lucide-react";
+import { FastNameList } from "@/components/shared/fast-name-list";
+import { fastNamesBySession } from "@/lib/db/fast-attendance";
 import { RequiredBody, requiredCountLine } from "@/components/teacher/required-card";
 import { requiredAtSessions, type RequiredAtSession } from "@/lib/db/required-entry";
 import { CheckHomeworkBody, GiveHomeworkBody, givesNothing } from "@/components/shared/notebook-cards";
@@ -102,6 +104,10 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   // session gives, and the ticks of the ones that can be ticked now (the last week's).
   const tHomework = await getTranslations("NotebookHomework");
   const given = canManage ? await givenHomeworkBySession(prisma, branch.centerId, sessions.map((session) => session.id), now) : new Map();
+  const [fastNames, tFast] = await Promise.all([
+    fastNamesBySession(prisma, branch.centerId, sessions.map((session) => session.id)),
+    getTranslations("FastAttendance.list"),
+  ]);
   const checks = new Map(
     canManage
       ? await Promise.all(
@@ -202,6 +208,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                   const open = display !== "CANCELLED" && display !== "RESCHEDULED";
                   const waiting = pendingBySession.get(session.id);
                   const homework = given.get(session.id);
+                  const names = fastNames.get(session.id);
                   const check = checks.get(session.id);
                   const entry = required.get(session.id);
                   const homeworkPlace = { teacherId, centerId: branch.centerId, sessionId: session.id };
@@ -331,6 +338,18 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                           </summary>
                           <div className="pb-3">
                             <GiveHomeworkBody given={homework} action={assistantGiveHomeworkAction} hidden={homeworkPlace} />
+                          </div>
+                        </details>
+                      ) : null}
+                      {/* ADD8 (D-ADD8-10): names only, like the class's own roster here. */}
+                      {names ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-fast-names>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary">
+                            <Zap className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tFast("title", { count: names.length })}
+                          </summary>
+                          <div className="pb-3">
+                            <FastNameList names={names} />
                           </div>
                         </details>
                       ) : null}

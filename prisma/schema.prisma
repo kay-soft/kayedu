@@ -1083,6 +1083,7 @@ model Center {
   studentContacts       StudentContact[]
   // ADD5 — who was not let in, or let in anyway, at the door.
   entryDecisions        SessionEntryDecision[]
+  fastNames             SessionFastName[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -2378,6 +2379,7 @@ model Session {
   notebookHomework  NotebookHomework?
   // ADD5 (D-ADD5-7) — who was not let in, or let in anyway, at its door.
   entryDecisions    SessionEntryDecision[]
+  fastNames         SessionFastName[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -2407,8 +2409,13 @@ model SessionAttendee {
   center           Center           @relation(fields: [centerId], references: [id], onDelete: Cascade)
   sessionId        String
   session          Session          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // ADD8 (D-ADD8-1) — who is on this row: a student, or a fast name. Exactly one,
+  // always (the CHECK `SessionAttendee_who_check`). Restrict: a student with
+  // attendance is never deleted, and a row never loses who it is about.
   studentProfileId String?
-  studentProfile   StudentProfile?  @relation(fields: [studentProfileId], references: [id])
+  studentProfile   StudentProfile?  @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  fastNameId       String?          @unique
+  fastName         SessionFastName? @relation(fields: [fastNameId], references: [id], onDelete: Restrict)
   enrollmentId     String?
   enrollment       Enrollment?      @relation(fields: [enrollmentId], references: [id])
   attendanceStatus AttendanceStatus @default(PRESENT)
@@ -2437,6 +2444,44 @@ model SessionAttendee {
   @@index([sessionId])
   // SYS: a student's history and absence streak read by studentProfileId.
   @@index([studentProfileId])
+}
+
+/**
+ * ADD8 (D-ADD8) — **fast attendance**: someone who came to one session and gave a
+ * name and nothing else. Not a student: no code, phone, account or parent, and in
+ * no list, search or count of students. The name belongs to this one session;
+ * the same name at another session is another row, and nothing joins the two.
+ *
+ * Its attendance is one `SessionAttendee` row and its money the same `Payment`
+ * rows as a student's, both pointing here, so a corrected name changes this row
+ * and no other. `formId` + `position`: the form that added it and its line, so the
+ * same list sent twice adds it once. A name added by mistake is **removed**, never
+ * deleted: `removedAt` is set and its attendance row stops counting (ABSENT on a
+ * drop-in, which every reader already leaves out). `addedBy`, `renamedBy` and
+ * `removedBy` are plain User ids. Written by lib/db/fast-attendance.ts only.
+ */
+model SessionFastName {
+  id           String    @id @default(uuid())
+  centerId     String
+  center       Center    @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId    String
+  session      Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  name         String
+  formId       String
+  position     Int
+  addedBy      String
+  addedAt      DateTime  @default(now())
+  renamedBy    String?
+  renamedAt    DateTime?
+  removedBy    String?
+  removedAt    DateTime?
+  removeReason String?
+
+  attendee SessionAttendee?
+  payments Payment[]
+
+  @@unique([centerId, formId, position])
+  @@index([sessionId])
 }
 
 /**
@@ -2639,8 +2684,12 @@ model Payment {
   // See docs/01-data-model.md §3.
   sessionAttendeeId    String
   sessionAttendee      SessionAttendee           @relation(fields: [sessionAttendeeId], references: [id], onDelete: Cascade)
-  studentProfileId     String
-  studentProfile       StudentProfile            @relation(fields: [studentProfileId], references: [id])
+  // ADD8 (D-ADD8-1) — who paid: a student, or a fast name. Exactly one, always
+  // (the CHECK `Payment_who_check`), and the one its attendance row names.
+  studentProfileId     String?
+  studentProfile       StudentProfile?           @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  fastNameId           String?
+  fastName             SessionFastName?          @relation(fields: [fastNameId], references: [id], onDelete: Restrict)
   amount               Int // piastres collected
   // The centre's configured method (R1). `methodLabelSnapshot` is the
   // method's name FROZEN at record time — renaming the method later never
@@ -2705,6 +2754,7 @@ model Payment {
   updatedAt            DateTime                  @updatedAt
 
   @@index([sessionAttendeeId])
+  @@index([fastNameId])
   @@index([centerId])
   @@index([paymentMethodId])
   @@index([centerId, recordedAt])

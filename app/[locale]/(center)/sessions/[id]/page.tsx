@@ -1,7 +1,7 @@
 import { SessionNotesCard } from "@/components/center/session-notes-card";
 import { newStudentOptions } from "@/lib/new-student-prefill";
 import { notFound } from "next/navigation";
-import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
+import { Clock, DoorOpen, Lock, Printer, Users, Zap } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { cancelBookingAction } from "@/app/[locale]/(center)/approvals/actions";
@@ -10,6 +10,7 @@ import { AddAttendeeSearch } from "@/app/[locale]/(center)/sessions/[id]/add-att
 import { BookedNotArrived, type BookedStudent } from "@/app/[locale]/(center)/sessions/[id]/booked-not-arrived";
 import { DeleteSessionButton } from "@/app/[locale]/(center)/sessions/[id]/delete-session-button";
 import { MethodRecord } from "@/components/center/change-method";
+import { FastNames } from "@/components/center/fast-names";
 import { ContactListCard } from "@/components/student-contact/contact-list-card";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
@@ -54,6 +55,8 @@ import { pricePerStudent, sessionHoursView } from "@/lib/db/session-hours";
 import { offersMethodChange } from "@/lib/auth/method-correction";
 import { moneyReadOnly } from "@/lib/auth/support";
 import { rowMethodsOf, sessionSaleMethods } from "@/lib/db/method-corrections";
+import { validateReceptionSession } from "@/lib/db/reception";
+import { fastNameRow } from "@/lib/fast-name-rows";
 import { singleMethod } from "@/lib/method-correction";
 import { PaidWithText } from "@/components/shared/paid-with-text";
 import { isOptionalSession } from "@/lib/session-kinds";
@@ -340,6 +343,12 @@ export default async function SessionDetailPage({
 
   const roster = [...rosterMap.values()].sort((a, b) => a.name.localeCompare(b.name));
 
+  // ADD8 (D-ADD8-5) — who came by a name alone, in the order typed: a group of its own, never on the roster.
+  const fastNames = session.attendees
+    .flatMap(({ id: attendeeId, fastName, payments }) => (fastName && !fastName.removedAt ? [{ ...fastName, attendeeId, payments }] : []))
+    .sort((a, b) => a.addedAt.getTime() - b.addedAt.getTime() || a.formId.localeCompare(b.formId) || a.position - b.position)
+    .map((record) => fastNameRow(record, paymentMethodsOf));
+
   // F6 — "Booked — not arrived": a CONFIRMED booking with no roster row yet.
   // A student who has since enrolled is on the roster already and not listed.
   const notArrivedProfiles = bookedProfiles.filter((profile) => !rosterMap.has(profile.id));
@@ -404,6 +413,16 @@ export default async function SessionDetailPage({
   // day, book or enrol — never on a one-time session (it has no class).
   const canAdd = future ? canSearch && session.classGroupId !== null && (canBook || canEnrol) : canCheckIn;
   const canRecordPayment = ctxCan(ctx, "payment.record");
+  // ADD8 — Fast attendance opens from here by the desk's own rule: the session can take a check-in now.
+  const canAddNames = canCheckIn && canRecordPayment && !rosterReadOnly;
+  const fastAttendanceOpen =
+    canAddNames &&
+    (await validateReceptionSession(prisma, {
+      centerId: ctx.center.id,
+      sessionId: session.id,
+      timeZone: centreTimeZone(ctx.settings),
+      now: new Date(),
+    })).ok;
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
@@ -455,6 +474,7 @@ export default async function SessionDetailPage({
       facts: canCheckInHere ? studentFacts(locale, profile, { privateOf: privateOf.get(profile.id) }) : null,
     }),
   );
+  const tFast = await getTranslations("FastAttendance");
   const tClosure = await getTranslations("Sessions.closure");
   const tEnd = await getTranslations("Sessions.endSession");
 
@@ -465,6 +485,7 @@ export default async function SessionDetailPage({
   // BUG2 (note 3): a revision's online booking can be changed until it starts.
   const canChangeBooking = canReschedule && isOptionalSession(session) && displayStatus === "SCHEDULED";
   const hasActions =
+    fastAttendanceOpen ||
     canEnd ||
     canDelete ||
     canSetSessionDiscount ||
@@ -512,6 +533,7 @@ export default async function SessionDetailPage({
             unpaid={receipt.unpaid}
             discounts={receipt.discounts}
             workbooks={receipt.workbooks}
+            fastNames={receipt.fastNames}
             showOpenNote={!closed && !rosterReadOnly}
           />
         }
@@ -653,6 +675,12 @@ export default async function SessionDetailPage({
         action={
           hasActions ? (
             <ActionBar inHeader>
+              {fastAttendanceOpen ? (
+                <LinkButton href={`${ROUTES.centerFastAttendance}?session=${encodeURIComponent(session.id)}`}>
+                  <Zap className="size-4" aria-hidden />
+                  {tFast("open")}
+                </LinkButton>
+              ) : null}
               {canEnd ? <EndSessionButton sessionId={session.id} /> : null}
               <SessionLifecycleActions
                 sessionId={session.id}
@@ -851,6 +879,25 @@ export default async function SessionDetailPage({
             )}
           </DetailCard>
           </BranchWorkbookScope>
+          {/* ADD8 — absent when nobody came this way: most sessions have none. */}
+          {fastNames.length > 0 ? (
+            <DetailCard title={tFast("list.title", { count: fastNames.length })} description={tFast("list.description")}>
+              <FastNames
+                rows={fastNames}
+                rights={{
+                  rename: canAddNames,
+                  remove: ctxCan(ctx, "attendance.correct"),
+                  recordPayment: canRecordPayment,
+                  void: ctxCan(ctx, "payment.void"),
+                  refund: ctxCan(ctx, "payment.refund"),
+                }}
+                paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
+                discount={discountSetup}
+                readOnly={rosterReadOnly}
+                timeZone={timeZone}
+              />
+            </DetailCard>
+          ) : null}
           </SessionCheckInProvider>
         }
         // UI1: while a session is open its receipt is short, so the note joins the wide

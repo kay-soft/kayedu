@@ -10,6 +10,7 @@ import { ASSISTANT_PERMISSIONS, PRESET_PERMISSIONS } from "../../lib/assistant-c
 import { createAttendance } from "../../lib/db/attendance.ts";
 import { centerExport } from "../../lib/db/center-export.ts";
 import { linkChildrenOfAccount } from "../../lib/db/family-auto-link.ts";
+import { addFastNames } from "../../lib/db/fast-attendance.ts";
 import { ensureDefaultPaymentMethods, listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession } from "../../lib/db/session-lifecycle.ts";
@@ -151,6 +152,11 @@ async function world(prisma: PrismaClient, w: FamilyWorld, study: StudyCatalog) 
   await paid(guest.id);
   const refundable = await prisma.payment.findFirstOrThrow({ where: { centerId: s.at.id, sessionAttendeeId: guest.id } });
   const unpaid = await attend(usual, mine.today);
+  // ADD8: somebody who came by a name alone, and a room for a quick session.
+  const walkIn = await addFastNames(prisma, { centerId: s.at.id, sessionId: mine.today, formId: randomUUID(), names: ["Walkin Guest"], paymentMethodId: null, sameNameOk: false, actorUserId: s.owner.id });
+  if (!walkIn.ok) throw new Error(`fixture: fast name ${walkIn.error}`);
+  const fastName = await prisma.sessionFastName.findFirstOrThrow({ where: { centerId: s.at.id, sessionId: mine.today } });
+  const hall = await prisma.room.create({ data: scopedData(s.at.id, { name: `${w.run} hall`, capacity: 50 }) });
   // Waiting for an answer: her request to join, her booking, and a colleague who asks to bring students too.
   const extra = await s.klass(s.teacher.id);
   const reservation = await prisma.reservation.create({ data: scopedData(s.at.id, { classGroupId: extra.id, studentId: monas.id, status: "PENDING" as const }) });
@@ -217,7 +223,7 @@ async function world(prisma: PrismaClient, w: FamilyWorld, study: StudyCatalog) 
   const platform = await prisma.platformPayment.create({ data: { teacherUserId: s.teacher.id, amount: 100, periodFrom: today, periodTo: today, method: "CASH", paidAt: today, recordedById: admin.id } });
   return {
     s, secrets, salma: salma.record, mona: mona.record, laila: laila.record, usual, usualPhone, monas, father, asked, mine, theirs, desk, accountant, admin, helper, aide, workspace, extra, reservation, booking, wants, revision, second: second!, known, later, logins, seats, fathers, notebook,
-    codes: codes.ok ? codes.workbookId : "", category, expense, cash: cash!, payment: standing, attendee: again, unpaid, refundable, membershipOf, organizationId, platform,
+    codes: codes.ok ? codes.workbookId : "", category, expense, cash: cash!, payment: standing, attendee: again, unpaid, refundable, fastName, hall, membershipOf, organizationId, platform,
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -281,6 +287,7 @@ function searchesOf(x: World, file: string): Record<string, string>[] {
   if (file.endsWith("(center)/students/page.tsx")) more.push({ teacher: s.teacher.id }, { class: s.mine.id }, { private: "1" });
   if (file.endsWith("(center)/approvals/page.tsx")) more.push(...["classRequests", "sessionRequests", "scheduleChanges", "privateStudents", "enrolments", "bookings"].map((type) => ({ type })));
   if (file.endsWith("(center)/reception/page.tsx")) more.push({ session: x.mine.today }, { sessionId: x.mine.today });
+  if (file.endsWith("(center)/reception/fast/page.tsx")) more.push({ session: x.mine.today });
   if (file.endsWith("teacher/students/bring/page.tsx")) more.push({ class: s.theirs.id });
   if (/students\/promote|follow-up/.test(file)) more.push({ class: s.mine.id }, { teacher: s.teacher.id });
   return more;
@@ -341,6 +348,11 @@ function meant(x: World, name: string, target: { id: string; userId: string }): 
   const seat = x.seats.get(target.id) ?? "";
   const only = target.id === x.mona.id;
   switch (name) {
+    // ADD8: it touches no student, and is asked for real all the same.
+    case "addFastNamesAction": return { name: "Walkin Second", sameNameOk: "true" };
+    case "renameFastNameAction": return { fastNameId: x.fastName.id, name: "Walkin Third", sameNameOk: "true" };
+    case "removeFastNameAction": return { fastNameId: x.fastName.id };
+    case "createQuickSessionAction": return { teacherMode: "existing", roomId: x.hall.id, lengthMinutes: "60", educationSystemId: "", gradeId: "", subjectId: "" };
     case "loadContactAction": return { place: { kind: "class", classGroupId: s.mine.id } };
     case "markContactedAction": return { result: "NO_ANSWER" };
     case "previewStudentBulkAction": return { ids: target.id, act: "remove", classGroupId: s.mine.id, teacherUserId: "" };

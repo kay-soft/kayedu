@@ -44,7 +44,7 @@ export function PaidStudentsNotice({
         "inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-brand underline-offset-2 focus-ring hover:underline md:min-h-10",
       children: t(action),
     };
-    const hash = moneyRowHash(action, student.studentProfileId);
+    const hash = moneyRowHash(action, student.rowId);
     // A plain anchor on the same page: only the browser's own jump fires `hashchange`.
     return sessionHref ? <Link href={`${sessionHref}${hash}`} {...props} /> : <a href={hash} {...props} />;
   };
@@ -58,7 +58,7 @@ export function PaidStudentsNotice({
           className="flex max-h-64 flex-col divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border"
         >
           {students.map((student) => (
-            <li key={student.studentProfileId} className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-1">
+            <li key={student.rowId} className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-1">
               <span className="min-w-0 break-words text-sm text-text-primary">
                 {student.name} · <span className="tabular-nums">{formatMoney(student.amount, locale)}</span>
               </span>

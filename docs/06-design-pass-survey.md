@@ -209,6 +209,9 @@ Page chrome already on the shared parts. Its "Recent check-ins" panel showed a b
 **ADD5:** the confirm panel's third question, "Required to enter, and not done", in the grade warning's place and dress (docs/04 §30.1).
 **ADD7:** "Is it the same person?" in the new student's form, after Save (docs/04 §31.5).
 
+### `app/[locale]/(center)/reception/fast/page.tsx` — **ADD8 (new)**
+Fast attendance: `PageHeader` (Quick session for whoever may create one, and back to the desk), then either the sessions that can take a check-in now — cards in the desk's own grid, each one a link — or, with one chosen, its banner, the **Add a name** card (one field, a sticky payment choice, Add many) beside **Names from last time** from `xl`, and the group of names under them. No sticky bar and nothing that scrolls sideways; the field and its button stand side by side from `sm`. The desk's header has a **Fast attendance** button to it. `04-design-system.md` §32. *(Added in ADD8.)*
+
 ### `app/[locale]/(center)/settings/page.tsx` (General)
 Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar. **Y5:** that card is gone (the switch moved to `/admin/centers/[id]`); *Scheduling conflicts* is a **Warn · Block** segmented control with a one-paragraph explanation under it (docs/04 §11.12).
 

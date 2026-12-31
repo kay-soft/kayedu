@@ -73,6 +73,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   // given or corrected: what a student's result was changed from and to.
   "attendance.correct",
   "attempt.grade",
+  // ADD8 (D-ADD8-5): a name of Fast attendance corrected, or taken off its session.
+  "fastName.",
   // Security: sign-ins, credentials, identity links and access to a person's data.
   "user.sessions.cutoff",
   "account.",

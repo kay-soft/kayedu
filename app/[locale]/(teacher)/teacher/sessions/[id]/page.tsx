@@ -27,6 +27,7 @@ import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/noteboo
 import { StudentNoteCard } from "@/components/shared/student-note-card";
 import { BeforeSessionCard } from "@/components/teacher/before-session";
 import { RequiredCard } from "@/components/teacher/required-card";
+import { FastNameList } from "@/components/shared/fast-name-list";
 import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { notLetInAt, requiredAtSession } from "@/lib/db/required-entry";
 import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
@@ -117,6 +118,7 @@ export default async function TeacherSessionDetailPage({
   const tStatus = await getTranslations("Sessions.status");
   const tSessions = await getTranslations("Sessions");
   const tCommon = await getTranslations("Settings.common");
+  const tFast = await getTranslations("FastAttendance.list");
   const tScope = await getTranslations("TeacherScope");
   const locale = await getLocale();
 
@@ -361,6 +363,19 @@ export default async function TeacherSessionDetailPage({
               )}
             </CardContent>
           </Card>
+
+          {/* ADD8 (D-ADD8-10): who came by a name alone. The branch's to add and to correct. */}
+          {receipt.fastNames.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{tFast("title", { count: receipt.fastNames.length })}</CardTitle>
+                <CardDescription>{tFast("description")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FastNameList names={receipt.fastNames.map((line) => line.name)} />
+              </CardContent>
+            </Card>
+          ) : null}
 
           {bookedNotArrived.length > 0 ? (
             <Card>
@@ -613,6 +628,7 @@ export default async function TeacherSessionDetailPage({
                     refunds={receipt.refunds}
                     unpaid={receipt.unpaid}
                     discounts={receipt.discounts}
+                    fastNames={receipt.fastNames}
                     teacherView
                   />
                 }

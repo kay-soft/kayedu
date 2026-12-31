@@ -3,7 +3,8 @@ import type { Payment, Prisma, PrismaClient, Session, SessionCutChange } from "@
 // Relative imports on purpose — the gates exercise this module directly,
 // outside the Next.js runtime (like lib/db/payments.ts and lib/db/sessions.ts).
 import { centerCutError, discountedSplit, splitShare, type CenterCutError, type ShareSplit } from "../money.ts";
-import { displayName, localPersonName, type PersonNameValues } from "../person-name.ts";
+import { FAST_NAME_SELECT, whoName } from "../fast-name.ts";
+import { displayName, type PersonNameValues } from "../person-name.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import { CONFLICT_POLICY, dateKey, decideConflicts, findSessionConflicts } from "../scheduling.ts";
 import {
@@ -35,6 +36,7 @@ import { deriveSessionDisplayStatus, type ConflictConfirmation, type ConflictRef
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import type { AdjustedSettlement } from "./settlements.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import type { PaidStudent } from "../validation/sessions.ts";
 
 /**
  * **The one writer for "same session, new hours"** (AA6, T17, T21, D-AA6;
@@ -216,11 +218,11 @@ export async function activeSessionPayments(db: PrismaClient | Tx, centerId: str
   const rows = await db.payment.findMany({
     where: scopedWhere(centerId, { sessionId, voided: false, refunded: false }),
     orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
-    include: { studentProfile: { select: STUDENT_NAME_SELECT } },
+    include: { studentProfile: { select: STUDENT_NAME_SELECT }, fastName: FAST_NAME_SELECT },
   });
-  return rows.map(({ studentProfile, ...payment }) => ({
+  return rows.map(({ studentProfile, fastName, ...payment }) => ({
     payment: payment satisfies Payment,
-    studentName: localPersonName(studentProfile, studentProfile.user),
+    studentName: whoName({ studentProfile, fastName }),
   }));
 }
 
@@ -230,9 +232,9 @@ export async function paidStudents(
   centerId: string,
   sessionId: string,
   locale: string,
-): Promise<{ studentProfileId: string; name: string; amount: number }[]> {
+): Promise<PaidStudent[]> {
   return (await activeSessionPayments(db, centerId, sessionId)).map(({ payment, studentName }) => ({
-    studentProfileId: payment.studentProfileId,
+    rowId: (payment.studentProfileId ?? payment.fastNameId)!,
     name: displayName(studentName, locale),
     amount: payment.amount,
   }));

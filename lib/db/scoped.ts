@@ -827,6 +827,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             payment: {
               include: {
                 studentProfile: { include: { user: true } },
+                fastName: true,
                 session: {
                   include: {
                     classGroup: {

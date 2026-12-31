@@ -1851,8 +1851,12 @@
         "boughtCode": "+ code {title}",
         "changes": "Changes",
         "voidedAmount": "Payment voided {amount}",
-        "refundedAmount": "Refunded {amount}"
-      }
+        "refundedAmount": "Refunded {amount}",
+        "fastNames": "Fast attendance ({count})",
+        "refundedPeople": "Refunded: {count, plural, one {# person} other {# people}}"
+      },
+      "fastAttendance": "Fast attendance",
+      "fastNotPaid": "Not paid"
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -1986,7 +1990,8 @@
       "methodRequired": "Choose a payment method.",
       "formOutdated": "This page is out of date. Reload it and try again. Nothing was saved.",
       "invalidSessionKind": "Choose Regular, Revision or Exam.",
-      "samePersonGone": "This student's record was changed meanwhile. Send the form again."
+      "samePersonGone": "This student's record was changed meanwhile. Send the form again.",
+      "quickPastMidnight": "This session would end after midnight. Choose a shorter length."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -2403,7 +2408,112 @@
       "ask": "Continue?"
     },
     "arrivedLate": "Arrived late",
-    "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this."
+    "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this.",
+    "fastAttendance": "Fast attendance"
+  },
+  "FastAttendance": {
+    "title": "Fast attendance",
+    "subtitle": "Names only, for people who come once and give no details. They take a seat and pay, and they are not students of the branch.",
+    "back": "Back to the desk",
+    "open": "Fast attendance",
+    "openSession": "Open the session",
+    "pick": {
+      "title": "Which session?",
+      "description": "Today's sessions that can take a check-in now.",
+      "empty": "No session can take a check-in now",
+      "emptyHint": "Today's sessions show here until they are closed.",
+      "unavailable": "That session can't take a check-in now. Choose another one."
+    },
+    "form": {
+      "title": "Add a name",
+      "description": "Type a name and press Enter. The name is added as Present.",
+      "name": "Name",
+      "placeholder": "Name in Arabic or English",
+      "add": "Add",
+      "notPaid": "Not paid",
+      "each": "{price} each",
+      "supportNoMoney": "Money is read-only in support mode: names are added as Not paid.",
+      "methodStays": "This stays chosen for the next names.",
+      "sending": "{count, plural, one {Adding # name…} other {Adding # names…}}",
+      "sameName": "{count, plural, one {{names} is in this session already. Is this another person?} other {These names are in this session already: {names}. Are these other people?}}",
+      "sameNameYes": "Yes, add",
+      "sameNameNo": "No, leave out",
+      "notAdded": "{count, plural, one {Not added: {names}.} other {# names not added: {names}{more, select, yes {…} other {.}}}}",
+      "tryAgain": "Try again",
+      "many": {
+        "open": "Add many",
+        "title": "Add many names",
+        "description": "Paste or type a list, one name on each line. {max} names at most.",
+        "lookDescription": "Check the names, then add them. Nothing is saved yet.",
+        "list": "Names",
+        "listHint": "Numbers at the start of a line and empty lines are left out.",
+        "look": "Check the list",
+        "back": "Back to the list",
+        "count": "{count, plural, one {# name} other {# names}}",
+        "paidWith": "Payment: {method}",
+        "tooMany": "That is more than {max} names. Add them in two parts.",
+        "wrong": "{count, plural, one {# line is not a name. Take it out, or go back and correct it.} other {# lines are not names. Take them out, or go back and correct them.}}",
+        "repeated": "{count, plural, one {Add the repeated name too} other {Add the # repeated names too}}",
+        "repeatedHint": "They are in the session already, or twice in the list. Tick only if they are other people.",
+        "repeatedBadge": "Repeated",
+        "takeOut": "Take out {name}",
+        "add": "{count, plural, =0 {Add} one {Add # name} other {Add # names}}"
+      }
+    },
+    "last": {
+      "title": "Names from last time",
+      "description": "From {when}. Tick who came today. They are added with the payment chosen under Add a name.",
+      "all": "{count, plural, one {Tick # name} other {Tick all # names}}"
+    },
+    "list": {
+      "title": "Fast attendance ({count})",
+      "description": "Names only. They are present and take a seat, and they are not students of the branch.",
+      "empty": "No names yet",
+      "emptyHint": "The names you add show here, with what each one paid.",
+      "find": "Find a name",
+      "findCount": "{shown} of {total}",
+      "noMatches": "No name matches.",
+      "notPaid": "Not paid",
+      "rename": "Correct the name",
+      "renameHelp": "A name can be corrected until the session closes.",
+      "renameSubmit": "Save",
+      "renamed": "Name corrected.",
+      "remove": "Remove",
+      "removeTitle": "Remove {name}?",
+      "removeHelp": "For a name added by mistake. It leaves the session and its seat is free again.",
+      "removeReason": "Reason",
+      "removed": "Name removed.",
+      "reversalKeeps": "{name} stays in the session as Not paid. You can remove the name after that."
+    },
+    "quick": {
+      "button": "Quick session",
+      "title": "Quick session",
+      "description": "A one-time session that starts today, for a teacher who is here now. Fast attendance opens after you save.",
+      "submit": "Save and add names",
+      "teacher": {
+        "existing": "A teacher here",
+        "new": "New teacher",
+        "newHint": "A name is enough. You can add a phone and other details later, on the Teachers page."
+      },
+      "length": "Length",
+      "ends": "Ends at {time}",
+      "minutes": "{hours, plural, =0 {{minutes} minutes} one {{minutes, plural, =0 {1 hour} other {1 hour # minutes}}} other {{minutes, plural, =0 {{hours} hours} other {{hours} hours # minutes}}}}",
+      "more": "More details",
+      "moreHint": "All of this can stay as it is.",
+      "titleDefault": "One-time session"
+    },
+    "errors": {
+      "nameTooShort": "Type a name, 2 letters or more.",
+      "nameTooLong": "A name can be 80 letters at most.",
+      "nameNotAName": "Type a name with letters.",
+      "nameHasContact": "Type the name only, with no phone number or email.",
+      "tooManyNames": "Add 100 names at most at one time.",
+      "sameName": "This name is in the session already.",
+      "formAlreadyUsed": "This list was saved already with other names. Reload the page and look at the session.",
+      "fastNamePaid": "Void or refund the payment first, then remove the name.",
+      "invalidNames": "Check the names and try again.",
+      "notSent": "Nothing came back. Check your connection and press Try again: the names are added once only."
+    }
   },
   "Analytics": {
     "title": "Analytics",
@@ -2561,7 +2671,8 @@
       "emptyDescription": "No payment method was corrected for the money of {period}.",
       "periodNote": "Money of {period}, whenever it was corrected. Voided money is left out.",
       "openSession": "Open the session"
-    }
+    },
+    "fastAttendance": "Fast attendance: {count, plural, one {# person} other {# people}}, {amount}. Already in the figures above."
   },
   "Expenses": {
     "title": "Expenses",
@@ -10704,6 +10815,11 @@
               "A consent you confirmed for your child.",
               "Which notices about your children you want, and since when."
             ],
+            "People a branch writes down by name only, for one session (fast attendance):",
+            [
+              "The name the branch typed, that they came, and what they paid and how. If a payment was cancelled or returned, or the name was corrected or removed: when, by whom, and the reason if one was written.",
+              "They have no code, phone number, account or parent in KayEdu, and they are not in the branch's list of students. KayEdu does not connect a name to a student, or to the same name at another session."
+            ],
             "Teachers and assistants, as well:",
             [
               "Your subjects, classes, sessions and requests, and your public profile and photo if you add them.",
@@ -10743,6 +10859,7 @@
             [
               "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions. The branch's notes about its calls are read by its own staff only: not by students, parents, teachers or another branch. When a teacher made a homework or an exam required to enter a session, whoever checks students in is told its title and that a student did not do it: never an answer, a time or a result. If a parent has an account and their number is not on the branch's record, the branch is told that the parent uses KayEdu, not the number. Of a teacher's private student, the branch sees whose student it is, and no number, email or parent's name, until the branch gets one of its own from the student or a parent. If an account is linked to the record, the branch sees only that it is.",
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number, except one they have themselves: they typed it for their own student, or the student joined their class by their link. The branch does not see that one, and the teacher is not told when the branch has a number too. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
+              "Somebody whom a branch wrote down by name only is seen by that branch's staff, and by the teacher of that session and their assistant. No other teacher, no student and no parent sees the name.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
               "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, came and was not let in, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. A parent linked by the number that a teacher typed for their private student sees that teacher's classes and sessions only. They do not see other students.",
               "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
@@ -10768,7 +10885,7 @@
           "title": "Each branch keeps its own record",
           "blocks": [
             "If you study or teach at two branches, each one has its own record of you, with its own copy of your name and number. One branch does not see the other's record. Changing your account does not change a branch's record: ask that branch to correct it.",
-            "The owner of a branch can download that branch's records as an Excel file. Another branch's records, exam answers and pictures are not in it.",
+            "The owner of a branch can download that branch's records as an Excel file, with the names of people who were written down by name only. Another branch's records, exam answers and pictures are not in it.",
             "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it, and the centers where a teacher brought one with it. You choose which records are yours. They cannot see each other's records.",
             "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children.",
             "If you change your number, no center or private teacher is told unless you choose to send it.",
@@ -10804,6 +10921,7 @@
               "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
               "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted.",
+              "The names of people who were written down by name only: they stay with the session. A name that was removed stays in the branch's records as removed. How long is under legal review.",
               "The contact details a teacher keeps of their private students: they stay with the teacher, also when the center deletes the student or the teacher leaves it, until the teacher deletes them. How long is under legal review.",
               "Payments to KayEdu, with the pictures and notes kept with them: how long is under legal review.",
               "The emails you send to KayEdu: how long is under legal review."
@@ -11280,7 +11398,8 @@
       "contactedAt": "Contacted on",
       "contactResult": "Result",
       "contactedBy": "Contacted by",
-      "privateStudentOf": "Private student of"
+      "privateStudentOf": "Private student of",
+      "removedReason": "Why removed"
     },
     "days": {
       "0": "Sunday",
@@ -11383,7 +11502,9 @@
         "STOPPED": "Stopped",
         "OTHER": "Other"
       },
-      "privateStudent": "A teacher"
+      "privateStudent": "A teacher",
+      "fastAttendance": "Fast attendance",
+      "removed": "Removed"
     }
   },
   "PaidWith": {
@@ -12016,7 +12137,8 @@
       "term": "(deleted term)",
       "workbook": "(deleted workbook)",
       "workbookSale": "(deleted buyer)",
-      "workspaceInvitation": "(deleted student)"
+      "workspaceInvitation": "(deleted student)",
+      "fastName": "(deleted name)"
     },
     "fields": {
       "price": "Price",
@@ -12247,7 +12369,9 @@
     "teacher_contact_delete": "{who} deleted a contact from their own list of private students",
     "teacher_contact_export": "{who} downloaded their own list of private students (contacts: {n})",
     "student_classes_leave": "{who} removed <a>{r}</a> from class",
-    "student_deactivate": "{who} deactivated the student <a>{r}</a>"
+    "student_deactivate": "{who} deactivated the student <a>{r}</a>",
+    "fastName_rename": "{who} corrected the name {name} of Fast attendance in the session <a>{r}</a>",
+    "fastName_remove": "{who} removed {name} of Fast attendance from the session <a>{r}</a>"
   },
   "TeacherAddStudent": {
     "button": "Add a student",

@@ -46,6 +46,7 @@ app/
       schedule/                      # BUG10: the branch's nine days, free rooms and free times (§20)
       sessions/  sessions/[id]/     # Today's Sessions dashboard, roster, attendance, receipt (M5)
       reception/                 # search/scan, live rail, one-flow check-in (M5)
+                                #   reception/fast — ADD8: Fast attendance (names only) and Quick session
       analytics/                 # date filters + by-teacher breakdown, reads lib/db/analytics.ts (M6)
       expenses/                  # category CRUD + append-and-audit ledger, same date filters (M6)
       approvals/                 # combined ChangeRequest/Reservation review queue, OWNER/MANAGER only
@@ -297,6 +298,9 @@ lib/
     required-entry.ts            # ADD5 — "Required to enter the next session": the ONE reader (the door's question, the teacher's card, the student's label,
                                 #   who was not let in); it selects no score and no answer. The pure rules are lib/required-entry.ts
     entry-decisions.ts           # ADD5 — the ONE writer of what the door answered: Let in anyway (the check-in, and the row) and Not let in (the row alone)
+    fast-attendance.ts           # ADD8 — the ONE writer of a fast name (add, correct, remove) and its reads; the money is recordPayment's.
+                                 #   The rule for a name is lib/fast-name.ts, shared with the form
+    quick-session.ts             # ADD8 — Quick session: createOneOffSession for today, its teacher optionally new with a name only
     session-seats.ts             # who holds a seat in one session (enrolments + CONFIRMED bookings + walk-ins), lockSessionRow,
                                  #   firstOverflowingSession — read by bookings AND by claimClassSeat, no @/ imports (F6, §11.1)
     approval-counts.ts            # pendingApprovalCounts / pendingTeacherApprovalCounts — the Approvals tab counts and the sidebar badge (F7)
@@ -1105,6 +1109,14 @@ The gate asserts every filter bar parses its own form's untouched submission —
 - **The teacher's card** (`requiredAtSessions`): two questions when nothing is required, six when something is, for one session or for a page of them.
 - **What the branch may learn** is held by the reader: it selects no score, answer, mark or question, and an attempt's times only decide "done" and are not handed on. `check:required` reads the desk's whole answer and fails on anything but a title and a type.
 - The gate is `check:required`.
+
+**Fast attendance and Quick session (ADD8, D-ADD8).** Names only, for people who come once.
+- **Who a row is about** is a student or a fast name, exactly one, on `SessionAttendee` and `Payment`. A reader that shows whose a row is selects `FAST_NAME_SELECT` beside the student and asks `whoName` (`lib/fast-name.ts`). **A reader about students starts from the student**, so it cannot reach a name; one that starts from attendance or payments has to say what it does with a row that has no student.
+- **One writer:** `addFastNames`, `renameFastName` and `removeFastName` (`lib/db/fast-attendance.ts`). It writes the name and its attendance row and hands each payment to `recordPayment`; there is no second way to record money. The list is one transaction: all of it or none. Locks: the session's names (advisory, so two desks are asked about the same name), the session (shared, the closure guard), the attendance row, the payment.
+- **Sent twice:** `formId` is the form's own number, unique with the line's position. The same form answers the same and adds nothing. On the page the field is free at once, and the form keeps what it sent until the server answers; **Try again** sends the same number.
+- **Counting:** the people in a session, for its seats, include fast names; a number of students never does. `fastAttendanceTotals` is Analytics' one line, with the dates and the rules of `revenueTotals`, so it is a part of Collected and is never added to it.
+- **Quick session** is `createOneOffSession` with a `before` hook that adds the new teacher through `addTeacherMembership`, on the session's own transaction. No phone and no email, so nothing is matched and nobody is linked.
+- The gate is `check:fast-attendance`: one session of students and names against the same session of students only, figure by figure, then the desk, where a name must never show, and Quick session.
 
 **Session lifecycle — close, auto-close, auto-late, auto-absent (R2).** `lib/db/session-lifecycle.ts` is the **single owner of the closed-session rule** (no `@/` imports, so the gates and the seed call it directly):
 - **One guard, every write** *(but one, BUG1B: `correctPaymentMethod` changes how a recorded amount was paid, and is allowed on a closed session)***.** `ensureSessionOpenOrAutoClose(tx, sessionId, centerId, now)` is called first, inside the write's own transaction, by `changeAttendanceStatus`/`updateAttendanceStatus`, `recordPayment`, `voidPayment`, `refundPayment`, `cancelSession`, `rescheduleSession`, `updateSessionShareOverride` and settlement creation. It refuses a closed session (`sessionClosed`), keeps M15's `sessionCancelled`/`sessionRescheduled` refusals for new attendance/payment (void/refund pass `allowTerminal`: cancelling never touches money, so undoing money on a cancelled session stays possible), and — when the session's day has ended in the centre's timezone with no `closedAt` — **closes it right there** (AUTO, absences materialized, an actor-less `session.close` audit row) and refuses the write. The refusal is *returned*, not thrown, so the caller's transaction still commits the close. `createAttendance` takes the same decision with the same helpers but inserts in **one statement** — `INSERT … SELECT … FROM "Session" … WHERE <open> FOR SHARE` — so a check-in needs no interactive transaction at all. M15's `SessionClosedError` moved here (re-exported from `lib/db/attendance.ts`) and gained the `sessionClosed` reason; there is one closed-session error class.

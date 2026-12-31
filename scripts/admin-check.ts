@@ -2369,7 +2369,10 @@ async function checkDashboardHealthNotes(adminId: string) {
   });
   const method = await prisma.centerPaymentMethod.findFirst({ where: { centerId: branch.id, active: true } });
   const pay = async (centerId: string, sessionId: string, studentProfileId: string, methodId: string, voided: boolean) => {
-    const attendee = await prisma.sessionAttendee.create({ data: { centerId, sessionId, studentProfileId: voided ? null : studentProfileId, recordedBy: adminId } });
+    // ADD8, OLD -> NEW (given): a row is a student's or a fast name's, so the voided payment is on the student's own row, as the app leaves it.
+    const attendee =
+      (await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId } })) ??
+      (await prisma.sessionAttendee.create({ data: { centerId, sessionId, studentProfileId, recordedBy: adminId } }));
     return prisma.payment.create({
       data: {
         centerId, sessionId, teacherId: teacher.id, sessionAttendeeId: attendee.id, studentProfileId, amount: 12_345,

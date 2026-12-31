@@ -221,6 +221,9 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
   const studentSelect = { studentCode: true, ...personSelect, user: { select: personSelect } } as const;
   const student = (profile: (PersonNameFields & { studentCode: string; user: PersonNameFields }) | null): XlsxCell[] =>
     profile ? [text(profile.studentCode), text(displayName(localPersonName(profile, profile.user), locale))] : [null, null];
+  /** ADD8 (D-ADD8-9): a fast name has no code; that column says what the row is. */
+  const who = (row: { studentProfile: Parameters<typeof student>[0]; fastName: { name: string } | null }): XlsxCell[] =>
+    row.fastName ? [text(t("values.fastAttendance")), text(row.fastName.name)] : student(row.studentProfile);
   const sessionSelect = { id: true, date: true, startTime: true, teacherId: true, ...sessionLabelSelect(centerId) } as const;
 
   const totals = emptyTotals();
@@ -377,7 +380,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "attendance",
-      ["date", "startTime", "session", "studentCode", "student", "attendance", "atTheDoor", "dropIn", "recordedAt", "recordedBy", "sessionRef"],
+      ["date", "startTime", "session", "studentCode", "student", "attendance", "atTheDoor", "dropIn", "recordedAt", "recordedBy", "removedReason", "sessionRef"],
       paged(
         take,
         async (last: AttendeeRow | null) =>
@@ -391,13 +394,15 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           day(row.session.date),
           text(row.session.startTime),
           text(sessionDisplayName(locale, row.session)),
-          ...student(row.studentProfile),
-          label(`attendance.${row.attendanceStatus}`),
+          ...who(row),
+          // ADD8: a name taken off its session never came; it is not an absence.
+          label(row.fastName?.removedAt ? "removed" : `attendance.${row.attendanceStatus}`),
           // ADD5: what the branch answered at the door about something required and not done; blank for everybody else.
           row.notLetIn ? label(`door.notLetIn.${row.notLetIn}`) : row.letIn ? label("door.letIn") : null,
           yesNo(row.isDropIn),
           when(row.recordedAt),
           staff(row.recordedBy),
+          text(row.fastName?.removeReason),
           text(row.session.id),
         ],
       ),
@@ -488,7 +493,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             day(row.session.date),
             text(sessionDisplayName(locale, row.session)),
             staff(row.teacherId),
-            ...student(row.studentProfile),
+            ...who(row),
             label(row.voided ? "money.voided" : row.refunded ? "money.refunded" : "money.counted"),
             money(row.priceSnapshot),
             money(row.discountSnapshot),
@@ -768,7 +773,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
             staff(row.correctedBy),
             label(`moneyKind.${kind}`),
             paid
-              ? student(paid.studentProfile)[1]
+              ? who(paid)[1]
               : settlement
                 ? staff(settlement.teacherId)
                 : expense
@@ -855,6 +860,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     recordedAt: true,
     recordedBy: true,
     studentProfile: { select: studentSelect },
+    fastName: { select: { name: true, removedAt: true, removeReason: true } },
     session: { select: sessionSelect },
   } as const satisfies Prisma.SessionAttendeeSelect;
   const notebookRow = {
@@ -894,6 +900,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     recordedBy: true,
     refund: { select: { amount: true, centerShareReversed: true, teacherShareReversed: true, reason: true, refundedAt: true, methodLabelSnapshot: true } },
     studentProfile: { select: studentSelect },
+    fastName: { select: { name: true } },
     session: { select: sessionSelect },
   } as const satisfies Prisma.PaymentSelect;
   const expenseRow = {
@@ -963,7 +970,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     session: { select: sessionSelect },
     parts: { select: { methodLabelSnapshot: true, amount: true }, orderBy: { position: "asc" } },
   } as const satisfies Prisma.SettlementSelect;
-  const paidRow = { select: { id: true, studentProfile: { select: studentSelect }, session: { select: sessionSelect } } } as const;
+  const paidRow = { select: { id: true, studentProfile: { select: studentSelect }, fastName: { select: { name: true } }, session: { select: sessionSelect } } } as const;
   const correctionRow = {
     id: true,
     correctedAt: true,

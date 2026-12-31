@@ -35,6 +35,7 @@ export type AuditRefKind =
   | "expense"
   | "expenseCategory"
   | "familyLink"
+  | "fastName"
   | "grade"
   | "holiday"
   | "limit"
@@ -523,6 +524,11 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   // ADD5 (D-ADD5-6, -7): what the door answered. `about` is "homework" or "exam", never which one.
   "attendance.entry.allowed": DOOR_ANSWER,
   "attendance.entry.refused": DOOR_ANSWER,
+
+  // ADD8 (D-ADD8-5): a name of Fast attendance corrected, or taken off its session.
+  // It reads the name it has now; neither the old one nor the reason is in the row (D-20).
+  "fastName.rename": { record: after("session", "sessionId"), names: { name: entity("fastName") } },
+  "fastName.remove": { record: after("session", "sessionId"), names: { name: entity("fastName") } },
 
   "audit.prune": {
     values: (row, w) => ({ routine: asNumber(row.after?.thirtyDay ?? 0, w, null), kept: asNumber(row.after?.fiveYear ?? 0, w, null) }),

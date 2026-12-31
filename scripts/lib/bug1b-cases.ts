@@ -153,7 +153,7 @@ export function methodAfterCloseCases(prisma: PrismaClient, check: Check): Promi
     const refunded = await run(prisma, (tx) => refundPayment(tx, centerId, given.id, "Left", actorId, { now: day, paymentMethodId: cash.id }));
     const workbookId = await workbook(prisma, w);
     const sold = await run(prisma, (tx) =>
-      sellWorkbook(tx, { centerId, workbookId, quantity: 2, paymentMethodId: cash.id, buyer: { kind: "student", studentProfileId: paid.studentProfileId }, sessionId: sessions[0].id, actorUserId: actorId, now: day }),
+      sellWorkbook(tx, { centerId, workbookId, quantity: 2, paymentMethodId: cash.id, buyer: { kind: "student", studentProfileId: paid.studentProfileId! }, sessionId: sessions[0].id, actorUserId: actorId, now: day }),
     );
     const spent = await run(prisma, (tx) =>
       recordExpense(tx, { centerId, categoryId: null, amount: 4_000, date: dayMarker(DAYS[0]), note: "Paper", actorUserId: actorId, mutationId: randomUUID(), paymentMethodId: cash.id }),
@@ -583,7 +583,7 @@ export function correctSaleCases(prisma: PrismaClient, check: Check): Promise<vo
       run(prisma, (tx) => sellWorkbook(tx, { centerId, workbookId, quantity: 3, paymentMethodId: cash.id, buyer, sessionId, actorUserId: actorId, now: day }));
     const [desk, atSession, mistake] = [
       await sell({ kind: "walkIn", name: "Walk in" }, null),
-      await sell({ kind: "student", studentProfileId: student.studentProfileId }, sessions[0].id),
+      await sell({ kind: "student", studentProfileId: student.studentProfileId! }, sessions[0].id),
       await sell({ kind: "walkIn", name: null }, null),
     ];
     await run(prisma, (tx) => voidWorkbookSale(tx, { centerId, saleId: mistake.sale.id, reason: "Mistake", actorUserId: actorId }));

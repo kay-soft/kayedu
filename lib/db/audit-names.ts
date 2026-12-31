@@ -13,6 +13,7 @@ import { auditWord, auditWords, type AuditTranslator } from "../audit-words.ts";
 import { branchName, orgName } from "../branch-name.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.ts";
 import { expenseCategoryLabel } from "../expense-category.ts";
+import { FAST_NAME_SELECT } from "../fast-name.ts";
 import { formatDay, formatMoney, formatTime } from "../format.ts";
 import { namedToBranch, onceIsPrivate } from "./family-access.ts";
 import { displayName, localDisplayName, PERSON_NAME_SELECT, type PersonNameFields } from "../person-name.ts";
@@ -143,6 +144,9 @@ export async function loadAuditNames(
     label: localDisplayName(row, row.user, locale),
     href: open("student.manage", ROUTES.centerStudent(row.id)) ?? account(row.userId),
   });
+  /** ADD8 (D-ADD8-4): a payment or an attendance row is a student's, or a fast name's — which opens nothing. */
+  const whoIs = (row: { studentProfile: StudentRow | null; fastName: { name: string } | null }): AuditName =>
+    row.studentProfile ? studentName(row.studentProfile) : { label: row.fastName?.name ?? "", href: null };
   const session = {
     select: { id: true, date: true, startTime: true, ...sessionLabelSelect(centerId ?? "") },
   } as const;
@@ -186,9 +190,9 @@ export async function loadAuditNames(
       }
     }),
     ids("attendee", (list) =>
-      db.sessionAttendee.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student } }),
+      db.sessionAttendee.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student, fastName: FAST_NAME_SELECT } }),
     ).then((rows) => {
-      for (const row of rows) if (row.studentProfile) put("attendee", row.id, studentName(row.studentProfile));
+      for (const row of rows) put("attendee", row.id, whoIs(row));
     }),
     ids("batch", (list) =>
       db.gradePromotionBatch.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, fromGrade: catalog, toGrade: catalog } }),
@@ -282,6 +286,11 @@ export async function loadAuditNames(
         put("familyLink", row.id, { ...child, parts: { parent } });
       }
     }),
+    ids("fastName", (list) =>
+      db.sessionFastName.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, name: true } }),
+    ).then((rows) => {
+      for (const row of rows) put("fastName", row.id, { label: row.name, href: null });
+    }),
     ids("holiday", (list) => db.holiday.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, date: true } })).then((rows) => {
       for (const row of rows) put("holiday", row.id, { label: formatDay(row.date, locale), href: open("center.settings.edit", ROUTES.centerSettingsHours) });
     }),
@@ -316,9 +325,9 @@ export async function loadAuditNames(
       for (const row of rows) put("organization", row.id, { label: orgName(row, locale), href: kayedu(ROUTES.adminOrganization(row.id)) });
     }),
     ids("payment", (list) =>
-      db.payment.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student } }),
+      db.payment.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, studentProfile: student, fastName: FAST_NAME_SELECT } }),
     ).then((rows) => {
-      for (const row of rows) put("payment", row.id, studentName(row.studentProfile));
+      for (const row of rows) put("payment", row.id, whoIs(row));
     }),
     ids("pick", (list) =>
       db.centerCatalogSelection.findMany({

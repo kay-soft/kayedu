@@ -1,4 +1,4 @@
-import { CalendarPlus, SearchX } from "lucide-react";
+import { CalendarPlus, SearchX, Zap } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-dialog";
@@ -295,6 +295,15 @@ export default async function ReceptionPage({
                 toDesk={!attending}
               />
             ) : null}
+            {/* ADD8 — names only, on the session being attended or one picked there. */}
+            {ctxCan(ctx, "attendance.record") && ctxCan(ctx, "payment.record") ? (
+              <LinkButton
+                href={attendingId ? `${ROUTES.centerFastAttendance}?session=${encodeURIComponent(attendingId)}` : ROUTES.centerFastAttendance}
+              >
+                <Zap className="size-4" aria-hidden />
+                {t("fastAttendance")}
+              </LinkButton>
+            ) : null}
             {canSellProducts ? (
               <BranchWorkbookScope>
                 <DeskSellButton
@@ -501,6 +510,7 @@ export default async function ReceptionPage({
                 unpaid={receiptView.unpaid}
                 discounts={receiptView.discounts}
                 workbooks={receiptView.workbooks}
+                fastNames={receiptView.fastNames}
               />
             }
           />

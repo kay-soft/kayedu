@@ -54,6 +54,7 @@ import {
   type DatedConflict,
 } from "@/lib/db/sessions";
 import { changeRevisionBooking } from "@/lib/db/joining-options";
+import { createQuickSession } from "@/lib/db/quick-session";
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { placeAgainOnRace, registerStudentOnce, studentOfForm, writeStudentRecord } from "@/lib/db/student-writes";
@@ -80,6 +81,7 @@ import {
   type SessionActionState,
 } from "@/lib/validation/sessions";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
+import { quickSessionSchema } from "@/lib/validation/fast-attendance";
 import {
   discountInputFrom,
   discountNeedsPermission,
@@ -209,6 +211,7 @@ function revalidateSessionList(locale: string): void {
 
 function revalidateReceptionDesk(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerReception}`);
+  revalidatePath(`/${locale}${ROUTES.centerFastAttendance}`);
 }
 
 /**
@@ -785,14 +788,17 @@ export async function recordPaymentAction(
         discount: discount.choice,
       });
       if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
+      // ADD8: a fast name is nobody's record, so no workbook is sold to it here.
+      const buyerId = recorded.ok ? recorded.payment.studentProfileId : null;
+      if (recorded.ok && purchases.length > 0 && !buyerId) throw new SessionWorkbookRefusal("notOffered");
       const sold =
-        recorded.ok && purchases.length > 0
+        recorded.ok && buyerId && purchases.length > 0
           ? await sellSessionWorkbooksOrThrow(tx, {
               centerId: ctx.center.id,
               sessionId: recorded.payment.sessionId,
               purchases,
               paymentMethodId,
-              buyer: { kind: "student", studentProfileId: recorded.payment.studentProfileId },
+              buyer: { kind: "student", studentProfileId: buyerId },
               sessionAttendeeId,
               actorUserId: ctx.user.id,
               mutationId,
@@ -1420,6 +1426,8 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   cutRequired: "shareValue",
   // Y16 — a revision's own seat limit.
   invalidSeatLimit: "seatLimit",
+  // ADD8 — Quick session asks for a length, not an end.
+  quickPastMidnight: "lengthMinutes",
 };
 
 /** BUG7: a revision's or an exam's cut on a class has its own field, there whichever of the two set it. */
@@ -1523,6 +1531,47 @@ export async function createSessionAction(
     conflicts: await shownConflicts(ctx, result.conflicts),
     conflictPolicy: policy,
   };
+}
+
+/**
+ * **Quick session** (ADD8, D-ADD8-8), from the desk: `session.manage`, like New
+ * session, and `teacher.manage` as well when its teacher is new. The day is the
+ * branch's today; the warnings are New session's own.
+ */
+export async function createQuickSessionAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx } = scope;
+  if (!ctxCan(ctx, "session.manage")) return FORBIDDEN;
+
+  const parsed = quickSessionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, session, confirmConflicts } = parsed.data;
+  if ("name" in session.teacher && !ctxCan(ctx, "teacher.manage")) return FORBIDDEN;
+
+  const result = await createQuickSession(prisma, ctx.center.id, session, {
+    confirmConflicts,
+    actorUserId: ctx.user.id,
+    timeZone: centreTimeZone(ctx.settings),
+    locale,
+  });
+  if (!result.ok) {
+    if ("conflicts" in result) {
+      return { error: result.error, conflicts: await shownConflicts(ctx, result.conflicts), conflictPolicy: CONFLICT_POLICY };
+    }
+    if (ROOM_SET_ERRORS.has(result.error)) return roomSetFieldErrors(result.error);
+    const field = NEW_SESSION_FIELD_ERRORS[result.error];
+    return field ? { fieldErrors: { [field]: result.error } } : { error: result.error };
+  }
+
+  revalidateSessionList(locale);
+  revalidateReceptionDesk(locale);
+  revalidatePath(`/${locale}${ROUTES.centerDashboard}`);
+  if ("name" in session.teacher) revalidatePath(`/${locale}${ROUTES.centerTeachers}`);
+  return { status: "created", newSessionId: result.sessionId };
 }
 
 /**

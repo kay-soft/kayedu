@@ -497,6 +497,8 @@ async function checkSupportMode(centerId: string, otherCenterId: string) {
       "changeSessionHoursAction",
     ],
     "app/[locale]/(center)/reception/actions.ts": ["checkInAction"],
+    // ADD8: a name with a payment. Without one it is no money, and support may add it.
+    "app/[locale]/(center)/reception/fast/actions.ts": ["addFastNamesAction"],
     "app/[locale]/(center)/settlements/actions.ts": [
       "createSessionSettlementAction",
       "payAllForTeacherAction",

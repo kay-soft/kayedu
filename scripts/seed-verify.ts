@@ -581,6 +581,8 @@ async function main() {
     ["Sessions in another centre's room", `SELECT COUNT(*)::int AS n FROM "Session" x JOIN "Room" r ON r."id" = x."roomId" WHERE r."centerId" <> x."centerId"`],
     ["Classes in another centre's room", `SELECT COUNT(*)::int AS n FROM "ClassGroup" c JOIN "Room" r ON r."id" = c."roomId" WHERE r."centerId" <> c."centerId"`],
     ["Roster rows on another centre's session", `SELECT COUNT(*)::int AS n FROM "SessionAttendee" a JOIN "Session" x ON x."id" = a."sessionId" WHERE x."centerId" <> a."centerId"`],
+    ["Fast names on another centre's session", `SELECT COUNT(*)::int AS n FROM "SessionFastName" f JOIN "Session" x ON x."id" = f."sessionId" WHERE x."centerId" <> f."centerId"`],
+    ["Roster rows for a fast name of another centre or session", `SELECT COUNT(*)::int AS n FROM "SessionAttendee" a JOIN "SessionFastName" f ON f."id" = a."fastNameId" WHERE f."centerId" <> a."centerId" OR f."sessionId" <> a."sessionId"`],
     ["Roster rows for another centre's student", `SELECT COUNT(*)::int AS n FROM "SessionAttendee" a JOIN "StudentProfile" s ON s."id" = a."studentProfileId" WHERE s."centerId" <> a."centerId"`],
     ["Payments on another centre's session", `SELECT COUNT(*)::int AS n FROM "Payment" p JOIN "Session" x ON x."id" = p."sessionId" WHERE x."centerId" <> p."centerId"`],
     ["Payments with another centre's method", `SELECT COUNT(*)::int AS n FROM "Payment" p JOIN "CenterPaymentMethod" m ON m."id" = p."paymentMethodId" WHERE m."centerId" <> p."centerId"`],

@@ -523,8 +523,12 @@ export const sessionHoursSchema = z
     return { ...rest, cut: { type, value: parsed } };
   });
 
-/** AA6 (T17) — a student whose payment keeps a session from being moved, for the dialog to name. */
-export type PaidStudent = { studentProfileId: string; name: string; amount: number };
+/**
+ * AA6 (T17) — someone whose payment keeps a session from being moved, for the
+ * dialog to name. `rowId` is their row on the session's page: the student, or
+ * the fast name (ADD8).
+ */
+export type PaidStudent = { rowId: string; name: string; amount: number };
 
 /**
  * The centre-cut field of a one-time session, against its price — the one cut

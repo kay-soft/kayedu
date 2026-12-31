@@ -729,7 +729,8 @@ export function sessionListSelect(centerId: string) {
       select: { room: { select: { id: true, name: true, capacity: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     },
-    _count: { select: { attendees: true } },
+    // ADD8: a name taken off its session keeps its row, and is counted nowhere.
+    _count: { select: { attendees: { where: { OR: [{ fastNameId: null }, { fastName: { removedAt: null } }] } } } },
   } satisfies Prisma.SessionSelect;
 }
 
@@ -762,6 +763,8 @@ export function sessionDetailInclude(centerId: string) {
     attendees: {
       include: {
         studentProfile: { include: { user: true } },
+        // ADD8: a row with no student is a fast name's, shown in its own group.
+        fastName: true,
         enrollment: true,
         payments: { orderBy: [{ recordedAt: "desc" }, { id: "desc" }] },
       },

@@ -1,6 +1,6 @@
 # FINISH batch: a few last fixes, four useful additions, then the full check (29 Dec 2026)
 
-One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> ADD8 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to ADD7 are done (31 Dec 2026). After ADD8 the docs go to the Claude Project and the reviewer checks FIX2 to ADD8. Then merge to `main`, so that the founder can test on Vercel, then SEED and FINAL, and merge again.
+One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> ADD8 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to ADD8 are done (31 Dec 2026). After ADD8 the docs go to the Claude Project and the reviewer checks FIX2 to ADD8. Then merge to `main`, so that the founder can test on Vercel, then SEED and FINAL, and merge again.
 
 | Prompt | What it gives | Can be skipped? |
 |---|---|---|

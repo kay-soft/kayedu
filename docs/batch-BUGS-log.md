@@ -31,6 +31,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | ADD5 | `docs/FINISH-batch.md`, ADD5 | **Required to enter the next session**: a switch on a class's online homework and exams; whoever did not do it is pointed out at check-in, with Let in anyway and Not let in; the teacher sees the numbers and the names; an absence after "not let in" says why everywhere | `20270112090000_add5_required_to_enter` | "Nothing changes once a student has started" (except this switch), "branch staff read nothing about an exam" (the title, and done or not) and the parent's "was absent" (all allowed); one count, 2 → 3 | done |
 | ADD6 | `docs/FINISH-batch.md`, ADD6 | A premium teacher brings **their own private students** to a branch that allows it: by hand, from their lists, from Excel or by a link. The branch gets a name, a grade and a system, never a phone, an email or a parent, and works with them as with any other student. **Not on `main` without ADD7** | `20270113090000_add6_private_students` | The five the prompt names (all allowed); the count of request lists, 4 → 5 | done |
 | ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate waits for approval | done |
+| ADD8 | `docs/FINISH-batch.md`, ADD8 | **Fast attendance**: names only, at the desk, for people who come once. They pay through the same payment writer and take a seat, and are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only | `20270115090000_add8_fast_attendance` | The two the prompt names (allowed) | done; only its own new checks were run |
 
 ## Needs your approval
 
@@ -1862,3 +1863,84 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   5. **"My child" about a number typed as the student's** is asked only of an account that is a parent's, as for every branch (GO3B).
   6. **A student who was private once and whose account was then unlinked**: in the branch's audit trail their old parent stays without a name.
   7. **Before the merge**: the migration first, then the code. The older code on Vercel uses the dev database and works with it; it cannot read the two new notices.
+
+## ADD8 — Fast attendance with names only, and a quick session
+
+- Status: done. Staged on `dev`, not committed. SEED was not started.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD8 | Built now | What to look at |
+|---|---|---|---|
+| 1. The button | Everybody at the desk had to be registered | **Fast attendance** on the desk and on a session's page, for today's sessions that can take a check-in now. No new permission | Manual checks 1 and 6 |
+| 2. One field | | A name, Enter, and the field is empty. **Add many**, 100 at most, with a look first. The same name is asked about | Manual checks 2 and 3 |
+| 3. The money | | The same payment writer. A session of 10 students and 10 names equals one of 20 students, figure by figure | `check:fast-attendance` |
+| 4. How it is stored | Every row had a student | The preferred way: a student **or** a fast name, exactly one, held by the database on both tables | "How it is stored" below |
+| 5. A group of its own | | **Fast attendance (12)** on the session's page, the receipt and the prints: pay, void, refund, correct the method, correct the name, remove | Manual check 6 |
+| 6. Present | | Always Present. They take a seat, and the desk's room warning counts them | `check:fast-attendance` |
+| 7. Names from last time | | From the class's session before, or the teacher's one-time session before; nobody ticked | Manual check 4 |
+| 8. Quick session | New session, with a registered teacher | One window; the teacher may be new with a name only; Fast attendance opens after it | Manual check 5 |
+| 9. Never a student | | In no list, search, count or notice of students. One line in Analytics, marked in the Owner's file | Manual check 7 |
+| 10. Who sees them | | The session's teacher and their assistant, names only | Manual check 8 |
+| 11. Later | | Backlog 98 (a name becomes a student) and 99 (a private workspace) | |
+
+- **How it is stored, and why it is safe.** I first listed every reader of attendance and payments. A reader that starts from the student cannot reach a fast name, because the row has no student id. For the rest, the student is now "may be empty" in the types, so the type checker stopped at each place that shows whose a row is, and each one was decided. A hidden student record was not needed.
+- What changed:
+  - **The desk** has **Fast attendance**. It asks which session, or opens on the one the desk is attending.
+  - **Fast attendance** (`/reception/fast`): the name, a payment method that stays chosen or **Not paid**, Add many, Names from last time, and the names that are in. A list is saved whole or not at all. If the connection drops, **Try again** adds nobody twice.
+  - **The session's page**, its short receipt, Details and both prints have the group. The teacher's session page and print show the names; the assistant sees them under each session of the class.
+  - **Quick session**, on the same page, for whoever may create sessions. It is today's one-time session, with the same warnings.
+  - **Analytics** has one line under its cards. **The Owner's file** says "Fast attendance" where a student's code would be, and has a new column for why a name was removed.
+  - **The audit trail** has two new sentences: a name was corrected, a name was removed.
+- Decisions taken (D-ADD8-1 to -12, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD8-2.** A line with a phone number or an email is refused: "Type the name only". Nothing else is kept about these people, so the field must not become a place for it.
+  2. **D-ADD8-3.** After a void or a refund the name stays in the session as **Not paid**. A student goes back to "Not arrived", but nobody expected this person.
+  3. **D-ADD8-4.** No workbook is sold to a name.
+  4. **D-ADD8-5.** Removing a name needs the right to correct attendance, and its reason may be left empty: the payment's void already has one.
+  5. **D-ADD8-6.** KayEdu in support mode may add a name as Not paid, never with a payment.
+  6. **D-ADD8-7.** Only the one session just before is looked at. If it had no names, nothing is offered.
+  7. **D-ADD8-8.** Quick session starts now, rounded down to 5 minutes, and lasts 2 hours until changed. It cannot run past midnight. A new teacher needs the right to add teachers.
+  8. **D-ADD8-9.** "People in the session" counts them. "Students" never does.
+  9. **D-ADD8-12.** Correcting and removing are audited, ids only, for 5 years. Adding is not, as a check-in is not; its payment is.
+- Migration: `20270115090000_add8_fast_attendance` — on staging first, then dev. Additive: a new table with RLS on, two new columns, one column that may be empty, and CHECKs. Before it, no attendance row and no payment was without a student, on both. **After it, every count and total is the same:**
+
+| | Attendance rows | Payments | Amount (piastres) | Branch | Teachers | Discounts | Voided / refunded | Refunds | Settlements | Claims |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Staging, before = after | 1,086 | 947 | 13,434,500 | 2,291,750 | 11,142,750 | 42,500 | 42 / 1 | 1 / 15,000 | 77 / 6,460,600 | 536 |
+| Dev, before = after | 1,071 | 883 | 12,913,300 | 2,113,850 | 10,799,450 | 17,700 | 13 / 2 | 2 / 33,000 | 77 / 6,478,550 | 538 |
+
+  - One rule of an old key changed with it: deleting a student who has an attendance row is refused by the database. Before, that row would have lost its student; now it would be about nobody. The app never deletes such a student.
+  - `check:rls` passes on both, and both equal the schema.
+- Seed: nothing changed in `prisma/seed*`. **For SEED:** a session of the demo center with some fast names, through `addFastNames` (paid, one Not paid, one voided and removed), and one Quick session with a teacher who has a name only.
+- Student pages: none changed.
+- Checks run (only the ones the prompt names): `tsc`, `eslint` (0 errors), `prisma validate`, `check:messages`, `check:design`, `check:rtl`: passed. `check:fast-attendance`, 48 checks on a throwaway local database: passed. `check:rls` and the read-only comparison with the schema, on staging and on dev: passed. `npm run build`: passed.
+- Failed on the way, and fixed: `check:design` twice (the new page was not in `docs/06`; the group stood outside the check-in's own frame on the session's page). The new gate's first run had 6 wrong expectations of its own. After it passed I changed one thing it tests, the time a long list may take, so I ran it again.
+- Not run: every other `check:*`, `check:all`, e2e (the founder, 31 Dec 2026). **No browser:** the new screens were not looked at. Please do the manual checks.
+- Tests written, and run: `scripts/fast-attendance-check.ts` (`check:fast-attendance`, in CI after `check:payment-methods`, so `check:all` runs it), with the prompt's cases and no more.
+- **For FINAL to look at first** (the old gates this touches, the money ones first): `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:export`, `check:isolation`, `check:security`, `check:private-students`; then `check:permissions`, `check:admin`, `check:class-creation`, `check:approvals`, `check:people`, `check:audit-retention`, `check:workbooks`, `check:assistants`, `check:teacher-portal`, `check:one-off-sessions`, `check:timezone`, `check:schedule`, `check:branches`, `check:gate-fixtures`.
+- **Changed, not run** (old gates that this would have made stale):
+  - `scripts/lib/add7-everywhere.ts` (`check:private-students`): examples for the new page and its four actions.
+  - `scripts/permissions-check.ts`: adding a name with a payment joins the money actions that support mode refuses.
+  - `scripts/admin-check.ts`: its test world had one attendance row with no student. That row is the student's own now, with the voided payment on it (OLD → NEW allowed).
+  - `scripts/lib/bug1-cases.ts`: the short receipt prints the method through one shared line now.
+  - `scripts/lib/bug1b-cases.ts`: two type fixes.
+  - `scripts/lib/bug2-cases.ts`: Quick session joins the forms whose warning belongs to its question.
+  - `scripts/class-creation-check.ts`: Quick session joins the callers of the one teacher writer.
+  - `scripts/seed-verify.ts`: two lines more, a name on another center's session.
+- Assertions changed, OLD → NEW (allowed by the prompt): "every attendance row and payment has a student" → "a student or a fast name, exactly one" (`admin-check`, above). "A new teacher needs a phone" → "not in Quick session": no old test had to change for it.
+- Needs your approval: none.
+- Docs changed: `docs/00` (§4.1, §5.1), `01`, `02`, `03`, `04` (§32), `05` (entries 98 and 99), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 2 and one line on Fast attendance), and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, at 375 and at 1366; once in dark). As a Receptionist unless it says otherwise, with a session today that has a price:
+  1. **The desk** → **Fast attendance**. Expected: today's open sessions as cards. Go back, press **Start attending** on one, then **Fast attendance** again. Expected: it opens on that session.
+  2. **Fast attendance:** type a name in Arabic, Enter, then one in English, Enter. Expected: the field is empty and ready each time; both are in the list as paid. Choose **Not paid** and add one more. Type a phone number. Expected: "Type the name only".
+  3. Type one of the names again. Expected: it asks whether this is another person. Then **Add many** with ten lines, one of them a repeat and one of them just "5". Expected: a look first, with both marked, and nothing saved until you press Add.
+  4. The next session of a class that had fast names. Expected: **Names from last time**, nobody ticked. Tick two and add them.
+  5. **Quick session** (as the Owner or a Manager): **New teacher**, a name in both languages, a room, a price and the branch's part. Expected: Fast attendance opens on it. Then Teachers: the teacher is there with no phone. Do it again with a room that is busy now. Expected: it asks first.
+  6. **The session's page:** the group **Fast attendance** under the students. Void one payment, refund one, correct a method, correct a name, remove the voided name. Then **End session**, look at the receipt and Details, and print both. Expected: a group of their own on paper, the totals include them, and after the end nothing but a method can change.
+  7. **Students**, the desk's search and the class: look for one of the names. Expected: nowhere. **Analytics:** one line, "Fast attendance: … people, EGP …". **Pay teacher** on that session. Expected: their money is in it.
+  8. As that session's teacher, then as the teacher's assistant. Expected: the names, with no payment beside them. As another teacher: nothing.
+- For review:
+  1. **A center could use it for everybody.** Then there are no students, parents, cards or reports, only names. Nothing in the app limits how often it is used.
+  2. **A child's name with no consent.** Nobody asks about their age or a guardian. It is on the Privacy page and is question 7b for the lawyer (`docs/13`).
+  3. **A list of 100 paid names** takes a second or two beside the database. From a laptop against staging it can take a minute or two, and its limit grows with the list for that reason.
+  4. **Refunded, and still Present.** Somebody who was refunded still counts as a person in the session, until the name is removed.
+  5. **Before the merge:** the migration first, then the code. Production needs it before the new code runs. The code on Vercel now does not know of a payment without a student: **add no fast names on the dev database until the new code is there.**

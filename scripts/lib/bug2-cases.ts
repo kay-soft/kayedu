@@ -264,6 +264,7 @@ const SLOT_FORMS = [
   "app/[locale]/(center)/classes/[id]/class-profile-form.tsx",
   "app/[locale]/(center)/classes/[id]/schedule-builder.tsx",
   "app/[locale]/(center)/sessions/new-session-dialog.tsx",
+  "app/[locale]/(center)/reception/fast/quick-session.tsx",
   "app/[locale]/(center)/sessions/[id]/session-lifecycle-actions.tsx",
   "components/center/session-hours-button.tsx",
   "app/[locale]/(teacher)/teacher/classes/class-request-form.tsx",

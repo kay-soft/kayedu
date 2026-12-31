@@ -630,6 +630,6 @@ export function purchaseLinePureCases(check: Check): void {
   const print = readSource("components/shared/session-print-sheet.tsx");
   check(
     "The receipt, its Details and the printed one all read it, and the printed one shows each student's method (static)",
-    /groupPurchases\(standing/.test(short) && /groupPurchases\(workbooks\.lines/.test(long) && /<SessionReceiptShort/.test(print) && /\{student\.method\}/.test(short),
+    /groupPurchases\(standing/.test(short) && /groupPurchases\(workbooks\.lines/.test(long) && /<SessionReceiptShort/.test(print) && /\{line\.method\}/.test(short) && /<Paid line=\{student\}/.test(short),
   );
 }

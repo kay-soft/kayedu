@@ -934,6 +934,26 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 98. Turning a fast name into a student (ADD8)
+
+**What it is.** Somebody came by a name alone (Fast attendance) and now joins the center. The desk wants one button that registers them, with the visits and payments they already have.
+
+**Why deferred.** The founder's decision in the ADD8 prompt: a name typed there never becomes a student by itself, and there is no button for it now. A name proves nobody: two people may have the same one, and the same person may have been typed in two ways. Moving a payment from a name to a student also touches a recorded payment, which must stay as it was written. Until then staff register the student as new, and the old visits stay where they are.
+
+**Depends on.** Decisions: whether old visits and payments move or only a link is kept, who may do it, whether it can be undone, and what the teacher sees. Also how a closed session's paper stays the same.
+
+---
+
+## 99. Fast attendance in a private workspace (ADD8)
+
+**What it is.** A teacher with their own workspace types names only for people who come once to a private class, as the desk of a branch does.
+
+**Why deferred.** The founder's decision in the ADD8 prompt. A workspace has no desk: the teacher checks students in on the class's page, and its students pay the teacher, with no cut and no settlement. It would need its own screen, and a second look at every place that lists a workspace's students.
+
+**Depends on.** Teachers asking for it, and entry 98's answer. The writer (`lib/db/fast-attendance.ts`) and the table are ready: both work for any center id, and no page or action of a workspace reaches them today.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

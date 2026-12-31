@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { BadgePercent, Ban, BookOpen, CircleAlert, Gift, Scissors, Undo2 } from "lucide-react";
+import { BadgePercent, Ban, BookOpen, CircleAlert, Gift, Scissors, Undo2, Zap } from "lucide-react";
 
 import type { AttendanceStatus } from "@prisma/client";
 
@@ -9,6 +9,7 @@ import type {
   ReceiptClosure,
   ReceiptCutChange,
   ReceiptDiscount,
+  ReceiptFastName,
   ReceiptRefund,
   ReceiptUnpaid,
   ReceiptVoid,
@@ -79,6 +80,7 @@ export async function SessionReceipt({
   unpaid = [],
   discounts = [],
   workbooks,
+  fastNames = [],
   showOpenNote = false,
   teacherView = false,
 }: {
@@ -99,6 +101,8 @@ export async function SessionReceipt({
   discounts?: ReceiptDiscount[];
   /** Y14 — the workbooks sold at this session (absent: no Workbooks section). */
   workbooks?: ReceiptWorkbooks;
+  /** ADD8 — who came by a name alone (absent when nobody did). */
+  fastNames?: ReceiptFastName[];
   /** Y11 — the teacher's own view: their discounts read "Discounts you bore". */
   teacherView?: boolean;
   /** Say plainly that an un-closed session's figures can still change. */
@@ -150,6 +154,8 @@ export async function SessionReceipt({
               }
             />
           ) : null}
+          {/* ADD8 — beside the students, never among them. */}
+          {totals.fastCount > 0 ? <SummaryTile label={t("fastAttendance")} value={formatNumber(totals.fastCount, locale)} /> : null}
           {totals.discountCount > 0 ? (
             <SummaryTile label={t("summaryDiscounts")} value={money(-discountTotal)} tone="success" />
           ) : null}
@@ -244,6 +250,25 @@ export async function SessionReceipt({
 
   const details = (
     <>
+      {fastNames.length > 0 ? (
+        <section data-receipt-fast-names className="mt-4 border-t border-border-subtle pt-4">
+          <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
+            <Zap className="size-4 text-text-secondary" aria-hidden />
+            {t("short.fastNames", { count: fastNames.length })}
+          </h3>
+          <ul className="mt-2 flex flex-col gap-1 text-sm">
+            {fastNames.map((line) => (
+              <li key={line.attendeeId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <bdi className="min-w-0 break-words text-text-primary">{line.name}</bdi>
+                <span className="text-xs tabular-nums text-text-secondary">
+                  {line.paid === null ? t("fastNotPaid") : [formatMoney(line.paid, locale), line.method].filter(Boolean).join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {workbooks && workbooks.lines.length > 0 ? (
         // Y14 / D-Z05 item 3 — workbook money in its own block, never mixed
         // into the attendance totals above.

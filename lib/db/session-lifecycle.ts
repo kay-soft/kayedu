@@ -357,7 +357,9 @@ export async function lockAttendeeRow(
   centerId: string,
 ): Promise<{
   attendanceStatus: AttendanceStatus;
+  /** Whose row it is: a student's, or — ADD8 — a fast name's. Exactly one is set. */
   studentProfileId: string | null;
+  fastNameId: string | null;
   /** A payment neither voided nor refunded (T5 — a refund frees the slot, like a void). */
   hasActivePayment: boolean;
   /**
@@ -380,8 +382,8 @@ export async function lockAttendeeRow(
   classCenterShareValue: number | null;
 } | null> {
   const locked = await tx.$queryRaw<
-    { attendanceStatus: AttendanceStatus; studentProfileId: string | null }[]
-  >`SELECT a."attendanceStatus", a."studentProfileId"
+    { attendanceStatus: AttendanceStatus; studentProfileId: string | null; fastNameId: string | null }[]
+  >`SELECT a."attendanceStatus", a."studentProfileId", a."fastNameId"
     FROM "SessionAttendee" a
     WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}
     FOR UPDATE OF a`;

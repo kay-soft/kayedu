@@ -121,6 +121,8 @@ export const ROUTES = {
   centerSession: (id: string) => `/sessions/${id}`,
   centerSessionPrint: (id: string) => `/sessions/${id}/print`,
   centerReception: "/reception",
+  /** ADD8 — Fast attendance; with `?session=<id>`, on that session. */
+  centerFastAttendance: "/reception/fast",
   // Analytics & expenses (M6).
   centerAnalytics: "/analytics",
   // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.

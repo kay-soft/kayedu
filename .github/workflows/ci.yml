@@ -93,6 +93,7 @@ jobs:
       - run: npm run check:classes
       - run: npm run check:payments
       - run: npm run check:payment-methods
+      - run: npm run check:fast-attendance
       - run: npm run check:analytics
       - run: npm run check:export
       - run: npm run check:teacher-portal
