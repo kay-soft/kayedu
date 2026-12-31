@@ -7,6 +7,7 @@ import { RemoveFromClass } from "@/app/[locale]/(teacher)/teacher/students/[id]/
 import { EmptyState } from "@/components/shared/empty-state";
 import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
+import { OwnContactCard } from "@/components/teacher/own-contact-card";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -19,6 +20,7 @@ import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
+import { ownContactOf } from "@/lib/db/private-contacts";
 import { scoped } from "@/lib/db/scoped";
 import { classDisplayName, sessionDisplayName } from "@/lib/session-label";
 import { classesWithTeacher, onceEnrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
@@ -78,6 +80,8 @@ export default async function TeacherStudentDetailPage({
   const tFacts = await getTranslations("StudentFacts");
   // AA9 (T1, D-AA9-2): no phone in the teacher's view.
   const facts = studentFacts(locale, student, { withPhone: false });
+  // ADD6: what they have themselves for this student, from their own copy.
+  const ownContact = await ownContactOf(prisma, { teacherUserId: ctx.user.id }, { centerId: ctx.center.id, studentProfileId: student.id });
 
   const blocks = await db.studentBlocks.list({
     scope: "TEACHER",
@@ -147,6 +151,7 @@ export default async function TeacherStudentDetailPage({
         </Card>
 
         <div className="flex flex-col gap-6">
+          <OwnContactCard contact={ownContact} />
           <Card>
             <CardHeader>
               <CardTitle>{t("classes.title")}</CardTitle>

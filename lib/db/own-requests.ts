@@ -65,7 +65,10 @@ export async function ownRequestPlace(db: PrismaClient, teacherUserId: string, r
     where: { id: requestId, requestedBy: teacherUserId, center: ACCESSIBLE_CENTER },
     select: { type: true, centerId: true },
   });
-  return request && { centerId: request.centerId, kind: SESSION_REQUEST_TYPES.includes(request.type) ? ("session" as const) : ("class" as const) };
+  if (!request) return null;
+  // ADD6: "bring my own students" is answered on the Branches page.
+  const kind = request.type === "BRING_STUDENTS" ? ("branch" as const) : SESSION_REQUEST_TYPES.includes(request.type) ? ("session" as const) : ("class" as const);
+  return { centerId: request.centerId, kind };
 }
 
 /** This account's own rows only: `requestedBy` is on every filter. */
@@ -111,6 +114,8 @@ async function requestsAt(db: PrismaClient, branch: { id: string; name: string; 
       if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
       continue;
     }
+    // ADD6: it names no class, no session and nothing of the catalog.
+    if (row.type === "BRING_STUDENTS") continue;
     const details = row.type === "NEW_CLASS" ? readClassRequest(row.payload) : readSessionRequest(row.payload);
     if ("classGroupId" in details && details.classGroupId) ids.classGroupIds.push(details.classGroupId);
     if (details.subjectId) subjectIds.add(details.subjectId);

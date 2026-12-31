@@ -217,6 +217,10 @@ export const LIMITS = {
   roomAvailabilityPerUser: rate("teachHere", "account", HOUR, 120),
   // BUG5: students a teacher adds to, registers for or takes off their own classes and sessions.
   teacherStudentChangePerUser: rate("teachHere", "account", HOUR, 120),
+  // ADD6: many private students at once — Excel files read for a preview, and
+  // adds of up to 500 in one act (from the teacher's lists or from a file).
+  privateStudentsFilePerUser: rate("teachHere", "account", HOUR, 20),
+  privateStudentsBringPerUser: rate("teachHere", "account", HOUR, 10),
   // W8b, W10, W5: a premium teacher's workspaces.
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),

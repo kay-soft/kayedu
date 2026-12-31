@@ -408,6 +408,32 @@ export async function presentNotifications(
         });
         break;
       }
+      // ADD6 (D-ADD6-9): "<teacher> added 40 students to <class>": the teacher and
+      // the place by this branch's own records, and never which students.
+      case "TEACHER_BROUGHT_STUDENTS":
+      case "TEACHER_LINK_USED": {
+        const teacher = row.centerId && payload.teacherUserId ? subjects.linkedPeople.get(`${row.centerId}:${payload.teacherUserId}`) : undefined;
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const values = { teacher: teacher ? isolate(teacher) : fallback, className: classGroup ? sessionDisplayName(locale, { classGroup }) : session.name, branch };
+        text =
+          row.kind === "TEACHER_LINK_USED"
+            ? t("kinds.TEACHER_LINK_USED", values)
+            : t(payload.sessionId ? "teacherBroughtToSession" : "kinds.TEACHER_BROUGHT_STUDENTS", { ...values, count: Number(payload.count), date: session.date });
+        break;
+      }
+      // …and the teacher's own: who joined their class through their link, by the
+      // name on this branch's record.
+      case "STUDENT_JOINED_BY_LINK": {
+        const student = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;
+        text = t("kinds.STUDENT_JOINED_BY_LINK", {
+          name: student ? isolate(student) : fallback,
+          className: classGroup ? sessionDisplayName(locale, { classGroup }) : fallback,
+          branch,
+        });
+        break;
+      }
       // BUG5 (note 26): "You are no longer in <class> at <branch>".
       case "CLASS_REMOVED": {
         const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;

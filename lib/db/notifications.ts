@@ -1356,6 +1356,7 @@ function requestTarget(row: { type: ChangeRequestType; payload: Prisma.JsonValue
   asked: { date: string; startTime: string; endTime: string } | null;
 } {
   if (isScheduleRequestType(row.type)) return { ...scheduleRequestTarget(row.type, row.payload), asked: null };
+  // A new class and "bring my own students" (ADD6) name nothing that exists yet.
   if (row.type !== "NEW_SESSION") return { sessionId: null, classGroupId: null, asked: null };
   const { classGroupId, date, startTime, endTime } = readSessionRequest(row.payload);
   return { sessionId: null, classGroupId, asked: /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date, startTime, endTime } : null };

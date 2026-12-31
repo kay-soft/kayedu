@@ -16,6 +16,8 @@ export type PendingApprovalCounts = {
   sessionRequests: number;
   /** Y10 (D-Y10): reschedule, cancel and end-class requests (a withdrawn one is CANCELLED and not counted). */
   scheduleChanges: number;
+  /** ADD6 (D-ADD6-2): teachers asking to bring private students of their own. */
+  privateStudents: number;
   enrolments: number;
   bookings: number;
   total: number;
@@ -38,9 +40,10 @@ export async function pendingApprovalCounts(
     classRequests: byType.newClass,
     sessionRequests: byType.newSession,
     scheduleChanges: byType.scheduleChanges,
+    privateStudents: byType.privateStudents,
     enrolments,
     bookings,
-    total: byType.newClass + byType.newSession + byType.scheduleChanges + enrolments + bookings,
+    total: byType.newClass + byType.newSession + byType.scheduleChanges + byType.privateStudents + enrolments + bookings,
   };
 }
 

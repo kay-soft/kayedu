@@ -21,6 +21,7 @@ import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
+import { PrivateContactNote, SameNameBadge } from "@/components/center/private-student";
 import { StudentFactsLine } from "@/components/center/student-facts-line";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
@@ -44,6 +45,7 @@ import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
 import { actorNames } from "@/lib/db/payments";
+import { privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
 import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
@@ -100,7 +102,7 @@ export default async function StudentDetailPage({
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts, privateOf, sameName] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -121,6 +123,9 @@ export default async function StudentDetailPage({
       parentCodeSlipTexts(),
       // ADD3 (D-ADD3-4): when the branch called or wrote, for whoever may follow up.
       ctxCan(ctx, "student.followUp") ? listContacts(prisma, ctx.center.id, student.id) : null,
+      // ADD6 (D-ADD6-4): a teacher's private student — whose; and another student here with this name and grade.
+      student.privateAt ? privateStudentOf(prisma, ctx.center.id, student.id, locale) : null,
+      sameNameAmong(prisma, ctx.center.id, [student.id]),
     ]);
 
   // A TEACHER block names the teacher by their User id; a CLASS block names
@@ -250,8 +255,10 @@ export default async function StudentDetailPage({
                 system: systemLabel,
                 phone: student.phone ? formatPhone(student.phone) : null,
                 linked: student.user.authId !== null,
+                ...(privateOf ? { privateOf: privateOf.teachers } : {}),
               }}
             />
+            {sameName.has(student.id) ? <SameNameBadge /> : null}
             {accountDiffers && accountGradeLabel ? (
               <AccountGradeMismatch
                 studentProfileId={student.id}
@@ -263,7 +270,8 @@ export default async function StudentDetailPage({
         }
         action={
           <ActionBar inHeader>
-            <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />
+            {/* ADD6: the teacher contacts their private student, not the branch. */}
+            {privateOf ? null : <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />}
             {/* ADD4 (D-ADD4-1): not from KayEdu's support mode, which hands no paper to a parent. Opening it is written down, so it is not fetched ahead. */}
             {ctx.support ? null : (
               <LinkButton href={ROUTES.centerStudentReport(student.id)} prefetch={false} className="w-full sm:w-auto">
@@ -294,6 +302,7 @@ export default async function StudentDetailPage({
               <StudentProfileForm
                 studentProfileId={student.id}
                 name={localPersonName(student, student.user)}
+                privateOf={privateOf?.teachers}
                 contact={{
                   email: student.email ?? "",
                   phone: student.phone ?? "",
@@ -460,15 +469,24 @@ export default async function StudentDetailPage({
               description={t("parentDescription")}
               contentClassName="gap-0"
             >
-              <DetailRow label={t("fields.parentName")} value={parentName} />
-              <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
-              <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
+              {privateOf ? (
+                <p className="pb-2 text-sm text-text-secondary">
+                  <PrivateContactNote teachers={privateOf.teachers} />
+                </p>
+              ) : (
+                <>
+                  <DetailRow label={t("fields.parentName")} value={parentName} />
+                  <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
+                  <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
+                </>
+              )}
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
             </DetailCard>
 
             {/* ADD3 (D-ADD3-4): the branch's own notes about its calls. Never a student's, a parent's or a teacher's to read. */}
-            {contacts ? (
+            {contacts && (!privateOf || contacts.length > 0) ? (
               <ContactHistoryCard
+                canMark={!privateOf}
                 studentProfileId={student.id}
                 name={personName}
                 contacts={contacts}
@@ -490,7 +508,8 @@ export default async function StudentDetailPage({
                     ? {
                         method: student.guardianConsentMethod,
                         date: formatDate(student.guardianConsentAt, locale),
-                        by: consentBy ? displayName(consentBy, locale) : null,
+                        // ADD6: a parent of a teacher's private student is not named to the branch.
+                        by: consentBy && !(privateOf && student.guardianConsentMethod === "PARENT_PORTAL") ? displayName(consentBy, locale) : null,
                       }
                     : null
                 }
@@ -506,6 +525,7 @@ export default async function StudentDetailPage({
                 recordId={student.id}
                 account={linkedAccountOf(student)}
                 canManage
+                canLink={!privateOf}
               />
             </DetailCard>
 
@@ -577,14 +597,14 @@ async function ParentAccessCard({
         <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />
       ) : (
         <ul className="flex flex-col gap-2">
-          {access.links.map((link) => {
-            const parentName = displayName(parentNameFields(link), locale);
+          {access.links.map((link, index) => {
+            const parentName = access.nameless ? t("unnamed", { number: formatNumber(index + 1, locale) }) : displayName(parentNameFields(link), locale);
             return (
               <li key={link.id} className="flex flex-col gap-3 rounded-xl border border-border p-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="text-sm font-medium break-words text-text-primary">{parentName}</p>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-                    <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge>
+                    {access.nameless ? null : <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge>}
                     <span>{t("since", { date: formatDate(link.since, locale) })}</span>
                   </div>
                   {link.declaredParent ? (
@@ -601,6 +621,8 @@ async function ParentAccessCard({
           })}
         </ul>
       )}
+
+      {access.nameless && access.links.length > 0 ? <p className="text-xs text-text-secondary">{t("unnamedHint")}</p> : null}
 
       <p className="text-xs text-text-secondary">
         {t(access.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", {

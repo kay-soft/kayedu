@@ -32,6 +32,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { classSessionCounts, keptClassSessions } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
+import { privateLabels } from "@/lib/db/private-label";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { formatDay, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
@@ -132,13 +133,15 @@ export default async function ClassDetailPage({
   const today = todayInTimezone(centreTimeZone(ctx.settings));
   const sessionCount = sessionCounts.get(id) ?? 0;
 
-  const roster: RosterRow[] = enrollments
-    .filter((enrollment) => enrollment.status === "ACTIVE")
-    .map((enrollment) => ({
+  const enrolled = enrollments.filter((enrollment) => enrollment.status === "ACTIVE");
+  // ADD6 (D-ADD6-4): of a teacher's private students here, whose they are.
+  const privateOf = await privateLabels(prisma, ctx.center.id, enrolled.map((enrollment) => enrollment.studentProfile), locale);
+  const roster: RosterRow[] = enrolled.map((enrollment) => ({
       enrollmentId: enrollment.id,
       studentProfileId: enrollment.studentProfileId,
       name: displayName(localPersonName(enrollment.studentProfile, enrollment.studentProfile.user), locale),
       studentCode: enrollment.studentProfile.studentCode,
+      privateOf: privateOf.get(enrollment.studentProfileId)?.teachers,
     }));
 
   const excludedStudentIds = new Set(

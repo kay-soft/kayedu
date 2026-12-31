@@ -210,7 +210,8 @@ async function knownInOrganization(db: Db, userId: string, centerId: string): Pr
   const inOrg = { userId, center: { organizationId: center.organizationId, deletedAt: null } };
   const [memberships, profiles] = await Promise.all([
     db.membership.count({ where: inOrg }),
-    db.studentProfile.count({ where: inOrg }),
+    // ADD6 (D-ADD6-3): known as a teacher's private student only, the center has no contact of theirs to put a name to.
+    db.studentProfile.count({ where: { ...inOrg, privateAt: null } }),
   ]);
   return memberships + profiles > 0;
 }
@@ -317,7 +318,16 @@ export async function resolveContact(
     if (!(await checkRateLimits(limits))) return { kind: "rateLimited" };
   }
 
-  const people = await findPeopleByContact(input, db);
+  const found = await findPeopleByContact(input, db);
+  // ADD6 (D-ADD6-3): a contact that is a private student's own (their account's) is, for this
+  // branch, a contact nobody has: it is not told that somebody it knows by name holds it.
+  const hidden = found.length
+    ? await db.studentProfile.findMany({
+        where: { centerId: context.centerId, userId: { in: found.map((person) => person.user.id) }, privateAt: { not: null } },
+        select: { userId: true },
+      })
+    : [];
+  const people = found.filter((person) => !hidden.some((row) => row.userId === person.user.id));
   if (people.length === 0) return { kind: "none", others: [] };
 
   const ids = people.map((person) => person.user.id);

@@ -24,6 +24,7 @@ import {
 } from "@/lib/validation/discounts";
 import {
   resolveStudentInput,
+  toReceptionStudents,
   studentSessionState,
   validateReceptionSession,
   type ReceptionSessionRefusal,
@@ -58,7 +59,7 @@ import {
   searchArgs,
 } from "@/lib/validation/action-args";
 import { localDisplayName } from "@/lib/person-name";
-import { studentFacts, studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
+import { studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
 
 /**
  * Reception Desk (spec §4.1 item 8): search a student, pick today's session
@@ -308,14 +309,7 @@ export async function resolveReceptionStudentAction(
     include: studentFactsInclude(ctx.center.id),
   });
   if (!row) return { kind: "notFound" };
-  const student: ReceptionStudent = {
-    id: row.id,
-    userId: row.userId,
-    name: localDisplayName(row, row.user, locale),
-    code: row.studentCode,
-    facts: studentFacts(validLocale, row),
-    active: row.active,
-  };
+  const [student] = await toReceptionStudents(prisma, ctx.center.id, [row], validLocale);
   if (!student.active) return { kind: "inactive", name: student.name };
   return describeStudent(ctx, session, student, validLocale);
 }

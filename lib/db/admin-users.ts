@@ -863,15 +863,19 @@ export type AdminProfileInput = {
 export async function updateUserByAdmin(
   db: Db,
   input: { actorUserId: string | null | undefined; userId: string; profile: AdminProfileInput },
-): Promise<{ ok: true; changed: string[] } | { ok: false; error: "forbidden" | "accountNotFound" }> {
+): Promise<{ ok: true; changed: string[] } | { ok: false; error: "forbidden" | "accountNotFound" | "privateStudent" }> {
   return runInTransaction(db, async (tx) => {
     if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false as const, error: "forbidden" as const };
     const current = await tx.user.findUnique({
       where: { id: input.userId },
-      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, contactPhone: true, locale: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, contactPhone: true, locale: true, authId: true },
     });
     if (!current) return { ok: false as const, error: "accountNotFound" as const };
     const next = input.profile;
+    // ADD6 (D-ADD6-3): the person behind a teacher's private student has no contact until they have a login — the database refuses it too.
+    if (next.contactPhone && !current.authId && (await tx.studentProfile.count({ where: { userId: input.userId, privateAt: { not: null } } })) > 0) {
+      return { ok: false as const, error: "privateStudent" as const };
+    }
     // Z12: the Arabic name counts as a change only when the form sent it (a gate may not).
     const changed = (["firstName", "lastName", "firstNameAr", "lastNameAr", "contactPhone", "locale"] as const).filter(
       (field) => next[field] !== undefined && (current[field] ?? null) !== (next[field] ?? null),

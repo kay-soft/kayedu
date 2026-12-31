@@ -1,10 +1,12 @@
+import { PrivateContactNote } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { DetailCard } from "@/components/shared/detail-layout";
 import { Ltr } from "@/components/shared/ltr";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 
-export type ContactListStudent = { id: string; name: string; studentCode: string };
+/** `privateOf` (ADD6): a teacher's private student: who contacts them, in place of the button. */
+export type ContactListStudent = { id: string; name: string; studentCode: string; privateOf?: string[] };
 
 /** A class of a hundred stays one screen: the rest waits behind "Show all". */
 const FIRST = 12;
@@ -39,7 +41,11 @@ export function ContactListCard({
               <Ltr>{student.studentCode}</Ltr>
             </p>
           </div>
-          <ContactButton studentProfileId={student.id} name={student.name} place={{ kind: "session", sessionId }} className="shrink-0" />
+          {student.privateOf ? (
+            <PrivateContactNote teachers={student.privateOf} className="max-w-1/2 text-end text-xs text-text-secondary" />
+          ) : (
+            <ContactButton studentProfileId={student.id} name={student.name} place={{ kind: "session", sessionId }} className="shrink-0" />
+          )}
         </li>
       ))}
     </ul>

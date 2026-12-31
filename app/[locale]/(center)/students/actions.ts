@@ -388,6 +388,10 @@ export async function updateStudentAction(
 
   const student = await scope.db.students.findDetailById(studentProfileId);
   if (!student) return NOT_FOUND;
+  // ADD6 (D-ADD6-3): of a teacher's private student the branch corrects the names, the
+  // grade and the system. The form has no other field, so a contact here is a direct call.
+  const typedContact = [email, phone, altPhone, parentFirstName, parentLastName, parentFirstNameAr, parentLastNameAr, parentPhone, parentAltPhone].some(Boolean);
+  if (student.privateAt && typedContact) return { error: "privateStudent" };
 
   const [grade, system, perHour] = await Promise.all([
     resolveGrade(scope.db, gradeId, student.gradeId),

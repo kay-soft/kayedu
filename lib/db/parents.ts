@@ -714,6 +714,8 @@ export type BranchFamilyAccess = {
   /** This branch's live code for the student, if one is waiting. */
   pendingCode: { hint: string; createdAt: Date } | null;
   slotsUsed: number;
+  /** ADD6 (D-ADD6-3): a teacher's private student: how many parents, and no name. */
+  nameless: boolean;
 };
 
 /**
@@ -774,8 +776,13 @@ export async function familyAccessForStudent(
       declaredParent,
     };
   });
+  const nameless = record.privateAt !== null;
+  const withoutName = (link: (typeof shown)[number]) => ({
+    ...link, parentFirstName: "", parentLastName: "", parentFirstNameAr: null, parentLastNameAr: null, declaredParentName: null, declaredParent: null,
+  });
   return {
-    links: shown.sort((a, b) => a.since.getTime() - b.since.getTime() || (a.id < b.id ? -1 : 1)),
+    nameless,
+    links: (nameless ? shown.map(withoutName) : shown).sort((a, b) => a.since.getTime() - b.since.getTime() || (a.id < b.id ? -1 : 1)),
     pendingCode: pending ? { hint: pending.codeHint, createdAt: pending.createdAt } : null,
     slotsUsed,
   };

@@ -49,6 +49,8 @@ export const GATE_FIXTURE_STEMS = [
   "phone-verification-check",
   "ratings-check",
   "reception-check",
+  // ADD6: a teacher's private students at a branch.
+  "private-students-check",
   // ADD4: the report for the parent.
   "report-check",
   // ADD5: required homework and exams at the door.

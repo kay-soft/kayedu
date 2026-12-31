@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { CancelBookingButton } from "@/components/center/cancel-booking-button";
+import { PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,8 @@ export type BookedStudent = {
   studentProfileId: string;
   name: string;
   studentCode: string;
+  /** ADD6: a teacher's private student: whose. The branch has no contact for them. */
+  privateOf?: string[];
   /** AA9 (T1): grade, system, phone, account link. */
   facts: StudentFacts | null;
 };
@@ -58,7 +61,7 @@ export function BookedNotArrived({
             key={student.studentProfileId}
             className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <div className="min-w-0">
                 <p className="break-words text-sm font-medium text-text-primary">{student.name}</p>
                 <p className="text-xs text-text-muted" dir="ltr">
@@ -66,6 +69,7 @@ export function BookedNotArrived({
                 </p>
               </div>
               <Badge variant="info">{t("badge")}</Badge>
+              {student.privateOf ? <PrivateStudentBadge teachers={student.privateOf} /> : null}
             </div>
             {canCheckIn || contactSessionId || cancelAction ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
@@ -87,7 +91,7 @@ export function BookedNotArrived({
                     {t("checkIn")}
                   </Button>
                 ) : null}
-                {contactSessionId ? (
+                {contactSessionId && !student.privateOf ? (
                   <ContactButton
                     studentProfileId={student.studentProfileId}
                     name={student.name}

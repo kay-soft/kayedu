@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import {
+  isPrivateStudentHere,
   linkAccountByHand,
   parseAccountLookup,
   previewAccountForLink,
@@ -89,6 +90,9 @@ export async function linkAccountAction(
 
   const userId = await personFor(scoped(ctx), relation, recordId);
   if (!userId) return { error: "notFound" };
+
+  // ADD6: refused before anything is looked up, so the answer says nothing about an account.
+  if (await isPrivateStudentHere(prisma, ctx.center.id, userId)) return { error: "privateStudent" };
 
   // A lookup by contact is the identity lookup (SEC-11, D-08): the same
   // per-person and per-branch budget as the add-person match. UI1: on the link

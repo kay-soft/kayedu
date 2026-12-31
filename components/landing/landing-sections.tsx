@@ -24,6 +24,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  ShieldUser,
   Smartphone,
   Sparkles,
   Tags,
@@ -271,9 +272,10 @@ export function ForTeachers() {
                   { key: "privateClasses", icon: Wallet },
                   { key: "assistants", icon: UsersRound },
                   { key: "workbooks", icon: BookOpen },
+                  { key: "privateStudents", icon: ShieldUser },
                 ] as const
               ).map(({ key, icon: Icon }) => (
-                <li key={key} className="flex gap-3">
+                <li key={key} className="flex gap-3 sm:last:odd:col-span-2">
                   <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" />
                   <div className="flex min-w-0 flex-col gap-1">
                     <h4 className="text-sm font-semibold text-text-primary">{t(`premium.${key}.title`)}</h4>

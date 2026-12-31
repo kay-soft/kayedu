@@ -178,6 +178,6 @@ export function followUpClasses(db: Db, centerId: string, classIds: readonly str
 export function followUpStudents(db: Db, centerId: string, ids: readonly string[]) {
   return db.studentProfile.findMany({
     where: scopedWhere(centerId, { id: { in: [...ids] } }),
-    select: { ...PERSON_NAME_SELECT, id: true, studentCode: true, user: { select: PERSON_NAME_SELECT } },
+    select: { ...PERSON_NAME_SELECT, id: true, studentCode: true, privateAt: true, user: { select: PERSON_NAME_SELECT } },
   });
 }

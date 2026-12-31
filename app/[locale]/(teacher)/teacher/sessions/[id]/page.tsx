@@ -8,6 +8,9 @@ import {
   withdrawRequestAction,
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { AddOwnStudent } from "@/components/teacher/add-own-student";
+import { OwnPhone } from "@/components/teacher/own-phone";
+import { ownPhonesOf } from "@/lib/db/private-contacts";
+import { bringRight } from "@/lib/db/private-right";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { branchName } from "@/lib/branch-name";
@@ -126,6 +129,7 @@ export default async function TeacherSessionDetailPage({
       .filter((attendee) => attendee.studentProfileId)
       .map(async (attendee) => ({
         id: attendee.id,
+        studentProfileId: attendee.studentProfileId!,
         name: localDisplayName(attendee.studentProfile!, attendee.studentProfile!.user, locale),
         studentCode: attendee.studentProfile!.studentCode,
         // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
@@ -168,6 +172,7 @@ export default async function TeacherSessionDetailPage({
     .filter((profile) => !arrivedProfileIds.has(profile.id))
     .map((profile) => ({
       booking: bookingByUserId.get(profile.userId)!,
+      studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
     }));
@@ -186,6 +191,15 @@ export default async function TeacherSessionDetailPage({
   // BUG5 (note 25): one student, for this session only, until it ends.
   const canAdd = mayManageStudents && !closed && (displayStatus === "SCHEDULED" || displayStatus === "LIVE");
   const [grades, systems] = canAdd ? await Promise.all([db.grades.list(), db.educationSystems.list()]) : [[], []];
+  // ADD6: may they bring private students here now, and the numbers they have themselves (never the branch's).
+  const [right, ownPhones, tMany] = await Promise.all([
+    canAdd ? bringRight(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : null,
+    ownPhonesOf(prisma, { teacherUserId: ctx.user.id }, {
+      centerId: ctx.center.id,
+      studentProfileIds: [...roster, ...bookedNotArrived].map((row) => row.studentProfileId),
+    }),
+    getTranslations("BringMany"),
+  ]);
   const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
   const study = session.classGroup ?? session;
   const className = sessionDisplayName(locale, session);
@@ -268,14 +282,20 @@ export default async function TeacherSessionDetailPage({
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               {canAdd ? (
-                <div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <AddOwnStudent
                     centerId={ctx.center.id}
                     place={{ kind: "session", id: session.id }}
                     grades={newStudent.grades}
                     systems={newStudent.systems}
                     study={{ gradeId: study.gradeId, educationSystemId: study.educationSystemId }}
+                    bring={right?.state ?? "off"}
                   />
+                  {right?.state === "on" ? (
+                    <LinkButton href={ROUTES.teacherBringStudents({ kind: "session", id: session.id })} variant="outline">
+                      {tMany("open")}
+                    </LinkButton>
+                  ) : null}
                 </div>
               ) : null}
               {roster.length === 0 ? (
@@ -296,6 +316,7 @@ export default async function TeacherSessionDetailPage({
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                           <span dir="ltr">{row.studentCode}</span>
                           {row.isDropIn ? <span>{t("roster.dropIn")}</span> : null}
+                          <OwnPhone phone={ownPhones.get(row.studentProfileId)?.phone} />
                         </p>
                         {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
                         {row.status === "ABSENT" && row.consecutiveAbsences >= 2 ? (
@@ -334,8 +355,9 @@ export default async function TeacherSessionDetailPage({
                       <div className="flex min-w-0 items-center gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-text-primary">{student.name}</p>
-                          <p className="text-xs text-text-muted" dir="ltr">
-                            {student.studentCode}
+                          <p className="flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
+                            <span dir="ltr">{student.studentCode}</span>
+                            <OwnPhone phone={ownPhones.get(student.studentProfileId)?.phone} />
                           </p>
                         </div>
                         <Badge variant="info">{tBooked("badge")}</Badge>

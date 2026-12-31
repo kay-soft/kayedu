@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { FollowUpFilters } from "@/app/[locale]/(center)/follow-up/follow-up-filters";
 import { Pagination } from "@/components/center/pagination";
+import { PrivateContactNote, PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton, ContactedButton } from "@/components/student-contact/contact-button";
 import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -19,6 +20,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { FOLLOW_UP_PAGE_SIZE, followUpClasses, followUpRows, followUpStudents } from "@/lib/db/follow-up";
+import { privateLabels } from "@/lib/db/private-label";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { awayIsKnown, FOLLOW_UP_REASONS, matchesFollowUp, type FollowUpReason, type FollowUpReasonKind, type LastSeen } from "@/lib/follow-up";
@@ -88,6 +90,8 @@ export default async function FollowUpPage({
   const page = Math.min(parsePageParam(pageParam), pages);
   const shown = rows.slice((page - 1) * FOLLOW_UP_PAGE_SIZE, page * FOLLOW_UP_PAGE_SIZE);
   const students = new Map((await followUpStudents(prisma, centerId, shown.map((row) => row.studentProfileId))).map((row) => [row.id, row]));
+  // ADD6 (D-ADD6-4): a teacher's private student is contacted by the teacher.
+  const privateOf = await privateLabels(prisma, centerId, [...students.values()], locale);
 
   const canContact = ctxCan(ctx, "student.manage");
   const number = (value: number) => formatNumber(value, locale);
@@ -144,6 +148,7 @@ export default async function FollowUpPage({
                   const student = students.get(row.studentProfileId);
                   if (!student) return null;
                   const name = localDisplayName(student, student.user, locale);
+                  const teachers = privateOf.get(row.studentProfileId)?.teachers;
                   return (
                     <li key={row.studentProfileId} className="flex flex-col gap-3 rounded-xl border border-border p-3 lg:flex-row lg:items-center lg:justify-between">
                       <div className="flex min-w-0 flex-col gap-2">
@@ -156,6 +161,7 @@ export default async function FollowUpPage({
                             <span className="font-semibold break-words text-text-primary">{name}</span>
                           )}
                           <Ltr className="text-xs text-text-secondary tabular-nums">{student.studentCode}</Ltr>
+                          {teachers ? <PrivateStudentBadge teachers={teachers} /> : null}
                         </p>
                         <ul className="flex flex-col gap-1.5">
                           {row.reasons.map((item) => (
@@ -176,10 +182,14 @@ export default async function FollowUpPage({
                           ) : null}
                         </p>
                       </div>
-                      <RowActions className="shrink-0">
-                        {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={name} /> : null}
-                        <ContactedButton studentProfileId={row.studentProfileId} name={name} />
-                      </RowActions>
+                      {teachers ? (
+                        <PrivateContactNote teachers={teachers} className="text-sm text-text-secondary lg:max-w-xs lg:text-end" />
+                      ) : (
+                        <RowActions className="shrink-0">
+                          {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={name} /> : null}
+                          <ContactedButton studentProfileId={row.studentProfileId} name={name} />
+                        </RowActions>
+                      )}
                     </li>
                   );
                 })}

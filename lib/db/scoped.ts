@@ -1571,6 +1571,8 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           newSession: countOf("NEW_SESSION"),
           // Y10 (D-Y10): the Approvals "Schedule changes" tab — the three schedule types together.
           scheduleChanges: countOf("RESCHEDULE_SESSION") + countOf("CANCEL_SESSION") + countOf("END_CLASS"),
+          // ADD6 (D-ADD6-2): the "Private students" tab.
+          privateStudents: countOf("BRING_STUDENTS"),
         };
       },
 

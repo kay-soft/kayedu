@@ -31,6 +31,7 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
+import { PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
@@ -78,6 +79,8 @@ export type RosterRowData = {
   /** The name in the other language — found by, never shown. */
   altName: string;
   studentCode: string;
+  /** ADD6: a teacher's private student: whose. The branch has no contact for them. */
+  privateOf?: string[];
   isDropIn: boolean;
   /** F6 — this drop-in's check-in fulfilled an online booking: "Booked" instead of Drop-in. */
   booked?: boolean;
@@ -456,6 +459,7 @@ function AttendeeRow({
             {row.isDropIn ? (
               <Badge variant="info">{row.booked ? t("booked") : t("dropIn")}</Badge>
             ) : null}
+            {row.privateOf ? <PrivateStudentBadge teachers={row.privateOf} /> : null}
             {/* Y14 — bought a workbook here; the titles are in its accessible name. */}
             {row.workbooks.length > 0 ? (
               <Badge
@@ -477,7 +481,7 @@ function AttendeeRow({
           </p>
         </div>
 
-        {canContact ? (
+        {canContact && !row.privateOf ? (
           <ContactButton
             studentProfileId={row.studentProfileId}
             name={row.name}

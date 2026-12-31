@@ -48,6 +48,7 @@ export async function SessionRequests({ requests, now }: { requests: OwnRequest[
     targetGone: tRequests("targetGone"),
     proposed: (slot: string) => tRequests("proposedLine", { slot }),
     lastDate: (date: string) => tRequests("lastDateLine", { date }),
+    bringStudents: tRequests("bringStudents"),
   };
 
   return (

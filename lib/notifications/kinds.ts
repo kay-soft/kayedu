@@ -73,9 +73,14 @@ export type AccessChangeValue = (typeof ACCESS_CHANGE_VALUES)[number];
 export const PHONE_CODE_LEVELS = ["50", "80", "100"] as const;
 export type PhoneCodeLevel = (typeof PHONE_CODE_LEVELS)[number];
 
+/** ADD6 (D-ADD6-9): how many students a teacher brought in one act — "1" to "999" (the migration's CHECK holds the same). */
+const BROUGHT_COUNT_PATTERN = /^[1-9][0-9]{0,2}$/;
+
 type KindSpec = {
   /** The payload's keys — every value an id (a uuid). */
   ids: readonly string[];
+  /** ADD6: keys of which a notice carries exactly one — an id as well. */
+  oneOfIds?: readonly string[];
   /** Y2: keys whose value is one of a closed list instead of an id. */
   values?: Readonly<Record<string, readonly string[]>>;
   /** Y18: keys whose value matches a fixed pattern instead of an id (a four-digit year — never a name or text). */
@@ -503,6 +508,27 @@ export const NOTIFICATION_KINDS = {
     audience: "results",
     href: (payload) => ROUTES.teacherSession(payload.sessionId),
   },
+  // ADD6 (D-ADD6-9): a teacher brought private students of their own to a class
+  // or a session at the branch — one notice for one act, with how many.
+  TEACHER_BROUGHT_STUDENTS: {
+    ids: ["teacherUserId"],
+    oneOfIds: ["classGroupId", "sessionId"],
+    patterns: { count: BROUGHT_COUNT_PATTERN },
+    audience: "relation",
+    href: (payload) => (payload.classGroupId ? ROUTES.centerClass(payload.classGroupId) : ROUTES.centerSession(payload.sessionId)),
+  },
+  // …or by a registration link: once for each link, when the first student joins.
+  TEACHER_LINK_USED: {
+    ids: ["teacherUserId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.centerClass(payload.classGroupId),
+  },
+  // …and the teacher hears of each student who joined through their link.
+  STUDENT_JOINED_BY_LINK: {
+    ids: ["studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherClass(payload.classGroupId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** A parent page, at the child the notice is about. */
@@ -664,14 +690,16 @@ export function isIdsOnlyPayload(kind: NotificationKind, payload: unknown): payl
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   const spec: KindSpec = NOTIFICATION_KINDS[kind];
   const expected: readonly string[] = spec.ids;
+  const oneOf = spec.oneOfIds ?? [];
   const values = spec.values ?? {};
   const patterns = spec.patterns ?? {};
   const entries = Object.entries(payload);
   return (
-    entries.length === expected.length + Object.keys(values).length + Object.keys(patterns).length &&
+    entries.length === expected.length + (oneOf.length > 0 ? 1 : 0) + Object.keys(values).length + Object.keys(patterns).length &&
+    entries.filter(([key]) => oneOf.includes(key)).length === (oneOf.length > 0 ? 1 : 0) &&
     entries.every(([key, value]) => {
       if (typeof value !== "string") return false;
-      if (expected.includes(key)) return ID.test(value);
+      if (expected.includes(key) || oneOf.includes(key)) return ID.test(value);
       if (patterns[key]) return patterns[key].test(value);
       return values[key]?.includes(value) ?? false;
     })
@@ -751,6 +779,11 @@ export const dedupeKeys = {
   requestAnswered: (outcome: "approved" | "declined", requestId: string, at: Date) => `request-${outcome}:${requestId}:${at.getTime()}`,
   teacherStudent: (kind: (typeof TEACHER_STUDENT_KINDS)[number], studentProfileId: string, placeId: string, at: Date) =>
     `${kind}:${studentProfileId}:${placeId}:${at.getTime()}`,
+  // ADD6: one per act, one per link, and one per student who joined through a link.
+  teacherBrought: (teacherUserId: string, placeId: string, at: Date) => `teacher-brought:${teacherUserId}:${placeId}:${at.getTime()}`,
+  teacherLinkUsed: (linkId: string) => `teacher-link-used:${linkId}`,
+  studentJoinedByLink: (studentProfileId: string, classGroupId: string, at: Date) =>
+    `student-joined-by-link:${studentProfileId}:${classGroupId}:${at.getTime()}`,
   classRemoved: (enrollmentId: string, at: Date) => `class-removed:${enrollmentId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.

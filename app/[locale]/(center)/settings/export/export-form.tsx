@@ -12,7 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { isWholeZip } from "@/lib/zip-end";
 
-const LEFT_OUT = ["accounts", "exams", "pictures", "codes", "others"] as const;
+const LEFT_OUT = ["accounts", "exams", "pictures", "codes", "privateStudents", "others"] as const;
 type Outcome = { tone: "error" | "success"; text: string };
 
 /**

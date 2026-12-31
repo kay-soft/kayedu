@@ -1311,7 +1311,8 @@ async function checkActingOnBehalf(input: {
     CO_TEACHER: ["assessments.review", "assessments.manage", "classes.view", "requests.manage"],
     GRADER: ["assessments.review"],
     FULL: ["assessments.review", "assessments.manage", "classes.view", "requests.manage", "analytics.view"],
-    CUSTOM: ["classes.view"],
+    // ADD6 (allowed OLD → NEW): at a branch it opens the teacher's own copies, never a number of the branch's.
+    CUSTOM: ["classes.view", "students.phones"],
   };
   for (const [label, who] of [["CO_TEACHER", coTeacher], ["GRADER", grader], ["FULL", full], ["CUSTOM", custom]] as const) {
     const got: AssistantPermission[] = [];
@@ -1319,8 +1320,8 @@ async function checkActingOnBehalf(input: {
     check(`${label}: allowed exactly ${expectAllowed[label].join(", ")} at the teacher's branch`, got.join() === expectAllowed[label].join(), got.join());
   }
   check(
-    "The workspace keys and students.phones grant nothing at a branch (W8; the teacher's portal shows no phone)",
-    !(await can(full.assistant.id, "checkin.workspace", b1.id)) && !(await can(full.assistant.id, "payments.workspace", b1.id)) && !(await can(custom.assistant.id, "students.phones", b1.id)),
+    "The workspace keys grant nothing at a branch (W8)",
+    !(await can(full.assistant.id, "checkin.workspace", b1.id)) && !(await can(full.assistant.id, "payments.workspace", b1.id)),
   );
 
   const teacherCell: Partial<Record<AssistantPermission, Permission>> = {

@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/identity";
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import { refundPayment } from "@/lib/db/refunds";
+import { privateLabels } from "@/lib/db/private-label";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { validateReceptionSession } from "@/lib/db/reception";
@@ -185,12 +186,13 @@ export async function searchAddAttendeeCandidatesAction(
     take: 8,
   });
 
+  const labels = await privateLabels(prisma, ctx.center.id, rows, locale);
   return rows.map((row) => ({
     id: row.id,
     primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
-    facts: studentFacts(locale, row),
+    facts: studentFacts(locale, row, { privateOf: labels.get(row.id) }),
   }));
 }
 

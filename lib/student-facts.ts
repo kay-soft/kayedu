@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 // Relative imports on purpose — `lib/db/reception.ts` (exercised by
 // `npm run check:reception` outside Next) builds on this.
 import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection, type CatalogWithSelection } from "./catalog.ts";
+import type { PrivateOf } from "./db/private-label.ts";
 import { formatPhone } from "./phone.ts";
 
 /**
@@ -24,6 +25,12 @@ export type StudentFacts = {
   /** This branch's record, already in the display form — render LTR. Null for the teacher's view (D-AA9-2). */
   phone: string | null;
   linked: boolean;
+  /**
+   * ADD6 (D-ADD6-4): the names of the teachers whose **private student** this is
+   * (`lib/db/private-label.ts`), so the line says whose they are and who contacts
+   * them where a phone would be. Left out for an ordinary student.
+   */
+  privateOf?: string[];
 };
 
 /**
@@ -63,7 +70,7 @@ export function studentFacts(
     educationSystem?: CatalogWithSelection | null;
     user: { authId: string | null };
   },
-  options: { withPhone?: boolean } = {},
+  options: { withPhone?: boolean; privateOf?: PrivateOf } = {},
 ): StudentFacts {
   const withPhone = options.withPhone ?? true;
   return {
@@ -71,5 +78,6 @@ export function studentFacts(
     system: catalogLabelWithSelection(locale, row.educationSystem ?? null),
     phone: withPhone && row.phone ? formatPhone(row.phone) : null,
     linked: row.user.authId !== null,
+    ...(options.privateOf ? { privateOf: options.privateOf.teachers } : {}),
   };
 }

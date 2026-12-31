@@ -302,6 +302,11 @@ export function classStudyTarget(db: Db, centerId: string, classGroupId: string)
   });
 }
 
+/** ADD6: a class a registration link opens. The link is the invitation, so it is not only the classes open online. */
+export function linkedClassStudyTarget(db: Db, centerId: string, classGroupId: string): Promise<StudyTarget | null> {
+  return db.classGroup.findFirst({ where: scopedWhere(centerId, { id: classGroupId }), select: studyTargetSelect(centerId) });
+}
+
 /** What a session is for: its class's grade and system, or a one-time session's own. */
 export async function sessionStudyTarget(db: Db, centerId: string, sessionId: string): Promise<StudyTarget | null> {
   const row = await db.session.findFirst({

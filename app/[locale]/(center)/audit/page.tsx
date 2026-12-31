@@ -200,7 +200,7 @@ export default async function AuditPage({
                     <AuditSentence
                       description={description}
                       who={
-                        entry.byKayEdu ? KAYEDU : entry.actorName ? displayName(entry.actorName, locale) : t("system")
+                        entry.byKayEdu ? KAYEDU : entry.byParent ? t("aParent") : entry.actorName ? displayName(entry.actorName, locale) : t("system")
                       }
                     />
                   </p>

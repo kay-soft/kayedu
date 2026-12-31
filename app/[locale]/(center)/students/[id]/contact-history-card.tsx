@@ -28,6 +28,7 @@ export async function ContactHistoryCard({
   by,
   locale,
   timeZone,
+  canMark = true,
 }: {
   studentProfileId: string;
   name: string;
@@ -35,6 +36,8 @@ export async function ContactHistoryCard({
   by: Awaited<ReturnType<typeof actorNames>>;
   locale: string;
   timeZone: string;
+  /** ADD6: not on a teacher's private student, whom the branch does not contact. */
+  canMark?: boolean;
 }) {
   const [t, tContact] = await Promise.all([getTranslations("FollowUp.history"), getTranslations("ContactWindow")]);
   const list = (rows: readonly Contact[]) => (
@@ -67,7 +70,7 @@ export async function ContactHistoryCard({
           <div className="mt-2">{list(older)}</div>
         </details>
       ) : null}
-      <ContactedButton studentProfileId={studentProfileId} name={name} className="w-full sm:w-fit" />
+      {canMark ? <ContactedButton studentProfileId={studentProfileId} name={name} className="w-full sm:w-fit" /> : null}
     </DetailCard>
   );
 }

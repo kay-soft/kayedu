@@ -186,6 +186,10 @@ enum ChangeRequestType {
   RESCHEDULE_SESSION
   CANCEL_SESSION
   END_CLASS
+  // ADD6 (D-ADD6-2): "Bring my own students". The payload is the note alone;
+  // Allow switches `Membership.bringsPrivateStudents` on. Never changed by the
+  // branch, so never AWAITING_TEACHER.
+  BRING_STUDENTS
 }
 
 enum ChangeRequestStatus {
@@ -443,6 +447,15 @@ enum NotificationKind {
   // closed. To its teacher, once: payload exactly {sessionId}; the numbers are
   // counted at render.
   REQUIRED_ENTRY_CLOSED
+  // ADD6 (D-ADD6-9): a teacher brought their own private students. To the branch's
+  // OWNERs and MANAGERs. One notice for one act: {teacherUserId, count} and the
+  // class or session; or, for a registration link, one for each link once somebody
+  // joined through it: {teacherUserId, classGroupId}. Never a number of theirs.
+  TEACHER_BROUGHT_STUDENTS
+  TEACHER_LINK_USED
+  // …and to the teacher, each time a student joins through their link:
+  // {studentProfileId, classGroupId}.
+  STUDENT_JOINED_BY_LINK
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -714,6 +727,9 @@ model User {
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
   // AA10 (T33): registration links this teacher made for their workspace.
   workspaceJoinLinksCreated WorkspaceJoinLink[] @relation("WorkspaceJoinLinkCreatedBy")
+  // ADD6 — the private students this teacher brought to branches, and their own copies of the contacts.
+  privateStudents        PrivateStudentTeacher[] @relation("PrivateStudentTeacher")
+  teacherStudentContacts TeacherStudentContact[] @relation("TeacherStudentContact")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
   // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
@@ -1113,6 +1129,9 @@ model Center {
   workspaceShareCodes  WorkspaceShareCode[]
   // AA10 (T33) — a PERSONAL workspace's registration links.
   workspaceJoinLinks   WorkspaceJoinLink[]
+  // ADD6 — the branch's private students' teachers; the contacts are the teachers' own.
+  privateStudentTeachers PrivateStudentTeacher[]
+  teacherStudentContacts TeacherStudentContact[]
   // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
   workbooks               Workbook[]
   workbookStockMovements  WorkbookStockMovement[]
@@ -1310,6 +1329,11 @@ model Membership {
   // M7/M9 behavior ("every active TEACHER membership is trusted") is
   // unchanged until a manager deliberately revokes trust for one teacher.
   isTrustedTeacher Boolean   @default(true)
+  // Teacher-only (ADD6, D-ADD6-1): this branch lets them bring their own private
+  // students. Off for everybody at first; written only by
+  // lib/db/private-right.ts, which also reads it together with premium: with no
+  // premium the right is on hold, and this answer is kept.
+  bringsPrivateStudents Boolean @default(false)
   // Teacher-only (BUG3, note 16): the subject this branch's New class and New
   // session start with for them; null falls back to the one in their own
   // account (`User.defaultSubjectId`). It limits nothing.
@@ -1880,6 +1904,12 @@ model StudentProfile {
   phoneWrittenAt          DateTime?
   parentPhoneWrittenAt    DateTime?
   parentAltPhoneWrittenAt DateTime?
+  // ADD6 (D-ADD6-3): a teacher's private student since then; null = an ordinary
+  // student of the branch. While it is set, every contact column above is NULL
+  // (CHECK `StudentProfile_private_no_contact`) and so is the contact of a person
+  // with no login behind it (trigger `kayedu_private_student`): the number is not
+  // here at all, it is on `TeacherStudentContact`.
+  privateAt          DateTime?
   // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
   // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
   // the column and the stored objects stay until the photo backlog line
@@ -1938,6 +1968,10 @@ model StudentProfile {
   contacts             StudentContact[]
   // ADD5 — what the door answered about them.
   entryDecisions       SessionEntryDecision[]
+  // ADD6 — whose private student this is (no contact there), and the teachers'
+  // own copies of the contact: read only by lib/db/private-contacts.ts.
+  privateTeachers        PrivateStudentTeacher[]
+  teacherStudentContacts TeacherStudentContact[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -1947,6 +1981,64 @@ model StudentProfile {
   @@index([centerId, educationSystemId])
   // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
   @@index([phone])
+}
+
+// ADD6 (D-ADD6-3): whose private student a private record is — what "Private
+// student of Mr Ahmed" reads. The branch may see it: ids only, never a contact.
+// Two teachers can have the same private student at a branch.
+model PrivateStudentTeacher {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  teacherUserId    String
+  teacher          User           @relation("PrivateStudentTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
+
+  @@unique([studentProfileId, teacherUserId])
+  @@index([centerId, teacherUserId])
+}
+
+// ADD6 (D-ADD6-3) — **the teacher's own copy of a student's contact.** The branch
+// never gets it: ONE file reads and writes this table, lib/db/private-contacts.ts,
+// for the teacher themself or their assistant with `students.phones`, and
+// `check:private-students` fails when anything the branch opens reaches that
+// file. It belongs to the teacher, not to the record: it stays when the branch
+// deletes the student or goes itself (both ids become NULL).
+model TeacherStudentContact {
+  id                String          @id @default(uuid())
+  teacherUserId     String
+  teacher           User            @relation("TeacherStudentContact", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  centerId          String?
+  center            Center?         @relation(fields: [centerId], references: [id], onDelete: SetNull)
+  studentProfileId  String?
+  studentProfile    StudentProfile? @relation(fields: [studentProfileId], references: [id], onDelete: SetNull)
+  firstName         String
+  lastName          String
+  firstNameAr       String?
+  lastNameAr        String?
+  phone             String?
+  altPhone          String?
+  email             String?
+  parentFirstName   String?
+  parentLastName    String?
+  parentFirstNameAr String?
+  parentLastNameAr  String?
+  parentPhone       String?
+  parentAltPhone    String?
+  // When each number was written here, as on a branch's record (GO2): a number
+  // KayEdu released since then names somebody else. Only the trigger
+  // `TeacherStudentContact_phone_written` sets them.
+  phoneWrittenAt          DateTime?
+  parentPhoneWrittenAt    DateTime?
+  parentAltPhoneWrittenAt DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([teacherUserId, studentProfileId])
+  @@index([centerId, phone])
+  @@index([studentProfileId])
 }
 
 /**
@@ -4197,7 +4289,9 @@ model WorkspaceShareCode {
 // `WorkspaceJoinLink_personal_only`). Expires at `expiresAt` (default: the
 // session's start, or the class's last day); revoked by the teacher. Many
 // people may join through one link. The only writer is
-// lib/db/workspace-join-links.ts.
+// lib/db/workspace-join-links.ts. ADD6 (D-ADD6-8): also for a class (never a
+// session) at a BRANCH, made by the class's own teacher while the branch lets
+// them bring private students — written by lib/db/private-join-links.ts.
 model WorkspaceJoinLink {
   id              String      @id @default(uuid())
   centerId        String

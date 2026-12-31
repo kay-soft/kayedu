@@ -16,6 +16,7 @@ import { dedupeKeys } from "../notifications/kinds.ts";
 import { bindInvitesToRecords } from "./family-access.ts";
 import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
+import { numbersOfLogin } from "./login-numbers.ts";
 import { lockStudent } from "./parents.ts";
 import { checkPhoneCode, forgetPhoneCode, spendPhoneCode, type LivePhoneCode } from "./phone-codes.ts";
 import { lockPhone } from "./phone-release.ts";
@@ -602,15 +603,22 @@ export async function personReachesBeyond(db: Db, userId: string, centerId: stri
  * "Linked account: <email/phone>" on a student's or teacher's page — the login's
  * own contact. GO3 (D-GO3-9): its phone only while it is the one this branch
  * already has, so a number the student changed and did not send stays theirs.
+ * ADD6 (D-ADD6-3): of a teacher's private student the branch learns that an
+ * account is linked, and never its email or phone (`contactHidden`).
  */
-export type LinkedAccountSummary = { linked: false } | { linked: true; email: string | null; phone: string | null };
+export type LinkedAccountSummary =
+  | { linked: false }
+  | { linked: true; email: string | null; phone: string | null; contactHidden?: true };
 
 export function linkedAccountOf(record: {
   phone: string | null;
+  /** Of a student's record; a teacher's has none. */
+  privateAt?: Date | null;
   user: { authId: string | null; email: string | null; phone: string | null };
 }): LinkedAccountSummary {
   const { user } = record;
   if (!user.authId) return { linked: false };
+  if (record.privateAt) return { linked: true, email: null, phone: null, contactHidden: true };
   return { linked: true, email: user.email, phone: user.phone === record.phone ? user.phone : null };
 }
 
@@ -618,8 +626,26 @@ export type AccountLinkResult =
   | { ok: true; userId: string }
   | {
       ok: false;
-      error: "notFound" | "notLinked" | "alreadyLinked" | "usedElsewhere" | "recordElsewhere" | "accountNotFound" | "accountInUse" | "sameAccount";
+      error:
+        | "notFound"
+        | "notLinked"
+        | "alreadyLinked"
+        | "usedElsewhere"
+        | "recordElsewhere"
+        | "accountNotFound"
+        | "accountInUse"
+        | "sameAccount"
+        | "privateStudent";
     };
+
+/**
+ * ADD6 (D-ADD6-3): the person behind a teacher's private student here. Staff do
+ * not link an account to them: to do it they would type a contact of the
+ * student, and what the app answers would tell them whose it is.
+ */
+export async function isPrivateStudentHere(db: Db, centerId: string, userId: string): Promise<boolean> {
+  return (await db.studentProfile.count({ where: { centerId, userId, privateAt: { not: null } } })) > 0;
+}
 
 /**
  * **Unlink** (decision 4): the login leaves the person and becomes a new,
@@ -650,6 +676,8 @@ export async function unlinkAccount(
     if (await personReachesBeyond(tx, person.id, params.centerId)) return { ok: false, error: "usedElsewhere" } as const;
     // GO3B: whoever could invite leaves with the login — their parents keep this record, and no later one.
     await bindInvitesToRecords(tx, person.id, new Date());
+    // ADD6 (D-ADD6-3): behind a teacher's private student no contact stays, so the other two numbers go with the login too.
+    const numbers = (await isPrivateStudentHere(tx, params.centerId, person.id)) ? await numbersOfLogin(tx, person.id) : null;
 
     const detached = await tx.user.updateMany({
       where: { id: person.id, authId: person.authId },
@@ -674,6 +702,7 @@ export async function unlinkAccount(
         signupIntent: null,
         alsoStudiesAt: null,
         phoneShareAskAt: null,
+        ...numbers?.taken,
       },
     });
     if (detached.count !== 1) return { ok: false, error: "notLinked" } as const;
@@ -700,6 +729,7 @@ export async function unlinkAccount(
         declaredUnder15: person.declaredUnder15,
         signupIntent: person.signupIntent,
         alsoStudiesAt: person.alsoStudiesAt,
+        ...numbers?.kept,
       },
     });
     await tx.phoneAnswer.updateMany({ where: { userId: person.id }, data: { userId: account.id } });
@@ -799,6 +829,7 @@ export async function linkAccountByHand(
     });
     if (!person) return { ok: false, error: "notFound" } as const;
     if (person.authId) return { ok: false, error: "alreadyLinked" } as const;
+    if (await isPrivateStudentHere(tx, params.centerId, person.id)) return { ok: false, error: "privateStudent" } as const;
     // UI1 (D-UI1-9): the login would open everything this person holds, so a
     // branch gives one only to a person who is nobody else's — the rule Unlink
     // already follows — and never a teacher's through their student record.

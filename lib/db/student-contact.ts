@@ -23,6 +23,7 @@ import { classDisplayName, sessionDisplayName, sessionLabelParts, sessionLabelSe
 import { normalizeContactNote } from "../validation/student-contact.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { followUpOf, type FollowUpScope } from "./follow-up.ts";
+import { privateLabels } from "./private-label.ts";
 import { familyRecord, openLinksOf } from "./family-access.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -63,6 +64,8 @@ export type ContactCard = {
   numbers: { person: ContactPerson; phone: string; shown: string }[];
   /** The record has no number for a parent, and a parent with an account opens it. Never their number. */
   parentUsesApp: boolean;
+  /** ADD6 (D-ADD6-4): a teacher's private student: who contacts them, and nothing else in this answer. */
+  privateOf?: string[];
   /** Best first; "own" is always the last. `about` names the class when more than one message is ready. */
   messages: { id: string; topic: ContactTopic; about: string | null; text: Record<ContactAudience, InBoth> }[];
 };
@@ -82,9 +85,13 @@ export async function contactCard(db: Db, input: ContactInput): Promise<ContactC
   const { centerId, studentProfileId, locale, sender, words } = input;
   const student = await db.studentProfile.findFirst({
     where: scopedWhere(centerId, { id: studentProfileId }),
-    select: { ...PERSON_NAME_SELECT, phone: true, altPhone: true, parentPhone: true, parentAltPhone: true, userId: true, user: { select: PERSON_NAME_SELECT } },
+    select: { ...PERSON_NAME_SELECT, id: true, privateAt: true, phone: true, altPhone: true, parentPhone: true, parentAltPhone: true, userId: true, user: { select: PERSON_NAME_SELECT } },
   });
   if (!student) return null;
+  if (student.privateAt) {
+    const { teachers } = (await privateLabels(db, centerId, [student], locale)).get(student.id) ?? { teachers: [] };
+    return { name: localDisplayName(student, student.user, locale), numbers: [], parentUsesApp: false, messages: [], privateOf: teachers };
+  }
   const numbers = contactNumbers(student);
   const [facts, family] = await Promise.all([
     readyFacts(db, input, student.userId),

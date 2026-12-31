@@ -53,6 +53,8 @@ export type PhoneChangeResult =
   | { ok: false; error: "tooManyPhoneChanges"; minutes: number }
   /** Somebody else — the student pressing "That's me", another member of staff — moved the record meanwhile. */
   | { ok: false; error: "recordChanged" }
+  /** ADD6 (D-ADD6-3): a teacher's private student: this branch keeps no number. */
+  | { ok: false; error: "privateStudent" }
   | { ok: false; error: "notFound" };
 
 /** The stored number as the app writes it today (an old row may hold another shape). */
@@ -64,7 +66,7 @@ async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
     tx.studentProfile.findFirst({
       where: scopedWhere(centerId, { id: studentProfileId }),
       select: {
-        id: true, userId: true, phone: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true,
+        id: true, userId: true, phone: true, privateAt: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true,
         user: { select: { authId: true, phone: true, phoneConfirmedAt: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, locale: true } },
       },
     });
@@ -124,6 +126,7 @@ export async function changeStudentPhone(
   const { centerId, studentProfileId, phone, actorUserId } = input;
   const record = await lockRecord(tx, centerId, studentProfileId);
   if (typeof record === "string") return { ok: false, error: record };
+  if (record.privateAt && phone !== null) return { ok: false, error: "privateStudent" };
   const current = stored(record.phone);
   if (current === phone) return { ok: true, changed: false };
 
@@ -195,10 +198,14 @@ async function separateFromAccount(
 
 export type ShareAsk = { phone: string; centers: { id: string; name: string; nameEn: string | null }[] };
 
-/** The records of this account whose branch has another number: its own ACTIVE student records at live branches, never a workspace. */
+/**
+ * The records of this account whose branch has another number: its own ACTIVE
+ * student records at live branches, never a workspace — and never one where they
+ * are a teacher's private student (ADD6, D-ADD6-3): that branch gets no number.
+ */
 async function recordsToTell(db: Db, userId: string, phone: string) {
   return db.studentProfile.findMany({
-    where: { userId, active: true, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
+    where: { userId, active: true, privateAt: null, center: ACCESSIBLE_CENTER, OR: [{ phone: null }, { phone: { not: phone } }] },
     select: { id: true, center: { select: { id: true, name: true, nameEn: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -275,7 +282,7 @@ export async function waitingNewNumber(
 ): Promise<WaitingNumber | null> {
   if (!phoneVerificationOn(env)) return null;
   const row = await db.studentNewNumber.findFirst({
-    where: scopedWhere(params.centerId, { studentProfileId: params.studentProfileId }),
+    where: scopedWhere(params.centerId, { studentProfileId: params.studentProfileId, studentProfile: { privateAt: null } }),
     select: {
       id: true, phone: true,
       studentProfile: { select: { phone: true, user: { select: { authId: true, phone: true, phoneConfirmedAt: true } } } },

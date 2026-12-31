@@ -117,7 +117,8 @@ export async function listTeacherRequestsAt(
   // AA14 (U4, rule 12): an offer past its time becomes Expired as it is read.
   await expireOffersAt(db, input.centerId, { requestedBy: input.teacherUserId });
   const rows = await db.changeRequest.findMany({
-    where: scopedWhere(input.centerId, { requestedBy: input.teacherUserId, createdAt: { gte: input.floor } }),
+    // ADD6: bringing private students is between the teacher and the branch.
+    where: scopedWhere(input.centerId, { requestedBy: input.teacherUserId, type: { not: "BRING_STUDENTS" as const }, createdAt: { gte: input.floor } }),
     select: { id: true, type: true, status: true, payload: true, createdAt: true, viaAssistantUserId: true, confirmBy: true, declinedByTeacher: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100,

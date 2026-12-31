@@ -441,7 +441,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
   const [t, locale, cap, yearlyCap] = await Promise.all([getTranslations("Account.premium"), getLocale(), workspaceCap(false), workspaceCap(true)]);
   const now = new Date();
   const status = premiumStatus(user, now);
-  const features = ["assessments", "assistants", "workspaces"] as const;
+  const features = ["assessments", "assistants", "workspaces", "privateStudents"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (

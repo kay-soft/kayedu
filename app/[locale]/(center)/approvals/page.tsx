@@ -9,7 +9,8 @@ import {
   type ApproveDialogData,
 } from "@/app/[locale]/(center)/approvals/teacher-request-actions";
 import { approveBookingAction, declineBookingAction } from "@/app/[locale]/(center)/approvals/actions";
-import { ScheduleRequestCardActions } from "@/app/[locale]/(center)/approvals/schedule-request-card-actions";
+import { BringRequestCardActions, ScheduleRequestCardActions } from "@/app/[locale]/(center)/approvals/schedule-request-card-actions";
+import { readBringRequest } from "@/lib/db/private-right";
 import { expireOffersAt } from "@/lib/db/request-offers";
 import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
 import type { OfferRequestType } from "@/lib/request-offers";
@@ -64,6 +65,7 @@ const APPROVALS_TABS = [
   "classRequests",
   "sessionRequests",
   "scheduleChanges",
+  "privateStudents",
   "enrolments",
   "bookings",
 ] as const;
@@ -131,7 +133,7 @@ export default async function ApprovalsPage({
   const counts = await getPendingApprovalCounts(ctx);
 
   // Y9: the Teacher filter's options — whoever has a request waiting here.
-  const requesterIds = shows("classRequests", "sessionRequests", "scheduleChanges")
+  const requesterIds = shows("classRequests", "sessionRequests", "scheduleChanges", "privateStudents")
     ? await db.changeRequests.pendingRequesterIds()
     : [];
   const teacherFilter = rawTeacher && requesterIds.includes(rawTeacher) ? rawTeacher : null;
@@ -156,6 +158,7 @@ export default async function ApprovalsPage({
     terms,
     allBookings,
     offered,
+    bringRequests,
   ] = await Promise.all([
     shows("classRequests")
       ? db.changeRequests.list({ status: "PENDING", type: "NEW_CLASS", ...byTeacher }, newest ? newestFirst : oldestFirst)
@@ -183,6 +186,10 @@ export default async function ApprovalsPage({
           { status: "AWAITING_TEACHER", ...(tab === "all" ? {} : { type: OFFER_TYPE_OF_TAB[tab] }), ...byTeacher },
           oldestFirst,
         )
+      : [],
+    // ADD6 (D-ADD6-2): teachers asking to bring private students of their own.
+    shows("privateStudents")
+      ? db.changeRequests.list({ status: "PENDING", type: "BRING_STUDENTS", ...byTeacher }, newest ? newestFirst : oldestFirst)
       : [],
   ]);
   const bookings = allBookings.slice(0, APPROVALS_PAGE_SIZE);
@@ -215,6 +222,7 @@ export default async function ApprovalsPage({
     ...changeRequests.map((request) => request.requestedBy),
     ...sessionRequests.map((request) => request.requestedBy),
     ...scheduleRequests.map((request) => request.requestedBy),
+    ...bringRequests.map((request) => request.requestedBy),
   ]);
   // Y10: the sessions and classes the schedule requests name — this branch's own rows.
   const scheduleIds = { sessionIds: [] as string[], classGroupIds: [] as string[] };
@@ -282,6 +290,7 @@ export default async function ApprovalsPage({
     classRequests: counts.classRequests,
     sessionRequests: counts.sessionRequests,
     scheduleChanges: counts.scheduleChanges,
+    privateStudents: counts.privateStudents,
     enrolments: counts.enrolments,
     bookings: counts.bookings,
   };
@@ -345,7 +354,7 @@ export default async function ApprovalsPage({
     .map((id) => ({ value: id, label: requesterName(id) }))
     .sort((a, b) => a.label.localeCompare(b.label));
   // The Teacher filter and the sort are the teacher queues' (All, Class and Session requests).
-  const showFilters = shows("classRequests", "sessionRequests", "scheduleChanges");
+  const showFilters = shows("classRequests", "sessionRequests", "scheduleChanges", "privateStudents");
 
   const needsPermission = (
     <p className="text-xs text-text-secondary lg:w-64">{t("teacherRequests.needsPermission")}</p>
@@ -713,6 +722,40 @@ export default async function ApprovalsPage({
               })
             )}
             {moreNote(scheduleRequests.length, counts.scheduleChanges)}
+          </section>
+          ) : null}
+
+          {/* On All only when one waits: most branches never get this request. */}
+          {tab === "privateStudents" || (tab === "all" && bringRequests.length > 0) ? (
+          <section className="flex flex-col gap-3">
+            <SectionHeader title={t("privateStudents.title")} description={t("privateStudents.description")} />
+            {bringRequests.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<ClipboardCheck />}
+                title={teacherFilter ? t("teacherRequests.emptyFiltered") : t("privateStudents.empty")}
+                description={t("privateStudents.emptyHint")}
+              />
+            ) : (
+              bringRequests.map((request) => {
+                const name = requesterName(request.requestedBy);
+                return (
+                  <RequestCard
+                    key={request.id}
+                    kind="privateStudents"
+                    kindLabel={t("kinds.BRING_STUDENTS")}
+                    requesterName={name}
+                    headline={t("privateStudents.headline")}
+                    requestedOn={t("changeRequests.requestedOn", { date: formatDate(request.createdAt, locale) })}
+                    requester={teacherFacts(profiles.get(request.requestedBy), null)}
+                    requesterTitle={t("teacherRequests.aboutTeacher")}
+                    note={readBringRequest(request.payload).note}
+                    actions={canApproveClass ? <BringRequestCardActions id={request.id} teacher={name} /> : needsPermission}
+                  />
+                );
+              })
+            )}
+            {moreNote(bringRequests.length, counts.privateStudents)}
           </section>
           ) : null}
 

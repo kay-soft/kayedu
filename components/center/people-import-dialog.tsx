@@ -22,9 +22,15 @@ import { cn } from "@/lib/utils";
  * rows**, which sends the same file again; then the result lists what was
  * created and what failed. Records only — no classes, no enrolments.
  * Stacked lists at every width; a full-screen sheet on a phone (DialogShell).
+ *
+ * ADD6: `private` is a teacher's own students into one of their classes at a
+ * branch: another route, its own words (`PeopleImport.private`), and "Added" for
+ * every row that is in the class, without saying who was already registered.
  */
 
-type Kind = "students" | "teachers";
+type Kind = "students" | "teachers" | "private";
+/** Where a teacher's own students go: posted with the file, and checked again there. */
+type PrivatePlace = { centerId: string; classId: string };
 type Issue = { row: number; name: string; column: string; message: string; params?: Record<string, string | number> };
 type Preview = {
   status: "preview";
@@ -33,6 +39,8 @@ type Preview = {
   valid: { row: number; name: string; link: boolean; differs?: { file: string; account: string }[] }[];
   errors: Issue[];
   duplicates: Issue[];
+  /** ADD6: how many are in another grade or education system than the class. */
+  otherStudy?: number;
 };
 type Done = {
   status: "done";
@@ -42,7 +50,7 @@ type Done = {
 };
 type Answer = Preview | Done | { error: string; column?: string | null };
 
-export function PeopleImportButton({ kind }: { kind: Kind }) {
+export function PeopleImportButton({ kind, place }: { kind: Exclude<Kind, "private">; place?: undefined } | { kind: "private"; place: PrivatePlace }) {
   const t = useTranslations("PeopleImport");
   return (
     <DialogLauncher
@@ -52,17 +60,19 @@ export function PeopleImportButton({ kind }: { kind: Kind }) {
           {t("button")}
         </Button>
       )}
-      render={(dialog) => <PeopleImportDialog {...dialog} kind={kind} />}
+      render={(dialog) => <PeopleImportDialog {...dialog} kind={kind} place={place} />}
     />
   );
 }
 
 /** One message key, looked up where it was minted: the import's, the people forms', the name rules'. */
-function useIssueText() {
+function useIssueText(kind: Kind) {
   const t = useTranslations("PeopleImport.errors");
+  const tOwn = useTranslations("PeopleImport.private.errors");
   const tPeople = useTranslations("People.errors");
   const tName = useTranslations("PersonName.errors");
   return (key: string, params?: Record<string, string | number>): string => {
+    if (kind === "private" && tOwn.has(key)) return tOwn(key);
     if (t.has(key)) return t(key, params);
     if (tPeople.has(key)) return tPeople(key);
     if (tName.has(key)) return tName(key);
@@ -74,14 +84,18 @@ function PeopleImportDialog({
   open,
   onOpenChange,
   kind,
+  place,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   kind: Kind;
+  place?: PrivatePlace;
 }) {
   const t = useTranslations("PeopleImport");
+  /** The private import's own words where it has them. */
+  const own = kind === "private" ? ("private." as const) : "";
   const tColumns = useTranslations("PeopleImport.columns");
-  const issueText = useIssueText();
+  const issueText = useIssueText(kind);
   const locale = useLocale();
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -91,7 +105,8 @@ function PeopleImportDialog({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
 
-  const endpoint = `/api/people-import/${kind}`;
+  const endpoint = place ? "/api/private-students-import" : `/api/people-import/${kind}`;
+  const template = place ? `${endpoint}?${new URLSearchParams({ center: place.centerId, class: place.classId, locale })}` : `${endpoint}?locale=${locale}`;
   const columnLabel = (key: string) => (tColumns.has(key) ? tColumns(key) : key);
 
   async function send(mode: "preview" | "import") {
@@ -106,6 +121,10 @@ function PeopleImportDialog({
       body.set("file", file);
       body.set("locale", locale);
       body.set("mode", mode);
+      if (place) {
+        body.set("centerId", place.centerId);
+        body.set("classId", place.classId);
+      }
       if (mode === "import" && preview) body.set("fingerprint", preview.fingerprint);
       const response = await fetch(endpoint, { method: "POST", body });
       const answer = (await response.json().catch(() => ({ error: "generic" }))) as Answer;
@@ -142,13 +161,13 @@ function PeopleImportDialog({
 
   if (done) {
     return (
-      <DialogShell open={open} onOpenChange={onOpenChange} size="wide" title={title} description={t("resultDescription")} cancelLabel={t("close")}>
+      <DialogShell open={open} onOpenChange={onOpenChange} size="wide" title={title} description={t(`${own}resultDescription`)} cancelLabel={t("close")}>
         <div className="flex flex-col gap-4">
           <FormMessage tone={done.failed.length > 0 ? "warning" : "success"}>
-            {t("resultSummary", { created: done.created.length, failed: done.failed.length, skipped: done.skipped })}
+            {t(`${own}resultSummary`, { created: done.created.length, failed: done.failed.length, skipped: done.skipped })}
           </FormMessage>
           <RowList
-            title={t("createdTitle", { count: done.created.length })}
+            title={t(`${own}createdTitle`, { count: done.created.length })}
             rows={done.created.map((row) => ({
               key: `c-${row.row}`,
               row: row.row,
@@ -181,7 +200,7 @@ function PeopleImportDialog({
       title={title}
       description={t(`description.${kind}`)}
       cancelLabel={t("cancel")}
-      submitLabel={preview ? t("import", { count: importable }) : t("check")}
+      submitLabel={preview ? t(`${own}import`, { count: importable }) : t("check")}
       submitPending={pending}
       submitDisabled={pending || (preview !== null && importable === 0)}
       formProps={{
@@ -196,7 +215,7 @@ function PeopleImportDialog({
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-subtle p-3">
           <p className="text-sm text-text-secondary">{t("templateHint")}</p>
           <a
-            href={`${endpoint}?locale=${locale}`}
+            href={template}
             download
             className={cn(buttonVariants({ variant: "outline" }), "w-full sm:w-fit")}
           >
@@ -205,7 +224,7 @@ function PeopleImportDialog({
           </a>
         </div>
 
-        <Field id={`import-${kind}-file`} label={t("fileLabel")} hint={t("fileHint")}>
+        <Field id={`import-${kind}-file`} label={t("fileLabel")} hint={t(`${own}fileHint`)}>
           <Input
             ref={fileRef}
             id={`import-${kind}-file`}
@@ -233,6 +252,7 @@ function PeopleImportDialog({
                 duplicates: preview.duplicates.length,
               })}
             </FormMessage>
+            {preview.otherStudy ? <FormMessage tone="warning">{t("private.otherStudy", { count: preview.otherStudy })}</FormMessage> : null}
             <RowList
               title={t("validTitle", { count: importable })}
               rows={preview.valid.map((row) => ({

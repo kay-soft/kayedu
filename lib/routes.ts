@@ -170,6 +170,8 @@ export const ROUTES = {
   teacherSessionPrint: (id: string) => `/teacher/sessions/${id}/print`,
   teacherStudents: "/teacher/students",
   teacherStudent: (id: string) => `/teacher/students/${id}`,
+  /** ADD6: private students of their own, many at once or by a link, into one class or session of theirs. */
+  teacherBringStudents: (place: { kind: "class" | "session"; id: string }) => `/teacher/students/bring?${place.kind}=${encodeURIComponent(place.id)}`,
   teacherClasses: "/teacher/classes",
   // W2: one class the teacher teaches — its exams and homework.
   teacherClass: (id: string) => `/teacher/classes/${id}`,

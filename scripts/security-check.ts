@@ -3109,11 +3109,12 @@ async function sec2cAssertions() {
       [
         // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
         // UI2 (D-UI2-3), OLD -> NEW: three lists -> AA14's four ("Waiting for the teacher"), and a sort; each still capped.
-        "each Approvals list read is capped at one page (the four change-request lists, the enrolment list; bookings are sliced to a page)",
+        // ADD6 (D-ADD6-2), OLD -> NEW: four lists -> five ("Bring private students"), capped and sorted the same.
+        "each Approvals list read is capped at one page (the five change-request lists, the enrolment list; bookings are sliced to a page)",
         /const page = \{ take: APPROVALS_PAGE_SIZE \}/.test(page) &&
           /const oldestFirst = \{ \.\.\.page, order: "asc"/.test(page) &&
           /const newestFirst = \{ \.\.\.page, order: "desc"/.test(page) &&
-          changeRequestLists.length === 4 &&
+          changeRequestLists.length === 5 &&
           changeRequestLists.every((args) => /, *\s*(newest \? newestFirst : )?oldestFirst,?$/.test(args)) &&
           /reservations\.listPending\(page\)/.test(page) &&
           /allBookings\.slice\(0, APPROVALS_PAGE_SIZE\)/.test(page) &&

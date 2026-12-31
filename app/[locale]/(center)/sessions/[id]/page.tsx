@@ -26,6 +26,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { checkHomeworkAsStaffAction } from "@/app/[locale]/(center)/sessions/homework-actions";
 import { CheckHomeworkCard } from "@/components/shared/notebook-cards";
 import { homeworkToCheck } from "@/lib/db/notebook-homework";
+import { privateLabels, privateStudentsAmong } from "@/lib/db/private-label";
 import { notLetInAt } from "@/lib/db/required-entry";
 import { studentsToTell } from "@/lib/db/student-contact";
 import { centreReadFloor } from "@/lib/db/visibility";
@@ -257,6 +258,18 @@ export default async function SessionDetailPage({
 
   const rosterMap = new Map<string, RosterRowData>();
 
+  // ADD6 (D-ADD6-4): of a teacher's private students here, whose they are.
+  const privateOf = await privateLabels(
+    prisma,
+    ctx.center.id,
+    [
+      ...expectedEnrollments.map((enrollment) => enrollment.studentProfile),
+      ...session.attendees.flatMap((attendee) => attendee.studentProfile ?? []),
+      ...bookedProfiles,
+    ],
+    locale,
+  );
+
   // AA9 (T1): what the confirm panel shows under a name — set below on the
   // rows that can still be checked in (no photo any more, T7).
   const factsByStudentId = new Map<string, StudentFacts>();
@@ -271,7 +284,8 @@ export default async function SessionDetailPage({
     },
     enrolled: boolean,
   ): RosterRowData => {
-    factsByStudentId.set(studentProfileId, studentFacts(locale, profile));
+    const teachers = privateOf.get(studentProfileId);
+    factsByStudentId.set(studentProfileId, studentFacts(locale, profile, { privateOf: teachers }));
     const attendee = attendeeByStudentId.get(studentProfileId);
     // The row's payment is its active one — neither voided nor refunded (T5:
     // a refund frees the slot, so a student checked in again pays anew). A
@@ -286,6 +300,7 @@ export default async function SessionDetailPage({
       name: localDisplayName(profile, profile.user, locale),
       altName: otherLanguageName(localPersonName(profile, profile.user), locale),
       studentCode: profile.studentCode,
+      privateOf: teachers?.teachers,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
       enrolled,
@@ -412,6 +427,7 @@ export default async function SessionDetailPage({
   // be on the page before the panel opens — nothing is fetched on click. Only
   // rows that can still be checked in, and the search candidates, get one.
   const candidateRows = canAdd && !rosterReadOnly ? (candidateProfiles ?? []) : [];
+  const candidatePrivateOf = await privateLabels(prisma, ctx.center.id, candidateRows, locale);
   const canCheckInHere = canCheckIn && !rosterReadOnly;
   // T7 — cancelling a booked no-show is the same gate as confirming it.
   const canCancelBooking = ctxCan(ctx, "approvals.manage") && !rosterReadOnly;
@@ -426,7 +442,7 @@ export default async function SessionDetailPage({
       studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
-      facts: studentFacts(locale, profile),
+      facts: studentFacts(locale, profile, { privateOf: candidatePrivateOf.get(profile.id) }),
     }),
   );
   const bookedNotArrived = notArrivedProfiles.map(
@@ -435,7 +451,8 @@ export default async function SessionDetailPage({
       studentProfileId: profile.id,
       name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
-      facts: canCheckInHere ? studentFacts(locale, profile) : null,
+      privateOf: privateOf.get(profile.id)?.teachers,
+      facts: canCheckInHere ? studentFacts(locale, profile, { privateOf: privateOf.get(profile.id) }) : null,
     }),
   );
   const tClosure = await getTranslations("Sessions.closure");
@@ -580,6 +597,10 @@ export default async function SessionDetailPage({
     canContact && closed
       ? roster.filter((row) => row.status === "ABSENT" && !row.notArrived).map((row) => ({ id: row.studentProfileId, name: row.name, studentCode: row.studentCode }))
       : [];
+  // ADD6: a teacher's private student on these lists is the teacher's to tell.
+  const contactPrivateOf = await privateStudentsAmong(prisma, ctx.center.id, [...(toTell?.students ?? []), ...absent].map((row) => row.id), locale);
+  const withPrivate = (rows: readonly { id: string; name: string; studentCode: string }[]) =>
+    rows.map((row) => ({ ...row, privateOf: contactPrivateOf.get(row.id)?.teachers }));
   // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
   const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
@@ -718,7 +739,7 @@ export default async function SessionDetailPage({
               : tFollowUp("tell.cancelled")
           }
           sessionId={session.id}
-          students={toTell.students}
+          students={withPrivate(toTell.students)}
           moreLabel={tFollowUp("more", { count: formatNumber(toTell.students.length, locale) })}
         />
       ) : null}
@@ -727,7 +748,7 @@ export default async function SessionDetailPage({
           title={tFollowUp("absent.title", { count: formatNumber(absent.length, locale) })}
           description={tFollowUp("absent.description")}
           sessionId={session.id}
-          students={absent}
+          students={withPrivate(absent)}
           moreLabel={tFollowUp("more", { count: formatNumber(absent.length, locale) })}
         />
       ) : null}

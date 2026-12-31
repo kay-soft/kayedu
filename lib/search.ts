@@ -136,6 +136,11 @@ const NOBODY = { id: { in: [] as string[] } };
 
 const nameStarts = (starts: string) => ({ contains: ` ${starts}` });
 
+/** Rows whose name, in either language, has one of these **whole** names in it as folded text — "Same name" (ADD6), which then compares them exactly. */
+export const fullNameWhere = (foldedNames: readonly string[]): { OR: { nameSearch: { contains: string } }[] } => ({
+  OR: foldedNames.map((name) => ({ nameSearch: nameStarts(name) })),
+});
+
 export type StudentSearchOptions = {
   /**
    * The account behind the record, when the record has no name of its own.

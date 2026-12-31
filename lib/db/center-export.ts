@@ -6,7 +6,7 @@ import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.t
 import { expenseCategoryLabel } from "../expense-category.ts";
 import { MethodMoneyBook } from "../method-money.ts";
 import { piastresToInputValue } from "../money.ts";
-import { PERSON_NAME_SELECT, displayName, localPersonName, type PersonNameFields } from "../person-name.ts";
+import { PERSON_NAME_SELECT, displayName, localDisplayName, localPersonName, type PersonNameFields } from "../person-name.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { dateKey, dayMarker, zonedClock } from "../scheduling.ts";
 import { sessionDisplayName, sessionKind, sessionLabelSelect } from "../session-label.ts";
@@ -265,6 +265,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     headers: columns.map((column) => t(`columns.${column}`)),
     pages,
   });
+  const teacherNames = new Map(members.filter((member) => member.role === "TEACHER").map((member) => [member.userId, localDisplayName(member, member.user, locale)]));
   const names = (person: PersonNameFields, account: PersonNameFields): XlsxCell[] => {
     const own = localPersonName(person, account);
     return [text(own.firstName), text(own.lastName), text(own.firstNameAr), text(own.lastNameAr)];
@@ -277,6 +278,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       [
         "studentCode", "firstName", "lastName", "firstNameAr", "lastNameAr", "phone", "altPhone", "email", "grade", "educationSystem",
         "parentFirstName", "parentLastName", "parentFirstNameAr", "parentLastNameAr", "parentPhone", "parentAltPhone", "active", "addedOn",
+        // ADD6 (D-ADD6-4): why a row has no contact — whose private student it is.
+        "privateStudentOf",
       ],
       paged(
         take,
@@ -298,6 +301,7 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
           text(row.parentAltPhone),
           yesNo(row.active),
           when(row.createdAt),
+          row.privateAt ? text(row.privateTeachers.map((teacher) => teacherNames.get(teacher.teacherUserId)).filter(Boolean).join(" · ") || t("values.privateStudent")) : text(null),
         ],
       ),
     );
@@ -825,6 +829,8 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
     parentAltPhone: true,
     active: true,
     createdAt: true,
+    privateAt: true,
+    privateTeachers: { select: { teacherUserId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     grade: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
     educationSystem: { select: { nameAr: true, nameEn: true, selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } },
     user: { select: personSelect },

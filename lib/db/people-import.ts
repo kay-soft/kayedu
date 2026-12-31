@@ -339,23 +339,30 @@ function yesNo(value: string, texts: ImportTexts): "true" | "false" | undefined 
   return null;
 }
 
+/** One row the form's own rules accept, its lists' names read as ids. */
+export type CheckedImportRow = { row: number; name: string; data: Plan["data"]; defaultSubjectId: string | null };
+
 /**
- * Every row checked — the schema, the names in the lists, within-file
- * repeats, then the hand-add duplicate rules against the database. Reads
- * only. `plans` are the rows an import would write.
+ * What a file says, checked without the database: the form's schema, the names
+ * in the lists, and a phone or an email that a row above already used. Shared
+ * with a teacher's own import (ADD6, `app/api/private-students-import`), which
+ * asks nothing about who is registered.
  */
-export async function analyseImport(
-  db: Db,
-  input: { kind: ImportKind; centerId: string; actorUserId: string; locale: "ar" | "en"; rows: ParsedRow[]; texts: ImportTexts; lists: ImportLists },
-): Promise<ImportAnalysis> {
-  const { kind, centerId, locale } = input;
+export function checkImportRows(input: {
+  kind: ImportKind;
+  locale: "ar" | "en";
+  rows: ParsedRow[];
+  texts: ImportTexts;
+  lists: ImportLists;
+}): { rows: CheckedImportRow[]; errors: ImportRowIssue[]; duplicates: ImportRowIssue[] } {
+  const { kind, locale } = input;
   const grades = indexByName(input.lists.grades);
   const systems = indexByName(input.lists.systems);
   const subjects = indexByName(input.lists.subjects);
 
   const errors: ImportRowIssue[] = [];
   const duplicates: ImportRowIssue[] = [];
-  const checked: { row: number; name: string; data: Plan["data"]; defaultSubjectId: string | null }[] = [];
+  const checked: CheckedImportRow[] = [];
 
   for (const { row, values } of input.rows) {
     const name = rowName(values, locale);
@@ -438,6 +445,19 @@ export async function analyseImport(
     for (const key of keys) seen.set(key, item.row);
     unique.push(item);
   }
+  return { rows: unique, errors, duplicates };
+}
+
+/**
+ * Every row checked — `checkImportRows`, then the hand-add duplicate rules
+ * against the database. Reads only. `plans` are the rows an import would write.
+ */
+export async function analyseImport(
+  db: Db,
+  input: { kind: ImportKind; centerId: string; actorUserId: string; locale: "ar" | "en"; rows: ParsedRow[]; texts: ImportTexts; lists: ImportLists },
+): Promise<ImportAnalysis> {
+  const { kind, centerId, locale } = input;
+  const { rows: unique, errors, duplicates } = checkImportRows(input);
 
   // Against the database: the hand-add rules (rule 4).
   const plans: Plan[] = [];

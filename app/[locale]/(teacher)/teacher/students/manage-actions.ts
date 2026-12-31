@@ -7,6 +7,9 @@ import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { resolveGrade, resolveSystem } from "@/lib/center-catalog-choice";
 import { prisma } from "@/lib/db/client";
 import { MatchGoneError, resolveContact } from "@/lib/db/identity";
+import { ownStudentIdsByPhone } from "@/lib/db/private-contacts";
+import { bringRight } from "@/lib/db/private-right";
+import { bringPrivateStudent, privateStudyQuestion, type StudentToBring } from "@/lib/db/private-students";
 import { scoped } from "@/lib/db/scoped";
 import { WRITE_TRANSACTION_OPTIONS, runInTransaction } from "@/lib/db/session-lifecycle";
 import { newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
@@ -18,10 +21,12 @@ import {
   removeStudentFromOwnClass,
   teacherReachesStudent,
   tellBranchOfRegistration,
+  type OwnPlace,
   type TeacherActor,
   type TeacherPlace,
 } from "@/lib/db/teacher-students";
 import { formatDate } from "@/lib/format";
+import { normalizePhone } from "@/lib/phone";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
@@ -51,6 +56,12 @@ const TOO_MANY: TeacherStudentState = { error: "rateLimited" };
 
 /** Who acts, and at which branch: both from the resolved context, never from the form. */
 const actorOf = (ctx: TenantContext): TeacherActor => ({ centerId: ctx.center.id, teacherUserId: ctx.user.id });
+
+/** ADD6: the teacher's own private students here whom a whole phone names. A code or a name asks nothing. */
+async function ownIdsFor(actor: TeacherActor, query: string): Promise<string[]> {
+  const phone = normalizePhone(query);
+  return phone ? ownStudentIdsByPhone(prisma, { ...actor, phone }) : [];
+}
 
 const mayChange = (userId: string) => checkRateLimits([{ name: "teacherStudentChangePerUser", key: userId }]);
 
@@ -84,7 +95,7 @@ export async function findOwnStudentAction(_state: TeacherStudentState, formData
   if (exactStudentKey(query) && !(await checkRateLimits([{ name: "teacherStudentLookupPerUser", key: ctx.user.id }]))) {
     return TOO_MANY;
   }
-  const students = await findStudentsForTeacher(prisma, actor, { query, place, locale });
+  const students = await findStudentsForTeacher(prisma, actor, { query, place, locale, ownIds: await ownIdsFor(actor, query) });
   if (students === null) return { fieldErrors: { query: "wholeKey" }, query };
   return { status: "found", query, students };
 }
@@ -104,7 +115,7 @@ export async function addOwnStudentAction(_state: TeacherStudentState, formData:
   const target = await ownPlace(prisma, actor, place);
   if (!target) return NOT_FOUND;
   // An id alone is never enough: the student is one they teach, or the code or phone typed is theirs.
-  if (!(await teacherReachesStudent(prisma, actor, studentProfileId, query))) return NOT_FOUND;
+  if (!(await teacherReachesStudent(prisma, actor, studentProfileId, query, await ownIdsFor(actor, query)))) return NOT_FOUND;
 
   // Note 12's question, as for every add: Cancel or Continue. Changing a grade stays the branch's.
   if (!gradeDecision) {
@@ -155,6 +166,26 @@ export async function registerOwnStudentAction(_state: TeacherStudentState, form
   ]);
   if (!target) return NOT_FOUND;
 
+  // ADD6 (D-ADD6-4): a private student of the teacher's own is another writer's, and its own rules.
+  if (parsed.data.privateStudent) {
+    if (!sent && !target.active) return { error: "classInactive" };
+    if (!grade.ok || !system.ok) {
+      return { fieldErrors: { ...(grade.ok ? {} : { gradeId: "notFound" }), ...(system.ok ? {} : { educationSystemId: "notFound" }) } };
+    }
+    return registerPrivateStudent(ctx, {
+      place,
+      target,
+      student: {
+        contact: { firstName, lastName, firstNameAr, lastNameAr, phone, parentPhone: parsed.data.parentPhone },
+        gradeId: grade.id,
+        educationSystemId: system.id,
+      },
+      mutationId,
+      asked: gradeDecision || sent !== null,
+      locale,
+    });
+  }
+
   const giveAPlace = async (studentProfileId: string): Promise<TeacherStudentState> => {
     const added = await addToPlace(actor, place, studentProfileId, locale);
     // In it already: this form's own first send did it.
@@ -172,8 +203,10 @@ export async function registerOwnStudentAction(_state: TeacherStudentState, form
   const resolution = await resolveContact({ centerId, actorUserId: actor.teacherUserId, adding: "student" }, { phone });
   if (resolution.kind === "rateLimited") return TOO_MANY;
   // A phone links nobody (rule 4): a match by phone is a student of this branch, so the teacher adds that one.
-  if (resolution.kind !== "none") {
-    const students = await findStudentsForTeacher(prisma, actor, { query: phone, place: target, locale });
+  // ADD6: …and so is a private student of their own with this number.
+  const ownIds = await ownIdsFor(actor, phone);
+  if (resolution.kind !== "none" || ownIds.length > 0) {
+    const students = await findStudentsForTeacher(prisma, actor, { query: phone, place: target, locale, ownIds });
     return { status: "found", phoneHere: true, query: phone, students: students ?? [] };
   }
 
@@ -224,6 +257,30 @@ export async function registerOwnStudentAction(_state: TeacherStudentState, form
     await prisma.$transaction((tx) => tellBranchOfRegistration(tx, actor, student.id, new Date()), WRITE_TRANSACTION_OPTIONS);
   }
   return answer;
+}
+
+/**
+ * ADD6 (D-ADD6-4, -5): the switch "Private student" was on. The contact goes to
+ * the teacher's own copy and the branch gets a name, a grade and a system. The
+ * right is asked first, so that a form left open says so at once, and again
+ * inside the write. The answer is "Added", whoever the phone turned out to be.
+ */
+async function registerPrivateStudent(
+  ctx: TenantContext,
+  input: { place: TeacherPlace; target: OwnPlace; student: StudentToBring; mutationId: string; asked: boolean; locale: string },
+): Promise<TeacherStudentState> {
+  const actor = actorOf(ctx);
+  const { place, target, student, mutationId, locale } = input;
+  const right = await bringRight(prisma, actor);
+  if (right.refusal) return { error: right.refusal };
+  if (!input.asked) {
+    const gradeWarning = await privateStudyQuestion(prisma, actor, { place, target, student, locale, timeZone: centreTimeZone(ctx.settings) });
+    if (gradeWarning) return { error: "gradeMismatch", gradeWarning };
+  }
+  const added = await bringPrivateStudent(prisma, actor, { place, student, mutationId, locale });
+  if (!added.ok) return { error: added.error, ...(added.date ? { errorDate: formatDate(added.date, locale) } : {}) };
+  revalidatePlace(locale, place);
+  return { status: "created", privateStudent: true };
 }
 
 /** Note 26 — Remove from class: from now on; attendance and payments stay. */

@@ -50,6 +50,7 @@
     "check:follow-up": "node scripts/with-env.ts scripts/follow-up-check.ts",
     "check:report": "node scripts/with-env.ts scripts/report-check.ts",
     "check:required": "node scripts/with-env.ts scripts/required-check.ts",
+    "check:private-students": "node scripts/with-env.ts scripts/private-students-check.ts",
     "check:class-periods": "node scripts/with-env.ts scripts/class-periods-check.ts",
     "check:one-off-sessions": "node scripts/with-env.ts scripts/one-off-sessions-check.ts",
     "check:class-creation": "node scripts/with-env.ts scripts/class-creation-check.ts",

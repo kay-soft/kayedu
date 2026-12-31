@@ -776,6 +776,7 @@ All strings live under `Family.*` (plus `Toasts.family*`, `ParentPortal.*`, `Aut
 - **About a child (ADD2)** — each begins with the child's name, or with whose session it is, and ends with the class and the branch. Absent `UserRoundX`, homework not done `NotebookPen` (notebook) and `FileX2` (online), all `danger`; a result is out `CircleCheck` `success`; a session cancelled or moved, the student's own icons and tints. **A result notice never says the score.** Opening one goes to the child's session, the homework or exam, or the child's own page.
 - **Closed (ADD2)** — for the teacher, `ChartNoAxesColumn` on `info`: "The homework “…” for … at … closed …. 6 of 24 did not hand it in.", or "Everyone handed it in." Opening it goes to Results.
 - **Required to enter (ADD5)** — for the teacher, `DoorOpen` on `info`: "Required to enter … at … on …: 18 of 24 did it.", then who was let in anyway and who was not, only when there is somebody. Opening it goes to the session. A child who was not let in: the absent notice's own icon and tint, "… came to … but was not let in: homework not done."
+- **Private students (ADD6)** — for the branch, `ShieldUser` on `info`: "Mr Ahmed added 40 students to Physics, Grade 11", and once for each registration link somebody used. Opening it goes to the class or session. For the teacher, the same tile when a student joins by the link.
 - **No email promise** while `EMAIL_ENABLED` is off — no "we've emailed you" copy anywhere.
 
 ### 11.32 Role switcher (W5, delivered — D-W13, D-W34)
@@ -1901,3 +1902,25 @@ The last switch of the timing card, with its hint. While it is on, one line unde
 ### 30.4 The student and the parent
 
 A small line in `warning-fg` under the title, in the list and on the page. On the session's page, a card **Required to enter this session** with each title as a link and a badge, Done (`success`) or Not done (`warning`). An absence keeps its red **Absent** badge; the reason is a line under it (`NotLetInNote`), the same on the branch's roster.
+
+## 31. A teacher's private students (ADD6)
+
+One icon for all of it, `ShieldUser`, always with the words. The branch's words name the teacher; the teacher's words never say whether a student is private or the center's.
+
+### 31.1 Bring my own students, on the teacher's Branches page
+
+A card with three short points (what the center gets, what stays with the teacher, that the center decides once), then a bordered row for each branch: its name, a badge (**Allowed** `success`, **On hold** or **Waiting for the branch** `warning`) with one line that says what it means, and one outline button at the end (**Ask the branch**, **Withdraw** or **Stop**), under the text on a phone. Without premium: a `bg-surface-subtle` box with the premium sentence and `ContactKayEduLink`, and only the branches that said yes before.
+
+### 31.2 Add many private students
+
+Opened from the class or the session, whose name is in the subtitle. Two columns from `xl` (3 to 2): **From my lists**, a tick list with one search, the lists under their own headings (a workspace with its dot, the others as "Students you brought to another branch"), **All (24)** and **Show all**, and one button that says the number, "Add 12 students"; beside it, for a class only, **From Excel** (the import dialog of §11 with its preview) and **Registration link** (§11.63's card). What was not added is a list with the reason beside each name. On hold, not allowed, or a class that ended: one `EmptyState` that says why, with the one step that helps.
+
+### 31.3 Joining a class by the teacher's link
+
+The `/join/<token>` frame of §11.63: the teacher, the class and the branch, `JoinSummaryList` as every join shows it, then a `bg-surface-subtle` box with `ShieldCheck`: "The center gets your name and grade. Your number goes to your teacher only." One full-width button, **Join the class**, or **Join anyway** when the box above it warns about another grade or a clash. A student who is registered there already reads that the center keeps what it has.
+
+### 31.4 What the branch sees
+
+`components/center/private-student.tsx`, used on every screen of the branch: `PrivateStudentBadge` (`brand`), "Private student of Mr Ahmed", beside the name; it wraps and never cuts the name. `PrivateContactNote`, "Mr Ahmed contacts this student.", in secondary text exactly where a phone or a Contact button would stand. `SameNameBadge` (`warning`), **Same name**, on the students list and on the student's page. On the edit form the contact fields are not there at all: a note stands in their place.
+
+The teacher's own number beside a student is `OwnPhone`: 12px, `Phone` icon, always LTR, "Your contact" for a screen reader. On the student's page the card **Your contact details** lists what the teacher typed.

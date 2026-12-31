@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getTranslations } from "next-intl/server";
 
 import { appOrigin } from "@/lib/app-origin";
 import { readBodyWithin } from "@/lib/body-limit";
@@ -9,8 +8,6 @@ import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant"
 import { prisma } from "@/lib/db/client";
 import {
   IMPORT_LIMITS,
-  STUDENT_COLUMNS,
-  TEACHER_COLUMNS,
   analyseImport,
   buildImportTemplate,
   importFingerprint,
@@ -19,8 +16,8 @@ import {
   spendImportBudget,
   writeImport,
   type ImportKind,
-  type ImportTexts,
 } from "@/lib/db/people-import";
+import { importTexts } from "@/lib/people-import-texts";
 import { ROUTES } from "@/lib/routes";
 import { allowedOrigins, isSameOriginRequest } from "@/lib/same-origin";
 import { revalidatePath } from "next/cache";
@@ -59,26 +56,6 @@ async function importContext(kind: Kind): Promise<{ ctx: TenantContext } | { err
   if (requireBranchScope(ctx)) return { error: "pickBranch", status: 400 };
   if (!ctxCan(ctx, PERMISSION[kind])) return { error: "forbidden", status: 403 };
   return { ctx };
-}
-
-/** The headers in both languages, the notes and list labels in the template's. */
-async function importTexts(kind: Kind, locale: "ar" | "en"): Promise<ImportTexts> {
-  const [t, tEn, tAr] = await Promise.all([
-    getTranslations({ locale, namespace: "PeopleImport" }),
-    getTranslations({ locale: "en", namespace: "PeopleImport" }),
-    getTranslations({ locale: "ar", namespace: "PeopleImport" }),
-  ]);
-  const columns = kind === "students" ? STUDENT_COLUMNS : TEACHER_COLUMNS;
-  return {
-    locale,
-    sheet: t(`sheet.${kind}`),
-    listsSheet: t("sheet.lists"),
-    headers: Object.fromEntries(columns.map((column) => [column.key, { en: tEn(`columns.${column.key}`), ar: tAr(`columns.${column.key}`) }])),
-    notes: Object.fromEntries(columns.map((column) => [column.key, t(`notes.${column.key}`)])),
-    listHeaders: { grades: t("lists.grades"), systems: t("lists.systems"), subjects: t("lists.subjects"), yesNo: t("lists.yesNo") },
-    yes: { en: tEn("lists.yes"), ar: tAr("lists.yes") },
-    no: { en: tEn("lists.no"), ar: tAr("lists.no") },
-  };
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {

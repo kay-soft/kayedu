@@ -1034,9 +1034,19 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     variant: (row) => ({ WILL_COME: "willCome", NO_ANSWER: "noAnswer", STOPPED: "stopped" })[text(row.after, "result") ?? ""] ?? null,
   },
   "student.report": { record: entity("student"), values: (row, w) => ({ from: asDay(row.after?.from, w, null), to: asDay(row.after?.to, w, null) }) },
+  // ADD6 (D-ADD6-9): one act of a teacher with many private students, in numbers.
+  "student.bring": {
+    record: (row) => ref(row.entityType === "Session" ? "session" : "class", row.entityId),
+    variant: (row) => (text(row.after, "via") === "excel" ? "excel" : null),
+    values: (row, w) => ({ n: asNumber(row.after?.count ?? 0, w, null) }),
+  },
   "student.create": {
     record: entity("student"),
-    variant: (row) => (row.after?.linked === true ? "linked" : text(row.after, "via") === "import" ? "import" : null),
+    // ADD6: a teacher's private student, or one who joined a class by a teacher's link.
+    variant: (row) => {
+      const via = text(row.after, "via");
+      return via === "link" ? "link" : row.after?.linked === true ? "linked" : via === "import" || via === "private" ? via : null;
+    },
     values: (row) => ({ code: text(row.after, "studentCode") }),
   },
   "student.delete": {
@@ -1068,6 +1078,11 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   "student.photo.remove": { record: entity("student") },
   "student.promote": { record: entity("student"), values: fromGrades },
   "teacher.import": { lines: importLines, values: (row, w) => ({ n: asNumber(row.after?.created ?? 0, w, null) }) },
+  // ADD6 (D-ADD6-2): the branch lets a teacher bring private students, or stops; or the teacher gives it up.
+  "teacher.privateStudents": {
+    record: entity("member"),
+    variant: (row) => (row.after?.privateStudents === true ? null : text(row.after, "via") === "teacher" ? "own" : "off"),
+  },
   "teacher.photo.update": { record: entity("member"), variant: (row) => (row.before?.hadPhoto === true ? "replaced" : null) },
   "teacher.photo.remove": { record: entity("member") },
   "teacherRequestBlock.create": { names: { person: after("person", "userId") } },

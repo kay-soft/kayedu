@@ -96,7 +96,7 @@ export async function writeStudentRecord(
     /** Attached to a person who already existed. */
     linked: boolean;
     /** Where it was made, for the audit row: ids and fixed words only. */
-    from?: { via: "import" } | { sessionId: string };
+    from?: { via: "import" | "private" | "link" } | { sessionId: string };
   },
 ): Promise<{ id: string; userId: string; studentCode: string }> {
   const studentCode = await claimStudentCode(tx, input.centerId);

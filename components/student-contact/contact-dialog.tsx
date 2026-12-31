@@ -5,6 +5,7 @@ import { ExternalLink, MessageCircle, Phone, PhoneOff, RotateCcw } from "lucide-
 import { useLocale, useTranslations } from "next-intl";
 
 import type { ContactActions, ContactAnswer, ContactRequest } from "@/components/student-contact/contact-window";
+import { PrivateContactNote } from "@/components/center/private-student";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
@@ -128,6 +129,13 @@ function Message({ request, actions, onFollow }: { request: ContactRequest; acti
           </Button>
         ) : null}
       </div>
+    );
+  }
+  if (answer.card.privateOf) {
+    return (
+      <p className="text-sm text-text-secondary">
+        <PrivateContactNote teachers={answer.card.privateOf} />
+      </p>
     );
   }
   return <Card card={answer.card} studentHref={`${actions.studentsPath}/${studentProfileId}`} onFollow={onFollow} />;

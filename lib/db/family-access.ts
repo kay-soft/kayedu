@@ -127,6 +127,7 @@ const RECORD_COLUMNS = {
   id: true,
   centerId: true,
   userId: true,
+  privateAt: true,
   parentPhone: true,
   parentAltPhone: true,
   familyAccess: { select: ACCESS_COLUMNS },

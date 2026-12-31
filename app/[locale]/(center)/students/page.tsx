@@ -33,7 +33,9 @@ import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
+import { prisma } from "@/lib/db/client";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
+import { privateLabels, sameNameAmong } from "@/lib/db/private-label";
 import { scoped } from "@/lib/db/scoped";
 import { newStudentOptions } from "@/lib/new-student-prefill";
 import { studentSearchWhere } from "@/lib/search";
@@ -114,6 +116,11 @@ export default async function StudentsPage({
     ctxCan(ctx, "student.promote") ? db.gradePromotions.latestOpen() : null,
   ]);
 
+  // ADD6 (D-ADD6-4): whose private student, and two who may be one person.
+  const [privateOf, sameName] = await Promise.all([
+    privateLabels(prisma, ctx.center.id, students, locale),
+    sameNameAmong(prisma, ctx.center.id, students.map((student) => student.id)),
+  ]);
   const rows: StudentRowData[] = students.map((student) => ({
     studentProfileId: student.id,
     name: localDisplayName(student, student.user, locale),
@@ -121,6 +128,8 @@ export default async function StudentsPage({
     // "Grade 10 · IGCSE" — both as this branch has them on file (AA4).
     gradeName: sessionLabelParts(locale, student).gradeName,
     ...studentContact(student),
+    privateOf: privateOf.get(student.id)?.teachers,
+    sameName: sameName.has(student.id),
     active: student.active,
   }));
 

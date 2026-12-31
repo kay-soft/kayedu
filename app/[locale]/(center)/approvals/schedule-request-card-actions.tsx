@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
+  approveBringRequestAction,
   approveCancelRequestAction,
   approveEndClassRequestAction,
   approveRescheduleRequestAction,
@@ -61,6 +62,47 @@ export function ScheduleRequestCardActions(props: ScheduleApproveProps) {
       ) : (
         <ApproveAsAsked {...props} onApproved={onApproved} />
       )}
+    </div>
+  );
+}
+
+/**
+ * Allow / Decline on "Bring my own students" (ADD6, D-ADD6-2). The confirmation
+ * says what the branch will not get; the teacher is allowed once, not for each
+ * student.
+ */
+export function BringRequestCardActions({ id, teacher }: { id: string; teacher: string }) {
+  const t = useTranslations("Approvals");
+  const tErrors = useTranslations("Approvals.errors");
+  const locale = useLocale();
+  const [declined, setDeclined] = useState(false);
+  const onDeclined = useCallback(() => setDeclined(true), []);
+  const [state, allow] = useGuardedActionState(approveBringRequestAction, IDLE_APPROVALS_STATE);
+  useActionFeedback(state, { success: () => t("privateStudents.allowed", { teacher }) });
+
+  if (declined) return <Badge variant="danger">{t("changeRequests.declined")}</Badge>;
+  if (state.status === "approved") return <Badge variant="success">{t("privateStudents.allowedBadge")}</Badge>;
+
+  return (
+    <div className="flex flex-col gap-2 lg:w-64">
+      <div className="grid grid-cols-2 gap-2">
+        <DeclineRequest id={id} member onDeclined={onDeclined} />
+        <ConfirmAction
+          label={t("privateStudents.allow")}
+          icon={<Check className="size-4" aria-hidden />}
+          variant="default"
+          tone="default"
+          triggerClassName="h-11 w-full px-4"
+          title={t("privateStudents.confirmTitle", { teacher })}
+          description={t("privateStudents.confirmBody")}
+          confirmLabel={t("privateStudents.allow")}
+          action={allow}
+          fields={{ locale, id }}
+        />
+      </div>
+      {state.error ? (
+        <FormMessage className="text-xs">{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage>
+      ) : null}
     </div>
   );
 }

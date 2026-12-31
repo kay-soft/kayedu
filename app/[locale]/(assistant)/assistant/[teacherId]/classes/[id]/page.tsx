@@ -17,6 +17,7 @@ import {
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
+import { OwnPhone } from "@/components/teacher/own-phone";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
@@ -29,6 +30,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { findAtBranches, getAssistantScope, scopeBranches, scopeCan } from "@/lib/auth/assistant-context";
 import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
+import { ownPhonesOf } from "@/lib/db/private-contacts";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
@@ -46,7 +48,9 @@ const STATUS_BADGE = {
 /**
  * One of the teacher's classes, for their assistant (W7b, D-W37 item 4) —
  * read-only: its schedule and period, the teacher's own sessions of it inside
- * the assistant's window (D-W19), and the roster's **names only**. Found at
+ * the assistant's window (D-W19), and the roster's **names only** — ADD6: with
+ * `students.phones`, also a number the teacher has themselves, from the
+ * teacher's own copy (`lib/db/private-contacts.ts` asks for the permission). Found at
  * the branch that holds it among those granting `classes.view`; another
  * teacher's class, or one at a branch with assistants off, is a 404. With
  * `assessments.manage` there it also offers New exam and, per session, Add
@@ -75,6 +79,12 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const now = new Date();
+  // ADD6: the numbers the teacher has themselves; empty without `students.phones`.
+  const ownPhones = await ownPhonesOf(
+    prisma,
+    { teacherUserId: teacherId, assistantUserId: scope.user.id },
+    { centerId: branch.centerId, studentProfileIds: roster.map((student) => student.id), now },
+  );
   const canManage = scopeCan(scope, "assessments.manage", branch.centerId);
   const routes = assessmentRoutes({ kind: "assistant", teacherId });
   const canRequest = scopeCan(scope, "requests.manage", branch.centerId);
@@ -360,7 +370,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
           <Card>
             <CardHeader>
               <CardTitle as="h2">{t("rosterTitle")}</CardTitle>
-              <CardDescription>{t("rosterHint")}</CardDescription>
+              <CardDescription>{t(ownPhones.size > 0 ? "rosterHintOwn" : "rosterHint")}</CardDescription>
             </CardHeader>
             <CardContent>
               {roster.length === 0 ? (
@@ -368,8 +378,11 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
               ) : (
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
-                    <li key={student.id} dir="auto" className="flex min-h-11 items-center text-sm text-text-primary">
-                      {displayName(student, locale)}
+                    <li key={student.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm text-text-primary">
+                      <span dir="auto" className="min-w-0 break-words">
+                        {displayName(student, locale)}
+                      </span>
+                      <OwnPhone phone={ownPhones.get(student.id)?.phone} />
                     </li>
                   ))}
                 </ul>

@@ -136,7 +136,7 @@ export async function loadAuditNames(
   };
 
   const catalog = { select: { nameAr: true, nameEn: true, selections: { where: { centerId: centerId ?? "" }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } };
-  const student = { select: { id: true, userId: true, ...PERSON_NAME_SELECT, user: NAMED } } as const;
+  const student = { select: { id: true, userId: true, privateAt: true, ...PERSON_NAME_SELECT, user: NAMED } } as const;
   type StudentRow = PersonNameFields & { id: string; userId: string; user: PersonNameFields };
   const studentName = (row: StudentRow): AuditName => ({
     label: localDisplayName(row, row.user, locale),
@@ -273,7 +273,9 @@ export async function loadAuditNames(
       for (const row of rows) {
         const record = row.studentUser.studentProfiles[0];
         const child = centerId && record ? studentName(record) : { label: displayName(row.studentUser, locale), href: account(row.studentUser.id) };
-        put("familyLink", row.id, { ...child, parts: { parent: displayName(row.parentUser, locale) } });
+        // ADD6 (D-ADD6-3): the parent of a teacher's private student is not named to the branch.
+        const parent = centerId && record?.privateAt ? word("nameNotShown") : displayName(row.parentUser, locale);
+        put("familyLink", row.id, { ...child, parts: { parent } });
       }
     }),
     ids("holiday", (list) => db.holiday.findMany({ where: { ...mine, id: { in: list } }, select: { id: true, date: true } })).then((rows) => {
@@ -499,6 +501,8 @@ type RequestTarget =
 
 function targetOf(type: ChangeRequestType, payload: unknown): RequestTarget {
   if (type === "NEW_CLASS") return { kind: "proposal", title: null, ...pick(readClassRequest(payload)) };
+  // ADD6: a request to bring private students is about no class and no session.
+  if (type === "BRING_STUDENTS") return { kind: "proposal", title: null, subjectId: null, gradeId: null, educationSystemId: null };
   if (type === "NEW_SESSION") {
     const details = readSessionRequest(payload);
     return details.classGroupId ? { kind: "class", id: details.classGroupId } : { kind: "proposal", title: details.title, ...pick(details) };

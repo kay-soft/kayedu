@@ -63,6 +63,8 @@ export function studentListSelect(centerId: string) {
     userId: true,
     studentCode: true,
     active: true,
+    // ADD6: a teacher's private student — the page then asks whose (`lib/db/private-label.ts`).
+    privateAt: true,
     firstName: true,
     lastName: true,
     firstNameAr: true,

@@ -60,6 +60,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   // Permissions, roles and branch grants (rule 6, rule 7).
   "permission.",
   "membership.",
+  // ADD6 (D-ADD6-2): whether a teacher may bring private students of their own.
+  "teacher.privateStudents",
   "invitation.",
   "assistant.",
   // Attendance corrections (rule 7) — and, AA13 (D-AA13-5), an essay's marks,
@@ -160,6 +162,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // Students and teachers: records, grades, photos (old rows), imports (AA9 — counts only).
   "student.create",
   "student.import",
+  // ADD6: how many private students a teacher brought in one act.
+  "student.bring",
   "teacher.import",
   "student.delete",
   "student.promote",

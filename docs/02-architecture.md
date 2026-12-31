@@ -129,6 +129,7 @@ app/
                                  # experience, then each page resolves its own tighter context
   global-error.tsx              # GO4: the last screen, when the root layout itself fails; EN and AR, no translation provider
   api/                          # GO4: center-export (an Owner's copy of a branch's data, streamed); AA9: people-import/[kind] (the Excel import — the template, preview and import; same-origin checked) and the signing routes — logos/[centerId] (F8, SEC-53), teacher-photos/[centerId]/[teacherUserId]
+                                #   ADD6: private-students-import, the teacher's own Excel import into one class (a route of its own: the branch's never reaches the wall)
                                 #   and class-images/[centerId]/[classId] (U9): each re-reads the stored key, refuses one outside
                                 #   the centre's folder and 302s to a 10-minute signed URL. Nothing runs on a schedule (R4 removed the cron).
 components/
@@ -207,6 +208,13 @@ lib/
     storage.ts                  # tenant-scoped file API — keys, centre checks, byte-typed uploads; reaches
                                 #   the provider only through lib/storage (SYS, §10)
     audit.ts                    # writeAuditLog()
+    private-contacts.ts         # ADD6 (§21): THE WALL — the only file that reads or writes TeacherStudentContact, for the teacher or their assistant with
+                                #   students.phones; nothing a branch opens may import it, directly or through another file (check:private-students)
+    private-right.ts            # ADD6: may this teacher bring private students here — on / on hold / off; asked inside every write; the request and the switch
+    private-students.ts         # ADD6: the one writer of a private student, by hand, from the teacher's lists and from Excel
+    private-join-links.ts       # ADD6: a registration link to a teacher's class at a branch: create, revoke, preview, join
+    private-label.ts            # ADD6: what the branch may know — whose private student, Same name, a parent with no name; no contact in it
+    login-numbers.ts            # ADD6: the numbers that leave with an account unlinked from a private record
     identity.ts                 # global-identity reads/writes (findPeopleByContact, createPerson, …); R6: relative
                                 #   imports and an optional client, so it runs inside another transaction
     student-writes.ts           # AA9: the ONE student-creation writer — writeNewStudent(tx, …), the form's and the import's
@@ -1471,3 +1479,16 @@ KayEdu can be added to a phone's home screen or a computer's apps. It opens in i
 - **What is sent.** No student, phone, amount or note. Requests are read only for `approvals.manage`, and New session's classes, teachers and rooms only for `session.manage`. A teacher who is busy at another branch is never mentioned: only this branch's sessions are read.
 - **New session is one dialog with one builder** (`sessions/new-session-data.ts`), opened from Sessions and from Schedule. The Schedule passes a `slot`; the server checks everything again as always.
 - The gate is `check:schedule`.
+
+## 21. A teacher's private students: the wall (ADD6)
+
+A premium teacher brings their own students to a branch, and the branch never receives a phone, an email or a parent (D-ADD6-1 … -13). The number is not hidden from the branch: it is not on its record.
+
+- **Two copies, two owners.** The branch's `StudentProfile` has the name, the grade and the system, with `privateAt` set and every contact column empty. The teacher's contact is a `TeacherStudentContact`. The person behind a private record with no login has no contact either.
+- **One file.** `lib/db/private-contacts.ts` is the only reader and writer of that table. It answers the teacher, or their assistant with `students.phones` (asked again on every read, so it ends with the premium). `check:private-students` follows every import of the branch's pages, prints, export, imports, notices, audit and KayEdu's admin, and fails when one of them reaches it. So: **never import it, or a module that imports it, from anything a branch opens.** A teacher's page passes what it read as a value (`ownIds` in `teacher-students.ts`).
+- **What a branch may ask** is `lib/db/private-label.ts`: whose private student, Same name, and that a deed was a parent's. A new screen of the branch that shows a phone shows `PrivateContactNote` in its place, and a name goes with `PrivateStudentBadge`. A page whose rows carry `privateAt` asks for nothing when none is private (`privateLabels`).
+- **The right** is `bringRight` (`lib/db/private-right.ts`): on, on hold, off. It locks the membership when a write asks, so switching it off and adding a student take turns. Never decide it on the page alone.
+- **Adding** (`bringPrivateStudent`, `bringManyStudents`): one transaction for one student, with the phone locked, so two teachers with the same student make one record. The match looks at this branch only. A refused place throws, and the record and the copy go with it. Many students are up to 500 transactions one after another, then one notice and one audit row.
+- **An account behind a private record** is the student's own. The branch reads "Linked" and never its email or phone. `findPeopleByContact`'s reader for staff leaves such a person out, so a typed phone or email gives the answer of a contact nobody has.
+- **Joining by a link** uses AA10's table, token and limits, with its own preview and join (`private-join-links.ts`). `/join/<token>` asks which of the two a token opens.
+- The gate is `check:private-students`, in nine parts: `npm run check:private-students -- link` runs one.

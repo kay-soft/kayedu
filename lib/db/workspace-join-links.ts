@@ -21,8 +21,10 @@ import { LIVE_WORKSPACE, authorizeWrite, resolveWorkspaceAccess, workspaceCan, t
 
 /**
  * Workspace registration links (AA10, T33, D-AA10-5 … D-AA10-9; docs/02 §18)
- * — the **only** writer of `WorkspaceJoinLink`, and the one place their rules
- * live.
+ * — the only writer of a **workspace's** `WorkspaceJoinLink`, and the one place
+ * its rules live. ADD6 (D-ADD6-8): a link to a class at a branch is
+ * `lib/db/private-join-links.ts`, which shares the token, the durations, the
+ * account checks and the class rules below. Neither finds the other's links.
  *
  * 1. **The teacher side.** "Share registration link" on one of their
  *    workspace's own classes or sessions needs what a workspace student write
@@ -78,7 +80,7 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24}$/;
 /** At most this many upcoming sessions are offered for "Just this one session". */
 export const JOIN_SESSION_CHOICES = 12;
 
-const DURATION_MS: Record<JoinLinkDuration, number> = { "1d": 86_400_000, "7d": 7 * 86_400_000 };
+export const JOIN_LINK_MS: Record<JoinLinkDuration, number> = { "1d": 86_400_000, "7d": 7 * 86_400_000 };
 
 export function generateJoinToken(): string {
   return randomBytes(18).toString("base64url");
@@ -122,7 +124,7 @@ const SESSION_TARGET_SELECT = {
   classGroup: { select: { id: true, active: true, price: true, teacherId: true, subject: LABEL, grade: LABEL, educationSystem: LABEL } },
 } satisfies Prisma.SessionSelect;
 
-const CLASS_TARGET_SELECT = {
+export const CLASS_TARGET_SELECT = {
   id: true,
   active: true,
   price: true,
@@ -150,12 +152,12 @@ function sessionOpen(session: SessionTarget, now: Date, zone: string): boolean {
 }
 
 /** A class still open to register for: active, and its last day not over. */
-function classOpen(classGroup: ClassTarget, now: Date, zone: string): boolean {
+export function classOpen(classGroup: Pick<ClassTarget, "active" | "endDate">, now: Date, zone: string): boolean {
   return classGroup.active && classGroup.endDate.getTime() >= todayInTimezone(zone, now).getTime();
 }
 
 /** The latest a link can work: the session's start, or the end of the class's last day (midnight after it), in its zone. */
-function latestExpiry(target: { session: SessionTarget } | { classGroup: ClassTarget }, zone: string): Date {
+export function latestExpiry(target: { session: SessionTarget } | { classGroup: Pick<ClassTarget, "endDate"> }, zone: string): Date {
   if ("session" in target) {
     return zonedDateTimeToUtc(dateKey(target.session.date), parseTimeToMinutes(target.session.startTime), target.session.timezone ?? zone);
   }
@@ -208,7 +210,7 @@ export async function createWorkspaceJoinLink(
       if (!classOpen(classGroup, now, zone)) return { ok: false, error: "classInactive" };
       latest = latestExpiry({ classGroup }, zone);
     }
-    const chosen = new Date(now.getTime() + DURATION_MS[options.duration]);
+    const chosen = new Date(now.getTime() + JOIN_LINK_MS[options.duration]);
     const expiresAt = chosen < latest ? chosen : latest;
 
     const token = generateJoinToken();
@@ -293,7 +295,7 @@ export type JoinLinkError = "rateLimited" | "forbidden" | "unverified" | "invali
 type JoinContext = { userId: string; token: unknown; now?: Date; locale?: string };
 
 /** The account checks and the per-account count, before any link is looked up. */
-async function joinerGate(db: Db, userId: string): Promise<JoinLinkError | null> {
+export async function joinerGate(db: Db, userId: string): Promise<"rateLimited" | "forbidden" | "unverified" | null> {
   if (!(await checkRateLimits([{ name: "workspaceJoinLinkPerUser", key: userId }]))) return "rateLimited";
   const user = await db.user.findUnique({ where: { id: userId }, select: { authId: true, emailVerifiedAt: true } });
   if (!user || !user.authId) return "forbidden";

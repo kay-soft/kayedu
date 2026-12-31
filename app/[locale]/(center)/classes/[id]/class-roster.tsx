@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(center)/classes/actions";
 import { ROSTER_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
 import { EnrolForm } from "@/components/center/enrol-form";
+import { PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
@@ -35,6 +36,8 @@ export type RosterRow = {
   studentProfileId: string;
   name: string;
   studentCode: string;
+  /** ADD6: a teacher's private student: whose. The branch has no contact for them. */
+  privateOf?: string[];
 };
 
 export type BlockedRow = {
@@ -125,13 +128,14 @@ export function ClassRoster({
                   <p className="text-xs text-text-secondary">
                     <Ltr>{row.studentCode}</Ltr>
                   </p>
+                  {row.privateOf ? <PrivateStudentBadge teachers={row.privateOf} className="mt-1" /> : null}
                 </div>
 
                 {/* Remove ends an enrolment and Block is a sanction: both ask
                     first, and say what follows (docs/04 §14.6). UI1: rare verbs, so
                     quiet ones beside the name, not two filled buttons per student. */}
                 <div className="-me-2 flex shrink-0">
-                  {canContact ? <ContactButton studentProfileId={row.studentProfileId} name={row.name} place={{ kind: "class", classGroupId }} icon /> : null}
+                  {canContact && !row.privateOf ? <ContactButton studentProfileId={row.studentProfileId} name={row.name} place={{ kind: "class", classGroupId }} icon /> : null}
                   <ConfirmAction
                     label={t("remove")}
                     icon={<UserMinus className="size-4" aria-hidden />}

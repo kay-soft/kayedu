@@ -156,7 +156,8 @@ export async function ownPlace(db: Db, actor: TeacherActor, place: TeacherPlace)
 export async function findStudentsForTeacher(
   db: Db,
   actor: TeacherActor,
-  input: { query: string; place: Pick<OwnPlace, "classGroupId" | "sessionId">; locale: string },
+  /** `ownIds`: ADD6 — students the typed phone is on in the teacher's **own** copies (the caller reads those; this file never does). */
+  input: { query: string; place: Pick<OwnPlace, "classGroupId" | "sessionId">; locale: string; ownIds?: readonly string[] },
 ): Promise<TeacherFoundStudent[] | null> {
   const { centerId } = actor;
   const exact = exactStudentKey(input.query) !== null;
@@ -168,7 +169,7 @@ export async function findStudentsForTeacher(
   const rows = await db.studentProfile.findMany({
     where: scopedWhere(centerId, {
       AND: exact
-        ? [studentExactWhere(input.query)]
+        ? [{ OR: [studentExactWhere(input.query), { id: { in: [...(input.ownIds ?? [])] } }] }]
         : [taughtHere(actor), { active: true }, studentSearchWhere(input.query, { phones: false, email: false }) ?? {}],
     }),
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
@@ -217,9 +218,16 @@ export async function findStudentsForTeacher(
 }
 
 /** Whether this teacher may add this student here, with the key they typed (an add proves its find again). */
-export async function teacherReachesStudent(db: Db, actor: TeacherActor, studentProfileId: string, key: string | null): Promise<boolean> {
+export async function teacherReachesStudent(
+  db: Db,
+  actor: TeacherActor,
+  studentProfileId: string,
+  key: string | null,
+  /** ADD6: as for `findStudentsForTeacher`. */
+  ownIds: readonly string[] = [],
+): Promise<boolean> {
   const count = await db.studentProfile.count({
-    where: scopedWhere(actor.centerId, { AND: [{ id: studentProfileId, active: true }, reachWhere(actor, key)] }),
+    where: scopedWhere(actor.centerId, { AND: [{ id: studentProfileId, active: true }, ownIds.includes(studentProfileId) ? {} : reachWhere(actor, key)] }),
   });
   return count > 0;
 }
@@ -236,20 +244,21 @@ export type TeacherAddResult = { ok: true } | ({ ok: false } & EnrolError) | { o
 export async function addStudentToOwnPlace(
   tx: Prisma.TransactionClient,
   actor: TeacherActor,
-  input: { place: TeacherPlace; studentProfileId: string; now: Date },
+  /** `quiet`: one of many (ADD6) — the caller tells the branch once, for the whole act. */
+  input: { place: TeacherPlace; studentProfileId: string; now: Date; quiet?: boolean },
 ): Promise<TeacherAddResult> {
   const { centerId, teacherUserId } = actor;
-  const { place, studentProfileId, now } = input;
+  const { place, studentProfileId, now, quiet = false } = input;
   if (!(await ownPlace(tx, actor, place))) return { ok: false, error: "notFound" };
   if (place.kind === "class") {
     const added = await enrolStudent(tx, { centerId, classGroupId: place.id, studentProfileId, actorUserId: teacherUserId, source: "teacher" });
     if (!added.ok) return added;
-    await tellBranch(tx, actor, "TEACHER_ADDED_TO_CLASS", studentProfileId, { classGroupId: place.id }, now);
+    if (!quiet) await tellBranch(tx, actor, "TEACHER_ADDED_TO_CLASS", studentProfileId, { classGroupId: place.id }, now);
     return { ok: true };
   }
   const booked = await teacherBookSession(tx, { centerId, sessionId: place.id, studentProfileId, teacherUserId, now });
   if (!booked.ok) return booked;
-  await tellBranch(tx, actor, "TEACHER_ADDED_TO_SESSION", studentProfileId, { sessionId: place.id }, now);
+  if (!quiet) await tellBranch(tx, actor, "TEACHER_ADDED_TO_SESSION", studentProfileId, { sessionId: place.id }, now);
   return { ok: true };
 }
 
@@ -301,6 +310,37 @@ export async function removeStudentFromOwnClass(
     },
   ]);
   return { ok: true };
+}
+
+/**
+ * ADD6 (D-ADD6-9) — many students brought at once are **one** notice: who, how
+ * many, and where. Never a student's name, and never a number.
+ */
+export async function tellBranchOfMany(
+  tx: Prisma.TransactionClient,
+  { centerId, teacherUserId }: TeacherActor,
+  place: TeacherPlace,
+  count: number,
+  now: Date,
+): Promise<void> {
+  if (count < 1) return;
+  const leads = await branchLeadIds(tx, centerId);
+  await notify(
+    tx,
+    leads
+      .filter((userId) => userId !== teacherUserId)
+      .map((userId) => ({
+        userId,
+        kind: "TEACHER_BROUGHT_STUDENTS" as const,
+        centerId,
+        payload: {
+          teacherUserId,
+          count: String(count),
+          ...(place.kind === "class" ? { classGroupId: place.id } : { sessionId: place.id }),
+        },
+        dedupeKey: dedupeKeys.teacherBrought(teacherUserId, place.id, now),
+      })),
+  );
 }
 
 /** One notice to each of the branch's OWNERs and MANAGERs — not to a teacher who is one of them. */
