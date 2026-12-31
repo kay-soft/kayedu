@@ -8,11 +8,12 @@ import { catalogLabel, normalizeCatalogName } from "../catalog.ts";
 import { displayName } from "../person-name.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { unpacksWithin } from "../xlsx-guard.ts";
-import { studentCreateSchema, teacherCreateSchema } from "../validation/people.ts";
+import { studentCreateSchema, teacherCreateSchema, type SamePerson } from "../validation/people.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerEducationSystems, centerGrades, listCatalogSubjects } from "./catalog.ts";
 import { studyMismatch } from "../grade-warning.ts";
 import { MatchGoneError, describeMatch, resolveContact } from "./identity.ts";
+import { samePersonStep, sameStudentIn } from "./private-ends.ts";
 import { gradeLabel, systemLabel } from "./staff-add.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { writeNewStudent } from "./student-writes.ts";
@@ -44,6 +45,10 @@ import { addTeacherMembership, isUniqueViolation } from "./teacher-membership.ts
  *    transaction — a batch that fails is retried row by row, so one bad row
  *    never sinks 49 — each with its normal audit rows, then one
  *    `student.import` / `teacher.import` row with the counts (ids only).
+ *    **ADD7 (D-ADD7-14):** a row whose phone a teacher typed for a student here is not
+ *    decided by the file: the preview asks "Is it the same person?", and the answers come
+ *    with the import. *Yes* puts the row's contact on that one record, and its name, grade
+ *    and system stay as they are here; *No* is a new student; no answer, no import.
  * 5. **Rate limits, per staff member** — `peopleImportPerUser` (and per branch,
  *    `peopleImportPerCenter`), one count per preview and per import; the row
  *    lookups run on that budget (`budget: "import"`), not the per-minute one.
@@ -290,10 +295,17 @@ export type ImportValidRow = {
   differs?: { file: string; account: string }[];
 };
 
+/** ADD7: a row to be answered before it can be imported. */
+export type ImportQuestion = { row: number; name: string; people: SamePerson[] };
+/** Row number → the student it is, or "no". */
+export type ImportAnswers = ReadonlyMap<number, string>;
+
 type StudentPlan = {
   kind: "students";
   row: number;
   name: string;
+  /** ADD7: the student here that this row is; nobody new is made. */
+  sameId?: string;
   linkUserId: string | null;
   /** The match is described with a name here (D-08 (b)): the record takes the person's own name. */
   seedPersonName: boolean;
@@ -314,6 +326,7 @@ export type ImportAnalysis = {
   valid: ImportValidRow[];
   errors: ImportRowIssue[];
   duplicates: ImportRowIssue[];
+  questions: ImportQuestion[];
   plans: Plan[];
 };
 
@@ -454,7 +467,7 @@ export function checkImportRows(input: {
  */
 export async function analyseImport(
   db: Db,
-  input: { kind: ImportKind; centerId: string; actorUserId: string; locale: "ar" | "en"; rows: ParsedRow[]; texts: ImportTexts; lists: ImportLists },
+  input: { kind: ImportKind; centerId: string; actorUserId: string; locale: "ar" | "en"; rows: ParsedRow[]; texts: ImportTexts; lists: ImportLists; answers?: ImportAnswers },
 ): Promise<ImportAnalysis> {
   const { kind, centerId, locale } = input;
   const { rows: unique, errors, duplicates } = checkImportRows(input);
@@ -462,6 +475,7 @@ export async function analyseImport(
   // Against the database: the hand-add rules (rule 4).
   const plans: Plan[] = [];
   const valid: ImportValidRow[] = [];
+  const questions: ImportQuestion[] = [];
   const adding = kind === "students" ? "student" : "teacher";
   for (const item of unique) {
     const contact = item.data as { phone: string | null; email: string | null };
@@ -470,6 +484,19 @@ export async function analyseImport(
       { email: contact.email, phone: contact.phone },
       db,
     );
+    if (kind === "students" && resolution.kind !== "rateLimited") {
+      const answer = { samePerson: input.answers?.get(item.row), samePersonPhone: contact.phone };
+      const same = await samePersonStep(db, { centerId, locale, phone: contact.phone, ...answer });
+      if (same.kind === "ask") {
+        questions.push({ row: item.row, name: item.name, people: same.samePerson.people });
+        continue;
+      }
+      if (same.kind === "same") {
+        plans.push({ kind: "students", row: item.row, name: item.name, sameId: same.studentProfileId, linkUserId: null, seedPersonName: false, data: item.data as StudentPlan["data"] });
+        valid.push({ row: item.row, name: item.name, link: false });
+        continue;
+      }
+    }
     if (resolution.kind === "conflict" || resolution.kind === "rateLimited") {
       duplicates.push({ row: item.row, name: item.name, column: "email", message: resolution.kind === "conflict" ? "contactConflict" : "rateLimited" });
       continue;
@@ -500,7 +527,7 @@ export async function analyseImport(
   }
 
   if (kind === "students") await addStudyDifferences(db, { centerId, locale, plans, valid });
-  return { total: input.rows.length, valid, errors, duplicates, plans };
+  return { total: input.rows.length, valid, errors, duplicates, questions, plans };
 }
 
 /** BUG3 — the grade and system the file gives a linked student, against what their account says. */
@@ -547,7 +574,8 @@ export function spendImportBudget(centerId: string, actorUserId: string): Promis
 
 // ── Writing ─────────────────────────────────────────────────────────────────
 
-export type ImportCreated = { row: number; name: string; linked: boolean; code?: string };
+/** `same`: ADD7 — a student who was here already; the row's contact went on their record. */
+export type ImportCreated = { row: number; name: string; linked: boolean; same?: boolean; code?: string };
 export type ImportFailed = { row: number; name: string; message: string };
 export type ImportOutcome = { created: ImportCreated[]; failed: ImportFailed[] };
 
@@ -562,6 +590,13 @@ class RowRefused extends Error {
 }
 
 async function writePlan(tx: Tx, plan: Plan, centerId: string, actorUserId: string, locale: string): Promise<ImportCreated> {
+  if (plan.kind === "students" && plan.sameId) {
+    const { phone, altPhone, email, parentFirstName, parentLastName, parentFirstNameAr, parentLastNameAr, parentPhone, parentAltPhone } = plan.data;
+    const parent = { parentFirstName, parentLastName, parentFirstNameAr, parentLastNameAr, parentPhone, parentAltPhone };
+    const same = await sameStudentIn(tx, { centerId, actorUserId, studentProfileId: plan.sameId, contact: { phone, altPhone, email, ...parent } });
+    if (!same.ok) throw new RowRefused(same.error);
+    return { row: plan.row, name: plan.name, linked: false, same: true, code: same.code };
+  }
   if (plan.kind === "students") {
     const data = plan.data;
     // A link keeps the person's own name (as the form, `seedLocalName`) — unless
@@ -661,8 +696,8 @@ export async function writeImport(
     entityId: centerId,
     after: {
       rows: input.analysis.total,
-      created: created.filter((row) => !row.linked).length,
-      linked: created.filter((row) => row.linked).length,
+      created: created.filter((row) => !row.linked && !row.same).length,
+      linked: created.filter((row) => row.linked || row.same).length,
       failed: failed.length,
       invalid: new Set(input.analysis.errors.map((issue) => issue.row)).size,
       duplicates: input.analysis.duplicates.length,

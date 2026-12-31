@@ -451,7 +451,7 @@ export async function teacherReachIsolationCases(prisma: PrismaClient, check: Ch
     const twin = await w.studentAt(here.at, { userId: elsewhere.userId });
     check("…nor with their record at another branch", (await studentSessionAt(prisma, there.at.id, lesson.id, { studentProfileId: twin.id }, now)) === null);
     // The rows it reads name the branch too, so no answer above shows this one alone.
-    check("…and the session itself is looked for in that branch", /db\.session\.findFirst\(\{\s*where: scopedWhere\(centerId, \{ id: sessionId \}\)/.test(code("lib/db/student-session.ts")));
+    check("…and the session itself is looked for in that branch", /db\.session\.findFirst\(\{\s*where: scopedWhere\(centerId, \{ id: sessionId, AND: sessionPart\(reader\.onlyTeachers\) \}\)/.test(code("lib/db/student-session.ts")));
 
     // Note 30: a request is its own teacher's.
     const request = await prisma.changeRequest.create({ data: scopedData(there.at.id, { type: "CANCEL_SESSION" as const, status: "PENDING" as const, requestedBy: here.teacher.id, payload: { sessionId: lesson.id } }) });
@@ -570,7 +570,7 @@ export async function studentSessionCases(prisma: PrismaClient, check: Check): P
     const outsider = await s.student("Outsider");
     check("two students of one session each read their own status and time; a student who was not in it reads nothing", isDetail(past) && isDetail(omars) && past.status === "LATE" && omars.status === "PRESENT" && omars.checkedInAt?.getTime() === arrived.getTime() + 60_000 && past.checkedInAt?.getTime() === arrived.getTime() && (await open(done.id, outsider)) === null, JSON.stringify([past, omars]));
     check("a session that is over: their own status and the time they checked in", isDetail(past) && past.status === "LATE" && past.checkedInAt?.getTime() === arrived.getTime() && past.phase === "ENDED", JSON.stringify(past));
-    const ownMoney = await Promise.all([mona, omar].map((record) => childSessionPayments(prisma, s.at.id, record.id, [done.id])));
+    const ownMoney = await Promise.all([mona, omar].map((record) => childSessionPayments(prisma, s.at.id, record.id, [done.id], null)));
     check("…and what they paid: their own payment, never a classmate's", ownMoney[0].size === 0 && sameJson(ownMoney[1].get(done.id), { amount: 10_000, state: "PAID" }));
     const text = JSON.stringify([upcoming, past]);
     check("nothing about anyone else, never the note for the branch, never a price or a cut", !text.includes("Omar") && !text.includes(omar.id) && !text.includes("internal") && !/price|share|discount|amount|description/i.test(text), text.match(/price|share|discount|amount|description|Omar|internal/i)?.[0]);

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { TriangleAlert } from "lucide-react";
+import { Phone, TriangleAlert } from "lucide-react";
 
 import { Link } from "@/lib/i18n/navigation";
 import type { JoinSummary } from "@/lib/join-summary";
@@ -18,7 +18,8 @@ import type { StudentActionState } from "@/lib/validation/student";
  * (or cancel that booking). It never blocks: the dialog's Confirm then reads
  * "Continue anyway" (`joinSubmitLabel`). BUG3 (note 12): the same for a class
  * or session of another grade or education system than the student's; the
- * hidden `studyOk` says they saw it.
+ * hidden `studyOk` says they saw it. ADD7 (D-ADD7-15): a private student is told that
+ * their own number goes to the branch with it; `numberOk` says they saw that.
  */
 export function JoinSummaryList({ summary }: { summary: JoinSummary }) {
   const t = useTranslations("StudentActions.join");
@@ -28,6 +29,13 @@ export function JoinSummaryList({ summary }: { summary: JoinSummary }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {summary.number ? (
+        <div role="status" data-join-number className="flex items-start gap-2 rounded-lg border border-info/30 bg-info-bg p-3 text-sm text-info-fg">
+          <input type="hidden" name="numberOk" value="true" />
+          <Phone className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p className="min-w-0">{summary.number}</p>
+        </div>
+      ) : null}
       {study.length > 0 ? (
         <div role="status" data-join-study className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg">
           <input type="hidden" name="studyOk" value="true" />
@@ -120,9 +128,13 @@ export function useStudyAsked(
   summary: JoinSummary,
 ): { summary: JoinSummary; asked: boolean; dismiss: () => void } {
   const [dismissed, setDismissed] = useState<StudentActionState | null>(null);
-  const asked = state.error === "studyMismatch" && dismissed !== state;
+  const asked = (state.error === "studyMismatch" || state.error === "numberAsk") && dismissed !== state;
   return {
-    summary: state.study && state.study.length > 0 ? { ...summary, study: state.study } : summary,
+    summary: {
+      ...summary,
+      ...(state.study && state.study.length > 0 ? { study: state.study } : {}),
+      ...(state.number ? { number: state.number } : {}),
+    },
     asked,
     dismiss: () => setDismissed(state),
   };

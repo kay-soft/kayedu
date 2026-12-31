@@ -38,6 +38,8 @@ export async function BringStudentsCard({ standings, branchNames, premium }: { s
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
           <li>{t("points.branch")}</li>
           <li>{t("points.you")}</li>
+          <li>{t("points.own")}</li>
+          <li>{t("points.sees")}</li>
           <li>{t("points.once")}</li>
         </ul>
         {premium ? null : (

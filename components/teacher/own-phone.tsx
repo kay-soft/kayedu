@@ -2,7 +2,9 @@ import { Phone } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 import { Ltr } from "@/components/shared/ltr";
+import { ContactButton } from "@/components/student-contact/contact-button";
 import { formatPhone } from "@/lib/phone";
+import type { ContactPlaceInput } from "@/lib/validation/student-contact";
 
 /**
  * A number from the teacher's **own copy** beside a student (ADD6, D-ADD6-10):
@@ -19,4 +21,20 @@ export async function OwnPhone({ phone }: { phone: string | null | undefined }) 
       <Ltr>{formatPhone(phone)}</Ltr>
     </span>
   );
+}
+
+/** …and Contact (ADD7, D-ADD7-11), also when only a parent's number is there. Nothing for a student the teacher keeps no number of. */
+export function OwnContactButton({
+  own,
+  studentProfileId,
+  name,
+  place,
+}: {
+  own: { phone: string | null; parentPhone: string | null } | undefined;
+  studentProfileId: string;
+  name: string;
+  place: ContactPlaceInput;
+}) {
+  if (!own?.phone && !own?.parentPhone) return null;
+  return <ContactButton icon studentProfileId={studentProfileId} name={name} place={place} />;
 }

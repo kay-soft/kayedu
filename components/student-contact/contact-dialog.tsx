@@ -138,7 +138,7 @@ function Message({ request, actions, onFollow }: { request: ContactRequest; acti
       </p>
     );
   }
-  return <Card card={answer.card} studentHref={`${actions.studentsPath}/${studentProfileId}`} onFollow={onFollow} />;
+  return <Card card={answer.card} addPhoneHref={actions.contactsPath ?? (actions.studentsPath ? `${actions.studentsPath}/${studentProfileId}` : null)} onFollow={onFollow} />;
 }
 
 const CHOICE =
@@ -146,7 +146,7 @@ const CHOICE =
 const choiceClass = (chosen: boolean) =>
   cn(CHOICE, chosen ? "border-brand bg-brand/10 text-text-primary" : "border-border bg-surface text-text-secondary hover:bg-surface-hover active:bg-surface-active");
 
-function Card({ card, studentHref, onFollow }: { card: ContactCard; studentHref: string; onFollow: () => void }) {
+function Card({ card, addPhoneHref, onFollow }: { card: ContactCard; addPhoneHref: string | null; onFollow: () => void }) {
   const t = useTranslations("ContactWindow");
   const locale = useLocale();
   const [person, setPerson] = useState(card.numbers[0]?.person ?? null);
@@ -164,11 +164,13 @@ function Card({ card, studentHref, onFollow }: { card: ContactCard; studentHref:
           compact
           icon={<PhoneOff />}
           title={t("noPhone")}
-          description={t("noPhoneHint")}
+          description={addPhoneHref ? t("noPhoneHint") : undefined}
           action={
-            <LinkButton href={studentHref} onClick={onFollow}>
-              {t("addPhone")}
-            </LinkButton>
+            addPhoneHref ? (
+              <LinkButton href={addPhoneHref} onClick={onFollow}>
+                {t("addPhone")}
+              </LinkButton>
+            ) : undefined
           }
         />
         {usesApp}

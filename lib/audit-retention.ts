@@ -62,6 +62,11 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "membership.",
   // ADD6 (D-ADD6-2): whether a teacher may bring private students of their own.
   "teacher.privateStudents",
+  // ADD7: a private student became the center's own, or their record was taken off an
+  // account by their teacher; and a teacher's own copies changed, deleted or downloaded
+  // (written with no centre, so no branch's trail holds them).
+  "student.private.",
+  "teacher.contact.",
   "invitation.",
   "assistant.",
   // Attendance corrections (rule 7) — and, AA13 (D-AA13-5), an essay's marks,
@@ -166,6 +171,9 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "student.bring",
   "teacher.import",
   "student.delete",
+  // ADD7 (decision 8): many at once from the Students page, one row for each student.
+  "student.classes.leave",
+  "student.deactivate",
   "student.promote",
   "student.grade.account",
   "student.grade.promote",

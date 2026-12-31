@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, Building2, ClipboardList } from "lucide-react";
+import { BriefcaseBusiness, Building2, ClipboardList, ShieldUser } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeachAtCenterCard } from "@/app/[locale]/(teacher)/teacher/centers/teach-at-center-card";
@@ -17,6 +17,7 @@ import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { catalogGradesByIds, catalogSubjectsByIds, catalogSystemsByIds } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
+import { ownContactPlaces } from "@/lib/db/private-contacts";
 import { bringStandings } from "@/lib/db/private-right";
 import { expireOwnOffers } from "@/lib/db/request-offers";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
@@ -47,17 +48,19 @@ export default async function TeacherCentersPage() {
 
   const t = await getTranslations("TeacherCenters");
   const tDays = await getTranslations("Classes");
+  const tOwn = await getTranslations("OwnStudents");
   const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
 
   const branches = await listRequestBranches(prisma, session.user.id);
   const requestable = branches.filter((branch) => branch.canRequest && !branch.member);
-  const [catalog, contact, standings, extras] = await Promise.all([
+  const [catalog, contact, standings, own, extras] = await Promise.all([
     globalRequestCatalog(locale),
     requestContactFor(session.user.id, locale),
     // ADD6 (D-ADD6-2): where they stand with bringing their own students, at each branch they teach at.
     session.hasCenter ? bringStandings(prisma, session.user.id) : [],
+    ownContactPlaces(prisma, session.user.id),
     // One branch's own terms and rooms per branch, unioned (CLAUDE.md rule 1).
     Promise.all(requestable.map(async (branch) => [branch.id, await branchRequestExtras(branch.id)] as const)),
   ]);
@@ -178,6 +181,19 @@ export default async function TeacherCentersPage() {
           ))}
         </div>
       )}
+
+      {/* ADD7: the contacts stay theirs after they leave, and this may be the only page they have. */}
+      {own.centerIds.length > 0 || own.gone ? (
+        <Card>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-text-secondary">{tOwn("hint")}</p>
+            <LinkButton href={ROUTES.teacherPrivateStudents()} className="w-full sm:w-fit">
+              <ShieldUser className="size-4" aria-hidden />
+              {tOwn("open")}
+            </LinkButton>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <BringStudentsCard standings={standings} branchNames={nameById} premium={isPremium(session.user)} />
 

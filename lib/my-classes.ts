@@ -9,6 +9,7 @@ import {
   type AttendanceSummary,
   type StudentActiveClass,
 } from "@/lib/db/student-classes";
+import type { RecordPart } from "@/lib/db/record-part";
 import { todayInTimezone, type WeeklySlotRow } from "@/lib/scheduling";
 import { sessionLabelParts } from "@/lib/session-label";
 
@@ -53,6 +54,8 @@ export type ProfileAt = {
   studentProfileId: string;
   timeZone: string;
   privateClass: boolean;
+  /** ADD7: a parent who may see only these teachers' classes of the record. */
+  onlyTeachers?: RecordPart;
 };
 
 /** How many upcoming sessions the class page shows (D-Y17 item 2). */
@@ -83,7 +86,7 @@ function toItem(
 /** Every running class this profile is ACTIVE in, each with its next session. */
 export async function myClassesAt(profile: ProfileAt, now: Date, locale: string): Promise<MyClassItem[]> {
   const today = todayInTimezone(profile.timeZone, now);
-  const rows = await studentActiveClasses(prisma, profile.centerId, profile.studentProfileId, today);
+  const rows = await studentActiveClasses(prisma, profile.centerId, profile.studentProfileId, today, profile.onlyTeachers);
   const classes = rows.map((row) => row.classGroup);
   const [names, next] = await Promise.all([
     teacherDisplayNames(prisma, profile.centerId, [...new Set(classes.map((row) => row.teacherId))], locale),
@@ -102,7 +105,7 @@ export async function myClassDetailAt(
   locale: string,
 ): Promise<MyClassDetail | null> {
   const today = todayInTimezone(profile.timeZone, now);
-  const row = await studentActiveClass(prisma, profile.centerId, profile.studentProfileId, classGroupId, today);
+  const row = await studentActiveClass(prisma, profile.centerId, profile.studentProfileId, classGroupId, today, profile.onlyTeachers);
   if (!row) return null;
   const [names, upcoming, attendance] = await Promise.all([
     teacherDisplayNames(prisma, profile.centerId, [row.teacherId], locale),

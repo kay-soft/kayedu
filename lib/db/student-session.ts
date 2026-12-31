@@ -8,6 +8,7 @@ import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts
 import { CHECKED_IN_STATUSES } from "./assessment-audience.ts";
 import type { RequiredItem } from "../required-entry.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { sessionPart, type RecordPart } from "./record-part.ts";
 import { requiredOfStudent } from "./required-entry.ts";
 import { isBookableNow } from "./session-seats.ts";
 import { scheduleStatus, sessionPhase, type ScheduleStatus, type SessionPhase } from "./student-portal.ts";
@@ -34,7 +35,12 @@ const OPEN_BOOKINGS: SessionBookingStatus[] = ["PENDING", "CONFIRMED"];
 const NOBODY = { id: { in: [] as string[] } };
 
 /** Whose session: their record at this branch, and — for the student's own page — the account that booked. */
-export type SessionReader = { studentProfileId: string | null; studentUserId?: string };
+export type SessionReader = {
+  studentProfileId: string | null;
+  studentUserId?: string;
+  /** ADD7: a parent who may see only these teachers' sessions of the record. */
+  onlyTeachers?: RecordPart;
+};
 
 /** When the student checked in. `recordedAt` moves with every correction, so a corrected row asks its changes. */
 export function checkInTime(
@@ -146,7 +152,7 @@ export async function studentSessionAt(
   now: Date,
 ): Promise<StudentSessionDetail | { movedTo: string } | null> {
   const session = await db.session.findFirst({
-    where: scopedWhere(centerId, { id: sessionId }),
+    where: scopedWhere(centerId, { id: sessionId, AND: sessionPart(reader.onlyTeachers) }),
     select: sessionSelect(centerId, reader),
   });
   if (!session) return null;

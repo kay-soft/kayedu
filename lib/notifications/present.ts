@@ -434,6 +434,22 @@ export async function presentNotifications(
         });
         break;
       }
+      // ADD7 (D-ADD7-12): "…was cancelled. Tell your private students."
+      case "OWN_STUDENTS_SESSION_CANCELLED":
+      case "OWN_STUDENTS_SESSION_MOVED": {
+        const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const about = { branch, className: from.name, date: from.date };
+        if (row.kind === "OWN_STUDENTS_SESSION_CANCELLED") {
+          text = t("kinds.OWN_STUDENTS_SESSION_CANCELLED", { ...about, time: from.time });
+          break;
+        }
+        const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        text =
+          payload.sessionId && payload.sessionId === payload.newSessionId
+            ? t("ownStudentsHoursChanged", { ...about, time: to.time })
+            : t("kinds.OWN_STUDENTS_SESSION_MOVED", { ...about, oldDate: from.date, oldTime: from.time, newDate: to.date, newTime: to.time });
+        break;
+      }
       // BUG5 (note 26): "You are no longer in <class> at <branch>".
       case "CLASS_REMOVED": {
         const classGroup = payload.classGroupId ? subjects.classes.get(payload.classGroupId) : undefined;

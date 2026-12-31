@@ -776,7 +776,7 @@ All strings live under `Family.*` (plus `Toasts.family*`, `ParentPortal.*`, `Aut
 - **About a child (ADD2)** — each begins with the child's name, or with whose session it is, and ends with the class and the branch. Absent `UserRoundX`, homework not done `NotebookPen` (notebook) and `FileX2` (online), all `danger`; a result is out `CircleCheck` `success`; a session cancelled or moved, the student's own icons and tints. **A result notice never says the score.** Opening one goes to the child's session, the homework or exam, or the child's own page.
 - **Closed (ADD2)** — for the teacher, `ChartNoAxesColumn` on `info`: "The homework “…” for … at … closed …. 6 of 24 did not hand it in.", or "Everyone handed it in." Opening it goes to Results.
 - **Required to enter (ADD5)** — for the teacher, `DoorOpen` on `info`: "Required to enter … at … on …: 18 of 24 did it.", then who was let in anyway and who was not, only when there is somebody. Opening it goes to the session. A child who was not let in: the absent notice's own icon and tint, "… came to … but was not let in: homework not done."
-- **Private students (ADD6)** — for the branch, `ShieldUser` on `info`: "Mr Ahmed added 40 students to Physics, Grade 11", and once for each registration link somebody used. Opening it goes to the class or session. For the teacher, the same tile when a student joins by the link.
+- **Private students (ADD6)** — for the branch, `ShieldUser` on `info`: "Mr Ahmed added 40 students to Physics, Grade 11", and once for each registration link somebody used. Opening it goes to the class or session. For the teacher, the same tile when a student joins by the link. **ADD7:** for the teacher, when the branch cancels or moves a session of their private students, `CalendarX2` (cancelled) or `CalendarClock` (moved, or new hours) on `warning`: "… was cancelled. Tell your private students." Opening it goes to My private students, with who to tell on top.
 - **No email promise** while `EMAIL_ENABLED` is off — no "we've emailed you" copy anywhere.
 
 ### 11.32 Role switcher (W5, delivered — D-W13, D-W34)
@@ -1903,7 +1903,7 @@ The last switch of the timing card, with its hint. While it is on, one line unde
 
 A small line in `warning-fg` under the title, in the list and on the page. On the session's page, a card **Required to enter this session** with each title as a link and a badge, Done (`success`) or Not done (`warning`). An absence keeps its red **Absent** badge; the reason is a line under it (`NotLetInNote`), the same on the branch's roster.
 
-## 31. A teacher's private students (ADD6)
+## 31. A teacher's private students (ADD6, ADD7)
 
 One icon for all of it, `ShieldUser`, always with the words. The branch's words name the teacher; the teacher's words never say whether a student is private or the center's.
 
@@ -1924,3 +1924,18 @@ The `/join/<token>` frame of §11.63: the teacher, the class and the branch, `Jo
 `components/center/private-student.tsx`, used on every screen of the branch: `PrivateStudentBadge` (`brand`), "Private student of Mr Ahmed", beside the name; it wraps and never cuts the name. `PrivateContactNote`, "Mr Ahmed contacts this student.", in secondary text exactly where a phone or a Contact button would stand. `SameNameBadge` (`warning`), **Same name**, on the students list and on the student's page. On the edit form the contact fields are not there at all: a note stands in their place.
 
 The teacher's own number beside a student is `OwnPhone`: 12px, `Phone` icon, always LTR, "Your contact" for a screen reader. On the student's page the card **Your contact details** lists what the teacher typed.
+
+### 31.5 Becoming the center's (ADD7)
+
+- **Add the student's number** — an outline button on the private student's page, and a window of its own (`components/center/center-number.tsx`): the student's contact, then the parent's, both empty, then one check box, "The student or the parent gave us this", and a note that KayEdu does not show what the teacher typed and does not say whether a number is the same. After staff put the student in another teacher's class the same window opens by itself and its second button is **Skip**.
+- **"Is it the same person?"** — a `warning` panel in the new student's form (`same-person.tsx`), after Save and never while typing: "This number is already a student here: Sara Ali, code 1023." Two buttons of equal width, **Yes, the same person** and **No, another student**; the panel takes the focus. In the Excel preview the same question stands on its row, with both answers as radio buttons.
+- **The student's own request** — one more line in `JoinSummaryList`, before Confirm: "Your phone number and email go to the branch with this request. Until now only your teacher had a number for you."
+- **Shown apart** — on Follow up, and on a session's Absent and Tell the students, private students come last under one line, "12 are private students of Mr Ahmed. Only this teacher contacts them."
+
+### 31.6 My private students (ADD7)
+
+`/teacher/students/private`, from a button on the teacher's Students page. **Download Excel** in the header; one paragraph that says, once for all rows, that a center can have a number of its own; then a card with the search as you type and two filters, **Branch** (with "No longer at a branch") and **Class**. Each contact is a bordered card, one column on a phone, two from `lg`, three from `3xl`: the name, the branch and code, the classes, what was typed (numbers always LTR), then **Contact**, **Edit** and **Delete**. **No row ever looks different** because the student is the center's by now. On hold: a `warning` line with `ContactKayEduLink`, and no Edit. Opened from the notice of a session, **Tell your private students** stands on top. Edit asks **Whose is the new number?** when the student's phone changes (`WhoseNumber`, as for a branch).
+
+### 31.7 Many students at once (ADD7)
+
+The branch's Students page: **Teacher**, **Class** and **Private students** join the filter bar. While one of them is on, each row has a check box (44px target) and a bar says how many are selected, with **Select all 40 students**, then **Remove from class**, **Deactivate** and **Delete**, each only for who may do the single act. The ticks stay while the list turns its pages and go when a filter changes. Every act opens one window with the numbers for each outcome and the names of whoever is also in another teacher's class; its button waits until the numbers are there.

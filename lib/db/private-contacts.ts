@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose — `check:private-students` runs this module
 // outside the Next.js runtime.
 import { assistantMayAt } from "./assistant-acting.ts";
+import { ownContactSearchWhere } from "../search.ts";
 import { lastReleaseOf, writtenSince } from "./phone-release.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
@@ -24,6 +25,9 @@ import { scopedWhere } from "./tenant-scope.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
+
+/** What an audit row about a copy names it as. */
+export const OWN_CONTACT_ENTITY = "TeacherStudentContact";
 
 /** Who asks: the teacher, or an assistant who acts for them. Both ids come from the session, never from a form. */
 export type ContactViewer = { teacherUserId: string; assistantUserId?: string | null };
@@ -199,7 +203,129 @@ export function ownContactsElsewhere(
   });
 }
 
-/** How many students the teacher keeps a contact for — counts only, for their own page. */
-export function countOwnContacts(db: Db, teacherUserId: string): Promise<number> {
-  return db.teacherStudentContact.count({ where: { teacherUserId } });
+// ── My private students (ADD7, D-ADD7-20) ───────────────────────────────────
+
+/** One line of the teacher's own list. What is on it is the copy, and names and places the teacher sees elsewhere. */
+export type OwnContactRow = OwnContact & {
+  /** The copy's own id: what Contact, Edit and Delete name, also when the student is gone. */
+  id: string;
+  /** Null: the branch, or its record of the student, is gone. Only the contact is left. */
+  centerId: string | null;
+  studentProfileId: string | null;
+};
+
+const ROW_SELECT = { ...CONTACT_SELECT, id: true, centerId: true, studentProfileId: true } as const;
+
+export type OwnContactFilter = {
+  query?: string;
+  /** One branch, or "none": copies whose student is gone. */
+  centerId?: string | null;
+  /** Students with a place now in this class of theirs. */
+  classGroupId?: string | null;
+};
+
+function ownWhere(teacherUserId: string, { query = "", centerId, classGroupId }: OwnContactFilter): Prisma.TeacherStudentContactWhereInput {
+  return {
+    teacherUserId,
+    ...(centerId === "none" ? { studentProfileId: null } : centerId ? { centerId, studentProfileId: { not: null } } : {}),
+    ...(classGroupId ? { studentProfile: { enrollments: { some: { classGroupId, status: "ACTIVE" as const, classGroup: { teacherId: teacherUserId } } } } } : {}),
+    AND: ownContactSearchWhere(query) ?? {},
+  };
+}
+
+/**
+ * **My private students**: every copy of this teacher's, at every branch, and those
+ * whose student or branch is gone. The list is theirs whatever became of the right,
+ * of their place at the branch or of the student there, and it reads the same for
+ * all: it cannot say whether the branch has a number of its own (D-ADD7-17).
+ */
+export async function listOwnContacts(
+  db: Db,
+  teacherUserId: string,
+  filter: OwnContactFilter & { skip?: number; take: number },
+): Promise<{ total: number; rows: OwnContactRow[] }> {
+  const where = ownWhere(teacherUserId, filter);
+  const [total, rows] = await Promise.all([
+    db.teacherStudentContact.count({ where }),
+    db.teacherStudentContact.findMany({ where, select: ROW_SELECT, orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }], skip: filter.skip ?? 0, take: filter.take }),
+  ]);
+  return { total, rows };
+}
+
+/** The branches the teacher keeps contacts at, and whether some have no student left: the list's filter. */
+export async function ownContactPlaces(db: Db, teacherUserId: string): Promise<{ centerIds: string[]; gone: boolean }> {
+  const rows = await db.teacherStudentContact.groupBy({ by: ["centerId"], where: { teacherUserId, studentProfileId: { not: null } } });
+  const gone = await db.teacherStudentContact.count({ where: { teacherUserId, studentProfileId: null }, take: 1 });
+  return { centerIds: rows.flatMap((row) => row.centerId ?? []), gone: gone > 0 };
+}
+
+/** The students of one branch the teacher keeps a contact of. */
+export async function ownStudentIdsAt(db: Db, input: { centerId: string; teacherUserId: string }): Promise<string[]> {
+  const rows = await db.teacherStudentContact.findMany({
+    where: scopedWhere(input.centerId, { teacherUserId: input.teacherUserId, studentProfileId: { not: null } }),
+    select: { studentProfileId: true },
+  });
+  return rows.map((row) => row.studentProfileId!);
+}
+
+/**
+ * The copy Contact was pressed for: by the student, or by the copy's own id in the
+ * list. For the teacher, or for an assistant who may see it at that branch now.
+ */
+export async function ownContactForWindow(db: Db, viewer: ContactViewer, id: string, now: Date): Promise<OwnContactRow | null> {
+  const row = await db.teacherStudentContact.findFirst({
+    where: { teacherUserId: viewer.teacherUserId, OR: [{ studentProfileId: id }, { id }] },
+    select: ROW_SELECT,
+  });
+  if (!row) return null;
+  if (!viewer.assistantUserId) return row;
+  return row.centerId && (await mayRead(db, viewer, row.centerId, now)) ? row : null;
+}
+
+/** One number on a copy, with when it was written. */
+export type OwnNumber = { field: "phone" | "parentPhone" | "parentAltPhone"; phone: string; writtenAt: Date | null };
+export type OwnNumbers = { id: string; numbersAsk: boolean; numbers: OwnNumber[] };
+
+/** The numbers that may link somebody, as they stand on the copy now — for the writer that settles what they opened. */
+export async function ownNumbersOf(tx: Tx, input: { centerId: string; teacherUserId: string; studentProfileId: string }): Promise<OwnNumbers | null> {
+  const row = await tx.teacherStudentContact.findFirst({
+    where: scopedWhere(input.centerId, { teacherUserId: input.teacherUserId, studentProfileId: input.studentProfileId }),
+    select: { id: true, numbersAsk: true, phone: true, phoneWrittenAt: true, parentPhone: true, parentPhoneWrittenAt: true, parentAltPhone: true, parentAltPhoneWrittenAt: true },
+  });
+  if (!row) return null;
+  const number = (field: OwnNumber["field"], phone: string | null, writtenAt: Date | null) => (phone ? [{ field, phone, writtenAt }] : []);
+  return {
+    id: row.id,
+    numbersAsk: row.numbersAsk,
+    numbers: [
+      ...number("phone", row.phone, row.phoneWrittenAt),
+      ...number("parentPhone", row.parentPhone, row.parentPhoneWrittenAt),
+      ...number("parentAltPhone", row.parentAltPhone, row.parentAltPhoneWrittenAt),
+    ],
+  };
+}
+
+/** Whether the numbers on this copy may ask and open anything (`numbersAsk`). */
+export async function setNumbersAsk(tx: Tx, id: string, asks: boolean): Promise<void> {
+  await tx.teacherStudentContact.update({ where: { id }, data: { numbersAsk: asks } });
+}
+
+/** One copy of this teacher's, by its own id. */
+export function ownContactRow(db: Db, teacherUserId: string, id: string): Promise<OwnContactRow | null> {
+  return db.teacherStudentContact.findFirst({ where: { id, teacherUserId }, select: ROW_SELECT });
+}
+
+/** One copy of this teacher's, held until the transaction ends: two edits take turns. */
+export async function lockOwnContact(tx: Tx, input: { teacherUserId: string; id: string }): Promise<OwnContactRow | null> {
+  await tx.$queryRaw`SELECT "id" FROM "TeacherStudentContact" WHERE "id" = ${input.id} AND "teacherUserId" = ${input.teacherUserId} FOR UPDATE`;
+  return ownContactRow(tx, input.teacherUserId, input.id);
+}
+
+/** Writes the copy as the teacher typed it: here an empty field takes away what was there. */
+export async function writeOwnContact(tx: Tx, input: { teacherUserId: string; id: string; contact: OwnContact }): Promise<void> {
+  await tx.teacherStudentContact.updateMany({ where: { id: input.id, teacherUserId: input.teacherUserId }, data: input.contact });
+}
+
+export async function deleteOwnContactRow(tx: Tx, input: { teacherUserId: string; id: string }): Promise<void> {
+  await tx.teacherStudentContact.deleteMany({ where: { id: input.id, teacherUserId: input.teacherUserId } });
 }

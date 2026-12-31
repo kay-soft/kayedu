@@ -456,6 +456,11 @@ enum NotificationKind {
   // …and to the teacher, each time a student joins through their link:
   // {studentProfileId, classGroupId}.
   STUDENT_JOINED_BY_LINK
+  // ADD7 (D-ADD7-11): the branch cancelled or moved a session of a teacher who
+  // keeps a contact of their own for one of its students: {sessionId}, and
+  // {sessionId, newSessionId} (the same id twice: new hours). To that teacher.
+  OWN_STUDENTS_SESSION_CANCELLED
+  OWN_STUDENTS_SESSION_MOVED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -729,6 +734,8 @@ model User {
   workspaceJoinLinksCreated WorkspaceJoinLink[] @relation("WorkspaceJoinLinkCreatedBy")
   // ADD6 — the private students this teacher brought to branches, and their own copies of the contacts.
   privateStudents        PrivateStudentTeacher[] @relation("PrivateStudentTeacher")
+  // ADD7 — the parents who came in through a number this teacher typed.
+  familyTeacherAccess    FamilyTeacherAccess[] @relation("FamilyTeacherAccess")
   teacherStudentContacts TeacherStudentContact[] @relation("TeacherStudentContact")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
@@ -1131,6 +1138,8 @@ model Center {
   workspaceJoinLinks   WorkspaceJoinLink[]
   // ADD6 — the branch's private students' teachers; the contacts are the teachers' own.
   privateStudentTeachers PrivateStudentTeacher[]
+  // ADD7 — which parents see only one teacher's classes of a record here.
+  familyTeacherAccess    FamilyTeacherAccess[]
   teacherStudentContacts TeacherStudentContact[]
   // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
   workbooks               Workbook[]
@@ -1910,6 +1919,14 @@ model StudentProfile {
   // with no login behind it (trigger `kayedu_private_student`): the number is not
   // here at all, it is on `TeacherStudentContact`.
   privateAt          DateTime?
+  // ADD7 (D-ADD7-14): when it became the branch's own student, with a contact the
+  // branch was given. Never set together with `privateAt`, and for the branch
+  // alone: nothing a teacher or their assistant opens reads it.
+  privateEndedAt     DateTime?
+  // ADD7 (D-ADD7-9): the record was linked to a login before the branch had a
+  // contact of its own, so its Account card says "Linked" and no email or phone.
+  // False again when the login proves the branch's own number.
+  accountHidden      Boolean       @default(false)
   // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
   // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
   // the column and the stored objects stay until the photo backlog line
@@ -2018,6 +2035,8 @@ model TeacherStudentContact {
   lastName          String
   firstNameAr       String?
   lastNameAr        String?
+  // ADD7: the four name columns folded for search (see User).
+  nameSearch        String          @default("")
   phone             String?
   altPhone          String?
   email             String?
@@ -2033,12 +2052,20 @@ model TeacherStudentContact {
   phoneWrittenAt          DateTime?
   parentPhoneWrittenAt    DateTime?
   parentAltPhoneWrittenAt DateTime?
+  // ADD7 (D-ADD7-3): whether these numbers may ask "Is this you?" and open the
+  // record to a parent. False when they were written while the branch did not let
+  // this teacher bring students, or after the student had something else here.
+  numbersAsk        Boolean         @default(true)
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
   @@unique([teacherUserId, studentProfileId])
   @@index([centerId, phone])
   @@index([studentProfileId])
+  // ADD7: an account's number is looked for in all three (`kayedu_private_numbers`).
+  @@index([phone])
+  @@index([parentPhone])
+  @@index([parentAltPhone])
 }
 
 /**
@@ -3619,9 +3646,38 @@ model FamilyAccess {
   removedReason    String?
   createdAt        DateTime       @default(now())
 
+  teacherWays FamilyTeacherAccess[]
+
   @@unique([parentUserId, studentProfileId])
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// ADD7 (D-ADD7-4) — a parent who came in through the number a **teacher** typed for
+// their private student: they see that teacher's classes and sessions of the record,
+// and nothing else of it, whatever she joins later. One row for a parent's
+// `FamilyAccess` and a teacher; the ways on the `FamilyAccess` itself open the whole
+// record. `numberField` ("parentPhone" or "parentAltPhone") and `numberWrittenAt` say
+// which number of the teacher's copy opened it, never the number.
+model FamilyTeacherAccess {
+  id              String       @id @default(uuid())
+  centerId        String
+  center          Center       @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  accessId        String
+  access          FamilyAccess @relation(fields: [accessId], references: [id], onDelete: Cascade)
+  teacherUserId   String
+  teacher         User         @relation("FamilyTeacherAccess", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  numberField     String?
+  numberWrittenAt DateTime?
+  // When the number opened it; null once it was taken off the teacher's copy.
+  phoneAt         DateTime?
+  // "My child", about the number written as the student's own.
+  answeredAt      DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@unique([accessId, teacherUserId])
+  @@index([centerId])
+  @@index([teacherUserId])
 }
 
 /**

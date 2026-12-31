@@ -14,6 +14,7 @@ import { sessionLabelSelect, type ClassLabelSource } from "../session-label.ts";
 import { listStudentAssessments, resolveChildAssessmentStudent, type StudentAssessmentListItem } from "./assessment-attempts.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { studentNotebook } from "./notebook-homework.ts";
+import { sessionPart, type RecordPart } from "./record-part.ts";
 import { scheduleStatus } from "./student-portal.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
@@ -36,10 +37,18 @@ import { scopedWhere } from "./tenant-scope.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type ReportScope = { centerId: string; from: Date; to: Date; zone: string; now: Date };
+export type ReportScope = {
+  centerId: string;
+  from: Date;
+  to: Date;
+  zone: string;
+  now: Date;
+  /** ADD7: read by a parent who may see only this part of the record. */
+  part?: RecordPart;
+};
 
 export async function studentReport(db: Db, scope: ReportScope, studentProfileId: string): Promise<ReportData | null> {
-  const { centerId, from, to, now, zone } = scope;
+  const { centerId, from, to, now, zone, part } = scope;
   const student = await db.studentProfile.findFirst({
     where: scopedWhere(centerId, { id: studentProfileId }),
     select: { ...PERSON_NAME_SELECT, studentCode: true, user: { select: PERSON_NAME_SELECT } },
@@ -47,7 +56,7 @@ export async function studentReport(db: Db, scope: ReportScope, studentProfileId
   if (!student) return null;
   const [attendance, homework, results] = await Promise.all([
     attendanceByClass(db, scope, studentProfileId),
-    studentNotebook(db, centerId, studentProfileId, { now, checked: true, within: { from, to, today: todayInTimezone(zone, now) } }),
+    studentNotebook(db, centerId, studentProfileId, { now, checked: true, part, within: { from, to, today: todayInTimezone(zone, now) } }),
     resultsOf(db, scope, studentProfileId),
   ]);
   return {
@@ -60,12 +69,12 @@ export async function studentReport(db: Db, scope: ReportScope, studentProfileId
 }
 
 /** Present, late and absent for each class, by the rules of the schedule: a moved or cancelled session is none, and "not marked yet" does not count. */
-async function attendanceByClass(db: Db, { centerId, from, to }: ReportScope, studentProfileId: string): Promise<ReportData["attendance"]> {
+async function attendanceByClass(db: Db, { centerId, from, to, part }: ReportScope, studentProfileId: string): Promise<ReportData["attendance"]> {
   const rows = await db.sessionAttendee.findMany({
     where: scopedWhere(centerId, {
       studentProfileId,
       ...EXCLUDE_DROP_IN_NO_SHOWS,
-      session: { date: { gte: from, lte: to }, status: { not: "CANCELLED" as const }, rescheduledToId: null },
+      session: { date: { gte: from, lte: to }, status: { not: "CANCELLED" as const }, rescheduledToId: null, AND: sessionPart(part) },
     }),
     select: { isDropIn: true, attendanceStatus: true, session: { select: { classGroupId: true, closedAt: true } } },
   });
@@ -89,8 +98,8 @@ async function attendanceByClass(db: Db, { centerId, from, to }: ReportScope, st
 }
 
 /** Their online exams by the day they opened, and homework by its last day. Null when the record is not active: the app shows it to nobody. */
-async function resultsOf(db: Db, { centerId, from, to, zone, now }: ReportScope, studentProfileId: string): Promise<ReportResult[] | null> {
-  const student = await resolveChildAssessmentStudent(db, centerId, studentProfileId);
+async function resultsOf(db: Db, { centerId, from, to, zone, now, part }: ReportScope, studentProfileId: string): Promise<ReportResult[] | null> {
+  const student = await resolveChildAssessmentStudent(db, centerId, studentProfileId, part ?? null);
   if (!student) return null;
   const items = await listStudentAssessments(db, student, now, {
     within: { from: startOfSessionDay(from, zone), to: new Date(endOfSessionDay(to, zone).getTime() - 1) },

@@ -19,6 +19,7 @@ import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { cooldownUntil, isAtCapacity, isInCooldown } from "../capacity.ts";
 import { classSeatLimit } from "../rooms.ts";
 import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
+import { giveOwnNumber, numberGoesToo } from "./private-ends.ts";
 import { firstOverflowingSession } from "./session-seats.ts";
 import { notifyReservationResolved } from "./notifications.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
@@ -258,7 +259,9 @@ export type ReserveOrEnrollResult =
         | "alreadyRequested"
         | "classFull"
         | "reservationLimit"
-        | "enrollmentLimit";
+        | "enrollmentLimit"
+        // ADD7 — another teacher's class: the student's number goes with it, and they were not told yet.
+        | "numberAsk";
     }
   | { ok: false; error: "coolingOff"; cooldownUntil: Date }
   | { ok: false; error: "sessionFull"; date: Date };
@@ -292,8 +295,22 @@ export async function lockSelfService(tx: Prisma.TransactionClient, studentUserI
  */
 export async function reserveOrEnroll(
   tx: Prisma.TransactionClient,
-  params: { centerId: string; classGroupId: string; studentUserId: string },
+  params: JoinRequest,
 ): Promise<ReserveOrEnrollResult> {
+  const result = await reserveOrEnrollHere(tx, params);
+  // ADD7 (D-ADD7-15): asked and accepted, so the student's own number goes with it.
+  if (result.ok && params.numberOk) {
+    const { centerId, classGroupId, studentUserId } = params;
+    const { teacherId } = await tx.classGroup.findFirstOrThrow({ where: scopedWhere(centerId, { id: classGroupId }), select: { teacherId: true } });
+    await giveOwnNumber(tx, { centerId, studentUserId, teacherUserId: teacherId });
+  }
+  return result;
+}
+
+/** `numberOk`: a teacher's private student saw that the branch gets their own number with this request. */
+type JoinRequest = { centerId: string; classGroupId: string; studentUserId: string; numberOk?: boolean };
+
+async function reserveOrEnrollHere(tx: Prisma.TransactionClient, params: JoinRequest): Promise<ReserveOrEnrollResult> {
   const { centerId, classGroupId, studentUserId } = params;
 
   // SEC-16: a SUSPENDED/ARCHIVED centre takes no reservation or enrolment by
@@ -354,6 +371,10 @@ export async function reserveOrEnroll(
     return { ok: false, error: "coolingOff", cooldownUntil: cooldownUntil(existingReservation.rejectedAt) };
   }
 
+  // ADD7 (D-ADD7-15): nothing is written before the student knows what goes with it.
+  const goes = !params.numberOk && (await numberGoesToo(tx, { centerId, studentUserId, teacherUserId: classGroup.teacherId }));
+  if (goes) return { ok: false, error: "numberAsk" };
+
   // D-18 (SEC-26): the per-account caps, after every per-class refusal so a
   // student at the cap still hears "already enrolled"/"already requested".
   await lockSelfService(tx, studentUserId);
@@ -404,7 +425,7 @@ export async function reserveOrEnroll(
     where: scopedWhere(centerId, { id: classGroupId }),
     select: { acceptsNewStudents: true, requiresConfirmation: true },
   });
-  if (!current?.acceptsNewStudents || !current.requiresConfirmation) return reserveOrEnroll(tx, params);
+  if (!current?.acceptsNewStudents || !current.requiresConfirmation) return reserveOrEnrollHere(tx, params);
 
   // A REJECTED/CANCELLED row from an earlier request is reused, never
   // recreated (the unique constraint would refuse a second insert anyway).

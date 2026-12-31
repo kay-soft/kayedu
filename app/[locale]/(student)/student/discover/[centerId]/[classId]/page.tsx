@@ -28,6 +28,7 @@ import {
 } from "@/lib/db/student-portal";
 import { centerLogoSrc, classImageSrc } from "@/lib/storage-paths";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 
 /**
@@ -116,6 +117,8 @@ export default async function StudentDiscoverClassPage({
         });
   // BUG3 (note 12): the class, and so each of its sessions, is for another grade or system.
   const study = isEnrolled ? [] : await joinStudy(center.id, row, "class");
+  // ADD7: a teacher's private student gives the branch their own number with a class or session of another teacher.
+  const number = isEnrolled ? undefined : await joinNumber(center.id, row.teacherId);
 
   return (
     <div className="flex flex-col gap-6">
@@ -148,7 +151,7 @@ export default async function StudentDiscoverClassPage({
             classGroupId={row.id}
             requiresConfirmation={row.requiresConfirmation}
             labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-            summary={{ ...summary, clashes: classClashes, study }}
+            summary={{ ...summary, clashes: classClashes, study, number }}
             canLeave={isEnrolled}
             pendingReservationId={pendingReservationId}
           />
@@ -162,7 +165,7 @@ export default async function StudentDiscoverClassPage({
         mode={row.sessionBookingMode}
         enrolled={isEnrolled}
         myBookings={myBookings}
-        summary={{ ...summary, schedule: undefined, period: undefined, study }}
+        summary={{ ...summary, schedule: undefined, period: undefined, study, number }}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import { ReportSheet } from "@/components/student-report/report-sheet";
 import { ReportStudio } from "@/components/student-report/report-studio";
 import { prisma } from "@/lib/db/client";
 import { classReports, recordReport, reportPlace, studentReport } from "@/lib/db/parent-report";
+import type { RecordPart } from "@/lib/db/record-part";
 import { formatNumber } from "@/lib/format";
 import { reportFileName, reportPeriod, reportView, REPORT_CLASS_MAX, type ReportLocale } from "@/lib/parent-report";
 import { loadReportWords, reportSender } from "@/lib/parent-report-words";
@@ -42,6 +43,7 @@ async function readerOf({ search, zone, floor }: Reader) {
 export async function StudentReportPage({
   studentProfileId,
   forStaff,
+  onlyTeachers = null,
   keep,
   backLabel,
   ...reader
@@ -49,6 +51,8 @@ export async function StudentReportPage({
   studentProfileId: string;
   /** Who opened it at the branch or in the private class: the comment, WhatsApp and the audit row. Null for a parent. */
   forStaff: { actorUserId: string } | null;
+  /** ADD7: a parent who may see only these teachers' classes and sessions of the record. */
+  onlyTeachers?: RecordPart;
   keep?: Record<string, string>;
   backLabel: string;
 }) {
@@ -58,7 +62,7 @@ export async function StudentReportPage({
   if (!period.readable) return <ReportFrame {...frame}>{null}</ReportFrame>;
 
   const [data, place, { words, credit }] = await Promise.all([
-    studentReport(prisma, { centerId, from: period.from, to: period.to, zone, now }, studentProfileId),
+    studentReport(prisma, { centerId, from: period.from, to: period.to, zone, now, part: onlyTeachers }, studentProfileId),
     reportPlace(prisma, centerId),
     loadReportWords(lang),
   ]);

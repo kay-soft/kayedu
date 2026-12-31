@@ -15,16 +15,21 @@ import { checkRateLimits } from "../rate-limit.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import {
   ACCESS_COLUMNS,
+  OWN_ACCESS_COLUMNS,
+  WAY_COLUMNS,
   FAMILY_LIMITS,
   childProfileCenter,
   declineChildQuestions,
   familyRecord,
   familyRecordOf,
+  namedToBranch,
   mostParentsBeside,
   openForParent,
   openLinksOf,
   opensRecord,
+  opensWhole,
   parentsBeside,
+  partOpened,
   recordSlotsInUse,
   removeParentHere,
   rowOf,
@@ -500,7 +505,8 @@ export async function acceptFamilyCode(
       if (!record) return { ok: false, error: "invalidCode" } as const;
       const row = rowOf(record, acceptor.id);
       if (row?.removedAt && live.createdAt <= row.removedAt) return { ok: false, error: "invalidCode" } as const;
-      if (existing && opensRecord(existing, record, row)) return { ok: false, error: "alreadyLinked" } as const;
+      // ADD7: a parent who sees one teacher's part only: the branch's code opens the rest.
+      if (existing && opensWhole(existing, record, row)) return { ok: false, error: "alreadyLinked" } as const;
     } else if (linked && existing.source === "STUDENT_INVITE") {
       return { ok: false, error: "alreadyLinked" } as const;
     }
@@ -654,6 +660,10 @@ async function closeAtBranch(db: PrismaClient, input: Extract<RevokeLinkInput, {
  * a child whose branches are closed to this parent reads exactly like one who
  * has joined none (D-GO3B-5). A pending invitation is not a link and contributes
  * nothing; a revoked link reads as nothing from the next request.
+ *
+ * ADD7 (D-ADD7-4): `onlyTeachers` on each record says which part of it is open —
+ * null, all of it; else only these teachers' classes and sessions. Every reader of
+ * the portal hands it on (lib/db/record-part.ts).
  */
 export async function activeChildLinks(db: Db, parentUserId: string) {
   const links = await db.familyLink.findMany({
@@ -665,17 +675,27 @@ export async function activeChildLinks(db: Db, parentUserId: string) {
           studentProfiles: {
             where: { active: true, center: childProfileCenter() },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            include: { center: true, familyAccess: { where: { parentUserId }, select: ACCESS_COLUMNS } },
+            include: {
+              center: true,
+              familyAccess: { where: { parentUserId }, select: { ...OWN_ACCESS_COLUMNS, id: true, _count: { select: { teacherWays: true } } } },
+            },
           },
         },
       },
     },
   });
+  // The teachers' ways are asked for only when there are some: almost no parent has one.
+  const accessIds = links.flatMap((link) => link.studentUser.studentProfiles.flatMap((record) => record.familyAccess.filter((row) => row._count.teacherWays > 0).map((row) => row.id)));
+  const ways = accessIds.length > 0 ? await db.familyTeacherAccess.findMany({ where: { accessId: { in: accessIds } }, select: { ...WAY_COLUMNS, accessId: true } }) : [];
   return links.map((link) => ({
     ...link,
     studentUser: {
       ...link.studentUser,
-      studentProfiles: link.studentUser.studentProfiles.filter((record) => opensRecord(link, record, rowOf(record, parentUserId))),
+      studentProfiles: link.studentUser.studentProfiles.flatMap((record) => {
+        const familyAccess = record.familyAccess.map((row) => ({ ...row, teacherWays: ways.filter((way) => way.accessId === row.id) }));
+        const part = partOpened(link, record, familyAccess[0]);
+        return part ? [{ ...record, familyAccess, onlyTeachers: part.onlyTeachers }] : [];
+      }),
     },
   }));
 }
@@ -701,9 +721,13 @@ export type LinkOrigin = "childInvite" | "thisBranch" | "legacy" | "parentPhone"
 export type BranchFamilyAccess = {
   links: {
     id: string;
+    /** ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): false → the branch is not told who; every name below is empty, and so is how. */
+    named: boolean;
     parentFirstName: string;
     parentLastName: string;
-    origin: LinkOrigin;
+    parentFirstNameAr: string | null;
+    parentLastNameAr: string | null;
+    origin: LinkOrigin | null;
     /** Since when this branch's record is open to them. */
     since: Date;
     /** The parent the child declared on the invitation, when there is one. */
@@ -714,8 +738,6 @@ export type BranchFamilyAccess = {
   /** This branch's live code for the student, if one is waiting. */
   pendingCode: { hint: string; createdAt: Date } | null;
   slotsUsed: number;
-  /** ADD6 (D-ADD6-3): a teacher's private student: how many parents, and no name. */
-  nameless: boolean;
 };
 
 /**
@@ -760,10 +782,11 @@ export async function familyAccessForStudent(
         ? [legacy ? "legacy" : "thisBranch", row.codeAt]
         : row?.answeredAt
           ? ["myChild", row.answeredAt]
-          : ["parentPhone", row?.phoneAt ?? link.createdAt];
+          : ["parentPhone", row?.phoneAt ?? row?.teacherWays[0]?.phoneAt ?? row?.teacherWays[0]?.answeredAt ?? link.createdAt];
     const declaredParent = invited ? declaredParentPair(link.invitation) : null;
     return {
       id: link.id,
+      named: namedToBranch(record, link.parentUserId),
       parentFirstName: link.parentUser.firstName,
       parentLastName: link.parentUser.lastName,
       parentFirstNameAr: link.parentUser.firstNameAr,
@@ -776,13 +799,11 @@ export async function familyAccessForStudent(
       declaredParent,
     };
   });
-  const nameless = record.privateAt !== null;
   const withoutName = (link: (typeof shown)[number]) => ({
-    ...link, parentFirstName: "", parentLastName: "", parentFirstNameAr: null, parentLastNameAr: null, declaredParentName: null, declaredParent: null,
+    ...link, origin: null, parentFirstName: "", parentLastName: "", parentFirstNameAr: null, parentLastNameAr: null, declaredParentName: null, declaredParent: null,
   });
   return {
-    nameless,
-    links: (nameless ? shown.map(withoutName) : shown).sort((a, b) => a.since.getTime() - b.since.getTime() || (a.id < b.id ? -1 : 1)),
+    links: shown.map((link) => (link.named ? link : withoutName(link))).sort((a, b) => a.since.getTime() - b.since.getTime() || (a.id < b.id ? -1 : 1)),
     pendingCode: pending ? { hint: pending.codeHint, createdAt: pending.createdAt } : null,
     slotsUsed,
   };

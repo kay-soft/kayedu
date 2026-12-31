@@ -601,6 +601,7 @@ export default async function SessionDetailPage({
   const contactPrivateOf = await privateStudentsAmong(prisma, ctx.center.id, [...(toTell?.students ?? []), ...absent].map((row) => row.id), locale);
   const withPrivate = (rows: readonly { id: string; name: string; studentCode: string }[]) =>
     rows.map((row) => ({ ...row, privateOf: contactPrivateOf.get(row.id)?.teachers }));
+  const ownOf = (rows: readonly { id: string }[]) => rows.filter((row) => !contactPrivateOf.has(row.id)).length;
   // BUG5 (note 27): what one student pays and who gets what — only for staff who may see shares.
   const perStudent = ctxCan(ctx, "center.profit.view") ? pricePerStudent(session) : null;
 
@@ -740,7 +741,8 @@ export default async function SessionDetailPage({
           }
           sessionId={session.id}
           students={withPrivate(toTell.students)}
-          moreLabel={tFollowUp("more", { count: formatNumber(toTell.students.length, locale) })}
+          moreLabel={tFollowUp("more", { count: formatNumber(ownOf(toTell.students), locale) })}
+          apartLabel={tFollowUp("apart")}
         />
       ) : null}
       {absent.length > 0 ? (
@@ -749,7 +751,8 @@ export default async function SessionDetailPage({
           description={tFollowUp("absent.description")}
           sessionId={session.id}
           students={withPrivate(absent)}
-          moreLabel={tFollowUp("more", { count: formatNumber(absent.length, locale) })}
+          moreLabel={tFollowUp("more", { count: formatNumber(ownOf(absent), locale) })}
+          apartLabel={tFollowUp("apart")}
         />
       ) : null}
 

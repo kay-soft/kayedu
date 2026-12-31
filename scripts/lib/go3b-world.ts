@@ -233,13 +233,13 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
       const mark = (item: Item, there: boolean) => {
         if (there) out[item].push(at);
       };
-      const student = await resolveChildAssessmentStudent(prisma, centerId, id);
+      const student = await resolveChildAssessmentStudent(prisma, centerId, id, null);
       if (!student) throw new Error("fixture: no student");
       const schedule = await studentScheduleAt(prisma, centerId, id, ZONE, now);
       const monthOf = (when: Date) => ({ start: new Date(Date.UTC(when.getUTCFullYear(), when.getUTCMonth(), 1)), end: new Date(Date.UTC(when.getUTCFullYear(), when.getUTCMonth() + 1, 0)) });
       const calendar = await Promise.all([now, new Date(now.getTime() + 7 * DAY)].map((when) => studentCalendarMonth(prisma, centerId, id, monthOf(when), now)));
       const attendance = await studentPastAttendance(prisma, centerId, id, now);
-      const payments = await childSessionPayments(prisma, centerId, id, attendance.map((row) => row.sessionId));
+      const payments = await childSessionPayments(prisma, centerId, id, attendance.map((row) => row.sessionId), null);
       const assessments = await listStudentAssessments(prisma, student, now);
       mark("selector", true);
       mark("schedule", schedule.upcoming.length > 0);
@@ -247,13 +247,13 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
       mark("classes", (await studentActiveClasses(prisma, centerId, id, now)).length > 0);
       mark("attendance", attendance.length > 0);
       mark("payments", payments.size > 0);
-      mark("purchases", (await childPurchases(prisma, centerId, id)).length > 0);
+      mark("purchases", (await childPurchases(prisma, centerId, id, null)).length > 0);
       mark("assessments", assessments.length > 0);
       mark("results", assessments.some((item) => item.score !== null));
       mark("consent", (await consentForChild(prisma, centerId, id))?.state === "missing");
     }
     // Performance adds the child's places up: the totals name how many of them it read.
-    const students = await Promise.all(profiles.map((profile) => resolveChildAssessmentStudent(prisma, profile.centerId, profile.id)));
+    const students = await Promise.all(profiles.map((profile) => resolveChildAssessmentStudent(prisma, profile.centerId, profile.id, null)));
     const performance = await loadPerformance(
       prisma,
       profiles.map((profile, index) => ({ centerId: profile.centerId, student: students[index]!, zone: ZONE, name: tagOf(profile.centerId), workspace: false })),

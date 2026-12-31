@@ -8,6 +8,7 @@ import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionCard } from "@/components/explore/revision-card";
 import { buildJoinSummary, sessionWhen } from "@/lib/join-summary";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 
 /**
@@ -61,6 +62,7 @@ export async function RevisionAction({ revision }: { revision: DiscoverRevision 
         clashes,
         // BUG3 (note 12): another grade or system than the student's.
         study: await joinStudy(revision.centerId, revision.study, "session"),
+        number: await joinNumber(revision.centerId, revision.teacherUserId),
       }}
     />
   );

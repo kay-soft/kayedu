@@ -9,7 +9,7 @@ import { normalizeEmail } from "../identity.ts";
 import { MAX_PROMOTION_STUDENTS } from "../promotion.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { mutationIdField } from "./mutation-id.ts";
-import { gradeDecisionField } from "./staff-add.ts";
+import { gradeDecisionField, samePersonFields } from "./staff-add.ts";
 import { parentNameFields, personNameFields, refineParentName } from "./person-name.ts";
 
 /**
@@ -31,7 +31,7 @@ const optionalRecordId = z
 
 
 /** Optional email, normalized so the same address always matches the same way. */
-const optionalEmail = z
+export const optionalEmail = z
   .string()
   .trim()
   .max(254, "tooLong")
@@ -164,6 +164,7 @@ export const studentCreateSchema = z
     // with the same question about grade and system as every staff add.
     classGroupId: optionalRecordId,
     gradeDecision: gradeDecisionField,
+    ...samePersonFields,
     /** D-BUG3-13 — the form's own number: sent again it adds the same student, never a second one. */
     mutationId: mutationIdField,
   })
@@ -177,8 +178,35 @@ export const studentUpdateSchema = z
     // GO3 (D-GO3-5): whose the new phone is, asked only on a record that belongs
     // to an account. Absent = not asked yet; the server then asks and saves nothing.
     phoneChange: z.enum(["sameStudent", "wrongPerson"]).optional(),
+    // ADD7 (D-ADD7-13): this form showed no contact (a teacher's private student), so it
+    // says nothing about one: a contact the branch got meanwhile stays as it is.
+    contactHidden: checkbox,
   })
   .superRefine(refineParentName);
+
+/**
+ * ADD7 (D-ADD7-13): the branch's own contact for a teacher's private student, typed by
+ * staff. At least one way to reach the student or a parent, and who gave it, confirmed.
+ */
+export const giveContactSchema = z
+  .object({
+    ...base,
+    studentProfileId: recordId,
+    email: optionalEmail,
+    phone: optionalPhone,
+    altPhone: optionalPhone,
+    ...parentNameFields,
+    parentPhone: optionalPhone,
+    parentAltPhone: optionalPhone,
+    given: checkbox,
+  })
+  .superRefine((value, ctx) => {
+    refineParentName(value, ctx);
+    if (!value.phone && !value.email && !value.parentPhone && !value.parentAltPhone) {
+      ctx.addIssue({ code: "custom", path: ["phone"], message: "numberRequired" });
+    }
+    if (!value.given) ctx.addIssue({ code: "custom", path: ["given"], message: "givenRequired" });
+  });
 
 /** GO3 (D-GO3-9): the number a student sent — Use it / Ignore. */
 export const newNumberSchema = z.object({
@@ -312,6 +340,9 @@ export type MatchCandidate = {
   linkable: boolean;
 };
 
+/** ADD7 (D-ADD7-14): a student here whom a teacher typed this number for. Their name and code, and never whose number it is. */
+export type SamePerson = { studentProfileId: string; name: string; code: string };
+
 /**
  * What the people actions return. `error` and the values in `fieldErrors` are
  * i18n keys under `People.errors`, not copy.
@@ -319,7 +350,11 @@ export type MatchCandidate = {
 export type PeopleActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted" | "matchFound" | "generated" | "askWhose";
+  status?: "created" | "saved" | "deleted" | "matchFound" | "generated" | "askWhose" | "samePerson";
+  /** ADD7 (with `samePerson`): the number as it was typed, and the students here it is written for. */
+  samePerson?: { phone: string; people: SamePerson[] };
+  /** ADD7 (with `created`): nobody new, the number went on the record of the student they already are. */
+  sameStudent?: SamePerson;
   /** BUG3: the student just registered — the desk opens them for check-in. */
   studentProfileId?: string;
   /** D-BUG3-13 — with `error`: the student IS registered, only the class refused them. */

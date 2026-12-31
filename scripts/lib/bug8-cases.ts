@@ -861,7 +861,7 @@ export function workspaceLinkSourceCases(check: Check): void {
   check("no screen of the workspace reads a question, an answer, an invitation or the account behind a student", teacherSide.length > 10 && questions.length === 0, questions.join());
   const asked = code("lib/db/phone-questions.ts");
   check("one rule for a center and a workspace: the same read, locks, limits and switches, and never the owner's own students",
-    /center: \{ OR: \[ACCESSIBLE_CENTER, \{ \.\.\.LIVE_WORKSPACE, organization: \{ ownerUserId: \{ not: account\.id \} \} \}\] \}/.test(asked) && (asked.match(/db\.studentProfile\.findMany\(/g) ?? []).length === 2 && !/isWorkspace \?|item\.workspace \? /.test(asked));
+    /center: \{ OR: \[ACCESSIBLE_CENTER, \{ \.\.\.LIVE_WORKSPACE, organization: \{ ownerUserId: \{ not: account\.id \} \} \}\] \}/.test(asked) && (asked.match(/db\.studentProfile\.findMany\(/g) ?? []).length === 3 && /filter\(\(number\) => number\.teacherUserId !== account\.id\)/.test(asked) && !/isWorkspace \?|item\.workspace \? /.test(asked));
 }
 
 /** `changeStudentPhone` is the only writer of a workspace student's number after the add (`check:workspaces`). */

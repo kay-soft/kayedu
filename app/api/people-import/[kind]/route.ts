@@ -18,6 +18,7 @@ import {
   type ImportKind,
 } from "@/lib/db/people-import";
 import { importTexts } from "@/lib/people-import-texts";
+import { importAnswersFrom } from "@/lib/validation/people-import";
 import { ROUTES } from "@/lib/routes";
 import { allowedOrigins, isSameOriginRequest } from "@/lib/same-origin";
 import { revalidatePath } from "next/cache";
@@ -118,6 +119,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const parsed = await parseImportFile(kind, bytes, texts.headers);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error, column: parsed.column ?? null }, { status: 400 });
 
+  // ADD7: "Is it the same person?", answered row by row in the preview.
+  const answers = mode === "import" && kind === "students" ? importAnswersFrom(form.get("answers")) : new Map<number, string>();
   const analysis = await analyseImport(prisma, {
     kind,
     centerId: ctx.center.id,
@@ -126,6 +129,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     rows: parsed.rows,
     texts,
     lists,
+    answers,
   });
 
   if (mode === "preview") {
@@ -136,6 +140,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       valid: analysis.valid,
       errors: analysis.errors,
       duplicates: analysis.duplicates,
+      questions: analysis.questions,
     });
   }
 
@@ -147,8 +152,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     status: "done",
     created: outcome.created,
     failed: outcome.failed,
-    skipped: analysis.errors.length > 0 || analysis.duplicates.length > 0
-      ? new Set([...analysis.errors, ...analysis.duplicates].map((issue) => issue.row)).size
-      : 0,
+    skipped: new Set([...analysis.errors, ...analysis.duplicates, ...analysis.questions].map((issue) => issue.row)).size,
   });
 }

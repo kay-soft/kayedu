@@ -1638,7 +1638,10 @@ function checkAddDialogs() {
     "Add student: the match panel is passed to ContactFields' belowPhone slot",
     /belowPhone=\{[\s\S]*<MatchPanel\b/.test(studentForm),
   );
-  check("Add student: the primary is held back while a match, or the grade and system question, waits", /submitDisabled=\{match !== null \|\| warning !== null\}/.test(studentForm));
+  check(
+    "Add student: the primary is held back while a match, the grade and system question, or \"the same person?\" waits",
+    /submitDisabled=\{match !== null \|\| warning !== null \|\| samePerson\.panel !== null\}/.test(studentForm),
+  );
   const newTeacherFields = stripComments(read("components/center/new-teacher-fields.tsx")).replace(/\n/g, " ");
   check(
     "Add teacher: the match panel is passed to ContactFields' belowPhone slot",

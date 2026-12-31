@@ -39,7 +39,7 @@ export default async function StudentSessionPage({ params }: { params: Promise<{
   const [t, names, payments, notebook] = await Promise.all([
     getTranslations("StudentSession"),
     teacherDisplayNames(prisma, centerId, [detail.teacherId], locale),
-    showMoney && studentProfileId ? childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId]) : null,
+    showMoney && studentProfileId ? childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId], null) : null,
     studentProfileId ? studentNotebook(prisma, centerId, studentProfileId, { now, sessionId: detail.sessionId }) : [],
   ]);
   return (

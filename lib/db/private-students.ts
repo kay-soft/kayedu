@@ -7,8 +7,9 @@ import type { PersonNameInput } from "../person-name.ts";
 import { addClashes } from "./add-clashes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { createPlaceholderPerson } from "./identity.ts";
-import { keepOwnContact, ownContactsElsewhere, studentByPrivatePhone, type ContactToBring, type OwnContactInput } from "./private-contacts.ts";
+import { keepOwnContact, ownContactsElsewhere, ownNumbersOf, studentByPrivatePhone, type ContactToBring, type OwnContactInput } from "./private-contacts.ts";
 import { lastReleaseOf, lockPhone, writtenSince } from "./phone-release.ts";
+import { settleOwnNumbers } from "./private-contact-edit.ts";
 import { bringRight, type BringRefusal } from "./private-right.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { describeClashWarning, newStudentStudyWarning } from "./staff-add.ts";
@@ -156,7 +157,9 @@ async function bringOne(
     studentProfileId = record.id;
   }
 
-  await keepOwnContact(tx, { centerId, teacherUserId, studentProfileId, contact: student.contact });
+  const own = { centerId, teacherUserId, studentProfileId };
+  const numbersBefore = await ownNumbersOf(tx, own);
+  await keepOwnContact(tx, { ...own, contact: student.contact });
   if (isPrivate) {
     await tx.privateStudentTeacher.upsert({
       where: { studentProfileId_teacherUserId: { studentProfileId, teacherUserId } },
@@ -166,13 +169,18 @@ async function bringOne(
   }
 
   const added = await addStudentToOwnPlace(tx, actor, { place, studentProfileId, now, quiet: input.quiet });
-  if (added.ok) return { studentProfileId, placed: true };
+  // ADD7 (D-ADD7-3): what the numbers just typed may ask and open, now that the student has the place.
+  const settled = async (placed: boolean) => {
+    await settleOwnNumbers(tx, own, numbersBefore, now);
+    return { studentProfileId, placed };
+  };
+  if (added.ok) return settled(true);
   switch (added.error) {
     // There already: what was asked for is true, and "Added" says no more than that.
     case "alreadyEnrolled":
     case "alreadyBooked":
     case "alreadyCheckedIn":
-      return { studentProfileId, placed: false };
+      return settled(false);
     case "classFull":
     case "classInactive":
     case "sessionUnavailable":

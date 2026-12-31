@@ -11,7 +11,7 @@ import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { readBodyWithin } from "@/lib/body-limit";
 import { centerExport, recordExport, spendExportBudget } from "@/lib/db/center-export";
 import { prisma } from "@/lib/db/client";
-import { reportServerError } from "@/lib/monitoring/server";
+import { fileStream } from "@/lib/file-stream";
 import { allowedOrigins, isSameOriginRequest } from "@/lib/same-origin";
 import { dateKey, centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { passwordSignsIn } from "@/lib/supabase/password-probe";
@@ -77,34 +77,11 @@ export async function POST(request: NextRequest) {
   await recordExport(prisma, { centerId: ctx.center.id, actorUserId: ctx.user.id, range });
 
   const file = xlsxStream(sheets, { rightToLeft: locale === "ar" });
-  return new NextResponse(streamOf(file), {
+  return new NextResponse(fileStream(file, "/api/center-export"), {
     headers: {
       "content-type": XLSX_CONTENT_TYPE,
       "content-disposition": `attachment; filename="kayedu-data-${dateKey(todayInTimezone(timeZone))}.xlsx"`,
       "cache-control": "no-store",
     },
   });
-}
-
-/** Read only as fast as it is sent; one that stops half-way is reported, and never looks finished to the page. */
-function streamOf(file: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        try {
-          const { done, value } = await file.next();
-          if (done) controller.close();
-          else controller.enqueue(value);
-        } catch (error) {
-          console.error(`[kayedu] data export stopped: ${error instanceof Error ? error.name : "unknown"}`);
-          await reportServerError(error, { route: "/api/center-export", routeType: "route", method: "POST" });
-          controller.error(error);
-        }
-      },
-      async cancel() {
-        await file.return(undefined);
-      },
-    },
-    { highWaterMark: 0 },
-  );
 }

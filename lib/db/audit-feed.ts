@@ -228,7 +228,7 @@ export async function loadAuditFeed(
     centerId,
     parsed.flatMap(({ row, after }) => {
       const studentProfileId = recordOf(row, after);
-      return row.actorUserId && studentProfileId ? [{ id: row.id, actorUserId: row.actorUserId, studentProfileId }] : [];
+      return row.actorUserId && studentProfileId ? [{ id: row.id, actorUserId: row.actorUserId, studentProfileId, at: row.createdAt }] : [];
     }),
   );
   const student = (

@@ -17,7 +17,8 @@ import {
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
-import { OwnPhone } from "@/components/teacher/own-phone";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
+import { TellStudentsCard } from "@/components/teacher/tell-students-card";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
@@ -30,6 +31,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { findAtBranches, getAssistantScope, scopeBranches, scopeCan } from "@/lib/auth/assistant-context";
 import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
+import { ownStudentsToTell } from "@/lib/db/private-contact-card";
 import { ownPhonesOf } from "@/lib/db/private-contacts";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatTimeRange } from "@/lib/format";
@@ -116,6 +118,19 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const requiredLines = new Map(
     await Promise.all([...required].map(async ([sessionId, { counts }]) => [sessionId, await requiredCountLine(counts)] as const)),
   );
+  // ADD7 (D-ADD7-12): of the sessions cancelled or moved and still ahead, whom to tell — the teacher's own students only.
+  const toTell =
+    ownPhones.size > 0
+      ? (
+          await Promise.all(
+            sessions
+              .filter((session) => ["CANCELLED", "RESCHEDULED"].includes(deriveSessionDisplayStatus(session, now, branch.zone)) || session.scheduledStartTime !== null)
+              .map((session) =>
+                ownStudentsToTell(prisma, { viewer: { teacherUserId: teacherId, assistantUserId: scope.user.id }, centerId: branch.centerId, sessionId: session.id, locale, now }),
+              ),
+          )
+        ).filter((tell) => tell !== null)
+      : [];
   const slotOf = (date: string, start: string, end: string) =>
     `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(start, end, locale)}`;
 
@@ -167,6 +182,9 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
           </CardContent>
         </Card>
       ) : null}
+      {toTell.map((tell) => (
+        <TellStudentsCard key={tell.sessionId} tell={tell} studentHref={null} />
+      ))}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
         {/* Not clipped: Save sticks to the bottom of the screen inside it (ADD1). */}
         <Card className="overflow-visible">
@@ -382,7 +400,10 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                       <span dir="auto" className="min-w-0 break-words">
                         {displayName(student, locale)}
                       </span>
-                      <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                      <span className="inline-flex items-center gap-1">
+                        <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                        <OwnContactButton own={ownPhones.get(student.id)} studentProfileId={student.id} name={displayName(student, locale)} place={{ kind: "class", classGroupId: classGroup.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>

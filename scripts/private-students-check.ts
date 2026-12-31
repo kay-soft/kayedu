@@ -21,11 +21,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { NotificationKind, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import ExcelJS from "exceljs";
 
 import { appOrigin } from "../lib/app-origin.ts";
-import { DEFAULT_ROLE_GRANTS } from "../lib/auth/permissions.ts";
 import { PRESET_PERMISSIONS } from "../lib/assistant-catalog.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
@@ -36,13 +35,15 @@ import { ownContactOf, ownContactsElsewhere, ownPhonesOf, ownStudentIdsByPhone }
 import { isBranchJoinToken, joinClassByLink, previewClassLink } from "../lib/db/private-join-links.ts";
 import { privateStudentsAmong, sameNameAmong } from "../lib/db/private-label.ts";
 import { bringRight, bringStandings } from "../lib/db/private-right.ts";
-import { bringManyStudents, bringPrivateStudent, type StudentToBring } from "../lib/db/private-students.ts";
+import { bringManyStudents, bringPrivateStudent } from "../lib/db/private-students.ts";
 import { closeSession } from "../lib/db/session-lifecycle.ts";
 import { payTeacherForSession } from "../lib/db/settlements.ts";
 import { studentActiveClasses } from "../lib/db/student-classes.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
+import { accounts, attacks, becoming, onlyHisPart, PARENT_FOLDERS, together } from "./lib/add7-cases.ts";
+import { everywhere as everyPlace } from "./lib/add7-everywhere.ts";
+import { CONTACT_COLUMNS, ask, bare, door, holds, many, own, privateSchool, said, type Action, type Answer } from "./lib/add6-world.ts";
 import { withStudyWorld, type StudyCatalog } from "./lib/bug3-cases.ts";
-import { schoolAt } from "./lib/bug5-cases.ts";
 import { privateTeacher } from "./lib/bug8-cases.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import type { FamilyWorld } from "./lib/go3b-world.ts";
@@ -123,7 +124,8 @@ function wall() {
 
   const branch = [
     ...["(center)", "(print)", "(admin)", "(student)", "(parent)"].flatMap((group) => sources(`app/[locale]/${group}`)).filter((path) => !path.includes("(print)/teacher/")),
-    ...sources("app/api").filter((path) => !path.startsWith("app/api/private-students-import/")),
+    // The teacher's own two routes: their file in, and (ADD7) their own list out.
+    ...sources("app/api").filter((path) => !/^app\/api\/private-students-(import|export)\//.test(path)),
     ...sources("components/center"),
     ...sources("components/shell"),
     ...sources("components/student-contact"),
@@ -158,70 +160,10 @@ function wall() {
   check("CI runs this gate", read(".github/workflows/ci.yml").includes("npm run check:private-students"));
 }
 
-// ── A branch, a teacher who may bring private students, and what they type ──
+// ── A branch, a teacher who may bring private students, and what they type: add6-world.ts ──
 
-type Answer = { status?: string; error?: string; fieldErrors?: Record<string, string>; gradeWarning?: unknown; otherStudy?: number; done?: { added: number; failed: { name: string; error: string }[] }; token?: string; href?: string; study?: string[]; students?: { id: string }[]; privateStudent?: boolean };
-type Action = (state: object, data: FormData) => Promise<Answer>;
-const said = (answer: Answer) => answer.status ?? answer.error ?? (answer.fieldErrors ? Object.entries(answer.fieldErrors).map((entry) => entry.join(":")).join("+") : json(answer));
+const school = (w: FamilyWorld, study: StudyCatalog, tag: string, options: { allowed?: boolean; premium?: boolean } = {}) => privateSchool(prisma, w, study, tag, options);
 
-type OwnActions = { registerOwnStudentAction: Action; addOwnStudentAction: Action; findOwnStudentAction: Action };
-type BringActions = { askToBringStudentsAction: Action; stopBringingStudentsAction: Action };
-type ManyActions = { bringFromListsAction: Action; createClassJoinLinkAction: Action; revokeClassJoinLinkAction: Action };
-type JoinActions = { joinClassByLinkAction: Action };
-const own = await realActions<OwnActions>(`${T}/students/manage-actions.ts`);
-const ask = await realActions<BringActions>(`${T}/centers/bring-actions.ts`);
-const many = await realActions<ManyActions>(`${T}/students/bring/actions.ts`);
-const door = await realActions<JoinActions>("app/[locale]/(auth)/join-link-actions.ts");
-
-async function school(w: FamilyWorld, study: StudyCatalog, tag: string, { allowed = true, premium = true } = {}) {
-  const s = await schoolAt(prisma, w, tag, study);
-  await prisma.permissionGrant.createMany({
-    data: (["OWNER", "MANAGER", "RECEPTIONIST", "TEACHER"] as const).flatMap((role) => DEFAULT_ROLE_GRANTS[role].map((action) => scopedData(s.at.id, { role, action, allowed: true }))),
-    skipDuplicates: true,
-  });
-  const allow = (teacherUserId: string, on: boolean) => prisma.membership.updateMany({ where: { centerId: s.at.id, userId: teacherUserId }, data: { bringsPrivateStudents: on } });
-  const pay = (userId: string, days: number | null) => prisma.user.update({ where: { id: userId }, data: { premiumUntil: days === null ? null : later(days), premiumFrom: null } });
-  if (premium) await pay(s.teacher.id, 30);
-  if (allowed) await allow(s.teacher.id, true);
-  // Every "Mr Ahmed" of this world has a name of his own.
-  await prisma.membership.updateMany({ where: { centerId: s.at.id, userId: s.teacher.id }, data: { firstName: "Ahmed", lastName: `Teacher ${tag}`, firstNameAr: "أحمد", lastNameAr: "المدرس" } });
-
-  const inClass = { placeKind: "class", placeId: s.mine.id };
-  /** The teacher's own form, with "Private student" on. */
-  const add = (more: Record<string, string | null>, as = s.teacher, centerId = s.at.id) => {
-    signIn(as.id, centerId);
-    return own.registerOwnStudentAction({}, form({
-      locale: "en", centerId, ...inClass, firstName: "Salma", lastName: "Private", firstNameAr: "سلمى", lastNameAr: "خاص",
-      gradeId: study.g1, educationSystemId: study.american, privateStudent: "on", mutationId: randomUUID(), ...more,
-    }));
-  };
-  const typed = (firstName: string, phone: string, more: Partial<StudentToBring["contact"]> = {}): StudentToBring => ({
-    contact: { firstName, lastName: "Private", firstNameAr: "سلمى", lastNameAr: "خاص", phone, ...more }, gradeId: study.g1, educationSystemId: study.american,
-  });
-  const actor = { centerId: s.at.id, teacherUserId: s.teacher.id };
-  const place = { kind: "class" as const, id: s.mine.id };
-  const bring = async (firstName: string, phone: string, more: Partial<StudentToBring["contact"]> = {}, as = s.teacher, at: { kind: "class" | "session"; id: string } = place) => {
-    const result = await bringPrivateStudent(prisma, { centerId: s.at.id, teacherUserId: as.id }, { place: at, student: typed(firstName, phone, more), mutationId: randomUUID(), locale: "en" });
-    if (!result.ok) throw new Error(`fixture: bring ${result.error}`);
-    return prisma.studentProfile.findUniqueOrThrow({ where: { id: result.studentProfileId } });
-  };
-  const records = (where: Prisma.StudentProfileWhereInput = {}) =>
-    prisma.studentProfile.findMany({ where: { centerId: s.at.id, ...where }, include: { user: true, enrollments: true, privateTeachers: true, teacherStudentContacts: true }, orderBy: { createdAt: "asc" } });
-  const copies = (teacherUserId = s.teacher.id) => prisma.teacherStudentContact.findMany({ where: { centerId: s.at.id, teacherUserId }, orderBy: { createdAt: "asc" } });
-  const seats = (record: { id: string }, classGroupId = s.mine.id) => prisma.enrollment.count({ where: { centerId: s.at.id, classGroupId, studentProfileId: record.id, status: "ACTIVE" } });
-  const notices = (kinds: NotificationKind[]) => prisma.notification.findMany({ where: { centerId: s.at.id, kind: { in: kinds } }, select: { userId: true, kind: true, payload: true }, orderBy: { createdAt: "asc" } });
-  const audits = (actions: string[]) => prisma.auditLog.findMany({ where: { centerId: s.at.id, action: { in: actions } }, orderBy: { createdAt: "asc" } });
-  return { ...s, study, allow, pay, inClass, add, typed, actor, place, bring, records, copies, seats, notices, audits };
-}
-type School = Awaited<ReturnType<typeof school>>;
-
-const CONTACT_COLUMNS = ["email", "phone", "altPhone", "parentFirstName", "parentLastName", "parentFirstNameAr", "parentLastNameAr", "parentPhone", "parentAltPhone"] as const;
-/** No contact on the branch's record, nor on the person behind it. */
-const bare = (record: Awaited<ReturnType<School["records"]>>[number]) =>
-  CONTACT_COLUMNS.every((column) => record[column] === null) && [record.user.email, record.user.phone, record.user.altPhone, record.user.contactPhone, record.user.pendingPhone].every((value) => value === null);
-
-/** A phone in a text, however it is written there: only its digits in a row matter. */
-const holds = (text: string, phone: string) => text.replace(/[^0-9a-z]/gi, "").includes(phone.replace(/\D/g, "").slice(2));
 
 // ── 2. The wall, in the database ────────────────────────────────────────────
 
@@ -701,10 +643,12 @@ async function desk(w: FamilyWorld, study: StudyCatalog) {
   const scanned = [await front.resolveReceptionInputAction(today.id, local(phone), "en"), await front.resolveReceptionInputAction(today.id, local(nobodys), "en"), await front.resolveReceptionInputAction(today.id, salma.studentCode, "en")];
   check("the scanner answers her number as a number nobody has, and her code as hers", json(scanned[0]).replaceAll(local(phone), "#") === json(scanned[1]).replaceAll(local(nobodys), "#") && scanned[2]!.kind === "ready", json(scanned));
   check("so does \"is this phone registered?\"", sameJson(await students.lookupPersonByPhoneAction(phone), await students.lookupPersonByPhoneAction(nobodys)));
-  const register = (firstName: string, number: string) => students.createStudentAction({}, form({ locale: "en", firstName, lastName: "Private", firstNameAr: "سلمى", lastNameAr: "خاص", phone: local(number), gradeId: study.g1, educationSystemId: study.american, mutationId: randomUUID() }));
-  const [hers, free] = [await register("Salma", phone), await register("Zeina", nobodys)];
+  const register = (firstName: string, number: string, more: Record<string, string> = {}) => students.createStudentAction({}, form({ locale: "en", firstName, lastName: "Private", firstNameAr: "سلمى", lastNameAr: "خاص", phone: local(number), gradeId: study.g1, educationSystemId: study.american, mutationId: randomUUID(), ...more }));
+  const [first, free] = [await register("Salma", phone), await register("Zeina", nobodys)];
+  check("the branch registers that number itself: it is asked whether this is the same person (ADD7)", said(first) === "samePerson" && (await s.records({ phone })).length === 0, said(first));
+  const hers = await register("Salma", phone, { samePerson: "no", samePersonPhone: phone });
   const twin = (await s.records({ phone }))[0];
-  check("the branch registers that number itself: an ordinary new student, with the very answer of a free number", said(hers) === said(free) && sameJson(Object.keys(hers).sort(), Object.keys(free).sort()) && twin?.privateAt === null, json([hers, free]));
+  check("…answered No: an ordinary new student, with the very answer of a free number", said(hers) === said(free) && sameJson(Object.keys(hers).sort(), Object.keys(free).sort()) && twin?.privateAt === null, json([hers, free]));
   const alike = await sameNameAmong(prisma, s.at.id, [salma.id, twin!.id, usual.id]);
   check("…and the branch is shown \"Same name\" on both, so it can tell", alike.has(salma.id) && alike.has(twin!.id) && !alike.has(usual.id));
   const edit = await students.updateStudentAction({}, form({ locale: "en", studentProfileId: salma.id, firstName: "Salma", lastName: "Corrected", firstNameAr: "سلمى", lastNameAr: "خاص", phone: local(nobodys), gradeId: study.g1, educationSystemId: study.american }));
@@ -919,8 +863,18 @@ try {
   await withStudyWorld(prisma, STEM, async (w, study) => {
     // One part that breaks does not hide the answers of the others.
     const only = process.argv.slice(2);
-    for (const part of [database, right, byHand, manyAtOnce, link, desk, reads, pages].filter((item) => only.length === 0 || only.includes(item.name))) {
-      await part(w, study).catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? "") : String(error)));
+    const parentPages = PARENT_FOLDERS.flatMap((folder) => sources(folder).filter((file) => file.endsWith("page.tsx")));
+    const parts: [string, (w: FamilyWorld, study: StudyCatalog) => Promise<void>][] = [
+      ...[database, right, byHand, manyAtOnce, link, desk, reads, pages].map((part): [string, typeof part] => [part.name, part]),
+      ["accounts", (w, study) => accounts(prisma, check, w, study)],
+      ["attacks", (w, study) => attacks(prisma, check, w, study)],
+      ["onlyHisPart", (w, study) => onlyHisPart(prisma, check, w, study, parentPages)],
+      ["becoming", (w, study) => becoming(prisma, check, w, study)],
+      ["together", (w, study) => together(prisma, check, w, study)],
+      ["everywhere", (w, study) => everyPlace(prisma, check, w, study)],
+    ];
+    for (const [name, part] of parts.filter(([name]) => only.length === 0 || only.includes(name))) {
+      await part(w, study).catch((error: unknown) => check(`${name} ran to its end`, false, error instanceof Error ? (error.stack ?? "") : String(error)));
     }
   });
 } catch (error) {

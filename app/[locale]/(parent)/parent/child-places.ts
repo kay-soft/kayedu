@@ -33,7 +33,7 @@ export async function childPlaces(options: ParentChildOption[], selected: Parent
   const resolved = await Promise.all(
     sameChild(options, selected).map(async (option) => {
       const [student, zone] = await Promise.all([
-        resolveChildAssessmentStudent(prisma, option.centerId, option.studentProfileId),
+        resolveChildAssessmentStudent(prisma, option.centerId, option.studentProfileId, option.onlyTeachers),
         centerTimeZone(prisma, option.centerId),
       ]);
       return student ? { option, student, zone } : null;

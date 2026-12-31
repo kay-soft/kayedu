@@ -8,7 +8,10 @@ import {
   withdrawRequestAction,
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { AddOwnStudent } from "@/components/teacher/add-own-student";
-import { OwnPhone } from "@/components/teacher/own-phone";
+import { ContactListCard } from "@/components/student-contact/contact-list-card";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
+import { TellStudentsCard } from "@/components/teacher/tell-students-card";
+import { ownStudentsToTell } from "@/lib/db/private-contact-card";
 import { ownPhonesOf } from "@/lib/db/private-contacts";
 import { bringRight } from "@/lib/db/private-right";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
@@ -57,7 +60,7 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
 import { ATTENDANCE_BADGE, attendanceDisplay } from "@/lib/attendance-rules";
-import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
+import { formatDate, formatDay, formatMoney, formatNumber, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -200,6 +203,14 @@ export default async function TeacherSessionDetailPage({
     }),
     getTranslations("BringMany"),
   ]);
+  // ADD7 (D-ADD7-12): it was cancelled or moved, and these students of theirs expected it; and who of theirs was absent.
+  const toTell = await ownStudentsToTell(prisma, { viewer: { teacherUserId: ctx.user.id }, centerId: ctx.center.id, sessionId: session.id, locale });
+  const absentOwn = closed
+    ? roster
+        .filter((row) => row.status === "ABSENT" && (ownPhones.get(row.studentProfileId)?.phone || ownPhones.get(row.studentProfileId)?.parentPhone))
+        .map((row) => ({ id: row.studentProfileId, name: row.name, studentCode: row.studentCode }))
+    : [];
+  const [tOwn, tFollowUp] = await Promise.all([getTranslations("OwnContact"), getTranslations("FollowUp")]);
   const newStudent = newStudentOptions(grades, systems, { inactive: tCommon("inactive"), none: tCommon("none") });
   const study = session.classGroup ?? session;
   const className = sessionDisplayName(locale, session);
@@ -266,6 +277,18 @@ export default async function TeacherSessionDetailPage({
         }
       />
 
+      {toTell ? <TellStudentsCard tell={toTell} studentHref={ROUTES.teacherStudent} /> : null}
+      {absentOwn.length > 0 ? (
+        <ContactListCard
+          title={tOwn("absent.title", { count: formatNumber(absentOwn.length, locale) })}
+          description={tOwn("absent.description")}
+          sessionId={session.id}
+          students={absentOwn}
+          studentHref={ROUTES.teacherStudent}
+          moreLabel={tFollowUp("more", { count: formatNumber(absentOwn.length, locale) })}
+        />
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           {before ? <BeforeSessionCard before={before} /> : null}
@@ -327,9 +350,10 @@ export default async function TeacherSessionDetailPage({
                           </p>
                         ) : null}
                       </div>
-                      <Badge variant={ATTENDANCE_BADGE[row.status]}>
-                        {tAttendance(row.status)}
-                      </Badge>
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        <Badge variant={ATTENDANCE_BADGE[row.status]}>{tAttendance(row.status)}</Badge>
+                        <OwnContactButton own={ownPhones.get(row.studentProfileId)} studentProfileId={row.studentProfileId} name={row.name} place={{ kind: "session", sessionId: session.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -362,9 +386,12 @@ export default async function TeacherSessionDetailPage({
                         </div>
                         <Badge variant="info">{tBooked("badge")}</Badge>
                       </div>
-                      {cancelAction ? (
-                        <CancelBookingButton id={student.booking.id} centerId={ctx.center.id} action={cancelAction} />
-                      ) : null}
+                      <span className="inline-flex items-center gap-1 empty:hidden">
+                        <OwnContactButton own={ownPhones.get(student.studentProfileId)} studentProfileId={student.studentProfileId} name={student.name} place={{ kind: "session", sessionId: session.id }} />
+                        {cancelAction ? (
+                          <CancelBookingButton id={student.booking.id} centerId={ctx.center.id} action={cancelAction} />
+                        ) : null}
+                      </span>
                     </li>
                     );
                   })}

@@ -4,7 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { FollowUpFilters } from "@/app/[locale]/(center)/follow-up/follow-up-filters";
 import { Pagination } from "@/components/center/pagination";
-import { PrivateContactNote, PrivateStudentBadge } from "@/components/center/private-student";
+import { PrivateApartNote, PrivateContactNote, PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton, ContactedButton } from "@/components/student-contact/contact-button";
 import { RowActions } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -20,7 +20,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { FOLLOW_UP_PAGE_SIZE, followUpClasses, followUpRows, followUpStudents } from "@/lib/db/follow-up";
-import { privateLabels } from "@/lib/db/private-label";
+import { privateStudentsAmong } from "@/lib/db/private-label";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { awayIsKnown, FOLLOW_UP_REASONS, matchesFollowUp, type FollowUpReason, type FollowUpReasonKind, type LastSeen } from "@/lib/follow-up";
@@ -83,15 +83,17 @@ export default async function FollowUpPage({
   const classId = classOptions.some((row) => row.value === classParam) ? classParam! : "";
   const teacherId = teacherOptions.some((row) => row.value === teacherParam) ? teacherParam! : "";
   const wanted = classId || teacherId ? new Set(classes.filter((row) => (!classId || row.id === classId) && (!teacherId || row.teacherId === teacherId)).map((row) => row.id)) : null;
-  const rows = everyone.filter((row) => matchesFollowUp(row, { reason, classIds: wanted }));
+  const matching = everyone.filter((row) => matchesFollowUp(row, { reason, classIds: wanted }));
+  // ADD6 (D-ADD6-4), ADD7 (D-ADD7-12): a teacher's private students are the teacher's to contact, so they come after the branch's own.
+  const privateOf = await privateStudentsAmong(prisma, centerId, matching.map((row) => row.studentProfileId), locale);
+  const apart = matching.filter((row) => privateOf.has(row.studentProfileId));
+  const rows = [...matching.filter((row) => !privateOf.has(row.studentProfileId)), ...apart];
 
   const pages = Math.max(1, Math.ceil(rows.length / FOLLOW_UP_PAGE_SIZE));
   // Contacting the last student of a page leaves it: the one before it is shown.
   const page = Math.min(parsePageParam(pageParam), pages);
   const shown = rows.slice((page - 1) * FOLLOW_UP_PAGE_SIZE, page * FOLLOW_UP_PAGE_SIZE);
   const students = new Map((await followUpStudents(prisma, centerId, shown.map((row) => row.studentProfileId))).map((row) => [row.id, row]));
-  // ADD6 (D-ADD6-4): a teacher's private student is contacted by the teacher.
-  const privateOf = await privateLabels(prisma, centerId, [...students.values()], locale);
 
   const canContact = ctxCan(ctx, "student.manage");
   const number = (value: number) => formatNumber(value, locale);
@@ -143,6 +145,8 @@ export default async function FollowUpPage({
                 <EmptyState icon={<PartyPopper />} title={t("empty")} description={t("emptyHint")} />
               )
             ) : (
+              <>
+              {apart.length > 0 ? <PrivateApartNote of={apart.map((row) => privateOf.get(row.studentProfileId)?.teachers ?? [])} /> : null}
               <ul className="flex flex-col gap-3" data-follow-up>
                 {shown.map((row) => {
                   const student = students.get(row.studentProfileId);
@@ -194,6 +198,7 @@ export default async function FollowUpPage({
                   );
                 })}
               </ul>
+              </>
             )}
             <Pagination page={page} pageSize={FOLLOW_UP_PAGE_SIZE} total={rows.length} buildHref={buildHref} />
           </ResultsRegion>

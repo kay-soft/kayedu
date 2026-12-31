@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
+import type { RecordPart } from "@/lib/db/record-part";
 import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type ScheduleStatus } from "@/lib/db/student-portal";
 import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
@@ -110,15 +111,15 @@ async function loadChildSchedule(
   studentProfileId: string,
   timeZone: string,
   locale: string,
-  { hideRoom }: { hideRoom: boolean },
+  { hideRoom, onlyTeachers }: { hideRoom: boolean; onlyTeachers: RecordPart },
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
   const now = new Date();
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
   const [schedule, booked, child, notebook] = await Promise.all([
-    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now),
-    childBookedUpcoming(prisma, centerId, studentProfileId, now).then((rows) => splitBookedSessions(rows, now)),
-    resolveChildAssessmentStudent(prisma, centerId, studentProfileId),
-    studentNotebook(prisma, centerId, studentProfileId, { now }),
+    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now, onlyTeachers),
+    childBookedUpcoming(prisma, centerId, studentProfileId, now, onlyTeachers).then((rows) => splitBookedSessions(rows, now)),
+    resolveChildAssessmentStudent(prisma, centerId, studentProfileId, onlyTeachers),
+    studentNotebook(prisma, centerId, studentProfileId, { now, part: onlyTeachers }),
   ]);
   // AA12 (T50): which sessions have homework (or a linked exam) the child can see — the row's link.
   const homeworkSessions = new Set(
@@ -144,7 +145,7 @@ async function loadChildSchedule(
       ...schedule.upcoming.map((row) => row.id),
       ...bookedSessions.map((entry) => entry.session.id),
       ...schedule.started.map((row) => row.session.id),
-    ]),
+    ], onlyTeachers),
   ]);
 
   const toUpcoming = (row: (typeof schedule.upcoming)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
@@ -294,12 +295,12 @@ export default async function ParentPage({
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
   const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
-    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace }),
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace, onlyTeachers: selected.onlyTeachers }),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
       sameChild(session.children, selected).map(async (place) => {
         const [rows, zone] = await Promise.all([
-          childPurchases(prisma, place.centerId, place.studentProfileId),
+          childPurchases(prisma, place.centerId, place.studentProfileId, place.onlyTeachers),
           centerTimeZone(prisma, place.centerId),
         ]);
         return rows.map((row) => ({ ...row, place: place.centerName, zone }));
@@ -309,7 +310,8 @@ export default async function ParentPage({
     // consent — a branch's own record, so one read per branch; never a private workspace.
     Promise.all(
       sameChild(session.children, selected)
-        .filter((place) => !place.workspace)
+        // ADD7: only a parent the child, the branch or a code brought is asked for it, never one a teacher's number did.
+        .filter((place) => !place.workspace && place.onlyTeachers === null)
         .map(async (place) => ({ place, consent: await consentForChild(prisma, place.centerId, place.studentProfileId) })),
     ),
   ]);

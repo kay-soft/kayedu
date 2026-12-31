@@ -90,6 +90,7 @@ function StudentProfileFormFields({
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      {privateOf ? <input type="hidden" name="contactHidden" value="true" /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "saved" ? (

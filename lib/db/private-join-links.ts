@@ -10,7 +10,8 @@ import { writeAuditRow } from "./audit-row.ts";
 import { notify } from "./notifications.ts";
 import { openPhoneQuestions } from "./phone-questions.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
-import { keepOwnContact } from "./private-contacts.ts";
+import { settleOwnNumbers } from "./private-contact-edit.ts";
+import { keepOwnContact, ownNumbersOf } from "./private-contacts.ts";
 import { bringRight, type BringRefusal } from "./private-right.ts";
 import { branchLeadIds } from "./request-offers.ts";
 import { claimClassSeat, isBlockedFromClass, lockClassRow } from "./reservations.ts";
@@ -323,10 +324,10 @@ export async function joinClassByLink(db: PrismaClient, input: { userId: string;
 
       const account = await tx.user.findUniqueOrThrow({ where: { id: userId } });
       const studentProfileId = at.profileId ?? (await writeLinkedPrivateRecord(tx, centerId, account, classGroup, now));
+      const own = { centerId, teacherUserId, studentProfileId };
+      const numbersBefore = await ownNumbersOf(tx, own);
       await keepOwnContact(tx, {
-        centerId,
-        teacherUserId,
-        studentProfileId,
+        ...own,
         contact: {
           firstName: account.firstName,
           lastName: account.lastName,
@@ -349,6 +350,7 @@ export async function joinClassByLink(db: PrismaClient, input: { userId: string;
       await lockClassRow(tx, centerId, classGroup.id);
       const seat = await claimClassSeat(tx, centerId, classGroup.id, studentProfileId);
       if (!seat.ok) throw new JoinRefused(seat.error === "notFound" ? "invalidLink" : seat.error);
+      await settleOwnNumbers(tx, own, numbersBefore, now);
 
       await writeAuditRow(tx, {
         centerId,

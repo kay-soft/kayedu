@@ -21,7 +21,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
  */
 export type PerformancePlace = {
   centerId: string;
-  /** The student's own profile there — the same one their schedule and assessments read. */
+  /** The student's own profile there — the same one their schedule and assessments read, with the part a parent may see (ADD7). */
   student: AssessmentStudent;
   zone: string;
   /** The place's name in the page's language, and whether it is a workspace (tagged "Private class"). */
@@ -66,9 +66,9 @@ export async function loadPerformance(db: Db, places: readonly PerformancePlace[
     places.map(async (place) => {
       const today = todayInTimezone(place.zone, now);
       const [attendance, assessments, notebook] = await Promise.all([
-        studentPastAttendance(db, place.centerId, place.student.studentProfileId, addDays(today, 1)),
+        studentPastAttendance(db, place.centerId, place.student.studentProfileId, addDays(today, 1), { part: place.student.onlyTeachers }),
         listStudentAssessments(db, place.student, now),
-        studentNotebook(db, place.centerId, place.student.studentProfileId, { now, checked: true, take: PERFORMANCE_NOTEBOOK }),
+        studentNotebook(db, place.centerId, place.student.studentProfileId, { now, checked: true, take: PERFORMANCE_NOTEBOOK, part: place.student.onlyTeachers }),
       ]);
       const sessions: PerformanceSession[] = [];
       for (const row of attendance) {

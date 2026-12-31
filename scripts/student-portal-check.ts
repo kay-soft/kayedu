@@ -2240,8 +2240,8 @@ async function checkSessionBookings(
       (await scheduleOf((await makeStudentUser("t7-nobody")).id)).length === 0,
   );
   const t7Profile = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: t7Confirmed.id } });
-  const childRows = await childBookedUpcoming(prisma, centerA.id, t7Profile.id);
-  const childFromB = await childBookedUpcoming(prisma, centerB.id, t7Profile.id);
+  const childRows = await childBookedUpcoming(prisma, centerA.id, t7Profile.id, new Date(), null);
+  const childFromB = await childBookedUpcoming(prisma, centerB.id, t7Profile.id, new Date(), null);
   check(
     "The parent portal reads the same bookings for that child at that branch, and nothing through another branch",
     childRows.length === 1 && childRows[0].bookingStatus === "CONFIRMED" && childFromB.length === 0,

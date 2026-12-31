@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
 import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
 import { addToFutureSessionAction } from "@/app/[locale]/(center)/sessions/actions";
+import { useAskNumber } from "@/components/center/center-number";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import {
@@ -168,6 +169,7 @@ export function CheckInConfirmPanel({
   const moveIds = useRef<string[]>([]);
   const [gradeChanged, setGradeChanged] = useState<GradeChanged | null>(null);
   const [pending, startTransition] = useTransition();
+  const askNumber = useAskNumber();
   const router = useRouter();
   // Y11 — the discount dialog is open: Enter and Escape are its own.
   const discountOpen = useRef(false);
@@ -238,6 +240,7 @@ export function CheckInConfirmPanel({
         }
         setError(null);
         onSaved(result, methodId);
+        askNumber(result);
       } catch {
         setWarning(null);
         setEntry(null);

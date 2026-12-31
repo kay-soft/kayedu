@@ -22,8 +22,10 @@ export type ContactActions = {
   load: (input: ContactCardInput) => Promise<ContactAnswer>;
   /** Left out where contacts are not written down: a private workspace, or no permission. */
   mark?: (state: MarkContactedState, formData: FormData) => Promise<MarkContactedState>;
-  /** Where a student's page is: this path, then "/" and their id. */
-  studentsPath: string;
+  /** Where a number is added: a student's page (this path, then "/" and their id)… */
+  studentsPath?: string;
+  /** ADD7: …or one page of the teacher's own contacts. Neither: only somebody else can add one. */
+  contactsPath?: string;
 };
 export type ContactRequest = {
   studentProfileId: string;

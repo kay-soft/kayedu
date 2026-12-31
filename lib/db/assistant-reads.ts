@@ -84,6 +84,7 @@ export async function assistantClassDetail(
         endTime: true,
         status: true,
         timezone: true,
+        scheduledStartTime: true,
         backdatedAt: true,
         closedAt: true,
         rescheduledToId: true,

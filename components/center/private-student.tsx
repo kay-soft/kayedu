@@ -34,6 +34,38 @@ export function PrivateContactNote({ teachers, className }: { teachers: readonly
   return <span className={cn("break-words", className)}>{t("contact", useTeachers(teachers))}</span>;
 }
 
+/**
+ * ADD7 (D-ADD7-12): on a list of whom to call or tell, the private students stand apart
+ * from the branch's own, under one line for each teacher (or pair): "12 are private
+ * students of Ahmed Ali. Only this teacher contacts them."
+ */
+export function PrivateApartNote({ of, className }: { of: readonly (readonly string[])[]; className?: string }) {
+  const t = useTranslations("PrivateStudent");
+  const locale = useLocale();
+  const groups = new Map<string, { teachers: readonly string[]; count: number }>();
+  for (const teachers of of) {
+    const key = teachers.join("|");
+    groups.set(key, { teachers, count: (groups.get(key)?.count ?? 0) + 1 });
+  }
+  if (groups.size === 0) return null;
+  return (
+    <div className={cn("flex flex-col gap-1 rounded-lg bg-surface-subtle p-3 text-sm text-text-secondary", className)} data-private-apart>
+      {[...groups].map(([key, group]) => (
+        <p key={key} className="flex items-start gap-2">
+          <ShieldUser className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 break-words">
+            {t("apart", {
+              count: group.count,
+              names: new Intl.ListFormat(locale, { type: "conjunction" }).format(group.teachers),
+              teachers: group.teachers.length,
+            })}
+          </span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Two active students of one grade with one name, at least one of them private (decision 4). */
 export function SameNameBadge({ className }: { className?: string }) {
   const t = useTranslations("PrivateStudent");

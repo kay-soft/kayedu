@@ -35,6 +35,12 @@ export type JoinSummary = {
    * (`lib/student-study.ts`). Like a clash it warns and never refuses.
    */
   study?: string[];
+  /**
+   * ADD7 (D-ADD7-15): the class or session is of another teacher than the one who
+   * brought this private student, so their own number goes to the branch with the
+   * request (`lib/student-number.ts`). Said before they confirm.
+   */
+  number?: string;
 };
 
 export type JoinClash = { text: string; href: string; linkLabel: string };

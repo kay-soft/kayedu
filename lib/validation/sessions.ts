@@ -20,7 +20,8 @@ import {
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
 import { payoutMethodField } from "./paid-with.ts";
-import { entryAnswerField, gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
+import { entryAnswerField, gradeDecisionField, joinAsField, moveClassIdsField, samePersonFields } from "./staff-add.ts";
+import type { SamePerson } from "./people.ts";
 import type { EntryQuestion } from "../required-entry.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
@@ -157,6 +158,7 @@ export const addNewAttendeeSchema = z.object({
   educationSystemId: optionalRef,
   /** BUG3 — the answer to "the grade or system differs"; absent until it was asked. */
   gradeDecision: gradeDecisionField,
+  ...samePersonFields,
   status: noClientStatus,
   /** Present only after the duplicate-match panel has been confirmed. */
   linkUserId: optionalRef,
@@ -612,6 +614,8 @@ export type SessionActionState = SlotConflictState & {
     | "saved"
     | "deleted"
     | "matchFound"
+    // ADD7 — "Is it the same person?" (`samePerson`).
+    | "samePerson"
     | "voided"
     | "refunded"
     | "cancelled"
@@ -632,6 +636,10 @@ export type SessionActionState = SlotConflictState & {
   /** With `offered`: until when the teacher can answer, formatted. */
   offerDeadline?: string;
   match?: SessionMatchCandidate;
+  /** ADD7 (D-ADD7-14) — the number as it was typed, and the students here it is written for. */
+  samePerson?: { phone: string; people: SamePerson[] };
+  /** ADD7 (D-ADD7-15) — a private student was enrolled with another teacher: the center may ask for a number of its own. */
+  askNumber?: { studentProfileId: string; name: string };
   /** AA6 — the students an error is about, joined for the page's language ("discountExceedsShare"). */
   errorNames?: string;
   /** AA6 — with `hasPayments`: who has paid, to void or refund first. */

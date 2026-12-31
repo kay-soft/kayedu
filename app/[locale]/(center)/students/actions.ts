@@ -21,7 +21,8 @@ import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
 import { WRITE_TRANSACTION_OPTIONS, runInTransaction } from "@/lib/db/session-lifecycle";
 import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
 import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
-import { enrolStudent, newStudentStudyWarning } from "@/lib/db/staff-add";
+import { giveBranchContact, samePersonStep, sameStudentHere } from "@/lib/db/private-ends";
+import { enrolStudent, newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
 import { registerStudentOnce, studentOfForm, writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
@@ -31,6 +32,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
 import { formatDate } from "@/lib/format";
+import { centreTimeZone } from "@/lib/scheduling";
 import { redirect } from "@/lib/i18n/navigation";
 import { limitValue } from "@/lib/limits";
 import { normalizePhone } from "@/lib/phone";
@@ -41,6 +43,7 @@ import { staffConsentSchema } from "@/lib/validation/guardian-consent";
 import {
   gradePromotionConfirmSchema,
   gradePromotionUndoSchema,
+  giveContactSchema,
   newNumberSchema,
   studentActionSchema,
   studentActiveSchema,
@@ -219,6 +222,8 @@ export async function createStudentAction(
     linkUserId,
     classGroupId,
     gradeDecision,
+    samePerson,
+    samePersonPhone,
     mutationId,
   } = parsed.data;
   const centerId = scope.ctx.center.id;
@@ -264,6 +269,28 @@ export async function createStudentAction(
     contact,
   );
   if (resolution.kind === "rateLimited") return { error: "rateLimited" };
+
+  // ADD7 (D-ADD7-14): a teacher typed this very number for a student here. Asked about a
+  // complete form only, on the lookup limit just spent, and before any other question.
+  const same = await samePersonStep(prisma, { centerId, locale, phone, samePerson, samePersonPhone });
+  if (same.kind === "ask") return { status: "samePerson", samePerson: same.samePerson };
+  if (same.kind === "same") {
+    const { studentProfileId } = same;
+    const inClass = classGroup && (await scope.db.enrollments.findExisting(classGroup.id, studentProfileId));
+    if (classGroup && !inClass && gradeDecision !== "continue") {
+      const place = { kind: "class" as const, id: classGroup.id };
+      const about = { centerId, locale, studentProfileId, target: classGroup, targetKind: "class" as const, place };
+      const gradeWarning = await studyQuestion(prisma, { ...about, reader: "branch", timeZone: centreTimeZone(scope.ctx.settings) });
+      if (gradeWarning) return { error: "gradeMismatch", gradeWarning };
+    }
+    const parent = { parentFirstName, parentLastName, parentFirstNameAr, parentLastNameAr, parentPhone, parentAltPhone };
+    const kept = await sameStudentHere(prisma, { centerId, actorUserId: scope.ctx.user.id, studentProfileId, contact: { phone, altPhone, email, ...parent } });
+    if (!kept.ok) return { error: kept.error };
+    revalidateStudentDetail(locale, studentProfileId);
+    revalidateStudentPrintables(locale, studentProfileId);
+    revalidateStudentList(locale);
+    return place(studentProfileId);
+  }
 
   // Two different people carry these details — merging identities is a manual,
   // audited admin action (docs/02 §3), not something this form decides.
@@ -384,6 +411,7 @@ export async function updateStudentAction(
     parentPhone,
     parentAltPhone,
     phoneChange,
+    contactHidden,
   } = parsed.data;
 
   const student = await scope.db.students.findDetailById(studentProfileId);
@@ -391,7 +419,7 @@ export async function updateStudentAction(
   // ADD6 (D-ADD6-3): of a teacher's private student the branch corrects the names, the
   // grade and the system. The form has no other field, so a contact here is a direct call.
   const typedContact = [email, phone, altPhone, parentFirstName, parentLastName, parentFirstNameAr, parentLastNameAr, parentPhone, parentAltPhone].some(Boolean);
-  if (student.privateAt && typedContact) return { error: "privateStudent" };
+  if ((student.privateAt || contactHidden) && typedContact) return { error: "privateStudent" };
 
   const [grade, system, perHour] = await Promise.all([
     resolveGrade(scope.db, gradeId, student.gradeId),
@@ -410,6 +438,16 @@ export async function updateStudentAction(
   // GO3 (D-GO3-5): the phone first, by its own rule (lib/db/student-phone.ts) —
   // refused or still to be asked about, nothing of this form is saved.
   const phoneChanged = await prisma.$transaction(async (tx) => {
+    // ADD7 (D-ADD7-13): the form of a private student has the names, the grade and the
+    // system. What it does not show it does not clear, also when the branch got a contact
+    // of its own while the page was open.
+    if (contactHidden) {
+      await tx.studentProfile.updateMany({
+        where: scopedWhere(scope.ctx.center.id, { id: student.id }),
+        data: { firstName, lastName, firstNameAr, lastNameAr, gradeId: grade.id, educationSystemId: system.id },
+      });
+      return { ok: true as const };
+    }
     const changed = await changeStudentPhone(tx, {
       centerId: scope.ctx.center.id,
       studentProfileId: student.id,
@@ -452,6 +490,33 @@ export async function updateStudentAction(
 
   revalidateStudentDetail(locale, student.id);
   revalidateStudentPrintables(locale, student.id);
+  revalidateStudentList(locale);
+  return { status: "saved" };
+}
+
+/**
+ * ADD7 (D-ADD7-13): the student or a parent gave **the branch** a phone or an email, and
+ * staff type it on a teacher's private student. The student is the branch's own from then
+ * on (`giveBranchContact`). The answer never says whether it is the teacher's number.
+ */
+export async function giveContactAction(
+  _state: PeopleActionState,
+  formData: FormData,
+): Promise<PeopleActionState> {
+  const scope = await studentScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = giveContactSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, studentProfileId, given: _given, ...contact } = parsed.data;
+
+  const gave = await giveBranchContact(prisma, { centerId: scope.ctx.center.id, studentProfileId, actorUserId: scope.ctx.user.id, contact });
+  if (!gave.ok) return { error: gave.error };
+  // Somebody else added one while this window was open: the page shows it, and nothing was changed.
+  if (!gave.ended) return { error: "contactThere" };
+  revalidateStudentDetail(locale, studentProfileId);
+  revalidateStudentPrintables(locale, studentProfileId);
   revalidateStudentList(locale);
   return { status: "saved" };
 }

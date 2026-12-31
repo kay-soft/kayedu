@@ -7,6 +7,8 @@ import { RemoveFromClass } from "@/app/[locale]/(teacher)/teacher/students/[id]/
 import { EmptyState } from "@/components/shared/empty-state";
 import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
+import { ContactButton } from "@/components/student-contact/contact-button";
+import { LinkButton } from "@/components/shared/link-button";
 import { OwnContactCard } from "@/components/teacher/own-contact-card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -78,6 +80,7 @@ export default async function TeacherStudentDetailPage({
   const tAttendance = await getTranslations("Sessions.attendance");
   const tCommon = await getTranslations("Settings.common");
   const tFacts = await getTranslations("StudentFacts");
+  const tOwn = await getTranslations("OwnContact");
   // AA9 (T1, D-AA9-2): no phone in the teacher's view.
   const facts = studentFacts(locale, student, { withPhone: false });
   // ADD6: what they have themselves for this student, from their own copy.
@@ -151,7 +154,17 @@ export default async function TeacherStudentDetailPage({
         </Card>
 
         <div className="flex flex-col gap-6">
-          <OwnContactCard contact={ownContact} />
+          <OwnContactCard
+            contact={ownContact}
+            action={
+              <>
+                <ContactButton studentProfileId={student.id} name={localDisplayName(student, student.user, locale)} className="w-full sm:w-auto" />
+                <LinkButton href={ROUTES.teacherPrivateStudents({ q: student.studentCode })} className="w-full sm:w-auto">
+                  {tOwn("edit")}
+                </LinkButton>
+              </>
+            }
+          />
           <Card>
             <CardHeader>
               <CardTitle>{t("classes.title")}</CardTitle>

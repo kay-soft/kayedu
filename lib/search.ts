@@ -185,6 +185,38 @@ export function studentSearchWhere(
   };
 }
 
+/** What the one file that reads those contacts puts in its `where` (lib/db/private-contacts.ts). */
+type OwnContactSearch = {
+  AND?: OwnContactSearch[];
+  OR?: OwnContactSearch[];
+  id?: { in: string[] };
+  nameSearch?: { contains: string };
+  email?: { contains: string; mode: "insensitive" };
+  studentProfile?: { studentCode: { startsWith: string } };
+} & Partial<Record<"phone" | "altPhone" | "parentPhone" | "parentAltPhone", { contains: string }>>;
+
+/**
+ * ADD7 — a teacher's own list of their private students: the names and numbers they
+ * typed themselves, and the student's code.
+ */
+export function ownContactSearchWhere(query: string): OwnContactSearch | undefined {
+  const parsed = parseSearch(query);
+  if (parsed.kind === "empty") return undefined;
+  if (parsed.kind === "nothing") return NOBODY;
+  if (parsed.kind === "email") return { email: { contains: parsed.email, mode: "insensitive" } };
+  return {
+    AND: parsed.words.map((word): OwnContactSearch => {
+      if (word.kind === "name") return { nameSearch: nameStarts(word.starts) };
+      const phone = word.phone ? { contains: word.phone } : null;
+      const or: OwnContactSearch[] = [
+        ...(word.code ? [{ studentProfile: { studentCode: { startsWith: word.code } } }] : []),
+        ...(phone ? [{ phone }, { altPhone: phone }, { parentPhone: phone }, { parentAltPhone: phone }] : []),
+      ];
+      return or.length > 0 ? { OR: or } : NOBODY;
+    }),
+  };
+}
+
 /**
  * BUG5 (D-BUG5-2) — a **whole** student code or a **whole** phone number, typed
  * alone: what a teacher may find a student of the branch by, who may not browse

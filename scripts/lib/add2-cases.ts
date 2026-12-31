@@ -152,7 +152,7 @@ async function tools(prisma: PrismaClient, w: FamilyWorld) {
   };
   /** The student starts it and, unless told otherwise, hands it in, at this moment. */
   const hand = async (room: Room, record: Student, assessmentId: string, when: Date, finish = true) => {
-    const student = await resolveChildAssessmentStudent(prisma, room.at.id, record.id);
+    const student = await resolveChildAssessmentStudent(prisma, room.at.id, record.id, null);
     const started = student && (await startAttempt(prisma, student, assessmentId, when));
     if (!student || !started?.ok) throw new Error(`fixture: attempt ${json(started)}`);
     const { id: questionId, options } = await prisma.assessmentQuestion.findFirstOrThrow({ where: { assessmentId, position: 0 }, select: { id: true, options: { where: { isCorrect: true } } } });
@@ -850,7 +850,7 @@ export async function noticeSourceCases(prisma: PrismaClient, check: Check): Pro
   const writers = [...sources("lib"), ...sources("app")].filter((path) => new RegExp(`kind: "(${kinds})"`).test(code(path)));
   check("ADD2: only the two modules that ask `openParentsOf` write a parent's notice at its event", sameJson(writers.sort(), ["lib/db/notifications.ts", "lib/db/parent-notices.ts"]) && writers.every((path) => /openParentsOf\(/.test(code(path))), writers.join(", "));
   const rule = access.slice(access.indexOf("export async function openParentsOf"));
-  check("ADD2: who is told is `opensRecord`'s answer, on one branch's records", /scopedWhere\(centerId, \{/.test(rule) && /openLinksOf\(record\)/.test(rule) && /openedAt\(/.test(rule) && /if \(!opensRecord\(link, record, row\)\) return null;/.test(access));
+  check("ADD2: who is told is `opensRecord`'s answer, on one branch's records", /scopedWhere\(centerId, \{/.test(rule) && /openLinksOf\(record\)/.test(rule) && /openedForTeacher\(link, record, rowOf\(record, link\.parentUserId\), event\.teacherUserId\)/.test(rule) && /if \(!opensWhole\(link, record, row\)\) return null;/.test(access) && /const way = link\.status === "ACTIVE" && !row\?\.removedAt \? /.test(access));
   check("ADD2: the bell's children are `activeChildLinks`, the one read of them", /childRecordsOf\(await childLinksOnce\(userId\)\)/.test(code("lib/notifications/reach.ts")) && /childLinksOnce = cache\(\(parentUserId: string\) => activeChildLinks\(prisma, parentUserId\)\)/.test(code("lib/auth/tenant.ts")));
   const action = code("app/[locale]/account/family-actions.ts").split("export async function saveParentTopicsAction")[1]!.split("\nexport ")[0]!;
   check("ADD2: the switches change the signed-in person's own row and take no id from the page", /setParentTopics\(prisma, user\.id, on\)/.test(action) && !/userId|parentUserId/.test(action) && !/[iI]d:/.test(code("lib/validation/parents.ts").split("parentTopicsSchema")[1]!.split("});")[0]!));

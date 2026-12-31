@@ -25,7 +25,7 @@ import {
 import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
 import { enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { movedNote, runGradeStep } from "@/lib/staff-add-step";
+import { askNumberAfter, movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { RoomSetError } from "@/lib/db/room-sets";
 import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
@@ -880,7 +880,7 @@ export async function enrollStudentAction(
   }
 
   revalidateClassDetail(locale, classGroupId);
-  return { status: "created", ...changed };
+  return { status: "created", ...changed, ...(await askNumberAfter(scope.ctx, { studentProfileId, classGroupId, locale })) };
 }
 
 export async function removeEnrollmentAction(

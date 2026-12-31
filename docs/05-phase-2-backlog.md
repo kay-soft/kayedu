@@ -924,6 +924,16 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 97. One combined record when the same person is there twice under two numbers (ADD7)
+
+**What it is.** A branch has two records of one student: one with the number it typed, one that a teacher brought with another number (a mother's phone and a father's). **Same name** shows on both, and staff want one record with both histories.
+
+**Why deferred.** The founder's decision in the ADD7 prompt. "Is it the same person?" asks before a second record is made, and only when the number is the same. Joining two records that both have attendance, payments, exams and parents has to say, for each of them, which one stays, and frozen money must not be touched. Until then staff use one record and deactivate the other.
+
+**Depends on.** Decisions: which code and name stay, what happens when both were in one session or one exam, whose account and parents remain, and whether it can be undone. Also what a teacher whose private student it was is shown (D-ADD7-17: nothing).
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

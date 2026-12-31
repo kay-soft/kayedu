@@ -10,6 +10,7 @@ import {
   type ContactAudience,
   type ContactFacts,
   type ContactLocale,
+  type ContactPeople,
   type ContactTopic,
   type ContactWords,
   type InBoth,
@@ -70,10 +71,16 @@ export type ContactCard = {
   messages: { id: string; topic: ContactTopic; about: string | null; text: Record<ContactAudience, InBoth> }[];
 };
 
-export type ContactInput = FollowUpScope & {
+/** What the ready messages are worked out from. */
+export type ReadyInput = FollowUpScope & {
   studentProfileId: string;
   place: ContactPlace;
   locale: ContactLocale;
+  /** ADD7 (D-ADD7-11): a teacher writes to their own student: their classes and sessions alone. */
+  onlyTeacherId?: string;
+};
+
+export type ContactInput = ReadyInput & {
   /** Who is writing: the branch, or a private workspace's teacher. */
   sender: InBoth;
   words: Record<ContactLocale, ContactWords>;
@@ -103,13 +110,18 @@ export async function contactCard(db: Db, input: ContactInput): Promise<ContactC
     name: localDisplayName(student, student.user, locale),
     numbers,
     parentUsesApp: family !== null && openLinksOf(family).length > 0,
-    messages: [...facts, { facts: { topic: "own" as const }, about: null }].map(({ facts: about, about: place }, index) => ({
-      id: `${index}`,
-      topic: about.topic,
-      about: place,
-      text: Object.fromEntries(CONTACT_AUDIENCES.map((to) => [to, inBoth((language) => contactMessage(about, people, to, language, words[language]))])) as Record<ContactAudience, InBoth>,
-    })),
+    messages: cardMessages(facts, people, words),
   };
+}
+
+/** The ready messages, best first, and "Write your own" after them. */
+export function cardMessages(facts: readonly Ready[], people: ContactPeople, words: Record<ContactLocale, ContactWords>): ContactCard["messages"] {
+  return [...facts, { facts: { topic: "own" as const }, about: null }].map(({ facts: about, about: place }, index) => ({
+    id: `${index}`,
+    topic: about.topic,
+    about: place,
+    text: Object.fromEntries(CONTACT_AUDIENCES.map((to) => [to, inBoth((language) => contactMessage(about, people, to, language, words[language]))])) as Record<ContactAudience, InBoth>,
+  }));
 }
 
 type RecordPhones = { phone: string | null; altPhone: string | null; parentPhone: string | null; parentAltPhone: string | null };
@@ -128,7 +140,7 @@ export function contactNumbers(record: RecordPhones): ContactCard["numbers"] {
   return found;
 }
 
-type Ready = { facts: Exclude<ContactFacts, { topic: "own" }>; about: string | null };
+export type Ready = { facts: Exclude<ContactFacts, { topic: "own" }>; about: string | null };
 const subjectOf = (session: SessionLabelSource): InBoth =>
   inBoth((locale) => {
     const name = sessionLabelParts(locale, session).subjectName ?? sessionDisplayName(locale, session);
@@ -136,7 +148,7 @@ const subjectOf = (session: SessionLabelSource): InBoth =>
   });
 
 /** What there is to say, best first, for the place Contact was pressed from. */
-async function readyFacts(db: Db, input: ContactInput, studentUserId: string): Promise<Ready[]> {
+export async function readyFacts(db: Db, input: ReadyInput, studentUserId: string): Promise<Ready[]> {
   const { place } = input;
   if (place.kind === "request") return [];
   if (place.kind === "report") return [{ facts: { topic: "report", from: dayMarker(place.from), to: dayMarker(place.to) }, about: null }];
@@ -145,18 +157,22 @@ async function readyFacts(db: Db, input: ContactInput, studentUserId: string): P
 }
 
 /** From Follow up, the Students list, the student's page and a class: the reasons that hold now, and an absence at the last session. */
-async function standingFacts(db: Db, input: ContactInput, onlyClassId: string | null): Promise<Ready[]> {
-  const { centerId, locale, studentProfileId, zone } = input;
+async function standingFacts(db: Db, input: ReadyInput, onlyClassId: string | null): Promise<Ready[]> {
+  const { centerId, locale, studentProfileId, zone, onlyTeacherId } = input;
   const standing = await followUpOf(db, input, studentProfileId);
   if (!standing) return [];
-  const here = (row: { classGroupId: string }) => !onlyClassId || row.classGroupId === onlyClassId;
+  const theirs = onlyTeacherId
+    ? new Set((await db.classGroup.findMany({ where: scopedWhere(centerId, { id: { in: standing.classIds }, teacherId: onlyTeacherId }), select: { id: true } })).map((row) => row.id))
+    : null;
+  const here = (row: { classGroupId: string }) => (!onlyClassId || row.classGroupId === onlyClassId) && (theirs === null || theirs.has(row.classGroupId));
   // Absent once: the last session of a class, and nothing in a row yet.
   const once = standing.misses
     .filter(here)
     .filter((row) => absencesInARow(row.misses.map((session) => ({ attendanceStatus: "ABSENT" as const, session })), row.activeSince, zone) === 1)
     .map((row) => ({ classGroupId: row.classGroupId, session: row.misses[0]! }))
     .sort((a, b) => b.session.date.getTime() - a.session.date.getTime());
-  const reasons = standing.reasons.filter((reason) => reason.kind === "away" || here(reason));
+  // "Away" counts every class of the branch, so it is the branch's to say (D-ADD7-11).
+  const reasons = standing.reasons.filter((reason) => (reason.kind === "away" ? theirs === null : here(reason)));
   const classIds = [...new Set([...reasons, ...once].map((row) => row.classGroupId))];
   const classes = classIds.length
     ? await db.classGroup.findMany({ where: scopedWhere(centerId, { id: { in: classIds } }), select: { ...sessionLabelSelect(centerId).classGroup.select, id: true } })
@@ -226,13 +242,19 @@ async function changeOf(db: Db, centerId: string, session: ChangeRow, zone: stri
 }
 
 /** From a session: what happened to it, or what this student did there. */
-async function sessionFacts(db: Db, input: ContactInput, sessionId: string, studentUserId: string): Promise<Ready[]> {
-  const { centerId, floor, zone, now, studentProfileId } = input;
+async function sessionFacts(db: Db, input: ReadyInput, sessionId: string, studentUserId: string): Promise<Ready[]> {
+  const { centerId, floor, zone, now, studentProfileId, onlyTeacherId } = input;
+  const label = sessionLabelSelect(centerId);
   const session = await db.session.findFirst({
-    where: scopedWhere(centerId, { id: sessionId, ...(floor ? { date: { gte: floor } } : {}) }),
+    where: scopedWhere(centerId, {
+      id: sessionId,
+      ...(floor ? { date: { gte: floor } } : {}),
+      ...(onlyTeacherId ? { OR: [{ teacherId: onlyTeacherId }, { classGroup: { teacherId: onlyTeacherId } }] } : {}),
+    }),
     select: {
       ...CHANGE_SELECT,
-      ...sessionLabelSelect(centerId),
+      ...label,
+      classGroup: { select: { ...label.classGroup.select, teacherId: true } },
       attendees: { where: { studentProfileId }, select: { attendanceStatus: true, isDropIn: true, notLetIn: true } },
       bookings: { where: { studentId: studentUserId, status: "CONFIRMED" }, select: { id: true } },
     },
@@ -251,7 +273,9 @@ async function sessionFacts(db: Db, input: ContactInput, sessionId: string, stud
   if (row && attendanceDisplay(row, session.closedAt !== null) === "ABSENT") {
     // ADD5 (D-ADD5-8): they came. "Was absent" would be wrong, and it is no absence in a row.
     if (row.notLetIn) return [{ facts: { topic: "notLetIn", ...slot, type: row.notLetIn }, about: null }];
-    const absent = session.classGroupId ? (await followUpOf(db, input, studentProfileId))?.misses.find((item) => item.classGroupId === session.classGroupId) : undefined;
+    // In a row: in the class, which a stand-in for one session does not know.
+    const theirClass = !onlyTeacherId || session.classGroup?.teacherId === onlyTeacherId;
+    const absent = session.classGroupId && theirClass ? (await followUpOf(db, input, studentProfileId))?.misses.find((item) => item.classGroupId === session.classGroupId) : undefined;
     // "The last 2 sessions" is said from the last one they missed; from an older session, that session alone.
     const latest = absent?.misses[0];
     const count = absent ? absencesInARow(absent.misses.map((session) => ({ attendanceStatus: "ABSENT" as const, session })), absent.activeSince, zone) : 0;

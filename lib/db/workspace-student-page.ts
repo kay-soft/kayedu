@@ -77,7 +77,7 @@ export async function workspaceStudentPage(
     classesWithTeacher(db, centerId, ownerUserId, studentProfileId),
     studentSessionsWithTeacher(db, centerId, ownerUserId, studentProfileId, floor),
     paymentsOf(db, centerId, studentProfileId, floor),
-    childPurchases(db, centerId, studentProfileId),
+    childPurchases(db, centerId, studentProfileId, null),
     assessmentsOf(db, { centerId, studentProfileId, zone, floor }, now),
   ]);
   return {
@@ -96,7 +96,7 @@ async function assessmentsOf(
   { centerId, studentProfileId, zone, floor }: { centerId: string; studentProfileId: string; zone: string; floor: Date | null },
   now: Date,
 ): Promise<WorkspaceStudentAssessment[]> {
-  const taker = await resolveChildAssessmentStudent(db, centerId, studentProfileId);
+  const taker = await resolveChildAssessmentStudent(db, centerId, studentProfileId, null);
   if (!taker) return [];
   // First: it finalises what is due, so the attempts below are read as they stand now.
   const items = (await listStudentAssessments(db, taker, now)).filter(

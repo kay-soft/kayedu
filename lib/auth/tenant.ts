@@ -33,6 +33,7 @@ import { onboardingPath } from "@/lib/auth/onboarding";
 import { loadPermissionGrants } from "@/lib/db/permissions";
 import { liveSupportSession, type LiveSupportSession } from "@/lib/db/support-sessions";
 import { activeChildLinks, childNameOf } from "@/lib/db/parents";
+import type { RecordPart } from "@/lib/db/record-part";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { studentWorkspaceProfiles } from "@/lib/db/workspace-students";
 import { redirect } from "@/lib/i18n/navigation";
@@ -569,6 +570,8 @@ export type ParentChildOption = {
   childName: string;
   /** AA9 (T49): a premium teacher's workspace, not a branch — its classes are private, and no money is shown. */
   workspace: boolean;
+  /** ADD7 (D-ADD7-4): null, the whole record; else only these teachers' classes and sessions of it. Every read takes it. */
+  onlyTeachers: RecordPart;
 };
 
 /** One linked child, whether or not they are at a branch yet. */
@@ -608,6 +611,7 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
         studentProfileId: profile.id,
         childName: localDisplayName(profile, link.studentUser, locale),
         workspace: profile.center.kind === "PERSONAL",
+        onlyTeachers: profile.onlyTeachers,
       })),
     ),
     linked: links.map((link) => ({

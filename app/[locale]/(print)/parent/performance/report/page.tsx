@@ -32,6 +32,7 @@ export default async function ParentReportPage({ searchParams }: { searchParams:
       backHref={`${ROUTES.parentPerformance}?child=${record.studentProfileId}`}
       backLabel={t("backToPerformance")}
       studentProfileId={record.studentProfileId}
+      onlyTeachers={record.onlyTeachers}
       forStaff={null}
     />
   );

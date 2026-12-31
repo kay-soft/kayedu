@@ -125,7 +125,8 @@ export async function confirmConsentAsParent(
     const links = await activeChildLinks(tx, input.parentUserId);
     const child = links
       .flatMap((link) => link.studentUser.studentProfiles)
-      .find((profile) => profile.id === input.studentProfileId && profile.center.kind === "BRANCH");
+      // ADD7 (D-ADD7-4): a consent is the branch's own record, so never from a parent who is here through a teacher's number only.
+      .find((profile) => profile.id === input.studentProfileId && profile.center.kind === "BRANCH" && profile.onlyTeachers === null);
     if (!child) return { ok: false, error: "notFound" };
     const centerId = child.center.id;
     const row = await lockRecord(tx, centerId, child.id);

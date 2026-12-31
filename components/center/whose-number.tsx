@@ -6,14 +6,18 @@ import { useTranslations } from "next-intl";
 import { FormMessage } from "@/components/shared/form-message";
 import { Radio } from "@/components/ui/radio";
 
+export type WhoseNumberKey = "question" | "sameStudent" | "sameStudentHint" | "wrongPerson" | "wrongPersonHint" | "pickOne";
+
 /**
  * "Whose is the new number?" (GO3, D-GO3-5) — the two answers, each saying what
  * it does, posted as `phoneChange`. Shown under the phone once the server
  * answered `askWhose`: on a branch's student page and, since BUG8, on a
- * workspace's.
+ * workspace's. `text` (ADD7): a teacher's own contact has its own words — every new number is
+ * asked about there, and they say when "Wrong person" reaches the branch.
  */
-export function WhoseNumber() {
-  const t = useTranslations("Students.phoneChange");
+export function WhoseNumber({ text }: { text?: (key: WhoseNumberKey) => string }) {
+  const tBranch = useTranslations("Students.phoneChange");
+  const t = text ?? tBranch;
   const [choice, setChoice] = useState<"sameStudent" | "wrongPerson" | null>(null);
 
   return (
@@ -34,7 +38,7 @@ export function WhoseNumber() {
             />
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium text-text-primary">{t(answer)}</span>
-              <span className="text-xs text-text-secondary">{t(`${answer}Hint`)}</span>
+              <span className="text-xs text-text-secondary">{t(`${answer}Hint` as const)}</span>
             </span>
           </label>
         ))}

@@ -77,7 +77,7 @@ export default async function ParentAssessmentsPage({
   const notebook = (
     await Promise.all(
       places.map(async ({ option, student }) => {
-        const items = await studentNotebook(prisma, option.centerId, student.studentProfileId, { now });
+        const items = await studentNotebook(prisma, option.centerId, student.studentProfileId, { now, part: option.onlyTeachers });
         return (sessionFilter ? notebookOf(items, sessionFilter) : items).map(
           (item): NotebookRow => ({ ...item, place: option.centerName, privateLabel: option.workspace ? tPrivate("privateClass") : null }),
         );

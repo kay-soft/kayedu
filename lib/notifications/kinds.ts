@@ -529,6 +529,20 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.teacherClass(payload.classGroupId),
   },
+  // ADD7 (D-ADD7-12): a session with private students of this teacher's was
+  // cancelled or moved. The branch has no number for them, so their teacher tells
+  // them: it opens their own list, with the ready messages for that session.
+  OWN_STUDENTS_SESSION_CANCELLED: {
+    ids: ["sessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherPrivateStudents({ tell: payload.sessionId }),
+  },
+  // The same session twice = its hours changed, as for the student.
+  OWN_STUDENTS_SESSION_MOVED: {
+    ids: ["sessionId", "newSessionId"],
+    audience: "relation",
+    href: (payload) => ROUTES.teacherPrivateStudents({ tell: payload.sessionId }),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** A parent page, at the child the notice is about. */
@@ -801,6 +815,10 @@ export const dedupeKeys = {
   childSessionCancelled: (sessionId: string, studentProfileId: string) => `child-session-cancelled:${sessionId}:${studentProfileId}`,
   childSessionMoved: (sessionId: string, studentProfileId: string) => `child-session-moved:${sessionId}:${studentProfileId}`,
   childSessionHours: (sessionId: string, studentProfileId: string, at: Date) => `child-session-hours:${sessionId}:${studentProfileId}:${at.getTime()}`,
+  // ADD7: one per session for the teacher whose private students it reaches, and one per change of its hours.
+  ownStudentsCancelled: (sessionId: string) => `own-students-cancelled:${sessionId}`,
+  ownStudentsMoved: (sessionId: string) => `own-students-moved:${sessionId}`,
+  ownStudentsHours: (sessionId: string, at: Date) => `own-students-hours:${sessionId}:${at.getTime()}`,
   childHomeworkMissed: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-missed:${studentProfileId}`,
   childResult: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-result:${studentProfileId}`,
   // …and one per homework or exam for its teacher.

@@ -3,12 +3,13 @@ import type { Prisma, PrismaClient, SessionKind } from "@prisma/client";
 // Relative imports on purpose — `npm run check:notifications` runs this module
 // outside the Next.js runtime.
 import { assessmentClosesAt, hasClosed, joinedAfterClose, sessionInstant, studentScoreVisible } from "../assessments.ts";
-import { CHILD_COMPUTED_KINDS, CHILD_RECHECKED_KINDS, dedupeKeys, isIdsOnlyPayload } from "../notifications/kinds.ts";
+import { CHILD_COMPUTED_KINDS, CHILD_KINDS, CHILD_RECHECKED_KINDS, dedupeKeys, isIdsOnlyPayload } from "../notifications/kinds.ts";
 import { parentLookback } from "../notifications/parent-topics.ts";
 import { isOptionalSession } from "../session-kinds.ts";
 import { CHECKED_IN_STATUSES } from "./assessment-audience.ts";
-import { openParentsOf, openedAt, rowOf, type AccessRow } from "./family-access.ts";
+import { openParentsOf, openedAt, openedForTeacher, rowOf, type AccessRow } from "./family-access.ts";
 import { notify, type NotificationInput } from "./notify.ts";
+import { assessmentPart, sessionPart, teacherOfSession, type RecordPart } from "./record-part.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -47,7 +48,7 @@ const ACTIVE = "ACTIVE" as const;
  */
 export async function notifyChildrenAbsent(
   tx: Tx,
-  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date; startTime: string; endTime: string },
+  session: { id: string; centerId: string; classGroupId: string | null; teacherId: string; kind: SessionKind; date: Date; startTime: string; endTime: string },
   timeZone: string,
   now: Date = new Date(),
 ): Promise<number> {
@@ -56,7 +57,8 @@ export async function notifyChildrenAbsent(
   const ended = sessionInstant(session, "end", timeZone);
   if (ended < parentLookback(now)) return 0;
   const absent = { attendees: { some: { sessionId, attendanceStatus: "ABSENT" as const, isDropIn: false } } };
-  const parents = await openParentsOf(tx, centerId, absent, "absent", ended);
+  const classGroup = await tx.classGroup.findFirst({ where: scopedWhere(centerId, { id: session.classGroupId }), select: { teacherId: true } });
+  const parents = await openParentsOf(tx, centerId, absent, "absent", { at: ended, teacherUserId: teacherOfSession({ ...session, classGroup }) });
   return notify(
     tx,
     parents.map(({ parentUserId, studentProfileId }) => ({
@@ -80,12 +82,11 @@ export async function notifyNotebookNotDone(
 ): Promise<number> {
   const { centerId, homeworkId, studentProfileIds } = tick;
   if (studentProfileIds.length === 0) return 0;
-  const parents = await openParentsOf(tx, centerId, { id: { in: [...studentProfileIds] } }, "homework", now);
-  if (parents.length === 0) return 0;
-  const { sessionId } = await tx.notebookHomework.findFirstOrThrow({
+  const { sessionId, session } = await tx.notebookHomework.findFirstOrThrow({
     where: scopedWhere(centerId, { id: homeworkId }),
-    select: { sessionId: true },
+    select: { sessionId: true, session: { select: { teacherId: true, classGroup: { select: { teacherId: true } } } } },
   });
+  const parents = await openParentsOf(tx, centerId, { id: { in: [...studentProfileIds] } }, "homework", { at: now, teacherUserId: teacherOfSession(session) });
   return notify(
     tx,
     parents.map(({ parentUserId, studentProfileId }) => ({
@@ -110,6 +111,7 @@ function childAssessmentSelect(studentProfileIds: readonly string[]) {
     windowEnd: true,
     deadline: true,
     showScore: true,
+    teacherMembership: { select: { userId: true } },
     classGroup: { select: { active: true, enrollments: { where: { ...mine, status: ACTIVE }, select: { studentProfileId: true, enrolledAt: true } } } },
     examSession: { select: { attendees: { where: { ...mine, attendanceStatus: { in: CHECKED_IN_STATUSES } }, select: { studentProfileId: true } } } },
     attempts: {
@@ -190,8 +192,11 @@ const COULD_HOLD: Record<ComputedKind, (studentProfileId: string, from: Date, no
 
 // ── The bell ────────────────────────────────────────────────────────────────
 
-/** One record the reader's link opens now, and since when. */
-export type ChildRecord = { centerId: string; studentProfileId: string; openedAt: Date };
+/**
+ * One record the reader's link opens now, and since when — or, of a record that is
+ * open through a teacher's number (ADD7), that teacher's part of it.
+ */
+export type ChildRecord = { centerId: string; studentProfileId: string; openedAt: Date; onlyTeachers: RecordPart };
 
 /** What `activeChildLinks` answers, as much of it as is asked here. */
 type OpenLink = Parameters<typeof openedAt>[0] & {
@@ -205,8 +210,15 @@ type OpenLink = Parameters<typeof openedAt>[0] & {
 export function childRecordsOf(links: readonly OpenLink[]): ChildRecord[] {
   return links.flatMap((link) =>
     link.studentUser.studentProfiles.flatMap((record) => {
-      const since = openedAt(link, record, rowOf(record, link.parentUserId));
-      return since ? [{ centerId: record.centerId, studentProfileId: record.id, openedAt: since }] : [];
+      const row = rowOf(record, link.parentUserId);
+      const one = (since: Date | null, onlyTeachers: RecordPart) =>
+        since ? [{ centerId: record.centerId, studentProfileId: record.id, openedAt: since, onlyTeachers }] : [];
+      const teachers = row && !row.removedAt ? row.teacherWays.map((way) => way.teacherUserId) : [];
+      // The whole, and beside it a teacher's part that was open before it.
+      return [
+        ...one(openedAt(link, record, row), null),
+        ...teachers.flatMap((teacher) => one(openedForTeacher(link, record, row, teacher), [teacher])),
+      ];
     }),
   );
 }
@@ -269,7 +281,7 @@ export async function syncChildNotices(
       const rows = await db.assessment.findMany({
         where: scopedWhere(centerId, {
           status: "PUBLISHED" as const,
-          OR: questions.map((ask) => ({ id: { notIn: ask.told }, ...COULD_HOLD[ask.kind](ask.studentProfileId, ask.from, now) })),
+          OR: questions.map((ask) => ({ id: { notIn: ask.told }, ...COULD_HOLD[ask.kind](ask.studentProfileId, ask.from, now), AND: assessmentPart(ask.onlyTeachers) })),
         }),
         select: childAssessmentSelect(questions.map((ask) => ask.studentProfileId)),
         orderBy: { id: "asc" },
@@ -279,6 +291,7 @@ export async function syncChildNotices(
         questions.flatMap((ask): NotificationInput[] => {
           const at = RULES[ask.kind].holdsSince(row, ask.studentProfileId, now);
           if (!at || at < ask.from || ask.told.includes(row.id)) return [];
+          if (ask.onlyTeachers && !ask.onlyTeachers.includes(row.teacherMembership.userId)) return [];
           return [
             {
               userId,
@@ -302,6 +315,10 @@ export async function syncChildNotices(
  * done" now, for as long as the notice is unread. Hidden, never deleted. Whether
  * the record is open at all is `visibleWhere`'s; an absence and a changed
  * session stay as they were told.
+ *
+ * ADD7 (D-ADD7-6): of a record that is open to them in part, a notice about another
+ * teacher's session, homework or exam is hidden as well, read or not: they were told
+ * of it while they could see everything.
  */
 export async function hiddenChildNoticeIds(
   db: Db,
@@ -349,5 +366,43 @@ export async function hiddenChildNoticeIds(
       });
     }),
   );
-  return perBranch.flat().map((notice) => notice.id);
+  const outside = await outsidePart(db, userId, records, options);
+  return [...new Set([...perBranch.flat().map((notice) => notice.id), ...outside])];
+}
+
+/** The notices about a record open in part whose session or assessment is outside that part. Nothing is asked when every record is open whole. */
+async function outsidePart(db: Db, userId: string, records: readonly ChildRecord[], options: { unreadOnly?: boolean }): Promise<string[]> {
+  const whole = new Set(records.filter((record) => record.onlyTeachers === null).map((record) => record.studentProfileId));
+  const parts = new Map<string, { centerId: string; teachers: string[] }>();
+  for (const { centerId, studentProfileId, onlyTeachers } of records) {
+    if (!onlyTeachers || whole.has(studentProfileId)) continue;
+    parts.set(studentProfileId, { centerId, teachers: [...(parts.get(studentProfileId)?.teachers ?? []), ...onlyTeachers] });
+  }
+  const hidden = await Promise.all(
+    [...parts].map(async ([studentProfileId, { centerId, teachers }]) => {
+      const rows = await db.notification.findMany({
+        where: {
+          userId, centerId, dismissedAt: null, kind: { in: [...CHILD_KINDS] },
+          payload: { path: ["studentProfileId"], equals: studentProfileId },
+          ...(options.unreadOnly ? { readAt: null } : {}),
+        },
+        select: { id: true, payload: true },
+      });
+      const idsOf = (key: "sessionId" | "assessmentId") => [...new Set(rows.flatMap((row) => (row.payload as Record<string, string>)[key] ?? []))];
+      const [sessions, assessments] = await Promise.all([
+        idsOf("sessionId").length > 0
+          ? db.session.findMany({ where: scopedWhere(centerId, { id: { in: idsOf("sessionId") }, AND: sessionPart(teachers) }), select: { id: true } })
+          : [],
+        idsOf("assessmentId").length > 0
+          ? db.assessment.findMany({ where: scopedWhere(centerId, { id: { in: idsOf("assessmentId") }, AND: assessmentPart(teachers) }), select: { id: true } })
+          : [],
+      ]);
+      const inside = new Set([...sessions, ...assessments].map((row) => row.id));
+      return rows.flatMap((row) => {
+        const payload = row.payload as Record<string, string>;
+        return inside.has(payload.sessionId ?? payload.assessmentId) ? [] : [row.id];
+      });
+    }),
+  );
+  return hidden.flat();
 }

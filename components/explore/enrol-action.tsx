@@ -9,6 +9,7 @@ import type { PublicClass } from "@/lib/db/public-catalog";
 import { buildJoinSummary } from "@/lib/join-summary";
 import type { SeatStatus } from "@/lib/capacity";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 import { cn } from "@/lib/utils";
 import { sessionLabelParts } from "@/lib/session-label";
@@ -53,7 +54,7 @@ export async function EnrolAction({
   seats: SeatStatus;
   returnPath: string;
   /** The class being joined — what the confirmation states. */
-  item: Pick<PublicClass, "subject" | "grade" | "educationSystem" | "teacherName" | "price" | "schedules" | "startDate" | "endDate">;
+  item: Pick<PublicClass, "subject" | "grade" | "educationSystem" | "teacherUserId" | "teacherName" | "price" | "schedules" | "startDate" | "endDate">;
   branchLabel: string;
   /** Reopen the confirmation (a guest's sign-in intent came back). */
   openJoin?: boolean;
@@ -84,13 +85,13 @@ export async function EnrolAction({
       endDate: item.endDate,
     });
     // BUG3 (note 12): Explore asks the signed-in student the same question as Discover.
-    const study = await joinStudy(centerId, item, "class");
+    const [study, number] = await Promise.all([joinStudy(centerId, item, "class"), joinNumber(centerId, item.teacherUserId)]);
     return (
       <ReserveButton
         centerId={centerId}
         classGroupId={classId}
         requiresConfirmation={requiresConfirmation}
-        summary={{ ...summary, study }}
+        summary={{ ...summary, study, number }}
         defaultOpen={openJoin}
       />
     );

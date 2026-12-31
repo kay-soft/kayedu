@@ -41,7 +41,7 @@ import {
 import { isOptionalSession } from "@/lib/session-kinds";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
-import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
+import { askNumberAfter, movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
 import { NO_STUDY, type GradeChanged } from "@/lib/grade-warning";
 import { entryAbout } from "@/lib/required-entry";
 import { formatClockTime, formatDate } from "@/lib/format";
@@ -535,6 +535,7 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
       attendanceStatus: result.attendee.attendanceStatus,
       added: "enrolledCheckedIn",
       ...changed,
+      ...(await askNumberAfter(ctx, { studentProfileId, classGroupId: session.classGroupId, locale })),
       ...(await describeSessionSales(prisma, centerId, result.workbooks)),
     };
   }

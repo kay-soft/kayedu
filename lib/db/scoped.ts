@@ -436,6 +436,17 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         });
       },
 
+      /** ADD7: the ids of a filtered list, in its own order, for "Select all" — never more than `take`. */
+      idsOf: (where: Prisma.StudentProfileWhereInput, take: number) =>
+        prisma.studentProfile
+          .findMany({
+            where: scopedWhere(centerId, where),
+            orderBy: [{ active: "desc" }, { studentCode: "asc" }],
+            select: { id: true },
+            take,
+          })
+          .then((rows) => rows.map((row) => row.id)),
+
       /** AA14 (U1): every match of a query as light rows, ordered — for a list merged across branches. */
       matches: (args: { query: string; options?: StudentSearchOptions; where?: Prisma.StudentProfileWhereInput }) =>
         studentMatches(prisma, centerId, { ...args, locale: ctx.locale }),
@@ -1237,6 +1248,39 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               },
             },
             _count: { select: { enrollments: { where: { status: "ACTIVE" } } } },
+          },
+        }),
+
+      /** ADD7 (decision 8) — the Students page's Teacher and Class filters: every class by name and teacher, the active first. */
+      listForFilter: () =>
+        prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          orderBy: [{ active: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            active: true,
+            teacherId: true,
+            subject: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            grade: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            educationSystem: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
           },
         }),
 

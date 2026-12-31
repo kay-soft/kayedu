@@ -4,12 +4,15 @@ import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { SamePersonLine } from "@/components/center/same-person";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Radio } from "@/components/ui/radio";
+import type { SamePerson } from "@/lib/validation/people";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +35,7 @@ type Kind = "students" | "teachers" | "private";
 /** Where a teacher's own students go: posted with the file, and checked again there. */
 type PrivatePlace = { centerId: string; classId: string };
 type Issue = { row: number; name: string; column: string; message: string; params?: Record<string, string | number> };
+type Question = { row: number; name: string; people: SamePerson[] };
 type Preview = {
   status: "preview";
   fingerprint: string;
@@ -39,12 +43,14 @@ type Preview = {
   valid: { row: number; name: string; link: boolean; differs?: { file: string; account: string }[] }[];
   errors: Issue[];
   duplicates: Issue[];
+  /** ADD7: rows whose phone a teacher typed for a student here: answered here, or not imported. */
+  questions?: Question[];
   /** ADD6: how many are in another grade or education system than the class. */
   otherStudy?: number;
 };
 type Done = {
   status: "done";
-  created: { row: number; name: string; linked: boolean; code?: string }[];
+  created: { row: number; name: string; linked: boolean; same?: boolean; code?: string }[];
   failed: { row: number; name: string; message: string }[];
   skipped: number;
 };
@@ -104,6 +110,7 @@ function PeopleImportDialog({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
 
   const endpoint = place ? "/api/private-students-import" : `/api/people-import/${kind}`;
   const template = place ? `${endpoint}?${new URLSearchParams({ center: place.centerId, class: place.classId, locale })}` : `${endpoint}?locale=${locale}`;
@@ -125,7 +132,10 @@ function PeopleImportDialog({
         body.set("centerId", place.centerId);
         body.set("classId", place.classId);
       }
-      if (mode === "import" && preview) body.set("fingerprint", preview.fingerprint);
+      if (mode === "import" && preview) {
+        body.set("fingerprint", preview.fingerprint);
+        body.set("answers", JSON.stringify(answers));
+      }
       const response = await fetch(endpoint, { method: "POST", body });
       const answer = (await response.json().catch(() => ({ error: "generic" }))) as Answer;
       if ("error" in answer) {
@@ -137,8 +147,10 @@ function PeopleImportDialog({
         if (answer.error === "fileChanged") setPreview(null);
         return;
       }
-      if (answer.status === "preview") setPreview(answer);
-      else {
+      if (answer.status === "preview") {
+        setAnswers({});
+        setPreview(answer);
+      } else {
         setDone(answer);
         router.refresh();
       }
@@ -173,7 +185,7 @@ function PeopleImportDialog({
               row: row.row,
               name: row.name,
               detail: row.code ? t("codeIs", { code: row.code }) : null,
-              badge: row.linked ? t("linkedBadge") : null,
+              badge: row.linked ? t("linkedBadge") : row.same ? t("sameBadge") : null,
             }))}
           />
           {done.failed.length > 0 ? (
@@ -191,7 +203,8 @@ function PeopleImportDialog({
     );
   }
 
-  const importable = preview?.valid.length ?? 0;
+  const questions = preview?.questions ?? [];
+  const importable = (preview?.valid.length ?? 0) + questions.filter((question) => answers[question.row]).length;
   return (
     <DialogShell
       open={open}
@@ -253,8 +266,24 @@ function PeopleImportDialog({
               })}
             </FormMessage>
             {preview.otherStudy ? <FormMessage tone="warning">{t("private.otherStudy", { count: preview.otherStudy })}</FormMessage> : null}
+            {questions.length > 0 ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-text-primary">{t("questionsTitle", { count: questions.length })}</h3>
+                <p className="text-sm text-text-secondary">{t("questionsHint")}</p>
+                <ul className="flex flex-col gap-2">
+                  {questions.map((question) => (
+                    <QuestionRow
+                      key={question.row}
+                      question={question}
+                      answer={answers[question.row]}
+                      onAnswer={(value) => setAnswers((current) => ({ ...current, [question.row]: value }))}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <RowList
-              title={t("validTitle", { count: importable })}
+              title={t("validTitle", { count: preview.valid.length })}
               rows={preview.valid.map((row) => ({
                 key: `v-${row.row}`,
                 row: row.row,
@@ -296,6 +325,44 @@ function PeopleImportDialog({
         ) : null}
       </div>
     </DialogShell>
+  );
+}
+
+/** ADD7 — "This number is already a student here: Sara, code 1023. Is it the same person?", for one row. */
+function QuestionRow({ question, answer, onAnswer }: { question: Question; answer?: string; onAnswer: (value: string) => void }) {
+  const t = useTranslations("PeopleImport");
+  const tSame = useTranslations("PrivateStudent.same");
+  const choices = [
+    ...question.people.map((person) => ({
+      value: person.studentProfileId,
+      label: question.people.length > 1 ? tSame("yesNamed", { name: person.name, code: person.code }) : tSame("yes"),
+    })),
+    { value: "no", label: tSame("no") },
+  ];
+  return (
+    <li className="rounded-lg border border-info/30 p-3">
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="contents">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-xs font-medium text-text-secondary tabular-nums">{t("rowLabel", { row: question.row })}</span>
+            <span className="min-w-0 text-sm font-medium break-words text-text-primary" dir="auto">
+              {question.name}
+            </span>
+          </span>
+          <span className="text-sm break-words text-text-secondary">
+            <SamePersonLine people={question.people} />
+          </span>
+        </legend>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:gap-x-5">
+          {choices.map((choice) => (
+            <label key={choice.value} className="flex min-h-11 items-center gap-2 text-sm text-text-primary md:min-h-10">
+              <Radio name={`same-${question.row}`} value={choice.value} checked={answer === choice.value} onChange={() => onAnswer(choice.value)} className="size-4 shrink-0 accent-brand" />
+              {choice.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </li>
   );
 }
 

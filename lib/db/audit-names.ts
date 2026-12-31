@@ -14,6 +14,7 @@ import { branchName, orgName } from "../branch-name.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabelWithSelection } from "../catalog.ts";
 import { expenseCategoryLabel } from "../expense-category.ts";
 import { formatDay, formatMoney, formatTime } from "../format.ts";
+import { namedToBranch, onceIsPrivate } from "./family-access.ts";
 import { displayName, localDisplayName, PERSON_NAME_SELECT, type PersonNameFields } from "../person-name.ts";
 import { ROUTES } from "../routes.ts";
 import { sessionDisplayName, sessionLabelSelect, classDisplayName, type ClassLabelSource, type SessionLabelSource } from "../session-label.ts";
@@ -136,7 +137,7 @@ export async function loadAuditNames(
   };
 
   const catalog = { select: { nameAr: true, nameEn: true, selections: { where: { centerId: centerId ?? "" }, select: CATALOG_OVERRIDE_SELECT, take: 1 } } };
-  const student = { select: { id: true, userId: true, privateAt: true, ...PERSON_NAME_SELECT, user: NAMED } } as const;
+  const student = { select: { id: true, userId: true, ...PERSON_NAME_SELECT, user: NAMED } } as const;
   type StudentRow = PersonNameFields & { id: string; userId: string; user: PersonNameFields };
   const studentName = (row: StudentRow): AuditName => ({
     label: localDisplayName(row, row.user, locale),
@@ -265,16 +266,19 @@ export async function loadAuditNames(
         where: { id: { in: list }, ...(centerId ? { studentUser: { studentProfiles: { some: { centerId } } } } : {}) },
         select: {
           id: true,
+          parentUserId: true,
           parentUser: NAMED,
           studentUser: { select: { ...PERSON_NAME_SELECT, id: true, studentProfiles: { where: { ...mine }, select: student.select, take: 1 } } },
         },
       }),
-    ).then((rows) => {
+    ).then(async (rows) => {
+      const once = centerId ? await onceIsPrivate(db, centerId, rows.flatMap((row) => row.studentUser.studentProfiles[0]?.id ?? [])) : null;
       for (const row of rows) {
         const record = row.studentUser.studentProfiles[0];
         const child = centerId && record ? studentName(record) : { label: displayName(row.studentUser, locale), href: account(row.studentUser.id) };
-        // ADD6 (D-ADD6-3): the parent of a teacher's private student is not named to the branch.
-        const parent = centerId && record?.privateAt ? word("nameNotShown") : displayName(row.parentUser, locale);
+        // ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): a parent the branch does not know by name is not named to it.
+        const privately = record && once?.get(record.id);
+        const parent = privately && !namedToBranch(privately, row.parentUserId) ? word("nameNotShown") : displayName(row.parentUser, locale);
         put("familyLink", row.id, { ...child, parts: { parent } });
       }
     }),

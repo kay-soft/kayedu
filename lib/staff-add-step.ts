@@ -1,6 +1,7 @@
 import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
 import { addClashes, type AddPlace } from "@/lib/db/add-clashes";
 import { prisma } from "@/lib/db/client";
+import { numberToAskFor, type NumberToAsk } from "@/lib/db/private-ends";
 import {
   changeStudentGradeHere,
   describeClashWarning,
@@ -143,6 +144,17 @@ export async function runGradeStep(
       ? { name: layers.firstName, askAccount: result.accountGradeId !== targetGradeId }
       : null,
   };
+}
+
+/**
+ * ADD7 (D-ADD7-15) — after staff enrolled somebody: whether to ask for a number now. Only
+ * for a teacher's private student in a class of another teacher, and only of staff who may
+ * write it down. The enrolment itself gives the branch no number.
+ */
+export async function askNumberAfter(ctx: TenantContext, params: { studentProfileId: string; classGroupId: string; locale: string }): Promise<{ askNumber?: NumberToAsk }> {
+  if (!ctxCan(ctx, "student.manage")) return {};
+  const askNumber = await numberToAskFor(prisma, { centerId: ctx.center.id, ...params });
+  return askNumber ? { askNumber } : {};
 }
 
 /** Z4 — after a move committed with its add: the same hint as a change, plus how many classes they left. */

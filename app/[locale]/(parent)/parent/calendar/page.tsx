@@ -78,8 +78,8 @@ export default async function ParentCalendarPage({
   const selectedDay = parseCalendarDay(rawParams.day, month, today);
 
   const [rows, booked] = await Promise.all([
-    studentCalendarMonth(prisma, selected.centerId, selected.studentProfileId, range, today),
-    childBookedUpcoming(prisma, selected.centerId, selected.studentProfileId, now),
+    studentCalendarMonth(prisma, selected.centerId, selected.studentProfileId, range, today, selected.onlyTeachers),
+    childBookedUpcoming(prisma, selected.centerId, selected.studentProfileId, now, selected.onlyTeachers),
   ]);
   const enrolledIds = new Set(rows.map((row) => row.sessionId));
   const payments = await childSessionPayments(
@@ -87,6 +87,7 @@ export default async function ParentCalendarPage({
     selected.centerId,
     selected.studentProfileId,
     rows.map((row) => row.sessionId),
+    selected.onlyTeachers,
   );
   const entries = [...rows, ...bookedCalendarEntries(booked, range, enrolledIds)].map((row) => {
     const payment = payments.get(row.sessionId);

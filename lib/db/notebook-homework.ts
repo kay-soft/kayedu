@@ -24,6 +24,7 @@ import { assistantMayAt } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyNotebookNotDone } from "./parent-notices.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { sessionPartSql, type RecordPart } from "./record-part.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { resolveWorkspaceAccess, workspaceCan } from "./workspaces.ts";
@@ -573,6 +574,8 @@ export async function studentNotebook(
     take?: number;
     /** ADD4: what was checked in these days, all of it: by the day of the session that checks it, or — while that one is still ahead — the day it was given. */
     within?: { from: Date; to: Date; today: Date };
+    /** ADD7: read by a parent who may see only these teachers' classes of the record. */
+    part?: RecordPart;
   },
 ): Promise<NotebookItem[]> {
   const { now, sessionId, checked, within } = options;
@@ -601,6 +604,7 @@ export async function studentNotebook(
     LEFT JOIN "CenterCatalogSelection" gx ON gx."centerId" = h."centerId" AND gx."kind" = 'GRADE' AND gx."gradeId" = gr."id"
     LEFT JOIN "CenterCatalogSelection" yx ON yx."centerId" = h."centerId" AND yx."kind" = 'EDUCATION_SYSTEM' AND yx."educationSystemId" = sy."id"
     WHERE h."centerId" = ${centerId} AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL
+      AND ${sessionPartSql(options.part, Prisma.raw("s"), Prisma.raw("c"))}
       AND (m."id" IS NOT NULL ${checked ? Prisma.empty : Prisma.sql`OR e."status" = 'ACTIVE'`})
       ${sessionId ? Prisma.sql`AND (s."id" = ${sessionId} OR n."id" = ${sessionId})` : Prisma.empty}
       ${within ? Prisma.sql`AND (CASE WHEN n."date" <= ${dateKey(within.today)}::date THEN n."date" ELSE s."date" END) BETWEEN ${dateKey(within.from)}::date AND ${dateKey(within.to)}::date` : Prisma.empty}

@@ -464,6 +464,8 @@ export type ClassActionState = SlotConflictState & {
   gradeWarning?: GradeWarning;
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
   gradeChanged?: GradeChanged;
+  /** ADD7 (D-ADD7-15) — a private student was enrolled with another teacher: the center may ask for a number of its own. */
+  askNumber?: { studentProfileId: string; name: string };
   /** R6 — field errors of the new teacher's own fields (keys under `People.errors`). */
   teacherFieldErrors?: Record<string, string>;
   sessions?: {

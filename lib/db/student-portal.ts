@@ -25,6 +25,7 @@ import {
 } from "../scheduling.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE, discoverableBy } from "./platform.ts";
+import { classPart, sessionPart, type RecordPart } from "./record-part.ts";
 import { BOOKABLE_NOW_SELECT, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -333,9 +334,9 @@ export async function studentUpcomingSessions(
   centerId: string,
   studentProfileId: string,
   fromDate: Date,
-  options: { toDate?: Date; includeCancelled?: boolean; known?: ScheduleBasis } = {},
+  options: { toDate?: Date; includeCancelled?: boolean; known?: ScheduleBasis; part?: RecordPart } = {},
 ) {
-  const { enrolments, centreZone } = options.known ?? (await scheduleBasis(db, centerId, studentProfileId));
+  const { enrolments, centreZone } = options.known ?? (await scheduleBasis(db, centerId, studentProfileId, options.part));
   if (enrolments.length === 0) return [];
   const byClass = new Map(enrolments.map((row) => [row.classGroupId, row]));
   const rows = await db.session.findMany({
@@ -345,6 +346,7 @@ export async function studentUpcomingSessions(
       // U2 — a session rescheduled away is off the schedule; its replacement is on it.
       ...NOT_MOVED_SESSION,
       classGroup: { active: true },
+      AND: sessionPart(options.part),
       OR: enrolments.map((row) => ({
         classGroupId: row.classGroupId,
         date: { gte: addDays(startOfUtcDay(row.activeSince), -1) },
@@ -363,15 +365,15 @@ export async function studentUpcomingSessions(
 /** What every schedule read asks first. `studentScheduleAt` asks once and reads twice with it (ADD1). */
 type ScheduleBasis = { enrolments: { classGroupId: string; status: EnrollmentStatus; activeSince: Date }[]; centreZone: string };
 
-const activeEnrolments = (db: Db, centerId: string, studentProfileId: string) =>
+const activeEnrolments = (db: Db, centerId: string, studentProfileId: string, part: RecordPart | undefined) =>
   db.enrollment.findMany({
-    where: scopedWhere(centerId, { studentProfileId, status: ACTIVE_ENROLLMENT, classGroup: { active: true } }),
+    where: scopedWhere(centerId, { studentProfileId, status: ACTIVE_ENROLLMENT, classGroup: { active: true, ...classPart(part) } }),
     select: { classGroupId: true, status: true, activeSince: true },
   });
 
-async function scheduleBasis(db: Db, centerId: string, studentProfileId: string): Promise<ScheduleBasis> {
+async function scheduleBasis(db: Db, centerId: string, studentProfileId: string, part: RecordPart | undefined): Promise<ScheduleBasis> {
   const [enrolments, settings] = await Promise.all([
-    activeEnrolments(db, centerId, studentProfileId),
+    activeEnrolments(db, centerId, studentProfileId, part),
     db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
   return { enrolments, centreZone: settings?.timezone ?? DEFAULT_TIMEZONE };
@@ -412,6 +414,7 @@ async function bookedUpcoming(
   db: Db,
   bookingWhere: Prisma.SessionBookingWhereInput,
   now: Date,
+  part?: RecordPart,
 ): Promise<BookedUpcomingSession[]> {
   const rows = await db.sessionBooking.findMany({
     where: {
@@ -424,7 +427,7 @@ async function bookedUpcoming(
       OR: [{ center: ACCESSIBLE_CENTER }, { center: LIVE_WORKSPACE }],
       // Bookings across branches: a floor safe in any frozen zone; each row
       // is then judged in its own session's zone below.
-      session: { status: "SCHEDULED", closedAt: null, rescheduledToId: null, date: { gte: earliestTodayAnywhere(now) } },
+      session: { status: "SCHEDULED", closedAt: null, rescheduledToId: null, date: { gte: earliestTodayAnywhere(now) }, AND: sessionPart(part) },
     },
     orderBy: [{ session: { date: "asc" } }, { session: { startTime: "asc" } }],
     take: 100,
@@ -478,12 +481,13 @@ export function studentBookedUpcoming(db: Db, studentUserId: string, now: Date =
   return bookedUpcoming(db, { studentId: studentUserId }, now);
 }
 
-/** The same read for one child at one branch — the parent portal's mirror. */
-export function childBookedUpcoming(db: Db, centerId: string, studentProfileId: string, now: Date = new Date()) {
+/** The same read for one child at one branch — the parent portal's mirror, of the part the parent may see. */
+export function childBookedUpcoming(db: Db, centerId: string, studentProfileId: string, now: Date, part: RecordPart) {
   return bookedUpcoming(
     db,
     scopedWhere(centerId, { student: { studentProfiles: { some: { id: studentProfileId, centerId } } } }),
     now,
+    part,
   );
 }
 
@@ -500,12 +504,12 @@ export function studentPastAttendance(
   studentProfileId: string,
   uptoDate: Date,
   // U7: the calendar's month start — a bounded read of the same rows.
-  options: { fromDate?: Date } = {},
+  options: { fromDate?: Date; part?: RecordPart } = {},
 ) {
   return db.sessionAttendee.findMany({
     where: scopedWhere(centerId, {
       studentProfileId,
-      session: { date: options.fromDate ? { gte: options.fromDate, lt: uptoDate } : { lt: uptoDate } },
+      session: { date: options.fromDate ? { gte: options.fromDate, lt: uptoDate } : { lt: uptoDate }, AND: sessionPart(options.part) },
       // T5 — a drop-in's ABSENT row is a "never really came" record, not a
       // past session (lib/attendance-rules.ts).
       ...EXCLUDE_DROP_IN_NO_SHOWS,
@@ -579,10 +583,11 @@ export async function studentCalendarMonth(
   studentProfileId: string,
   range: { start: Date; end: Date },
   today: Date,
+  part?: RecordPart,
 ): Promise<StudentCalendarEntry[]> {
   const [enrolled, attended] = await Promise.all([
-    studentUpcomingSessions(db, centerId, studentProfileId, range.start, { toDate: range.end, includeCancelled: true }),
-    studentPastAttendance(db, centerId, studentProfileId, addDays(range.end, 1), { fromDate: range.start }),
+    studentUpcomingSessions(db, centerId, studentProfileId, range.start, { toDate: range.end, includeCancelled: true, part }),
+    studentPastAttendance(db, centerId, studentProfileId, addDays(range.end, 1), { fromDate: range.start, part }),
   ]);
 
   const bySession = new Map<string, StudentCalendarEntry>();
@@ -714,6 +719,9 @@ export type StartedScheduleEntry = {
  *   recorded (or only a live session's "not arrived"). A live one is flagged
  *   for "Now". Never missing from both lists.
  * Booked single sessions are the caller's (`splitBookedSessions`).
+ *
+ * ADD7: `part` is a parent's, when they may see only one teacher's classes and
+ * sessions of the record (lib/db/record-part.ts); the student's own page has none.
  */
 export async function studentScheduleAt(
   db: Db,
@@ -721,14 +729,15 @@ export async function studentScheduleAt(
   studentProfileId: string,
   centreZone: string,
   now: Date,
+  part?: RecordPart,
 ): Promise<{ upcoming: ScheduleSessionRow[]; started: StartedScheduleEntry[] }> {
   const today = todayInTimezone(centreZone, now);
-  const known = { enrolments: await activeEnrolments(db, centerId, studentProfileId), centreZone };
+  const known = { enrolments: await activeEnrolments(db, centerId, studentProfileId, part), centreZone };
   // Two bounded reads, so the lookback never eats into the upcoming list's 100 rows.
   const [recent, fromToday, history] = await Promise.all([
-    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1), known }),
-    studentUpcomingSessions(db, centerId, studentProfileId, today, { known }),
-    studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1)),
+    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1), known, part }),
+    studentUpcomingSessions(db, centerId, studentProfileId, today, { known, part }),
+    studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1), { part }),
   ]);
   const enrolled = [...recent, ...fromToday];
   const rowBySession = new Map(history.map((row) => [row.sessionId, row]));

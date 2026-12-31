@@ -18,7 +18,10 @@ export type PhoneQuestionView = {
   branch: string;
   /** BUG8 (D-BUG8-1): a teacher's private classes, and whose they are. */
   workspace: boolean;
+  /** ADD7: at a center, set when the number is one a teacher typed for their private student. */
   teacher: string | null;
+  /** ADD7: that teacher's classes the student is in there. */
+  classes: string[];
   person: string;
   /** "Is this you?" — **That's me** is an answer. */
   forMe: boolean;
@@ -61,7 +64,7 @@ function QuestionRow({ question }: { question: PhoneQuestionView }) {
   const [yes, confirming] = usePhoneRecordsAnswer(thatsMeAction);
   const [mine, linking] = usePhoneRecordsAnswer(myChildAction);
   const [no, refusing] = usePhoneRecordsAnswer(notMeAction);
-  const place = question.workspace ? "workspace" : "center";
+  const place = question.workspace ? "workspace" : question.teacher ? "both" : "center";
   const pending = confirming || linking || refusing;
   const fields = { locale, recordId: question.recordId };
   const refusal = {
@@ -84,6 +87,10 @@ function QuestionRow({ question }: { question: PhoneQuestionView }) {
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm break-words text-text-secondary">
             {question.teacher ? t("privateWith", { teacher: question.teacher }) : null}
             <Badge variant="neutral">{t("privateClass")}</Badge>
+          </p>
+        ) : question.teacher ? (
+          <p className="mt-0.5 text-sm break-words text-text-secondary">
+            {[t("privateWith", { teacher: question.teacher }), ...question.classes].join(" · ")}
           </p>
         ) : null}
         <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm break-words text-text-secondary">

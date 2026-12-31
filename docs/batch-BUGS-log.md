@@ -30,6 +30,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | FIX2 | `docs/FINISH-batch.md`, FIX2 | Hard limits on WhatsApp codes behind one gate; the day's codes, notices and **Stop all codes** for KayEdu; the robot check before every code; the parent's report reads the whole last month | `20270111090000_fix2_code_limits` (**on dev before staging, by mistake**: see the section) | The limits of D-GO2-2, Cloudflare down, and the window for this one report (all allowed); one count, 8 → 9 admin actions | done |
 | ADD5 | `docs/FINISH-batch.md`, ADD5 | **Required to enter the next session**: a switch on a class's online homework and exams; whoever did not do it is pointed out at check-in, with Let in anyway and Not let in; the teacher sees the numbers and the names; an absence after "not let in" says why everywhere | `20270112090000_add5_required_to_enter` | "Nothing changes once a student has started" (except this switch), "branch staff read nothing about an exam" (the title, and done or not) and the parent's "was absent" (all allowed); one count, 2 → 3 | done |
 | ADD6 | `docs/FINISH-batch.md`, ADD6 | A premium teacher brings **their own private students** to a branch that allows it: by hand, from their lists, from Excel or by a link. The branch gets a name, a grade and a system, never a phone, an email or a parent, and works with them as with any other student. **Not on `main` without ADD7** | `20270113090000_add6_private_students` | The five the prompt names (all allowed); the count of request lists, 4 → 5 | done |
+| ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate waits for approval | done |
 
 ## Needs your approval
 
@@ -1714,7 +1715,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 
 ## ADD6 — A teacher's private students, part 1: the wall
 
-- Status: done, and committed on `dev` as you asked. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.**
+- Status: done, and committed on `dev` as you asked. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.** *(ADD7 is done, below: review point 5 is closed by it.)*
 - Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
 
 | Decision | Before ADD6 | Built now | What to look at |
@@ -1782,3 +1783,82 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   4. **500 at once** are written one after another, in one request. On Vercel a request has a time limit. Whoever was added stays added and pressing again adds the rest; no student is added twice.
   5. **Until ADD7**: the teacher has no list of their private students and no Contact button for them, "Is this you?" is not asked by the teacher's number, and a private student who joins another teacher's class stays private.
   6. **Before the merge**: a new production database needs the migration before the code. The site on Vercel uses dev, which has it. Its older code cannot read the three new notices or the new request, so don't ask, allow or bring students with this code on the dev database until this is deployed.
+
+## ADD7 — A teacher's private students, part 2: accounts, contact, and becoming the center's
+
+- Status: done. Staged on `dev`, **not committed** (you asked for ADD6's commit and for ADD7 to start). **ADD6 and ADD7 are one feature: they go to `main` together.**
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD7 | Built now | What to look at |
+|---|---|---|---|
+| 1, 2. The accounts | The teacher's number asked nobody | It asks "Is this you?" and "Is this your child?" about that one record, with the branch, the teacher and the classes | Manual checks 1 and 2 |
+| 3. The limit | | Only while everything on the record is that teacher's, now or once, on the locked record. A parent who came that way sees that teacher's part alone | "The risk that stays" below; manual check 2 |
+| 4. After a link | "Linked" | The same everywhere, also after the student becomes the center's by a typed number; nothing offers the record in "Send it to your centers?" | `check:private-students` |
+| 5. Contact | Nobody had a button | The teacher, and the assistant with "See students' phone numbers"; the branch sees these students apart; a notice when the branch cancels or moves a session | Manual checks 3 and 4 |
+| 6. Becoming the center's | Never | Three ways, each with a contact the center gets itself. The app never copies or compares | Manual checks 5 to 7 |
+| 7. The teacher is not told | | No notice, label, word or answer changes. Two teachers and an assistant read word for word the same before and after | Manual check 5 |
+| 8. The Students page | One student at a time | Filters Teacher, Class, Private students; Remove from class, Deactivate, Delete, up to 500 | Manual check 8 |
+| 9. My private students | | A page for the teacher: search, edit, Excel, delete. It stays theirs | Manual check 9 |
+| 10. The test that matters most | A few pages | Every page, print, Excel, search, notice and action, for 12 visitors, and all 109 tables | "The big test" below |
+| 11. Said honestly | Partly | Where the teacher asks, where they add, on their list, and on the Privacy page | Manual check 10 |
+
+- **The risk that stays, and how it is undone.** A teacher types a phone of their own as the student's, makes a student account with it and answers "That's me" before the student does. While everything on the record is theirs, the app believes the number. They see the student's side of their own classes, nothing else; and nothing of another teacher, because once the student joins anybody else that number asks nobody.
+  - **What the branch sees:** "Linked" on the student's page, for a student who says they have no account.
+  - **The branch undoes it:** the student's page → Account → **Unlink**. That login leaves with its own number and is not asked again. Then **Add the student's number**, with the number the student gives. From then on only the center's number asks, and the real owner is asked "Is this you?".
+  - **KayEdu undoes it:** the admin sees which account is linked, with its phone and email, on the account's page. It can suspend that account or take the number off it, and do the branch's Unlink in support mode.
+- What changed:
+  - **The student** is asked "Is this you?" as for a center's own number. If they later ask for a class or a session of another teacher there, the confirmation says that their phone and email go to the branch.
+  - **The parent** of a private student sees that teacher's classes, sessions, payments, homework and results on every page. They see the rest when the branch writes their number, prints a code, or the student invites them.
+  - **The teacher:** Contact beside each private student; Absent and Tell your private students; a notice when the branch cancels, moves or changes the hours of such a session; **My private students**.
+  - **The assistant** has Contact with "See students' phone numbers", and no list and no file.
+  - **The branch:** **Add the student's number** on a private student; "Is it the same person?" when a new student's phone is one a teacher typed; private students last on Follow up, Absent and Tell the students; the filters and many-at-once actions.
+- Decisions taken (D-ADD7-1 to -24, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD7-3.** When two private teachers brought the same student, neither one's number links anybody. Everything on the record is not one teacher's then.
+  2. **D-ADD7-8.** When the teacher says "Wrong person", the answer is always "Saved", whether or not the account was taken off. A different answer would tell them that the student has something elsewhere at the branch. The window says beforehand when it works.
+  3. **D-ADD7-9.** After staff type a number, the page still says "Linked" and not the account's email: that account came through the teacher.
+  4. **D-ADD7-12.** The line says "12 are private students of Mr Ahmed. Only this teacher contacts them." The app does not know who is a he or a she.
+  5. **D-ADD7-14.** Only the **student's own** number asks "Is it the same person?". The same name, or a parent's number, does not.
+  6. **D-ADD7-15.** The student's email goes to the branch with their number, confirmed or not, as at any branch they join. A session that a stand-in teaches still belongs to the class's teacher.
+  7. **D-ADD7-16.** A parent who came through the teacher's number stays without a name for the branch, also after the student becomes the center's.
+  8. **D-ADD7-19.** The many-at-once buttons need the permission of the single one. All or nothing in one step.
+  9. **D-ADD7-20.** Editing the list needs premium. Reading, calling, downloading and deleting do not.
+  10. **D-ADD7-21.** A number typed while the right is off, or without premium, asks nobody. After a renewal it asks once the contact is saved again.
+  11. **D-ADD7-22.** The teacher's own changes to their list are in no branch's audit trail.
+- Migration: `20270114090000_add7_private_accounts` — on staging first, then dev. Only adds; the only rows it writes are the teachers' contacts, whose names it folds for search. After it, both databases equal the schema, and `check:rls` passes on both.
+- Seed: none. The prompt SEED adds private students.
+- Speed: "Is this you?" and a new student's form ask the database one thing more. The Students page reads the branch's classes for its two new filters, and the ids for **Select all** only while one of them is on. A parent's page reads as many times as before.
+- **The big test** (`check:private-students -- everywhere`, about 2 minutes). One world where 53 phones, emails and names of private students and their parents are known. It lists the 163 pages and frames of the branch, the teacher, the assistant, the prints and KayEdu's admin from the folders, and opens them as the Owner (English and Arabic), the Manager, the Receptionist, the Accountant, KayEdu in support mode, KayEdu's console, another teacher (in both languages, and on the branch's pages) and two assistants. Then the Owner's Excel in both languages, all Server Actions as everybody, and the 109 tables. Each number is looked for in every way it can be written. **Nothing was found.** A new page or action falls under it by itself, and fails until the test knows how to open it.
+  - Two things are left out, on purpose: `/teacher/requests/[id]` only sends the reader on, and KayEdu cannot open the parent's report in support mode.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design` 452, `check:rtl` 7, `check:messages` 89: passed. The named ones, each on its own throwaway local database: `check:private-students` 288, `check:phone-match` 179, `check:parent` 283, `check:security` 118, `check:isolation` 95, `check:people` 327, `check:account` 187, `check:follow-up` 116, `check:student-portal` 367, `check:teacher-portal` 164, `check:assistants` 204, `check:workspaces` 610, `check:reception` 138, `check:enrollment` 177, `check:export` 104, `check:report` 79, `check:notifications` 362, `check:permissions` 250, `check:filters` 36, `check:phone-verification` 193, `check:audit-retention` 43, `check:visibility` 72: passed. Also, because the change touches them: `check:admin` 535, `check:approvals` 244, `check:public` 179, `check:schedule` 103, `check:required` 111, `check:homework` 99, `check:timezone` 84, `check:gate-fixtures` 14: passed.
+- Failed on the way, and fixed: `check:security` (many audit rows were written beside the one writer: `writeAuditRows` is its new half), `check:design` (the new page was not in `docs/06`), and source patterns that looked for the old line of code: listed below.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No browser.** The new screens were not looked at: please do manual checks 1 to 10.
+- Tests written, and run:
+  - `scripts/lib/add7-cases.ts` and `scripts/lib/add7-everywhere.ts` (new, in `check:private-students`, 288 cases with ADD6's): the accounts, ten attacks by the teacher, every parent page (42 openings), the three ways and what looks like one and is not, two teachers and an assistant word for word, the race with That's me, a released number, the right off, premium ended and renewed, the teacher gone, many at once with a mix, pressed twice.
+  - **Nine rules were then broken on purpose**: a sale and an ended enrolment left out of the limit, a parent's purchases not limited, an answer about another number accepted, a sale not counted as history, the account's email shown, an action that returns the teacher's contacts, the wall's import, and the student's question skipped in the writer. Each was caught. The last one was missed at first, because the button's own check stood in front of it; the case that calls the writer directly was added for it. Every file was put back.
+- Written, not run: none.
+- Assertions changed, OLD → NEW (allowed):
+  - `scripts/assistants-check.ts`: five action files of the assistant → six (Contact, decision 5).
+  - `scripts/lib/expected-notification-kinds.ts`: two kinds more (decision 5).
+- Only the look of the code changed; what is checked is the same or stricter: `scripts/lib/bug3-cases.ts` (the student's question about grade now also waits for the number), `bug5-cases.ts`, `bug8-cases.ts`, `add2-cases.ts`, `scripts/workspaces-check.ts`, `student-portal-check.ts`, `aa14-money-cases.ts`, `parent-check.ts`, `report-check.ts` (the parent's readers take the part), `scripts/design-check.ts` (Add student also waits for "the same person?"), `scripts/lib/audit-actions.ts` (it now follows rows written many at once).
+- **Needs your approval** (a case of ADD6's own gate, not in the prompt's list):
+  1. **"The branch registers that number itself: an ordinary new student, with the very answer of a free number"** → "it is asked first whether it is the same person; No gives an ordinary new student". Your decision 6 asks for the question, and it does tell the branch that this number is written for a private student here. I built it as decided.
+- Docs changed: `docs/00` (§4, §4.5, §5.1 and three older decisions), `01`, `02` (§21), `03`, `04` (§31.5 to 31.7), `05` (entry 97), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 4, Contact, private students), and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366). You need a premium teacher whom a branch allows, with private students in one class, and another teacher there:
+  1. As the teacher, add a private student with the phone of a student account you can open. Sign in as that student. Expected: "Is this you?" with the branch, the teacher and the class. Press **That's me**. As the Owner, the student's page. Expected: "Linked", and no email or phone.
+  2. Give a private student a parent's phone that is a parent account's, and sign in as the parent. Expected: the child, with that teacher's sessions only. Put the student in the other teacher's class as staff. Expected: the parent sees nothing of it. Then, as staff, type the parent's number on the record. Expected: the parent sees both.
+  3. As the teacher, the student's page, the class and a session → **Contact**. Expected: the numbers you typed, and WhatsApp opens with a ready message in your name.
+  4. As staff, cancel a session of that class. Expected: "Tell the students" shows the private students last, with whose they are, and no button. As the teacher: a notice that opens **My private students**, with whom to tell on top.
+  5. As staff, a private student's page → **Add the student's number**. Save with no tick, then with it. Expected: refused, then "is an ordinary student of your branch now", with Contact and search by phone. As the teacher, look at the same student everywhere. Expected: nothing is different.
+  6. At the desk, register a new student with the phone of a private student. Expected: after Save, "This number is already a student here", with a name and a code. **Yes**: the old record, with its history. Do it again with another private student and **No**: a second student. The same from Excel with two such rows.
+  7. As a student linked to a private record, ask to join the other teacher's class on Discover. Expected: before Confirm it says that your number and email go to the branch. After it, staff see them.
+  8. As the Owner, **Students** → Teacher → tick **Select all** → **Delete**. Expected: how many are deleted and how many only deactivated, with the names of those who are also with another teacher, before anything happens. Then filter by class → **Remove from class**.
+  9. As the teacher, **My private students**: search by name and by phone, edit a phone (it asks whose it is), download the Excel, delete one. Then end the premium. Expected: you can still read, call, download and delete.
+  10. Read the words where the teacher asks a branch, where they add a student, on My private students and on the Privacy page. Expected: the center can still have a number of its own, and the teacher is not told.
+- For review:
+  1. **"Is it the same person?" tells the branch something**: that this number is written for a student a teacher brought, with that student's name and code. It is asked only when a complete form is saved, and it counts on the lookup limit.
+  2. **A teacher can guess.** They are never told. But a teacher who sees their student in another teacher's class at the branch can think of it themselves.
+  3. **"Delete" for one student** still looks only at attendance, payments and exams, as before. The new one also counts a workbook, a booking, a notebook tick and an answer at the door as history. Say if the single one should too.
+  4. **After a renewal** old numbers typed during the pause ask nobody until the teacher saves that contact again.
+  5. **"My child" about a number typed as the student's** is asked only of an account that is a parent's, as for every branch (GO3B).
+  6. **A student who was private once and whose account was then unlinked**: in the branch's audit trail their old parent stays without a name.
+  7. **Before the merge**: the migration first, then the code. The older code on Vercel uses the dev database and works with it; it cannot read the two new notices.

@@ -332,7 +332,7 @@ async function scores(w: FamilyWorld) {
 
   // The parent's own list, read the way their pages read it, is the measure.
   const same = async () => {
-    const student = await resolveChildAssessmentStudent(prisma, s.at.id, sara.id);
+    const student = await resolveChildAssessmentStudent(prisma, s.at.id, sara.id, null);
     const portal = new Map((await listStudentAssessments(prisma, student!, new Date())).map((item) => [item.title, item.score]));
     const report = (await s.report(sara, { now: new Date() }))!.results!;
     return report.every((row) => (row.outcome.kind === "score") === (portal.get(row.title) !== null)) && report.filter((row) => row.outcome.kind === "score").length;

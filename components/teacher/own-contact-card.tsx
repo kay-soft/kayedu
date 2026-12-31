@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { DetailRow } from "@/components/shared/field";
@@ -10,7 +11,7 @@ import { displayName } from "@/lib/person-name";
  * student. Nothing here comes from the branch's record, and the card does not
  * say whether the student is private there.
  */
-export async function OwnContactCard({ contact }: { contact: OwnContact | null }) {
+export async function OwnContactCard({ contact, action }: { contact: OwnContact | null; action?: ReactNode }) {
   if (!contact) return null;
   const [t, locale] = await Promise.all([getTranslations("OwnContact"), getLocale()]);
   const parent = contact.parentFirstName
@@ -36,6 +37,7 @@ export async function OwnContactCard({ contact }: { contact: OwnContact | null }
         {known.map(({ key, ...row }) => (
           <DetailRow key={key} label={t(key)} {...row} />
         ))}
+        {action ? <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">{action}</div> : null}
       </CardContent>
     </Card>
   );

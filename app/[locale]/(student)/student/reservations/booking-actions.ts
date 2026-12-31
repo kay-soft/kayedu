@@ -11,6 +11,7 @@ import { cancelBookingByStudent, requestBooking } from "@/lib/db/session-booking
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
+import { joinNumber } from "@/lib/student-number";
 import { joinStudy } from "@/lib/student-study";
 import {
   bookSessionSchema,
@@ -45,7 +46,7 @@ export async function bookSessionAction(
 
   const parsed = bookSessionSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
-  const { locale, centerId, sessionId, studyOk } = parsed.data;
+  const { locale, centerId, sessionId, studyOk, numberOk } = parsed.data;
 
   const allowed = await checkRateLimits([
     { name: "selfServicePerUser", key: user.id },
@@ -58,14 +59,18 @@ export async function bookSessionAction(
   if (!(await discoverCenter(prisma, centerId, user.id))) return { error: "notFound" };
 
   // BUG3 (note 12): the same question as joining a class; it never blocks.
-  if (!studyOk) {
+  // ADD7 (D-ADD7-15): and, for a teacher's private student, that their own number goes
+  // to the branch with it. Both are asked at once, so one confirmation answers both.
+  if (!studyOk || !numberOk) {
     const target = await sessionStudyTarget(prisma, centerId, sessionId);
-    const study = target ? await joinStudy(centerId, target, "session") : [];
-    if (study.length > 0) return { error: "studyMismatch", study };
+    const study = target && !studyOk ? await joinStudy(centerId, target, "session") : [];
+    const number = target && !numberOk ? await joinNumber(centerId, target.teacherUserId) : undefined;
+    if (study.length > 0) return { error: "studyMismatch", study, number };
+    if (number) return { error: "numberAsk", number };
   }
 
   const result = await runInTransaction(prisma, (tx) =>
-    requestBooking(tx, { centerId, sessionId, studentUserId: user.id }),
+    requestBooking(tx, { centerId, sessionId, studentUserId: user.id, numberOk }),
   );
   if (!result.ok) return { error: result.error };
 

@@ -1,9 +1,11 @@
+import type { ComponentProps } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-dialog";
 import { ArrowUpRight, SearchX, Users } from "lucide-react";
 import { searchStudentsTypeAheadAction } from "@/app/[locale]/(center)/students/actions";
 import { UndoPromotionButton } from "@/app/[locale]/(center)/students/promote/undo-promotion-button";
+import { StudentBulk } from "@/app/[locale]/(center)/students/student-bulk";
 import { StudentFilters } from "@/app/[locale]/(center)/students/student-filters";
 import {
   StudentRow,
@@ -34,6 +36,7 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { prisma } from "@/lib/db/client";
+import { teacherDisplayNames } from "@/lib/db/discover";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { privateLabels, sameNameAmong } from "@/lib/db/private-label";
 import { scoped } from "@/lib/db/scoped";
@@ -43,8 +46,9 @@ import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName } from "@/lib/person-name";
-import { sessionLabelParts } from "@/lib/session-label";
+import { classDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { studentContact } from "@/lib/student-facts";
+import { STUDENT_BULK_MAX, type StudentBulkAct } from "@/lib/validation/student-bulk";
 
 /**
  * Students (spec §4.1 item 4) — a dashboard first: search, filter and a
@@ -57,11 +61,15 @@ import { studentContact } from "@/lib/student-facts";
  * Inactive, All), `?grade=` and (AA4) `?system=` (what this branch has on file) in the
  * filter row, with (GO1) `?consent=missing`; a sheet on a phone; "Grade differs from account" is a toggle
  * chip in the header beside Promote students, with its count.
+ *
+ * ADD7 (decision 8): `?teacher=`, `?class=` and `?private=1`, alone or together;
+ * with one of them on, many students can be ticked and removed from the class,
+ * deactivated or deleted at once (`student-bulk.tsx`).
  */
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string; consent?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string; consent?: string; teacher?: string; class?: string; private?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
@@ -75,6 +83,9 @@ export default async function StudentsPage({
     grade: gradeParam,
     system: systemParam,
     consent: consentParam,
+    teacher: teacherParam,
+    class: classParam,
+    private: privateParam,
   } = await searchParams;
   const status = parseListStatus(statusParam);
   // F4: "Grade differs from account" - students whose own account grade is set and unlike this branch's.
@@ -88,22 +99,47 @@ export default async function StudentsPage({
   const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
 
-  const [grades, systems, differingIds] = await Promise.all([
+  const [grades, systems, differingIds, allClasses, privateCount] = await Promise.all([
     db.grades.list(),
     db.educationSystems.list(),
     db.students.idsGradeDiffersFromAccount(),
+    db.classGroups.listForFilter(),
+    db.students.count({ privateAt: { not: null } }),
   ]);
+  const teacherNames = await teacherDisplayNames(prisma, ctx.center.id, [...new Set(allClasses.map((row) => row.teacherId))], locale);
   // Only a grade this branch has on its list filters anything; a stale id is ignored.
   const grade = grades.some((row) => row.id === gradeParam) ? gradeParam! : "";
   const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
   // GO1 (D-GO1-7): a guardian's consent is needed here and not received.
   const consentMissing = consentParam === "missing";
-  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null, educationSystemId: system || null, consentMissing });
+  // ADD7: a teacher with a class here, and one of their classes. A stale or foreign id filters nothing.
+  const teacher = teacherNames.has(teacherParam ?? "") ? teacherParam! : "";
+  const classes = teacher ? allClasses.filter((row) => row.teacherId === teacher) : allClasses;
+  const chosenClass = classes.find((row) => row.id === classParam) ?? null;
+  const classGroup = chosenClass?.id ?? "";
+  const privateOnly = privateParam === "1";
+  const filterWhere = studentListFilterWhere({
+    status,
+    gradeId: grade || null,
+    educationSystemId: system || null,
+    consentMissing,
+    place: { centerId: ctx.center.id, teacherUserId: teacher || null, classGroupId: classGroup || null },
+    privateOnly,
+  });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
   const listWhere = { AND: [filterWhere, ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])] };
   const where = searchWhere ? { AND: [listWhere, searchWhere] } : listWhere;
 
-  const [students, total, differingCount, latestOpen] = await Promise.all([
+  // ADD7 (decision 8): with one of the three on, many can be ticked. Each act asks what its one-student button asks.
+  const acts: StudentBulkAct[] = teacher || classGroup || privateOnly
+    ? [
+        ...((teacher || classGroup) && ctxCan(ctx, "class.manage") ? (["remove"] as const) : []),
+        "deactivate",
+        ...(ctxCan(ctx, "student.delete") ? (["delete"] as const) : []),
+      ]
+    : [];
+
+  const [students, total, differingCount, latestOpen, bulkIds] = await Promise.all([
     db.students.search({
       query,
       where: listWhere,
@@ -114,6 +150,7 @@ export default async function StudentsPage({
     // The chip's count: students whose account grade differs, under the current Status filter.
     db.students.count({ AND: [studentListFilterWhere({ status }), { id: { in: differingIds } }] }),
     ctxCan(ctx, "student.promote") ? db.gradePromotions.latestOpen() : null,
+    acts.length > 0 ? db.students.idsOf(where, STUDENT_BULK_MAX) : [],
   ]);
 
   // ADD6 (D-ADD6-4): whose private student, and two who may be one person.
@@ -153,7 +190,18 @@ export default async function StudentsPage({
     latestOpen && isWithinUndoWindow(latestOpen.createdAt, now) ? latestOpen : null;
 
   // Every href keeps the list's state; the page resets to 1 whenever a filter changes.
-  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; system?: string; consentMissing?: boolean; page?: number }) => {
+  type ListState = {
+    gradeDiffers?: boolean;
+    status?: string;
+    grade?: string;
+    system?: string;
+    consentMissing?: boolean;
+    teacher?: string;
+    classGroup?: string;
+    privateOnly?: boolean;
+    page?: number;
+  };
+  const listHref = (state: ListState) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (state.gradeDiffers) params.set("gradeDiffers", "1");
@@ -161,16 +209,21 @@ export default async function StudentsPage({
     if (state.grade) params.set("grade", state.grade);
     if (state.system) params.set("system", state.system);
     if (state.consentMissing) params.set("consent", "missing");
+    if (state.teacher) params.set("teacher", state.teacher);
+    if (state.classGroup) params.set("class", state.classGroup);
+    if (state.privateOnly) params.set("private", "1");
     if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
   };
-  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, system, consentMissing, page: targetPage });
+  const inUse: ListState = { gradeDiffers, status, grade, system, consentMissing, teacher, classGroup, privateOnly };
+  const buildHref = (targetPage: number) => listHref({ ...inUse, page: targetPage });
   // The chip toggles its own param and keeps the search and the filters.
-  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade, system, consentMissing });
+  const gradeDiffersHref = listHref({ ...inUse, gradeDiffers: !gradeDiffers });
   // Reset clears the filter row; the search and the chip stay.
   const resetHref = listHref({ gradeDiffers });
-  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "" || consentMissing;
+  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "" || consentMissing || teacher !== "" || classGroup !== "" || privateOnly;
+  const className = (row: (typeof allClasses)[number]) => classDisplayName(locale, row);
 
   return (
     <div className="flex flex-col gap-6">
@@ -258,6 +311,12 @@ export default async function StudentsPage({
             system={system}
             systems={systems.map(toOption)}
             consentMissing={consentMissing}
+            teacher={teacher}
+            teachers={[...teacherNames].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, locale))}
+            classGroup={classGroup}
+            classes={classes.map((row) => toOption({ id: row.id, name: className(row), active: row.active }))}
+            privateOnly={privateOnly}
+            hasPrivate={privateCount > 0}
             resetHref={resetHref}
           />
 
@@ -292,26 +351,43 @@ export default async function StudentsPage({
                 />
               )
             ) : (
-              <ListTable>
-                <ListHeader>
-                  <span className="w-24 shrink-0">{t("columns.code")}</span>
-                  <span className="min-w-0 flex-1">{t("columns.name")}</span>
-                  <span className="min-w-0 flex-1">{t("columns.grade")}</span>
-                  <span className="min-w-0 flex-1">{t("columns.contact")}</span>
-                  <span className="w-24 shrink-0">{tCommon("status")}</span>
-                  <span className="w-44 shrink-0 text-end">
-                    {tCommon("actions")}
-                  </span>
-                </ListHeader>
+              <WithBulk
+                // The ticks are of this filter: another filter starts with none.
+                key={listHref(inUse)}
+                acts={acts}
+                ids={bulkIds}
+                total={total}
+                teacherUserId={teacher}
+                classGroupId={classGroup}
+                place={
+                  chosenClass
+                    ? { kind: "class", name: className(chosenClass) }
+                    : teacher
+                      ? { kind: "teacher", name: teacherNames.get(teacher)! }
+                      : null
+                }
+              >
+                <ListTable>
+                  <ListHeader>
+                    <span className="w-24 shrink-0">{t("columns.code")}</span>
+                    <span className="min-w-0 flex-1">{t("columns.name")}</span>
+                    <span className="min-w-0 flex-1">{t("columns.grade")}</span>
+                    <span className="min-w-0 flex-1">{t("columns.contact")}</span>
+                    <span className="w-24 shrink-0">{tCommon("status")}</span>
+                    <span className="w-44 shrink-0 text-end">
+                      {tCommon("actions")}
+                    </span>
+                  </ListHeader>
 
-                {rows.map((student) => (
-                  <StudentRow
-                    key={student.studentProfileId}
-                    student={student}
-                    canManage={ctxCan(ctx, "student.manage")}
-                  />
-                ))}
-              </ListTable>
+                  {rows.map((student) => (
+                    <StudentRow
+                      key={student.studentProfileId}
+                      student={student}
+                      canManage={ctxCan(ctx, "student.manage")}
+                    />
+                  ))}
+                </ListTable>
+              </WithBulk>
             )}
 
             <Pagination
@@ -324,6 +400,17 @@ export default async function StudentsPage({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** The list with its ticks, or the plain list where there is nothing to do with many. */
+function WithBulk({ acts, children, ...bulk }: ComponentProps<typeof StudentBulk>) {
+  return acts.length > 0 ? (
+    <StudentBulk acts={acts} {...bulk}>
+      {children}
+    </StudentBulk>
+  ) : (
+    children
   );
 }
 

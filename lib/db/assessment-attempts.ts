@@ -30,6 +30,7 @@ import {
 import { assessmentPlaceLabel, sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { audienceWhere, examSessionLabelSelect, inAudience } from "./assessment-audience.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { assessmentPart, type RecordPart } from "./record-part.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
@@ -70,7 +71,13 @@ type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
 
 /** One branch's student: the profile that owns the attempt, and who is acting. */
-export type AssessmentStudent = { centerId: string; studentProfileId: string; userId: string };
+export type AssessmentStudent = {
+  centerId: string;
+  studentProfileId: string;
+  userId: string;
+  /** ADD7: read by a parent who may see only these teachers' exams and homework of the record. */
+  onlyTeachers?: RecordPart;
+};
 
 function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   if ("$transaction" in db) return (db as PrismaClient).$transaction(fn, WRITE_TRANSACTION_OPTIONS);
@@ -101,12 +108,12 @@ export async function resolveAssessmentStudent(db: Db, centerId: string, userId:
  * attempt action resolves the signed-in person's own profile
  * (`resolveAssessmentStudent`), which a parent does not have.
  */
-export async function resolveChildAssessmentStudent(db: Db, centerId: string, studentProfileId: string): Promise<AssessmentStudent | null> {
+export async function resolveChildAssessmentStudent(db: Db, centerId: string, studentProfileId: string, onlyTeachers: RecordPart): Promise<AssessmentStudent | null> {
   const profile = await db.studentProfile.findFirst({
     where: scopedWhere(centerId, { id: studentProfileId, active: true }),
     select: { id: true, userId: true },
   });
-  return profile ? { centerId, studentProfileId: profile.id, userId: profile.userId } : null;
+  return profile ? { centerId, studentProfileId: profile.id, userId: profile.userId, ...(onlyTeachers ? { onlyTeachers } : {}) } : null;
 }
 
 const TIMING_SELECT = {
@@ -544,7 +551,7 @@ const classLabelSelect = (centerId: string) => {
 function visibleTo(student: AssessmentStudent, extra: Prisma.AssessmentWhereInput) {
   return scopedWhere(student.centerId, {
     status: "PUBLISHED" as const,
-    AND: [extra, audienceWhere({ studentProfileId: student.studentProfileId }, { orStarted: true })],
+    AND: [extra, assessmentPart(student.onlyTeachers), audienceWhere({ studentProfileId: student.studentProfileId }, { orStarted: true })],
   });
 }
 
@@ -850,6 +857,11 @@ export async function readStudentAssessment(
 
 // ── The reveal (D-W06, rule 11) ────────────────────────────────────────────
 
+/** An assessment this student is in — and, read by a parent, in the part of the record they may see (ADD7). */
+const theirOwn = (student: AssessmentStudent): Prisma.AssessmentWhereInput => ({
+  AND: [audienceWhere({ studentProfileId: student.studentProfileId }, { orStarted: true }), assessmentPart(student.onlyTeachers)],
+});
+
 export type RevealedQuestion = {
   id: string;
   text: string;
@@ -877,7 +889,7 @@ export async function readAttemptReveal(
   const { centerId, studentProfileId } = student;
   await finaliseIfDue(db, centerId, attemptId, now);
   const attempt = await db.assessmentAttempt.findFirst({
-    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: audienceWhere({ studentProfileId }, { orStarted: true }) }),
+    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: theirOwn(student) }),
     select: {
       id: true,
       submittedAt: true,
@@ -975,7 +987,7 @@ export async function readEssayAnswers(
   const { centerId, studentProfileId } = student;
   await finaliseIfDue(db, centerId, attemptId, now);
   const attempt = await db.assessmentAttempt.findFirst({
-    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: audienceWhere({ studentProfileId }, { orStarted: true }) }),
+    where: scopedWhere(centerId, { id: attemptId, studentProfileId, assessment: theirOwn(student) }),
     select: {
       id: true,
       submittedAt: true,

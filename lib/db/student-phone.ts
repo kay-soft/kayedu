@@ -60,8 +60,8 @@ export type PhoneChangeResult =
 /** The stored number as the app writes it today (an old row may hold another shape). */
 const stored = (phone: string | null): string | null => normalizePhone(phone) ?? phone;
 
-/** Locks the student's person, then the record — the order of `lib/db/phone-questions.ts` — and reads both. */
-async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
+/** (ADD7: the teacher's own edit locks and reads it here too.) Locks the student's person, then the record — the order of `lib/db/phone-questions.ts` — and reads both. */
+export async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
   const read = () =>
     tx.studentProfile.findFirst({
       where: scopedWhere(centerId, { id: studentProfileId }),
@@ -79,7 +79,7 @@ async function lockRecord(tx: Tx, centerId: string, studentProfileId: string) {
   return record && record.userId === seen.userId ? record : ("recordChanged" as const);
 }
 
-type LockedRecord = Exclude<Awaited<ReturnType<typeof lockRecord>>, string>;
+export type LockedRecord = Exclude<Awaited<ReturnType<typeof lockRecord>>, string>;
 
 /**
  * How many minutes until this record's number may change again, or 0 (D-GO3-5):
@@ -171,7 +171,7 @@ export async function changeStudentPhone(
  * branch — classes, attendance, payments, the parents it is open to. The account
  * keeps everything else it has and gets a short notice.
  */
-async function separateFromAccount(
+export async function separateFromAccount(
   tx: Tx,
   { centerId, record, actorUserId }: { centerId: string; record: LockedRecord; actorUserId: string },
   now: Date,

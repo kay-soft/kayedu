@@ -6,6 +6,8 @@ import { TOPIC_SINCE, type ParentTopic } from "../notifications/parent-topics.ts
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { privateNumbersWith, type NumberField } from "./private-door.ts";
+import type { RecordPart } from "./record-part.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -21,9 +23,16 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * | a code printed by a branch       | that branch's record                      |
  * | the parent phone                 | the records that hold the very number     |
  * | "My child" (D-GO3B-10)           | the record the parent answered for        |
+ * | a number a **teacher** typed for | that teacher's classes and sessions of    |
+ * | their private student (ADD7)     | that one record, and nothing else of it   |
  * | unknown                          | nothing                                   |
  *
- * The last four are `FamilyAccess` rows, one per parent and record, and the
+ * The teacher's way (D-ADD7-4) is a `FamilyTeacherAccess` row beside the parent's
+ * `FamilyAccess`: it counts as open (`opensRecord`) for the places, the branch's card
+ * and its Remove, and `partOpened` says what of the record it opens. Any other way
+ * opens all of it, and wins.
+ *
+ * The others are `FamilyAccess` rows, one per parent and record, and the
  * ways add up. A branch that removes a parent closes its own record whatever
  * the way, the student's invitation included (D-GO3B-6). A record that moves to
  * another person takes its rows along (lib/db/record-move.ts).
@@ -69,8 +78,8 @@ export function parentPhonesOf(record: ParentPhones): string[] {
   return [...new Set([normalizePhone(record.parentPhone), normalizePhone(record.parentAltPhone)].filter((value): value is string => value !== null))];
 }
 
-/** The columns of a `FamilyAccess` row the rule reads. */
-export const ACCESS_COLUMNS = {
+/** The branch's own ways of a `FamilyAccess` row. */
+export const OWN_ACCESS_COLUMNS = {
   parentUserId: true,
   codeAt: true,
   answeredAt: true,
@@ -79,6 +88,10 @@ export const ACCESS_COLUMNS = {
   phoneOffAt: true,
   removedAt: true,
 } as const satisfies Prisma.FamilyAccessSelect;
+/** A teacher's way in: never the number. */
+export const WAY_COLUMNS = { teacherUserId: true, numberField: true, numberWrittenAt: true, phoneAt: true, answeredAt: true } as const satisfies Prisma.FamilyTeacherAccessSelect;
+/** The columns of a `FamilyAccess` row the rule reads, and of the teachers' ways beside it. */
+export const ACCESS_COLUMNS = { ...OWN_ACCESS_COLUMNS, teacherWays: { select: WAY_COLUMNS } } as const satisfies Prisma.FamilyAccessSelect;
 export type AccessRow = Prisma.FamilyAccessGetPayload<{ select: typeof ACCESS_COLUMNS }>;
 
 /** Whether the parent phone still opens this record: the number that opened it is on it, and was not taken off since. */
@@ -86,19 +99,38 @@ function phoneOpens(row: AccessRow, record: ParentPhones): boolean {
   return row.phone !== null && row.phoneOffAt === null && parentPhonesOf(record).includes(row.phone);
 }
 
-/** Whether a row opens its record by itself, whatever the link's source. */
-export function rowOpens(row: AccessRow | undefined, record: ParentPhones): boolean {
+/** Whether a row opens the whole record by itself. */
+function rowOpensWhole(row: AccessRow | undefined, record: ParentPhones): boolean {
   return Boolean(row && !row.removedAt && (row.codeAt || row.answeredAt || phoneOpens(row, record)));
 }
 
-/** **The rule** (D-GO3B-1, D-GO3B-6): whether this link lets its parent read this record. */
-export function opensRecord(
-  link: { status: FamilyLinkStatus; source: FamilyLinkSource },
-  record: ParentPhones,
-  row: AccessRow | undefined,
-): boolean {
+/** Whether a row opens anything of its record by itself, whatever the link's source. */
+export function rowOpens(row: AccessRow | undefined, record: ParentPhones): boolean {
+  return rowOpensWhole(row, record) || Boolean(row && !row.removedAt && row.teacherWays.length > 0);
+}
+
+type Link = { status: FamilyLinkStatus; source: FamilyLinkSource };
+
+/** Whether this link lets its parent read **all** of this record (D-GO3B-1, D-GO3B-6). */
+export function opensWhole(link: Link, record: ParentPhones, row: AccessRow | undefined): boolean {
   if (link.status !== "ACTIVE" || row?.removedAt) return false;
-  return link.source === "STUDENT_INVITE" || rowOpens(row, record);
+  return link.source === "STUDENT_INVITE" || rowOpensWhole(row, record);
+}
+
+/**
+ * **What of this record the link opens** (D-ADD7-4): all of it (`onlyTeachers: null`),
+ * the classes and sessions of the teachers whose number let the parent in, or
+ * nothing. Every reader of the parent portal takes the answer (lib/db/record-part.ts).
+ */
+export function partOpened(link: Link, record: ParentPhones, row: AccessRow | undefined): { onlyTeachers: RecordPart } | null {
+  if (opensWhole(link, record, row)) return { onlyTeachers: null };
+  if (link.status !== "ACTIVE" || !row || row.removedAt || row.teacherWays.length === 0) return null;
+  return { onlyTeachers: row.teacherWays.map((way) => way.teacherUserId) };
+}
+
+/** **The rule** (D-GO3B-1, D-GO3B-6): whether this link lets its parent read this record, or a part of it. */
+export function opensRecord(link: Link, record: ParentPhones, row: AccessRow | undefined): boolean {
+  return partOpened(link, record, row) !== null;
 }
 
 /**
@@ -109,16 +141,28 @@ export function opensRecord(
  * oldest way that still stands. Nothing that happened before it is told to the
  * parent: not what came before they were linked, nor while they were removed.
  */
-export function openedAt(
-  link: { status: FamilyLinkStatus; source: FamilyLinkSource; createdAt: Date },
-  record: ParentPhones,
-  row: AccessRow | undefined,
-): Date | null {
-  if (!opensRecord(link, record, row)) return null;
+export function openedAt(link: Link & { createdAt: Date }, record: ParentPhones, row: AccessRow | undefined): Date | null {
+  if (!opensWhole(link, record, row)) return null;
   if (row?.codeAt) return row.codeAt;
   if (link.source === "STUDENT_INVITE") return link.createdAt;
   const ways = [row?.answeredAt, row && phoneOpens(row, record) ? row.phoneAt : null].filter((at): at is Date => at instanceof Date);
   return ways.length > 0 ? new Date(Math.min(...ways.map((at) => at.getTime()))) : link.createdAt;
+}
+
+/**
+ * The same for one teacher's classes and sessions (D-ADD7-6): since the whole record
+ * opened, or since that teacher's number let the parent in, whichever is older.
+ */
+export function openedForTeacher(
+  link: Link & { createdAt: Date },
+  record: ParentPhones,
+  row: AccessRow | undefined,
+  teacherUserId: string,
+): Date | null {
+  const whole = openedAt(link, record, row);
+  const way = link.status === "ACTIVE" && !row?.removedAt ? row?.teacherWays.find((entry) => entry.teacherUserId === teacherUserId) : undefined;
+  const moments = [whole, way?.phoneAt, way?.answeredAt].filter((at): at is Date => at instanceof Date);
+  return moments.length > 0 ? new Date(Math.min(...moments.map((at) => at.getTime()))) : null;
 }
 
 // ── One record, and who may read it ─────────────────────────────────────────
@@ -128,6 +172,7 @@ const RECORD_COLUMNS = {
   centerId: true,
   userId: true,
   privateAt: true,
+  privateEndedAt: true,
   parentPhone: true,
   parentAltPhone: true,
   familyAccess: { select: ACCESS_COLUMNS },
@@ -162,6 +207,28 @@ async function familyRecordsOf(db: Db, studentUserId: string): Promise<FamilyRec
 export const rowOf = (record: Pick<FamilyRecord, "familyAccess">, parentUserId: string): AccessRow | undefined =>
   record.familyAccess.find((row) => row.parentUserId === parentUserId);
 
+/**
+ * Whether **the branch** may know this parent by name (D-ADD6-3, D-ADD7-16). Not while the
+ * student is a teacher's private one; and afterwards not a parent who sees the record
+ * through that teacher's number alone: the center's own number, a code it printed or the
+ * student's invitation is what makes them known to it.
+ */
+export function namedToBranch(record: FamilyRecord, parentUserId: string): boolean {
+  if (record.privateAt) return false;
+  if (!record.privateEndedAt) return true;
+  return record.user.familyLinksAsStudent.some((link) => link.parentUserId === parentUserId && opensWhole(link, record, rowOf(record, parentUserId)));
+}
+
+/** Of these records of one branch, those that are or were a teacher's private student: everybody else's parents are named as before. */
+export async function onceIsPrivate(db: Db, centerId: string, studentProfileIds: readonly string[]): Promise<Map<string, FamilyRecord>> {
+  if (studentProfileIds.length === 0) return new Map();
+  const rows = await db.studentProfile.findMany({
+    where: scopedWhere(centerId, { id: { in: [...new Set(studentProfileIds)] }, OR: [{ privateAt: { not: null } }, { privateEndedAt: { not: null } }] }),
+    select: RECORD_COLUMNS,
+  });
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
 /** The links that open this record. */
 export function openLinksOf(record: FamilyRecord): FamilyRecord["user"]["familyLinksAsStudent"] {
   return record.user.familyLinksAsStudent.filter((link) => opensRecord(link, record, rowOf(record, link.parentUserId)));
@@ -177,6 +244,9 @@ export type RecordParent = { parentUserId: string; studentProfileId: string };
  * whom `happenedAt` is neither before they switched it on nor before the record
  * opened to them.
  *
+ * `event.teacherUserId` is whose class or session it happened in (`teacherOfSession`):
+ * a parent who sees only one teacher's part hears of that teacher's alone (D-ADD7-6).
+ *
  * One bounded read, and none beyond the first statement when none of the
  * records has such a parent. It reads no other branch, says nothing to the
  * branch, and an inactive record or a branch parents cannot open tells nobody.
@@ -186,8 +256,9 @@ export async function openParentsOf(
   centerId: string,
   who: Prisma.StudentProfileWhereInput,
   topic: ParentTopic,
-  happenedAt: Date,
+  event: { at: Date; teacherUserId: string },
 ): Promise<RecordParent[]> {
+  const happenedAt = event.at;
   const wanted = { status: "ACTIVE" as const, parentUser: { [TOPIC_SINCE[topic]]: { lte: happenedAt } } } satisfies Prisma.FamilyLinkWhereInput;
   const records = await db.studentProfile.findMany({
     where: scopedWhere(centerId, {
@@ -200,7 +271,7 @@ export async function openParentsOf(
   });
   return records.flatMap((record) =>
     openLinksOf(record)
-      .filter((link) => (openedAt(link, record, rowOf(record, link.parentUserId))?.getTime() ?? Infinity) <= happenedAt.getTime())
+      .filter((link) => (openedForTeacher(link, record, rowOf(record, link.parentUserId), event.teacherUserId)?.getTime() ?? Infinity) <= happenedAt.getTime())
       .map((link) => ({ parentUserId: link.parentUserId, studentProfileId: record.id })),
   );
 }
@@ -273,7 +344,76 @@ export async function openForParent(
   });
 }
 
-/** The branch removes this parent: every way into its record goes, and the mark stays. */
+/** The way in through a teacher's number (D-ADD7-4): beside the parent's row of this record, which opens nothing by itself. */
+export async function openForParentOfTeacher(
+  tx: Tx,
+  record: RecordKey,
+  parentUserId: string,
+  teacherUserId: string,
+  way: { answeredAt: Date } | { numberField: NumberField; numberWrittenAt: Date | null; phoneAt: Date },
+): Promise<void> {
+  const access = await tx.familyAccess.upsert({
+    where: { parentUserId_studentProfileId: { parentUserId, studentProfileId: record.id } },
+    create: scopedData(record.centerId, { studentProfileId: record.id, parentUserId }),
+    update: {},
+    select: { id: true },
+  });
+  await tx.familyTeacherAccess.upsert({
+    where: { accessId_teacherUserId: { accessId: access.id, teacherUserId } },
+    create: scopedData(record.centerId, { accessId: access.id, teacherUserId, ...way }),
+    update: way,
+  });
+}
+
+/**
+ * What a teacher's number no longer opens closes (D-ADD7-8): the ways of theirs for
+ * which `closes` names a half to take back. A way with nothing left is deleted; a
+ * parent left with none has it audited, as when a branch takes a number off. The same
+ * number written in the other place (`moved`) stays the way it was.
+ */
+export async function closeTeacherWays(
+  tx: Tx,
+  key: RecordKey,
+  teacherUserId: string,
+  closes: (way: AccessRow["teacherWays"][number]) => { number: boolean; answer: boolean; moved?: { numberField: NumberField; numberWrittenAt: Date | null } },
+  audit: { actorUserId: string; by: "parentPhone" | "wrongPerson" },
+): Promise<void> {
+  const ways = await tx.familyTeacherAccess.findMany({
+    where: scopedWhere(key.centerId, { teacherUserId, access: { studentProfileId: key.id } }),
+    select: { id: true, access: { select: { parentUserId: true } }, ...ACCESS_COLUMNS.teacherWays.select },
+  });
+  const touched: string[] = [];
+  for (const { id, access, ...way } of ways) {
+    const { number, answer, moved } = closes(way);
+    if (moved && !number) await tx.familyTeacherAccess.updateMany({ where: scopedWhere(key.centerId, { id }), data: moved });
+    const [phoneAt, answeredAt] = [number ? null : way.phoneAt, answer ? null : way.answeredAt];
+    if (phoneAt === way.phoneAt && answeredAt === way.answeredAt) continue;
+    touched.push(access.parentUserId);
+    if (!phoneAt && !answeredAt) await tx.familyTeacherAccess.deleteMany({ where: scopedWhere(key.centerId, { id }) });
+    else {
+      await tx.familyTeacherAccess.updateMany({
+        where: scopedWhere(key.centerId, { id }),
+        data: { phoneAt, answeredAt, ...(phoneAt ? {} : { numberField: null, numberWrittenAt: null }) },
+      });
+    }
+  }
+  if (touched.length === 0) return;
+  const record = await familyRecord(tx, key.centerId, key.id);
+  for (const link of record?.user.familyLinksAsStudent ?? []) {
+    if (!record || !touched.includes(link.parentUserId) || opensRecord(link, record, rowOf(record, link.parentUserId))) continue;
+    await writeAuditRow(tx, {
+      centerId: key.centerId,
+      actorUserId: audit.actorUserId,
+      action: "family.link.revoke",
+      entityType: "FamilyLink",
+      entityId: link.id,
+      before: { status: "ACTIVE" },
+      after: { status: "REVOKED", by: audit.by, studentProfileId: key.id },
+    });
+  }
+}
+
+/** The branch removes this parent: every way into its record goes, a teacher's too (the trigger `FamilyAccess_removed_teacher_ways`), and the mark stays. */
 export async function removeParentHere(
   tx: Tx,
   record: RecordKey,
@@ -359,12 +499,20 @@ export async function bindInvitesToRecords(tx: Tx, studentUserId: string, now: D
 export async function declineChildQuestions(tx: Tx, pair: { parentUserId: string; studentUserId: string }, now: Date): Promise<void> {
   const parent = await tx.user.findUnique({ where: { id: pair.parentUserId }, select: { phone: true } });
   if (!parent?.phone) return;
-  const records = await tx.studentProfile.findMany({
-    where: { userId: pair.studentUserId, phone: parent.phone, user: { authId: null } },
-    select: { id: true, centerId: true, phoneWrittenAt: true },
+  const [records, typed] = await Promise.all([
+    tx.studentProfile.findMany({
+      where: { userId: pair.studentUserId, user: { authId: null } },
+      select: { id: true, centerId: true, phone: true, phoneWrittenAt: true },
+    }),
+    // ADD7: her number may be on a teacher's copy, not on the record.
+    privateNumbersWith(tx, parent.phone, { fields: ["phone"], asking: true }),
+  ]);
+  const asked = records.flatMap((record) => {
+    const number = record.phone === parent.phone ? record : typed.find((entry) => entry.studentProfileId === record.id);
+    return number ? [{ id: record.id, centerId: record.centerId, phoneWrittenAt: "writtenAt" in number ? number.writtenAt : number.phoneWrittenAt }] : [];
   });
   await tx.phoneAnswer.createMany({
-    data: records.map((record) => ({
+    data: asked.map((record) => ({
       userId: pair.parentUserId,
       centerId: record.centerId,
       studentProfileId: record.id,

@@ -284,7 +284,8 @@ async function withdrawWorkspaceOffers(tx: Tx, { centerId, studentProfileId, toU
 export async function moveStudentRecord(tx: Tx, move: RecordMove, options: { actorUserId: string }): Promise<boolean> {
   const moved = await tx.studentProfile.updateMany({
     where: scopedWhere(move.centerId, { id: move.studentProfileId, userId: move.fromUserId }),
-    data: { userId: move.toUserId },
+    // ADD7 (D-ADD7-15): what was hidden of the login it leaves is not of the one it goes to.
+    data: { userId: move.toUserId, accountHidden: false },
   });
   if (moved.count !== 1) return false;
   await withdrawWorkspaceOffers(tx, move);

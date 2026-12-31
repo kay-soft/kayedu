@@ -438,7 +438,8 @@ function staticChecks() {
     // W8d (approved old → new): 2 → 3 files — assessments, requests and the workspace check-in and payments.
     // Z-FIX2 (approved old → new): 3 → 4 files — Z8's workspace workbook sales (workspaces/workbook-actions.ts).
     // AA12: 4 → 5 files — the Note for students (student-note-actions.ts). Approved at AA13 (item 23).
-    serverActionFiles.length === 5 && actionProblems.length === 0,
+    // ADD7 (decision 5): 5 → 6 files — Contact for the teacher's own private students (contact-actions.ts).
+    serverActionFiles.length === 6 && actionProblems.length === 0,
     actionProblems.join(", "),
   );
   const assessmentActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"));

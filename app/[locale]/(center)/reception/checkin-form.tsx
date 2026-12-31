@@ -15,6 +15,7 @@ import {
   PaymentDiscountControl,
   type PaymentDiscountSetup,
 } from "@/components/center/payment-discount-control";
+import { useAskNumber } from "@/components/center/center-number";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { PlaceRefusal } from "@/components/center/place-refusal";
@@ -116,6 +117,9 @@ export function CheckInForm({
     // Y14 — likewise a workbook whose price moved or that is no longer offered.
     if (state.error === "sessionDiscountChanged" || state.error?.startsWith("workbook.")) router.refresh();
   }, [state, router]);
+  // ADD7 — enrolled with another teacher than the one who brought them: the branch may ask for a number.
+  const askNumber = useAskNumber();
+  useEffect(() => askNumber(state), [state, askNumber]);
   const workbookText = useWorkbookOutcomeText();
   // ADD5 — "Not let in" is an answer too: nothing was recorded, and the desk goes on.
   const notLetIn = state.status === "notLetIn";

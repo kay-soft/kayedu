@@ -353,6 +353,8 @@ function NewStudentFields({
       ) : bring === "hold" ? (
         <FormMessage tone="warning">{t("privateStudent.hold")}</FormMessage>
       ) : null}
+      {/* ADD7 (D-ADD7-24): what the wall does and what it does not, where the contact is typed. */}
+      {isPrivate ? <p className="text-xs text-text-secondary">{t("privateStudent.honest")}</p> : null}
       <NamePairFields
         idPrefix="own-student"
         values={prefill}

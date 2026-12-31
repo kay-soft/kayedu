@@ -28,17 +28,17 @@ export default async function ParentSessionPage({
   const [session, { sessionId }, { child }, locale] = await Promise.all([requireParentUser(), params, searchParams, getLocale()]);
   const selected = session.children.find((option) => option.studentProfileId === child?.trim());
   if (!selected) return notFound();
-  const { centerId, studentProfileId } = selected;
+  const { centerId, studentProfileId, onlyTeachers } = selected;
   const now = new Date();
-  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId }, now);
+  const detail = await studentSessionAt(prisma, centerId, sessionId, { studentProfileId, onlyTeachers }, now);
   if (!detail) notFound();
   if ("movedTo" in detail) return redirect({ href: ROUTES.parentSession(detail.movedTo, studentProfileId), locale });
 
   const [t, names, payments, notebook] = await Promise.all([
     getTranslations("StudentSession"),
     teacherDisplayNames(prisma, centerId, [detail.teacherId], locale),
-    childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId]),
-    studentNotebook(prisma, centerId, studentProfileId, { now, sessionId: detail.sessionId }),
+    childSessionPayments(prisma, centerId, studentProfileId, [detail.sessionId], onlyTeachers),
+    studentNotebook(prisma, centerId, studentProfileId, { now, sessionId: detail.sessionId, part: onlyTeachers }),
   ]);
   return (
     <StudentSessionView

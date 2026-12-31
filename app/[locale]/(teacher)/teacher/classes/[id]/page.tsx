@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { AddOwnStudent } from "@/components/teacher/add-own-student";
-import { OwnPhone } from "@/components/teacher/own-phone";
+import { OwnContactButton, OwnPhone } from "@/components/teacher/own-phone";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
@@ -297,7 +297,10 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
                           {student.name}
                         </span>
                       </Link>
-                      <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                      <span className="inline-flex items-center gap-1">
+                        <OwnPhone phone={ownPhones.get(student.id)?.phone} />
+                        <OwnContactButton own={ownPhones.get(student.id)} studentProfileId={student.id} name={student.name} place={{ kind: "class", classGroupId: classGroup.id }} />
+                      </span>
                     </li>
                   ))}
                 </ul>

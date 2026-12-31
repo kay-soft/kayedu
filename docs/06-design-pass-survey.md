@@ -149,12 +149,14 @@ Empty state: icon + title + hint but **no action**; Approve/Decline buttons were
 ### `app/[locale]/(center)/students/page.tsx`
 **ADD6:** "Private student of …" and **Same name** beside the name; the contact note in the phone's place (docs/04 §31.4).
 Header, filter, list and empty states already on the shared parts; hand-copied list-header row. **R10a:** `ListHeader`.
+**ADD7:** the filters Teacher, Class and Private students; with one on, a check box on each row and the bar for many at once (docs/04 §31.7).
 
 **F4:** the Promote card is gone — a **Promote students** button joins Add student in the header (stacked on a phone); an amber **undo banner** names the latest promotion while it can be undone; a **Grade differs from account** pill filter sits beside the search (`SoftLink`, 44px). *Y7: the chip moved to the header beside Promote students, with its count; Status and Grade filters sit under the search (a sheet on a phone).*
 
 ### `app/[locale]/(center)/follow-up/page.tsx` — **ADD3 (new)**
 **ADD6:** a private student's row has the contact note in place of its buttons.
 Whom to call today (D-ADD3-1): `PageHeader`, one `Card` with the filters (reason, class, teacher) and stacked rows at every width — name and code, each reason with its class, last time here, then Contact and Contacted — `Pagination`, and one `EmptyState` when nobody needs a call. Its own section: docs/04 §28.
+**ADD7:** private students come last, under one line that names their teachers.
 
 ### `app/[locale]/(center)/students/promote/page.tsx`
 **F4 (new).** Promote students (docs/04 §11.23): `PageHeader` with a back link; **Choose the grades** (From, To and Preview in one `FilterBar`; nothing pre-selected for To); *Y7: To is From's next grade, read-only, and the confirm opens a dialog with "I've checked this list" — docs/04 §11.23;* **Preview** (search, Select all / none, a ≥56px checkbox row per student with the code, name, an amber "Account says" badge and "Enrolment is kept", one confirm button that names the count); **Promotion history** (a bordered row per batch with an **Undo** on the latest open one). Stacked below `md`.
@@ -205,6 +207,7 @@ Consistent (PageHeader, card, empty state, bordered rows). No change.
 **ADD6:** the badge on a result and in the confirm panel; nothing else moves.
 Page chrome already on the shared parts. Its "Recent check-ins" panel showed a bare muted sentence when empty. **R10a:** compact `EmptyState` there (`recent-check-ins.tsx`). Filter chips already use the single brand selected state.
 **ADD5:** the confirm panel's third question, "Required to enter, and not done", in the grade warning's place and dress (docs/04 §30.1).
+**ADD7:** "Is it the same person?" in the new student's form, after Save (docs/04 §31.5).
 
 ### `app/[locale]/(center)/settings/page.tsx` (General)
 Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar. **Y5:** that card is gone (the switch moved to `/admin/centers/[id]`); *Scheduling conflicts* is a **Warn · Block** segmented control with a one-paragraph explanation under it (docs/04 §11.12).
@@ -260,6 +263,7 @@ Hand-copied list header. **R10a:** `ListHeader`. **T1:** the members list is the
 *Wrong now (at `ea7f645`):* the session's verbs (Reschedule · Edit rooms · Cancel · Delete) are in an `ActionBar` **at the bottom of the side column's facts card** — below the date/time/room/seats/price rows, far from the title and, on a phone, below the entire roster. The header's own action slot holds only badges and the "All sessions" link, in a loose row. End session is a separate strip between header and body, with its hint left and the button right, in its own bordered box. The two columns are `3fr/2fr` from `xl` only; the receipt card moves above/below the facts card depending on `closed`, so the side column's order changes with state. The roster card is tall while the side stack has no matching rhythm (facts card is short, receipt card is long) — the columns end at unrelated heights. The closed banner is correct (R2) and stays.
 **T7:** the "Booked — not arrived (n)" list gains an outlined **Cancel booking** beside Check in (`approvals.manage`; asks first; full width below `sm`; docs/04 §11.25).
 **R10b:** all five verbs (End session, Reschedule, Edit rooms, Cancel, Delete) are one `ActionBar inHeader` under the title, each behind the same condition as before (none once closed/cancelled/rescheduled, none without the permission — and no empty bar then); the End-session and Delete hints are muted text under the header; badges, time and rooms are the header's `meta`; the roster is `main`, the details and receipt are a sticky `side` (receipt first once closed, as R2 had it).
+**ADD7:** private students come last in Absent and Tell the students, under one line that names their teachers; "Is it the same person?" in Add a student.
 
 **SEC-2b (D-06, D-13, D-26, SEC-19):** the receipt adds a "Payments" count, "Refunded (n) −amount", a red "Voided — not counted (n)" row and an amber "Present or late without a payment" row, then named sections — present-but-unpaid students, voided payments (amount, who, when, why, on a red tint), refunds — each absent when empty; the same receipt prints and shows on the teacher's session page and in the reception dialog. A session priced at 0 gets an amber "Free session" badge in the header and on the receipt. The roster's "Mark absent and void payment" dialog now requires its reason (field marked required, the server's refusal shown under it). The New session dialog, at a price of 0, shows an amber tick box "I understand this session is free" that the server requires.
 
@@ -273,6 +277,7 @@ Hand-copied list header. **R10a:** `ListHeader`. **T1:** the members list is the
 *Wrong now (at `ea7f645`):* the header mixes the student code, the Active badge and a back link in one row, with no photo or initial (the photo lives in its own card two screens down). The left column is one tall edit-form card (person, contact, grade, four parent fields, Save and — beside it — Delete); the right column is **four** stacked cards (ID card, photo, parent summary, parent links) that are much taller than the form, so the form card ends and the left column is blank for hundreds of pixels. Enrolments and "blocked by" are a separate two-up row below, at `lg`, while the rest is `xl` — two different breakpoints for one page. The parent summary card repeats the parent fields the form above it already edits. The ID-card actions are three differently-shaped buttons in a wrapping row. There is no attendance or payment history on the page today.
 **R10b:** header with the photo (a signed URL) or first letter, code, Active and grade, and **Print ID card / Print paper form** as its action bar; `main` is the record (person · grade · parent contact, one Save), enrolments with the absence-streak alerts, and "blocked by"; `side` is the ID card (preview and the stored-card control), photo, parent summary and parent links (with the placeholder verify, behind `parent.link.manage`); Delete is a danger zone at the foot. The columns now end within a card of each other at 1280px. Not added: attendance/payment history (no data on the page today).
 **F3:** the "Parent accounts" card (pending phone matches and a disabled Verify) is replaced by **Parent access** (docs/04 §11.22): one bordered row per active parent account — account name, a neutral "how linked" badge, the date, and the parent the student declared when there is one — with **Remove access** (an inline reason panel) per row; the slot count; an info notice for this branch's waiting code (its hint in an LTR run); **Generate parent code** / **Replace the code** and **Cancel code**. Without `parent.link.manage` the list shows with a muted "ask a manager" line and no controls.
+**ADD7:** **Add the student's number** on a private student (docs/04 §31.5).
 
 **F4:** when the student's own account names a different grade, the header meta gains an amber **Account says: {grade}** badge with a **Use account grade** button (hidden, with a note, when the branch does not offer that grade).
 
@@ -355,9 +360,13 @@ Two `PageSection`s: **Name** (a card with one field and Save, disabled while rea
 
 ### `app/[locale]/(teacher)/teacher/students/page.tsx`
 Consistent. No change.
+**ADD7:** the button **My private students**.
 
 ### `app/[locale]/(teacher)/teacher/students/bring/page.tsx` — **ADD6 (new)**
 Add many private students: opened from one class or session of the teacher's: **From my lists**, **From Excel** and **Registration link** as three cards. On hold or not allowed: one card that says why and what still works, and nothing to press but the way back. `04-design-system.md` §31.2.
+
+### `app/[locale]/(teacher)/teacher/students/private/page.tsx` — **ADD7 (new)**
+My private students: one search and two filters over cards that all read the same, with Contact, Edit, Delete and one Excel file. Empty, "No student matches", on hold, and a contact whose student or branch is gone each say what still works. `04-design-system.md` §31.6.
 
 ### `app/[locale]/(teacher)/teacher/classes/page.tsx`
 Consistent. No change.
@@ -391,6 +400,7 @@ Teacher session detail. Marked R10b but not among the four centre detail pages t
 **T7:** a "Booked — not arrived (n)" card appears under the roster when students booked this session online and have not arrived (name, code LTR, Booked badge, and for `reservation.manage.own` the same **Cancel booking** button as the centre page, pinned to the teacher's own classes); nothing else on the page changed.
 **W2:** a **Class** row in the session's context card links to the new class page (only for the class's own teacher), and a **Homework** card under the description lists this session's assessments with **Add homework** (docs/04 §11.33).
 **Z9 (D-Z09 item 2):** the card is **Exams and homework** — the session's exams and homework with their state, **Add homework** and **Add exam for this session** (the class's own teacher only) in a wrapping row, full width below `sm`; the note card is **Session note** (docs/04 §11.55). The workspace session page carries the same card.
+**ADD7:** Contact beside a private student, on the roster, in Absent and in Tell your private students.
 
 **BUG5:** **Add a student** in the header; a card with the price, the branch's part and the teacher's part for each student (`04-design-system.md` §25).
 **ADD5:** a **Required to enter** card when the session asks for something online (docs/04 §30.3).
@@ -402,6 +412,7 @@ Redirect only: a notice about a request opens the list that shows it — Session
 **ADD6:** the card **Your contact details**.
 Teacher view of a student. Marked R10b but not among the four centre detail pages this pass covered — not touched.
 **BUG5:** a **Classes with you** card, each class with **Remove from class** behind a question, and **Enrolled** or **One session only** on each session.
+**ADD7:** Contact, on the card Your contact details.
 
 ### `app/[locale]/(teacher)/teacher/assessments/page.tsx` — **W2 (new)**
 Exams & homework: `PageHeader` with **New exam**, a filter row (Type, Class, and Branch under All branches — the soft `UrlFilterForm`), and the list as stacked link cards — title (`dir="auto"`), class, branch, window or deadline in its own timezone, question count, and neutral Type / Status badges with text (Published will be `info`). One column at 375px; 44px rows.
@@ -438,6 +449,7 @@ The student's Performance tab (D-AA12-12): `PageHeader`, then three cards — La
 ### `app/[locale]/(teacher)/teacher/classes/[id]/page.tsx` — **W2 (new)**
 **ADD6:** the teacher's own number beside a student, **Add many**, and the registration link.
 One class the teacher teaches: `PageHeader` (the class name, the branch under All branches, an Inactive badge), its **Exams and homework** card with **New exam**, and a Schedule card (weekly slots, the period). One column below `xl`.
+**ADD7:** Contact beside a private student.
 
 ---
 
@@ -474,6 +486,7 @@ Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. T
 
 ### `app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx` — **F5 (new)**
 A Discover class on the shared `ClassDetail` (the Explore class page's body) under Discover's own rules — any accessible branch, blocks hide it — with the student's own status and the same `ReserveButton`. `PageHeader` with a back link to Discover.
+**ADD7:** the confirmation says when the student's own number goes to the branch (docs/04 §31.5).
 
 ### `app/[locale]/(student)/student/discover/[centerId]/page.tsx` — **Y15 (new)**
 The signed-in branch page: `PageHeader` (logo as `leading`, back to Discover), `BranchLocation` (address and Open in Maps, stacked on a phone), the branch's classes full width in the shared card grid, then the Teachers card. `04-design-system.md` §11.46.
@@ -527,6 +540,7 @@ The teacher's classes, read-only (`classes.view`): `PageHeader` "Classes", one c
 ### `app/[locale]/(assistant)/assistant/[teacherId]/classes/[id]/page.tsx` — **W7b (new)**
 **ADD6:** the teacher's own number beside a student, with `students.phones`.
 One of the teacher's classes, read-only: `PageHeader` with back to Classes and **New exam** when allowed; a **Sessions** card (date, LTR times, the status badge, **Add homework** on an open session when allowed) and, beside it from `xl` (below it under), **Weekly schedule** and **Students** (names only, 44px rows). `04-design-system.md` §11.36.
+**ADD7:** Contact, and the cards Absent and Tell your private students, with `students.phones`.
 
 ### `app/[locale]/(assistant)/assistant/[teacherId]/requests/page.tsx` — **W7b (new)**
 Requests for the teacher (`requests.manage`): the teacher's two forms (Request new session, Request a new class) in two cards side by side from `lg`, stacked below; then **The teacher's requests** — rows with the class or subject, a type badge, "via assistant" when one filed it, branch under several, day and LTR times, "Sent <date>", and the status badge (amber / green / red). No cancel control. `04-design-system.md` §11.36.
@@ -566,6 +580,7 @@ One workspace session for the assistant: `PageHeader` (session name, the workspa
 **T7:** the selected child's booked and requested single sessions appear in Upcoming with the same Booked / Requested badges (read-only, through the same reads as the student schedule).
 "No children linked" was a bare muted sentence in a padded card. **R10a:** `EmptyState`.
 **F3:** zero linked children → a card with the info `EmptyState` "No child linked yet" whose action is a code field + **Continue** (it writes nothing — it carries the code to `/family/join` in the URL fragment) and the "where to get a code" line under it. Linked children at no branch yet → an info `EmptyState` naming them (**GO3B:** "No branch to show yet", the same for a child whose branches this parent cannot see). **GO3B:** "Missing a center?", one muted line under the selector here and on every parent page, and in Account → Family; always there. Otherwise as before, with a ghost **Link another child** (to Account → Family) as the header action and an info line naming any linked child who has not joined a branch.
+**ADD7:** a parent who came through a teacher's number sees that teacher's sessions alone. The page looks the same.
 
 ### `app/[locale]/(parent)/parent/calendar/page.tsx` — **U7 (new)**
 The selected child's month calendar, read-only, on the shared `SessionCalendar` — the same colours, legend and day list as the student's own. The child selector above it (`?child=`, kept while moving between months); no child at a branch → an info `EmptyState` with a link back to the parent portal.

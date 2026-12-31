@@ -5,6 +5,7 @@ import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { enrollStudentAction } from "@/app/[locale]/(center)/classes/actions";
+import { useAskNumber } from "@/components/center/center-number";
 import { GradeWarningStep, useGradeChangedText } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
@@ -45,6 +46,7 @@ export function EnrolForm({
   const tErrors = useTranslations("Classes.errors");
   const tToast = useTranslations("Toasts");
   const gradeChangedText = useGradeChangedText();
+  const askNumber = useAskNumber();
   const locale = useLocale();
 
   // BUG3: on the class page the student leaves the results as they are enrolled,
@@ -54,6 +56,7 @@ export function EnrolForm({
     const result = await enrollStudentAction(previous, formData);
     if (leaves && result.status) notify("success", tToast("enrolled"));
     if (leaves && result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
+    askNumber(result);
     return result;
   }, IDLE_CLASS_STATE);
   const [picked, setPicked] = useState(classGroupId ?? "");

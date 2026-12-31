@@ -17,6 +17,7 @@ import { deleteStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
 import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
+import { CenterNumberButton } from "@/components/center/center-number";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
@@ -45,7 +46,7 @@ import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
 import { actorNames } from "@/lib/db/payments";
-import { privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
+import { byUnnamedParent, privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
 import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
@@ -211,7 +212,10 @@ export default async function StudentDetailPage({
   const people = await actorNames(prisma, ctx.center.id, [
     ...new Set([...(student.guardianConsentByUserId ? [student.guardianConsentByUserId] : []), ...(contacts ?? []).map((row) => row.contactedBy)]),
   ]);
-  const consentBy = student.guardianConsentByUserId ? people.get(student.guardianConsentByUserId) : undefined;
+  // ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): a parent the branch does not know by name is not named here either.
+  const consent = student.guardianConsentByUserId && student.guardianConsentAt ? { id: student.id, actorUserId: student.guardianConsentByUserId, studentProfileId: student.id, at: student.guardianConsentAt } : null;
+  const consentUnnamed = consent !== null && (await byUnnamedParent(prisma, ctx.center.id, [consent])).size > 0;
+  const consentBy = consent && !consentUnnamed ? people.get(consent.actorUserId) : undefined;
 
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
@@ -270,8 +274,8 @@ export default async function StudentDetailPage({
         }
         action={
           <ActionBar inHeader>
-            {/* ADD6: the teacher contacts their private student, not the branch. */}
-            {privateOf ? null : <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />}
+            {/* ADD6: the teacher contacts their private student, not the branch. ADD7: until the branch has a number of its own. */}
+            {privateOf ? <CenterNumberButton student={{ studentProfileId: student.id, name: personName }} className="w-full sm:w-auto" /> : <ContactButton studentProfileId={student.id} name={personName} className="w-full sm:w-auto" />}
             {/* ADD4 (D-ADD4-1): not from KayEdu's support mode, which hands no paper to a parent. Opening it is written down, so it is not fetched ahead. */}
             {ctx.support ? null : (
               <LinkButton href={ROUTES.centerStudentReport(student.id)} prefetch={false} className="w-full sm:w-auto">
@@ -508,8 +512,7 @@ export default async function StudentDetailPage({
                     ? {
                         method: student.guardianConsentMethod,
                         date: formatDate(student.guardianConsentAt, locale),
-                        // ADD6: a parent of a teacher's private student is not named to the branch.
-                        by: consentBy && !(privateOf && student.guardianConsentMethod === "PARENT_PORTAL") ? displayName(consentBy, locale) : null,
+                        by: consentBy ? displayName(consentBy, locale) : null,
                       }
                     : null
                 }
@@ -598,13 +601,13 @@ async function ParentAccessCard({
       ) : (
         <ul className="flex flex-col gap-2">
           {access.links.map((link, index) => {
-            const parentName = access.nameless ? t("unnamed", { number: formatNumber(index + 1, locale) }) : displayName(parentNameFields(link), locale);
+            const parentName = link.named ? displayName(parentNameFields(link), locale) : t("unnamed", { number: formatNumber(index + 1, locale) });
             return (
               <li key={link.id} className="flex flex-col gap-3 rounded-xl border border-border p-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="text-sm font-medium break-words text-text-primary">{parentName}</p>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-                    {access.nameless ? null : <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge>}
+                    {link.origin ? <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge> : null}
                     <span>{t("since", { date: formatDate(link.since, locale) })}</span>
                   </div>
                   {link.declaredParent ? (
@@ -622,7 +625,7 @@ async function ParentAccessCard({
         </ul>
       )}
 
-      {access.nameless && access.links.length > 0 ? <p className="text-xs text-text-secondary">{t("unnamedHint")}</p> : null}
+      {access.links.some((link) => !link.named) ? <p className="text-xs text-text-secondary">{t("unnamedHint")}</p> : null}
 
       <p className="text-xs text-text-secondary">
         {t(access.slotsUsed > FAMILY_LIMITS.slotsPerStudent ? "slotsOver" : "slots", {

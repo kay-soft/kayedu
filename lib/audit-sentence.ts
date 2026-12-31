@@ -1049,6 +1049,9 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     },
     values: (row) => ({ code: text(row.after, "studentCode") }),
   },
+  // ADD7 (decision 8): many at once from the Students page. One row for each student.
+  "student.classes.leave": { record: entity("student"), lines: (row, w) => holds(row.after, w, [f("classesLeft", asNames("class"), "classGroupIds")]) },
+  "student.deactivate": { record: entity("student") },
   "student.delete": {
     values: (row) => ({ code: text(row.before, "studentCode") }),
     variant: (row) => (row.after?.personDeleted === true ? "whole" : null),
@@ -1083,6 +1086,12 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     record: entity("member"),
     variant: (row) => (row.after?.privateStudents === true ? null : text(row.after, "via") === "teacher" ? "own" : "off"),
   },
+  // ADD7: on the branch's trail, whose student somebody is; and the teacher's own list, which only KayEdu's trail holds.
+  "student.private.end": { record: entity("student"), variant: (row) => ({ newStudent: "new", student: "student" })[text(row.after, "how") ?? ""] ?? null },
+  "student.private.unlink": { record: entity("student") },
+  "teacher.contact.phone": { variant: (row) => (row.after?.set === false ? "removed" : text(row.after, "how") === "wrongPerson" ? "wrong" : null) },
+  "teacher.contact.delete": {},
+  "teacher.contact.export": { values: (row, w) => ({ n: asNumber(row.after?.count ?? 0, w, null) }) },
   "teacher.photo.update": { record: entity("member"), variant: (row) => (row.before?.hadPhoto === true ? "replaced" : null) },
   "teacher.photo.remove": { record: entity("member") },
   "teacherRequestBlock.create": { names: { person: after("person", "userId") } },

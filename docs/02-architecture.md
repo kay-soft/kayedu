@@ -130,6 +130,7 @@ app/
   global-error.tsx              # GO4: the last screen, when the root layout itself fails; EN and AR, no translation provider
   api/                          # GO4: center-export (an Owner's copy of a branch's data, streamed); AA9: people-import/[kind] (the Excel import — the template, preview and import; same-origin checked) and the signing routes — logos/[centerId] (F8, SEC-53), teacher-photos/[centerId]/[teacherUserId]
                                 #   ADD6: private-students-import, the teacher's own Excel import into one class (a route of its own: the branch's never reaches the wall)
+                                #   ADD7: private-students-export, the teacher's own list as Excel (the same file whether or not a student is the center's by now)
                                 #   and class-images/[centerId]/[classId] (U9): each re-reads the stored key, refuses one outside
                                 #   the centre's folder and 302s to a 10-minute signed URL. Nothing runs on a schedule (R4 removed the cron).
 components/
@@ -215,6 +216,13 @@ lib/
     private-join-links.ts       # ADD6: a registration link to a teacher's class at a branch: create, revoke, preview, join
     private-label.ts            # ADD6: what the branch may know — whose private student, Same name, a parent with no name; no contact in it
     login-numbers.ts            # ADD6: the numbers that leave with an account unlinked from a private record
+    private-door.ts             # ADD7 (§21): the door — a number goes in, ids come out (two database functions); onlyTheirs: whether a teacher's number may link
+    record-part.ts              # ADD7: what of a record a parent sees who came through a teacher's number — every where-clause of the parent portal
+    private-contact-edit.ts     # ADD7: the teacher corrects or deletes their copy; what its numbers may ask and open after it
+    private-contact-card.ts     # ADD7: Contact for the teacher and their assistant; whom to tell about a cancelled or moved session
+    private-contact-list.ts     # ADD7: My private students and its Excel file
+    private-ends.ts             # ADD7: endPrivate, the only place a private student becomes the center's own; "Is it the same person?"
+    student-bulk.ts             # ADD7: remove from class, deactivate and delete for up to 500 students, with a preview
     identity.ts                 # global-identity reads/writes (findPeopleByContact, createPerson, …); R6: relative
                                 #   imports and an optional client, so it runs inside another transaction
     student-writes.ts           # AA9: the ONE student-creation writer — writeNewStudent(tx, …), the form's and the import's
@@ -1480,7 +1488,7 @@ KayEdu can be added to a phone's home screen or a computer's apps. It opens in i
 - **New session is one dialog with one builder** (`sessions/new-session-data.ts`), opened from Sessions and from Schedule. The Schedule passes a `slot`; the server checks everything again as always.
 - The gate is `check:schedule`.
 
-## 21. A teacher's private students: the wall (ADD6)
+## 21. A teacher's private students: the wall (ADD6), accounts and becoming the center's (ADD7)
 
 A premium teacher brings their own students to a branch, and the branch never receives a phone, an email or a parent (D-ADD6-1 … -13). The number is not hidden from the branch: it is not on its record.
 
@@ -1491,4 +1499,15 @@ A premium teacher brings their own students to a branch, and the branch never re
 - **Adding** (`bringPrivateStudent`, `bringManyStudents`): one transaction for one student, with the phone locked, so two teachers with the same student make one record. The match looks at this branch only. A refused place throws, and the record and the copy go with it. Many students are up to 500 transactions one after another, then one notice and one audit row.
 - **An account behind a private record** is the student's own. The branch reads "Linked" and never its email or phone. `findPeopleByContact`'s reader for staff leaves such a person out, so a typed phone or email gives the answer of a contact nobody has.
 - **Joining by a link** uses AA10's table, token and limits, with its own preview and join (`private-join-links.ts`). `/join/<token>` asks which of the two a token opens.
-- The gate is `check:private-students`, in nine parts: `npm run check:private-students -- link` runs one.
+- The gate is `check:private-students`, in parts: `npm run check:private-students -- link` runs one.
+
+**ADD7 (D-ADD7-1 … -24).**
+
+- **The door** is `lib/db/private-door.ts`. "Is this you?", a parent's link and a new student's form have to know whose record a number is written for; they ask the database there and get ids. It may be imported from anywhere. Never add a function that answers with a number, an email or a name.
+- **Whether a teacher's number may link** is `onlyTheirs`, one question to the database, asked with the record locked in the transaction that links. **A new kind of row that hangs on a student's record joins it** (enrolment, request, booking, attendance, payment, sale, exam, a second teacher). `check:private-students` (`attacks`) has one case for each.
+- **A parent sees a record, or a part of it.** `partOpened` answers `onlyTeachers: null` (all) or the teachers whose number let them in, and `activeChildLinks` hands it to every page. The where-clauses are in `lib/db/record-part.ts` only (`classPart`, `sessionPart`, `salePart` and the rest). **A new read of the parent portal takes the part as an argument**; `onlyHisPart` opens every parent page and looks.
+- **The teacher's own copy after it was typed** is `private-contact-edit.ts`: `settleOwnNumbers` runs after every write of a copy and decides what its numbers may do and what closes. A refusal that depends on what the student has elsewhere is never shown.
+- **Becoming the center's** is `endPrivate` (`private-ends.ts`), and nothing else sets `privateAt` back. It writes no notice, and no page of a teacher reads what it writes. A writer that lets a student join something of another teacher asks `numberGoesToo` in its transaction (a page asks `joinNumber`, `lib/student-number.ts`) before it goes on; a writer that registers a student goes through `samePersonStep`.
+- **Contact for the teacher** is `private-contact-card.ts` with ADD3's window and texts. It works by the copy alone, so it cannot say whose the student is now.
+- **Many at once** is `student-bulk.ts`: preview and run read the same query, the run under the locks. Many audit rows go through `writeAuditRows`.
+- **The big test** is `scripts/lib/add7-everywhere.ts`: it lists the pages of the branch, the teacher, the assistant, KayEdu's admin and the prints, and every Server Action, from the folders. A new page with an id in its address needs an example in `idsOf`, and a new action that touches a student needs a real input in `meant()`; without it the gate fails.

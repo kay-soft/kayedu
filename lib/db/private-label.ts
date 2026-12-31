@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // outside the Next.js runtime.
 import { localDisplayName } from "../person-name.ts";
 import { foldSearchText, fullNameWhere } from "../search.ts";
+import { namedToBranch, onceIsPrivate } from "./family-access.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -125,27 +126,28 @@ function nameKeys(row: { firstName: string | null; lastName: string | null; firs
  * **A parent of a private student is not named to the branch** (decision 1: it
  * gets no parent). Of these deeds on a student's record, the ones done by someone
  * the branch knows only as that student's parent: not staff here, and not the
- * student. The Audit trail and the consent card then say "A parent".
+ * student. The Audit trail and the consent card then say "A parent". ADD7
+ * (D-ADD7-16): so does what they did before the student became the center's own,
+ * and what a parent does whom only the teacher's number let in (`namedToBranch`).
  */
 export async function byUnnamedParent(
   db: Db,
   centerId: string,
-  deeds: readonly { id: string; actorUserId: string; studentProfileId: string }[],
+  deeds: readonly { id: string; actorUserId: string; studentProfileId: string; at: Date }[],
 ): Promise<Set<string>> {
   if (deeds.length === 0) return new Set();
   const [records, staff] = await Promise.all([
-    db.studentProfile.findMany({
-      where: scopedWhere(centerId, { id: { in: [...new Set(deeds.map((deed) => deed.studentProfileId))] }, privateAt: { not: null } }),
-      select: { id: true, userId: true },
-    }),
+    onceIsPrivate(db, centerId, deeds.map((deed) => deed.studentProfileId)),
     db.membership.findMany({ where: scopedWhere(centerId, { userId: { in: [...new Set(deeds.map((deed) => deed.actorUserId))] } }), select: { userId: true } }),
   ]);
-  const student = new Map(records.map((row) => [row.id, row.userId]));
   const here = new Set(staff.map((row) => row.userId));
   return new Set(
-    deeds.flatMap((deed) =>
-      student.has(deed.studentProfileId) && student.get(deed.studentProfileId) !== deed.actorUserId && !here.has(deed.actorUserId) ? [deed.id] : [],
-    ),
+    deeds.flatMap((deed) => {
+      const record = records.get(deed.studentProfileId);
+      if (!record || record.userId === deed.actorUserId || here.has(deed.actorUserId)) return [];
+      const before = record.privateEndedAt !== null && deed.at < record.privateEndedAt;
+      return before || !namedToBranch(record, deed.actorUserId) ? [deed.id] : [];
+    }),
   );
 }
 

@@ -171,6 +171,10 @@ export const ROUTES = {
   teacherStudents: "/teacher/students",
   teacherStudent: (id: string) => `/teacher/students/${id}`,
   /** ADD6: private students of their own, many at once or by a link, into one class or session of theirs. */
+  // ADD7: their private students at every branch; `tell` puts the ready messages
+  // for one cancelled or moved session on top.
+  teacherPrivateStudents: ({ tell, q }: { tell?: string; q?: string } = {}) =>
+    `/teacher/students/private${tell ? `?tell=${encodeURIComponent(tell)}` : q ? `?q=${encodeURIComponent(q)}` : ""}`,
   teacherBringStudents: (place: { kind: "class" | "session"; id: string }) => `/teacher/students/bring?${place.kind}=${encodeURIComponent(place.id)}`,
   teacherClasses: "/teacher/classes",
   // W2: one class the teacher teaches — its exams and homework.

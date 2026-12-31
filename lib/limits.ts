@@ -221,6 +221,8 @@ export const LIMITS = {
   // adds of up to 500 in one act (from the teacher's lists or from a file).
   privateStudentsFilePerUser: rate("teachHere", "account", HOUR, 20),
   privateStudentsBringPerUser: rate("teachHere", "account", HOUR, 10),
+  // ADD7: Excel files of their own private students a teacher downloads.
+  ownContactsExportPerUser: rate("teachHere", "account", HOUR, 10),
   // W8b, W10, W5: a premium teacher's workspaces.
   workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
   workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),

@@ -38,6 +38,8 @@ import { CHECKED_IN_STATUSES, audienceWhere, checkedInWhere, examSessionLabelSel
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { openParentsOf, type RecordParent } from "./family-access.ts";
 import { notify, type NotificationInput } from "./notify.ts";
+import { keepsOwnContact } from "./private-door.ts";
+import { teacherOfSession } from "./record-part.ts";
 import { activeChildLinks, childNameOf } from "./parents.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
@@ -162,18 +164,23 @@ export function notifyBookingResolved(
  *
  * ADD2 (D-ADD2-1): and the parents of those same students, whose link opens this
  * branch's record of them and who want to know (`openParentsOf`).
+ *
+ * ADD7 (D-ADD7-12): and the session's own teacher, when they keep a contact of
+ * their own for one of those students: the branch may have no number for them, so
+ * their teacher tells them. Asked of the teacher's copies only — never whether the
+ * student is still theirs alone, which they are not told.
  */
 async function sessionAudience(
   tx: Prisma.TransactionClient,
   centerId: string,
   sessionId: string,
   at: Date,
-): Promise<{ students: string[]; parents: RecordParent[] }> {
+): Promise<{ students: string[]; parents: RecordParent[]; keeper: string | null }> {
   const session = await tx.session.findFirst({
     where: scopedWhere(centerId, { id: sessionId }),
-    select: { classGroupId: true },
+    select: { classGroupId: true, teacherId: true, classGroup: { select: { teacherId: true } } },
   });
-  if (!session) return { students: [], parents: [] };
+  if (!session) return { students: [], parents: [], keeper: null };
   const [enrolled, booked] = await Promise.all([
     session.classGroupId
       ? tx.enrollment.findMany({
@@ -187,9 +194,15 @@ async function sessionAudience(
     }),
   ]);
   const students = [...new Set([...enrolled.map((row) => row.studentProfile.userId), ...booked.map((row) => row.studentId)])];
+  if (students.length === 0) return { students, parents: [], keeper: null };
   // One record per person and branch, so the accounts name the records here.
-  const parents = students.length > 0 ? await openParentsOf(tx, centerId, { userId: { in: students } }, "sessions", at) : [];
-  return { students, parents };
+  const teacherUserId = teacherOfSession(session);
+  const [parents, records] = await Promise.all([
+    openParentsOf(tx, centerId, { userId: { in: students } }, "sessions", { at, teacherUserId }),
+    tx.studentProfile.findMany({ where: scopedWhere(centerId, { userId: { in: students } }), select: { id: true } }),
+  ]);
+  const keeps = await keepsOwnContact(tx, { centerId, teacherUserId, studentProfileIds: records.map((record) => record.id) });
+  return { students, parents, keeper: keeps ? teacherUserId : null };
 }
 
 /** A session cancelled (one cancel, a branch pause, a class deactivation — all `cancelSession`). */
@@ -199,8 +212,11 @@ export async function notifySessionCancelled(
   sessionId: string,
   now: Date = new Date(),
 ): Promise<number> {
-  const { students, parents } = await sessionAudience(tx, centerId, sessionId, now);
+  const { students, parents, keeper } = await sessionAudience(tx, centerId, sessionId, now);
   return notify(tx, [
+    ...(keeper
+      ? [{ userId: keeper, kind: "OWN_STUDENTS_SESSION_CANCELLED" as const, centerId, payload: { sessionId }, dedupeKey: dedupeKeys.ownStudentsCancelled(sessionId) }]
+      : []),
     ...students.map((userId) => ({
       userId,
       kind: "SESSION_CANCELLED" as const,
@@ -226,8 +242,11 @@ export async function notifySessionRescheduled(
   newSessionId: string,
   now: Date = new Date(),
 ): Promise<number> {
-  const { students, parents } = await sessionAudience(tx, centerId, sessionId, now);
+  const { students, parents, keeper } = await sessionAudience(tx, centerId, sessionId, now);
   return notify(tx, [
+    ...(keeper
+      ? [{ userId: keeper, kind: "OWN_STUDENTS_SESSION_MOVED" as const, centerId, payload: { sessionId, newSessionId }, dedupeKey: dedupeKeys.ownStudentsMoved(sessionId) }]
+      : []),
     ...students.map((userId) => ({
       userId,
       kind: "SESSION_RESCHEDULED" as const,
@@ -257,8 +276,11 @@ export async function notifySessionHoursChanged(
   sessionId: string,
   changedAt: Date,
 ): Promise<number> {
-  const { students, parents } = await sessionAudience(tx, centerId, sessionId, changedAt);
+  const { students, parents, keeper } = await sessionAudience(tx, centerId, sessionId, changedAt);
   return notify(tx, [
+    ...(keeper
+      ? [{ userId: keeper, kind: "OWN_STUDENTS_SESSION_MOVED" as const, centerId, payload: { sessionId, newSessionId: sessionId }, dedupeKey: dedupeKeys.ownStudentsHours(sessionId, changedAt) }]
+      : []),
     ...students.map((userId) => ({
       userId,
       kind: "SESSION_RESCHEDULED" as const,
