@@ -574,7 +574,7 @@
 
 **What it is.** Taking a student out of a workspace — deactivating the profile (history kept) or deleting one that never attended or paid.
 
-**Why deferred.** W8b adds, invites and enrols; removing a student from a class (REMOVED) covers the day-to-day need. A delete must honour the delete blockers (`studentDeleteBlockers`) and the placeholder's own removal, which waits for attendance and payments in workspaces (W8c).
+**Why deferred.** W8b adds, invites and enrols; removing a student from a class (REMOVED) covers the day-to-day need. A delete must honour the rule of what is history (`withHistory`, `lib/db/student-bulk.ts`) and the placeholder's own removal, which waits for attendance and payments in workspaces (W8c).
 
 **Depends on.** W8c (attendance and payments in workspaces), then the centre's deactivate / delete rules applied with `workspaceCan`.
 

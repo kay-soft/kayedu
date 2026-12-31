@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -11,7 +12,6 @@ import { writeAuditLog } from "@/lib/db/audit";
 import { resolveGrade, resolveSystem } from "@/lib/center-catalog-choice";
 import { prisma } from "@/lib/db/client";
 import {
-  deletePersonIfOrphaned,
   describeMatch,
   MatchGoneError,
   resolveContact,
@@ -26,8 +26,8 @@ import { enrolStudent, newStudentStudyWarning, studyQuestion } from "@/lib/db/st
 import { registerStudentOnce, studentOfForm, writeNewStudent } from "@/lib/db/student-writes";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
-import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
-import { studentDeleteBlockers } from "@/lib/db/students";
+import { scoped, type ScopedDb } from "@/lib/db/scoped";
+import { deleteStudent } from "@/lib/db/student-bulk";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
@@ -587,50 +587,26 @@ export async function deleteStudentAction(
   if (requireBranchScope(ctx)) return PICK_BRANCH;
   // Delete is a Manager/Owner action, never a receptionist's (spec §3).
   if (!ctxCan(ctx, "student.delete")) return FORBIDDEN;
-  const db = scoped(ctx);
 
   const parsed = studentActionSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
 
   const { studentProfileId, locale } = parsed.data;
-  const student = await db.students.findDetailById(studentProfileId);
-  if (!student) return NOT_FOUND;
+  const centerId = ctx.center.id;
 
   // Attendance and money are append-only (CLAUDE.md rule 2): a student with
-  // history is deactivated, not deleted. The whole history counts, not just
-  // what the visibility window shows (SEC-62's "integrity" opt-out).
-  if ((await studentDeleteBlockers(scopedIgnoringVisibilityWindow(ctx, "integrity"), student.id)) > 0) {
-    return { error: "studentInUse" };
-  }
+  // history is deactivated, not deleted. What counts as history, however old, is
+  // the one rule of the Students page's Delete too (FIX3).
+  const outcome = await deleteStudent(prisma, { centerId, actorUserId: ctx.user.id, studentProfileId });
+  if (outcome === "notFound") return NOT_FOUND;
+  if (outcome === "inUse") return { error: "studentInUse" };
 
   // The ID card goes with the record; its path is re-checked against this
   // center before anything is removed. AA9 (T7): `photoUrl` is DEPRECATED and
   // never read — an old photo's object stays until docs/05's photo line decides.
-  await removeStoredObject(
-    ctx.center.id,
-    ID_CARDS_BUCKET,
-    studentIdCardPath(ctx.center.id, student.id),
-  ).catch(logBestEffort("deleted student's ID card clean-up"));
-
-  await db.students.remove(student.id);
-
-  const blocks = await db.studentBlocks.list({ blockedUserId: student.userId });
-  for (const block of blocks) await db.studentBlocks.remove(block.id);
-
-  const personDeleted = await deletePersonIfOrphaned(student.userId);
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "student.delete",
-    entityType: "StudentProfile",
-    entityId: student.id,
-    before: {
-      userId: student.userId,
-      studentCode: student.studentCode,
-    },
-    after: { personDeleted, blocksRemoved: blocks.length },
-  });
+  after(() =>
+    removeStoredObject(centerId, ID_CARDS_BUCKET, studentIdCardPath(centerId, studentProfileId)).catch(logBestEffort("deleted student's ID card clean-up")),
+  );
 
   revalidateStudentList(locale);
   // The delete control lives on this very record's own detail page

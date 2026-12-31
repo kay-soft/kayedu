@@ -651,4 +651,59 @@ export async function together(prisma: PrismaClient, check: Check, w: FamilyWorl
   const crowdOff = (await run(fields("deactivate", all, { classGroupId: s.mine.id }))) as { deactivated?: number };
   const crowdGone = (await run(fields("delete", all, { classGroupId: s.mine.id }))) as { deleted?: number };
   check(`five hundred at once are deactivated, then deleted (${Date.now() - started} ms)`, crowdOff.deactivated === 500 && crowdGone.deleted === 500 && (await prisma.user.count({ where: { id: { in: crowd.map((person) => person.id) } } })) === 0, json([crowdOff, crowdGone]));
+  await oneAtATime(prisma, check, w, far, bulk);
+}
+
+/** FIX3: Delete on one student's own page has the rule of the Students page's Delete. */
+async function oneAtATime(prisma: PrismaClient, check: Check, w: FamilyWorld, s: School, bulk: Bulk) {
+  const { attend, paid, sold } = elsewhere(prisma, s);
+  const students = await realActions<{ deleteStudentAction: Action }>(`${C}/students/actions.ts`);
+  // The action goes to the list when the student is gone; the gate's own redirect says so.
+  const remove = async (record: { id: string }, as: { id: string } = s.owner) => {
+    signIn(as.id, s.at.id);
+    return students.deleteStudentAction({}, form({ locale: "en", studentProfileId: record.id })).then(said, (error: Error) => (error.message === "gate: the action redirected" ? "deleted" : error.message));
+  };
+  const homework = await prisma.notebookHomework.create({ data: scopedData(s.at.id, { sessionId: (await s.session(s.mine.id, s.teacher.id, -9)).id, text: "Page 4", givenBy: s.teacher.id }) });
+  const teacherMembershipId = (await prisma.membership.findFirstOrThrow({ where: { centerId: s.at.id, userId: s.teacher.id } })).id;
+  const day = (count: number) => new Date(Date.now() + count * 86_400_000);
+  const exam = await prisma.assessment.create({
+    data: scopedData(s.at.id, { classGroupId: s.mine.id, teacherMembershipId, type: "EXAM" as const, status: "PUBLISHED" as const, title: "One exam", createdByUserId: s.teacher.id, updatedByUserId: s.teacher.id, publishedAt: day(-3), windowStart: day(-2), windowEnd: day(-1) }),
+  });
+  const kinds: Record<string, (record: { id: string; userId: string }) => Promise<unknown>> = {
+    "attendance more than a year ago": async (record) => attend(record, (await s.session(s.mine.id, s.teacher.id, -400)).id),
+    "a payment": async (record) => paid((await attend(record, (await s.session(s.mine.id, s.teacher.id, -7)).id)).id),
+    "a workbook": (record) => sold(record, s.teacher.id, "One book"),
+    "a cancelled booking": async (record) => prisma.sessionBooking.create({ data: scopedData(s.at.id, { sessionId: (await s.session(s.mine.id, s.teacher.id, 5)).id, studentId: record.userId, status: "CANCELLED" as const, cancelledAt: new Date(), cancelReason: "STUDENT" as const }) }),
+    "an exam": (record) => prisma.assessmentAttempt.create({ data: scopedData(s.at.id, { assessmentId: exam.id, studentProfileId: record.id, startedAt: day(-1.5), lastSeenAt: day(-1.5) }) }),
+    "a notebook tick": (record) => prisma.notebookHomeworkMark.create({ data: scopedData(s.at.id, { homeworkId: homework.id, studentProfileId: record.id, status: "DONE" as const, markedBy: s.teacher.id }) }),
+    "an answer at the door": async (record) => prisma.sessionEntryDecision.create({ data: scopedData(s.at.id, { sessionId: homework.sessionId, studentProfileId: record.id, outcome: "REFUSED" as const, about: "HOMEWORK" as const, decidedBy: s.owner.id }) }),
+  };
+  const withHistory: { id: string }[] = [];
+  const answers: string[] = [];
+  for (const [index, make] of Object.values(kinds).entries()) {
+    const record = await s.student(`Single${index}`);
+    await make(record);
+    withHistory.push(record);
+    answers.push(await remove(record));
+  }
+  check(`one student with ${Object.keys(kinds).join(", ")}: Delete is refused each time`, answers.every((answer) => answer === "studentInUse"), json(answers));
+  const kept = await s.records({ id: { in: withHistory.map((record) => record.id) } });
+  check("…they stay as they were, active, and nothing is written", kept.length === answers.length && kept.every((row) => row.active) && (await s.audits(["student.delete", "student.deactivate"])).length === 0);
+
+  const fresh = await s.student("Fresh");
+  await s.enrol(fresh, s.mine.id);
+  await prisma.studentBlock.create({ data: scopedData(s.at.id, { scope: "CLASS" as const, refId: s.mine.id, blockedUserId: fresh.userId }) });
+  signIn(s.owner.id, s.at.id);
+  const plan = await bulk.previewStudentBulkAction({ locale: "en", act: "delete", ids: [...withHistory, fresh].map((record) => record.id).join(","), teacherUserId: "", classGroupId: s.mine.id });
+  check("many at once says the same of the same students", plan.plan?.deleted === 1 && plan.plan?.deactivated === answers.length, json(plan));
+  const reception = await w.person("single-desk");
+  await prisma.membership.create({ data: scopedData(s.at.id, { userId: reception.id, role: "RECEPTIONIST", joinedAt: new Date(), firstName: "Desk", lastName: "Two" }) });
+  const foreign = await w.person("single-foreign");
+  // A stranger is sent away before the action looks at anybody: a redirect too, so the record itself is the answer.
+  const desk = await remove(fresh, reception);
+  await remove(fresh, foreign);
+  check("the desk and a stranger to the branch delete nobody", desk === "forbidden" && (await s.records({ id: fresh.id })).length === 1 && (await s.audits(["student.delete"])).length === 0, desk);
+  const pressed = await Promise.all([remove(fresh), remove(fresh)]);
+  const rows = await s.audits(["student.delete"]);
+  check("without history they are deleted, pressed twice at once too: once, with one audit row, their block and the person nobody else knows", pressed.filter((answer) => answer === "deleted").length === 1 && (await s.records({ id: fresh.id })).length === 0 && (await prisma.user.count({ where: { id: fresh.userId } })) === 0 && (await prisma.studentBlock.count({ where: { centerId: s.at.id } })) === 0 && rows.length === 1 && rows[0]!.entityId === fresh.id && sameJson(rows[0]!.after, { blocksRemoved: 1, personDeleted: true }), json([pressed, rows]));
 }

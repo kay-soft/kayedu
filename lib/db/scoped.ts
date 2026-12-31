@@ -377,13 +377,11 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     /**
-     * D-W31 — counts only, for the delete guards: a hard delete of a student or
-     * a teacher must not cascade attempts away. Centre staff read nothing else
-     * about assessments (D-W11).
+     * D-W31 — a count only, for the delete guard: a hard delete of a teacher
+     * must not cascade attempts away (a student's: `student-bulk.ts`).
+     * Centre staff read nothing else about assessments (D-W11).
      */
     assessmentAttempts: {
-      countForStudent: (studentProfileId: string) =>
-        prisma.assessmentAttempt.count({ where: scopedWhere(centerId, { studentProfileId }) }),
       countOwnedByTeacher: (teacherUserId: string) =>
         prisma.assessment.count({ where: scopedWhere(centerId, { teacherMembership: { userId: teacherUserId } }) }),
     },

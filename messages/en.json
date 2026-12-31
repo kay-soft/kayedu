@@ -659,7 +659,7 @@
       "alreadyStudent": "They are already registered as a student at this branch.",
       "alreadyBlocked": "This student is already on that teacher's block-list.",
       "teacherInUse": "This teacher still has classes or sessions here, so they cannot be deleted. Deactivate them instead.",
-      "studentInUse": "This student has attendance or payment history, so they cannot be deleted. Deactivate them instead.",
+      "studentInUse": "This student has history at this branch, such as attendance, a booking, a payment, a workbook, homework or an exam, so they cannot be deleted. Deactivate them instead.",
       "noStudentsToPromote": "No active students are in that grade.",
       "photoMissing": "Choose a photo first.",
       "photoType": "Photos must be PNG, JPEG or WebP.",
@@ -1019,7 +1019,7 @@
     },
     "danger": {
       "title": "Delete this student",
-      "description": "Removes the student from this branch. A student who already has attendance or payments cannot be deleted."
+      "description": "Removes the student from this branch. A student with any history here, such as attendance, a booking, a payment, a workbook, homework or an exam, cannot be deleted, only deactivated."
     },
     "subtitleFiltered": "{count, plural, =0 {No students match “{query}”.} one {# student matches “{query}”.} other {# students match “{query}”.}}",
     "deactivateConfirm": {
@@ -10920,7 +10920,7 @@
               "The log of routine actions: 30 days.",
               "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
-              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with attendance or payments cannot be deleted.",
+              "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with history, such as attendance, bookings, payments or exams, cannot be deleted.",
               "The names of people who were written down by name only: they stay with the session. A name that was removed stays in the branch's records as removed. How long is under legal review.",
               "The contact details a teacher keeps of their private students: they stay with the teacher, also when the center deletes the student or the teacher leaves it, until the teacher deletes them. How long is under legal review.",
               "Payments to KayEdu, with the pictures and notes kept with them: how long is under legal review.",

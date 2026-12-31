@@ -18,7 +18,8 @@ import { scopedWhere } from "./tenant-scope.ts";
  * - **Deactivate**: `active` off, as the row's own button.
  * - **Delete**: only whoever has no history here at all; whoever attended, booked,
  *   paid, bought a workbook or did an exam or homework is deactivated instead
- *   (rule 2 — attendance and money are append-only).
+ *   (rule 2 — attendance and money are append-only). **The Delete on one student's own
+ *   page is the same function** (`deleteWithoutHistory`, FIX3): it refuses instead.
  *
  * One transaction, the students' rows locked first, so what is counted as history is
  * what is there when they are deleted. Pressed twice, the second press finds nothing
@@ -150,25 +151,15 @@ export function runStudentBulk(client: PrismaClient, request: StudentBulkRequest
     const ids = [...new Set(request.studentProfileIds)];
     const done: StudentBulkDone = { removed: 0, deactivated: 0, deletedIds: [], classGroupIds: [] };
 
-    // People before records, as every move of a record locks them (`moveRecord`).
+    let toDeactivate: string[];
     if (act === "delete") {
-      const people = await tx.studentProfile.findMany({ where: scopedWhere(centerId, { id: { in: ids } }), select: { userId: true } });
-      await lockUsers(tx, people.map((row) => row.userId));
+      const { kept, deletedIds } = await deleteWithoutHistory(tx, { centerId, actorUserId, ids });
+      toDeactivate = kept;
+      done.deletedIds = deletedIds;
+    } else {
+      toDeactivate = await lockRecords(tx, centerId, ids);
     }
-    const here = (
-      await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id" FROM "StudentProfile" WHERE "centerId" = ${centerId} AND "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`
-    ).map((row) => row.id);
-    if (here.length === 0) return done;
-
-    if (act === "remove") return { ...done, ...(await leaveClasses(tx, request, here)) };
-
-    let toDeactivate = here;
-    if (act === "delete") {
-      const kept = new Set((await tx.studentProfile.findMany({ where: { AND: [scopedWhere(centerId, { id: { in: here } }), withHistory(centerId)] }, select: { id: true } })).map((row) => row.id));
-      toDeactivate = here.filter((id) => kept.has(id));
-      done.deletedIds = await deleteRecords(tx, { centerId, actorUserId, ids: here.filter((id) => !kept.has(id)) });
-    }
+    if (act === "remove") return toDeactivate.length === 0 ? done : { ...done, ...(await leaveClasses(tx, request, toDeactivate)) };
 
     const off = await tx.studentProfile.updateManyAndReturn({
       where: scopedWhere(centerId, { id: { in: toDeactivate }, active: true }),
@@ -180,6 +171,38 @@ export function runStudentBulk(client: PrismaClient, request: StudentBulkRequest
       off.map((row) => auditRowData({ centerId, actorUserId, action: "student.deactivate", entityType: "StudentProfile", entityId: row.id })),
     );
     return { ...done, deactivated: off.length };
+  }, BULK_TRANSACTION_OPTIONS);
+}
+
+/** Locks these records of the branch; answers which of them are there. */
+async function lockRecords(tx: Tx, centerId: string, ids: readonly string[]): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "StudentProfile" WHERE "centerId" = ${centerId} AND "id" = ANY(${[...ids]}) ORDER BY "id" FOR UPDATE`;
+  return rows.map((row) => row.id);
+}
+
+/**
+ * **The one delete of a student** (FIX3), for many at once and for one: whoever has
+ * history here (`withHistory`) is kept, everybody else is deleted. People are locked
+ * before records, as every move of a record locks them (`moveRecord`), and history is
+ * counted on the locked rows, whatever its age.
+ */
+async function deleteWithoutHistory(tx: Tx, { centerId, actorUserId, ids }: { centerId: string; actorUserId: string; ids: readonly string[] }): Promise<{ kept: string[]; deletedIds: string[] }> {
+  const people = await tx.studentProfile.findMany({ where: scopedWhere(centerId, { id: { in: [...ids] } }), select: { userId: true } });
+  await lockUsers(tx, people.map((row) => row.userId));
+  const here = await lockRecords(tx, centerId, ids);
+  const kept = new Set((await tx.studentProfile.findMany({ where: { AND: [scopedWhere(centerId, { id: { in: here } }), withHistory(centerId)] }, select: { id: true } })).map((row) => row.id));
+  return {
+    kept: here.filter((id) => kept.has(id)),
+    deletedIds: await deleteRecords(tx, { centerId, actorUserId, ids: here.filter((id) => !kept.has(id)) }),
+  };
+}
+
+/** Delete on one student's own page. With history nothing changes: `inUse`, and staff may deactivate them. */
+export function deleteStudent(client: PrismaClient, input: { centerId: string; actorUserId: string; studentProfileId: string }): Promise<"deleted" | "inUse" | "notFound"> {
+  return client.$transaction(async (tx) => {
+    const { kept, deletedIds } = await deleteWithoutHistory(tx, { centerId: input.centerId, actorUserId: input.actorUserId, ids: [input.studentProfileId] });
+    return deletedIds.length > 0 ? "deleted" : kept.length > 0 ? "inUse" : "notFound";
   }, BULK_TRANSACTION_OPTIONS);
 }
 
@@ -204,9 +227,8 @@ async function leaveClasses(tx: Tx, request: StudentBulkRequest & { actorUserId:
 }
 
 /**
- * The records, the branch's blocks on them, and the people nobody else knows — the
- * same rule as one student's delete (`deletePersonIfOrphaned`): never somebody with a
- * login, an admin, or somebody another place has on file. Their row in `User` also
+ * The records, the branch's blocks on them, and the people nobody else knows (the
+ * rule of `deletePersonIfOrphaned`, and stricter): never somebody with a login, an admin, or somebody another place has on file. Their row in `User` also
  * stays when something that cannot be deleted still names them.
  */
 async function deleteRecords(tx: Tx, { centerId, actorUserId, ids }: { centerId: string; actorUserId: string; ids: string[] }): Promise<string[]> {

@@ -30,8 +30,9 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | FIX2 | `docs/FINISH-batch.md`, FIX2 | Hard limits on WhatsApp codes behind one gate; the day's codes, notices and **Stop all codes** for KayEdu; the robot check before every code; the parent's report reads the whole last month | `20270111090000_fix2_code_limits` (**on dev before staging, by mistake**: see the section) | The limits of D-GO2-2, Cloudflare down, and the window for this one report (all allowed); one count, 8 → 9 admin actions | done |
 | ADD5 | `docs/FINISH-batch.md`, ADD5 | **Required to enter the next session**: a switch on a class's online homework and exams; whoever did not do it is pointed out at check-in, with Let in anyway and Not let in; the teacher sees the numbers and the names; an absence after "not let in" says why everywhere | `20270112090000_add5_required_to_enter` | "Nothing changes once a student has started" (except this switch), "branch staff read nothing about an exam" (the title, and done or not) and the parent's "was absent" (all allowed); one count, 2 → 3 | done |
 | ADD6 | `docs/FINISH-batch.md`, ADD6 | A premium teacher brings **their own private students** to a branch that allows it: by hand, from their lists, from Excel or by a link. The branch gets a name, a grade and a system, never a phone, an email or a parent, and works with them as with any other student. **Not on `main` without ADD7** | `20270113090000_add6_private_students` | The five the prompt names (all allowed); the count of request lists, 4 → 5 | done |
-| ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate waits for approval | done |
-| ADD8 | `docs/FINISH-batch.md`, ADD8 | **Fast attendance**: names only, at the desk, for people who come once. They pay through the same payment writer and take a seat, and are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only | `20270115090000_add8_fast_attendance` | The two the prompt names (allowed) | done; only its own new checks were run |
+| ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate (approved at FIX3) | done |
+| ADD8 | `docs/FINISH-batch.md`, ADD8 | **Fast attendance**: names only, at the desk, for people who come once. They pay through the same payment writer and take a seat, and are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only | `20270115090000_add8_fast_attendance` | The two the prompt names (allowed) | done; ten of the older gates were run at FIX3, the rest wait for FINAL |
+| FIX3 | Asked for in the chat, 31 Dec 2026 | **One delete rule for students**: Delete on one student's page counts the same history as Delete for many. Ten older gates run after ADD8, the money ones first: no money bug found | None | None, beyond ADD7's approval 1 | done |
 
 ## Needs your approval
 
@@ -1841,7 +1842,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   - `scripts/assistants-check.ts`: five action files of the assistant → six (Contact, decision 5).
   - `scripts/lib/expected-notification-kinds.ts`: two kinds more (decision 5).
 - Only the look of the code changed; what is checked is the same or stricter: `scripts/lib/bug3-cases.ts` (the student's question about grade now also waits for the number), `bug5-cases.ts`, `bug8-cases.ts`, `add2-cases.ts`, `scripts/workspaces-check.ts`, `student-portal-check.ts`, `aa14-money-cases.ts`, `parent-check.ts`, `report-check.ts` (the parent's readers take the part), `scripts/design-check.ts` (Add student also waits for "the same person?"), `scripts/lib/audit-actions.ts` (it now follows rows written many at once).
-- **Needs your approval** (a case of ADD6's own gate, not in the prompt's list):
+- **Needed your approval** (a case of ADD6's own gate, not in the prompt's list). **Approved and applied** (at FIX3, 31 Dec 2026): `scripts/private-students-check.ts` already read this way since ADD7, and it passes.
   1. **"The branch registers that number itself: an ordinary new student, with the very answer of a free number"** → "it is asked first whether it is the same person; No gives an ordinary new student". Your decision 6 asks for the question, and it does tell the branch that this number is written for a private student here. I built it as decided.
 - Docs changed: `docs/00` (§4, §4.5, §5.1 and three older decisions), `01`, `02` (§21), `03`, `04` (§31.5 to 31.7), `05` (entry 97), `06`, `13`, `FINISH-batch`, `CLAUDE.md` (rule 4, Contact, private students), and the **Privacy page** in both languages.
 - Manual checks (English and Arabic, light and dark, at 375 and 1366). You need a premium teacher whom a branch allows, with private students in one class, and another teacher there:
@@ -1858,7 +1859,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 - For review:
   1. **"Is it the same person?" tells the branch something**: that this number is written for a student a teacher brought, with that student's name and code. It is asked only when a complete form is saved, and it counts on the lookup limit.
   2. **A teacher can guess.** They are never told. But a teacher who sees their student in another teacher's class at the branch can think of it themselves.
-  3. **"Delete" for one student** still looks only at attendance, payments and exams, as before. The new one also counts a workbook, a booking, a notebook tick and an answer at the door as history. Say if the single one should too.
+  3. **"Delete" for one student** still looks only at attendance, payments and exams, as before. The new one also counts a workbook, a booking, a notebook tick and an answer at the door as history. Say if the single one should too. **Done at FIX3: one rule for both.**
   4. **After a renewal** old numbers typed during the pause ask nobody until the teacher saves that contact again.
   5. **"My child" about a number typed as the student's** is asked only of an account that is a parent's, as for every branch (GO3B).
   6. **A student who was private once and whose account was then unlinked**: in the branch's audit trail their old parent stays without a name.
@@ -1916,7 +1917,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 - Failed on the way, and fixed: `check:design` twice (the new page was not in `docs/06`; the group stood outside the check-in's own frame on the session's page). The new gate's first run had 6 wrong expectations of its own. After it passed I changed one thing it tests, the time a long list may take, so I ran it again.
 - Not run: every other `check:*`, `check:all`, e2e (the founder, 31 Dec 2026). **No browser:** the new screens were not looked at. Please do the manual checks.
 - Tests written, and run: `scripts/fast-attendance-check.ts` (`check:fast-attendance`, in CI after `check:payment-methods`, so `check:all` runs it), with the prompt's cases and no more.
-- **For FINAL to look at first** (the old gates this touches, the money ones first): `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:export`, `check:isolation`, `check:security`, `check:private-students`; then `check:permissions`, `check:admin`, `check:class-creation`, `check:approvals`, `check:people`, `check:audit-retention`, `check:workbooks`, `check:assistants`, `check:teacher-portal`, `check:one-off-sessions`, `check:timezone`, `check:schedule`, `check:branches`, `check:gate-fixtures`.
+- **For FINAL to look at first** (the old gates this touches, the money ones first; **the first ten but `check:security`, and `check:people`, were run at FIX3 and pass**): `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:export`, `check:isolation`, `check:security`, `check:private-students`; then `check:permissions`, `check:admin`, `check:class-creation`, `check:approvals`, `check:people`, `check:audit-retention`, `check:workbooks`, `check:assistants`, `check:teacher-portal`, `check:one-off-sessions`, `check:timezone`, `check:schedule`, `check:branches`, `check:gate-fixtures`.
 - **Changed, not run** (old gates that this would have made stale):
   - `scripts/lib/add7-everywhere.ts` (`check:private-students`): examples for the new page and its four actions.
   - `scripts/permissions-check.ts`: adding a name with a payment joins the money actions that support mode refuses.
@@ -1944,3 +1945,41 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   3. **A list of 100 paid names** takes a second or two beside the database. From a laptop against staging it can take a minute or two, and its limit grows with the list for that reason.
   4. **Refunded, and still Present.** Somebody who was refunded still counts as a person in the session, until the name is removed.
   5. **Before the merge:** the migration first, then the code. Production needs it before the new code runs. The code on Vercel now does not know of a payment without a student: **add no fast names on the dev database until the new code is there.**
+
+## FIX3 — One delete rule for students, and the money checks after fast attendance
+
+- Status: done. Staged on `dev`, not committed. SEED was not started.
+- Notes: none of the 44. What was asked in the chat, 31 Dec 2026:
+
+| Item | Result | What to look at |
+|---|---|---|
+| 1. ADD7's approval 1 | Marked approved and applied. The test already read this way, so nothing in it changed now | "ADD7", Needed your approval |
+| 2. One delete rule | Done: one function for one student and for many | Manual check 1 |
+| 3. Ten older gates, `tsc`, `eslint`, the build | All pass. No app bug and no stale line was found in them | "Checks run" below |
+| 4. Failures | One, in my own new test | "Failed on the way" below |
+
+- What changed:
+  - **Delete on a student's page** now also refuses a student who only has a booking (a cancelled one too), a workbook, a notebook tick, or an answer at the door. Before, it deleted them: the tick and the door's answer went with them, and a workbook sale or a booking stayed without the student's record. Attendance, payments and exams counted already.
+  - It says why: "This student has history at this branch, such as attendance, a booking, a payment, a workbook, homework or an exam, so they cannot be deleted. Deactivate them instead." The student stays as they were, active. The card above the button says the same beforehand.
+  - A delete is now one step: the student, the blocks on them, the person nobody else knows and the audit row are saved together or not at all. A student who pays at the same moment is kept.
+- Decisions taken (D-FIX3-1, in full in `docs/00` §5.1). The ones that were mine:
+  1. **The single Delete refuses, and deactivates nobody by itself.** The Delete for many deactivates whoever has history, because its confirmation says so first. On one student's page the button said Delete, so the person presses Deactivate.
+  2. **The person behind the record** follows the stricter rule of the Delete for many: they also stay while a request to join, a class, a session or a payout still names them.
+  3. **The Privacy page** and `docs/13` said "a record with attendance or payments cannot be deleted". They name the other history too now, in both languages.
+- Migration: none.
+- Seed: none.
+- Student pages: none changed.
+- Checks run, on a throwaway local database (each gate on its own copy): `check:payments` 150, `check:settlements` 131, `check:analytics` 107, `check:payment-methods` 52, `check:export` 104, `check:reception` 138, `check:session-lifecycle` 196, `check:isolation` 95, `check:people` 327, `check:private-students` 293: passed. Then `tsc`, `eslint` (0 errors) and `npm run build`: passed.
+- `check:private-students` was run in five parts side by side, all of its parts, to be quicker.
+- Failed on the way, and fixed: one of the five new cases. A stranger to the branch is sent away by a redirect, and the test took any redirect for "deleted". It looks at the record itself now. Only the part of the gate it is in was run again.
+- Not run: every other `check:*` (also `check:messages`, `check:design`, `check:rtl` and `check:public`, although three texts changed in both languages), `check:all`, e2e. No browser, and no rule was broken on purpose.
+- Tests written, and run: five cases in `scripts/lib/add7-cases.ts` (`check:private-students`): each of seven kinds of history alone is refused, attendance of more than a year ago too; nothing is written then; the preview for many says the same of the same students; the desk and a stranger delete nobody; pressed twice at once deletes once, with one audit row.
+- Assertions changed: none. ADD7's approval 1 was in the test already.
+- Needs your approval: none.
+- **For FINAL:** ADD8's list, without the ten gates above: `check:security` first.
+- Docs changed: `docs/00` (§5.1), `01`, `02`, `03`, `05`, `13`, `FINISH-batch`, `CLAUDE.md` (one line), this log, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, at 375 and at 1366), as the Owner or a Manager:
+  1. Open a student who never came and only booked a session, or only bought a workbook → **Delete**. Expected: refused, with the reason above, and the student is still active. Then **Deactivate**. Expected: it works.
+  2. Register a new student, put them in a class, then **Delete**. Expected: you are back on the Students list, and they are gone.
+- For review:
+  1. **A family that asks for deletion:** more students can now only be deactivated. There is still no erase button (`docs/13`, question 11).
