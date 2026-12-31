@@ -20,7 +20,8 @@ import {
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
 import { payoutMethodField } from "./paid-with.ts";
-import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
+import { entryAnswerField, gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
+import type { EntryQuestion } from "../required-entry.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 import type { JoiningNumbers, JoiningReport } from "../joining-options.ts";
 import { SESSION_KINDS, type OptionalSessionKind } from "../session-kinds.ts";
@@ -566,6 +567,8 @@ export const receptionCheckInSchema = z.object({
   /** Y8 — the answer to the grade warning, once staff have seen it. */
   gradeDecision: gradeDecisionField,
   moveClassIds: moveClassIdsField,
+  /** ADD5 — "Let in anyway" or "Not let in", once the question has been seen. */
+  entryAnswer: entryAnswerField,
 });
 
 /**
@@ -622,6 +625,8 @@ export type SessionActionState = SlotConflictState & {
     // Y11 (D-Y11) — the session-wide discount was set / cleared.
     | "discountSet"
     | "discountCleared"
+    // ADD5 — at the door: not let in. No attendance and no payment.
+    | "notLetIn"
     // AA14 (U4) — approving changed the teacher's request: it went back to them, nothing is created or moved yet.
     | "offered";
   /** With `offered`: until when the teacher can answer, formatted. */
@@ -649,6 +654,8 @@ export type SessionActionState = SlotConflictState & {
   registeredOnly?: { studentProfileId: string };
   /** Y8 — the grade warning step (error "gradeMismatch", or a refused change: "gradeHasClasses"). */
   gradeWarning?: GradeWarning;
+  /** ADD5 — what was required and not done (error "requiredNotDone"): titles only. */
+  entryWarning?: EntryQuestion;
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
   gradeChanged?: GradeChanged;
   /** Y14 (D-Y14) — workbooks sold with this check-in or payment, on its transaction. */

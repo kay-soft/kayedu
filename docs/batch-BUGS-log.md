@@ -28,6 +28,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | ADD3 | `docs/FINISH-batch.md`, ADD3 | A page **Follow up**: whom to call today and why; one Contact window with this branch's own numbers and ready messages, opened wherever staff see a student; Absent and Tell the students on a session's page; Contacted, with a history; the app sends nothing | `20270110090000_add3_follow_up` | None. Only the lists the prompt names: the center's menu, the permission lists and the export gained it (allowed) | done |
 | ADD4 | `docs/FINISH-batch.md`, ADD4 | **Report for the parent**: one A5 page in Arabic or English, printed or as a picture, with attendance, notebook homework and only the scores the parent could see; from a student's page, for a whole class, in a private workspace, and by the parent from Performance; nothing is stored | None | "Centre staff never read an exam's score" is now "only on this report, and only a score the parent could see" (allowed) | done |
 | FIX2 | `docs/FINISH-batch.md`, FIX2 | Hard limits on WhatsApp codes behind one gate; the day's codes, notices and **Stop all codes** for KayEdu; the robot check before every code; the parent's report reads the whole last month | `20270111090000_fix2_code_limits` (**on dev before staging, by mistake**: see the section) | The limits of D-GO2-2, Cloudflare down, and the window for this one report (all allowed); one count, 8 → 9 admin actions | done |
+| ADD5 | `docs/FINISH-batch.md`, ADD5 | **Required to enter the next session**: a switch on a class's online homework and exams; whoever did not do it is pointed out at check-in, with Let in anyway and Not let in; the teacher sees the numbers and the names; an absence after "not let in" says why everywhere | `20270112090000_add5_required_to_enter` | "Nothing changes once a student has started" (except this switch), "branch staff read nothing about an exam" (the title, and done or not) and the parent's "was absent" (all allowed); one count, 2 → 3 | done |
 
 ## Needs your approval
 
@@ -1632,3 +1633,80 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. **One busy center**: 60 codes an hour for one Wi-Fi. On a first day with many sign-ups at one branch, raise it on **Limits** in the morning.
   3. **Before the merge**: the site on Vercel uses dev, which has the migration already. A new production database gets it with the others.
   4. **For the lawyer**: the new cookie, and a phone number kept for a week after its last code, also when it has no account (`docs/13` §2).
+
+## ADD5 — Required homework and exams are checked at the door
+
+- Status: done. Waiting for your review and commit.
+- Notes: none of the 44. The decisions of `docs/FINISH-batch.md`:
+
+| Decision | Before ADD5 | Built now | What to look at |
+|---|---|---|---|
+| 1. The switch | Nothing | In the builder, and on a published homework or exam of a class | Manual checks 1 and 2 |
+| 2. Which session | Nothing | The class's next regular session, worked out each time, named while the time is chosen | Manual check 1 |
+| 3. Who | Nothing | In the class now, and when it was published | `check:required` |
+| 4. Done | Results says it | The same rule as Results; several are one warning | Manual check 3 |
+| 5. No account | Nothing | Its own words at the door, its own list for the teacher, in no number | Manual check 6 |
+| 6. At the door | The grade warning only | One more question in the same window, at every place that checks in | Manual checks 3 and 8 |
+| 7. Not let in | Nothing | One small record; it stops counting when they come in | Manual check 4 |
+| 8. Not the same as absent | "Absent" | Absent, with the reason, in every place | Manual check 5 |
+| 9. The teacher | Results only | A card on the session's page, and one notice when it closes | Manual checks 5 and 9 |
+| 10. The student and the parent | Nothing | "Required to enter Sunday's session", in three places | Manual check 7 |
+| 11. Branch staff | Nothing about an exam (except the report, ADD4) | The title, and done or not, for that session's students | Manual check 3 |
+| 12. Speed and the log | | One question more for a check-in; ids only | "Counts" below |
+
+- What changed:
+  - **A switch, "Required to enter the next session"**, for the online homework and exams of a class. The builder says for which session: "Needed to enter Sunday, 5:00 PM".
+  - **At check-in**: "Sara did not do the required homework: Kinematics." Then **Let in anyway**, **Not let in** or Cancel. On the desk by scan and by search, on the session's page, in a private workspace, and for the assistant.
+  - **Not let in** records no attendance and no payment. If the student does the homework and comes back, check-in is as always.
+  - **When the session closes** they are Absent, with "Came, but was not let in: homework not done", for the branch, the teacher, the student and the parent. The parent's notice says it too.
+  - **The teacher's session page**: "Required: 18 of 24 did it", who did not, who was let in anyway, who was not.
+  - **Contact** has one more ready message: "Came and was not let in".
+  - **The Owner's export** has one more column, "At the door", on the attendance sheet.
+- Decisions taken (D-ADD5, in full in `docs/00` §5.1). The ones that were mine:
+  1. **D-ADD5-2.** More time for the homework moves the requirement to a later session, also while the class is at the door. The builder and the page say the new one.
+  2. **D-ADD5-3.** Who left the class and came back after it was published is not asked.
+  3. **D-ADD5-6.** The desk waits 1.5 seconds for the answer, then checks in without it. The number is `ENTRY_QUESTION_MS` in `lib/limits.ts`.
+  4. **D-ADD5-7.** A refusal is asked again before it is written. When they did it meanwhile, or another desk let them in, nothing is written and the desk is told.
+  5. **D-ADD5-8.** With a homework and an exam both missing, the reason says homework. A student who was not let in counts as "came" for "not seen for 21 days".
+  6. **D-ADD5-8.** The report for the parent (ADD4) still counts it as Absent, with no reason. Tell me if you want the reason there.
+  7. **D-ADD5-9.** Who did it after the door asked stays on the teacher's list, with "Did it after that".
+  8. **D-ADD5-10.** The calendar says only Absent; the session's page says why.
+- Migration: `20270112090000_add5_required_to_enter` — on staging first, then dev. Only adds; no row changed. After it, both databases equal the schema, and `check:rls` passes on both.
+- Seed: none. The prompt SEED adds required homework.
+- Student pages, questions to the database (before → now; with something required):
+
+| Page | Student | Parent |
+|---|---|---|
+| Exams & homework | 19 → 19 (20) | 21 → 21 (22) |
+| One homework or exam | 19 → 19 (20) | 20 → 20 (21) |
+| One session | 28 → 28 (29) | 27 → 27 (28) |
+| Schedule | 73 → 73 | 79 → 79 |
+
+- Counts elsewhere: one check-in of a student of the class, 1 more, the same for a class of 6 and of 66. The branch's session page 95 → 96. The teacher's session page 67 → 72, with something required.
+- Checks run: `tsc`, `eslint` (0 errors), `prisma validate`, `npm run build`, `check:design`, `check:rtl`, `check:messages`: passed. The named ones, each on its own throwaway local database: `check:required` 111 (new), `check:reception` 138, `check:assessments` 697, `check:assistants` 204, `check:workspaces` 610, `check:session-lifecycle` 196, `check:student-portal` 367, `check:parent` 283, `check:teacher-portal` 164, `check:notifications` 362, `check:follow-up` 116, `check:permissions` 250, `check:security` 118, `check:isolation` 95, `check:payments` 150, `check:audit-retention` 43, `check:export` 104: passed. Also, because the change touches them: `check:homework` 99, `check:report` 79, `check:people` 327, `check:visibility` 72, `check:settlements` 131, `check:enrollment` 177, `check:approvals` 244, `check:class-periods` 152, `check:one-off-sessions` 136, `check:public` 179, `check:account` 187, `check:rooms` 124, `check:schedule` 103, `check:timezone` 84, `check:performance` 6, `check:gate-fixtures`: passed.
+- Failed once on the way: `check:assessments` (it counted two places that publish; the switch is a third), and mistakes in my own new test, not in the app.
+- Not run: `check:all`, e2e; no gate that writes on staging or dev. **No browser.** The new screens were not looked at: please do manual checks 1 to 9.
+- Tests written, and run:
+  - `scripts/required-check.ts` (new, `check:required`): every case of the prompt, through the app's real actions and real pages, in English and Arabic. Each kind of person; a session moved, cancelled, or a revision; two at once; one in progress; let in, refused, refused then let in, each with the payment; two desks at once; no account; premium ended; switched off at the door; an answer that is late (check-in went through after about 1.6 seconds) or fails; and that the desk receives a title and nothing more.
+  - `check:export`: the new column.
+  - **Twelve rules were then broken on purpose**, in four runs: 14, 6, 15 and 2 cases failed. Every file was put back.
+- Written, not run: none. No browser test looks for a text that changed.
+- Assertions changed, OLD → NEW (allowed):
+  - `scripts/assessments-check.ts`: two counts, 2 → 3. Publish and extend were the only actions on a published one; the switch is the third (D-W08).
+  - `scripts/lib/expected-notification-kinds.ts`: one kind more.
+- Docs changed: `docs/00` (§4, D-W08, D-W11, §5.1), `01`, `02`, `03`, `04` (§11.31, §14.5, new §30), `06`, `13`, `FINISH-batch`, `CLAUDE.md`, and the **Privacy page** in both languages.
+- Manual checks (English and Arabic, light and dark, at 375 and 1366):
+  1. As a teacher with premium, New homework for a class → turn on **Required to enter the next session**. Expected: the line under it names the session. Move the deadline past that session: it names the next one.
+  2. Publish it and open it. Expected: a card with the same line and **Stop requiring it**. Press it, then **Make it required to enter**.
+  3. After the deadline, on the day of the session, check in a student of that class who did not do it: by scan, by name, and from the session's page. Expected: "… did not do the required homework: …" with three buttons, and nothing about a score or a time. **Let in anyway** checks in and takes the payment.
+  4. Give a homework whose deadline is the **start** of the session, and check in before it starts. **Not let in**. Expected: no attendance, no payment. Then do the homework as that student and check in again. Expected: no question.
+  5. **End session**. Expected: whoever was not let in is Absent with the reason under it, on the branch's page, the teacher's, the student's and the parent's. The parent's notice says "came … but was not let in". The teacher has one notice with the numbers.
+  6. A student with no KayEdu account. Expected: "No KayEdu account yet, so it could not be done", and on the teacher's card a list of their own.
+  7. As the student, then the parent: Exams & homework, the homework's page and the session's page. Expected: "Required to enter Sunday's session".
+  8. In a private workspace, as the teacher, then as an assistant who may check in: the same question on the session's page.
+  9. As a co-teacher assistant, the class's page. Expected: a folded row "Required: … did it" on the session, and no notice.
+- For review:
+  1. **A child who is sent away.** The parent is told when the session **closes**, not at the door, because that is when absences are told (ADD2). A center that sends a young child home should call the parent: **Contact** is on the session's list. If you want the notice at once, it is a small change; tell me before FINAL.
+  2. **"Does it at the door and comes back" works only while the homework is open**, so when its deadline is the start of the session and the student is early. After the deadline nobody can do it. If the teacher then gives more time, the requirement moves to a later session and check-in asks nothing (decision 2). Tell teachers: a deadline at the session's start leaves this chance, one on the evening before does not.
+  3. **Before the merge**: the site on Vercel uses dev, which has the migration already. Its older code cannot read the teacher's new notice, so until this is deployed don't close a session that something was required for with this code on the dev database. A new production database needs the migration before the code.
+  4. **For the lawyer**: "who was not let in, who decided and when" is kept with no end date, like attendance (`docs/13` §2).

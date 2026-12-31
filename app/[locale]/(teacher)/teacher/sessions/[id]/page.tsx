@@ -20,6 +20,9 @@ import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher
 import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
 import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { RequiredCard } from "@/components/teacher/required-card";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
+import { notLetInAt, requiredAtSession } from "@/lib/db/required-entry";
 import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { sessionStartsAt } from "@/lib/expected-at";
 import { studentNoteLock } from "@/lib/db/session-notes";
@@ -116,6 +119,8 @@ export default async function TeacherSessionDetailPage({
   const receipt = await loadSessionReceiptView(ctx.center.id, session, timeZone);
 
   const closed = session.closedAt !== null;
+  // ADD5 (D-ADD5-8): who came and was not let in.
+  const notLetIn = await notLetInAt(prisma, ctx.center.id, session.id);
   const roster = await Promise.all(
     session.attendees
       .filter((attendee) => attendee.studentProfileId)
@@ -126,6 +131,7 @@ export default async function TeacherSessionDetailPage({
         // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
         status: attendanceDisplay(attendee, closed),
         isDropIn: attendee.isDropIn,
+        notLetIn: notLetIn.get(attendee.studentProfileId!) ?? null,
         // An absence streak is per class; a one-time session (R5) has none.
         consecutiveAbsences:
           attendanceDisplay(attendee, closed) === "ABSENT" && session.classGroupId
@@ -208,7 +214,7 @@ export default async function TeacherSessionDetailPage({
   // ADD1 (D-ADD1): the notebook homework given here and checked here, and what to know on the way in.
   const now = new Date();
   const history = { floor: teacherPortalHistoryFloor(ctx), now };
-  const [given, check, before] = await Promise.all([
+  const [given, check, before, required] = await Promise.all([
     givenHomework(prisma, ctx.center.id, session.id, now),
     homeworkToCheck(prisma, ctx.center.id, session.id, history),
     displayStatus === "SCHEDULED" || displayStatus === "LIVE"
@@ -220,6 +226,8 @@ export default async function TeacherSessionDetailPage({
           ...history,
         })
       : null,
+    // ADD5 (D-ADD5-9): what this session requires, and who did not do it — before it starts and after.
+    ctxCan(ctx, "assessment.manage.own") ? requiredAtSession(prisma, ctx.center.id, session.id, now) : null,
   ]);
   const homeworkPlace = { centerId: ctx.center.id, sessionId: session.id };
   const requestContext = `${sessionDisplayName(locale, session)} — ${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
@@ -247,6 +255,7 @@ export default async function TeacherSessionDetailPage({
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           {before ? <BeforeSessionCard before={before} /> : null}
+          <RequiredCard required={required} />
           {/* ADD1: the short one first — on a phone the list below it is a class long. */}
           {given ? <GiveHomeworkCard given={given} action={giveHomeworkAction} hidden={homeworkPlace} /> : null}
           {check ? <CheckHomeworkCard check={check} action={checkHomeworkAction} hidden={homeworkPlace} /> : null}
@@ -288,6 +297,7 @@ export default async function TeacherSessionDetailPage({
                           <span dir="ltr">{row.studentCode}</span>
                           {row.isDropIn ? <span>{t("roster.dropIn")}</span> : null}
                         </p>
+                        {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
                         {row.status === "ABSENT" && row.consecutiveAbsences >= 2 ? (
                           <p className="mt-1 text-xs font-medium text-danger-fg">
                             {t("roster.consecutiveAbsentAlert", {

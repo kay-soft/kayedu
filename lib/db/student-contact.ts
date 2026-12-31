@@ -226,7 +226,7 @@ async function sessionFacts(db: Db, input: ContactInput, sessionId: string, stud
     select: {
       ...CHANGE_SELECT,
       ...sessionLabelSelect(centerId),
-      attendees: { where: { studentProfileId }, select: { attendanceStatus: true, isDropIn: true } },
+      attendees: { where: { studentProfileId }, select: { attendanceStatus: true, isDropIn: true, notLetIn: true } },
       bookings: { where: { studentId: studentUserId, status: "CONFIRMED" }, select: { id: true } },
     },
   });
@@ -242,6 +242,8 @@ async function sessionFacts(db: Db, input: ContactInput, sessionId: string, stud
   const slot = { subject, date: session.date, time: session.startTime };
   const [row] = session.attendees;
   if (row && attendanceDisplay(row, session.closedAt !== null) === "ABSENT") {
+    // ADD5 (D-ADD5-8): they came. "Was absent" would be wrong, and it is no absence in a row.
+    if (row.notLetIn) return [{ facts: { topic: "notLetIn", ...slot, type: row.notLetIn }, about: null }];
     const absent = session.classGroupId ? (await followUpOf(db, input, studentProfileId))?.misses.find((item) => item.classGroupId === session.classGroupId) : undefined;
     // "The last 2 sessions" is said from the last one they missed; from an older session, that session alone.
     const latest = absent?.misses[0];

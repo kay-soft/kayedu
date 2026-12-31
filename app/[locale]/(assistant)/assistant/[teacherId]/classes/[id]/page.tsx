@@ -1,4 +1,6 @@
-import { ListChecks, MessageSquareText, NotebookPen } from "lucide-react";
+import { DoorOpen, ListChecks, MessageSquareText, NotebookPen } from "lucide-react";
+import { RequiredBody, requiredCountLine } from "@/components/teacher/required-card";
+import { requiredAtSessions, type RequiredAtSession } from "@/lib/db/required-entry";
 import { CheckHomeworkBody, GiveHomeworkBody, givesNothing } from "@/components/shared/notebook-cards";
 import { givenHomeworkBySession, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { hasNotebook, notebookCheckState } from "@/lib/notebook-homework";
@@ -97,6 +99,13 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
         )
       : [],
   );
+  // ADD5 (D-ADD5-9): what each session requires and who did not do it, for a co-teacher assistant — one read for the page.
+  const required = canManage
+    ? await requiredAtSessions(prisma, branch.centerId, sessions.map((session) => session.id), now)
+    : new Map<string, RequiredAtSession>();
+  const requiredLines = new Map(
+    await Promise.all([...required].map(async ([sessionId, { counts }]) => [sessionId, await requiredCountLine(counts)] as const)),
+  );
   const slotOf = (date: string, start: string, end: string) =>
     `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(start, end, locale)}`;
 
@@ -166,6 +175,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                   const waiting = pendingBySession.get(session.id);
                   const homework = given.get(session.id);
                   const check = checks.get(session.id);
+                  const entry = required.get(session.id);
                   const homeworkPlace = { teacherId, centerId: branch.centerId, sessionId: session.id };
                   const requestable =
                     canRequest &&
@@ -262,6 +272,17 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                         </RowActions>
                       </div>
                       </div>
+                      {entry ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-required>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">
+                            <DoorOpen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {requiredLines.get(session.id)}
+                          </summary>
+                          <div className="pb-3">
+                            <RequiredBody required={entry} />
+                          </div>
+                        </details>
+                      ) : null}
                       {check ? (
                         <details className="rounded-lg border border-border px-3 text-sm" data-assistant-homework-check>
                           <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary focus-ring">

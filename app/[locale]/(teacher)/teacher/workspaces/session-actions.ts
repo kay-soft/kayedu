@@ -10,6 +10,7 @@ import {
   workspaceCloseSession,
   workspaceRecordPayment,
   workspaceRefundPayment,
+  workspaceRefuseEntry,
   workspaceSetAttendance,
   workspaceVoidPayment,
 } from "@/lib/db/workspace-attendance";
@@ -50,8 +51,16 @@ export async function workspaceCheckInAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceCheckInSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
-  const { locale, workspaceId, sessionId, studentProfileId } = parsed.data;
-  const result = await workspaceCheckIn(prisma, { actorUserId: user.id, teacherUserId: user.id }, workspaceId, { sessionId, studentProfileId });
+  const { locale, workspaceId, sessionId, studentProfileId, entryAnswer } = parsed.data;
+  const actor = { actorUserId: user.id, teacherUserId: user.id };
+  if (entryAnswer === "notLetIn") {
+    const refused = await workspaceRefuseEntry(prisma, actor, workspaceId, { sessionId, studentProfileId });
+    revalidateSession(locale, workspaceId, sessionId);
+    return refused.ok ? { status: "notLetIn" } : { error: refused.error };
+  }
+  const result = await workspaceCheckIn(prisma, actor, workspaceId, { sessionId, studentProfileId, letIn: entryAnswer === "letIn" });
+  // ADD5: a question changes nothing, so the page is not built again for it.
+  if (!result.ok && result.question) return { error: result.error, entryWarning: result.question };
   revalidateSession(locale, workspaceId, sessionId);
   if (!result.ok) return { error: result.error };
   return { status: "checkedIn" };

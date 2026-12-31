@@ -199,6 +199,8 @@ export async function createAttendance(
   // data-modifying CTE, so the roster row and the link commit together or not
   // at all, still in one round trip. A booking changes nothing else: the row
   // is a drop-in exactly as before, at the same price.
+  //
+  // ADD5 (D-ADD5-7): and it stamps an earlier "Not let in" as over, the same way.
   const openOnly = options.historicalBackfill ? Prisma.empty : Prisma.sql`AND s."closedAt" IS NULL`;
   const inserted = await db.$queryRaw<SessionAttendee[]>`
     WITH ins AS (
@@ -221,6 +223,13 @@ export async function createAttendance(
         AND b."studentId" = sp."userId" AND b."status" = 'CONFIRMED'
         AND b."sessionAttendeeId" IS NULL
       RETURNING b."id"
+    ), came AS (
+      UPDATE "SessionEntryDecision" d
+      SET "cameInAt" = CURRENT_TIMESTAMP
+      FROM ins
+      WHERE d."centerId" = ins."centerId" AND d."sessionId" = ins."sessionId"
+        AND d."studentProfileId" = ins."studentProfileId" AND d."cameInAt" IS NULL
+      RETURNING d."id"
     )
     SELECT * FROM ins`;
   if (inserted[0]) return inserted[0];
@@ -526,10 +535,12 @@ export async function consecutiveAbsenceCount(
     }),
     db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
+  // ADD5 (D-ADD5-8): they came and were not let in — neither absent nor present here.
   const rows = await db.sessionAttendee.findMany({
     where: {
       centerId,
       studentProfileId,
+      notLetIn: null,
       session: { classGroupId, date: { lte: uptoDate, ...(fromDate ? { gte: fromDate } : {}) } },
       ...EXCLUDE_DROP_IN_NO_SHOWS,
     },

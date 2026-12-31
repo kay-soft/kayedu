@@ -52,6 +52,11 @@ export async function applyAttendanceChange(
     where: { id: attendee.id },
     data: { attendanceStatus: params.toStatus, recordedBy: params.changedBy, recordedAt: params.now },
   });
+  // ADD5 (D-ADD5-7): they were in, or are now — an earlier "Not let in" is over.
+  await tx.sessionEntryDecision.updateMany({
+    where: { centerId: params.centerId, sessionId: attendee.sessionId, studentProfileId: attendee.studentProfileId, cameInAt: null },
+    data: { cameInAt: params.now },
+  });
   const change = await tx.sessionAttendanceChange.create({
     data: {
       centerId: params.centerId,

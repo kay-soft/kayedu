@@ -249,6 +249,17 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
       }
     : {};
 
+  /** ADD5: which of these rows were let in anyway. One question for each page of rows. */
+  type AttendeeRow = Prisma.SessionAttendeeGetPayload<{ select: typeof attendeeRow }> & { letIn: boolean };
+  const withLetIn = async (rows: Omit<AttendeeRow, "letIn">[]): Promise<AttendeeRow[]> => {
+    const answers = rows.length === 0 ? [] : await db.sessionEntryDecision.findMany({
+      where: { centerId, outcome: "ALLOWED", sessionId: { in: [...new Set(rows.map((row) => row.session.id))] } },
+      select: { sessionId: true, studentProfileId: true },
+    });
+    const letIn = new Set(answers.map((answer) => `${answer.sessionId}:${answer.studentProfileId}`));
+    return rows.map((row) => ({ ...row, letIn: row.attendanceStatus !== "ABSENT" && letIn.has(`${row.session.id}:${row.studentProfileId}`) }));
+  };
+
   const sheet = (key: string, columns: readonly string[], pages: AsyncIterable<XlsxCell[][]>): XlsxSheet => ({
     name: t(`sheets.${key}`),
     headers: columns.map((column) => t(`columns.${column}`)),
@@ -362,22 +373,24 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
 
     yield sheet(
       "attendance",
-      ["date", "startTime", "session", "studentCode", "student", "attendance", "dropIn", "recordedAt", "recordedBy", "sessionRef"],
+      ["date", "startTime", "session", "studentCode", "student", "attendance", "atTheDoor", "dropIn", "recordedAt", "recordedBy", "sessionRef"],
       paged(
         take,
-        (last: Prisma.SessionAttendeeGetPayload<{ select: typeof attendeeRow }> | null) =>
-          db.sessionAttendee.findMany({
+        async (last: AttendeeRow | null) =>
+          withLetIn(await db.sessionAttendee.findMany({
             where: { centerId, ...(sessionDays ? { session: { date: sessionDays } } : {}), ...after("recordedAt", last) },
             orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
             take,
             select: attendeeRow,
-          }),
+          })),
         (row) => [
           day(row.session.date),
           text(row.session.startTime),
           text(sessionDisplayName(locale, row.session)),
           ...student(row.studentProfile),
           label(`attendance.${row.attendanceStatus}`),
+          // ADD5: what the branch answered at the door about something required and not done; blank for everybody else.
+          row.notLetIn ? label(`door.notLetIn.${row.notLetIn}`) : row.letIn ? label("door.letIn") : null,
           yesNo(row.isDropIn),
           when(row.recordedAt),
           staff(row.recordedBy),
@@ -829,8 +842,10 @@ export async function centerExport(db: Db, input: ExportInput): Promise<{ sheets
   } as const satisfies Prisma.SessionSelect;
   const attendeeRow = {
     id: true,
+    studentProfileId: true,
     attendanceStatus: true,
     isDropIn: true,
+    notLetIn: true,
     recordedAt: true,
     recordedBy: true,
     studentProfile: { select: studentSelect },

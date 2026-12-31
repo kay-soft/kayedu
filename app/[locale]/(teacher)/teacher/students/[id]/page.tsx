@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { StudentBlockForm } from "@/app/[locale]/(teacher)/teacher/students/[id]/block-form";
 import { RemoveFromClass } from "@/app/[locale]/(teacher)/teacher/students/[id]/remove-from-class";
 import { EmptyState } from "@/components/shared/empty-state";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -134,6 +135,7 @@ export default async function TeacherStudentDetailPage({
                       {" · "}
                       {t(attendee.isDropIn ? "cameAs.oneSession" : "cameAs.enrolled")}
                     </p>
+                    {attendee.notLetIn ? <NotLetInNote type={attendee.notLetIn} className="mt-1" /> : null}
                   </div>
                   <Badge variant={ATTENDANCE_BADGE[attendanceDisplay(attendee, attendee.session.closedAt !== null)]}>
                     {tAttendance(attendanceDisplay(attendee, attendee.session.closedAt !== null))}

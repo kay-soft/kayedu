@@ -1,3 +1,5 @@
+import type { AssessmentType } from "@prisma/client";
+
 import { formatDay, formatDayRange, formatNumber, formatTime } from "./format.ts";
 
 /**
@@ -25,6 +27,8 @@ export const inBoth = (say: (locale: ContactLocale) => string): InBoth => ({ ar:
 export type ContactFacts =
   | { topic: "own" }
   | { topic: "absentOnce" | "sessionCancelled" | "bookingMissed"; subject: InBoth; date: Date; time: string }
+  /** ADD5: they came, and were not let in, because this was required and not done. Never its title. */
+  | { topic: "notLetIn"; subject: InBoth; date: Date; time: string; type: AssessmentType }
   | { topic: "sessionMoved"; subject: InBoth; date: Date; time: string; newDate: Date; newTime: string }
   | { topic: "absentSeveral" | "homeworkNotDone"; subject: InBoth; count: number }
   /** `since`: the last day they came, or null when they never did, or not in what the branch may read. */
@@ -48,6 +52,8 @@ export function contactMessage(facts: ContactFacts, people: ContactPeople, to: C
       case "sessionCancelled":
       case "bookingMissed":
         return { subject, date: day(facts.date), time: formatTime(facts.time, locale) };
+      case "notLetIn":
+        return { subject, date: day(facts.date), time: formatTime(facts.time, locale), type: facts.type };
       case "sessionMoved":
         return { subject, date: day(facts.date), time: formatTime(facts.time, locale), newDate: day(facts.newDate), newTime: formatTime(facts.newTime, locale) };
       case "absentSeveral":

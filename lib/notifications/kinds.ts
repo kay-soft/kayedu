@@ -47,8 +47,8 @@ const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *    hides its notices; working or studying at the branch opens none. The rest
  *    of the re-check is `hiddenChildNoticeIds` (lib/db/parent-notices.ts).
  *  - `results` (ADD2, D-ADD2-8) — a teacher, about their own homework or exam
- *    that closed: visible only while they may open its results
- *    (`NotificationReach.closedNoticeIds`).
+ *    that closed, or their own session it was required for (ADD5): visible only
+ *    while they may open its results (`NotificationReach.closedNoticeIds`).
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
@@ -496,6 +496,13 @@ export const NOTIFICATION_KINDS = {
     audience: "results",
     href: (payload) => ROUTES.teacherAssessmentResults(payload.assessmentId),
   },
+  // ADD5 (D-ADD5-9): a session that homework or an exam was required for has
+  // closed — to its teacher, once. The numbers are counted at render.
+  REQUIRED_ENTRY_CLOSED: {
+    ids: ["sessionId"],
+    audience: "results",
+    href: (payload) => ROUTES.teacherSession(payload.sessionId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** A parent page, at the child the notice is about. */
@@ -537,6 +544,9 @@ export const TEACHER_STUDENT_KINDS = [
   "TEACHER_REMOVED_FROM_CLASS",
   "TEACHER_REGISTERED_STUDENT",
 ] as const satisfies readonly NotificationKind[];
+
+/** ADD2, ADD5: a teacher's own, about something that closed — only `openClosedNoticeIds` opens one. */
+export const RESULTS_KINDS = ["ASSESSMENT_CLOSED", "REQUIRED_ENTRY_CLOSED"] as const satisfies readonly NotificationKind[];
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
 export const BILLING_NOTICE_KINDS = [
@@ -762,6 +772,8 @@ export const dedupeKeys = {
   childResult: (assessmentId: string, studentProfileId: string) => `assessment:${assessmentId}:child-result:${studentProfileId}`,
   // …and one per homework or exam for its teacher.
   assessmentClosed: (assessmentId: string) => `assessment:${assessmentId}:closed`,
+  // ADD5: one per session.
+  requiredEntryClosed: (sessionId: string) => `required-entry-closed:${sessionId}`,
   // AA11: one per student per assessment — a later correction rings nothing.
   assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

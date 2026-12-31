@@ -129,6 +129,7 @@ function messages() {
   const slot = { date: new Date("2026-10-06T00:00:00Z"), time: "16:00" };
   const facts: ContactFacts[] = [physics, none].flatMap((subject): ContactFacts[] => [
     { topic: "absentOnce", subject, ...slot }, { topic: "sessionCancelled", subject, ...slot }, { topic: "bookingMissed", subject, ...slot },
+    { topic: "notLetIn", subject, ...slot, type: "HOMEWORK" }, { topic: "notLetIn", subject, ...slot, type: "EXAM" },
     { topic: "sessionMoved", subject, ...slot, newDate: new Date("2026-10-08T00:00:00Z"), newTime: "18:30" },
     ...[2, 3, 11, 100].flatMap((count): ContactFacts[] => [{ topic: "absentSeveral", subject, count }, { topic: "homeworkNotDone", subject, count }]),
   ]).concat([{ topic: "away", since: slot.date }, { topic: "away", since: null }, { topic: "own" }]);

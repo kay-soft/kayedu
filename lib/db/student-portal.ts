@@ -1,4 +1,5 @@
 import type {
+  AssessmentType,
   EnrollmentStatus,
   Prisma,
   PrismaClient,
@@ -692,6 +693,8 @@ export type StartedScheduleEntry = {
   attendeeId: string | null;
   isDropIn: boolean;
   status: ScheduleStatus;
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in — what it was about. */
+  notLetIn: AssessmentType | null;
   /** Running now: start ≤ now < end, not closed — it is also in "Now". */
   live: boolean;
   /** The latest non-voided payment on the row (a branch shows it; a workspace never does). */
@@ -744,6 +747,7 @@ export async function studentScheduleAt(
       attendeeId: row?.id ?? null,
       isDropIn: row?.isDropIn ?? false,
       status: scheduleStatus(row, session.closedAt !== null),
+      notLetIn: row?.notLetIn ?? null,
       live: phase === "LIVE",
       payments: row?.payments ?? [],
     });
@@ -760,6 +764,7 @@ export async function studentScheduleAt(
       attendeeId: row.id,
       isDropIn: row.isDropIn,
       status: scheduleStatus(row, row.session.closedAt !== null),
+      notLetIn: row.notLetIn,
       live: phase === "LIVE",
       payments: row.payments,
     });

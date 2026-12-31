@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { ScoreDisplay } from "@/components/shared/score-display";
 import { EditWorkspaceStudentButton } from "@/components/teacher/workspaces/workspace-student-controls";
@@ -183,6 +184,7 @@ export default async function WorkspaceStudentPage({ params }: { params: Promise
                           <span>{formatDate(attendee.session.date, locale)}</span>
                           <span>{tTeacher(attendee.isDropIn ? "cameAs.oneSession" : "cameAs.enrolled")}</span>
                         </p>
+                        {attendee.notLetIn ? <NotLetInNote type={attendee.notLetIn} className="mt-1" /> : null}
                       </div>
                       <Badge variant={ATTENDANCE_BADGE[shown]} className="w-fit">
                         {tAttendance(shown)}

@@ -61,6 +61,7 @@ const VARIANTS: Readonly<Record<string, readonly [string, string, Payload, Paylo
   assessment_delete__examSession: ["assessment.delete", "Assessment", { type: "EXAM", classGroupId: null, examSessionId: "x" }, null],
   assessment_publish__examSession: ["assessment.publish", "Assessment", null, { classGroupId: null, examSessionId: "x" }],
   assessment_attach__moved: ["assessment.attach", "Assessment", { sessionId: "y" }, { sessionId: "x", moved: true }],
+  assessment_required__off: ["assessment.required", "Assessment", { requiredToEnter: true }, { requiredToEnter: false }],
   attempt_submit__auto: ["attempt.submit", "AssessmentAttempt", null, { finalisedBy: "SYSTEM" }],
   attempt_grade__again: ["attempt.grade", "AssessmentAttempt", null, { correction: true }],
   attempt_grade__part: ["attempt.grade", "AssessmentAttempt", null, { gradingStatus: "PENDING" }],

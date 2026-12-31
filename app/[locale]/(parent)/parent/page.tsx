@@ -1,7 +1,9 @@
+import type { AssessmentType } from "@prisma/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History, Link2, Users } from "lucide-react";
 
 import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,6 +85,8 @@ type PastRow = {
   /** AA14 (A2, D-AA14-22): what the child paid, at a branch or a workspace — never a share or a cut. */
   payment: ChildPayment | null;
   teacherName: string;
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in. */
+  notLetIn: AssessmentType | null;
   /** AA12 (T51): running now — also under "Now". */
   live: boolean;
   note: string | null;
@@ -172,6 +176,7 @@ async function loadChildSchedule(
       // R5 — a one-time (drop-in only) session shows its own title here.
       ...sessionLabelParts(locale, row.session),
       attendanceStatus: row.status,
+      notLetIn: row.notLetIn,
       isDropIn: row.isDropIn,
       payment: payments.get(row.session.id) ?? null,
       teacherName: names.get(row.session.teacherId) ?? "—",
@@ -188,6 +193,7 @@ async function loadChildSchedule(
       endTime: entry.session.endTime,
       ...sessionLabelParts(locale, entry.session),
       attendanceStatus: "NOT_MARKED",
+      notLetIn: null,
       isDropIn: false,
       payment: null,
       teacherName: names.get(entry.session.teacherId) ?? "—",
@@ -464,6 +470,7 @@ export default async function ParentPage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
                     </p>
+                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
                     <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>

@@ -205,6 +205,7 @@ const ASSESSMENT_FIELDS: FieldSpec[] = [
   f("showScore", asWord),
   f("showCorrectAnswers", asWord),
   f("scoreMode", asWord),
+  f("requiredToEnter", asWord),
 ];
 const SETTINGS_FIELDS: FieldSpec[] = [
   f("teacherTimeoutDays", asDays),
@@ -290,6 +291,12 @@ type Spec = {
 const amountOf = (json: AuditJson, w: AuditWords, key = "amount") => (num(json, key) === null ? null : w.money(num(json, key)!));
 /** BUG7: an online exam on an exam session is named by that session, which may have no class. */
 const onExamSession = (side: "before" | "after") => (row: AuditFacts) => (has(row[side], "examSessionId") ? "examSession" : null);
+/** ADD5: what the door answered about a student. `about` is "homework" or "exam", never which one. */
+const DOOR_ANSWER: Spec = {
+  record: entity("session"),
+  names: { student: after("student", "studentProfileId") },
+  values: (row, w) => ({ type: w.word(text(row.after, "about") ?? "HOMEWORK") }),
+};
 const byTeacher = (row: AuditFacts) => (row.after?.via === "teacher" ? "teacher" : null);
 const byOption = (row: AuditFacts) => (row.after?.via === "joiningOption" ? "option" : null);
 const fromTo = (show: Shown, key: string) => (row: AuditFacts, w: AuditWords) => ({
@@ -436,8 +443,10 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     names: { class: after("class", "classGroupId"), session: after("session", "examSessionId") },
     variant: onExamSession("after"),
     values: (row, w) => ({ type: w.word(text(row.after, "type") ?? "EXAM") }),
-    lines: (row, w) => holds(row.after, w, [f("questions", asNumber, "questionCount"), f("essays", asNumber, "essayCount")]),
+    lines: (row, w) => holds(row.after, w, [f("questions", asNumber, "questionCount"), f("essays", asNumber, "essayCount"), f("requiredToEnter", asWord)]),
   },
+  // ADD5 (D-ADD5-1): the switch of a published one. A draft's is in its settings, below.
+  "assessment.required": { record: entity("assessment"), variant: (row) => (row.after?.requiredToEnter === false ? "off" : null) },
   "assessment.update": {
     record: entity("assessment"),
     edit: true,
@@ -511,6 +520,9 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
     variant: (row) => (has(row.after, "voidedPaymentId") ? "voided" : has(row.after, "refundedPaymentId") ? "refunded" : null),
     values: (row, w) => ({ student: w.name({ kind: "attendee", id: row.entityId }).label, ...fromTo(asWord, "attendanceStatus")(row, w) }),
   },
+  // ADD5 (D-ADD5-6, -7): what the door answered. `about` is "homework" or "exam", never which one.
+  "attendance.entry.allowed": DOOR_ANSWER,
+  "attendance.entry.refused": DOOR_ANSWER,
 
   "audit.prune": {
     values: (row, w) => ({ routine: asNumber(row.after?.thirtyDay ?? 0, w, null), kept: asNumber(row.after?.fiveYear ?? 0, w, null) }),

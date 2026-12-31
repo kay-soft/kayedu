@@ -63,6 +63,7 @@ async function standings(db: Db, scope: FollowUpScope, studentProfileId: string 
   const [misses, notDone] = await Promise.all([
     // Absent at a closed session, since they last came to that class. An ABSENT row on an
     // open session is "Not arrived", and a drop-in's is nobody's absence (lib/attendance-rules.ts).
+    // ADD5 (D-ADD5-8): one who came and was not let in was not absent, and not in: the line is not there.
     db.$queryRaw<MissRow[]>`
       WITH place AS MATERIALIZED (${places}),
       line AS (
@@ -72,7 +73,7 @@ async function standings(db: Db, scope: FollowUpScope, studentProfileId: string 
         JOIN "SessionAttendee" a ON a."studentProfileId" = place."studentProfileId" AND a."centerId" = ${centerId}
         JOIN "Session" s ON s."id" = a."sessionId" AND s."classGroupId" = place."classGroupId" AND s."centerId" = ${centerId}
         WHERE s."status" <> 'CANCELLED' ${inWindow(floor)}
-          AND (a."attendanceStatus" <> 'ABSENT' OR (s."closedAt" IS NOT NULL AND NOT a."isDropIn"))
+          AND (a."attendanceStatus" <> 'ABSENT' OR (s."closedAt" IS NOT NULL AND NOT a."isDropIn" AND a."notLetIn" IS NULL))
       )
       SELECT "studentProfileId", "classGroupId", "activeSince", "date", "startTime", "timezone", "at"
       FROM line WHERE NOT "cameSince"
@@ -108,12 +109,13 @@ async function standings(db: Db, scope: FollowUpScope, studentProfileId: string 
 
   const ids = [...students.keys()];
   const [came, contacts] = await Promise.all([
-    // The last day they came to anything here: another class, a revision or a one-time session counts too.
+    // The last day they came to anything here: another class, a revision or a one-time session counts too,
+    // and so does coming and not being let in (ADD5).
     // `joined`: the first of the places they have now, the ones with nothing missed included.
     db.$queryRaw<{ studentProfileId: string; lastCame: Date | null; joined: Date }[]>`
       SELECT place."studentProfileId", min(place."activeSince") AS "joined", (
         SELECT max(s."date") FROM "SessionAttendee" a JOIN "Session" s ON s."id" = a."sessionId" AND s."centerId" = ${centerId}
-        WHERE a."studentProfileId" = place."studentProfileId" AND a."centerId" = ${centerId} AND a."attendanceStatus" <> 'ABSENT' ${inWindow(floor)}
+        WHERE a."studentProfileId" = place."studentProfileId" AND a."centerId" = ${centerId} AND (a."attendanceStatus" <> 'ABSENT' OR a."notLetIn" IS NOT NULL) ${inWindow(floor)}
       ) AS "lastCame"
       FROM (${places}) place
       WHERE place."studentProfileId" = ANY(${ids})

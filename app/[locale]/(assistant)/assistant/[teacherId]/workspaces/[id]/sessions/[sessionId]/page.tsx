@@ -31,9 +31,11 @@ import { RowActions } from "@/components/shared/action-bar";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { RequiredCard } from "@/components/teacher/required-card";
 import { Badge } from "@/components/ui/badge";
 import { getAssistantScope, scopeCan, scopeWorkspace } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
+import { requiredAtSession } from "@/lib/db/required-entry";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
@@ -140,12 +142,14 @@ export default async function AssistantWorkspaceSessionPage({
 
   // ADD1 (D-ADD1-4): the teacher's notebook homework, for a co-teacher assistant only.
   const now = new Date();
-  const [given, check] = scopeCan(scope, "assessments.manage", centerId)
+  // ADD5 (D-ADD5-9): and what this session requires, by the same grant.
+  const [given, check, required] = scopeCan(scope, "assessments.manage", centerId)
     ? await Promise.all([
         givenHomework(prisma, centerId, session.id, now),
         homeworkToCheck(prisma, centerId, session.id, { floor: workspace.floor, now }),
+        requiredAtSession(prisma, centerId, session.id, now),
       ])
-    : [null, null];
+    : [null, null, null];
   const homeworkPlace = { teacherId, centerId, sessionId: session.id };
 
   return (
@@ -188,6 +192,7 @@ export default async function AssistantWorkspaceSessionPage({
       <DetailLayout
         main={
           <>
+          <RequiredCard required={required} />
           <DetailCard title={t("rosterTitle")} description={session.classGroupId ? t("rosterDescription") : t("oneTimeNote")}>
             <WorkspaceSessionRoster
               workspaceId={centerId}

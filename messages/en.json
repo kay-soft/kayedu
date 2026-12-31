@@ -1790,6 +1790,8 @@
       "attendanceNotPayable": "Only a Present or Late attendee can have a payment recorded.",
       "alreadyPaid": "This attendee already has an active payment. Void it first to record a new one.",
       "alreadyVoided": "This payment was already voided.",
+      "requiredNotDone": "Something required to enter was not done. Choose whether to let this student in.",
+      "entryNotNeeded": "It has been done, or is no longer required. Check this student in as usual.",
       "alreadyRefunded": "This payment was already refunded.",
       "contactConflict": "The email and the phone belong to two different people. Correct one of them, or ask a super admin to merge the identities.",
       "contactInUse": "Those contact details already belong to someone else.",
@@ -3848,7 +3850,11 @@
       "essayNoCorrect": "There's no correct answer to set: you mark it after students submit.",
       "addEssay": "Add essay question",
       "showScoreHintEssay": "With an essay, students see their score once you've marked it and the closing time has passed.",
-      "showCorrectHintEssay": "Multiple-choice questions only: their correct answers appear after the closing time or deadline. An essay has none."
+      "showCorrectHintEssay": "Multiple-choice questions only: their correct answers appear after the closing time or deadline. An essay has none.",
+      "requiredToEnter": "Required to enter the next session",
+      "requiredToEnterHint": "Whoever did not do it is pointed out at the door. They can still be let in.",
+      "neededFor": "Needed to enter {day}, {time}",
+      "neededForNext": "Needed to enter the class's next session"
     },
     "ready": {
       "title": "Ready to publish",
@@ -3878,7 +3884,9 @@
       "notReady": "It isn't ready yet. Finish the list under Ready to publish and save first.",
       "classInactive": "This class is inactive, so no student could take it.",
       "notPublished": "Only something published can be changed here.",
-      "passed": "It has already closed, so it can no longer be extended.",
+      "passed": "It has already closed, so this can no longer be changed.",
+      "sessionStarted": "The session it is needed for has started, so this can no longer be switched off.",
+      "notForExamSession": "An exam attached to an exam session can't be required to enter the next session.",
       "notLater": "Choose a time later than the current one.",
       "premiumRequired": "Creating, changing or publishing exams and homework needs premium. Contact KayEdu to subscribe or renew.",
       "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
@@ -3943,6 +3951,13 @@
       "date": "New date",
       "time": "New time",
       "done": "Extended."
+    },
+    "required": {
+      "turnOn": "Make it required to enter",
+      "turnOff": "Stop requiring it",
+      "doneOn": "It is now required to enter the next session.",
+      "doneOff": "It is no longer required to enter.",
+      "started": "That session has started, so this can no longer be changed."
     },
     "published": {
       "lockedHint": "Published. To change the questions, unpublish it first. Once a student has started they're locked.",
@@ -4155,6 +4170,37 @@
       "openTo": "Who can open it",
       "openToValue": "Students checked in to the exam session",
       "pickTitle": "For an exam session"
+    }
+  },
+  "RequiredEntry": {
+    "title": "Required to enter, and not done",
+    "notDone": "<b>{name}</b> did not do the required {type, select, EXAM {exam} other {homework}}: <b>{title}</b>.",
+    "itemNoAccount": "Required {type, select, EXAM {exam} other {homework}} for <b>{name}</b>: <b>{title}</b>.",
+    "noAccount": "No KayEdu account yet, so it could not be done.",
+    "cancel": "Cancel",
+    "notLetIn": "Not let in",
+    "letIn": "Let in anyway",
+    "notLetInDone": "{name} was not let in. No attendance or payment was recorded.",
+    "cameNotLetIn": "Came, but was not let in: {type, select, EXAM {exam} other {homework}} not done",
+    "forNext": "Required to enter the class's next session",
+    "forWeekday": "Required to enter {day}'s session",
+    "forDate": "Required to enter the session on {day}",
+    "forThisSession": "Required to enter this session",
+    "done": "Done",
+    "notDoneYet": "Not done",
+    "card": {
+      "title": "Required to enter",
+      "count": "Required: {did} of {of} did it",
+      "nobody": "No student with a KayEdu account has to do it.",
+      "notDone": "Did not do it",
+      "didItSince": "Did it after that",
+      "noAccount": "No KayEdu account yet",
+      "letIn": "Let in anyway",
+      "notLetIn": "Not let in",
+      "type": {
+        "EXAM": "Exam",
+        "HOMEWORK": "Homework"
+      }
     }
   },
   "TeacherClass": {
@@ -6368,6 +6414,7 @@
     "fallback": "—",
     "sessionHoursChanged": "The time of {className} at {branch} on {date} has changed. It is now {time}.",
     "childSessionHoursChanged": "The time of {student}'s session has changed: {className} at {branch} on {date}. It is now {time}.",
+    "childNotLetIn": "{student} came to {className} at {branch} on {date}, {time}, but was not let in: {type, select, EXAM {exam} other {homework}} not done.",
     "enrolmentClosed": "New requests to join {className} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "bookingClosed": "New requests to attend {className} on {date}, {time} at {branch} are closed for now, so your request is no longer waiting. You can ask again when they open.",
     "empty": {
@@ -6434,6 +6481,7 @@
       "CHILD_SESSION_CANCELLED": "{student}'s session was cancelled: {className} at {branch} on {date}, {time}.",
       "CHILD_SESSION_MOVED": "{student}'s session moved: {className} at {branch}, from {oldDate}, {oldTime} to {newDate}, {newTime}.",
       "ASSESSMENT_CLOSED": "{type, select, EXAM {The exam “{title}” for {className} at {branch} closed {end}.} other {The homework “{title}” for {className} at {branch} closed {end}.}}{who, select, some { {missed} of {eligible} did not hand it in.} everyone { Everyone handed it in.} other {}}",
+      "REQUIRED_ENTRY_CLOSED": "Required to enter {className} at {branch} on {date}: {did} of {of} did it.{letIn, plural, =0 {} one { {letInText} was let in anyway.} other { {letInText} were let in anyway.}}{notLetIn, plural, =0 {} one { {notLetInText} was not let in.} other { {notLetInText} were not let in.}}",
       "PHONE_CODES_USED": "{level, select, 100 {All the WhatsApp codes for {date} are used. Nobody gets a code until the count starts again.} 80 {{percent} of the WhatsApp codes for {date} are used. The last ones are kept for password resets.} other {{percent} of the WhatsApp codes for {date} are used.}}"
     },
     "rowActions": "Notification options",
@@ -7536,6 +7584,8 @@
       "invalidMethod": "This workspace can't record a payment right now. Try again later.",
       "missingCut": "This session can't take a payment. Try again later.",
       "alreadyVoided": "This payment was already voided.",
+      "requiredNotDone": "Something required to enter was not done. Choose whether to let this student in.",
+      "entryNotNeeded": "It has been done, or is no longer required. Check this student in as usual.",
       "alreadyRefunded": "This payment was already refunded.",
       "alreadyClosed": "This session is already closed.",
       "notStarted": "This session hasn't started yet, so it can't be ended.",
@@ -10106,6 +10156,7 @@
     "topics": {
       "absentOnce": "Absent once",
       "absentSeveral": "Absent several times",
+      "notLetIn": "Came and was not let in",
       "away": "Has not come for a while",
       "homeworkNotDone": "Homework not done",
       "sessionCancelled": "Session cancelled",
@@ -10154,6 +10205,7 @@
     "parent": {
       "absentOnce": "{name} was absent from the {subject} session on {date} at {time}. Is everything all right?",
       "absentSeveral": "{name} was absent from the last {countText} {subject} sessions. Is everything all right?",
+      "notLetIn": "{name} came to the {subject} session on {date} at {time}, but was not let in, because the required {type, select, EXAM {exam} other {homework}} was not done. Is everything all right?",
       "away": "{since, select, date {We have not seen {name} since {date}.} other {We have not seen {name} for a while.}} Is everything all right?",
       "homeworkNotDone": "{name} did not do the {subject} homework the last {countText} times. Could you please check on it before the next session?",
       "sessionCancelled": "{name}'s {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
@@ -10164,6 +10216,7 @@
     "student": {
       "absentOnce": "You were absent from the {subject} session on {date} at {time}. Is everything all right?",
       "absentSeveral": "You were absent from the last {countText} {subject} sessions. Is everything all right?",
+      "notLetIn": "You came to the {subject} session on {date} at {time}, but were not let in, because the required {type, select, EXAM {exam} other {homework}} was not done. Is everything all right?",
       "away": "{since, select, date {We have not seen you since {date}.} other {We have not seen you for a while.}} Is everything all right?",
       "homeworkNotDone": "You did not do the {subject} homework the last {countText} times. Please do it before the next session.",
       "sessionCancelled": "Your {subject} session on {date} at {time} is cancelled. We are sorry for the change.",
@@ -10454,6 +10507,7 @@
               "Your classes, sessions, attendance, bookings and requests.",
               "Payments, discounts, refunds, and the workbooks and code cards you bought.",
               "Your answers in exams and homework, your marks and your teacher's comments. For homework in your notebook: whether it was done, partly done or not done, as the teacher or the branch ticked it.",
+              "If a teacher made a homework or an exam required to enter a session and it was not done: whether you were let in anyway or not let in, who decided, and when.",
               "The ratings you gave to sessions."
             ],
             "Parents, as well:",
@@ -10499,10 +10553,10 @@
           "title": "Who can see it",
           "blocks": [
             [
-              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions. The branch's notes about its calls are read by its own staff only: not by students, parents, teachers or another branch. If a parent has an account and their number is not on the branch's record, the branch is told that the parent uses KayEdu, not the number.",
+              "Branch staff see their own branch only, and each one sees what their permissions allow. The branch's owner sets those permissions. The branch's notes about its calls are read by its own staff only: not by students, parents, teachers or another branch. When a teacher made a homework or an exam required to enter a session, whoever checks students in is told its title and that a student did not do it: never an answer, a time or a result. If a parent has an account and their number is not on the branch's record, the branch is told that the parent uses KayEdu, not the number.",
               "Teachers see the students in their classes and sessions: name, code, grade, attendance, notebook homework, and answers and marks. Inside a branch they do not see a student's phone number. Unless the branch switched it off, a teacher can find a student of that branch by typing the student's whole code or whole phone number. The teacher then sees the name, code, grade and education system, and can add the student to their own class. If the student already has another class at that branch at the same time, the teacher is told that there is one, but not which, unless it is their own. A teacher can also register a new student at that branch, with a name, a phone number, a grade and an education system. In their own private workspace they see the contact details they typed, and whether the student linked the record to an account. They are never told whether a number has an account.",
               "A teacher's assistant sees only what that teacher allows, and never more than the teacher.",
-              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
+              "Parents see a child's schedule, attendance and the time the child was checked in, the teacher's note for students, payments, purchases, homework, whether the notebook homework was done, and visible results. KayEdu also tells them, inside the app only, when the child was absent, came and was not let in, did not do a homework, has a result to see, or when a session was cancelled or moved. They can switch each of these off in their account. A parent the student invited sees every place the student studies at. A parent linked by a branch, by a parent code, by the parent phone or by answering “My child”, sees that branch only. A teacher's private workspace counts as a branch here. They do not see other students.",
               "A center or a private teacher can make a page for a parent, as a print or a picture: attendance, homework, and only the results the parent could already see in KayEdu. This is the one place where branch staff see a student's results. The page and the comment on it are not kept. For 30 days we keep who made it, for which student or class, and for which dates. The person who made it chooses where it goes.",
               "Students see their own record, with the time they were checked in to a session and what they paid for it.",
               "Everyone can see the public pages: branches and classes that chose to be listed, teachers' names, photos and short profiles, and a teacher's average rating. A teacher's profile shows while they teach at a listed branch, even with no open class; they can hide it. A branch that chose not to be listed shows the same things only to its own students, when they are signed in. Nothing about a student is public."
@@ -10601,7 +10655,7 @@
               "To keep you signed in.",
               "To remember your language, and light or dark.",
               "To remember the branch or view you opened last, and small choices such as a closed menu.",
-            "To count how many codes this browser asks for, so that nobody can waste them: a random number that says nothing about you. It goes two days after the last code you asked for."
+              "To count how many codes this browser asks for, so that nobody can waste them: a random number that says nothing about you. It goes two days after the last code you asked for."
             ],
             "When you change the language in the middle of a form, what you typed is kept in that browser tab so that it is not lost. Passwords are never kept this way. There are no advertising or analytics cookies."
           ]
@@ -10965,6 +11019,7 @@
       "sessionRef": "Session reference",
       "student": "Student",
       "attendance": "Attendance",
+      "atTheDoor": "At the door",
       "dropIn": "Drop-in",
       "homework": "Homework",
       "tick": "Checked as",
@@ -11087,6 +11142,13 @@
         "PRESENT": "Present",
         "LATE": "Late",
         "ABSENT": "Absent"
+      },
+      "door": {
+        "letIn": "Let in anyway",
+        "notLetIn": {
+          "EXAM": "Not let in: exam not done",
+          "HOMEWORK": "Not let in: homework not done"
+        }
       },
       "money": {
         "counted": "Counted",
@@ -11332,6 +11394,8 @@
     "account_claim_reject": "{who} declined a request to link an account to a record here",
     "assessment_create": "{who} created the {type} <a>{r}</a> for {class}",
     "assessment_update": "{who} edited the settings of <a>{r}</a>",
+    "assessment_required": "{who} made <a>{r}</a> required to enter the next session",
+    "assessment_required__off": "{who} made <a>{r}</a> no longer required to enter",
     "assessment_delete": "{who} deleted the {type} of {class}",
     "assessment_publish": "{who} published <a>{r}</a> for {class}",
     "assessment_unpublish": "{who} took <a>{r}</a> back to a draft",
@@ -11350,6 +11414,8 @@
     "attendance_correct": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>",
     "attendance_correct__voided": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>, and the payment was voided",
     "attendance_correct__refunded": "{who} changed the attendance of {student} from {from} to {to} in the session <a>{r}</a>, and the payment was refunded",
+    "attendance_entry_allowed": "{who} let {student} into the session <a>{r}</a>, with the required {type} not done",
+    "attendance_entry_refused": "{who} did not let {student} into the session <a>{r}</a>: the required {type} was not done",
     "audit_prune": "KayEdu deleted old activity: {routine} routine entries and {kept} entries past five years",
     "branch_hours_update": "{who} changed the opening hours",
     "branch_hours_update__off": "{who} removed the opening hours, so every hour is allowed",
@@ -11876,6 +11942,7 @@
       "shuffle": "Questions in a different order for each student",
       "showScore": "Students see their mark",
       "showCorrectAnswers": "Students see the right answers after it closes",
+      "requiredToEnter": "Required to enter the next session",
       "scoreMode": "Mark shown as",
       "preset": "Kind of assistant",
       "sessionsOutside": "Sessions now outside the hours",

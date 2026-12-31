@@ -17,6 +17,7 @@ import {
   saveAssessmentDraft,
   sessionZone,
   setExamSession,
+  setRequiredToEnter,
   unpublishAssessment,
   type AssessmentWriteResult,
 } from "@/lib/db/assessments";
@@ -32,6 +33,7 @@ import {
   assessmentFormSchema,
   assessmentGradeSchema,
   assessmentPayloadSchema,
+  assessmentRequiredSchema,
   draftFromPayload,
   examSessionSchema,
   instantFromFields,
@@ -312,6 +314,29 @@ export async function assistantExtendAssessmentAction(
   if (!result.ok) return { error: result.error };
   revalidateAssistant(locale, teacherId, assessmentId);
   return { status: "extended" };
+}
+
+/**
+ * ADD5 (D-ADD5-1): "Required to enter the next session" on a published row. Off
+ * works after the teacher's premium ended too, as extending does (D-BUG6-11).
+ */
+export async function assistantSetRequiredAction(_state: AssessmentActionState, formData: FormData): Promise<AssessmentActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  const parsed = assessmentRequiredSchema.safeParse(entries);
+  if (!who.success || !parsed.success) return NOT_FOUND;
+  const { teacherId } = who.data;
+  const { locale, assessmentId, required } = parsed.data;
+  const on = required === "on";
+
+  const managed = (await manageScope(teacherId)) ?? (on ? null : await manageScopeAfterPremium(teacherId));
+  if (!managed) return FORBIDDEN;
+  const hit = await findManagedRow(managed.branches, assessmentId);
+  if (!hit) return NOT_FOUND;
+  const result = await setRequiredToEnter(prisma, { userId: managed.scope.user.id }, hit.branch.teacher, assessmentId, on, new Date());
+  if (!result.ok) return { error: result.error };
+  revalidateAssistant(locale, teacherId, assessmentId);
+  return { status: on ? "requiredOn" : "requiredOff" };
 }
 
 /**

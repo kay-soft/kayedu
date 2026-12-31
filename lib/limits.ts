@@ -119,6 +119,12 @@ export const PHONE_QUESTION = { undoDays: 7, repeats: 2, repeatDays: 30 } as con
  */
 export const FOLLOW_UP = { absencesInARow: 2, awayDays: 21, notDoneInARow: 2 } as const;
 
+/**
+ * ADD5 (D-ADD5-6): how long a check-in waits to hear whether something required
+ * was not done. Past it the student is let in without the question.
+ */
+export const ENTRY_QUESTION_MS = 1_500;
+
 export const LIMITS = {
   // Sign-in, sign-up and the confirmation email — per email and per client IP (SEC-2a).
   signInPerEmail: guard("signIn", "email", 10 * MINUTE, 10),

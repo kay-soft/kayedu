@@ -3,6 +3,8 @@ import { checkHomeworkAction, giveHomeworkAction } from "@/app/[locale]/(teacher
 import { CheckHomeworkCard, GiveHomeworkCard } from "@/components/shared/notebook-cards";
 import { StudentNoteCard } from "@/components/shared/student-note-card";
 import { BeforeSessionCard } from "@/components/teacher/before-session";
+import { RequiredCard } from "@/components/teacher/required-card";
+import { requiredAtSession } from "@/lib/db/required-entry";
 import { beforeSession, givenHomework, homeworkToCheck } from "@/lib/db/notebook-homework";
 import { studentNoteLock } from "@/lib/db/session-notes";
 import { sessionStartsAt } from "@/lib/expected-at";
@@ -151,12 +153,14 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   // ADD1 (D-ADD1-2): notebook homework is free, so only an archived workspace is read-only here — not one whose premium ended.
   const now = new Date();
   const mayWriteHomework = !ctx.workspace.archivedAt && workspaceCan(ctx, "workspace.sessions.manage");
-  const [given, check, before] = await Promise.all([
+  const [given, check, before, required] = await Promise.all([
     givenHomework(prisma, centerId, session.id, now),
     homeworkToCheck(prisma, centerId, session.id, { floor, now }),
     displayStatus === "SCHEDULED" || displayStatus === "LIVE"
       ? beforeSession(prisma, { centerId, sessionId: session.id, teacherUserId: ctx.user.id, assessments: true, floor, now })
       : null,
+    // ADD5 (D-ADD5-9): what this session requires, and who did not do it.
+    requiredAtSession(prisma, centerId, session.id, now),
   ]);
   const homeworkPlace = { centerId, sessionId: session.id };
 
@@ -274,6 +278,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
         main={
           <>
             {before ? <BeforeSessionCard before={before} /> : null}
+            <RequiredCard required={required} />
             {/* AA10 (T33, D-AA10-5): a registration link to this session. BUG8 (D-BUG8-8): above the students it brings. */}
             {canShareLink || joinLinks.length > 0 ? (
               <DetailCard title={t("joinLinkTitle")}>

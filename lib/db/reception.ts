@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn } from "@prisma/client";
+import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn, SessionStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:reception` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
@@ -259,6 +259,10 @@ export type ReceptionSessionCheck =
         gradeId: string | null;
         /** BUG3: with the grade, what a student being added is checked against. */
         educationSystemId: string | null;
+        /** ADD5: with the rest above, what "required to enter" asks about this session. */
+        status: SessionStatus;
+        rescheduledToId: string | null;
+        timezone: string | null;
       };
     }
   | { ok: false; reason: ReceptionSessionRefusal };
@@ -325,6 +329,9 @@ export async function validateReceptionSession(
       teacherId: row.teacherId,
       classGroupId: row.classGroupId,
       kind: row.kind,
+      status: row.status,
+      rescheduledToId: row.rescheduledToId,
+      timezone: zone,
       priceSnapshot: row.priceSnapshot,
       gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
       educationSystemId: row.classGroup ? row.classGroup.educationSystemId : row.educationSystemId,

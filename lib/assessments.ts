@@ -95,10 +95,12 @@ export type AssessmentSettings = {
   scoreMode: ScoreMode;
   /** AA11 (D-AA11-3): 200 words for both types. */
   essayWordLimit: number;
+  /** ADD5 (D-ADD5-1): "Required to enter the next session". Off at first; never on an exam session's exam. */
+  requiredToEnter: boolean;
 };
 
 export function assessmentDefaults(type: AssessmentType): AssessmentSettings {
-  const essays = { scoreMode: "PERCENT" as const, essayWordLimit: ASSESSMENT_LIMITS.defaultWordLimit };
+  const essays = { scoreMode: "PERCENT" as const, essayWordLimit: ASSESSMENT_LIMITS.defaultWordLimit, requiredToEnter: false };
   return type === "EXAM"
     ? { durationMinutes: EXAM_DEFAULT_DURATION_MINUTES, oneSitting: false, shuffle: true, showScore: false, showCorrectAnswers: false, ...essays }
     : { durationMinutes: null, oneSitting: false, shuffle: false, showScore: true, showCorrectAnswers: true, ...essays };

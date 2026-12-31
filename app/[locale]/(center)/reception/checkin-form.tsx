@@ -25,6 +25,7 @@ import {
   WorkbookPurchaseRows,
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
+import { EntryQuestionStep } from "@/components/shared/entry-question-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
@@ -100,6 +101,7 @@ export function CheckInForm({
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
+  const tEntry = useTranslations("RequiredEntry");
   const locale = useLocale();
   // The student's own classes come first, then the rest of the day in order,
   // so the usual choice is not at the end of a long day's list.
@@ -107,7 +109,7 @@ export function CheckInForm({
 
   const [sessionId, setSessionId] = useState(preselectSessionId ?? "");
   const [joinAs, setJoinAs] = useState<JoinAs>("session");
-  const [state, formAction] = useGuardedActionState(checkInAction, IDLE_SESSION_STATE);
+  const [state, formAction, pending] = useGuardedActionState(checkInAction, IDLE_SESSION_STATE);
   // Y11 — the session's discount changed since the page loaded: fetch the current one.
   const router = useRouter();
   useEffect(() => {
@@ -115,12 +117,16 @@ export function CheckInForm({
     if (state.error === "sessionDiscountChanged" || state.error?.startsWith("workbook.")) router.refresh();
   }, [state, router]);
   const workbookText = useWorkbookOutcomeText();
-  const saved = state.status === "saved";
+  // ADD5 — "Not let in" is an answer too: nothing was recorded, and the desk goes on.
+  const notLetIn = state.status === "notLetIn";
+  const saved = state.status === "saved" || notLetIn;
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
   // BUG2 (note 4) — "full", a refusal or a grade warning is about the session it was asked for.
   const { answer, question } = useSlotAnswer(state, { sessionId, joinAs });
   const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
+  const entry = answer.entryWarning && dismissedWarning !== state ? answer.entryWarning : null;
+  const asking = warning !== null || entry !== null;
   const selected = sessions.find((session) => session.sessionId === sessionId);
   const showChoice = selected !== undefined && !selected.enrolled && selected.hasClass;
 
@@ -136,8 +142,10 @@ export function CheckInForm({
   if (saved) {
     return (
       <div className="flex flex-col gap-3">
-        <FormMessage tone="success">
-          {state.alreadyCheckedIn
+        <FormMessage tone={notLetIn ? "warning" : "success"}>
+          {notLetIn
+            ? tEntry("notLetInDone", { name: studentName })
+            : state.alreadyCheckedIn
             ? t("sessionMode.alreadyCheckedInShort", { name: studentName })
             : t(state.added === "enrolledCheckedIn" ? "joinChoice.doneEnrolledCheckedIn" : "sessionMode.checkedInAs", {
                 name: studentName,
@@ -197,8 +205,12 @@ export function CheckInForm({
         />
       ) : null}
 
-      {/* Hidden, not unmounted, during the warning step: what was chosen goes with the answer. */}
-      <div className={cn("flex flex-col gap-5", warning && "hidden")}>
+      {entry ? (
+        <EntryQuestionStep name={studentName} question={entry} pending={pending} asSubmit onCancel={() => setDismissedWarning(state)} />
+      ) : null}
+
+      {/* Hidden, not unmounted, during a warning step: what was chosen goes with the answer. */}
+      <div className={cn("flex flex-col gap-5", asking && "hidden")}>
       {sessions.length === 0 ? (
         <FormMessage tone="info">{t("noLiveSessions")}</FormMessage>
       ) : (
@@ -255,7 +267,7 @@ export function CheckInForm({
       </div>
 
       {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
-      {answer.error && !answer.gradeWarning ? (
+      {answer.error && !answer.gradeWarning && !answer.entryWarning ? (
         <PlaceRefusal registered={answer.registeredOnly !== undefined} place="session">
           {answer.error === "sessionFull" && answer.errorDate
             ? tErrors("sessionFullOn", { date: answer.errorDate })

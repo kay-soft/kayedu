@@ -351,6 +351,11 @@ async function main() {
   const januaryHomework = await prisma.notebookHomework.findFirstOrThrow({ where: { sessionId: january.id } });
   await prisma.notebookHomeworkMark.create({ data: scopedData(a.id, { homeworkId: januaryHomework.id, studentProfileId: sharedAtA.id, status: "PARTLY", markedBy: owner.id }) });
 
+  // ADD5: what the door answered in January — one let in anyway, one not let in.
+  await prisma.sessionEntryDecision.create({ data: scopedData(a.id, { sessionId: january.id, studentProfileId: sharedAtA.id, outcome: "ALLOWED", about: "HOMEWORK", decidedBy: owner.id, cameInAt: new Date() }) });
+  await prisma.sessionEntryDecision.create({ data: scopedData(a.id, { sessionId: january.id, studentProfileId: secondAtA.id, outcome: "REFUSED", about: "EXAM", decidedBy: owner.id }) });
+  await prisma.sessionAttendee.create({ data: scopedData(a.id, { sessionId: january.id, studentProfileId: secondAtA.id, attendanceStatus: "ABSENT", notLetIn: "EXAM", recordedBy: owner.id }) });
+
   // ADD3: a contact in January and one on 1 February in Cairo (still 31 January in UTC), and the other branch's.
   for (const [centerId, studentProfileId, contactedBy, contactedAt, result, note] of [
     [a.id, sharedAtA.id, owner.id, "2026-01-10T10:00:00Z", "WILL_COME", "=back on Sunday"], [a.id, secondAtA.id, outsider.id, "2026-01-31T22:30:00Z", "NO_ANSWER", null],
@@ -379,6 +384,13 @@ async function main() {
     "notebook homework: a row for each tick, and one that says Not checked where nobody was — a period keeps its own sessions only",
     column(given, "homework").join() === "'=Pages 20,Pages 30" && column(given, "tick").join() === "Partly,Not checked" && column(given, "studentCode")[0] === column(table(all, "students"), "studentCode")[0] && column(table(feb, "homework"), "homework").join() === "Pages 30",
     JSON.stringify(given.rows),
+  );
+  const doorWords = en.DataExportFile.values.door;
+  const doorOf = (book: Book) => column(table(book, "attendance"), "atTheDoor").filter((value) => value !== null && value !== undefined && value !== "").map(String).sort();
+  check(
+    "attendance: who was let in anyway and who was not, and why; blank for everybody else",
+    doorOf(all).join() === [doorWords.letIn, doorWords.notLetIn.EXAM].sort().join() && doorOf(feb).length === 0,
+    JSON.stringify([doorOf(all), doorOf(feb)]),
   );
   const contacts = table(all, "contacts");
   const results = en.DataExportFile.values.contactResult;

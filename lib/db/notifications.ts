@@ -1,4 +1,5 @@
 import type {
+  AssessmentType,
   ChangeRequestType,
   EnrollmentStatus,
   Notification,
@@ -23,6 +24,7 @@ import {
   PLATFORM_KINDS,
   REQUEST_ANSWER_KINDS,
   REQUESTER_KINDS,
+  RESULTS_KINDS,
   SELF_KINDS,
   assessmentSoonBounds,
   assessmentSoonNotice,
@@ -829,7 +831,7 @@ const NOT_BY_RELATION: NotificationKind[] = [
   WORKSPACE_INVITATION,
   ...PLATFORM_KINDS,
   ...CHILD_KINDS,
-  "ASSESSMENT_CLOSED",
+  ...RESULTS_KINDS,
 ];
 
 /**
@@ -859,7 +861,7 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
         centerId,
         payload: { path: ["studentProfileId"], equals: studentProfileId },
       })),
-      ...(reach.closedNoticeIds?.length ? [{ kind: "ASSESSMENT_CLOSED" as const, id: { in: [...reach.closedNoticeIds] } }] : []),
+      ...(reach.closedNoticeIds?.length ? [{ kind: { in: [...RESULTS_KINDS] }, id: { in: [...reach.closedNoticeIds] } }] : []),
     ],
   };
 }
@@ -1016,6 +1018,8 @@ export type NotificationSubjects = {
    * the four about a teacher's own students (BUG5).
    */
   studentRecords: Map<string, string>;
+  /** ADD5 (D-ADD5-8): `<sessionId>:<studentProfileId>` of a child who came and was not let in, and what was not done. */
+  notLetIn: Map<string, AssessmentType>;
   /** AA14 (U4): a request the branch changed — by its id. */
   requests: Map<string, Awaited<ReturnType<typeof requestSubjects>>[number]>;
   /** BUG4: the entry a catalog request asks for now, both names — the branch's own words, or KayEdu's to answer. */
@@ -1076,7 +1080,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string>; answeredIds: Set<string>; catalogRequestIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string>; requestIds: Set<string>; answeredIds: Set<string>; catalogRequestIds: Set<string>; absentAtIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -1089,6 +1093,7 @@ export async function loadNotificationSubjects(
       requestIds: new Set<string>(),
       answeredIds: new Set<string>(),
       catalogRequestIds: new Set<string>(),
+      absentAtIds: new Set<string>(),
     };
     const payload = row.payload;
     // AA14 (U4): what was asked, and by whom (this branch's record of them).
@@ -1101,6 +1106,8 @@ export async function loadNotificationSubjects(
     // GO3: the branch's own record of the student whose number changed.
     // BUG5: …and of the student a teacher added or took off. Always the row's own branch.
     if (payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
+    // ADD5: a child who was absent there may have come and not been let in.
+    if (row.kind === "CHILD_ABSENT") entry.absentAtIds.add(payload.sessionId);
     // Z13: the person a branch's link notice names (its own record of them).
     // BUG5: …and the teacher who added or took off a student.
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
@@ -1163,7 +1170,7 @@ export async function loadNotificationSubjects(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
         const linkedIds = [...wanted.linkedUserIds];
-        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles, requests, catalogRequests] = await Promise.all([
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles, requests, catalogRequests, turnedAway] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
@@ -1219,6 +1226,16 @@ export async function loadNotificationSubjects(
                 select: { id: true, nameAr: true, nameEn: true },
               })
             : Promise.resolve([]),
+          wanted.absentAtIds.size
+            ? db.sessionAttendee.findMany({
+                where: scopedWhere(centerId, {
+                  sessionId: { in: [...wanted.absentAtIds] },
+                  studentProfileId: { in: [...wanted.profileIds] },
+                  notLetIn: { not: null },
+                }),
+                select: { sessionId: true, studentProfileId: true, notLetIn: true },
+              })
+            : Promise.resolve([]),
         ]);
         const linked = new Map<string, string>();
         for (const record of [...linkedMemberships, ...linkedProfiles]) {
@@ -1226,7 +1243,7 @@ export async function loadNotificationSubjects(
         }
         const profiles = new Map<string, string>();
         for (const record of joinedProfiles) profiles.set(`${centerId}:${record.id}`, localDisplayName(record, record.user, locale));
-        return { classes, sessions, assessments, linked, profiles, requests, catalogRequests };
+        return { classes, sessions, assessments, linked, profiles, requests, catalogRequests, turnedAway };
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds, locale),
@@ -1267,6 +1284,7 @@ export async function loadNotificationSubjects(
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
     // "<centerId>:<studentProfileId>" → that centre's own record's name.
     studentRecords: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
+    notLetIn: new Map(perCenter.flatMap((entry) => entry.turnedAway.map((row) => [`${row.sessionId}:${row.studentProfileId}`, row.notLetIn!] as const))),
     requests: new Map(perCenter.flatMap((entry) => entry.requests.map((row) => [row.id, row] as const))),
     catalogRequests: new Map(perCenter.flatMap((entry) => entry.catalogRequests.map((row) => [row.id, row] as const))),
   };

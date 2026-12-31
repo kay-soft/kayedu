@@ -26,6 +26,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { checkHomeworkAsStaffAction } from "@/app/[locale]/(center)/sessions/homework-actions";
 import { CheckHomeworkCard } from "@/components/shared/notebook-cards";
 import { homeworkToCheck } from "@/lib/db/notebook-homework";
+import { notLetInAt } from "@/lib/db/required-entry";
 import { studentsToTell } from "@/lib/db/student-contact";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { DetailRow } from "@/components/shared/field";
@@ -143,7 +144,7 @@ export default async function SessionDetailPage({
   const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
   const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
   const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf, openExams] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks, paymentMethodsOf, openExams, notLetIn] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session, timeZone),
@@ -181,6 +182,8 @@ export default async function SessionDetailPage({
     ),
     // FIX1 — when its online exam is open, for Change hours: the times alone (D-W11).
     canChangeHours ? sessionOpenExams(prisma, ctx.center.id, session.id, new Date(), { drafts: false }) : Promise.resolve([]),
+    // ADD5 (D-ADD5-8): who came and was not let in — the reason, never more (D-ADD5-11).
+    notLetInAt(prisma, ctx.center.id, session.id),
   ]);
   const settledBy = settlementRow?.state === "settled" ? settlementRow.settlement : null;
   const [saleMethods, settledMethods] = await Promise.all([
@@ -301,6 +304,7 @@ export default async function SessionDetailPage({
           }
         : null,
       consecutiveAbsences: 0,
+      notLetIn: notLetIn.get(studentProfileId) ?? null,
       workbooks: workbookSalesByStudent.get(studentProfileId) ?? [],
     };
   };

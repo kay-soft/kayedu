@@ -1,9 +1,11 @@
+import type { AssessmentType } from "@prisma/client";
 import { getLocale, getTranslations } from "next-intl/server";
 import { CalendarClock, History } from "lucide-react";
 
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
 import { LeaveClassButton } from "@/app/[locale]/(student)/student/reservations/leave-class-button";
 import { PhoneQuestionsNotice } from "@/components/phone-records/phone-questions-notice";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +90,8 @@ type PastRow = {
   paidAmount: number | null;
   teacherName: string;
   privateClass?: boolean;
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in. */
+  notLetIn: AssessmentType | null;
   /** AA12 (T51): running now — also shown under "Now". */
   live: boolean;
   note: string | null;
@@ -149,6 +153,7 @@ async function loadCenterSchedule(
     // R5 — a one-time (drop-in only) session shows its own title here.
     ...sessionLabelParts(locale, row.session),
     attendanceStatus: row.status,
+    notLetIn: row.notLetIn,
     isDropIn: row.isDropIn,
     // W8c (D-W40 item 10): a Private class row shows attendance, never money —
     // a branch row keeps its paid amount, as before.
@@ -301,6 +306,7 @@ export default async function StudentSchedulePage({
         subjectName: row.subjectName,
         gradeName: row.gradeName,
         attendanceStatus: "NOT_MARKED",
+        notLetIn: null,
         isDropIn: false,
         paidAmount: null,
         teacherName: row.teacherName,
@@ -433,6 +439,7 @@ export default async function StudentSchedulePage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
                     </p>
+                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
                     <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
                     <SessionNoteDetail note={row.note} />
                   </div>

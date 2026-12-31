@@ -439,6 +439,10 @@ enum NotificationKind {
   ASSESSMENT_CLOSED
   /// FIX2 (D-FIX2-7): today's WhatsApp codes passed 50, 80 or 100 % — to KayEdu's admins only.
   PHONE_CODES_USED
+  // ADD5 (D-ADD5-9): a session that homework or an exam was required for has
+  // closed. To its teacher, once: payload exactly {sessionId}; the numbers are
+  // counted at render.
+  REQUIRED_ENTRY_CLOSED
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".
@@ -1054,6 +1058,8 @@ model Center {
   notebookMarks         NotebookHomeworkMark[]
   // ADD3 — when staff said they contacted a student or a parent.
   studentContacts       StudentContact[]
+  // ADD5 — who was not let in, or let in anyway, at the door.
+  entryDecisions        SessionEntryDecision[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -1930,6 +1936,8 @@ model StudentProfile {
   notebookMarks        NotebookHomeworkMark[]
   // ADD3 (D-ADD3-4) — when staff said they contacted this student or their parent.
   contacts             StudentContact[]
+  // ADD5 — what the door answered about them.
+  entryDecisions       SessionEntryDecision[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -2249,6 +2257,8 @@ model Session {
   joinLinks         WorkspaceJoinLink[]
   // ADD1 (D-ADD1-1) — the notebook homework given in this session, checked in the class's next one.
   notebookHomework  NotebookHomework?
+  // ADD5 (D-ADD5-7) — who was not let in, or let in anyway, at its door.
+  entryDecisions    SessionEntryDecision[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -2284,6 +2294,10 @@ model SessionAttendee {
   enrollment       Enrollment?      @relation(fields: [enrollmentId], references: [id])
   attendanceStatus AttendanceStatus @default(PRESENT)
   isDropIn         Boolean          @default(false)
+  // ADD5 (D-ADD5-8): they came and were not let in, because a required homework
+  // or exam was not done — which of the two. Written once, when the session
+  // closes, and only on an ABSENT row (a CHECK). Null: a plain absence.
+  notLetIn         AssessmentType?
   recordedBy       String
   recordedAt       DateTime         @default(now())
   createdAt        DateTime         @default(now())
@@ -2415,6 +2429,38 @@ enum NotebookMark {
   DONE
   PARTLY
   NOT_DONE
+}
+
+// ADD5 (D-ADD5-7) — what the person at the door answered about a student who had
+// not done a required homework or exam: not let in, or let in anyway. One row for
+// each student and session, the last answer. It is no attendance and no payment.
+// A REFUSED row counts only while `cameInAt` is null: a check-in after it stamps
+// that. `about`: HOMEWORK when any homework was missing, else EXAM. Never a title,
+// a score or a time. `decidedBy` is a plain User id. Written and read only by
+// lib/db/required-entry.ts, by the check-in statement that stamps `cameInAt`, and
+// by the Owner's export.
+model SessionEntryDecision {
+  id               String         @id @default(uuid())
+  centerId         String
+  center           Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId        String
+  session          Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  outcome          EntryOutcome
+  about            AssessmentType
+  decidedBy        String
+  decidedAt        DateTime       @default(now())
+  cameInAt         DateTime?
+
+  @@unique([sessionId, studentProfileId])
+  @@index([centerId])
+  @@index([studentProfileId])
+}
+
+enum EntryOutcome {
+  REFUSED
+  ALLOWED
 }
 
 // ADD3 (D-ADD3-4) — "Mark as contacted": a staff member of this branch says they
@@ -3863,6 +3909,10 @@ model Assessment {
   // limit for every essay answer of this assessment (CHECK 1–2000).
   scoreMode           AssessmentScoreMode @default(PERCENT)
   essayWordLimit      Int              @default(200)
+  // ADD5 (D-ADD5-1): "Required to enter the next session". Only on a class's own
+  // homework or exam, never one attached to an exam session (a CHECK). Which
+  // session that is, is worked out and never stored (lib/db/required-entry.ts).
+  requiredToEnter     Boolean          @default(false)
   createdByUserId     String
   updatedByUserId     String
   createdAt           DateTime         @default(now())

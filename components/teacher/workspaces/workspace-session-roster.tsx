@@ -12,9 +12,11 @@ import { ContactButton } from "@/components/student-contact/contact-button";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
+import { EntryQuestionStep } from "@/components/shared/entry-question-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,6 +77,9 @@ const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" }
  * sold on the payment's own transaction, and the answer names what was sold
  * (each code shown once, to the seller) and what had run out. A refused
  * workbook part records nothing and says why.
+ *
+ * ADD5 (D-ADD5-6): when a student did not do what the session requires, the
+ * question takes the Check in button's place on their own row.
  */
 export function WorkspaceSessionRoster({
   workspaceId,
@@ -191,7 +196,9 @@ function RosterRow({
     setRefundOpen(action === "refund");
   }, []);
   useMoneyRowLink(row.studentProfileId, rowRef, openMoneyForm);
-  const [checkInState, checkInAction] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
+  const [checkInState, checkInAction, checkInPending] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
+  const [dismissed, setDismissed] = useState<object | null>(null);
+  const entry = checkInState.entryWarning && dismissed !== checkInState ? checkInState.entryWarning : null;
   const [attendanceState, attendanceAction, attendancePending] = useGuardedActionState(
     async (previous: WorkspaceSessionActionState, formData: FormData) => {
       const next = await actions.setAttendance(previous, formData);
@@ -256,13 +263,26 @@ function RosterRow({
       {attendanceLive && !checkedIn && (row.enrolled || row.booked) ? (
         <form action={checkInAction}>
           {studentFields}
-          <SubmitButton className="h-11 w-full px-4 sm:w-auto">
-            <LogIn className="size-4" aria-hidden />
-            {tRoster("checkIn")}
-          </SubmitButton>
+          {entry ? (
+            <EntryQuestionStep
+              name={name}
+              question={entry}
+              pending={checkInPending}
+              asSubmit
+              takeFocus
+              onCancel={() => setDismissed(checkInState)}
+            />
+          ) : (
+            <SubmitButton className="h-11 w-full px-4 sm:w-auto">
+              <LogIn className="size-4" aria-hidden />
+              {tRoster("checkIn")}
+            </SubmitButton>
+          )}
         </form>
       ) : null}
-      {checkInState.error ? <FormMessage>{tErrors(checkInState.error)}</FormMessage> : null}
+      {/* ADD5 (D-ADD5-8): said for as long as it is true, so a second person at the door reads it too. */}
+      {row.notLetIn && !entry ? <NotLetInNote type={row.notLetIn} /> : null}
+      {checkInState.error && !checkInState.entryWarning ? <FormMessage>{tErrors(checkInState.error)}</FormMessage> : null}
 
       {attendanceLive && checkedIn && row.status ? (
         <div className="flex flex-col gap-2">

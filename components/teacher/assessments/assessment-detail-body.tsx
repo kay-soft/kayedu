@@ -5,9 +5,11 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
 import { DeleteAssessment } from "@/app/[locale]/(teacher)/teacher/assessments/delete-assessment";
 import { payloadFromRow } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
+import { namedEntrySessions } from "@/app/[locale]/(teacher)/teacher/assessments/entry-sessions";
 import { AttachExamForm, DetachExam } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-form";
 import {
   ExtendAssessment,
+  RequiredSwitch,
   UnpublishAssessment,
 } from "@/app/[locale]/(teacher)/teacher/assessments/publish-controls";
 import { FormMessage } from "@/components/shared/form-message";
@@ -16,7 +18,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assessmentClosesAt, hasClosed, totalPoints } from "@/lib/assessments";
 import type { TeacherAssessment } from "@/lib/db/assessments";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { prisma } from "@/lib/db/client";
+import { entryTarget } from "@/lib/db/required-entry";
+import { entryDay } from "@/lib/entry-day";
+import { formatDateTime, formatNumber, formatTime } from "@/lib/format";
 import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { fieldsFromInstant } from "@/lib/validation/assessments";
@@ -37,6 +42,10 @@ import { fieldsFromInstant } from "@/lib/validation/assessments";
  * anyway). Preview and Results stay. `withoutPremium` — the only thing missing is
  * premium — keeps two of them: Extend on a published one that is still open, and
  * Delete on a draft (D-BUG6-9, D-BUG6-10).
+ *
+ * ADD5 (D-ADD5-1): a published one of a class has "Required to enter the next
+ * session" too — on until it closes, off until that session starts, whether or
+ * not students have started, and off without premium as well.
  */
 export async function AssessmentDetailBody({
   row,
@@ -86,6 +95,35 @@ export async function AssessmentDetailBody({
 
   // BUG7 (D-BUG7-3): a draft exam can be put on an exam session, moved to another, or taken off.
   const attached = row.examSessionId !== null;
+  // ADD5: only a class's own; an exam session's exam is already for who is checked in.
+  const forClass = row.classGroupId !== null && !attached;
+  const closed = hasClosed(row, now);
+  const target = published && row.requiredToEnter ? await entryTarget(prisma, centerId, row.id) : null;
+  const targetStarted = target !== null && target.start <= now;
+  const today = todayInTimezone(zone, now);
+  const canRequire = row.requiredToEnter ? (writable || withoutPremium) && !targetStarted : writable && !closed;
+  const required =
+    published && forClass && (row.requiredToEnter || canRequire) ? (
+      <Card data-required-to-enter={row.requiredToEnter ? "on" : "off"}>
+        <CardHeader>
+          <CardTitle>{t("builder.requiredToEnter")}</CardTitle>
+          <CardDescription>
+            {!row.requiredToEnter
+              ? t("builder.requiredToEnterHint")
+              : target
+                ? t("builder.neededFor", { day: entryDay(target.date, today, locale), time: formatTime(target.startTime, locale) })
+                : t("builder.neededForNext")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {canRequire ? (
+            <RequiredSwitch centerId={centerId} assessmentId={row.id} on={row.requiredToEnter} surface={surface} />
+          ) : targetStarted ? (
+            <p className="text-sm text-text-secondary">{t("required.started")}</p>
+          ) : null}
+        </CardContent>
+      </Card>
+    ) : null;
   const examSession =
     row.type === "EXAM" && (attached || examSessions.length > 0) ? (
       <Card data-exam-session={attached ? "attached" : "open"}>
@@ -234,6 +272,7 @@ export async function AssessmentDetailBody({
                 )}
               </Card>
             ) : null}
+            {required}
             {preview ? (
               <LinkButton href={routes.preview(row.id)} className="w-full">
                 <Eye className="size-4" aria-hidden />
@@ -266,6 +305,7 @@ export async function AssessmentDetailBody({
             nowMs={now.getTime()}
             todayIso={dateKey(todayInTimezone(zone, now))}
             initial={payloadFromRow(row, zone)}
+            entrySessions={forClass ? await namedEntrySessions(centerId, row.classGroupId!, zone, locale, now) : undefined}
             surface={surface}
           />
           {examSession}

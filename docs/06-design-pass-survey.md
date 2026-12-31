@@ -199,6 +199,7 @@ Consistent (PageHeader, card, empty state, bordered rows). No change.
 
 ### `app/[locale]/(center)/reception/page.tsx`
 Page chrome already on the shared parts. Its "Recent check-ins" panel showed a bare muted sentence when empty. **R10a:** compact `EmptyState` there (`recent-check-ins.tsx`). Filter chips already use the single brand selected state.
+**ADD5:** the confirm panel's third question, "Required to enter, and not done", in the grade warning's place and dress (docs/04 §30.1).
 
 ### `app/[locale]/(center)/settings/page.tsx` (General)
 Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar. **Y5:** that card is gone (the switch moved to `/admin/centers/[id]`); *Scheduling conflicts* is a **Warn · Block** segmented control with a one-paragraph explanation under it (docs/04 §11.12).
@@ -378,6 +379,7 @@ Teacher session detail. Marked R10b but not among the four centre detail pages t
 **Z9 (D-Z09 item 2):** the card is **Exams and homework** — the session's exams and homework with their state, **Add homework** and **Add exam for this session** (the class's own teacher only) in a wrapping row, full width below `sm`; the note card is **Session note** (docs/04 §11.55). The workspace session page carries the same card.
 
 **BUG5:** **Add a student** in the header; a card with the price, the branch's part and the teacher's part for each student (`04-design-system.md` §25).
+**ADD5:** a **Required to enter** card when the session asks for something online (docs/04 §30.3).
 
 ### `app/[locale]/(teacher)/teacher/requests/[id]/page.tsx` — **BUG5 (new)**
 Redirect only: a notice about a request opens the list that shows it — Sessions → Requested, Classes → My requests, or Branches. Somebody else's request → 404.
@@ -391,6 +393,7 @@ Exams & homework: `PageHeader` with **New exam**, a filter row (Type, Class, and
 
 ### `app/[locale]/(teacher)/teacher/assessments/new/page.tsx` — **W2 (new)**
 "New exam" with no class: a list of the teacher's active classes (one link card each, the branch under All branches). With a class or a session: the builder in create mode — nothing is written until the first **Save draft**.
+**ADD5:** the timing card ends with the switch **Required to enter the next session** and the session it is for (docs/04 §30.2).
 
 ### `app/[locale]/(teacher)/teacher/assessments/[id]/page.tsx` — **W2 (new); W3a**
 **W3a:** a draft gains a **Publish** card under the builder. A published row opens read-only instead: details and questions in the main column; **Extend**, Preview, and while no student has started **Back to draft** and **Delete** in the side column, which stacks under the questions below `lg`. W2 entry: The builder (docs/04 §11.33): Details, Timing (shared `DatePicker` + `TimePicker`, the zone named), stacked question cards (text, LTR points, 2–5 option rows with a 44px radio and a 44px remove, up/down/delete as 44px icon buttons with labels), and an aside with Settings switches and the **Ready to publish** checklist (icon **and** text). A sticky save bar (total points, saved / unsaved text, Preview, **Save draft**); a Delete draft card with a confirmation. One column below `lg`, aside beside from `lg`.
@@ -409,6 +412,7 @@ Review for an assessment with essays (D-AA11-10): `PageHeader` (back to Results;
 
 ### `app/[locale]/(student)/student/assessments/page.tsx` — **W3a (new)**
 Exams & homework for a student: `PageHeader`, then one card per state (In progress, Open, Upcoming, Submitted, Missed, Closed), and under each the student's branches, each with stacked 44px link rows: title (`dir="auto"`), a semantic state badge, type and class, the times in the session's frozen timezone or the branch's, and the score when the teacher left it on. One-column at every width; never a table. docs/04 §11.34.
+**ADD5:** "Required to enter Sunday's session" under the title of what is required of them (docs/04 §30.4).
 
 ### `app/[locale]/(student)/student/assessments/[id]/page.tsx` — **W3a (new)**
 One assessment, the face chosen by the server: details and **Start** (a `DialogShell` confirmation); the taking screen (sticky header with the countdown and saved indicator, one question, 44px option tiles, a question grid with answered markers, sticky Previous / Next, a review screen and a confirmation with the unanswered count); or the result and, once allowed, the reveal, each option marked by icon and text. Max width 2xl; 375px and RTL correct. docs/04 §11.34.

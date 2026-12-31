@@ -959,7 +959,8 @@ function checkStatics() {
   check(
     "W9: every teacher action falls back from the branch to the actor's own workspace only (teacherBranchContext ?? getWorkspaceContext)",
     (actions.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2 &&
-      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2, // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here
+      // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here. ADD5 OLD -> NEW: 2 -> 3, with "required to enter".
+      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 3,
   );
   const dataSource = readSource(join(ROOT, "lib/db/assessments.ts"));
   check(
@@ -1651,7 +1652,8 @@ async function checkAttemptTablesAndStatics() {
   const publishActions = functionBodies(readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"))).filter((fn) => /Action$/.test(fn.name));
   check(
     `Every publish action re-resolves the branch, then the owning teacher (${publishActions.map((fn) => fn.name).join(", ")})`,
-    publishActions.length === 2 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
+    // ADD5 OLD -> NEW: 2 -> 3, with `setRequiredAction` (D-W08's one new exception).
+    publishActions.length === 3 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
   );
 
   // AA12 (T50) OLD -> NEW, listed in the prompt: "parents read no assessment (D-W11)" ->

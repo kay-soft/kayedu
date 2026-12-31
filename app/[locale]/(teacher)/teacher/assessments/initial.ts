@@ -29,6 +29,7 @@ export function newPayload(
     showCorrectAnswers: defaults.showCorrectAnswers,
     scoreMode: defaults.scoreMode,
     essayWordLimit: String(defaults.essayWordLimit),
+    requiredToEnter: defaults.requiredToEnter,
     questions: [],
   };
 }
@@ -48,6 +49,7 @@ export function payloadFromRow(row: TeacherAssessment, zone: string): Assessment
     showCorrectAnswers: row.showCorrectAnswers,
     scoreMode: row.scoreMode,
     essayWordLimit: String(row.essayWordLimit),
+    requiredToEnter: row.requiredToEnter,
     questions: row.questions.map((question) => ({
       kind: question.kind,
       text: question.text,

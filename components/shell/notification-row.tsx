@@ -9,6 +9,7 @@ import {
   CircleX,
   ClipboardList,
   Clock,
+  DoorOpen,
   FileQuestion,
   FileX2,
   GraduationCap,
@@ -129,6 +130,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   CHILD_SESSION_CANCELLED: { icon: CalendarX2, tone: "bg-danger-bg text-danger-fg" },
   CHILD_SESSION_MOVED: { icon: CalendarClock, tone: "bg-info-bg text-info-fg" },
   ASSESSMENT_CLOSED: { icon: ChartNoAxesColumn, tone: "bg-info-bg text-info-fg" },
+  // ADD5 (D-ADD5): a session that something was required for has closed.
+  REQUIRED_ENTRY_CLOSED: { icon: DoorOpen, tone: "bg-info-bg text-info-fg" },
 };
 
 /** D-BUG2-9: requests closed for now — information, blue, not a refusal. */

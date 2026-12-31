@@ -3,6 +3,7 @@ import { BookOpen, CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentBuilder } from "@/app/[locale]/(teacher)/teacher/assessments/builder";
+import { namedEntrySessions } from "@/app/[locale]/(teacher)/teacher/assessments/entry-sessions";
 import { examSessionOptions, sessionWhen } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-options";
 import { newPayload } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
 import { assessmentBranches, assessmentReadOnlyReason, requireAssessmentSources, type AssessmentBranch } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
@@ -192,6 +193,7 @@ export default async function NewAssessmentPage({
     const { deadline, basis } = await homeworkDeadlineFor(prisma, branch.ctx.center.id, { ...session, classGroupId: session.classGroupId! }, branch.zone);
     const label = sessionDisplayName(locale, { classGroup: session.classGroup });
     const readOnly = readOnlyNotice(branch);
+    const entrySessions = readOnly ? undefined : await namedEntrySessions(branch.ctx.center.id, session.classGroupId!, zone, locale, now);
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -215,6 +217,7 @@ export default async function NewAssessmentPage({
             todayIso={dateKey(todayInTimezone(zone, now))}
             deadlineBasis={basis}
             initial={newPayload("HOMEWORK", deadline, zone)}
+            entrySessions={entrySessions}
           />
         )}
       </div>
@@ -237,6 +240,7 @@ export default async function NewAssessmentPage({
     const zone = linked ? sessionZone(linked, branch.zone) : branch.zone;
     const readOnly = readOnlyNotice(branch);
     const place = placeName(branch);
+    const entrySessions = readOnly ? undefined : await namedEntrySessions(branch.ctx.center.id, hit!.found.id, zone, locale, now);
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
@@ -264,6 +268,7 @@ export default async function NewAssessmentPage({
             nowMs={now.getTime()}
             todayIso={dateKey(todayInTimezone(zone, now))}
             initial={newPayload("EXAM", null, zone)}
+            entrySessions={entrySessions}
           />
         )}
       </div>

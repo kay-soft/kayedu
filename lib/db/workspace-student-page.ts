@@ -33,7 +33,7 @@ export type WorkspaceStudentPayment = {
   session: Awaited<ReturnType<typeof paymentsOf>>[number]["session"];
 };
 
-export type WorkspaceStudentAssessment = Omit<StudentAssessmentListItem, "score" | "awaitingMark" | "attempt" | "state"> & {
+export type WorkspaceStudentAssessment = Omit<StudentAssessmentListItem, "score" | "awaitingMark" | "attempt" | "state" | "requiredToEnter"> & {
   state: StudentAssessmentListItem["state"];
   /** The handed-in attempt, as the teacher's own results show it, whatever the student may see. */
   result: { attemptId: string; score: number | null; maxScore: number | null; gradingStatus: GradingStatus } | null;

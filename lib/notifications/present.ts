@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { branchName, orgName } from "@/lib/branch-name";
 import { closedAssessmentCounts } from "@/lib/db/closed-assessments";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
+import { requiredEntryCounts } from "@/lib/db/required-entry";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatNumber, formatPercent, formatRelativeTime, formatTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
@@ -56,13 +57,15 @@ export async function presentNotifications(
   now: Date = new Date(),
 ): Promise<PresentedNotification[]> {
   if (rows.length === 0) return [];
-  const [t, tRoles, subjects, closedCounts] = await Promise.all([
+  const [t, tRoles, subjects, closedCounts, entryCounts] = await Promise.all([
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
     getTranslations({ locale, namespace: "Roles" }),
     loadNotificationSubjects(prisma, rows, locale),
     // ADD2 (D-ADD2-8): "6 of 24 did not hand it in", counted now.
     closedAssessmentCounts(prisma, rows, now),
+    // ADD5 (D-ADD5-9): "18 of 24 did it", counted now too.
+    requiredEntryCounts(prisma, rows, now),
   ]);
   const fallback = t("fallback");
   const today = billingToday(now);
@@ -177,7 +180,11 @@ export async function presentNotifications(
         const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
         const about = { student, branch, className: from.name, date: from.date };
         if (row.kind !== "CHILD_SESSION_MOVED") {
-          text = t(`kinds.${row.kind}`, { ...about, time: row.kind === "CHILD_ABSENT" ? from.starts : from.time });
+          // ADD5 (D-ADD5-8): they came. The parent is told that, and why they were not let in.
+          const notLetIn = row.kind === "CHILD_ABSENT" ? subjects.notLetIn.get(`${payload.sessionId}:${payload.studentProfileId}`) : undefined;
+          text = notLetIn
+            ? t("childNotLetIn", { ...about, time: from.starts, type: notLetIn })
+            : t(`kinds.${row.kind}`, { ...about, time: row.kind === "CHILD_ABSENT" ? from.starts : from.time });
           break;
         }
         const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
@@ -212,6 +219,23 @@ export async function presentNotifications(
           who: eligible === 0 ? "nobody" : missed === 0 ? "everyone" : "some",
           missed: formatNumber(missed, locale),
           eligible: formatNumber(eligible, locale),
+        });
+        break;
+      }
+      // ADD5 (D-ADD5-9): the teacher's own session, and how many did what it asked for.
+      case "REQUIRED_ENTRY_CLOSED": {
+        const session = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
+        const counts = entryCounts.get(payload.sessionId ?? "") ?? { of: 0, did: 0, letIn: 0, notLetIn: 0 };
+        text = t("kinds.REQUIRED_ENTRY_CLOSED", {
+          className: session.name,
+          branch,
+          date: session.date,
+          did: formatNumber(counts.did, locale),
+          of: formatNumber(counts.of, locale),
+          letIn: counts.letIn,
+          letInText: formatNumber(counts.letIn, locale),
+          notLetIn: counts.notLetIn,
+          notLetInText: formatNumber(counts.notLetIn, locale),
         });
         break;
       }

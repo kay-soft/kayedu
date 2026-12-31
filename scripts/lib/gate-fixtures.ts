@@ -51,6 +51,8 @@ export const GATE_FIXTURE_STEMS = [
   "reception-check",
   // ADD4: the report for the parent.
   "report-check",
+  // ADD5: required homework and exams at the door.
+  "required-check",
   "rooms-check",
   // BUG10: the center Schedule page.
   "schedule-check",

@@ -8,6 +8,7 @@ import { AssessmentTaker } from "@/app/[locale]/(student)/student/assessments/ta
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScoreDisplay } from "@/components/shared/score-display";
+import { RequiredToEnter } from "@/components/student/required-to-enter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -20,6 +21,7 @@ import {
   readStudentAssessment,
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
+import { requiredForItems } from "@/lib/db/required-entry";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
@@ -80,6 +82,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
     );
   }
 
+  const neededFor = (await requiredForItems(prisma, branch.student, [view], now)).get(view.id);
   const reveal = view.finished ? await readAttemptReveal(prisma, branch.student, view.finished.attemptId, now) : null;
   // MC correct answers wait for the close; with only essays there is nothing to reveal.
   const revealLater = view.finished?.showCorrectAnswers && view.state === "SUBMITTED" && view.finished.hasChoice;
@@ -123,6 +126,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
                 <dd className="font-medium tabular-nums text-text-primary">{formatNumber(view.totalPoints, locale)}</dd>
               </div>
             </dl>
+            <RequiredToEnter session={neededFor} timeZone={zone} now={now} />
             {view.oneSitting && !view.finished ? (
               <FormMessage tone="warning">
                 <span className="inline-flex items-center gap-2">

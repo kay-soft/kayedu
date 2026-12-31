@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AssessmentType } from "@prisma/client";
 import { AlertTriangle, ArrowLeftRight, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -34,6 +35,7 @@ import { ContactButton } from "@/components/student-contact/contact-button";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { MethodCorrections } from "@/components/shared/method-corrections";
+import { NotLetInNote } from "@/components/shared/not-let-in-note";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -103,6 +105,8 @@ export type RosterRowData = {
     method: RowMethod;
   } | null;
   consecutiveAbsences: number;
+  /** ADD5 (D-ADD5-8): came, and was not let in: what it was about. Null when they came in, or never came. */
+  notLetIn: AssessmentType | null;
   /** Y14 — this student's non-voided workbook sales at this session: the book badge and their Void. */
   workbooks: { saleId: string; workbookId: string; title: string; unitPrice: number; quantity: number; amount: number; method: RowMethod }[];
 };
@@ -639,6 +643,7 @@ function AttendeeRow({
       </div>
       {row.payment ? <MethodCorrections corrections={row.payment.method.corrections} timeZone={timeZone} /> : null}
 
+      {row.notLetIn ? <NotLetInNote type={row.notLetIn} /> : null}
       {row.consecutiveAbsences >= 2 ? (
         <p className="flex items-start gap-1.5 text-xs text-warning-fg">
           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />

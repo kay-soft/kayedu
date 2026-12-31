@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // outside the Next.js runtime.
 import { buildResultRows, outsideTeacherHistory, summariseResults } from "../assessment-results.ts";
 import { hasClosed } from "../assessments.ts";
-import { dedupeKeys, isIdsOnlyPayload } from "../notifications/kinds.ts";
+import { dedupeKeys, isIdsOnlyPayload, RESULTS_KINDS } from "../notifications/kinds.ts";
 import { parentLookback } from "../notifications/parent-topics.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { activeEnrolmentWhere, checkedInWhere } from "./assessment-audience.ts";
@@ -127,15 +127,24 @@ export async function openClosedNoticeIds(
 ): Promise<string[]> {
   const { userId, teacherHistoryDays } = reader;
   const notices = await db.notification.findMany({
-    where: { userId, kind: "ASSESSMENT_CLOSED", dismissedAt: null, ...(options.unreadOnly ? { readAt: null } : {}) },
-    select: { id: true, payload: true },
+    where: { userId, kind: { in: [...RESULTS_KINDS] }, dismissedAt: null, ...(options.unreadOnly ? { readAt: null } : {}) },
+    select: { id: true, kind: true, payload: true },
   });
   if (notices.length === 0) return [];
-  const about = new Map(notices.flatMap((row) => (isIdsOnlyPayload("ASSESSMENT_CLOSED", row.payload) ? [[row.payload.assessmentId, row.id] as const] : [])));
+  const named = (kind: (typeof RESULTS_KINDS)[number], key: "assessmentId" | "sessionId") =>
+    new Map(notices.flatMap((row) => (row.kind === kind && isIdsOnlyPayload(kind, row.payload) ? [[row.payload[key], row.id] as const] : [])));
+  const about = named("ASSESSMENT_CLOSED", "assessmentId");
+  // ADD5 (D-ADD5-9): their own session that something was required for.
+  const sessions = named("REQUIRED_ENTRY_CLOSED", "sessionId");
   const memberships = await db.membership.findMany({
     where: ownResultsWhere(userId),
     select: {
-      center: { select: { settings: { select: { timezone: true } } } },
+      center: {
+        select: {
+          settings: { select: { timezone: true } },
+          sessions: { where: { id: { in: [...sessions.keys()] }, teacherId: userId }, select: { id: true, date: true } },
+        },
+      },
       assessments: {
         where: { status: "PUBLISHED", id: { in: [...about.keys()] } },
         select: { id: true, status: true, type: true, windowEnd: true, deadline: true, session: { select: { timezone: true } } },
@@ -145,9 +154,12 @@ export async function openClosedNoticeIds(
   return memberships.flatMap(({ center, assessments }) => {
     const branchZone = centreTimeZone(center.settings);
     const floor = teacherHistoryFloor(teacherHistoryDays, branchZone, now);
-    return assessments
-      .filter((row) => hasClosed(row, now) && !outsideTeacherHistory(row, row.session?.timezone ?? branchZone, floor))
-      .map((row) => about.get(row.id)!);
+    return [
+      ...assessments
+        .filter((row) => hasClosed(row, now) && !outsideTeacherHistory(row, row.session?.timezone ?? branchZone, floor))
+        .map((row) => about.get(row.id)!),
+      ...center.sessions.filter((row) => !floor || row.date >= floor).map((row) => sessions.get(row.id)!),
+    ];
   });
 }
 

@@ -8,6 +8,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ScoreDisplay } from "@/components/shared/score-display";
 import { NotebookSection, type NotebookRow } from "@/components/student/notebook-homework";
+import { RequiredToEnter } from "@/components/student/required-to-enter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
@@ -21,6 +22,7 @@ import {
 import { prisma } from "@/lib/db/client";
 import { notebookOf, studentNotebook } from "@/lib/db/notebook-homework";
 import { workspaceTeacherNames } from "@/lib/db/notifications";
+import { requiredForItems } from "@/lib/db/required-entry";
 import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -65,10 +67,11 @@ export default async function ParentAssessmentsPage({
   const teachers = workspaceIds.length > 0 ? await workspaceTeacherNames(prisma, workspaceIds, locale) : new Map<string, string>();
   const sessionFilter = params.session?.trim() || null;
   const perPlace = await Promise.all(
-    places.map(async (place) => ({
-      place,
-      items: (await listStudentAssessments(prisma, place.student, now)).filter((item) => !sessionFilter || item.sessionId === sessionFilter),
-    })),
+    places.map(async (place) => {
+      const items = (await listStudentAssessments(prisma, place.student, now)).filter((item) => !sessionFilter || item.sessionId === sessionFilter);
+      // ADD5 (D-ADD5-10): which of them a session needs — asked only when one carries the switch.
+      return { place, items, required: await requiredForItems(prisma, place.student, items, now) };
+    }),
   );
   // ADD1 (D-ADD1-8): the child's notebook homework and own tick, at the places open to this parent (GO3B).
   const notebook = (
@@ -118,8 +121,8 @@ export default async function ParentAssessmentsPage({
         </Card>
       ) : (
         STUDENT_STATE_ORDER.map((state) => {
-          const rows = perPlace.flatMap(({ place, items }) =>
-            items.filter((item) => item.state === state).map((item) => ({ place, item })),
+          const rows = perPlace.flatMap(({ place, items, required }) =>
+            items.filter((item) => item.state === state).map((item) => ({ place, item, neededFor: required.get(item.id) })),
           );
           if (rows.length === 0) return null;
           return (
@@ -129,7 +132,7 @@ export default async function ParentAssessmentsPage({
               </CardHeader>
               <CardContent>
                 <ul className="flex flex-col gap-2" data-child-assessments>
-                  {rows.map(({ place, item }) => {
+                  {rows.map(({ place, item, neededFor }) => {
                     const status = childAssessmentStatus(item);
                     const teacher = place.option.workspace ? (teachers.get(place.option.centerId) ?? null) : null;
                     return (
@@ -155,6 +158,7 @@ export default async function ParentAssessmentsPage({
                             {place.option.workspace ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
                           </span>
                           <span className="text-xs text-text-muted">{timeLine(item, place.zone)}</span>
+                          <RequiredToEnter session={neededFor} timeZone={place.zone} now={now} />
                           {item.score ? (
                             <ScoreDisplay score={item.score.score} maxScore={item.score.maxScore} size="sm" mode={item.score.mode} className="mt-1" />
                           ) : null}

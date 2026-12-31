@@ -576,6 +576,8 @@ export type StudentAssessmentListItem = {
   sessionId: string | null;
   /** AA12 (T50): whether an attempt exists, and whether it is final — the parent's status, nothing more. */
   attempt: "NONE" | "OPEN" | "FINAL";
+  /** ADD5 (D-ADD5-10): the teacher's switch. Which session, and whether of this student, is `requiredForOf`'s to say. */
+  requiredToEnter: boolean;
 };
 
 /**
@@ -634,6 +636,7 @@ export async function listStudentAssessments(
       showScore: true,
       scoreMode: true,
       sessionId: true,
+      requiredToEnter: true,
       ...TIMING_SELECT,
       session: { select: { timezone: true } },
       classGroup: {
@@ -672,6 +675,7 @@ export async function listStudentAssessments(
       awaitingMark: awaitingMark(row, attempt),
       sessionId: row.sessionId,
       attempt: attempt === null ? "NONE" : attempt.submittedAt === null ? "OPEN" : "FINAL",
+      requiredToEnter: row.requiredToEnter,
     });
   }
   return items;
@@ -712,6 +716,8 @@ export type StudentAssessmentView = {
   questionCount: number;
   totalPoints: number;
   timeZone: string | null;
+  /** ADD5 (D-ADD5-10): as on the list. */
+  requiredToEnter: boolean;
   state: StudentAssessmentState;
   /** Open, no attempt yet, and an ACTIVE enrolment now (BUG7: attached — checked in, which seeing it already says). */
   canStart: boolean;
@@ -761,6 +767,7 @@ export async function readStudentAssessment(
       showScore: true,
       showCorrectAnswers: true,
       scoreMode: true,
+      requiredToEnter: true,
       session: { select: { timezone: true } },
       classGroup: {
         select: {
@@ -820,6 +827,7 @@ export async function readStudentAssessment(
     questionCount: row.questions.length,
     totalPoints: totalPoints(row.questions),
     timeZone: row.session?.timezone ?? null,
+    requiredToEnter: row.requiredToEnter,
     state,
     canStart: !readOnly && !attempt && state === "OPEN" && (row.examSessionId !== null || (row.classGroup?.enrollments.length ?? 0) > 0),
     taking,

@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Prisma, PrismaClient, SessionBookingStatus, SessionKind } from "@prisma/client";
+import type { AssessmentType, AttendanceStatus, Prisma, PrismaClient, SessionBookingStatus, SessionKind } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` and
 // `check:parent` exercise this module directly, outside the Next.js runtime.
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
@@ -6,7 +6,9 @@ import { expectedAt } from "../expected-at.ts";
 import { DEFAULT_TIMEZONE, todayInTimezone } from "../scheduling.ts";
 import { sessionLabelSelect, type SessionLabelSource } from "../session-label.ts";
 import { CHECKED_IN_STATUSES } from "./assessment-audience.ts";
+import type { RequiredItem } from "../required-entry.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
+import { requiredOfStudent } from "./required-entry.ts";
 import { isBookableNow } from "./session-seats.ts";
 import { scheduleStatus, sessionPhase, type ScheduleStatus, type SessionPhase } from "./student-portal.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -52,6 +54,7 @@ function sessionSelect(centerId: string, reader: SessionReader) {
   return {
     ...label,
     id: true,
+    classGroupId: true,
     kind: true,
     date: true,
     startTime: true,
@@ -72,11 +75,13 @@ function sessionSelect(centerId: string, reader: SessionReader) {
         active: true,
         room: { select: { name: true } },
         enrollments: { where: { ...own, status: "ACTIVE" as const }, select: { status: true, activeSince: true } },
+        // ADD5: whether the class has anything "required to enter" at all; most have none, and are asked nothing more.
+        _count: { select: { assessments: { where: { requiredToEnter: true, status: "PUBLISHED" as const } } } },
       },
     },
     attendees: {
       where: { ...own, ...EXCLUDE_DROP_IN_NO_SHOWS },
-      select: { attendanceStatus: true, isDropIn: true, recordedAt: true, createdAt: true },
+      select: { attendanceStatus: true, isDropIn: true, notLetIn: true, recordedAt: true, createdAt: true },
       take: 1,
     },
     attendanceChanges: { where: own, select: { fromStatus: true, toStatus: true, changedAt: true } },
@@ -125,6 +130,10 @@ export type StudentSessionDetail = {
    * a student checked in to it — to anyone else it is only said to be there.
    */
   onlineExam: { id: string | null } | null;
+  /** ADD5 (D-ADD5-10): what this session requires **of them**, and whether they did it. */
+  required: (RequiredItem & { done: boolean })[];
+  /** ADD5 (D-ADD5-8): absent because they came and were not let in — what it was about. */
+  notLetIn: AssessmentType | null;
   /** Null until they arrive — and on a session the branch added after its day, where the clock says nothing. */
   checkedInAt: Date | null;
 };
@@ -162,6 +171,10 @@ export async function studentSessionAt(
     session.kind === "EXAM" && !cancelled
       ? await db.assessment.findFirst({ where: scopedWhere(centerId, { examSessionId: session.id, status: "PUBLISHED" as const }), select: { id: true } })
       : null;
+  const required =
+    !cancelled && klass && klass.enrollments.length > 0 && klass._count.assessments > 0
+      ? await requiredOfStudent(db, { centerId, session: { ...session, timezone: timeZone }, studentProfileId: reader.studentProfileId!, now })
+      : [];
   return {
     sessionId: session.id,
     session: {
@@ -187,6 +200,8 @@ export async function studentSessionAt(
     place: row ? (row.isDropIn ? "ONE_SESSION" : "ENROLLED") : expected ? "ENROLLED" : booking?.status === "PENDING" ? "REQUESTED" : "ONE_SESSION",
     status: cancelled ? null : scheduleStatus(row, session.closedAt !== null),
     onlineExam: exam && { id: row && CHECKED_IN_STATUSES.includes(row.attendanceStatus) ? exam.id : null },
+    required,
+    notLetIn: cancelled ? null : (row?.notLetIn ?? null),
     checkedInAt: row && !cancelled && !session.backdatedAt ? checkInTime(row, session.attendanceChanges) : null,
   };
 }
