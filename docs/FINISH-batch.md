@@ -358,9 +358,16 @@ A teacher walks in once with his students, or a teacher will not give any detail
 
 **MIGRATION:** `add8_fast_attendance`, additive, RLS on. Any column that becomes nullable gets a CHECK. The counts and money totals of existing rows are the same before and after, on staging and on dev.
 **OLD -> NEW allowed:** "every attendance row and payment has a student" -> "a student or a fast name, exactly one". "A new teacher needs a phone" -> "not in Quick session". Nothing else about money.
-**GATES (local):** a new `check:fast-attendance` (register its fixtures), `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:one-off-sessions`, `check:export`, `check:permissions`, `check:isolation`, `check:security`, `check:visibility`, `check:people`, `check:student-portal`, `check:teacher-portal`, `check:parent`, `check:ratings`, `check:follow-up`, `check:report`, `check:required`, `check:private-students`, `check:workbooks`, `check:workspaces`, `check:schedule`, `check:rooms`, `check:audit-retention`, `check:admin`.
-**CASES TO ADD:** the money of a mixed session against the same session with students only, through receipt, Pay teacher, Pay all, Analytics and the export; paid, not paid, voided, refunded, a corrected method, a session discount, a changed cut on an open session (AA6); a closed session refuses a new name; the same list sent twice adds it once; 100 names; two people at the desk at once; KayEdu in support mode; another branch's session by a direct call; no fast name in any list, search or count of decision 9.
-**LOOK AT IT:** for this prompt only, the desk, Fast attendance, Quick session and the session's page in a headless browser on a throwaway local database: 375 and 1366, English and Arabic.
+**CHECKS: only the new ones** (the founder, 31 Dec 2026). This goes before `CLAUDE.md` rule 8 and before the rules of `docs/BUGS-batch.md`. FINAL runs every old gate and the browser tests.
+- **Run:** `tsc`, `eslint` and `prisma validate`; `check:messages`, `check:design` and `check:rtl` (seconds); one new gate, `check:fast-attendance`, on a throwaway local database; `npm run build` once, at the end. After the migration: `check:rls` and the read-only comparison with the schema, on staging and on dev.
+- **Do not run** any other `check:*`, `check:all` or e2e, also not "because the change touches it".
+- **Add the new gate to `.github/workflows/ci.yml`.** `check:all` reads its list there, so without it FINAL would not run it.
+- **The new gate holds the cases below and no more.** Do not break rules on purpose to test it, and do not run it again once it passes, unless the code it tests changed.
+- **Old gates that you know go stale** (a list of pages, actions, audit rows or fixtures; a line of source they look for): change the list or the line, do not run them, and write them in the log as "changed, not run". A new page or action needs its example in `scripts/lib/add7-everywhere.ts`.
+- **Log, "For FINAL to look at first":** the old gates this prompt touches, the money ones first: `check:payments`, `check:settlements`, `check:analytics`, `check:payment-methods`, `check:reception`, `check:session-lifecycle`, `check:export`, `check:isolation`, `check:security`, `check:private-students`, and any other you find.
+
+**CASES (all in the new gate, its fixtures registered):** the money of a mixed session against the same session with students only, through receipt, Pay teacher, Pay all, Analytics and the export; paid, not paid, voided, refunded, a corrected method, a session discount, a changed cut on an open session (AA6); a closed session refuses a new name; the same list sent twice adds it once; 100 names; two people at the desk at once; KayEdu in support mode; another branch's session by a direct call; no fast name in any list, search or count of decision 9.
+**NO BROWSER.** Write a short numbered list of what the founder should look at: the desk, Fast attendance, Quick session and the session's page, at 375 and 1366, in English and Arabic.
 **DOCS:** besides the usual, `docs/01`, `CLAUDE.md` rule 2 or 4, the Privacy page and `docs/13` (names of people who have no record here).
 **COMMIT:** `feat(reception): fast attendance with names only, and a quick session`
 
@@ -423,8 +430,8 @@ The founder signs in, opens any page of any role, and sees a busy, believable ce
 7. **Time.** Count the questions the seed asks the database and estimate the time from Cairo to Frankfurt. The whole seed should stay under 2 hours. If not, write more of the past in bulk first, then shorten the oldest history. It can be stopped and started again, as today.
 8. **Proof that nothing is empty.** `seed:verify` gets a section for this center. For each demo account, it runs the reads behind every page in its menu, for **today, this week, this month and last month**, and fails on an empty list or a 0 that is not on a short, explained list.
 
-## LOOK AT IT
-For this prompt only: seed a **throwaway local Postgres** twice (the second time must change nothing), and open the built app on it in a headless browser. Local accounts have no Supabase login, so use the way earlier prompts used to sign in locally. If that is not possible, say so and rely on decision 8. Look at every page of the demo accounts at 1366, and the main ones at 375 and in Arabic. A page that looks empty, repeated or false gets better data.
+## NO BROWSER
+Decision 8 is the proof that nothing is empty. The founder looks at the pages with the "Demo tour", after FINAL. A page that `seed:verify` cannot read goes in the log.
 
 ## DOCS
 `docs/dev-accounts.md` starts with **"Demo tour"**: which account to open for which feature, page by page, with what to look at and real examples by name (which teacher, class, student and day). One table for a 10-minute demo to a center's owner, and one for testing everything. The account table and `docs/staging.md` are brought up to date.
@@ -432,7 +439,12 @@ For this prompt only: seed a **throwaway local Postgres** twice (the second time
 **OLD -> NEW allowed:** counts of the whole platform (admin totals, lists on Explore and Discover, the number of seeded accounts) and the order of such lists, because there is one more center. Nothing about money, permissions, isolation, reveal rules or audit. List each one in the log.
 **MIGRATION:** none.
 **NEVER:** seed, wipe or write to staging or dev in this prompt.
-**GATES (local):** the seed twice, `seed:verify`, `check:analytics`, `check:settlements`, `check:payments`, `check:isolation`, `check:schedule`, `check:follow-up`, `check:homework`, `check:report`, `check:required`, `check:private-students`, `check:fast-attendance`, `check:permissions`, `check:admin`, `check:public`.
+**CHECKS: only the new ones** (the founder, 31 Dec 2026). This goes before `CLAUDE.md` rule 8 and before the rules of `docs/BUGS-batch.md`. FINAL runs every old gate and the browser tests on this data.
+- **Run:** `tsc` and `eslint`; the seed twice on a throwaway local Postgres (the second time must change nothing); `seed:verify` with its new section (decision 8).
+- **Do not run** any `check:*`, `check:all`, e2e or `npm run build`. The seed is not part of the site.
+- When something fails, run again only what failed. Do not start the whole seed again for a small fix, if it can go on from where it stopped.
+- **Old tests that count the whole platform:** change the numbers you know, do not run them, and write them in the log under "For FINAL to look at first".
+
 **COMMIT:** `feat(seed): a full demo center with every feature`
 
 ---
