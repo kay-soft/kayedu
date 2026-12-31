@@ -39,7 +39,7 @@ const FILES = { "stand-in:icons": CLIENT("lucide-react", [...new Set(icons)]) };
 const STAND_INS = {
   "server-only": "export {}",
   "next/cache": "export const revalidatePath = () => {}; export const revalidateTag = () => {}; export const unstable_cache = (f) => f; export const unstable_noStore = () => {};",
-  "next/headers": "export const cookies = async () => ({ get: () => undefined, getAll: () => [], has: () => false }); export const headers = async () => new Headers();",
+  "next/headers": `${G} const kept = () => g.page.cookies ?? {}; export const cookies = async () => ({ get: (name) => (name in kept() ? { name, value: kept()[name] } : undefined), getAll: () => Object.entries(kept()).map(([name, value]) => ({ name, value })), has: (name) => name in kept() }); export const headers = async () => new Headers();`,
   "next/server": "export const after = () => {}; export const connection = async () => {};",
   "next/navigation": NAVIGATION,
   "next/link": CLIENT("next/link", ["default"]),
@@ -101,17 +101,43 @@ const React = require("react");
 /** Every client component is one this map knows. */
 const clientMap = new Proxy({}, { get: (_, id) => ({ id: String(id), chunks: [], name: "*" }) });
 
-const results = [];
-for (const page of pages) {
-  gate.page = page;
-  gate.locale = page.locale ?? "en";
+/** A page that has not finished after this long is reported as stopped: one stuck page never holds the rest. */
+const PAGE_LIMIT_MS = 60_000;
+
+/** Everything the page sends, or null when it did not finish in time. */
+async function readAll(stream) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let output = "";
+  let timer;
+  const late = new Promise((done) => (timer = setTimeout(done, PAGE_LIMIT_MS, null)));
+  try {
+    for (;;) {
+      const part = await Promise.race([reader.read(), late]);
+      if (part === null) return null;
+      if (part.done) return output + decoder.decode();
+      output += decoder.decode(part.value, { stream: true });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function render(page) {
   const { default: Page } = await import(url(page.file));
   const stopped = [];
   queries = 0;
   const element = React.createElement(Page, { params: Promise.resolve({ locale: gate.locale, ...page.params }), searchParams: Promise.resolve(page.search ?? {}) });
   const stream = flight.renderToReadableStream(element, clientMap, { onError: (error) => void stopped.push(String(error?.message ?? error)) });
-  const output = await new Response(stream).text();
-  results.push({ output, stopped, queries });
+  const output = await readAll(stream);
+  return output === null ? { output: "", stopped: [`did not finish in ${PAGE_LIMIT_MS / 1000} seconds`], queries } : { output, stopped, queries };
+}
+
+const results = [];
+for (const page of pages) {
+  gate.page = page;
+  gate.locale = page.locale ?? "en";
+  results.push(await render(page));
 }
 process.stdout.write(`\n${JSON.stringify(results)}`);
 await gate.prisma.$disconnect();

@@ -8,6 +8,93 @@
 >
 > The blueprint these come from is `prisma/seed-data/plan.ts` — `npm run seed:verify` checks this file lists every account in it, at the configured domain.
 
+## Demo tour (SEED)
+
+**Bright Path Center (مركز الطريق المشرق)** is there only to be shown: two branches, **Maadi** (busy) and **Heliopolis** (smaller), with three months behind them and three weeks ahead. Everybody in it is invented. Every account has the seed's password (`SEED_PASSWORD`).
+
+- **"Today" is the day the seed first ran.** That day has finished, running and coming sessions at whatever hour the seed ran. A day later the past is still full, but "today" is quieter. For a demo, wipe and seed again the same morning (`docs/staging.md` §7), then sign in.
+- **On Friday** the branches have revisions and one-time sessions only, as real centers do. A demo on any other day looks fuller.
+- **Never open or call a number.** They are written `0159 00x xxxx` so that no real person should have one, but nobody can promise that. Do not send the WhatsApp messages the app prepares.
+- The older world (Center 60, Al Nokhba Academy, the two workspaces) is unchanged and described below the tour.
+
+### Ten minutes, for the owner of a center
+
+| Minute | Sign in as | Open | Say and show |
+|---|---|---|---|
+| 0–1 | `owner.demo` (Tarek Mansour) | **Dashboard**, Maadi | Today's sessions, who came, what was collected, the branch's part of it |
+| 1–2 | | Switch to **Whole Management** → **Analytics** | Both branches added up. Then *Money by payment method*: cash, InstaPay and wallet, in and out |
+| 2–4 | `receptionist.demo` (Rasha Fahmy) | **Reception desk** → a running session | Check a student in, take a payment, sell "Physics: 400 solved problems" in the same window |
+| 4–5 | | **Reception desk** → Karim Darwish's Physics, Grade 12, later today | It asks for "Homework 5: before the next lesson". Check in somebody who did not do it: the desk is warned, and decides |
+| 5–6 | `owner.demo` | **Schedule** | The week by room: what is free, and a very full day in the next days |
+| 6–7 | | **Settlements** | What each teacher is owed for each session, and *Pay teacher* with its printed slip |
+| 7–8 | | **Follow up** → Adam Rizk | This student stopped coming. *Contact* prepares the message to the parent; do not send it |
+| 8–9 | `parent.demo` (Hoda Khalil) | **Schedule**, **Exams & homework** | Three children, Malak, Ziad and Farida, one of them at both branches. The bell tells about an absence |
+| 9–10 | `teacher.demo` (Karim Darwish) | **Dashboard** → **Earnings** | What the teacher sees: their own sessions, exams and money, never the branch's |
+
+### Everything, account by account
+
+**The center's side**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `owner.demo` | Dashboard, Whole Management | Maadi, Heliopolis, and both together |
+| | Analytics | Any period up to three months back. *Discounts*, *Corrected payment methods*, *Money by payment method* |
+| | Sessions | A finished one of Karim Darwish's Physics, Grade 12 · Egyptian National: late, absent, a void, a refund, a book sold, notebook homework |
+| | Sessions, by name | "Open day: physics by experiment" and "Robotics evening" (one-time, with fast names); "Mock exam in the hall" sits on an exam session on a Friday |
+| | Schedule | The next three weeks, one very full day, one day with special hours, one holiday |
+| | Approvals | A new class (Hala Mekky), new sessions (Mina Gerges, Rania Helmy), moving a session (Dina Moussa, Hanan Osman), a cancellation (Omar Shehata), ending a class (Wael Metwally), bringing private students (Hesham Bakr). One waits for the teacher's answer (Karim Darwish). *Enrollments*: Yassin Shawky, Adam Rizk and others wait for a place |
+| | Classes | 24 at Maadi, 12 at Heliopolis. One Physics class of Grade 12 is Wael Metwally's, one is Karim Darwish's |
+| | Students → Yassin Shawky | Four classes, payments, results, *Report for the parent* |
+| | Students → Salma Fekry | A private student of Sameh Lotfy: the badge, "Linked", and no phone |
+| | Students, not active | Amr Reda, Ziad Wagdy, Hassan Badawy and three more |
+| | Follow up | Adam Rizk stopped coming; Jana Salah does not do the homework. Notes of earlier calls are on each student |
+| | Teachers | Ratings. Hisham Ezzat was added with a name only, by a quick session |
+| | Expenses, Refunds | Rent, salaries, paper; refunds with their reasons |
+| | Settlements | Paid ones, some with two methods, and the sessions still to pay |
+| | Workbooks, Codes | "Arabic grammar pocket book" ran out; "Online codes: electricity revision" are code cards |
+| | Audit trail | Who did what. KayEdu's own visits are never shown here |
+| | Settings | Rooms, opening hours, payment methods, terms, what the branch teaches (with three requests to KayEdu's catalog: one waits, one was sent back with a question, one was refused), *Users & roles* with an invitation not yet accepted, the export of all data |
+| `manager.demo` | the same, Maadi only | What a manager has without the owner's own settings |
+| `receptionist.demo` | Reception desk, Fast attendance, Follow up | The front desk only: no analytics, no settlements |
+| `accountant.demo` | Dashboard, Analytics, Expenses, Workbooks | Money only: no students, no check-in |
+
+**Teachers and assistants**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `teacher.demo` (premium for a year) | Dashboard, Sessions, Calendar | Both branches and a private class in one week |
+| | Exams & homework | Open now: "Quick test: circuits". Essays to mark: "Waves: exam with an essay". Results hidden: "Motion: monthly exam". Ahead: "Final revision exam". A draft: "Magnetism (still writing it)" |
+| | Exams & homework | Needed to enter: "Homework 7: do it before you come" (some let in anyway, two not) |
+| | Workspaces → Karim's Physics | Two classes, 22 students, their own workbook, a registration link |
+| | Earnings, Settlements, Codes | Three months, by branch and by kind |
+| | Assistants | Nourhan Taha (Co-teacher) and Mazen (marks only), and one code nobody used |
+| | Approvals | One request the branch changed waits for an answer; one was refused |
+| `teacher.free` (Hanan Osman, no premium) | Exams & homework, Workspaces | What a teacher without premium reads there; notebook homework still works |
+| `teacher.private` (Sameh Lotfy, premium) | Students → Private students | 39 in two classes, with the teacher's own copy of each contact. One more has become the center's own since |
+| `assistant.demo` (Nourhan Taha) | Home → Karim Darwish | Works for Karim: classes, exams, essays to mark, the workspace |
+
+Noha Younes (no sign-in) shows the other side: their premium ended, the ten private students still come, and no new one can be added. Look from `owner.demo` → Teachers.
+
+**Students and parents**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `student.demo` (Yassin Shawky) | Schedule, Classes, Exams & homework, Performance, Discover, My requests | Four classes; "Quick test: circuits" to take; results that are out, and one that is not; a request for Arabic that waits |
+| `student.private` (Salma Fekry) | the same | Brought by a teacher: one class, their results, one booked revision |
+| `student.joining` (Omar Fawzy) | Home, Account | A new number the branch still has not got, and "Is this you?" about a record at Maadi. Both show only where phone codes and `SIGNUP_PHONE_AUTOLINK` are on |
+| `parent.demo` (Hoda Khalil) | Schedule, Classes, Exams & homework, Performance, the bell | Choose Malak, Ziad or Farida at the top. Farida studies at both branches |
+
+**KayEdu's side**
+
+| Sign in as | Page | What to look for |
+|---|---|---|
+| `admin` | Subscriptions | Bright Path pays every month; the last payment has a proof to look at. "Step Ahead Center" is on its free trial. Teachers whose premium ends soon (Hesham Bakr) |
+| | Branches → Maadi; Owners | An owner change that waits for `owner.next.demo` to accept |
+| | Watch | Thirty days of phone codes, sent and refused, by reason |
+| | Platform, Catalog, Audit trail | The platform's totals, now with Bright Path in them; three requests for the catalog |
+
+**What is not in it:** no photos or logo for Bright Path; no changed KayEdu price and no offer (that would change the platform for everybody); the proof of payment is a note, not a picture.
+
 ## Accounts
 
 <!-- accounts:start -->
@@ -45,6 +132,18 @@
 | `student.invited@example.com` | Malak Ezzat | Student (with a pending workspace invitation) | Center 60 — Downtown |
 | `multi.experience@example.com` | Rami Wahba | Teacher + student + parent (the role switcher) | Center 60 — Downtown (+ student.new's parent) |
 | `user.banned@example.com` | Tamer Fathy | Banned account (sign-in shows only “Your account is suspended”) | — |
+| `owner.demo@example.com` | Tarek Mansour | Owner (both branches) — demo center | Bright Path — Maadi + Heliopolis |
+| `manager.demo@example.com` | Mona Sabry | Manager — demo center | Bright Path — Maadi |
+| `receptionist.demo@example.com` | Rasha Fahmy | Receptionist — demo center | Bright Path — Maadi |
+| `accountant.demo@example.com` | Sherif Wagdy | Accountant — demo center | Bright Path — Maadi |
+| `teacher.demo@example.com` | Karim Darwish | Teacher, yearly premium (busiest, both branches, full workspace, two assistants) — demo center | Bright Path — Maadi + Heliopolis + workspace “Karim's Physics” |
+| `teacher.free@example.com` | Hanan Osman | Teacher without premium — demo center | Bright Path — Maadi |
+| `teacher.private@example.com` | Sameh Lotfy | Teacher, premium, with private students — demo center | Bright Path — Maadi |
+| `assistant.demo@example.com` | Nourhan Taha | Assistant of teacher.demo (Co-teacher) — demo center | — (works for Karim Darwish) |
+| `student.demo@example.com` | Yassin Shawky | Student (four classes) — demo center | Bright Path — Maadi |
+| `parent.demo@example.com` | Hoda Khalil | Parent (three children) — demo center | Bright Path — Maadi + Heliopolis |
+| `student.private@example.com` | Salma Fekry | Student a teacher brought (private, linked) — demo center | Bright Path — Maadi |
+| `student.joining@example.com` | Omar Fawzy | Student with a new number and an “Is this you?” question — demo center | Bright Path — Maadi + Heliopolis |
 <!-- accounts:end -->
 
 ## What each should see

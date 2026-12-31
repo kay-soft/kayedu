@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 /**
@@ -21,6 +21,8 @@ export type PageRequest = {
   locale?: "en" | "ar";
   params?: Record<string, string>;
   search?: Record<string, string>;
+  /** Which branch they are at, as the switcher keeps it (`kayedu_center`, `kayedu_teacher_branch`). */
+  cookies?: Record<string, string>;
 };
 export type PageOutput = {
   output: string;
@@ -30,13 +32,36 @@ export type PageOutput = {
   queries: number;
 };
 
+const RENDER = ["--no-warnings", "--conditions=react-server", join(import.meta.dirname, "page-output-render.mjs")];
+const answersOf = (stdout: string) => JSON.parse(stdout.slice(stdout.lastIndexOf("\n[") + 1)) as PageOutput[];
+
 export function pageOutputs(pages: PageRequest[]): PageOutput[] {
-  const run = spawnSync(process.execPath, ["--no-warnings", "--conditions=react-server", join(import.meta.dirname, "page-output-render.mjs")], {
+  const run = spawnSync(process.execPath, RENDER, {
     input: JSON.stringify(pages),
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
     env: { ...process.env, NODE_ENV: "production" },
   });
   if (run.status !== 0) throw new Error(`page-output: ${(run.stderr || run.stdout || String(run.error)).slice(-2000)}`);
-  return JSON.parse(run.stdout.slice(run.stdout.lastIndexOf("\n[") + 1)) as PageOutput[];
+  return answersOf(run.stdout);
+}
+
+/** The same for many pages: shared out over a few processes at once, the answers in the order asked. */
+export async function pageOutputsAtOnce(pages: PageRequest[], processes = 3): Promise<PageOutput[]> {
+  const shares = Array.from({ length: Math.min(processes, pages.length) }, (_, share) => pages.map((_, index) => index).filter((index) => index % processes === share));
+  const answers: PageOutput[] = [];
+  await Promise.all(
+    shares.map(async (indexes) => {
+      const run = spawn(process.execPath, RENDER, { env: { ...process.env, NODE_ENV: "production" } });
+      let stdout = "";
+      let stderr = "";
+      run.stdout.setEncoding("utf8").on("data", (text: string) => void (stdout += text));
+      run.stderr.setEncoding("utf8").on("data", (text: string) => void (stderr += text));
+      run.stdin.end(JSON.stringify(indexes.map((index) => pages[index])));
+      const status = await new Promise((done) => run.on("close", done));
+      if (status !== 0) throw new Error(`page-output: ${(stderr || stdout).slice(-2000)}`);
+      answersOf(stdout).forEach((answer, order) => void (answers[indexes[order]] = answer));
+    }),
+  );
+  return answers;
 }

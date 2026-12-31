@@ -9,6 +9,7 @@
  */
 import type { SessionBookingMode, ShareType } from "@prisma/client";
 import type { SystemKey } from "./catalog.ts";
+import { DEMO_ACCOUNTS } from "./demo/plan.ts";
 import { mail } from "./domain.ts";
 
 export type Locale = "ar" | "en";
@@ -832,6 +833,8 @@ export function seedAccounts(): SeedAccount[] {
   add(W_PEOPLE.multi, "Teacher + student + parent (the role switcher)", "Center 60 — Downtown (+ student.new's parent)");
   // Y19 (D-Y19).
   add(BANNED_USER, "Banned account (sign-in shows only “Your account is suspended”)", "—");
+  // SEED — the center for showing (`demo/`).
+  for (const account of Object.values(DEMO_ACCOUNTS)) add(account, account.role, account.where);
   return out;
 }
 

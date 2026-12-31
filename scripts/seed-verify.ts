@@ -54,6 +54,9 @@
  *      everyone (Z12); the two phone-link targets (Z13). Z2, Z5's split, Z6,
  *      Z7 and Z8 live in sections 11, 10 and 9 and are named there; Z1 and
  *      Z14–Z17 seed nothing (INFO).
+ *  13. (SEED) Bright Path Center, the one for showing (`lib/demo-verify.ts`):
+ *      its totals against their rows, an example of everything, and every
+ *      page of every demo account opened, with no empty list and no 0.
  *
  * X1 also counts a live assistant link as a relationship in section 4's
  * "no relationship at all" check: an assistant-only account (W7a) holds no
@@ -128,6 +131,7 @@ import { ownedWorkspaceSources, sourceEarnings } from "../lib/db/teacher-earning
 import { ownedWorkspaceWhere } from "../lib/db/workspaces.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
 import { readClassRequest, readEndClassRequest, readRescheduleRequest, readSessionRequest } from "../lib/teacher-requests.ts";
+import { DEMO_SLUGS, verifyDemoCenter } from "./lib/demo-verify.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   FIXTURE_STALE_AFTER_MS,
@@ -194,10 +198,14 @@ async function main() {
   const fixtureIds = fixtureCenters.map((center) => center.id);
   const outsideSeedIds = [...fixtureIds, ...allCenters.filter((center) => center.kind === "PERSONAL").map((center) => center.id)];
   const seedCenterWhere = { centerId: { notIn: outsideSeedIds } };
+  // SEED, OLD -> NEW: what is counted "at Downtown and nowhere else" is counted in the world of before; Bright Path is section 13.
+  const demoIds = allCenters.filter((center) => (DEMO_SLUGS as readonly string[]).includes(center.slug)).map((center) => center.id);
+  const olderCenterWhere = { centerId: { notIn: [...outsideSeedIds, ...demoIds] } };
   /** SQL list of the centre ids outside the seed world; a sentinel keeps `NOT IN ()` valid when there are none. */
   const fixtureIdList =
     outsideSeedIds.length > 0 ? outsideSeedIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(", ") : "''";
   const seedCenter = (alias: string, column = "centerId") => `${alias}."${column}" NOT IN (${fixtureIdList})`;
+  const olderCenter = (alias: string) => `${seedCenter(alias)} AND ${alias}."centerId" NOT IN (${demoIds.length > 0 ? demoIds.map((id) => `'${id}'`).join(", ") : "''"})`;
   const notFixtureUser = (alias: string) =>
     gateEmailPrefixes()
       .map((prefix) => `COALESCE(LOWER(${alias}."email"), '') NOT LIKE '${prefix.replace(/'/g, "''")}%'`)
@@ -403,7 +411,9 @@ async function main() {
 
   // ── 3. Money reconciles ──────────────────────────────────────────────
   console.log("\n3. Money: analytics = the sum of the frozen payment snapshots");
-  const active = centers.filter((center) => center.lifecycleState === "ACTIVE");
+  // SEED: Bright Path's own money is proved in section 13. It has refunds and a changed cut, which
+  // this world has not and these lines do not know.
+  const active = centers.filter((center) => center.lifecycleState === "ACTIVE" && !demoIds.includes(center.id));
   const branchTotals: { id: string; slug: string; collected: number; centerShare: number; teacherShare: number; paymentCount: number }[] = [];
   for (const center of active) {
     const raw = (await prisma.$queryRaw<{ amount: bigint | null; c: bigint | null; t: bigint | null; n: bigint }[]>`
@@ -428,7 +438,7 @@ async function main() {
 
   // Each snapshot is what lib/money.ts computes for the cut that was in force.
   const payments = await prisma.payment.findMany({
-    where: seedCenterWhere,
+    where: olderCenterWhere,
     select: {
       amount: true,
       priceSnapshot: true,
@@ -967,7 +977,7 @@ async function main() {
   console.log("  AA4 — the branch's own cut per system, and where a subject is taught");
   {
     const cuts = await prisma.centerCatalogSelection.findMany({
-      where: { center: { kind: "BRANCH" }, defaultShareType: { not: null } },
+      where: { center: { kind: "BRANCH", slug: { notIn: [...DEMO_SLUGS] } }, defaultShareType: { not: null } },
       select: { defaultShareType: true, defaultShareValue: true, center: { select: { slug: true } }, educationSystem: { select: { nameEn: true } } },
     });
     check(
@@ -1142,8 +1152,8 @@ async function main() {
     );
     check(
       "No other branch has opening hours, so nothing is restricted there",
-      (await prisma.branchWeeklyHours.count({ where: { center: { slug: { not: Y_DOWNTOWN } } } })) === 0 &&
-        (await prisma.branchHoursException.count({ where: { center: { slug: { not: Y_DOWNTOWN } } } })) === 0,
+      (await prisma.branchWeeklyHours.count({ where: { center: { slug: { notIn: [Y_DOWNTOWN, ...DEMO_SLUGS] } } } })) === 0 &&
+        (await prisma.branchHoursException.count({ where: { center: { slug: { notIn: [Y_DOWNTOWN, ...DEMO_SLUGS] } } } })) === 0,
     );
     const hesham = await yUser("teacher.shared");
     const offered = hesham
@@ -1230,7 +1240,7 @@ async function main() {
         percentSplit.discountCenterPartSnapshot === 750 && percentSplit.discountTeacherPartSnapshot === 2_250,
       JSON.stringify(percentSplit),
     );
-    const discounted = await prisma.payment.findMany({ where: { voided: false, discountSnapshot: { gt: 0 }, ...seedCenterWhere }, select: { id: true, center: { select: { slug: true } } } });
+    const discounted = await prisma.payment.findMany({ where: { voided: false, discountSnapshot: { gt: 0 }, ...olderCenterWhere }, select: { id: true, center: { select: { slug: true } } } });
     check(
       "Exactly these 6 discounted payments in the seed world, all at Downtown",
       discounted.length === 6 && discounted.every((p) => p.center.slug === Y_DOWNTOWN),
@@ -1286,7 +1296,7 @@ async function main() {
     check(
       "The last 7 days are left unsettled (no per-session settlement on a session dated within them)",
       (await count(`SELECT COUNT(*)::int AS n FROM "Settlement" st JOIN "Session" s ON s."id" = st."sessionId"
-        WHERE ${seedCenter("st")} AND st."status" <> 'CANCELLED' AND s."date" > (now() AT TIME ZONE 'Africa/Cairo')::date - 8`)) === 0,
+        WHERE ${olderCenter("st")} AND st."status" <> 'CANCELLED' AND s."date" > (now() AT TIME ZONE 'Africa/Cairo')::date - 8`)) === 0,
     );
     check(
       // The boundary is the seed's own last payout (paid on its session's day), not "today − 8": the verifier may run a day or two
@@ -1332,7 +1342,7 @@ async function main() {
       // seedCenterWhere, which leaves PERSONAL workspaces out (W8a), so it could
       // never pass. Six in the branches; Z8's two are section 9's.
       "Six seeded products of the workbook ledger at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product) and none at another branch; Z8's two in Premium Physics are checked in section 9",
-      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 6,
+      seededBooks.length === 6 && (await prisma.workbook.count({ where: olderCenterWhere })) === 6,
       seededBooks.map((row) => row.title).join(", "),
     );
     for (const expected of expectedBooks) {
@@ -1994,7 +2004,7 @@ async function main() {
     check("Al Nokhba Academy has KayEdu's internal note, by the admin", notes.length === 1 && notes[0].body === noteBody && notes[0].authorId === admin?.id);
     const noteRows = await prisma.auditLog.findMany({ where: { action: "platform.note.create", entityId: { in: notes.map((row) => row.id) } } });
     check("…its platform.note.create row is centre-less and carries no text", noteRows.length === 1 && noteRows[0].centerId === null && !JSON.stringify(noteRows[0]).includes(noteBody));
-    check("…no other internal note was seeded", (await prisma.adminNote.count()) === notes.length);
+    check("…no other internal note was seeded", (await prisma.adminNote.count({ where: { OR: [{ organizationId: null }, { organization: { name: { not: "مركز الطريق المشرق" } } }] } })) === notes.length);
   }
 
   // ── Y23 ───────────────────────────────────────────────────────────────────
@@ -2292,6 +2302,8 @@ async function main() {
     console.log("    INFO  nothing seeded (no data)");
   }
 
+  await verifyDemoCenter({ prisma, check, mail });
+
   console.log(
     failures === 0
       ? `\nAll seed checks passed.${warnings > 0 ? ` (${warnings} warning(s))` : ""}`
@@ -2350,6 +2362,8 @@ async function verifyWWorld(input: {
     String(expired.premiumUntil),
   );
   const otherPremium = seedAccounts()
+    // SEED, OLD -> NEW (whole-platform count): the two premium teachers of the center for showing.
+    .filter((account) => ![mail("teacher.demo"), mail("teacher.private")].includes(account.email))
     .filter((account) => account.email !== premium.email && account.email !== expired.email)
     .filter((account) => input.byEmail.get(account.email)?.premiumUntil);
   check(

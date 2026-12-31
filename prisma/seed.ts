@@ -148,6 +148,7 @@ import { ensureCatalog, gradeNumber, type Catalog, type SystemKey } from "./seed
 import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./seed-data/helpers.ts";
 import { arabicNameFor, bilingualName, generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
+import { seedDemoCenter } from "./seed-data/demo/index.ts";
 import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-requests.ts";
 import { fileScheduleRequest } from "../lib/db/schedule-requests.ts";
 import { normalizePhone } from "../lib/phone.ts";
@@ -3357,6 +3358,9 @@ async function main() {
   // Y6: the holiday comes after everything that writes future sessions, so it
   // cancels (and tags) only plain class sessions and no other fixture's.
   for (const ctx of centres) await seedHoliday(ctx, today);
+
+  // SEED — Bright Path Center, the one for showing: beside this world, never in it.
+  await seedDemoCenter({ prisma, line, linkAuth: (user, def) => linkAuth(user, def), catalog, adminId: admin.id, local: mode === "local" });
 
   // Y22: announcements last — an announcement reaches only accounts that exist
   // when it is published — and KayEdu's note on Al Nokhba.

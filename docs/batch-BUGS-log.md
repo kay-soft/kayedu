@@ -33,6 +33,7 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
 | ADD7 | `docs/FINISH-batch.md`, ADD7 | Private students, part 2: the teacher's number asks "Is this you?" and "Is this your child?"; Contact and **My private students** for the teacher; the student becomes the center's own only by a contact the center gets itself, and the teacher is not told; filters and many-at-once on the Students page; one test opens every page, file and action and looks for the numbers. **On `main` together with ADD6** | `20270114090000_add7_private_accounts` | The three the prompt names (allowed); one case of ADD6's own gate (approved at FIX3) | done |
 | ADD8 | `docs/FINISH-batch.md`, ADD8 | **Fast attendance**: names only, at the desk, for people who come once. They pay through the same payment writer and take a seat, and are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only | `20270115090000_add8_fast_attendance` | The two the prompt names (allowed) | done; ten of the older gates were run at FIX3, the rest wait for FINAL |
 | FIX3 | Asked for in the chat, 31 Dec 2026 | **One delete rule for students**: Delete on one student's page counts the same history as Delete for many. Ten older gates run after ADD8, the money ones first: no money bug found | None | None, beyond ADD7's approval 1 | done |
+| SEED | `docs/FINISH-batch.md`, SEED | **Bright Path Center**, a full center only for showing: two branches, three months behind it, three weeks ahead, an example of every feature, twelve accounts. `seed:verify` opens every page of each one and finds none empty. No app code changed | None | Counts of the whole platform only (allowed): ten in `seed:verify`, two lines of `e2e/student.spec.ts` | done, on a local database only; staging has to be wiped and seeded |
 
 ## Needs your approval
 
@@ -1983,3 +1984,92 @@ The prompts are in `docs/BUGS-batch.md`. Each one appends its own section at the
   2. Register a new student, put them in a class, then **Delete**. Expected: you are back on the Students list, and they are gone.
 - For review:
   1. **A family that asks for deletion:** more students can now only be deactivated. There is still no erase button (`docs/13`, question 11).
+
+## SEED — A full demo center
+
+- Status: done. Staged on `dev`, not committed. Staging and dev were not touched: everything ran on a throwaway local database. FINAL was not started.
+- Notes:
+
+| Item of the prompt | Result | What to look at |
+|---|---|---|
+| 1. A new center only for showing | Done: Bright Path Center (مركز الطريق المشرق), Maadi and Heliopolis. The older world is as it was | "Demo tour" in `docs/dev-accounts.md` |
+| 2. Its size | Done, see "The real numbers" | `owner.demo`, both branches |
+| 3. It looks real | Done: it grows, some days are busy and some quiet; about 80% come on time, 10% late, 10% not | Analytics, three months |
+| 4. Everything has an example | Done, but for "Not in it" below | The second table of the tour |
+| 5. Accounts | Done: the ten asked for, and two more | The account table |
+| 6. Money by `lib/money.ts`, everybody invented | Done | `seed:verify`, section 13 |
+| 7. Questions counted, time estimated, stop and start again | Done | "How long" below |
+| 8. `seed:verify` opens every page of every demo account | Done: 323 pages, none empty that should not be | Section 13; "Pages it cannot read" below |
+
+- What changed:
+  - **The seed adds Bright Path Center** after the older world: 90 days behind it, three weeks ahead, and a "today" with finished, running and coming sessions at any hour.
+  - **`seed:verify` has a section 13**: totals against their rows, at least so many examples of each feature, and every page of the twelve accounts opened for today, 7 days, this month and last month, without a browser.
+  - **`docs/dev-accounts.md` starts with the tour**: ten minutes for the owner of a center, then everything, account by account.
+  - Nothing in the app itself changed.
+- **The real numbers** (seeded 31 Dec 2026):
+
+| | Maadi | Heliopolis | Karim's Physics (private) |
+|---|---|---|---|
+| Rooms | 6 | 4 | |
+| Teachers | 12, and one with a name only | 8 | 1 |
+| Active students | 225 (49 of them private, brought by two teachers; one more has become the center's own) | 90 | 22 |
+| Classes | 24 | 12 | 2 |
+| Past sessions, the weekly ones | 614 | 306 | 50 |
+| Payments in them | 7,598 | 3,703 | 429 |
+| Payouts to teachers | 561 | 280 | none, by rule |
+
+  Also: 41 past revisions, one-time and quick sessions; 52 expenses; 12 workbooks and codes; 26 corrected methods; 26 exams and homework with 175 taken; 11 requests of teachers waiting; 32 notes on who was contacted. On the seeded day (a Thursday) Maadi had 11 sessions and Heliopolis 7: one or two more than asked, because the "today" of any hour is added to the weekly ones.
+- Decisions taken (D-SEED-1 to -10, in full in `docs/00` §5.1). The ones to know:
+  1. **The dates are fixed by the first run.** A second run changes nothing. To have a fresh "today", wipe and seed again.
+  2. **Numbers are `0159 00x xxxx`.** Egypt's mobile numbers start with 010, 011, 012 or 015, and no public list says which numbers after 0159 are given out. So a real person is unlikely to have one, and it is not certain. None was opened or called. Do not send a prepared WhatsApp message from the demo.
+  3. **Many students read as having an account, and nobody can sign in as them.** The id behind it is made up.
+  4. **No sessions of classes on Fridays**, only revisions and one-time ones.
+  5. **Audit rows of what the app's own writers did carry the day of the seed**, not the day the story says; the past's money rows carry their own day.
+- **Found on the way:** straight after the seed, Settlements took more than two minutes. Postgres had not counted the new rows yet. The seed now asks it to (`ANALYZE`) at the end, and the page opens at once.
+- **How long:** the whole seed sends about 56,000 statements to the database, and the demo center's part is 32,520 of the app's questions. On this computer it takes 45 seconds, and a second run 9. From Cairo to Frankfurt: **56 minutes**, 28 of them for the demo center. That was measured, not guessed: the same seed on a local database, behind a small program that holds every message for 35 ms each way. The real line may be faster or slower. Section 13 of `seed:verify` took under 5 minutes the same way (about 12,000 questions). It is under the 2 hours asked for, so nothing was shortened.
+- **Pages it cannot read** (please look at them by hand): `/admin/teachers` (it shows nothing until you search), Settings' own first page, the data export and the permissions table (no list that could be empty), Fast attendance before a session is chosen, every window that opens on a click, and what the browser draws by itself from the list it was sent (for the reception cards, the Schedule, the catalog and the rosters, the list sent is checked). The staff's pages were opened in English only.
+- **Not in it:** photos and a logo; a changed KayEdu price or an offer (it would change the platform for everybody); a subject KayEdu added on request; a picture as proof of payment (there is a note). "Is this you?" and the new number of `student.joining` show only where phone codes and `SIGNUP_PHONE_AUTOLINK` are on.
+- Migration: none.
+- Seed: this prompt.
+- Student pages: none changed.
+- Checks run, all on a local database:
+  - The whole `db:seed` on an empty database, then again: both finished. The second run changed **nothing** of Bright Path; in the older world it renews its codes and saves some settings again, as it always did.
+  - The demo part also under a clock set to four other moments: Friday 1 January 08:30 (also the first morning of a month), Sunday 21:50, Saturday 16:00, and the evening of 31 December. Section 13 passes at each.
+  - The demo part stopped by force and started again, six times in two rounds, at different steps. It went on where it was, and section 13 passes after each round.
+  - `seed:verify`: everything passes but one line, which failed before this prompt too: "downtown INSTANT: sessions in the coming two weeks". In these two weeks that class's lesson falls on a holiday. It depends on the day of the seed.
+  - `tsc`, and `eslint` (0 errors).
+- Failed on the way, and fixed: `seed:verify` stood still on Settlements (above). On the first days of a month "New students" and KayEdu's income were 0: two students now register on the seeded day at each branch, and two payments to KayEdu are dated that day. Seven lines of the older sections counted "at Downtown and nowhere else".
+- Not run, as the prompt says: every `check:*`, `check:all`, e2e, the build. No browser.
+- Tests written: section 13 (run). Two lines of `e2e/student.spec.ts` (written, not run).
+- Assertions changed, all of the kind the prompt allows (counts of the whole platform, and their order), OLD -> NEW:
+
+| Where | Old | New |
+|---|---|---|
+| `scripts/seed-verify.ts`, the money of each active branch (section 3) | every active branch | the branches of before; Bright Path's is in section 13, which also proves refunds and payouts |
+| the same, a payment's shares are the class's cut | every branch | the branches of before: Bright Path has classes whose cut was changed, as the app allows |
+| the same, "default cut" on the settings | no branch | no branch but Bright Path's two |
+| the same, opening hours and special days | only Downtown | only Downtown, and Bright Path's two |
+| the same, the discounted payments | exactly 6, everywhere | exactly 6, in the branches of before |
+| the same, unpaid sessions of the last days | everywhere | in the branches of before |
+| the same, six workbooks | everywhere | in the branches of before |
+| the same, KayEdu's internal notes | no other | no other but Bright Path's |
+| the same, premium accounts | the listed ones | the listed ones, `teacher.demo` and `teacher.private` |
+| the same, the list of accounts in the docs | 32 | 44 (it reads the plan) |
+| `e2e/student.spec.ts`, two lines | the first Physics revision on Discover | the first Physics revision **at Downtown** |
+
+- Needs your approval: none.
+- **For FINAL to look at first** (these see the whole platform, and now see Bright Path too; nothing in them was seen to be wrong, none was run):
+  1. `e2e/student.spec.ts`: Discover and Explore have more classes, revisions and branches; the sign-up test takes the first class that offers Enrol, which may now be one at Bright Path.
+  2. `e2e/admin.spec.ts`: Branches, Subscriptions and the platform's page have more rows; the test looks for its own by name.
+  3. `check:phone-verification` and `check:security`: thirty days of code counts are in the database now.
+  4. `check:admin`, `check:workspaces`, `check:student-portal`: totals of the platform, compared before and after, so they should hold.
+  5. `check:private-students`, `check:parent`, `check:security`, `check:report`: they use the page reader (`scripts/lib/page-output.ts`), which now also takes cookies and stops a page after 60 seconds.
+- Docs changed: `docs/00` (§5.1), `02`, `03`, `FINISH-batch`, `dev-accounts` (the tour, the accounts), `staging` (§4, §6b, §7), this log.
+- Manual checks, after staging is wiped and seeded (English and Arabic, light and dark, at 375 and at 1366):
+  1. Follow the ten minutes of the tour with a watch. Expected: every step finds what the table says.
+  2. Sign in as each of the twelve accounts and open every page of its menu. Expected: no empty list.
+  3. `receptionist.demo` → Reception desk → today's last Physics lesson, Grade 12 (Karim Darwish) → check in a student without the homework. Expected: the desk is warned and may let them in.
+  4. The pages of "Pages it cannot read" above.
+- For review:
+  1. **Staging has to be wiped before this seed**, or its "today" will be the day it is first run beside the old rows. The steps are in `docs/staging.md` §7.
+  2. **The demo ages.** After a week "today" and "this week" get thin; three months of history stay.
