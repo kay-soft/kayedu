@@ -39,6 +39,14 @@
  *    (co-located) takes well under a second. Lock waits stay bounded by
  *    `GATE_LOCK_TIMEOUT` either way.
  *
+ *    **A far line (FINAL).** The budgets in `lib/db` are for a database next door
+ *    (1 to 2 ms a trip). Twenty requests that wait for one lock need 0.3 s there
+ *    and 28 s from Cairo, and a hundred names paid in one go 4 minutes instead of
+ *    7 s. So when the gate itself measures a question of more than `FAR_LINE_MS`,
+ *    every transaction gets `FAR_LINE_TIMES` its own budget and a lock wait
+ *    `GATE_FAR_LOCK_TIMEOUT`. Near the database — a local run — the app's own
+ *    budgets hold exactly, and prove them. No answer is compared with a clock here.
+ *
  * 5. **The write fence (S1).** Before it connects, `gatePrisma` refuses unless
  *    the run is `KAYEDU_ENV=staging` or on a local database, and never against
  *    the dev project of `.env` (`scripts/lib/env.ts`, `docs/staging.md`).
@@ -67,6 +75,11 @@ import { otherGateEmailPrefixes } from "./gate-fixtures.ts";
 
 /** A gate transaction never waits longer than this for a lock. */
 export const GATE_LOCK_TIMEOUT = "15s";
+/** …and this long over a far line: under `GATE_STALL_MS`, which would end the gate. */
+export const GATE_FAR_LOCK_TIMEOUT = "40s";
+/** One question alone (about five trips through the pooler) that takes longer than this: the database is far away. */
+const FAR_LINE_MS = 100;
+const FAR_LINE_TIMES = 4;
 /** …nor runs a single statement longer than this. */
 export const GATE_STATEMENT_TIMEOUT = "60s";
 /** An in-flight query older than this fails the gate (outside a transaction). */
@@ -85,9 +98,9 @@ const txTrace = new AsyncLocalStorage<TxTrace>();
 
 const gateName = basename(process.argv[1] ?? "gate").replace(/\.[cm]?ts$/, "");
 
-function transactionSettings() {
+function transactionSettings(far: boolean) {
   return Prisma.sql`SELECT
-    set_config('lock_timeout', ${GATE_LOCK_TIMEOUT}, true),
+    set_config('lock_timeout', ${far ? GATE_FAR_LOCK_TIMEOUT : GATE_LOCK_TIMEOUT}, true),
     set_config('statement_timeout', ${GATE_STATEMENT_TIMEOUT}, true),
     set_config('application_name', ${`kayedu-gate:${gateName}`.slice(0, 63)}, true)`;
 }
@@ -200,6 +213,35 @@ const OUTSIDE_SERVICE_KEYS = [
   "TURNSTILE_SECRET_KEY",
 ] as const;
 
+type Budget = { maxWait: number; timeout: number };
+const farBudget = (own: Budget): Budget => ({ ...own, maxWait: own.maxWait * FAR_LINE_TIMES, timeout: own.timeout * FAR_LINE_TIMES });
+
+/** The quickest of three questions on a connection that is open already. */
+async function isFarLine(client: PrismaClient): Promise<boolean> {
+  await client.$queryRaw`SELECT 1`;
+  let trip = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const asked = performance.now();
+    await client.$queryRaw`SELECT 1`;
+    trip = Math.min(trip, performance.now() - asked);
+  }
+  return trip > FAR_LINE_MS;
+}
+
+/**
+ * For the Server Actions a gate runs, which use the app's own client
+ * (`lib/db/client.ts`): over a far line it gets the longer budgets of point 4,
+ * in place, because the gate's imports may hold it already. Near the database
+ * nothing is touched. Without options an interactive transaction has Prisma's
+ * own 2 s and 5 s.
+ */
+export async function giveLineBudget(client: PrismaClient): Promise<void> {
+  if (!(await isFarLine(client))) return;
+  const run = (client.$transaction as (...args: unknown[]) => Promise<unknown>).bind(client);
+  const longer = (arg: unknown, own?: Partial<Budget>) => run(arg, typeof arg === "function" ? farBudget({ maxWait: 2_000, timeout: 5_000, ...own }) : own);
+  (client as unknown as { $transaction: typeof longer }).$transaction = longer;
+}
+
 export async function gatePrisma(options: GateOptions = {}): Promise<PrismaClient> {
   // Blank, not deleted: Prisma would read a missing one back from `.env`.
   for (const key of OUTSIDE_SERVICE_KEYS) process.env[key] = "";
@@ -216,6 +258,8 @@ export async function gatePrisma(options: GateOptions = {}): Promise<PrismaClien
     ...(options.log ? { log: options.log } : {}),
   });
   const [{ now: startedAt }] = await base.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+  const far = await isFarLine(base);
+  const budget = (own?: Partial<Budget>) => (far ? farBudget({ ...WRITE_TRANSACTION_OPTIONS, ...own }) : own);
 
   const inFlight = new Map<number, { label: string; at: number }>();
   const createdUserIds = new Set<string>();
@@ -281,10 +325,10 @@ export async function gatePrisma(options: GateOptions = {}): Promise<PrismaClien
               run.call(
                 target,
                 async (tx: Prisma.TransactionClient) => {
-                  await tx.$executeRaw(transactionSettings());
+                  await tx.$executeRaw(transactionSettings(far));
                   return (arg as (tx: Prisma.TransactionClient) => Promise<unknown>)(tx);
                 },
-                transactionOptions,
+                budget(transactionOptions as Partial<Budget> | undefined),
               );
             if (!TX_TRACE) return body();
             const trace: TxTrace = { statements: 0, labels: [] };
@@ -306,7 +350,7 @@ export async function gatePrisma(options: GateOptions = {}): Promise<PrismaClien
             );
           }
           return run
-            .call(target, [target.$executeRaw(transactionSettings()), ...(arg as unknown[])], transactionOptions)
+            .call(target, [target.$executeRaw(transactionSettings(far)), ...(arg as unknown[])], transactionOptions)
             .then((results) => (results as unknown[]).slice(1));
         };
       }

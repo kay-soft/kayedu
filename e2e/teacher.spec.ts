@@ -9,6 +9,7 @@ import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, tPattern } from "./support/i18n";
 import { insertOfferedRequest } from "./support/offer-fixtures";
+import { rateThroughPopup } from "./support/ratings";
 import { insertOneOffSession } from "./support/session-fixtures";
 import { SYSTEM_NAME, choose, escapeRegExp, openDialog, pastDateCell } from "./support/ui";
 
@@ -363,7 +364,9 @@ test("@write a teacher adds a student to a session by code; the student opens it
     const query = dialog.getByLabel(msg("TeacherAddStudent.find.label"), { exact: true });
     await query.fill(student.studentCode.slice(0, -1));
     await dialog.getByRole("button", { name: msg("TeacherAddStudent.find.submit"), exact: true }).click();
-    await expect(dialog.getByText(msg("TeacherAddStudent.errors.wholeKey"), { exact: true })).toBeVisible();
+    // FINAL: a code less its last digit is a whole number that no student has: nobody is found, and nobody is offered.
+    await expect(dialog.getByText(msg("TeacherAddStudent.find.none"), { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: msg("TeacherAddStudent.add"), exact: true })).toHaveCount(0);
     await query.fill(student.studentCode);
     await dialog.getByRole("button", { name: msg("TeacherAddStudent.find.submit"), exact: true }).click();
     await expect(dialog.getByText(student.studentCode, { exact: true })).toBeVisible();
@@ -376,6 +379,8 @@ test("@write a teacher adds a student to a session by code; the student opens it
     const mine = await as("studentDowntown");
     await mine.goto(`/${appLocale}/student/sessions/${centerId}/${sessionId}`);
     await expectHealthy(mine, appLocale);
+    // FINAL: the mandatory rating pop-up (Y1) covers the page while a past session waits for a rating.
+    await rateThroughPopup(mine, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     await expect(mine.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(mine.getByText(msg("StudentSession.place.ONE_SESSION"), { exact: true })).toBeAttached();
     await expect(mine.getByText(msg("StudentSession.notMarked"), { exact: true })).toBeAttached();

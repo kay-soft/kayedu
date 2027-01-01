@@ -62,18 +62,20 @@ export function useActionFeedback<S extends ResultState>(
  * a question that disappears once it is answered, a card that is not there
  * after its button. Its component is gone in the same render that would have
  * delivered the state, so `useActionFeedback` never runs; this says the result
- * as it arrives instead. Otherwise it is `useGuardedActionState`.
+ * as it arrives instead. Otherwise it is `useGuardedActionState`. `error` may
+ * return null: a dialog that stays open on a refusal says it inline.
  */
 export function useDepartingActionState<S extends ResultState>(
   action: (state: Awaited<S>, formData: FormData) => S | Promise<S>,
   initialState: Awaited<S>,
-  { success, error }: { success: (status: string) => string | null; error: (key: string) => string },
+  { success, error }: { success: (status: string) => string | null; error: (key: string) => string | null },
 ) {
   return useGuardedActionState<S>(async (previous, formData) => {
     const answer = await action(previous, formData);
     const said = answer?.status ? success(answer.status) : null;
+    const refused = answer?.error ? error(answer.error) : null;
     if (said) notify("success", said);
-    else if (answer?.error) notify("error", error(answer.error));
+    else if (refused) notify("error", refused);
     return answer;
   }, initialState);
 }

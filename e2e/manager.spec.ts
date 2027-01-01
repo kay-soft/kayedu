@@ -54,6 +54,9 @@ test("approvals, settlements, analytics, expenses, refunds and audit render for 
   // Analytics' one date control and the by-teacher breakdown.
   await page.goto(`/${appLocale}/analytics?range=week`);
   await expectHealthy(page, appLocale);
+  // BUG1: money by payment method, for whoever sees profit; the accountant does not (accountant.spec.ts). Over two weeks, so that there is money on any day.
+  await page.goto(`/${appLocale}/analytics?range=range&from=${isoDayFromToday(-14)}&to=${isoDayFromToday(0)}`);
+  await expect(page.locator("[data-money-by-method] [data-method-total]")).toBeVisible();
 });
 
 // Z10 (D-Z10 items 1, 4): the Audit trail's Discounts tab, its person and

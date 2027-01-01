@@ -251,14 +251,14 @@ async function examples(prisma: PrismaClient, check: Check, { maadi, heliopolis,
     check(`${group}: ${found.map((item) => `${item.what} ${item.n}`).join(", ")}`, short.length === 0, short.map((item) => `${item.what}: ${item.n}, wanted ${item.least}`).join(", "));
   }
 
-  // Whatever the hour it was seeded: something over, something on, something to come.
+  // Whatever the hour it was seeded: something over, something on, something to come. In a day's first two hours nothing can be over yet.
   const clock = new Intl.DateTimeFormat("en-GB", { timeZone: DEFAULT_TIMEZONE, hour: "2-digit", minute: "2-digit" }).format(moment);
   for (const [centerId, name] of [[maadi, "Maadi"], [heliopolis, "Heliopolis"]] as const) {
     const sessions = await prisma.session.findMany({ where: { centerId, date: day, status: { not: "CANCELLED" }, rescheduledToId: null }, select: { startTime: true, endTime: true } });
     const over = sessions.filter((session) => session.endTime <= clock).length;
     const coming = sessions.filter((session) => session.startTime > clock).length;
     const running = sessions.length - over - coming;
-    check(`${name} on the day it was seeded, at ${clock}: ${over} finished, ${running} running, ${coming} to come`, over > 0 && coming > 0 && running > 0);
+    check(`${name} on the day it was seeded, at ${clock}: ${over} finished, ${running} running, ${coming} to come`, (over > 0 || clock < "02:00") && coming > 0 && running > 0);
   }
 }
 

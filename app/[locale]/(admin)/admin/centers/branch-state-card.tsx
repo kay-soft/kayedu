@@ -80,7 +80,7 @@ export function BranchStateCard({
       ) : null}
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         {others.length > 0 ? <h3 className="text-sm font-medium text-text-primary">{t("otherTitle")}</h3> : null}
-        <LifecycleTransitionForm key={state} centerId={centerId} validNext={others} />
+        <LifecycleTransitionForm centerId={centerId} current={state} validNext={others} />
       </div>
     </div>
   );

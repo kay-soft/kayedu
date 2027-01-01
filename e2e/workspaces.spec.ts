@@ -153,7 +153,8 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     // Create a workspace: its page opens.
     await page.reload();
     await expectHealthy(page, locale);
-    await expect(page.getByText(msg("Workspaces.list.count", { active: formatNumber(0, locale), max: formatNumber(100, locale) }))).toBeVisible();
+    // BUG6 (D-BUG6-4) old -> new: premium gives 25 workspaces; 100 are a yearly plan's.
+    await expect(page.getByText(msg("Workspaces.list.count", { active: formatNumber(0, locale), max: formatNumber(25, locale) }))).toBeVisible();
     await page.getByRole("button", { name: msg("Workspaces.list.new"), exact: true }).click();
     let dialog = openDialog(page);
     const name = `Physics ${e2eTag}`;
@@ -178,7 +179,8 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     const finish = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
     await finish.fill("19:00");
     await finish.press("Tab");
-    await dialog.getByLabel(field(msg("Cut.price"))).fill("100");
+    // FINAL: a workspace class has no cut, so its price keeps the plain label (BUG4 renamed the one beside a cut).
+    await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("100");
     await submitConfirmingConflicts(dialog, locale, msg("Workspaces.classes.create"));
     await expect(dialog).toBeHidden();
     await expect(page.locator(`a[href*="/teacher/workspaces/${workspaceId}/classes/"]`).first()).toBeVisible();
@@ -201,6 +203,7 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     await newEnd.fill("11:00");
     await newEnd.press("Tab");
     await submitConfirmingConflicts(dialog, locale, msg("Workspaces.sessions.reschedule"));
+    await expect(page.getByText(msg("Workspaces.sessions.rescheduled"), { exact: true }), "the teacher is told it moved").toBeVisible();
     await expect(dialog).toBeHidden();
     // The replacement says where it came from (U2); the moved original is not listed.
     const movedPrefix = msg("Sessions.movedFrom", { date: "@@", time: "@@" }).split("@@")[0].trim();
@@ -208,8 +211,10 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     const toCancel = cards.nth(1);
     await toCancel.getByRole("button", { name: msg("Workspaces.sessions.cancelSession"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Workspaces.sessions.cancelSession"), exact: true }).click();
+    // FINAL: the dialog closes as it is sent, so the answer is what says it is saved — and its row is gone by then.
+    await expect(page.getByText(msg("Workspaces.sessions.cancelled"), { exact: true }), "the teacher is told it is cancelled").toBeVisible();
     // BUG8 (note 36) old -> new: Next and Last only — a session cancelled for a later day is found by its date.
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(openDialog(page)).toBeHidden();
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/sessions?range=next30`);
     await expect(page.getByText(msg("Sessions.status.CANCELLED"), { exact: true }).first()).toBeVisible();
 
@@ -1083,6 +1088,13 @@ test("@write workspace earnings: the teacher opens Earnings and reads the frozen
     await expect(tile(msg("Earnings.stats.refunded"))).toContainText(formatMoney(price, locale));
     await expect(tile(msg("Earnings.stats.paidSessions"))).toContainText(formatNumber(1, locale));
     await expect(tile(msg("Earnings.stats.present"))).toContainText(formatNumber(3, locale));
+    // No branch section and no paid-out figure for a workspace-only teacher; no student named.
+    await expect(page.getByText(msg("Earnings.branches.paidOut"), { exact: true })).toHaveCount(0);
+    await expect(page.getByText(`EarnerOne ${e2eTag}`)).toHaveCount(0);
+    // BUG8 (D-BUG8-9) old -> new: the workspace's card stands in the Private classes part.
+    await page.locator('[data-earnings-part="private"]').click();
+    await page.waitForURL(/[?&]part=private/);
+    await expectHealthy(page, locale);
     const card = page.locator("[data-slot='card']").filter({ has: page.getByRole("heading", { name: new RegExp(escapeRegExp(workspaceName)) }) }).first();
     await expect(card).toBeVisible();
     await expect(card.getByText(msg("Earnings.workspaces.private"), { exact: true })).toBeVisible();

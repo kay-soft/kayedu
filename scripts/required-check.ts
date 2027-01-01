@@ -38,6 +38,7 @@ import { answerInTime, asksForRequired, didIt, entryAbout, isRequiredOf, saysWee
 import { CONFLICT_POLICY, addDays, dateKey, dayMarker, zonedClock, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { schoolAt } from "./lib/bug5-cases.ts";
 import { classAt, privateTeacher } from "./lib/bug8-cases.ts";
+import { isQuestion } from "./lib/counted-query.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { withFamilyWorld, type FamilyWorld } from "./lib/go3b-world.ts";
 import { pageOutputs, type PageRequest } from "./lib/page-output.ts";
@@ -248,7 +249,7 @@ async function whom(w: FamilyWorld) {
   const { PrismaClient } = await import("@prisma/client");
   const counter = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
   let queries = 0;
-  counter.$on("query", () => void (queries += 1));
+  counter.$on("query", (event) => void (queries += isQuestion(event.query) ? 1 : 0));
   const cost = async (name: string, run: () => Promise<unknown>) => {
     queries = 0;
     await run();
@@ -346,6 +347,11 @@ async function atTheDoor(w: FamilyWorld) {
   await prisma.assessment.updateMany({ where: { centerId: s.at.id }, data: { requiredToEnter: true } });
 
   // The question cannot be answered: its table is locked, for longer than the wait.
+  // What the same press costs when nothing is locked is this line's own time, and is not the wait.
+  const prompt = await s.kid("Prompt");
+  const clock = performance.now();
+  await press(prompt, { ...pay, entryAnswer: "letIn" });
+  const unblocked = Math.round(performance.now() - clock);
   const slow = await s.kid("Slow");
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -355,16 +361,16 @@ async function atTheDoor(w: FamilyWorld) {
     await tx.$executeRaw`LOCK TABLE "Assessment" IN ACCESS EXCLUSIVE MODE`;
     locked();
     await held;
-  }, { timeout: 20_000 });
+  }, { timeout: 2 * unblocked + 20_000 });
   await ready;
   const started = performance.now();
-  const giveUp = setTimeout(release, 10_000);
+  const giveUp = setTimeout(release, unblocked + 10_000);
   const through = await press(slow, pay);
   const waited = Math.round(performance.now() - started);
   clearTimeout(giveUp);
   release();
   await lock;
-  check(`a question that is not answered in time stops nobody: checked in and paid after ${waited} ms`, wordOf(through) === "saved" && (await state(slow)) === "in, 1 paid, nothing" && waited < ENTRY_QUESTION_MS + 3_000, `${wordOf(through)} ${await state(slow)}`);
+  check(`a question that is not answered in time stops nobody: checked in and paid after ${waited} ms (${unblocked} ms with nothing in the way)`, wordOf(through) === "saved" && (await state(slow)) === "in, 1 paid, nothing" && waited < unblocked + ENTRY_QUESTION_MS + 3_000, `${wordOf(through)} ${await state(slow)}`);
   const broken = new Proxy(prisma, { get: (target, key) => (key === "$queryRaw" ? () => { throw new Error("no database"); } : Reflect.get(target, key)) });
   check("…and one that fails is no question", (await askAtDoor(broken as typeof prisma, { centerId: s.at.id, session: today, studentProfileId: zain.id, now: NOW })) === null);
 

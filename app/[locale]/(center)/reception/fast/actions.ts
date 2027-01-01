@@ -42,8 +42,9 @@ const SESSION_REFUSAL: Record<ReceptionSessionRefusal, string> = {
   branchPaused: "branchPaused",
 };
 
-const canAdd = (ctx: TenantContext) =>
-  ctxCan(ctx, "reception.use") && ctxCan(ctx, "attendance.record") && ctxCan(ctx, "payment.record");
+function canAdd(ctx: TenantContext): boolean {
+  return ctxCan(ctx, "reception.use") && ctxCan(ctx, "attendance.record") && ctxCan(ctx, "payment.record");
+}
 
 function revalidate(locale: string, sessionId: string): void {
   revalidatePath(`/${locale}${ROUTES.centerFastAttendance}`);

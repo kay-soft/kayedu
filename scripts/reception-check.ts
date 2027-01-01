@@ -17,6 +17,7 @@
  * in the class" and the grade step (the writers themselves are exercised by
  * `check:enrollment`).
  */
+import { isQuestion } from "./lib/counted-query.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -818,6 +819,7 @@ async function main() {
   let statements = 0;
   let queries: string[] = [];
   logged.$on("query", (event) => {
+    if (!isQuestion(event.query)) return;
     statements += 1;
     queries.push(event.query.replace(/\$\d+/g, "$").replace(/\s+/g, " ").slice(0, 160));
   });

@@ -814,7 +814,13 @@ async function trail() {
   for (const locale of ["en", "ar"] as const) {
     const texts = JSON.parse(read(`messages/${locale}.json`));
     const line: string = texts.Auth.register.phoneRecords;
-    check(`The founder's sentence is under the phone field, in Account and on the Privacy page (${locale})`, (locale === "ar" || line === quoted) && texts.Account.profile.phoneRecords === line && JSON.stringify(texts.LegalPages.privacy).includes(line));
+    // ADD7: the Privacy page says the same and names one place more, the centers where a teacher brought a private student.
+    const [end, more] = locale === "ar"
+      ? [" بهذا الرقم.", " بهذا الرقم، والمراكز التي أحضر إليها مدرّس طالبًا بهذا الرقم."]
+      : [" with it.", " with it, and the centers where a teacher brought one with it."];
+    const onPrivacy = line.replace(end, more);
+    check(`The founder's sentence is under the phone field and in Account (${locale})`, (locale === "ar" || line === quoted) && texts.Account.profile.phoneRecords === line);
+    check(`…and on the Privacy page, with the centers a teacher brings a student to (${locale})`, line.split(end).length === 2 && JSON.stringify(texts.LegalPages.privacy).includes(onPrivacy));
     check(`The words of the prompt (${locale})`, locale === "ar"
       ? texts.PhoneRecords.yes === "هذا أنا" && texts.PhoneRecords.no === "ليس أنا"
       : texts.PhoneRecords.yes === "That's me" && texts.PhoneRecords.no === "Not me" && texts.Students.phoneChange.hint === "New number? Change it here. Don't add the student again." &&

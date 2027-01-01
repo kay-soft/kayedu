@@ -1,6 +1,6 @@
 # 16. Going live: one checklist, in order
 
-- **For:** Kayyali and Kamal. Written on 25 December 2026 (GO4).
+- **For:** Kayyali and Kamal. Written on 25 December 2026 (GO4), brought up to date on 1 January 2027 (FINAL).
 - **What it is for:** from today's test site to the first real center. Do the steps **in this order**: most of them need the one before.
 - **How to use it:** tick a step only when its **Proof** is true. Write the date beside it.
 - Each step says **who**. "Lawyer" means the lawyer answers and Kayyali does the work in the app.
@@ -9,6 +9,21 @@
 
 **These can start now, because other people need time:** the lawyer (step 12), the Meta business verification (step 10), the domain (step 1).
 
+## What is still missing, in order (1 January 2027)
+
+No step below is known to be finished except 0b. None of the rest is programming.
+
+| Order | What | Who | Why it stops a real center |
+| --- | --- | --- | --- |
+| 1 | The signed pilot contract (step 0) | Kamal | Nobody has agreed who owns the data |
+| 2 | The lawyer's answers and the company's facts (step 12) | The lawyer, Kamal | Terms and Privacy are drafts. Questions 2 and 4 decide whether you may start at all; 1b and 7b are new |
+| 3 | Domain, paid plans, a new empty database, email (steps 1 to 6) | Kamal pays, Kayyali does it | Today's site runs on the test database, and the free plan has no backups |
+| 4 | The real site's variables, without the demo switches (steps 7 and 8) | Kayyali | With them, anyone may sign up without proving their email |
+| 5 | Robot check, WhatsApp codes, error reports (steps 9 to 11) | Kamal at Meta, Kayyali | They were tested with test settings, never with the real services |
+| 6 | The first admin, the prices, the first branch (steps 13 and 14) | Kayyali, Kamal | |
+| 7 | A backup that was really restored (step 15) | Kayyali | **Nobody has done it yet** |
+| 8 | The smoke test on the real site (step 16), then open (step 17) | Both | |
+
 ---
 
 ## A. Before anything else
@@ -16,8 +31,8 @@
 - [ ] **0. The pilot contract is signed.** Who: **Kamal**. Nothing goes live without it (`docs/00` §2, OD-3).
   - **Proof:** a signed paper. It says who owns the data, and what happens to it when a center leaves.
 - [ ] **0b. The tested code is on `main`.** Who: **Kayyali**.
-  - GO3 and GO3B go to `main` together, after GO-FINAL. **GO-FINAL is green since 27 Dec 2026**; the merge is still to do.
-  - **Proof:** GO-FINAL is green in `docs/batch-GO-log.md`, and the release checks passed on staging (`docs/staging.md` §6).
+  - Everything up to SEED is on `main` since 31 December 2026. **Still to do: commit and merge FINAL's own fixes.** FINAL ended on 1 January 2027 with every check passing; it fixed three small bugs and no money bug was found.
+  - **Proof:** FINAL is green in `docs/batch-BUGS-log.md`, and `git log origin/main` shows its commit.
 
 ## B. The base
 
@@ -72,6 +87,8 @@
 
 - [ ] **12. Final legal pages.** Who: **the lawyer** answers `docs/13-legal-review.md`; **Kamal** gives the company's five facts; **Kayyali** publishes (`docs/13` §8).
   - Questions **2** (licences) and **4** (data outside Egypt) decide whether a real center may start at all.
+  - Two are new since GO4: **1b** (a teacher's private students at a center) and **7b** (people written down by name only). Until they are answered, do not switch on **Bring my own students** for any teacher (it is off by default), and ask the desk not to use **Fast attendance** for children.
+  - Question **10b**: the contact address is a Gmail one (`CONTACT_EMAIL` in `lib/legal.ts`). Change it to one on your own domain.
   - **Proof:** `/en/terms` and `/ar/privacy` no longer say "Draft", nothing says "To be completed", and the lawyer agreed in writing.
 
 ## E. The first people
@@ -89,6 +106,7 @@
 - [ ] **14. The first branch.** Who: **Kayyali** creates it, **Kamal** sits with the owner.
   - `/admin/catalog`: the 12 grades are there. **Add the education systems and the subjects**, or a class cannot be made.
   - `/admin/limits` and `/admin/platform`: read them once.
+  - **Subscriptions → Edit prices**: read every price and offer. They are what the website shows, and a new database starts with the ones in the code, not with the ones you typed on the test site.
   - `/admin/centers` → **Create center**: names in both languages, the owner's email, the branch limit. Send the owner their link (it works for 7 days).
   - The owner, on their own phone: accept the link → Settings: opening hours, rooms, payment methods, terms, academic catalog, student card, permissions → invite the staff. A long list of students or teachers goes in with **Import from Excel**.
   - **Proof:** the owner and one receptionist are signed in, on their own devices, and see only their branch.
@@ -101,7 +119,7 @@
 - [ ] **16. Smoke test on the real site.** Who: **Kayyali and Kamal**, one on a laptop and one on a phone, one in each language. Use a class called "TEST".
   1. The owner makes a class and today's session. A receptionist registers a student and prints the card.
   2. Scan the card at the desk, take a payment, print the receipt. The amount and each side's share are right.
-  3. Void one payment and refund another. Analytics shows both correctly.
+  3. Void one payment and refund another. Correct the method of a third. Analytics shows all three correctly, and *Money by payment method* matches the drawer.
   4. The student signs up with the phone on that record, presses **That's me**, and sees the class. A parent links with a code from the branch, and sees **that branch only**.
   5. The teacher signs in, writes a homework, the student answers, and the mark arrives.
   6. **Forgot password?** works by WhatsApp and by email.
@@ -140,3 +158,7 @@ Built and tested on a local database. Nothing here needs more code.
 | Strict page headers, now **enforced** (GO4) | Nothing |
 | The owner's data export (GO4) | Nothing |
 | Backup guide and the compare command (GO4) | Step 15 |
+| Receipts, proofs, reminders and a free trial for KayEdu's own customers (SUB, SUB2) | Step 14, the prices |
+| Limits on WhatsApp codes, and **Stop all codes** (FIX2) | Steps 9 and 10 |
+| A teacher's private students, and Fast attendance (ADD6 to ADD8) | Step 12, questions 1b and 7b |
+| The demo center, Bright Path (SEED) | Nothing. **It never goes into the real database** |

@@ -37,7 +37,7 @@ import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { ROUTES } from "@/lib/routes";
 import { sameHours, type SessionHoursView } from "@/lib/session-hours";
-import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useDepartingActionState, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
 import { useDraftState } from "@/lib/client/form-draft";
 
@@ -50,7 +50,8 @@ import { useDraftState } from "@/lib/client/form-draft";
  * one-time session that never ran). AA6 (T17, T21): **Change hours** before it
  * starts and **Overtime** once it is live — the same session, no cut (a
  * workspace's is 0). The workspace's conflict policy is WARN: a clash is listed
- * and needs the one tick.
+ * and needs the one tick. Reschedule, Cancel and Delete take their own row off
+ * the list, so their answer comes from `useDepartingActionState`.
  */
 
 export type WorkspaceClassOption = { id: string; label: string };
@@ -328,7 +329,15 @@ function RescheduleDialog({
   const t = useTranslations("Workspaces.sessions");
   const message = useWorkspaceMessage();
   const locale = useLocale();
-  const [state, dispatch, pending] = useGuardedActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
+  // The moved session leaves the list with its dialog. A refusal is said in the dialog itself.
+  const [state, dispatch, pending] = useDepartingActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE, {
+    success: (status) => {
+      if (status !== "rescheduled") return null;
+      onOpenChange(false);
+      return t("rescheduled");
+    },
+    error: () => null,
+  });
   const [date, setDate] = useDraftState("sessionDate", defaults.date);
   const [time, setTime] = useDraftState("sessionTime", { start: defaults.startTime, end: defaults.endTime });
   // BUG2 (note 4): what the new day and time would clash with, as they are typed.
@@ -340,13 +349,6 @@ function RescheduleDialog({
     endTime: time.end,
   });
   const errors = answer.fieldErrors ?? {};
-  useActionFeedback(state, {
-    success: (status) => {
-      if (status !== "rescheduled") return null;
-      onOpenChange(false);
-      return t("rescheduled");
-    },
-  });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -559,8 +561,10 @@ export function CancelWorkspaceSessionButton({ workspaceId, sessionId }: { works
   const t = useTranslations("Workspaces.sessions");
   const message = useWorkspaceMessage();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(cancelWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  useActionFeedback(state, { success: t("cancelled"), error: (key) => message(key) ?? null });
+  const [, formAction] = useDepartingActionState(cancelWorkspaceSessionAction, IDLE_WORKSPACE_STATE, {
+    success: () => t("cancelled"),
+    error: (key) => message(key) ?? null,
+  });
   return (
     <ConfirmAction
       label={t("cancelSession")}
@@ -580,8 +584,10 @@ export function DeleteWorkspaceSessionButton({ workspaceId, sessionId }: { works
   const t = useTranslations("Workspaces.sessions");
   const message = useWorkspaceMessage();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(deleteWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  useActionFeedback(state, { success: t("deleted"), error: (key) => message(key) ?? null });
+  const [, formAction] = useDepartingActionState(deleteWorkspaceSessionAction, IDLE_WORKSPACE_STATE, {
+    success: () => t("deleted"),
+    error: (key) => message(key) ?? null,
+  });
   return (
     <ConfirmAction
       label={t("delete")}

@@ -56,7 +56,9 @@ npm run seed:preflight               # optional: can Supabase Auth create the @e
 npm run db:seed
 ```
 
-**How long (SEED).** About an hour from Cairo: 56 minutes, measured through a line slowed to 70 ms for each question and answer (31 Dec 2026). The demo center is half of it. `seed:verify`'s section 13 takes about 5 minutes the same way. A slower line takes longer in proportion. It can be stopped and started again: it goes on where it was, and a second run changes nothing in the demo center.
+**How long (measured at FINAL, 31 Dec 2026).** About **2 hours** from Cairo: 1 hour 57 minutes on staging, and about the same on dev. The 56 minutes written here before were an estimate without the connection pooler. `seed:verify` takes 9 and a half minutes. A slower line takes longer in proportion. It can be stopped and started again: it goes on where it was, and a second run changes nothing in the demo center.
+
+**When to seed.** On the morning of the demo. After midnight "today" is quiet, and on the 1st and 2nd of a month "This month" on Analytics, Earnings and Billing is almost empty, because the month has just begun. After midnight `seed:verify` no longer fails on an empty page of the demo center: it only lists it.
 
 **Images (Z2).** With the three `CLOUDINARY_*` values and `MEDIA_UPLOADS_ENABLED="true"` in `.env.staging`, the seed also uploads its placeholder images (two logos, four teacher photos, two covers, two student photos) — private, under `kayedu/staging/…`, never dev's folder — and `seed:verify` section 11 checks them; without them it skips both with one line. `npm run check:cloudinary` (with `KAYEDU_ENV=staging`) proves the account and the folder first, with no database. Files uploaded before Z2 are copied once with `npm run media:to-cloudinary` (dry run, then `-- --apply`; `docs/deploy-vercel.md` §5).
 
@@ -85,7 +87,9 @@ npm run e2e                          # run it ALONE: no gates, no edits at the s
 **Running it from Cairo (GO-FINAL, 26 Dec 2026).** What a full check needs today:
 - **Use a cable, not Wi-Fi.** The seed was cut off when the Wi-Fi dropped, and finished on the cable.
 - **Do not let `check:all` cross midnight in Cairo.** `check:workspaces` works out its expected dates when it starts. Run between 23:55 and 00:15 it failed 3 of its 550 lines, and passed them all when run again.
-- **`check:all` takes about 3 and a half hours**, e2e about 1 and a quarter for the read-only tests and 3 and a quarter for the `@write` ones.
+- **`check:all` takes about 10 and a half hours** (FINAL, 1 Jan 2027; 3 and a half at GO-FINAL, before 13 more prompts). Start it after midnight or early in the morning. The read-only browser tests take about 2 hours, and the ones that write 4 hours. So a full check is about 19 hours with the seed: plan two days, and one more half day for what fails.
+- **Run it alone.** At FINAL the browser tests ran beside it for the first two hours by mistake, and ten gates had to run again.
+- **From Cairo one question to the database takes about 0.3 s.** The gates measure the line first and give a transaction more time on a far one; near the database nothing changes (`docs/02-architecture.md` §5, "The gate client").
 - **Against a built app** (`next build`, then `next start`), one spec file at a time with a fresh server: 4 workers for read-only tests, 1 for `@write`. **`student.spec.ts` gets 2:** its pages ask the database 100 to 160 questions each, at about 0.1 s each from Cairo, and with 4 workers Discover runs out of time.
 - **At night the branch is closed**, so any new class or session asks for the "outside the opening hours" tick. A test that saves one must be ready for it, at any hour (`conflictTick`, `submitConfirmingConflicts` in `e2e/support/ui.ts`).
 - **Check the speed first.** `select 1` took about 0.28 s from home and 0.4 to 0.8 s from the office, both on a cable. At the office speed the menu tests and the longest writing journeys pass the 4-minute limit of a test: that is the connection, not the app.
@@ -112,7 +116,7 @@ Projects are `en-1280`, `ar-1280`, `en-375`, `ar-375` (`setup` runs first on its
 - **A gate that fails in under 5 seconds** (it died on startup) has the first error line of its output printed under its summary row, with any connection-string password masked: `↳ failed in 0.7s: PrismaClientInitializationError: Can't reach database server …`.
 - The user-leak check is unchanged, and the runner still deletes nothing: leaks come from gates that exit before their own cleanup and disappear when the gates pass.
 
-**`check:workspaces` gets 45 minutes** in `check:all` (`LONG_GATE_TIMEOUT_MIN` in `scripts/run-gates.ts`; ~27–32 minutes from Cairo, 471 checks); every other gate keeps the default 20 (`GATE_TIMEOUT_MIN`). A single gate is `npm run check:payments`, etc. `$env:GATE_TX_TRACE = "1"` makes a gate print each transaction that failed or took over a second, with its statement count and time (G1). The e2e notes of `e2e-run-conditions` still apply (alone, heap-raised dev server, a lone `/login` bounce is session expiry). Close the window, or `Remove-Item Env:KAYEDU_ENV`, when you are done — an unset `KAYEDU_ENV` means the dev `.env` again, and the guard will refuse a gate there.
+**A gate gets 45 minutes** in `check:all` (`GATE_TIMEOUT_MIN`), `check:workspaces` 90 and `check:private-students` 300 (`LONG_GATE_TIMEOUT_MIN` in `scripts/run-gates.ts`). At FINAL, from Cairo, they took 44 minutes and 2 hours 21 minutes. A single gate is `npm run check:payments`, etc. `$env:GATE_TX_TRACE = "1"` makes a gate print each transaction that failed or took over a second, with its statement count and time (G1). The e2e notes of `e2e-run-conditions` still apply (alone, heap-raised dev server, a lone `/login` bounce is session expiry). Close the window, or `Remove-Item Env:KAYEDU_ENV`, when you are done — an unset `KAYEDU_ENV` means the dev `.env` again, and the guard will refuse a gate there.
 
 **What a refusal looks like** (a gate with dev's `.env`, `KAYEDU_ENV` unset):
 

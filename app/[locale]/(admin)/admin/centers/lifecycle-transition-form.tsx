@@ -26,9 +26,11 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  */
 export function LifecycleTransitionForm({
   centerId,
+  current,
   validNext,
 }: {
   centerId: string;
+  current: CenterLifecycleState;
   validNext: readonly CenterLifecycleState[];
 }) {
   const t = useTranslations("AdminCenters");
@@ -37,6 +39,13 @@ export function LifecycleTransitionForm({
   const locale = useLocale();
   const [to, setTo] = useState<string>(validNext[0] ?? "");
   const [archiveConfirmed, setArchiveConfirmed] = useState(false);
+  // A new state starts the choice again, here and not with a `key`: that threw the "updated" answer away with the old form.
+  const [shownFor, setShownFor] = useState(current);
+  if (shownFor !== current) {
+    setShownFor(current);
+    setTo(validNext[0] ?? "");
+    setArchiveConfirmed(false);
+  }
   const [state, formAction] = useGuardedActionState(
     transitionCenterLifecycleAction,
     IDLE_ADMIN_ACTION_STATE,

@@ -60,6 +60,7 @@ import {
 } from "../lib/schedule-week.ts";
 import { classRequestPayload, readClassRequest, readSessionRequest, sessionRequestPayload } from "../lib/teacher-requests.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { isQuestion } from "./lib/counted-query.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { pageOutputs, type PageRequest } from "./lib/page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./lib/real-actions.ts";
@@ -486,7 +487,7 @@ async function questions() {
   const teacher = await member(at.id, "quiet-teacher", "TEACHER");
   const logged = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
   let asked: string[] = [];
-  logged.$on("query", (event) => void asked.push(event.query));
+  logged.$on("query", (event) => void (isQuestion(event.query) && asked.push(event.query)));
   const measure = async (requests: boolean) => {
     asked = [];
     const week = await loadWeek(at.id, { db: logged, requests });

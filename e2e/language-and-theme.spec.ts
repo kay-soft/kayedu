@@ -33,12 +33,12 @@ async function hydrated(input: Locator) {
     .toBe(true);
 }
 
-/** A running class of the seeded Downtown teacher — what an exam belongs to. */
+/** A running class of the seeded premium teacher — what an exam belongs to, and making one needs premium (BUG6). */
 async function teachersClass() {
   const db = new PrismaClient();
   try {
     return await db.classGroup.findFirstOrThrow({
-      where: { active: true, teacher: { email: ACCOUNTS.teacherDowntown.email }, center: { kind: "BRANCH" } },
+      where: { active: true, teacher: { email: ACCOUNTS.teacherPremium.email }, center: { kind: "BRANCH" } },
       select: { id: true, centerId: true },
     });
   } finally {
@@ -48,7 +48,7 @@ async function teachersClass() {
 
 test("@write the exam builder keeps every question through a language switch and back", async ({ as, appLocale }) => {
   const classGroup = await teachersClass();
-  const page = await as("teacherDowntown");
+  const page = await as("teacherPremium");
   await page.goto(`/${appLocale}/teacher/assessments/new?type=EXAM&branch=${classGroup.centerId}&class=${classGroup.id}`);
   await expectHealthy(page, appLocale);
 

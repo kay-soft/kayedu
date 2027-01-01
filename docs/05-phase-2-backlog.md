@@ -954,6 +954,16 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
+## 100. Buttons whose message may be lost with their row (FINAL)
+
+**What it is.** When a button takes its own row off the page, its message ("Removed", "Cancelled") can go with it. The work is saved; only the message is missing. FINAL proved this for Reschedule and Cancel of a private session and fixed them, with Delete beside them. These use the same older way (`useActionFeedback`) and were **read in the code only, not tried**: a student's Leave class, Cancel booking and Cancel request; a class's Remove and Block student; Staff's revoke an invitation or a branch; a teacher's revoke an invitation, remove an assistant and stop bringing students; an assistant's Leave; a family's Cancel invitation and Unlink; a student page's Cancel code and Remove parent; the approvals of a teacher's requests; Undo promotion; in a private class, remove a weekly time and remove a student.
+
+**Why deferred.** FINAL found it in its last hours. Changing some fifteen buttons on every side of the app would have needed most of the browser tests again. Nothing is lost or wrong in the data.
+
+**Depends on.** Nothing. Try each one; where the message is missing, use `useDepartingActionState` (`lib/ui/action-feedback.ts`, `docs/04` §14.2), and give its browser test a line that waits for the message.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

@@ -344,8 +344,8 @@ async function fastPast(demo: Demo): Promise<void> {
 const five = (minutes: number) => Math.round(minutes / 5) * 5;
 const DAY_END = 23 * 60 + 55;
 
-/** A finished, a running and a coming session around this minute; an end of the day leaves less room. */
-export function aroundNow(minute: number): { start: string; end: string }[] {
+/** A finished, a running and a coming session around this minute; an end of the day leaves less room, and in its first two hours nothing is finished yet (null). */
+export function aroundNow(minute: number): ({ start: string; end: string } | null)[] {
   const slots = [
     [minute - 170, minute - 80],
     [minute - 30, Math.min(minute + 65, DAY_END)],
@@ -353,7 +353,7 @@ export function aroundNow(minute: number): { start: string; end: string }[] {
   ];
   // Late in the evening the coming one is short and starts at once.
   if (slots[2][1] > DAY_END) slots[2] = [minute + 15, DAY_END];
-  return slots.map(([start, end]) => ({ start: hhmm(five(Math.max(5, start))), end: hhmm(five(end)) }));
+  return slots.map(([start, end]) => (end - Math.max(5, start) < 20 ? null : { start: hhmm(five(Math.max(5, start))), end: hhmm(five(end)) }));
 }
 
 /** Whether nobody of a class, nor its teacher, is somewhere else at that hour, at either branch. */
@@ -388,7 +388,10 @@ async function today(demo: Demo): Promise<void> {
     await ensureSession(demo, centre, extra);
     made.push({ centre, extra });
   };
-  for (const [index, branches] of plans.entries()) for (const [centre, keys] of branches) await plan(centre, keys, slots[index], index === 2 && centre === demo.maadi);
+  for (const [index, branches] of plans.entries()) {
+    const hours = slots[index];
+    if (hours) for (const [centre, keys] of branches) await plan(centre, keys, hours, index === 2 && centre === demo.maadi);
+  }
   // Each teacher the tour signs in as has something today, on a Friday too.
   for (const key of ["m-phys12", "m-arab12", "m-chem12"]) {
     const row = classOf(demo.maadi, key);

@@ -252,7 +252,11 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await choose(page, msg("Account.study.picker.grade"), /.+/);
   await page.getByRole("button", { name: msg("Onboarding.student.continue"), exact: true }).click();
   await page.getByRole("link", { name: msg("Onboarding.student.skip"), exact: true }).click();
-  await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
+  // FINAL: of Downtown only. Bright Path's own revisions fill the first page of every branch's list, and this one stood on the second.
+  const db = new PrismaClient();
+  const downtown = await db.center.findFirstOrThrow({ where: { name: SEED.downtown }, select: { id: true } }).finally(() => db.$disconnect());
+  const revisions = `/${appLocale}/student/discover?view=revisions&grade=all&system=all&branch=${downtown.id}`;
+  await page.goto(revisions);
   await expectHealthy(page, appLocale);
   // The seeded Downtown class revision is Instant: Book confirms at once.
   const card = page.locator("article[data-revision-card]", { hasText: "Physics" }).filter({ hasText: SEED.downtown }).first();
@@ -268,7 +272,7 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await page.getByRole("button", { name: msg("StudentProfile.submit"), exact: true }).click();
   // The save finishes (and the form goes) before the next page is opened.
   await expect(profileHeading).toBeHidden();
-  await page.goto(`/${appLocale}/student/discover?view=revisions&grade=all&system=all`);
+  await page.goto(revisions);
   const booked = page.locator("article[data-revision-card]", { hasText: "Physics" }).filter({ hasText: SEED.downtown }).first();
   await expect(booked.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
 });

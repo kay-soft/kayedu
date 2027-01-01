@@ -466,7 +466,8 @@ async function quick(w: FamilyWorld) {
   const midnight = word(await make({ startTime: "23:00" }));
   check("it never runs past midnight", midnight.includes("quickPastMidnight"), midnight);
 
-  const walid = await make({ ...newTeacher, startTime: "14:00" });
+  // From 00:00, so that it has begun whatever the hour of this run: a session ends only after its start.
+  const walid = await make({ ...newTeacher, startTime: "00:00" });
   const theirs = await prisma.session.findUniqueOrThrow({ where: { id: walid.newSessionId ?? "" }, include: { teacher: true } });
   const member = await prisma.membership.findFirstOrThrow({ where: { centerId: d.branch, userId: theirs.teacherId } });
   check("a new teacher by name only: an ordinary teacher with no phone, no email and no login", walid.status === "created" && member.role === "TEACHER" && member.firstNameAr === "وليد" && !member.phone && !member.email && !theirs.teacher.phone && !theirs.teacher.email && !theirs.teacher.authId, json([walid, member]));
