@@ -354,6 +354,8 @@ function meant(x: World, name: string, target: { id: string; userId: string }): 
     case "createQuickSessionAction": return { teacherMode: "existing", roomId: x.hall.id, lengthMinutes: "60", educationSystemId: "", gradeId: "", subjectId: "" };
     case "loadContactAction": return { place: { kind: "class", classGroupId: s.mine.id } };
     case "markContactedAction": return { result: "NO_ANSWER" };
+    case "previewStudentLeavingAction": return {};
+    case "removeFromClassesAction": return { enrollmentId: seat };
     case "previewStudentBulkAction": return { ids: target.id, act: "remove", classGroupId: s.mine.id, teacherUserId: "" };
     case "runStudentBulkAction": return { act: "remove", classGroupId: s.mine.id, teacherUserId: "" };
     case "previewClassCopyAction": return { target: { termId: "", startDate: "2027-09-01", endDate: "2027-12-01" }, classGroupIds: [s.mine.id] };

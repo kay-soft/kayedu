@@ -456,6 +456,14 @@ export async function presentNotifications(
         text = t("kinds.CLASS_REMOVED", { className: classGroup ? sessionDisplayName(locale, { classGroup }) : fallback, branch });
         break;
       }
+      // UP2 (D-UP2-2): one student by this branch's own record, or "some of your students".
+      case "STUDENTS_LEFT_BRANCH": {
+        const student = row.centerId && payload.studentProfileId ? subjects.studentRecords.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        text = payload.studentProfileId
+          ? t("kinds.STUDENTS_LEFT_BRANCH", { name: student ? isolate(student) : fallback, branch })
+          : t("studentsLeftBranch", { branch });
+        break;
+      }
       // BUG4 (D-BUG4-3): the entry asked for, in the reader's language — the
       // admin's names the branch too.
       case "CATALOG_REQUEST_SENT":

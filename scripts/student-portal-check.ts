@@ -89,6 +89,7 @@ import { sessionNoteReaderCases, studentSessionCases } from "./lib/bug5-cases.ts
 import { studentRoomCases } from "./lib/fix1-cases.ts";
 import { examScreenCases, examStudentPageCases } from "./lib/bug7-cases.ts";
 import { earlierSessionCases } from "./lib/up1-cases.ts";
+import { listedPageCases } from "./lib/up2-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -2555,6 +2556,7 @@ G1 — the centre's day at 00:30 Cairo`);
   await teacherProfileCases(prisma, check);
   await studentSessionCases(prisma, check);
   await earlierSessionCases(prisma, check);
+  await listedPageCases(prisma, check);
   await studentRoomCases(prisma, check);
   sessionNoteReaderCases(check);
   await examStudentPageCases(prisma, check);

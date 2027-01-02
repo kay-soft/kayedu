@@ -25,6 +25,8 @@ export type ClassCardProps = {
   href?: string;
   subjectName: string | null;
   branchName: string;
+  /** UP2 — the branch's page; none on that page itself. A link above the card's own, like the teacher's. */
+  branchHref?: string | null;
   teacherName: string;
   /**
    * Y16 (D-Y16) — the teacher's profile (or their page at this branch when the
@@ -67,6 +69,7 @@ export async function ClassCard({
   href,
   subjectName,
   branchName,
+  branchHref,
   teacherName,
   teacherHref,
   imageUrl,
@@ -139,7 +142,7 @@ export async function ClassCard({
             ) : (
               <p className="break-words text-sm font-semibold text-text-primary">{title}</p>
             )}
-            <p className="break-words text-xs text-text-muted">{branchName}</p>
+            <CardBranchName name={branchName} href={branchHref} />
             {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
           </div>
           <Badge variant={badge.variant} className="shrink-0">
@@ -199,6 +202,21 @@ export async function ClassCard({
         <div className="relative z-10">{action}</div>
       </div>
     </article>
+  );
+}
+
+/** UP2 (D-UP2-5) — a card's branch: a link of its own wherever it is not the page being read. */
+export function CardBranchName({ name, href }: { name: string; href?: string | null }) {
+  if (!href) return <p className="break-words text-xs text-text-muted">{name}</p>;
+  return (
+    <p className="text-xs">
+      <Link
+        href={href}
+        className="relative z-10 inline-flex min-h-11 max-w-full items-center rounded-sm break-words text-text-muted underline-offset-4 focus-ring hover:text-text-primary hover:underline md:min-h-0"
+      >
+        {name}
+      </Link>
+    </p>
   );
 }
 

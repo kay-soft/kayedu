@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { centerShell } from "@/app/[locale]/(center)/center-shell";
-import { loadContactAction, markContactedAction } from "@/app/[locale]/(center)/contact-actions";
+import { loadContactAction, markContactedAction, removeFromClassesAction } from "@/app/[locale]/(center)/contact-actions";
 import { CenterNumberProvider } from "@/components/center/center-number";
 import { ContactWindowProvider } from "@/components/student-contact/contact-window";
 import { AppShell } from "@/components/shell/app-shell";
@@ -27,7 +27,7 @@ export default async function CenterLayout({
     <AreaMessages area="center">
       <AppShell {...frame.props}>
         {/* ADD3: the one Contact window of these pages. It is asked for on a press; nothing is loaded for it. */}
-        <ContactWindowProvider load={loadContactAction} mark={canMark ? markContactedAction : undefined} studentsPath={ROUTES.centerStudents}>
+        <ContactWindowProvider load={loadContactAction} mark={canMark ? markContactedAction : undefined} remove={removeFromClassesAction} studentsPath={ROUTES.centerStudents}>
           {/* ADD7: the one window that asks for a number after staff enrol a teacher's private student with another teacher. */}
           <CenterNumberProvider>
             {frame.lead}

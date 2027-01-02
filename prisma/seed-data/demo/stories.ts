@@ -17,6 +17,7 @@ import { sellWorkbook } from "../../../lib/db/workbooks.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../../../lib/db/session-lifecycle.ts";
 import { issueStaffInvitation } from "../../../lib/db/staff-membership.ts";
 import { markContacted } from "../../../lib/db/student-contact.ts";
+import { deactivateStudents } from "../../../lib/db/student-leaving.ts";
 import { writeStudentRecord } from "../../../lib/db/student-writes.ts";
 import { addStudentToOwnPlace } from "../../../lib/db/teacher-students.ts";
 import { saveTeacherPublicProfile } from "../../../lib/db/teacher-profiles.ts";
@@ -117,8 +118,9 @@ async function followUp(demo: Demo): Promise<void> {
     const before = [...(adam ? [adam] : []), ...(jana ? [jana] : []), ...rows.slice(0, 6).map((row) => row.studentProfileId)];
     for (const [index, studentProfileId] of [...new Set(before)].entries()) {
       for (const [step, days] of [[0, 26], [1, 17]] as const) {
-        const result = results[(index + step) % 4];
-        must("contacted", await markContacted(prisma, { centerId: centre.id, studentProfileId, result, note: NOTES[result][index % 2], actorUserId: step ? centre.managerId : centre.receptionistId, now: at(daysAgo(demo, days + (index % 3)), "19:10", index * 6) }));
+        // The tour's Adam did not answer twice, so the row says so (UP2).
+        const result = studentProfileId === adam ? "NO_ANSWER" : results[(index + step) % 4];
+        must("contacted", await markContacted(prisma, { centerId: centre.id, studentProfileId, result, note: NOTES[result][(index + step) % 2], actorUserId: step ? centre.managerId : centre.receptionistId, now: at(daysAgo(demo, days + (index % 3)), "19:10", index * 6) }));
       }
     }
     for (const [index, row] of called.entries()) {
@@ -176,10 +178,9 @@ async function joining(demo: Demo): Promise<void> {
 async function leftAndBlocked(demo: Demo): Promise<void> {
   const { prisma } = demo;
   for (const centre of [demo.maadi, demo.heliopolis]) {
-    // Four of those who stopped coming are not active any more, and left their classes.
+    // Four of those who stopped coming are not active any more: out of everything here, and their teachers were told (UP2).
     const gone = centre.students.filter((student) => student.habit === "gone").slice(0, centre.def.key === "maadi" ? 4 : 2).map((student) => student.profileId);
-    await prisma.enrollment.updateMany({ where: { centerId: centre.id, studentProfileId: { in: gone }, status: "ACTIVE" }, data: { status: "REMOVED" } });
-    await prisma.studentProfile.updateMany({ where: { centerId: centre.id, id: { in: gone }, active: true }, data: { active: false } });
+    await prisma.$transaction((tx) => deactivateStudents(tx, { centerId: centre.id, actorUserId: centre.managerId, ids: gone, now: new Date(demo.anchor.getTime() - 3 * HOUR) }), WRITE_TRANSACTION_OPTIONS);
   }
   const centre = demo.maadi;
   if ((await prisma.studentBlock.count({ where: { centerId: centre.id } })) > 0) return;

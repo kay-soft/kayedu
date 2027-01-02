@@ -146,7 +146,7 @@ Cleaned at the end (22:19): the clean-up tools find no test account, session or 
 |---|---|---|---|---|
 | TIDY | Nineteen finished prompts, logs and reports, five unused pictures and 6.1 GB of old test output are gone; what was open in them is in the backlog | None | None | done, 2 January 2027 |
 | UP1 | Every button says its answer where the person is; the branch's own order of payment methods; the past 7 days and Earlier sessions; the guardian's consent, the under-15 question and the switch for assistants are gone | `20270116090000_up1_small_changes`, on staging and dev | Four, all from the prompt's OLD → NEW (UP1's section) | done, 2 January 2027; the browser tests wait for CHECK |
-| UP2 | | | | |
+| UP2 | The class list at the desk; deactivating takes a student out of everything at the branch; deleting says first what will happen; removing from classes after a call; filters on Discover and Explore; Find a free time as its own window | `20270117090000_up2_students_left_notice`, on staging and dev | None; four others changed (UP2's section) | done, 2 January 2027; the browser tests wait for CHECK |
 | UP3 | | | | |
 | UP4 | | | | |
 | UP5 | | | | |
@@ -304,3 +304,87 @@ Only how the code is written moved, and the check is as strict: `check:workspace
 4. Settings → Payment methods: move InstaPay up. Reception, Refund, Add expense and Sell a workbook all start on it.
 5. As a student and as a parent: Schedule shows 7 days back, then **Earlier sessions**, month by month.
 6. Account as a new student shows **Join as an assistant** and **Join as premium**.
+
+---
+
+## UP2 — The desk, leaving and deleting, the contact window, Discover, free times (2 January 2027)
+
+| Item | Status | What to look at |
+|---|---|---|
+| 1. The class list at the desk | done | Reception → **Start attending**: the people are under the scan field |
+| 2. Deactivating takes a student out of everything at this branch | done | A student's page, and Students → select several |
+| 3. Deleting says first what will happen | done | A student's page and a teacher's page, the card at the bottom |
+| 4. The contact window | done | Follow up → **Contact** → **Will not come** |
+| 5. Discover and Explore | done | A branch's page and a teacher's page, signed in and not |
+| 6. Find a free time | done | Schedule → **Find a free time** |
+
+### What deactivating did before (item 2)
+
+| | Before | Now |
+|---|---|---|
+| One student | Only `active = false`. No audit row | `deactivateStudents` (`lib/db/student-leaving.ts`), one transaction |
+| Many | The same, with a `student.deactivate` audit row | The same function |
+| Places in classes, upcoming bookings, waiting requests | All stayed, both ways | Ended, cancelled, declined |
+
+### Decisions
+
+D-UP2-1 to -6, in full in `docs/00` §5.1. Mine, and worth a look:
+
+- **Whoever was deactivated before UP2 keeps the places they had.** Nothing old was changed. Staff remove them from a class, or activate and deactivate them again.
+- **A deactivated student cannot be checked in.** The desk asks again on the locked record, so it holds when two people work at the same moment.
+- **Each teacher gets one notice; whoever pressed is not told.** A place in a finished class ends without a word.
+- **A teacher is also held by settlements and workbooks**, and the page says which and how many.
+- **If something is recorded after the page was drawn,** Delete refuses, changes nothing, and says why.
+- **The last contact's note is now on the Follow up row**, as the prompt's own example shows. The same people could already read it on the student's page.
+- **The filters of a branch and of a teacher only take away** from what the listing rules let the page read. So an unlisted branch can be neither offered nor shown.
+- **Find a free time:** morning is until 12, afternoon until 5, evening after. **Copy** copies what is on the screen.
+
+### Migration
+
+None was expected; there is one. `20270117090000_up2_students_left_notice` adds one value to the list of notices, for the teacher's "left your classes". It changes no row. On staging and on dev; `check:rls` passes on both, and neither differs from the schema. **Production needs it before the code.**
+
+### Checks run
+
+- `tsc`, `prisma validate`, `npm run build`: pass. `eslint`: no error; the same three warnings as before.
+- `check:messages`, `check:design`, `check:rtl`, `check:audit-retention`, `check:gate-fixtures`: pass.
+- **On throwaway local databases, all pass.** The 15 named: `reception` 143, `people` 336, `private-students` 293, `enrollment` 177, `follow-up` 126, `required` 111, `payments` 150, `student-portal` 383, `public` 179, `teacher-portal` 164, `notifications` 362, `filters` 46, `isolation` 95, `permissions` 256, `schedule` 107.
+- And six more that read the changed code: `security` 118, `fast-attendance` 48, `session-lifecycle` 196, `approvals` 244, `workspaces` 610, `parent` 277.
+
+**The cases the prompt asked for** (`scripts/lib/up2-cases.ts`), all pass:
+
+| Case | Where |
+|---|---|
+| Two people press the same row: one attendance, one payment | `check:reception` |
+| Deactivated while the desk checks them in, 4 times at the same moment | `check:people` |
+| Deactivated at one branch, active at another | `check:people` |
+| Delete pressed when a payment arrives, 4 times | `check:people` |
+| Removing from two classes when one has just ended | `check:follow-up` |
+| A contact without the right to manage classes | `check:follow-up` |
+| A filter never shows an unlisted branch | `check:filters`, `check:student-portal` |
+
+### Written, not run
+
+- **Browser tests:** `e2e/schedule.spec.ts` now expects the finder as a window on every screen. The new screens have no browser test of their own, and nobody has looked at them in a browser yet.
+- **Seed:** the demo's inactive students leave their classes the new way, and Adam Rizk did not answer twice. "Demo tour" has the lines, and `seed:verify` two new checks. Neither the seed nor these two checks were run. Staging and dev show it after their next wipe and seed.
+
+### Assertions changed
+
+| Where | OLD | NEW | By |
+|---|---|---|---|
+| `check:follow-up` | "Stopped" names the classes, and removes nobody | Every answer but Will come offers the classes, to whoever may manage them; others see nothing | The prompt's OLD → NEW |
+| `check:follow-up` | A Follow up row carries no note | It carries the last contact's note; still never a phone | Item 4's own example |
+| `scripts/lib/add7-cases.ts` | What Delete for many plans, exactly | The same, and what each student leaves | Item 3 |
+| `check:reception` | The desk's code has no router at all | It never goes to another page; it may refresh its own list | How the code is read |
+
+None is about money, permissions, keeping branches apart or the audit trail.
+
+### Please check by hand
+
+1. **Reception, on a computer with the scanner:** Start attending, scan three cards one after the other. The scan field is ready after each, and the count goes up.
+2. **Reception, on a phone:** filter the list, press a name, take the payment. They move to the end with Present or Late.
+3. Deactivate a student who is in two classes. The window names them first; the teacher has one notice. Activate again: the classes do not come back.
+4. Students → select several, some with history → **Delete**. The window has the number of each kind.
+5. A student with payments, then a teacher with sessions: the card says why they cannot be deleted, and the button is **Deactivate**.
+6. Follow up → **Contact** → **Will not come** → tick one class → **Remove from 1 class**. Then look at a row that was contacted before.
+7. Discover and Explore, in English and Arabic: press a branch's name on a class; filter inside a branch; open a teacher's page.
+8. Schedule → **Find a free time**, on a phone and a computer, light and dark: jump to a day, press a time, close New session. The results are as they were.

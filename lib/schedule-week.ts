@@ -524,6 +524,44 @@ export function findFreeTimes(week: ScheduleWeek, clock: ScheduleClock, question
   });
 }
 
+/** How long a stretch is, in minutes; the last minute of the day is the end of it. */
+export const minutesOf = (slot: TimeRange): number =>
+  (slot.endTime === END_OF_DAY ? DAY_MINUTES : parseTimeToMinutes(slot.endTime)) - parseTimeToMinutes(slot.startTime);
+
+export const DAY_PARTS = ["morning", "afternoon", "evening"] as const;
+export type DayPart = (typeof DAY_PARTS)[number];
+/** Noon and five in the afternoon. */
+const PART_HOURS: Record<DayPart, TimeRange> = {
+  morning: { startTime: "00:00", endTime: "12:00" },
+  afternoon: { startTime: "12:00", endTime: "17:00" },
+  evening: { startTime: "17:00", endTime: END_OF_DAY },
+};
+
+/**
+ * UP2 (D-UP2-6): the same free times, seen through a part of the day and one
+ * room. A stretch is cut to the part asked for and kept while the session still
+ * fits in it, so "evening" on a room free from 2 PM is offered from 5 PM. It
+ * only takes away: what is free is `freeGaps`' answer.
+ */
+export function narrowFreeDays(
+  days: readonly FreeDay[],
+  { minutes, part, roomId }: { minutes: number; part: DayPart | null; roomId: string | null },
+): FreeDay[] {
+  const within = part ? PART_HOURS[part] : null;
+  return days.flatMap(({ day, times }) => {
+    const kept = groupTimes(
+      times.flatMap(({ sets, startTime, endTime }) => {
+        const slot = within
+          ? { startTime: startTime > within.startTime ? startTime : within.startTime, endTime: endTime < within.endTime ? endTime : within.endTime }
+          : { startTime, endTime };
+        if (slot.startTime >= slot.endTime || minutesOf(slot) < minutes) return [];
+        return sets.filter((set) => roomId === null || set.roomIds.includes(roomId)).map((set) => ({ ...slot, set }));
+      }),
+    );
+    return kept.length > 0 ? [{ day, times: kept }] : [];
+  });
+}
+
 /** One line of the text to send: a time, and the most seats free all through it (null = no limit set). */
 export type FreeLine = TimeRange & { seats: number | null };
 

@@ -16,16 +16,15 @@ const TEACHER = { en: /Yasser Abdelrahman/, ar: /ياسر عبد الرحمن/ }
 
 test("@write Schedule: a manager finds a free time on another day and creates the session from it", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
-  const phone = (page.viewportSize()?.width ?? 1280) < 1280;
   const title = `${uniqueTag()} Found on Schedule`;
 
   await page.goto(`/${appLocale}/schedule`);
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("heading", { level: 1, name: msg("Schedule.title"), exact: true })).toBeVisible();
 
-  // Beside the week on a desk; below `xl` it is a sheet.
-  if (phone) await page.getByRole("button", { name: msg("Schedule.find.title"), exact: true }).click();
-  const finder = phone ? openDialog(page) : page.getByRole("complementary", { name: msg("Schedule.find.title"), exact: true });
+  // UP2: a window of its own on every screen, opened by the button at the top.
+  await page.getByRole("button", { name: msg("Schedule.find.title"), exact: true }).click();
+  const finder = openDialog(page);
   // A seeded teacher with no login, as in the manager's journey: nobody else's test gives them a session.
   await choose(finder, msg("Schedule.find.whichTeacher"), TEACHER[appLocale]);
 

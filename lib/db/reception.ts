@@ -1,9 +1,10 @@
-import type { AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn, SessionStatus } from "@prisma/client";
+import type { AssessmentType, AttendanceStatus, Prisma, PrismaClient, SessionKind as SessionKindColumn, SessionStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:reception` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
 // The Prisma client is injected for the same reason.
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
+import { expectedAt } from "../expected-at.ts";
 import { dateKey, sessionOpenDay, todayInTimezone, zonedClock } from "../scheduling.ts";
 import { effectiveCapacity, effectiveRoomIds } from "../rooms.ts";
 import { isOptionalSession } from "../session-kinds.ts";
@@ -28,7 +29,8 @@ import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { inIdOrder, studentMatches } from "./people-search.ts";
 import { privateLabels } from "./private-label.ts";
-import { localDisplayName } from "../person-name.ts";
+import { notLetInAt } from "./required-entry.ts";
+import { localDisplayName, localPersonName, otherLanguageName } from "../person-name.ts";
 import { studentFacts, studentFactsInclude, type StudentFacts } from "../student-facts.ts";
 
 /**
@@ -527,6 +529,120 @@ export async function openSessionsForStudent(
     // Y8 — the sessions whose class the student is in: no "Enrol in the class" choice there.
     enrolledIds: enrolled.map((row) => row.id),
   };
+}
+
+// ── The people of the selected session ──────────────────────────────────────
+
+export type DeskPerson = {
+  studentProfileId: string;
+  name: string;
+  /** The name in the other language: found by, never shown. */
+  altName: string;
+  code: string;
+  /** How they belong here: enrolled in the class, booked this session, or neither. */
+  as: "enrolled" | "booked" | "dropIn";
+  /** PRESENT or LATE once they are in; null while they have not arrived. */
+  arrived: "PRESENT" | "LATE" | null;
+  /** ADD6: whose private student. The branch has no number for them. */
+  privateOf: string[] | null;
+  /** ADD5: came, and was not let in. */
+  notLetIn: AssessmentType | null;
+};
+
+export type DeskPeople = {
+  /** Not arrived first, then whoever is in; each by name. */
+  people: DeskPerson[];
+  arrived: number;
+  /** ADD8: who is in by a name alone. They are nobody's row in this list. */
+  fastNames: number;
+};
+
+/**
+ * UP2 (D-UP2-1): who the session being attended is for, as its own page lists
+ * them: expected by enrolment (`expectedAt`), booked, or already on its list.
+ * It reads only; a press on a row opens the confirm panel a scan opens. The
+ * number of questions is fixed, whatever the size of the class. A deactivated
+ * student who did not come is left out: nobody can check them in.
+ */
+export async function loadDeskPeople(
+  db: Db,
+  params: {
+    centerId: string;
+    session: { id: string; classGroupId: string | null; date: Date; startTime: string; timezone: string | null };
+    timeZone: string;
+    locale: string;
+  },
+): Promise<DeskPeople> {
+  const { centerId, session, locale } = params;
+  const [enrolments, attendees, bookings, notLetIn] = await Promise.all([
+    session.classGroupId
+      ? db.enrollment.findMany({
+          where: { centerId, classGroupId: session.classGroupId, status: "ACTIVE" },
+          select: { studentProfileId: true, status: true, activeSince: true },
+        })
+      : [],
+    db.sessionAttendee.findMany({
+      where: { centerId, sessionId: session.id },
+      select: { studentProfileId: true, attendanceStatus: true },
+    }),
+    db.sessionBooking.findMany({
+      where: { centerId, sessionId: session.id, status: "CONFIRMED" },
+      select: { studentId: true },
+    }),
+    notLetInAt(db, centerId, session.id),
+  ]);
+
+  const zone = session.timezone ?? params.timeZone;
+  const enrolled = new Set(enrolments.map((row) => row.studentProfileId));
+  const expected = enrolments.filter((row) => expectedAt(row, session, zone)).map((row) => row.studentProfileId);
+  const statusOf = new Map(attendees.flatMap((row) => (row.studentProfileId ? [[row.studentProfileId, row.attendanceStatus] as const] : [])));
+  const bookedUsers = new Set(bookings.map((row) => row.studentId));
+  const fastNames = attendees.filter((row) => !row.studentProfileId && PRESENT_OR_LATE.includes(row.attendanceStatus)).length;
+
+  const ids = [...new Set([...expected, ...statusOf.keys()])];
+  if (ids.length === 0 && bookedUsers.size === 0) return { people: [], arrived: 0, fastNames };
+  const rows = await db.studentProfile.findMany({
+    where: { centerId, OR: [{ id: { in: ids } }, { userId: { in: [...bookedUsers] } }] },
+    select: {
+      id: true,
+      userId: true,
+      studentCode: true,
+      active: true,
+      privateAt: true,
+      firstName: true,
+      lastName: true,
+      firstNameAr: true,
+      lastNameAr: true,
+      user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+    },
+  });
+  const labels = await privateLabels(db, centerId, rows, locale);
+
+  const people = rows.flatMap((row): DeskPerson[] => {
+    const status = statusOf.get(row.id);
+    const arrived = status === "PRESENT" || status === "LATE" ? status : null;
+    if (!arrived && !row.active) return [];
+    return [
+      {
+        studentProfileId: row.id,
+        name: localDisplayName(row, row.user, locale),
+        altName: otherLanguageName(localPersonName(row, row.user), locale),
+        code: row.studentCode,
+        as: enrolled.has(row.id) ? "enrolled" : bookedUsers.has(row.userId) ? "booked" : "dropIn",
+        arrived,
+        privateOf: labels.get(row.id)?.teachers ?? null,
+        notLetIn: arrived ? null : (notLetIn.get(row.id) ?? null),
+      },
+    ];
+  });
+  const byName = new Intl.Collator(locale);
+  people.sort(
+    (a, b) =>
+      Number(a.arrived !== null) - Number(b.arrived !== null) ||
+      byName.compare(a.name, b.name) ||
+      a.code.localeCompare(b.code),
+  );
+  return { people, arrived: people.filter((person) => person.arrived !== null).length, fastNames };
 }
 
 // ── Recent check-ins on the selected session ────────────────────────────────

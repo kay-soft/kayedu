@@ -44,6 +44,7 @@ import { pageOutputs, type PageRequest } from "./lib/page-output.ts";
 import { closeRealActions, form, realActions, signIn } from "./lib/real-actions.ts";
 import { sameJson } from "./lib/same-json.ts";
 import { readSource } from "./lib/source.ts";
+import { outOfClassesCases } from "./lib/up2-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -295,7 +296,7 @@ async function list(w: FamilyWorld) {
     markContacted(prisma, { centerId, studentProfileId: record.id, result, note, actorUserId: s.manager.id, now: when });
   check("one press, with a result and a note", (await mark(sara, "STOPPED", "  Secretnote: moved to Giza  ")).ok && sameJson((await listContacts(prisma, s.at.id, sara.id)).map((row) => [row.result, row.note, row.contactedBy]), [["STOPPED", "Secretnote: moved to Giza", s.manager.id]]));
   check("the student leaves the list, the others stay", sameJson(say(await rows()), ["Yara away:28+absent:3", "Homer homework:2"]));
-  check("…and nothing else changed: 'Stopped' removes nobody", before === json(await prisma.enrollment.findMany({ where: { centerId: s.at.id }, orderBy: { id: "asc" } })) + json(await prisma.sessionAttendee.findMany({ where: { centerId: s.at.id }, orderBy: { id: "asc" } })));
+  check("…and nothing else changed: 'Will not come' removes nobody", before === json(await prisma.enrollment.findMany({ where: { centerId: s.at.id }, orderBy: { id: "asc" } })) + json(await prisma.sessionAttendee.findMany({ where: { centerId: s.at.id }, orderBy: { id: "asc" } })));
   const [again, , both] = await Promise.all([mark(sara, "STOPPED", "Secretnote: moved to Giza", at(0, 12, 0)), null, mark(sara, "STOPPED", "Secretnote: moved to Giza", at(0, 12, 0))]);
   check("the same press sent again is one contact", again.ok && both.ok && (await listContacts(prisma, s.at.id, sara.id)).length === 1);
   check("a note of 301 characters is refused, and by the database too", !(await mark(sara, "OTHER", "x".repeat(301))).ok && (await prisma.studentContact.create({ data: { centerId: s.at.id, studentProfileId: sara.id, result: "OTHER", note: "x".repeat(301), contactedBy: s.manager.id } }).then(() => false, () => true)));
@@ -401,7 +402,7 @@ async function windowCases(w: FamilyWorld) {
 // ── 6. Who ──────────────────────────────────────────────────────────────────
 
 type Answer = { card?: { numbers: { phone: string }[]; parentUsesApp: boolean; messages: { text: { parent: { en: string } } }[] }; error?: string };
-type CenterActions = { loadContactAction: (input: ContactCardInput) => Promise<Answer>; markContactedAction: (state: object, data: FormData) => Promise<{ status?: string; error?: string; stopped?: { classes: { id: string }[] } }> };
+type CenterActions = { loadContactAction: (input: ContactCardInput) => Promise<Answer>; markContactedAction: (state: object, data: FormData) => Promise<{ status?: string; error?: string; classes?: { name: string }[] }> };
 type WorkspaceActions = { loadWorkspaceContactAction: (workspaceId: string, input: ContactCardInput) => Promise<Answer> };
 
 const PHONE = { parent: "+201098765431", alt: "+201098765432", student: "+201098765433" };
@@ -423,7 +424,7 @@ async function who(w: FamilyWorld) {
   };
   const mark = async (user: { id: string }, result: string, note = "", centerId = s.at.id) => {
     signIn(user.id, centerId);
-    return markContactedAction({}, form({ locale: "en", studentProfileId: sara.id, result, note })).catch((error: Error) => ({ error: error.message, status: undefined, stopped: undefined }));
+    return markContactedAction({}, form({ locale: "en", studentProfileId: sara.id, result, note })).catch((error: Error) => ({ error: error.message, status: undefined, classes: undefined }));
   };
 
   check("an Owner, a Manager and a Receptionist open it", sameJson([await load(s.owner), await load(s.manager), await load(desk)], ["card 3", "card 3", "card 3"]));
@@ -434,9 +435,10 @@ async function who(w: FamilyWorld) {
 
   check("a Receptionist marks her; a teacher, an Accountant and another branch do not", sameJson([(await mark(desk, "WILL_COME")).status, (await mark(s.teacher, "OTHER")).status, (await mark(books, "OTHER")).status, (await mark(far.manager, "OTHER", "", far.at.id)).status], ["contacted", undefined, undefined, undefined]) && (await listContacts(prisma, s.at.id, sara.id)).length === 1);
   const stopped = await mark(s.manager, "STOPPED", "Secretnote");
-  check("'Stopped' offers the class she is still in, and removes nobody", sameJson(stopped.stopped?.classes.map((row) => row.id), [s.mine.id]) && (await prisma.enrollment.count({ where: { studentProfileId: sara.id, status: "ACTIVE" } })) === 1);
+  // UP2 (D-UP2-4), OLD -> NEW given: every answer but "Will come" offers her classes, to whoever may manage classes.
+  check("'Will not come' offers the class she is still in, and removes nobody", stopped.classes?.length === 1 && (await prisma.enrollment.count({ where: { studentProfileId: sara.id, status: "ACTIVE" } })) === 1);
   await s.allow("RECEPTIONIST", "class.manage", false);
-  check("…to somebody who may not manage classes it names none", sameJson((await mark(desk, "STOPPED", "again")).stopped, { classes: [] }));
+  check("…to somebody who may not manage classes it names none", sameJson(await mark(desk, "STOPPED", "again"), { status: "contacted" }));
   check("a result that is not one, or a note that is too long, writes nothing", (await mark(desk, "PAID")).error === "notFound" && (await mark(desk, "OTHER", "x".repeat(301))).error === "tooLong");
   await s.allow("MANAGER", "student.followUp", false);
   check("switched off for a Manager: no contact is written, and the numbers stay with the right that shows them today", (await mark(s.manager, "OTHER")).error === "forbidden" && (await load(s.manager)) === "card 3");
@@ -585,7 +587,8 @@ async function pages(w: FamilyWorld) {
   const text = (row: { locale: "en" | "ar" }, en: string, ar: string) => (row.locale === "en" ? en : ar);
 
   check("the list opens for a Receptionist: Lina, why, and the last contact, with both buttons", every("list", (row) => row.output.includes("Lina") && !row.output.includes("Mona") && row.output.includes(text(row, "Absent 2 times in a row", "غياب مرتين متتاليتين")) && row.output.includes(text(row, "No answer", "لا رد")) && row.output.includes("contact-button.tsx") && row.output.includes("ContactedButton")), stops("list"));
-  check("no phone is on it or in what it sends, and no note", every("list", (row) => !PHONES_LEAK.test(row.output) && !row.output.includes("Secretnote")));
+  // UP2 (D-UP2-4): the row says what was tried before, with the note; still never a phone.
+  check("no phone is on it or in what it sends; the note of the last contact is", every("list", (row) => !PHONES_LEAK.test(row.output) && row.output.includes("Secretnote")));
   check("a filter that nobody matches says so", every("list homework", (row) => !row.output.includes("Lina") && row.output.includes(text(row, "Nobody on the list matches these filters", "لا أحد في القائمة يطابق هذه التصفية"))));
   check("an Accountant does not open it, and their Dashboard says nothing about it", of("list books").every((row) => row.stopped.some((why) => why.startsWith("redirect"))) && every("dashboard books", (row) => !row.output.includes(ROUTES.centerFollowUp)), stops("list books", "dashboard books"));
   check("the Dashboard says how many", every("dashboard", (row) => row.output.includes(text(row, "1 student to follow up", "طالب واحد يحتاج إلى متابعة")) && row.output.includes(ROUTES.centerFollowUp)), stops("dashboard"));
@@ -679,6 +682,7 @@ try {
       await part(w).catch((error: unknown) => check(`${part.name} ran to its end`, false, error instanceof Error ? (error.stack ?? "") : String(error)));
     }
   });
+  await outOfClassesCases(prisma, check);
 } catch (error) {
   failures += 1;
   console.error(error);

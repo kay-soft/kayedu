@@ -653,8 +653,8 @@
       "alreadyTeacher": "They already teach at this branch.",
       "alreadyStudent": "They are already registered as a student at this branch.",
       "alreadyBlocked": "This student is already on that teacher's block-list.",
-      "teacherInUse": "This teacher still has classes or sessions here, so they cannot be deleted. Deactivate them instead.",
-      "studentInUse": "This student has history at this branch, such as attendance, a booking, a payment, a workbook, homework or an exam, so they cannot be deleted. Deactivate them instead.",
+      "teacherInUse": "Something at this branch now belongs to this teacher, so they were not deleted. Nothing was changed. You can deactivate them instead.",
+      "studentInUse": "Something was recorded for this student in the meantime, so they were not deleted. Nothing was changed. You can deactivate them instead.",
       "noStudentsToPromote": "No active students are in that grade.",
       "photoMissing": "Choose a photo first.",
       "photoType": "Photos must be PNG, JPEG or WebP.",
@@ -691,7 +691,8 @@
       "givenRequired": "Confirm that the student or the parent gave you this.",
       "contactThere": "This student has a contact at your branch already. Refresh the page to see it.",
       "contactMissing": "Add a phone or an email, the student's or a parent's.",
-      "samePersonGone": "This student's record was changed meanwhile. Send the form again."
+      "samePersonGone": "This student's record was changed meanwhile. Send the form again.",
+      "studentInactive": "This student is deactivated at this branch. Activate them first."
     },
     "listFilters": {
       "open": "Filters",
@@ -750,7 +751,6 @@
     "classesTitle": "Classes",
     "classesDescription": "The classes this teacher carries at this branch.",
     "classesEmpty": "No classes assigned to this teacher yet.",
-    "deleteConfirm": "This removes them from this branch. It cannot be undone.",
     "fields": {},
     "rating": {
       "title": "Rating",
@@ -791,8 +791,7 @@
     },
     "settingsTitle": "Branch settings",
     "danger": {
-      "title": "Delete this teacher",
-      "description": "Removes the teacher from this branch. A teacher who already has classes or sessions cannot be deleted."
+      "title": "Delete this teacher"
     },
     "deactivateConfirm": {
       "title": "Deactivate {name}?",
@@ -888,7 +887,6 @@
     "backToList": "All students",
     "profileTitle": "Student record",
     "profileDescription": "The person's own details, then everything this branch owns.",
-    "deleteConfirm": "This removes them from this branch. It cannot be undone.",
     "parentTitle": "Parent & guardian",
     "parentDescription": "Who this branch calls.",
     "fields": {
@@ -1007,13 +1005,12 @@
       "parentHint": "Who this branch calls. All optional."
     },
     "danger": {
-      "title": "Delete this student",
-      "description": "Removes the student from this branch. A student with any history here, such as attendance, a booking, a payment, a workbook, homework or an exam, cannot be deleted, only deactivated."
+      "title": "Delete this student"
     },
     "subtitleFiltered": "{count, plural, =0 {No students match “{query}”.} one {# student matches “{query}”.} other {# students match “{query}”.}}",
     "deactivateConfirm": {
       "title": "Deactivate {name}?",
-      "body": "They leave this branch’s active lists. Their history is kept, and you can activate them again."
+      "body": "They leave this branch’s active lists. You can activate them again."
     },
     "filtersLabel": "Filters",
     "gradeDiffersChip": "Grade differs from account",
@@ -1089,7 +1086,9 @@
         "kept": "{count, plural, one {# has history here, so is only deactivated.} other {# have history here, so are only deactivated.}}",
         "unchanged": "{count, plural, one {Nothing changes for #: it is done already.} other {Nothing changes for #: it is done already.}}",
         "staysElsewhere": "{count, plural, one {# is also in another teacher’s class, and stays there:} other {# are also in another teacher’s class, and stay there:}}",
-        "alsoElsewhere": "{count, plural, one {# is also in another teacher’s class, and leaves it too:} other {# are also in another teacher’s class, and leave it too:}}"
+        "alsoElsewhere": "{count, plural, one {# is also in another teacher’s class, and leaves it too:} other {# are also in another teacher’s class, and leave it too:}}",
+        "leaves": "Together they leave {classes, plural, one {# place in a class} other {# places in classes}} and {sessions, plural, one {# booked session} other {# booked sessions}}.{requests, plural, =0 {} one { # waiting request is declined.} other { # waiting requests are declined.}}",
+        "notBack": "Activating them again does not put them back in their classes. Other branches are not touched."
       },
       "done": "Done. {removed, plural, =0 {} one {Removed from the class: #. } other {Removed from the class: #. }}{deactivated, plural, =0 {} other {Deactivated: #. }}{deleted, plural, =0 {} other {Deleted: #.}}",
       "errors": {
@@ -1388,7 +1387,8 @@
       "staffMember": "They hold another role at this branch.",
       "privilegedPerson": "That account can't be added as a teacher.",
       "rateLimited": "Too many attempts. Try again later.",
-      "systemRequired": "Choose an education system."
+      "systemRequired": "Choose an education system.",
+      "studentInactive": "This student is deactivated at this branch. Activate them first."
     },
     "emptyHint": "A class pairs a teacher, a subject, a period and a weekly schedule. Add the first one and its sessions are created for the whole period.",
     "noMatchesHint": "Clear a filter to see the rest of this branch's classes.",
@@ -1890,7 +1890,7 @@
       "alreadyCheckedIn": "This student is already checked in to this session.",
       "classInactive": "This class is deactivated. Reactivate it before enrolling students.",
       "sessionUnavailable": "This session has started, ended or been cancelled, so it can't be booked any more.",
-      "studentInactive": "This student is deactivated at this branch.",
+      "studentInactive": "This student is deactivated at this branch. Activate them first.",
       "noClass": "A one-time session has no class to enroll in.",
       "oneOffNotToday": "Students are added to a one-time session on its day, at check-in.",
       "gradeMismatch": "Check the student's grade and education system first.",
@@ -2176,7 +2176,7 @@
     },
     "find": {
       "title": "Find a free time",
-      "hint": "The free times from now until a week from today.",
+      "hint": "From now until a week from today. Press a time to add a session there.",
       "close": "Close",
       "howLong": "How long?",
       "howMany": "How many students?",
@@ -2194,12 +2194,27 @@
       "noneHint": "Try a shorter session, fewer students or another teacher.",
       "paused": "No sessions can be added while the branch is paused.",
       "addHere": "Add a session",
-      "moreRooms": "{count, plural, other {{formatted} more}}"
+      "moreRooms": "{count, plural, other {{formatted} more}}",
+      "days": "Jump to a day",
+      "dayButton": "{day}: {count, plural, =0 {no free times} one {{formatted} free time} other {{formatted} free times}}",
+      "dayNone": "No free times",
+      "part": "Part of the day",
+      "parts": {
+        "all": "All day",
+        "morning": "Morning",
+        "afternoon": "Afternoon",
+        "evening": "Evening"
+      },
+      "room": "Room",
+      "anyRoom": "Any room",
+      "noneHere": "There are free times in another part of the day or another room.",
+      "lasts": "{hours, plural, =0 {} one {{hoursText} hour} other {{hoursText} hours}}{minutes, plural, =0 {} other {{hours, plural, =0 {} other { }}{minutesText} minutes}}",
+      "showAll": "{count, plural, other {Show all {formatted}}}",
+      "copy": "Copy",
+      "copyDay": "Copy the free times of {day}",
+      "copyAll": "Copy all free times"
     },
     "copy": {
-      "hint": "Copy free times: days, times and seats only.",
-      "day": "Copy {day}",
-      "week": "Copy the week",
       "copied": "Copied",
       "failed": "The browser did not allow copying. Try again.",
       "title": "Free times at {branch}",
@@ -2359,7 +2374,20 @@
     },
     "arrivedLate": "Arrived late",
     "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this.",
-    "fastAttendance": "Fast attendance"
+    "fastAttendance": "Fast attendance",
+    "people": {
+      "title": "People of this session",
+      "arrivedOf": "{arrived} of {total} arrived",
+      "fastNames": "{count, plural, one {# more person came} other {# more people came}} by Fast attendance.",
+      "filter": "Filter this list by name or code",
+      "noMatches": "Nobody in this session matches.",
+      "empty": "Nobody is enrolled or booked",
+      "emptyHint": "Scan a card or search above to add the first person.",
+      "booked": "Booked",
+      "dropIn": "Drop-in",
+      "waiting": "{count, plural, one {# has not arrived} other {# have not arrived}}",
+      "arrived": "{count, plural, one {# arrived} other {# arrived}}"
+    }
   },
   "FastAttendance": {
     "title": "Fast attendance",
@@ -3133,7 +3161,8 @@
       "deactivateConfirm": {
         "title": "Deactivate this entry?",
         "body": "It leaves every picker at this branch straight away. Anything that already uses it keeps showing it, and you can activate it again."
-      }
+      },
+      "deactivateYes": "Yes, deactivate"
     },
     "errors": {
       "forbidden": "You are not allowed to change this branch's configuration.",
@@ -6687,7 +6716,8 @@
       "TEACHER_LINK_USED": "Students are joining {className} at {branch} through {teacher}’s registration link.",
       "STUDENT_JOINED_BY_LINK": "{name} joined {className} at {branch} through your registration link.",
       "OWN_STUDENTS_SESSION_CANCELLED": "{className} at {branch} on {date}, {time} was cancelled. Tell your private students.",
-      "OWN_STUDENTS_SESSION_MOVED": "{className} at {branch} moved from {oldDate}, {oldTime} to {newDate}, {newTime}. Tell your private students."
+      "OWN_STUDENTS_SESSION_MOVED": "{className} at {branch} moved from {oldDate}, {oldTime} to {newDate}, {newTime}. Tell your private students.",
+      "STUDENTS_LEFT_BRANCH": "{branch} deactivated {name}, who is no longer in your classes there."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6700,7 +6730,8 @@
       "body": "They leave your list for good. Unread notifications stay."
     },
     "teacherBroughtToSession": "{teacher} added {count, plural, one {# student} other {# students}} to {className} on {date} at {branch}, for this session only.",
-    "ownStudentsHoursChanged": "{className} at {branch} on {date} is now at {time}. Tell your private students."
+    "ownStudentsHoursChanged": "{className} at {branch} on {date} is now at {time}. Tell your private students.",
+    "studentsLeftBranch": "{branch} deactivated some of your students. They are no longer in your classes there."
   },
   "StudentAssessments": {
     "title": "Exams & homework",
@@ -7802,7 +7833,8 @@
       "alreadyClosed": "This session is already closed.",
       "notStarted": "This session hasn't started yet, so it can't be ended.",
       "required": "This field is required.",
-      "tooLong": "This value is too long."
+      "tooLong": "This value is too long.",
+      "studentInactive": "This student is switched off. Activate them first."
     },
     "workbooks": {
       "title": "Workbooks and codes",
@@ -10372,7 +10404,6 @@
       "never": "Has not come yet. Joined: {date}",
       "before": "Has not come since before {date}"
     },
-    "lastContact": "Contacted {date}: {result}",
     "filters": {
       "reason": "Reason",
       "allReasons": "All reasons",
@@ -10404,7 +10435,15 @@
       "moved": "This session moved to {date} at {time}. These students expected it. The new time is in the message."
     },
     "more": "Show all ({count})",
-    "apart": "Show the private students"
+    "apart": "Show the private students",
+    "tried": {
+      "line": "{date}, {by}: {result}.",
+      "times": "{result} {count} times",
+      "note": "“{note}”",
+      "absences": "Absent {count, plural, one {# more time} other {# more times}} since.",
+      "notDone": "Homework not done {count, plural, one {# more time} other {# more times}} since.",
+      "show": "Show the last {count} contacts"
+    }
   },
   "ContactWindow": {
     "button": "Contact",
@@ -10449,7 +10488,7 @@
     "results": {
       "WILL_COME": "Will come",
       "NO_ANSWER": "No answer",
-      "STOPPED": "Stopped",
+      "STOPPED": "Will not come",
       "OTHER": "Other"
     },
     "errors": {
@@ -10471,10 +10510,18 @@
       "result": "What came of it?",
       "saved": "Saved."
     },
-    "stopped": {
-      "title": "Saved. Remove the student from a class?",
-      "body": "{name} is still in these classes. Open one to remove the student. Nobody was removed.",
-      "askManager": "If {name} is still in a class, ask a manager to remove the student there. Nobody was removed."
+    "leave": {
+      "title": "Saved. Take {name} out of a class?",
+      "body": "{name} is in these classes at this branch. Choose the ones to take them out of, or close to leave everything as it is.",
+      "all": "Select all",
+      "remove": "{count, plural, =0 {Choose a class} one {Remove from # class} other {Remove from # classes}}",
+      "kept": "Attendance and payments are kept.",
+      "done": "{count, plural, =0 {} one {Removed from # class.} other {Removed from # classes.}}{ended, plural, =0 {} one { One of the classes had already ended, so nothing changed there.} other { # of the classes had already ended, so nothing changed there.}}",
+      "errors": {
+        "forbidden": "You can't change classes here.",
+        "notFound": "These classes weren't found.",
+        "pickBranch": "Pick one branch first."
+      }
     }
   },
   "ContactMessages": {
@@ -12243,7 +12290,9 @@
       "picture": "Picture",
       "note": "Note",
       "trialFrom": "Free trial from",
-      "classesLeft": "Classes"
+      "classesLeft": "Classes",
+      "bookingsCancelled": "Bookings cancelled",
+      "requestsDeclined": "Requests declined"
     },
     "inText": {
       "price": "the price",
@@ -12837,5 +12886,44 @@
         "classes": "Class"
       }
     }
+  },
+  "Leaving": {
+    "leaves": "{name} will be taken out of {classes, plural, =0 {} one {# class} other {# classes}}{sessions, plural, =0 {} other {{classes, plural, =0 {} other { and }}}}{sessions, plural, =0 {} one {# upcoming session} other {# upcoming sessions}} at this branch:",
+    "leavesNothing": "{name} is in no class and no upcoming session at this branch.",
+    "requests": "{count, plural, one {# request that waits for an answer is declined.} other {# requests that wait for an answer are declined.}}",
+    "kept": "Attendance, payments and exams are kept. Other branches are not touched.",
+    "notBack": "If you activate them again later, they do not go back into these classes.",
+    "deletedForGood": "{name} will be deleted for good. Nothing is recorded about them here.",
+    "onlyDeactivated": "{name} can’t be deleted, because of {history} at this branch. They will be deactivated instead.",
+    "teacherOnlyDeactivated": "{name} can’t be deleted, because of {history} at this branch. You can deactivate them instead: they leave the branch’s active lists and everything is kept.",
+    "alreadyOff": "{name} is deactivated already, and can’t be deleted, because of {history} at this branch.",
+    "history": {
+      "attendance": "{count, plural, one {# attendance record} other {# attendance records}}",
+      "payments": "{count, plural, one {# payment} other {# payments}}",
+      "workbooks": "{count, plural, one {# workbook or code sold to them} other {# workbooks or codes sold to them}}",
+      "bookings": "{count, plural, one {# booked session} other {# booked sessions}}",
+      "work": "homework or exams",
+      "other": "earlier records",
+      "classes": "{count, plural, one {# class} other {# classes}}",
+      "sessions": "{count, plural, one {# session} other {# sessions}}",
+      "settlements": "{count, plural, one {# settlement} other {# settlements}}",
+      "teacherWorkbooks": "{count, plural, one {# workbook or code} other {# workbooks or codes}}",
+      "teacherWork": "exams or homework they made",
+      "and": " and ",
+      "comma": ", "
+    }
+  },
+  "ListedFilters": {
+    "search": "Search",
+    "searchHint": "Subject, grade or teacher",
+    "searchButton": "Search",
+    "all": "All",
+    "branch": "Branch",
+    "teacher": "Teacher",
+    "subject": "Subject",
+    "grade": "Grade",
+    "system": "Education system",
+    "noClasses": "No class here matches these filters",
+    "clear": "Clear filters"
   }
 }

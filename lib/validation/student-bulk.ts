@@ -47,6 +47,8 @@ export type StudentBulkPlan = {
   deleted: number;
   /** Nothing to do: not in the class any more, already inactive, or gone. */
   unchanged: number;
+  /** UP2: what the deactivated ones leave, together: places in classes, booked sessions, waiting requests. */
+  leaves: { classes: number; sessions: number; requests: number };
   /** The names of those who are also in another teacher's class. */
   elsewhere: string[];
 };

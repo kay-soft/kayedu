@@ -1,207 +1,243 @@
 "use client";
 
-import { useState } from "react";
-import { CalendarSearch, Check, Copy } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarSearch } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { RoomChips } from "@/app/[locale]/(center)/schedule/room-chips";
+import { CopyFreeTimes, FreeTimeDay } from "@/app/[locale]/(center)/schedule/free-time-day";
 import type { OpenSlot } from "@/app/[locale]/(center)/schedule/schedule-board";
 import { markerOf, type ScheduleText } from "@/app/[locale]/(center)/schedule/schedule-text";
+import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
+import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { notify } from "@/components/ui/toast";
-import { formatWeekdayShort } from "@/lib/format";
+import { formatDayOfMonth, formatWeekdayShort } from "@/lib/format";
 import {
+  DAY_PARTS,
+  DEFAULT_LENGTH,
   SESSION_LENGTHS,
+  activeRooms,
   findFreeTimes,
-  freeTimesMessage,
+  narrowFreeDays,
   slotInGap,
-  type FreeDay,
+  type DayPart,
   type ScheduleClock,
   type ScheduleWeek,
 } from "@/lib/schedule-week";
 import { cn } from "@/lib/utils";
 
-/** What is typed in the finder: kept by the page, so its panel and its sheet are one form. */
-export type FinderAnswers = { minutes: number; students: string; teacherId: string };
+/** What is asked and how far it was read: kept by the page, so New session can be closed and the results are as they were. */
+export type FinderState = {
+  minutes: number;
+  students: string;
+  teacherId: string;
+  part: DayPart | null;
+  roomId: string;
+  /** The days whose every row is shown. */
+  open: readonly string[];
+  /** How far down the results were. */
+  scrolled: number;
+};
+export const NEW_FINDER: FinderState = { minutes: DEFAULT_LENGTH, students: "", teacherId: "", part: null, roomId: "", open: [], scrolled: 0 };
 
 const studentsOf = (typed: string): number | null => {
   const count = Number(typed);
   return typed.trim() !== "" && Number.isInteger(count) && count > 0 ? count : null;
 };
+/** The dialog's own scrolling body. */
+const scrollerOf = (element: HTMLElement | null) => element?.closest<HTMLElement>("[data-finder]")?.parentElement ?? null;
+
+/** Drawn with the window: back from New session, the results are where they were. */
+function StartAt({ scrolled }: { scrolled: number }) {
+  const here = useRef<HTMLSpanElement>(null);
+  const [from] = useState(scrolled);
+  useEffect(() => {
+    const scroller = scrollerOf(here.current);
+    if (scroller) scroller.scrollTop = from;
+  }, [from]);
+  return <span ref={here} hidden />;
+}
 
 /**
- * **Find a free time** (BUG10, docs/04 §26): how long, how many, which teacher —
- * and the free times of the next days, by day. Beside the week on a wide screen,
- * in a sheet on a smaller one.
+ * **Find a free time** (BUG10; UP2, D-UP2-6, docs/04 §26): a window of its own.
+ * How long, how many and which teacher stay in sight on top with one button for
+ * each day; under them a card for each day, one large row for each free time.
+ * It asks the server nothing: the week is already on the page.
  */
 export function FreeTimeFinder({
-  idPrefix,
+  open,
+  onOpenChange,
   week,
   clock,
   text,
-  answers,
-  onAnswers,
-  copyDay,
+  state,
+  onState,
   branch,
   openSlot,
-  className,
 }: {
-  idPrefix: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   week: ScheduleWeek;
   clock: ScheduleClock;
   text: ScheduleText;
-  answers: FinderAnswers;
-  onAnswers: (next: FinderAnswers) => void;
-  /** The day being looked at: "Copy Sunday". */
-  copyDay: string;
+  state: FinderState;
+  onState: (next: FinderState) => void;
   branch: string;
   openSlot: OpenSlot | null;
-  className?: string;
 }) {
   const t = useTranslations("Schedule.find");
   const tPicker = useTranslations("Pickers.teacher");
-  const days = findFreeTimes(week, clock, { minutes: answers.minutes, students: studentsOf(answers.students), teacherId: answers.teacherId || null });
-  const found = days.reduce((sum, day) => sum + day.times.length, 0);
+  const top = useRef<HTMLDivElement>(null);
+  const set = (next: Partial<FinderState>) => onState({ ...state, ...next });
+  const found = findFreeTimes(week, clock, { minutes: state.minutes, students: studentsOf(state.students), teacherId: state.teacherId || null });
+  const days = narrowFreeDays(found, { minutes: state.minutes, part: state.part, roomId: state.roomId || null });
+  const timesOn = new Map(days.map((day) => [day.day, day.times]));
+  const ahead = week.days.filter((day) => day.day >= clock.today);
+  const countOn = (day: string) => (timesOn.get(day) ?? []).reduce((sum, time) => sum + time.sets.length, 0);
+  const total = ahead.reduce((sum, day) => sum + countOn(day.day), 0);
+  const rooms = activeRooms(week.rooms);
+
   const lengthLabel = (minutes: number) => {
     const hours = Math.floor(minutes / 60);
     const half = minutes % 60 !== 0;
     return hours === 0 ? t("length.half") : t(half ? "length.hoursAndHalf" : "length.hours", { count: hours, formatted: text.number(hours) });
   };
+  const idOf = (day: string) => `free-${day}`;
+  function jump(day: string) {
+    const card = document.getElementById(idOf(day));
+    if (!card) return;
+    // Under the questions, which stay where they are.
+    card.style.scrollMarginTop = `${(top.current?.offsetHeight ?? 0) + 8}px`;
+    card.scrollIntoView({ block: "start" });
+    document.getElementById(`${idOf(day)}-title`)?.focus({ preventScroll: true });
+  }
 
   return (
-    <div className={cn("dense flex min-h-0 flex-col gap-3", className)}>
-      <div className="grid grid-cols-2 gap-3">
-        <Field id={`${idPrefix}-length`} label={t("howLong")}>
-          <Select
-            id={`${idPrefix}-length`}
-            value={String(answers.minutes)}
-            onValueChange={(value) => onAnswers({ ...answers, minutes: Number(value) })}
-            options={SESSION_LENGTHS.map((minutes) => ({ value: String(minutes), label: lengthLabel(minutes) }))}
-          />
-        </Field>
-        <Field id={`${idPrefix}-students`} label={t("howMany")}>
-          <Input
-            id={`${idPrefix}-students`}
-            type="number"
-            inputMode="numeric"
-            dir="ltr"
-            min={1}
-            step={1}
-            placeholder={t("anyNumber")}
-            value={answers.students}
-            onChange={(event) => onAnswers({ ...answers, students: event.target.value })}
-          />
-        </Field>
-        <Field id={`${idPrefix}-teacher`} label={t("whichTeacher")} className="col-span-2">
-          <Combobox
-            id={`${idPrefix}-teacher`}
-            people
-            options={week.teachers.filter((teacher) => teacher.active).map((teacher) => ({ value: teacher.id, label: teacher.name }))}
-            value={answers.teacherId}
-            onValueChange={(teacherId) => onAnswers({ ...answers, teacherId })}
-            placeholder={t("anyTeacher")}
-            emptyLabel={tPicker("empty")}
-            clearLabel={tPicker("clear")}
-            openLabel={tPicker("open")}
-          />
-        </Field>
-      </div>
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      size="full"
+      title={t("title")}
+      description={t("hint")}
+      cancelLabel={t("close")}
+      footerExtra={<CopyFreeTimes days={days} branch={branch} text={text} label={t("copyAll")} />}
+    >
+      <div data-finder className="flex flex-col gap-4">
+        <StartAt scrolled={state.scrolled} />
+        <div ref={top} className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface px-4 pt-4 pb-3">
+          <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
+            <Field id="find-length" label={t("howLong")}>
+              <Select
+                id="find-length"
+                value={String(state.minutes)}
+                onValueChange={(value) => set({ minutes: Number(value) })}
+                options={SESSION_LENGTHS.map((minutes) => ({ value: String(minutes), label: lengthLabel(minutes) }))}
+              />
+            </Field>
+            <Field id="find-students" label={t("howMany")}>
+              <Input
+                id="find-students"
+                type="number"
+                inputMode="numeric"
+                dir="ltr"
+                min={1}
+                step={1}
+                placeholder={t("anyNumber")}
+                value={state.students}
+                onChange={(event) => set({ students: event.target.value })}
+              />
+            </Field>
+            <Field id="find-teacher" label={t("whichTeacher")} className="col-span-2 @2xl:col-span-1">
+              <Combobox
+                id="find-teacher"
+                people
+                options={week.teachers.filter((teacher) => teacher.active).map((teacher) => ({ value: teacher.id, label: teacher.name }))}
+                value={state.teacherId}
+                onValueChange={(teacherId) => set({ teacherId })}
+                placeholder={t("anyTeacher")}
+                emptyLabel={tPicker("empty")}
+                clearLabel={tPicker("clear")}
+                openLabel={tPicker("open")}
+              />
+            </Field>
+          </div>
+          <nav aria-label={t("days")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-neutral">
+            {ahead.map(({ day }) => {
+              const count = countOn(day);
+              return (
+                <Button
+                  key={day}
+                  type="button"
+                  variant="outline"
+                  className={cn("h-11 shrink-0 gap-2 px-3 md:h-10", count === 0 && "text-text-muted")}
+                  aria-label={t("dayButton", { day: text.longDay(day), count, formatted: text.number(count) })}
+                  onClick={() => jump(day)}
+                >
+                  <span>{text.near(day) ?? `${formatWeekdayShort(markerOf(day), text.locale)} ${formatDayOfMonth(markerOf(day), text.locale)}`}</span>
+                  <span className="text-xs tabular-nums text-text-muted">{text.number(count)}</span>
+                </Button>
+              );
+            })}
+          </nav>
+        </div>
 
-      <p role="status" className="sr-only">
-        {t("found", { count: found, formatted: text.number(found) })}
-      </p>
-      <div role="region" aria-label={t("results")} tabIndex={0} className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-md px-1 scrollbar-neutral focus-ring">
-        {days.length === 0 ? (
-          <EmptyState compact icon={<CalendarSearch />} title={t("none")} description={clock.pausedUntil ? t("paused") : t("noneHint")} />
+        <div className="grid gap-3 @2xl:grid-cols-[minmax(0,1fr)_16rem] @2xl:items-end">
+          <div role="group" aria-label={t("part")} className={SEGMENTED_GROUP}>
+            {([null, ...DAY_PARTS] as const).map((part) => (
+              <button key={part ?? "all"} type="button" aria-pressed={state.part === part} onClick={() => set({ part })} className={segmentClass(state.part === part, "px-1.5 sm:px-3")}>
+                {t(`parts.${part ?? "all"}`)}
+              </button>
+            ))}
+          </div>
+          {rooms.length > 1 ? (
+            <Select
+              aria-label={t("room")}
+              value={state.roomId}
+              onValueChange={(roomId) => set({ roomId })}
+              options={[{ value: "", label: t("anyRoom") }, ...rooms.map((room) => ({ value: room.id, label: room.name }))]}
+            />
+          ) : null}
+        </div>
+
+        <p role="status" className="text-sm text-text-secondary">
+          {t("found", { count: total, formatted: text.number(total) })}
+        </p>
+        {total === 0 ? (
+          <EmptyState compact icon={<CalendarSearch />} title={t("none")} description={clock.pausedUntil ? t("paused") : t(found.length > 0 ? "noneHere" : "noneHint")} />
         ) : (
-          <ol className="flex flex-col gap-4">
-            {days.map((day) => (
-              <li key={day.day} className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold text-text-primary">
-                  {[text.near(day.day), text.longDay(day.day)].filter(Boolean).join(" · ")}
-                </h3>
-                <ul className="flex flex-col gap-2">
-                  {day.times.map((time) => (
-                    <li key={`${time.startTime}|${time.endTime}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                      <p className="text-sm tabular-nums text-text-secondary">{text.range(time)}</p>
-                      <RoomChips
-                        sets={time.sets}
-                        time={text.range(time)}
-                        text={text}
-                        first={3}
-                        onPick={
-                          openSlot
-                            ? (set) =>
-                                openSlot({
-                                  date: day.day,
-                                  ...slotInGap(time, answers.minutes, null),
-                                  roomId: set.roomIds[0]!,
-                                  extraRoomIds: set.roomIds.slice(1),
-                                  teacherId: answers.teacherId || null,
-                                })
-                            : null
-                        }
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </li>
+          <ol aria-label={t("results")} className="flex flex-col gap-3">
+            {ahead.map((day) => (
+              <FreeTimeDay
+                key={day.day}
+                id={idOf(day.day)}
+                {...{ day, clock, text, branch }}
+                times={timesOn.get(day.day) ?? []}
+                rooms={week.rooms}
+                open={state.open.includes(day.day)}
+                onOpen={() => set({ open: [...state.open, day.day] })}
+                onPick={
+                  openSlot
+                    ? (time, rooms) => {
+                        set({ scrolled: scrollerOf(top.current)?.scrollTop ?? 0 });
+                        openSlot({
+                          date: day.day,
+                          ...slotInGap(time, state.minutes, null),
+                          roomId: rooms.roomIds[0]!,
+                          extraRoomIds: rooms.roomIds.slice(1),
+                          teacherId: state.teacherId || null,
+                        });
+                      }
+                    : null
+                }
+              />
             ))}
           </ol>
         )}
       </div>
-
-      <CopyFreeTimes days={days} copyDay={copyDay} branch={branch} text={text} />
-    </div>
-  );
-}
-
-/**
- * The free times found, as a message to send: days, times and seats. No room, no
- * class, no teacher and no student — it leaves the branch (D-BUG10-8).
- */
-function CopyFreeTimes({ days, copyDay, branch, text }: { days: readonly FreeDay[]; copyDay: string; branch: string; text: ScheduleText }) {
-  const t = useTranslations("Schedule.copy");
-  const [copied, setCopied] = useState<"day" | "week" | null>(null);
-  const one = days.filter((day) => day.day === copyDay);
-
-  async function copy(which: "day" | "week", chosen: readonly FreeDay[]) {
-    const message = freeTimesMessage(chosen, {
-      title: t("title", { branch }),
-      day: text.longDay,
-      line: ({ startTime, endTime, seats }) =>
-        seats === null ? text.range({ startTime, endTime }) : t("line", { time: text.range({ startTime, endTime }), count: seats, seats: text.number(seats) }),
-    });
-    try {
-      await navigator.clipboard.writeText(message);
-      setCopied(which);
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      notify("error", t("failed"));
-    }
-  }
-
-  const button = (which: "day" | "week", chosen: readonly FreeDay[], label: string) => (
-    <Button type="button" variant="outline" className="h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal md:min-h-9" disabled={chosen.length === 0} onClick={() => copy(which, chosen)}>
-      {copied === which ? <Check aria-hidden /> : <Copy aria-hidden />}
-      <span aria-live="polite" className="min-w-0">
-        {copied === which ? t("copied") : label}
-      </span>
-    </Button>
-  );
-
-  return (
-    <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-      <p className="text-xs text-text-muted">{t("hint")}</p>
-      <div className="flex gap-2">
-        {button("day", one, t("day", { day: formatWeekdayShort(markerOf(copyDay), text.locale) }))}
-        {button("week", days, t("week"))}
-      </div>
-    </div>
+    </DialogShell>
   );
 }

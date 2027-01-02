@@ -3,13 +3,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
-import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
 import { ExploreRevisionGrid } from "@/components/explore/explore-revisions";
+import { ListedFiltersBar } from "@/components/explore/listed-filters-bar";
+import { PublicClassGrid } from "@/components/explore/public-class-grid";
 import {
   distinctLabels,
   TeacherProfileAbout,
   TeacherProfileEmpty,
+  TeacherProfileList,
   TeacherProfilePreviewNote,
 } from "@/components/explore/teacher-profile-header";
 import { PageHeader } from "@/components/shared/page-header";
@@ -21,8 +22,10 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { ownTeacherProfilePreview, publicTeacherProfile } from "@/lib/db/public-catalog";
 import { formatRating } from "@/lib/format";
-import { Link } from "@/lib/i18n/navigation";
+import { listedFilters, type ListedParam } from "@/lib/listed-filters";
 import { ROUTES } from "@/lib/routes";
+
+const PARAMS: readonly ListedParam[] = ["branch", "grade", "system", "subject"];
 
 type Params = { params: Promise<{ teacherUserId: string }> };
 
@@ -49,13 +52,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * A teacher's public profile (Y16, D-Y16): the account's own name, the chosen
  * photo, the bio, what they teach (the subjects and grades of their open
  * classes, each branch's names), the rating average (no count), and their
- * open classes and upcoming revisions grouped by **listed** branch. Never a
+ * open classes and upcoming revisions at **listed** branches, filtered by what
+ * they really have (UP2, D-UP2-5). Never a
  * phone, an email, a student, money other than prices, or a PERSONAL
  * workspace. BUG4 (note 23): with nothing open it says so. A hidden profile, or
  * a teacher active at no listed branch, is a 404 — except for that teacher, who
  * sees a preview that says why nobody else can.
  */
-export default async function ExploreTeacherProfilePage({ params }: Params) {
+export default async function ExploreTeacherProfilePage({ params, searchParams }: Params & { searchParams: Promise<Record<string, string | undefined>> }) {
   const { teacherUserId } = await params;
   const loaded = await load(teacherUserId);
   if (!loaded) notFound();
@@ -65,8 +69,14 @@ export default async function ExploreTeacherProfilePage({ params }: Params) {
   const t = await getTranslations("TeacherPublicProfile");
   const tCard = await getTranslations("Explore.card");
   const user = await getCurrentUser();
-  const classes = profile.branches.flatMap((entry) => entry.classes);
-  const self = new Set<string>();
+  const classes = profile.branches.flatMap(({ branch, classes: rows }) => rows.map((row) => ({ ...row, branch })));
+  const revisions = profile.branches
+    .flatMap(({ branch, revisions: rows }) => rows.map((row) => ({ ...row, branch })))
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
+  const listed = <T extends (typeof classes)[number] | (typeof revisions)[number]>(item: T) => ({ ...item, branchId: item.branch.slug, branchName: branchName(item.branch, locale) });
+  const { view, matches } = listedFilters({ ...(await searchParams), q: undefined }, [...classes, ...revisions].map(listed), { locale, params: PARAMS });
+  const shownClasses = classes.filter((item) => matches(listed(item)));
+  const shownRevisions = revisions.filter((item) => matches(listed(item)));
 
   return (
     <div className="flex flex-col gap-6">
@@ -90,72 +100,17 @@ export default async function ExploreTeacherProfilePage({ params }: Params) {
         grades={distinctLabels(classes.map((item) => catalogLabelWithSelection(locale, item.grade)))}
       />
 
-      {profile.branches.length === 0 ? <TeacherProfileEmpty /> : null}
-      {await Promise.all(
-        profile.branches.map(async ({ branch, classes: branchClasses, revisions }) => {
-          const name = branchName(branch, locale);
-          return (
-            <section key={branch.slug} aria-labelledby={`teacher-branch-${branch.slug}`} className="flex flex-col gap-4">
-              <h2 id={`teacher-branch-${branch.slug}`} className="text-lg font-semibold text-text-primary">
-                <Link href={ROUTES.exploreBranch(branch.slug)} className="rounded-sm focus-ring hover:text-brand hover:underline">
-                  {name}
-                </Link>
-              </h2>
-              {branchClasses.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  <h3 className="text-sm font-medium text-text-secondary">{t("classesTitle")}</h3>
-                  <ClassCardGrid>
-                    {await Promise.all(
-                      branchClasses.map(async (item) => {
-                        const href = ROUTES.exploreClass(branch.slug, item.id);
-                        return (
-                          <ClassCard
-                            key={item.id}
-                            href={href}
-                            subjectName={catalogLabelWithSelection(locale, item.subject)}
-                            branchName={name}
-                            pausedUntil={branch.pausedUntil}
-                            teacherName={item.teacherName}
-                            imageUrl={item.imageUrl}
-                            teacherRating={item.teacherRating}
-                            gradeName={catalogLabelWithSelection(locale, item.grade)}
-                            systemName={catalogLabelWithSelection(locale, item.educationSystem)}
-                            schedules={item.schedules}
-                            price={item.price}
-                            badge={await seatBadge(item.seats)}
-                            action={
-                              <EnrolAction
-                                signedIn={Boolean(user)}
-                                centerId={branch.id}
-                                classId={item.id}
-                                requiresConfirmation={item.requiresConfirmation}
-                                seats={item.seats}
-                                returnPath={href}
-                                item={item}
-                                branchLabel={name}
-                              />
-                            }
-                          />
-                        );
-                      }),
-                    )}
-                  </ClassCardGrid>
-                </div>
-              ) : null}
-              {revisions.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  <h3 className="text-sm font-medium text-text-secondary">{t("revisionsTitle")}</h3>
-                  <ExploreRevisionGrid
-                    revisions={revisions.map((item) => ({ ...item, branch }))}
-                    hidden={self}
-                    signedIn={Boolean(user)}
-                  />
-                </div>
-              ) : null}
-            </section>
-          );
-        }),
+      {profile.branches.length === 0 ? (
+        <TeacherProfileEmpty />
+      ) : (
+        <ListedFiltersBar view={view} path={ROUTES.exploreTeacherProfile(profile.teacherUserId)} search={false} />
       )}
+      <TeacherProfileList id="teacher-classes" title={t("classesTitle")} count={shownClasses.length}>
+        <PublicClassGrid classes={shownClasses} signedIn={Boolean(user)} />
+      </TeacherProfileList>
+      <TeacherProfileList id="teacher-revisions" title={t("revisionsTitle")} count={shownRevisions.length}>
+        <ExploreRevisionGrid revisions={shownRevisions} signedIn={Boolean(user)} />
+      </TeacherProfileList>
     </div>
   );
 }

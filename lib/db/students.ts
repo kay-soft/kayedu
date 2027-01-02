@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 // reasoning as lib/identity.ts).
 import type { ScopedDb } from "@/lib/db/scoped";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
+import type { TeacherHistory } from "@/lib/validation/student-leaving";
 
 /**
  * Student & teacher policies that are neither scoping primitives nor UI: how
@@ -115,12 +116,15 @@ export const TEACHER_LIST_SELECT = {
 export async function teacherDeleteBlockers(
   db: ScopedDb,
   teacherUserId: string,
-): Promise<number> {
-  const [classes, sessions, assessments] = await Promise.all([
+): Promise<TeacherHistory> {
+  const [classes, sessions, assessments, settlements, workbooks] = await Promise.all([
     db.classGroups.count({ teacherId: teacherUserId }),
     db.sessions.count({ teacherId: teacherUserId }),
     db.assessmentAttempts.countOwnedByTeacher(teacherUserId),
+    // UP2 (D-UP2-3): a payout and a workbook name their teacher too.
+    db.settlements.count({ teacherId: teacherUserId }),
+    db.workbooks.countEver({ teacherId: teacherUserId }),
   ]);
-  return classes + sessions + assessments;
+  return { classes, sessions, settlements, workbooks, work: assessments > 0 };
 }
 

@@ -91,9 +91,10 @@ export type SessionClosedReason = "sessionCancelled" | "sessionRescheduled" | "s
  * What `SessionClosedError` can carry: the session's own state, or (U5)
  * `branchPaused` — not a state of the session but of its branch: a platform
  * admin's pause covers today, so `createAttendance` refuses every check-in
- * (lib/db/branch-pauses.ts). The session gate below never returns it.
+ * (lib/db/branch-pauses.ts). The session gate below never returns it. UP2:
+ * nor `studentInactive`, a student the branch has deactivated.
  */
-export type CheckInRefusalReason = SessionClosedReason | "branchPaused";
+export type CheckInRefusalReason = SessionClosedReason | "branchPaused" | "studentInactive";
 
 /**
  * Thrown by the attendance write path when a session no longer accepts a

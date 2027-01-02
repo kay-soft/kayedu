@@ -3,14 +3,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
-import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
+import { PublicClassGrid } from "@/components/explore/public-class-grid";
 import { PageHeader } from "@/components/shared/page-header";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { LinkButton } from "@/components/shared/link-button";
 import { hiddenPublicProfiles, publicBranchBySlug, publicTeacherAt, publicTeacherPhotoUrl } from "@/lib/db/public-catalog";
@@ -80,42 +78,7 @@ export default async function ExploreTeacherPage({ params }: Params) {
         <h2 id="teacher-classes" className="text-lg font-semibold text-text-primary">
           {t("teacher.classesTitle")}
         </h2>
-        <ClassCardGrid>
-          {await Promise.all(
-            teacher.classes.map(async (item) => {
-              const href = ROUTES.exploreClass(branch.slug, item.id);
-              return (
-                <ClassCard
-                  key={item.id}
-                  href={href}
-                  subjectName={catalogLabelWithSelection(locale, item.subject)}
-                  branchName={name}
-                  pausedUntil={branch.pausedUntil}
-                  teacherName={item.teacherName}
-                  imageUrl={item.imageUrl}
-                  teacherRating={item.teacherRating}
-                  gradeName={catalogLabelWithSelection(locale, item.grade)}
-                  systemName={catalogLabelWithSelection(locale, item.educationSystem)}
-                  schedules={item.schedules}
-                  price={item.price}
-                  badge={await seatBadge(item.seats)}
-                  action={
-                    <EnrolAction
-                      signedIn={Boolean(user)}
-                      centerId={branch.id}
-                      classId={item.id}
-                      requiresConfirmation={item.requiresConfirmation}
-                      seats={item.seats}
-                      returnPath={href}
-                      item={item}
-                      branchLabel={name}
-                    />
-                  }
-                />
-              );
-            }),
-          )}
-        </ClassCardGrid>
+        <PublicClassGrid classes={teacher.classes.map((item) => ({ ...item, branch }))} signedIn={Boolean(user)} />
       </section>
     </div>
   );

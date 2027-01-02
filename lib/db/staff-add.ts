@@ -546,7 +546,7 @@ export async function moveThenAdd<R extends { ok: boolean }>(
 export type EnrolSource = "class" | "student" | "session" | "desk" | "termCopy" | "teacher";
 
 export type EnrolError =
-  | { error: "notFound" | "classInactive" | "studentBlocked" | "alreadyEnrolled" | "classFull" }
+  | { error: "notFound" | "classInactive" | "studentBlocked" | "alreadyEnrolled" | "classFull" | "studentInactive" }
   | { error: "sessionFull"; date: Date };
 
 export type EnrolResult = ({ ok: true; enrollment: Enrollment; reactivated: boolean }) | ({ ok: false } & EnrolError);
@@ -588,6 +588,11 @@ export async function enrolStudent(
   // Read under the class's lock: of two sends at the same moment the second one
   // sees the first one's enrolment, and writes no second audit row.
   await lockClassRow(tx, centerId, classGroupId);
+  // UP2: nobody the branch has deactivated takes a place. Under their record's lock, so a
+  // deactivation at the same moment either ends this place too or comes first.
+  const [record] = await tx.$queryRaw<{ active: boolean }[]>`
+    SELECT "active" FROM "StudentProfile" WHERE "id" = ${studentProfileId} AND "centerId" = ${centerId} FOR SHARE`;
+  if (!record?.active) return { ok: false, error: "studentInactive" };
   const existing = await tx.enrollment.findFirst({
     where: scopedWhere(centerId, { classGroupId, studentProfileId }),
     select: { status: true },

@@ -42,7 +42,22 @@ export type ContactError = "forbidden" | "notFound" | "pickBranch" | "tooLong";
 export type MarkContactedState = {
   error?: ContactError;
   status?: "contacted";
-  /** "Stopped": the classes the student is still in, for whoever may open them. */
-  stopped?: { classes: { id: string; name: string }[] };
+  /** UP2: after any result but "Will come", the classes the student is in now, for whoever may manage classes. */
+  classes?: ContactClass[];
 };
 export const IDLE_MARK_CONTACTED: MarkContactedState = {};
+
+export type ContactClass = { enrollmentId: string; name: string };
+export const removeFromClassesSchema = z.object({
+  locale: localeSchema,
+  studentProfileId: recordId,
+  enrollmentIds: z.array(recordId).min(1).max(100),
+});
+export type RemoveFromClassesState = {
+  error?: "forbidden" | "notFound" | "pickBranch";
+  status?: "removed";
+  removed?: number;
+  /** Ticked, and ended or left in the meantime: nothing to take them out of. */
+  ended?: number;
+};
+export const IDLE_REMOVE_FROM_CLASSES: RemoveFromClassesState = {};

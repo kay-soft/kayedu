@@ -453,6 +453,8 @@ async function recordCheckIn(formData: FormData): Promise<SessionActionState> {
 
   let attendee = await findAttendee(prisma, centerId, sessionId, studentProfileId);
   let alreadyCheckedIn = attendee !== null && attendee.attendanceStatus !== "ABSENT";
+  // UP2 (D-UP2-2): deactivated while the desk had them open. The insert asks again on the locked record.
+  if (!student.active && !alreadyCheckedIn) return { error: "studentInactive" };
 
   // A one-time session (R5) has no class: everyone is a drop-in.
   const enrollment = session.classGroupId

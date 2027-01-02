@@ -29,6 +29,7 @@ import { dateFilterSchema } from "../lib/validation/date-filter.ts";
 import { sessionListFilterSchema } from "../lib/validation/sessions.ts";
 import { parseSessionDates, sessionListHref } from "../lib/validation/session-list.ts";
 import { teacherSessionTabSchema } from "../lib/validation/teacher.ts";
+import { listedFilterCases } from "./lib/up2-cases.ts";
 
 let failures = 0;
 
@@ -195,6 +196,8 @@ check(
   "Teacher sessions: no tab, or an unknown one, reads as My sessions (never a broken page)",
   [{}, { tab: "NONSENSE" }, { tab: "today" }, { tab: "upcoming" }, { tab: "past" }].every((query) => teacherSessionTabSchema.parse(query).tab === "sessions"),
 );
+
+listedFilterCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} filter check(s) failed.`);

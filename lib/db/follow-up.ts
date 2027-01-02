@@ -2,6 +2,7 @@ import { Prisma, type ContactResult, type PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:follow-up` runs this module
 // outside the Next.js runtime.
+import { periodCovers, sessionStartsAt } from "../expected-at.ts";
 import { followUpStanding, needsFollowUp, type FollowUpClass, type FollowUpStanding } from "../follow-up.ts";
 import { PERSON_NAME_SELECT } from "../person-name.ts";
 import { todayInTimezone } from "../scheduling.ts";
@@ -34,11 +35,14 @@ export type FollowUpScope = {
 };
 
 export type LastContact = { result: ContactResult; contactedAt: Date };
+/** UP2: what happened since the last contact: absences and homeworks not done, over all their classes. */
+export type SinceContact = { absences: number; notDone: number };
 export type FollowUpRow = FollowUpStanding & {
   studentProfileId: string;
   /** Every class they missed, or did no homework for. */
   classIds: string[];
   lastContact: LastContact | null;
+  sinceContact: SinceContact | null;
 };
 
 type MissRow = { studentProfileId: string; classGroupId: string; activeSince: Date; date: Date; startTime: string; timezone: string | null; at: Date };
@@ -131,23 +135,33 @@ async function standings(db: Db, scope: FollowUpScope, studentProfileId: string 
     const last = cameBy.get(id);
     if (!last) return [];
     const classes = [...students.get(id)!.values()];
+    const lastContact = contactBy.get(id) ?? null;
     return [
       {
         studentProfileId: id,
         ...followUpStanding({ classes, joinedAt: last.joined, lastCame: last.lastCame, floor, zone, now }),
         classIds: classes.map((row) => row.classGroupId),
-        lastContact: contactBy.get(id) ?? null,
+        lastContact,
+        sinceContact: lastContact ? newSince(classes, lastContact.contactedAt, zone) : null,
         misses: classes,
       },
     ];
   });
 }
 
+function newSince(classes: readonly FollowUpClass[], at: Date, zone: string): SinceContact {
+  const sum = (count: (row: FollowUpClass) => number) => classes.reduce((total, row) => total + count(row), 0);
+  return {
+    absences: sum((row) => row.misses.filter((session) => session.closedAt > at && periodCovers(row.activeSince, sessionStartsAt(session, session.timezone ?? zone))).length),
+    notDone: sum((row) => row.notDone.filter((session) => session.markedAt > at && periodCovers(row.activeSince, sessionStartsAt(session, session.timezone ?? zone))).length),
+  };
+}
+
 /** Who to call today: the longest away first. Four questions to the database, whatever the branch's size. */
 export async function followUpRows(db: Db, scope: FollowUpScope): Promise<FollowUpRow[]> {
   return (await standings(db, scope, null))
     .filter((row) => needsFollowUp(row, row.lastContact?.contactedAt ?? null))
-    .map(({ studentProfileId, reasons, seen, since, classIds, lastContact }) => ({ studentProfileId, reasons, seen, since, classIds, lastContact }))
+    .map(({ studentProfileId, reasons, seen, since, classIds, lastContact, sinceContact }) => ({ studentProfileId, reasons, seen, since, classIds, lastContact, sinceContact }))
     .sort((a, b) => a.since.getTime() - b.since.getTime() || b.reasons.length - a.reasons.length || (a.studentProfileId < b.studentProfileId ? -1 : 1));
 }
 
@@ -172,6 +186,41 @@ export function followUpClasses(db: Db, centerId: string, classIds: readonly str
     where: scopedWhere(centerId, { id: { in: [...new Set(classIds)] } }),
     select: { ...label, id: true, teacherId: true, teacher: { select: PERSON_NAME_SELECT } },
   });
+}
+
+/** How many of the last contacts a row shows. */
+const TRIED = 3;
+export type TriedContact = LastContact & { note: string | null; contactedBy: string };
+export type Tried = {
+  /** Newest first, `TRIED` at most. */
+  contacts: TriedContact[];
+  /** The newest result, this many times in a row. */
+  inARow: number;
+};
+
+/** UP2 (D-UP2-4): what was tried with the students of one page, before. One question, whatever they have. */
+export async function triedContacts(db: Db, centerId: string, ids: readonly string[]): Promise<Map<string, Tried>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.$queryRaw<(TriedContact & { studentProfileId: string; inARow: number })[]>`
+    WITH line AS (
+      SELECT "studentProfileId", "result", "note", "contactedBy", "contactedAt", "id",
+             row_number() OVER newest AS "place", first_value("result") OVER newest AS "last"
+      FROM "StudentContact" WHERE "centerId" = ${centerId} AND "studentProfileId" = ANY(${[...ids]})
+      WINDOW newest AS (PARTITION BY "studentProfileId" ORDER BY "contactedAt" DESC, "id" DESC)
+    ), counted AS (
+      SELECT line.*, count(*) OVER (PARTITION BY "studentProfileId") AS "total",
+             min("place") FILTER (WHERE "result" <> "last") OVER (PARTITION BY "studentProfileId") AS "other"
+      FROM line
+    )
+    SELECT "studentProfileId", "result"::text AS "result", "note", "contactedBy", "contactedAt", (coalesce("other" - 1, "total"))::int AS "inARow"
+    FROM counted WHERE "place" <= ${TRIED} ORDER BY "studentProfileId", "place"`;
+  const tried = new Map<string, Tried>();
+  for (const { studentProfileId, inARow, ...contact } of rows) {
+    const known = tried.get(studentProfileId) ?? { contacts: [], inARow };
+    known.contacts.push(contact);
+    tried.set(studentProfileId, known);
+  }
+  return tried;
 }
 
 /** The students of one page: names and codes. Never a phone (D-ADD3-6). */

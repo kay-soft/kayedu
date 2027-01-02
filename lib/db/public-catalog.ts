@@ -8,6 +8,7 @@ import { mapWithConcurrency } from "../concurrency.ts";
 import { classSeatLimit, effectiveCapacity } from "../rooms.ts";
 import { centreTimeZone, dateKey, todayInTimezone } from "../scheduling.ts";
 import { centerLogoSrc, classImageSrc, pickClassImage, teacherPhotoSrc, type ClassImage } from "../storage-paths.ts";
+import { teacherDisplayNames } from "./discover.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { teacherRatingAverages } from "./ratings.ts";
 import type { BranchHoursView } from "../branch-hours.ts";
@@ -461,10 +462,11 @@ export type PublicTeacher = {
 };
 
 /**
- * The teachers a branch page lists: exactly the teachers of its listed
- * classes — never its staff, and never a teacher with nothing listed.
+ * The teachers a branch page lists: exactly the teachers of what it lists
+ * (its classes and, UP2, its revisions) — never its staff, and never a teacher
+ * with nothing listed.
  */
-export function publicTeachersOf(classes: PublicClass[]): PublicTeacher[] {
+export function publicTeachersOf(classes: readonly Pick<PublicClass, "teacherUserId" | "teacherName" | "teacherRating">[]): PublicTeacher[] {
   const byId = new Map<string, PublicTeacher>();
   for (const item of classes) {
     if (!byId.has(item.teacherUserId)) {
@@ -484,6 +486,11 @@ export function publicTeachersOf(classes: PublicClass[]): PublicTeacher[] {
  * when they have no listed class at this branch — a guest can't use the page
  * to probe who works where.
  */
+/** UP2: those teachers' names at this branch in one language, for the search of a page shown in the other. */
+export function publicTeacherNames(db: PrismaClient, branch: Pick<PublicBranch, "id">, teacherUserIds: string[], locale: string): Promise<Map<string, string>> {
+  return teacherDisplayNames(db, branch.id, teacherUserIds, locale);
+}
+
 export async function publicTeacherAt(
   db: Db,
   branch: PublicBranch,

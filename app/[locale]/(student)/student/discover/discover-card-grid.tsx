@@ -15,7 +15,7 @@ import { joinStudy } from "@/lib/student-study";
  * student's own status badge and action. One renderer for the Classes tab and
  * a Discover branch page (Y15).
  */
-export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
+export async function DiscoverCardGrid({ cards, branchLink = true }: { cards: DiscoverCard[]; /** Off on the branch's own page. */ branchLink?: boolean }) {
   const locale = await getLocale();
   const t = await getTranslations("StudentDiscover");
 
@@ -57,6 +57,7 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
               href={ROUTES.studentDiscoverClass(card.centerId, card.classGroupId)}
               subjectName={card.subjectName}
               branchName={card.centerName}
+              branchHref={branchLink ? ROUTES.studentDiscoverBranch(card.centerId) : null}
               pausedUntil={card.pausedUntil}
               teacherName={card.teacherName}
               teacherHref={card.teacherHref}

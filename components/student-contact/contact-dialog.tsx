@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, MessageCircle, Phone, PhoneOff, RotateCcw } from "lucide-react";
+import { MessageCircle, Phone, PhoneOff, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { ContactActions, ContactAnswer, ContactRequest } from "@/components/student-contact/contact-window";
+import { RemoveClassesStep } from "@/components/student-contact/remove-classes-step";
 import { PrivateContactNote } from "@/components/center/private-student";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -22,12 +23,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LOCALES, type ContactLocale } from "@/lib/contact-messages";
 import type { ContactCard } from "@/lib/db/student-contact";
 import { phoneTelHref } from "@/lib/phone";
-import { ROUTES, whatsAppMessageUrl } from "@/lib/routes";
+import { whatsAppMessageUrl } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
-import { CONTACT_NOTE_MAX, IDLE_MARK_CONTACTED, type MarkContactedState } from "@/lib/validation/student-contact";
+import { CONTACT_NOTE_MAX, IDLE_MARK_CONTACTED, type ContactClass, type MarkContactedState } from "@/lib/validation/student-contact";
 
-/** What came of it. "Stopped" is the quiet one: it removes nobody. */
+/** What came of it. STOPPED reads "Will not come" (UP2). None of them removes anybody by itself. */
 const RESULTS = ["WILL_COME", "NO_ANSWER", "STOPPED", "OTHER"] as const;
 
 /** The language chosen last, until the page is left: a family's language rarely changes between two students. */
@@ -45,7 +46,8 @@ export function ContactDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations("ContactWindow");
-  const [stopped, setStopped] = useState<NonNullable<MarkContactedState["stopped"]> | null>(null);
+  // Saved already: what is left is a question about the classes.
+  const [classes, setClasses] = useState<ContactClass[] | null>(null);
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
   const marking = request.only === "contacted";
 
@@ -56,12 +58,12 @@ export function ContactDialog({
       size="narrow"
       // A press beside it would lose a message somebody is writing.
       keepOnBackdrop
-      title={stopped ? t("stopped.title") : t(marking ? "mark.title" : "title", { name: request.name })}
-      description={stopped ? undefined : t(marking ? "mark.description" : "description")}
+      title={classes ? t("leave.title", { name: request.name }) : t(marking ? "mark.title" : "title", { name: request.name })}
+      description={classes ? undefined : t(marking ? "mark.description" : "description")}
       cancelLabel={t("close")}
     >
-      {stopped ? (
-        <Stopped name={request.name} classes={stopped.classes} onFollow={close} />
+      {classes && actions.remove ? (
+        <RemoveClassesStep studentProfileId={request.studentProfileId} name={request.name} classes={classes} remove={actions.remove} onDone={close} />
       ) : (
         <div className="flex flex-col gap-5">
           {marking ? null : <Message request={request} actions={actions} onFollow={close} />}
@@ -70,7 +72,7 @@ export function ContactDialog({
               studentProfileId={request.studentProfileId}
               mark={actions.mark}
               folded={!marking}
-              onSaved={(answer) => (answer.stopped ? setStopped(answer.stopped) : close())}
+              onSaved={(answer) => (answer.classes && actions.remove ? setClasses(answer.classes) : close())}
             />
           ) : null}
         </div>
@@ -317,27 +319,5 @@ function MarkForm({
       </fieldset>
       {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
     </form>
-  );
-}
-
-/** "Stopped" removes nobody: it offers the class to open. */
-function Stopped({ name, classes, onFollow }: { name: string; classes: { id: string; name: string }[]; onFollow: () => void }) {
-  const t = useTranslations("ContactWindow.stopped");
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-text-secondary">{t(classes.length > 0 ? "body" : "askManager", { name })}</p>
-      {classes.length > 0 ? (
-        <ul className="flex flex-col gap-2">
-          {classes.map((row) => (
-            <li key={row.id}>
-              <LinkButton href={ROUTES.centerClass(row.id)} onClick={onFollow} className="h-auto min-h-11 w-full justify-between py-2 text-start whitespace-normal md:dense:h-auto">
-                <span className="min-w-0 break-words">{row.name}</span>
-                <ExternalLink className="size-4 shrink-0" aria-hidden />
-              </LinkButton>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
   );
 }

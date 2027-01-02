@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { BookOpen } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
+import { ResultsRegion } from "@/components/shared/results-region";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROUTES } from "@/lib/routes";
 
@@ -48,6 +50,19 @@ export async function TeacherProfileAbout({
 export async function TeacherProfileEmpty() {
   const t = await getTranslations("TeacherPublicProfile");
   return <EmptyState icon={<BookOpen />} title={t("empty")} description={t("emptyHint")} />;
+}
+
+/** UP2 — one of a teacher's two lists; nothing to show → nothing. */
+export function TeacherProfileList({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
+  if (count === 0) return null;
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-4">
+      <h2 id={id} className="text-lg font-semibold text-text-primary">
+        {title}
+      </h2>
+      <ResultsRegion>{children}</ResultsRegion>
+    </section>
+  );
 }
 
 /** BUG4 (note 23): only its own teacher sees the page now, and why. */

@@ -543,6 +543,14 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: (payload) => ROUTES.teacherPrivateStudents({ tell: payload.sessionId }),
   },
+  // UP2 (D-UP2-2): the branch deactivated students of this teacher's. One of them
+  // is named; of several, one class they left. One notice for each teacher.
+  STUDENTS_LEFT_BRANCH: {
+    ids: [],
+    oneOfIds: ["studentProfileId", "classGroupId"],
+    audience: "relation",
+    href: (payload) => (payload.classGroupId ? ROUTES.teacherClass(payload.classGroupId) : ROUTES.teacherStudents),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** A parent page, at the child the notice is about. */
@@ -798,6 +806,7 @@ export const dedupeKeys = {
   teacherLinkUsed: (linkId: string) => `teacher-link-used:${linkId}`,
   studentJoinedByLink: (studentProfileId: string, classGroupId: string, at: Date) =>
     `student-joined-by-link:${studentProfileId}:${classGroupId}:${at.getTime()}`,
+  studentsLeftBranch: (id: string, at: Date) => `students-left-branch:${id}:${at.getTime()}`,
   classRemoved: (enrollmentId: string, at: Date) => `class-removed:${enrollmentId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.

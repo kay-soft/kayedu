@@ -10,13 +10,19 @@ import { branchName } from "@/lib/branch-name";
 import { inBoth } from "@/lib/contact-messages";
 import { loadContactWords } from "@/lib/contact-words";
 import { prisma } from "@/lib/db/client";
-import { scoped } from "@/lib/db/scoped";
 import { contactCard, markContacted } from "@/lib/db/student-contact";
+import { currentClasses, removeFromClasses } from "@/lib/db/student-leaving";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
-import { classDisplayName } from "@/lib/session-label";
-import { contactCardSchema, markContactedSchema, type ContactCardInput, type MarkContactedState } from "@/lib/validation/student-contact";
+import {
+  contactCardSchema,
+  markContactedSchema,
+  removeFromClassesSchema,
+  type ContactCardInput,
+  type MarkContactedState,
+  type RemoveFromClassesState,
+} from "@/lib/validation/student-contact";
 
 /**
  * ADD3 (D-ADD3-6) — the Contact window at a branch: the numbers on this
@@ -48,10 +54,11 @@ export async function loadContactAction(input: ContactCardInput): Promise<Contac
 }
 
 /**
- * ADD3 (D-ADD3-4) — "Contacted", with a result and an optional note. "Stopped"
- * removes nobody: it answers with the classes the student is in, to open, for
- * whoever may manage classes. Never from KayEdu's support mode: the note is the
- * branch's own.
+ * ADD3 (D-ADD3-4) — "Contacted", with a result and an optional note. It removes
+ * nobody. UP2 (D-UP2-4): after any result but "Will come" it answers with the
+ * classes the student is in now, for whoever may manage classes; the window
+ * offers them as its next step. Never from KayEdu's support mode: the note is
+ * the branch's own.
  */
 export async function markContactedAction(_state: MarkContactedState, formData: FormData): Promise<MarkContactedState> {
   const ctx = await getTenantContext("center");
@@ -67,10 +74,23 @@ export async function markContactedAction(_state: MarkContactedState, formData: 
   revalidatePath(`/${locale}${ROUTES.centerDashboard}`);
   revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
 
-  if (result !== "STOPPED" || !ctxCan(ctx, "class.manage")) return { status: "contacted", ...(result === "STOPPED" ? { stopped: { classes: [] } } : {}) };
-  const enrolments = await scoped(ctx).enrollments.listForStudent(studentProfileId);
-  const classes = enrolments
-    .filter((row) => row.status === "ACTIVE")
-    .map((row) => ({ id: row.classGroupId, name: classDisplayName(locale, row.classGroup) }));
-  return { status: "contacted", stopped: { classes } };
+  if (result === "WILL_COME" || !ctxCan(ctx, "class.manage")) return { status: "contacted" };
+  const classes = await currentClasses(prisma, { centerId: ctx.center.id, studentProfileId, locale });
+  return { status: "contacted", ...(classes.length > 0 ? { classes } : {}) };
+}
+
+/** UP2 (D-UP2-4) — "Remove from 2 classes", the window's second step: the same end of a place as Remove on the class page. */
+export async function removeFromClassesAction(_state: RemoveFromClassesState, formData: FormData): Promise<RemoveFromClassesState> {
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx)) return PICK_BRANCH;
+  if (!ctxCan(ctx, "class.manage")) return { error: "forbidden" };
+  const parsed = removeFromClassesSchema.safeParse({ ...Object.fromEntries(formData), enrollmentIds: formData.getAll("enrollmentId") });
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, studentProfileId, enrollmentIds } = parsed.data;
+  const done = await removeFromClasses(prisma, { centerId: ctx.center.id, studentProfileId, enrollmentIds });
+  for (const classGroupId of done.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(classGroupId)}`);
+  revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+  revalidatePath(`/${locale}${ROUTES.centerFollowUp}`);
+  revalidatePath(`/${locale}${ROUTES.centerReception}`);
+  return { status: "removed", removed: done.classGroupIds.length, ended: done.ended };
 }

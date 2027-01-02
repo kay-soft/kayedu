@@ -4,10 +4,9 @@ import { Building2, CalendarSearch, SearchX } from "lucide-react";
 
 import { DiscoverFilters } from "@/app/[locale]/(student)/student/discover/discover-filters";
 import { Pagination } from "@/components/center/pagination";
-import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
-import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
 import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
-import { exploreTeacherHref, ExploreRevisionGrid } from "@/components/explore/explore-revisions";
+import { ExploreRevisionGrid } from "@/components/explore/explore-revisions";
+import { PublicClassGrid } from "@/components/explore/public-class-grid";
 import { RevisionFilters } from "@/components/explore/revision-filters";
 import { ViewTabs } from "@/components/explore/view-tabs";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -15,7 +14,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import {
   EXPLORE_BRANCH_PAGE_SIZE,
@@ -193,43 +191,7 @@ async function ClassesView({
         {pageEntries.length === 0 ? (
           <EmptyState icon={<SearchX />} tone="warning" title={t("classesEmpty")} description={t("classesEmptyHint")} />
         ) : (
-          <ClassCardGrid>
-            {await Promise.all(
-              pageEntries.map(async (item) => {
-                const href = ROUTES.exploreClass(item.branch.slug, item.id);
-                return (
-                  <ClassCard
-                    key={`${item.branch.slug}:${item.id}`}
-                    href={href}
-                    subjectName={catalogLabelWithSelection(locale, item.subject)}
-                    branchName={branchName(item.branch, locale)}
-                    pausedUntil={item.branch.pausedUntil}
-                    teacherName={item.teacherName}
-                    teacherHref={exploreTeacherHref(item.branch.slug, item.teacherUserId, hidden)}
-                    imageUrl={item.imageUrl}
-                    teacherRating={item.teacherRating}
-                    gradeName={catalogLabelWithSelection(locale, item.grade)}
-                    systemName={catalogLabelWithSelection(locale, item.educationSystem)}
-                    schedules={item.schedules}
-                    price={item.price}
-                    badge={await seatBadge(item.seats)}
-                    action={
-                      <EnrolAction
-                        signedIn={Boolean(user)}
-                        centerId={item.branch.id}
-                        classId={item.id}
-                        requiresConfirmation={item.requiresConfirmation}
-                        seats={item.seats}
-                        returnPath={href}
-                        item={item}
-                        branchLabel={branchName(item.branch, locale)}
-                      />
-                    }
-                  />
-                );
-              }),
-            )}
-          </ClassCardGrid>
+          <PublicClassGrid classes={pageEntries} hidden={hidden} signedIn={Boolean(user)} />
         )}
         <Pagination page={page} pageSize={EXPLORE_CLASS_PAGE_SIZE} total={total} buildHref={buildHref} />
       </ResultsRegion>

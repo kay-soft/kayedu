@@ -12,8 +12,9 @@ import {
   GenerateParentCodeButton,
   RevokeParentLinkButton,
 } from "@/app/[locale]/(center)/students/[id]/parent-access";
-import { deleteStudentAction } from "@/app/[locale]/(center)/students/actions";
+import { deleteStudentAction, setStudentActiveAction } from "@/app/[locale]/(center)/students/actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
+import { StudentDeleteWords } from "@/components/center/leaving-lines";
 import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
 import { CenterNumberButton } from "@/components/center/center-number";
@@ -51,12 +52,14 @@ import { scoped } from "@/lib/db/scoped";
 import { waitingNewNumber } from "@/lib/db/student-phone";
 import { idCardGeneratedAt } from "@/lib/db/storage";
 import { listContacts } from "@/lib/db/student-contact";
+import { leavingPlan } from "@/lib/db/student-leaving";
 import { parentCodeSlipTexts } from "@/lib/family-slip";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { storageConfigured } from "@/lib/storage";
+import { hasHistory } from "@/lib/validation/student-leaving";
 import { displayName, localDisplayName, localPersonName, parentNameFields } from "@/lib/person-name";
 import { classDisplayName } from "@/lib/session-label";
 
@@ -96,12 +99,13 @@ export default async function StudentDetailPage({
   const tTeachers = await getTranslations("Teachers");
   const tFamily = await getTranslations("Family.branch");
   const tReport = await getTranslations("StudentReport");
+  const tToasts = await getTranslations("Toasts");
 
   const hasStorage = storageConfigured();
 
   // Everything that needs only the student row goes out together — the card
   // and the lists — rather than one stage after another (docs/02 §14).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts, privateOf, sameName] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts, privateOf, sameName, leaving] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -125,6 +129,8 @@ export default async function StudentDetailPage({
       // ADD6 (D-ADD6-4): a teacher's private student — whose; and another student here with this name and grade.
       student.privateAt ? privateStudentOf(prisma, ctx.center.id, student.id, locale) : null,
       sameNameAmong(prisma, ctx.center.id, [student.id]),
+      // UP2 (D-UP2-3): what Delete would really do, for whoever may press it.
+      ctxCan(ctx, "student.delete") ? leavingPlan(prisma, { centerId: ctx.center.id, studentProfileId: student.id, locale }) : null,
     ]);
 
   // A TEACHER block names the teacher by their User id; a CLASS block names
@@ -520,15 +526,18 @@ export default async function StudentDetailPage({
           </>
         }
         below={
-          ctxCan(ctx, "student.delete") ? (
+          ctxCan(ctx, "student.delete") && leaving ? (
             <DeleteRecordCard
-              action={deleteStudentAction}
+              offer={!hasHistory(leaving.history) ? "delete" : leaving.active ? "deactivate" : "none"}
+              deleteAction={deleteStudentAction}
+              deactivateAction={setStudentActiveAction}
               idField="studentProfileId"
               recordId={student.id}
               title={t("danger.title")}
-              description={t("danger.description")}
-              confirmMessage={t("deleteConfirm")}
-            />
+              deactivatedToast={tToasts("studentDeactivated")}
+            >
+              <StudentDeleteWords name={personName} plan={leaving} />
+            </DeleteRecordCard>
           ) : null
         }
       />

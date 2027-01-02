@@ -20,6 +20,7 @@
 import { isQuestion } from "./lib/counted-query.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { deskPeopleCases } from "./lib/up2-cases.ts";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -280,7 +281,7 @@ function staticChecks() {
     "Session mode: clear drops the panel and any answer in flight without leaving the session (no navigation)",
     sessionMode.includes("onClear={") &&
       /const clearDesk = useCallback\(\(\) => \{\s*latest\.current \+= 1;\s*setPanel\(\{ kind: "idle" \}\);/.test(sessionMode) &&
-      !/router\.|useRouter|ROUTES\./.test(sessionMode),
+      !/router\.(push|replace|back|prefetch)|redirect\(|ROUTES\./.test(sessionMode),
   );
 
   // T2 — the session page is confirm-then-write through reception's own function.
@@ -618,6 +619,7 @@ async function main() {
 
   await cleanup();
   await deskClashCases(prisma, check);
+  await deskPeopleCases(prisma, check);
   console.log("\nDatabase-backed checks");
 
   const centerA = await makeCenter(SLUG_A);

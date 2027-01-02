@@ -26,6 +26,7 @@ import { switchBringRightByStaff } from "@/lib/db/private-right";
 import { createTeacherMembership } from "@/lib/db/teacher-membership";
 import { scoped, scopedIgnoringVisibilityWindow, type ScopedDb } from "@/lib/db/scoped";
 import { teacherDeleteBlockers } from "@/lib/db/students";
+import { teacherIsHeld } from "@/lib/validation/student-leaving";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { redirect } from "@/lib/i18n/navigation";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -408,7 +409,9 @@ export async function deleteTeacherAction(
   // A teacher who already carries classes or sessions is deactivated, not
   // deleted — the schedule and its money history must keep resolving.
   // The whole history counts, not just the visibility window (SEC-62 "integrity").
-  if ((await teacherDeleteBlockers(scopedIgnoringVisibilityWindow(ctx, "integrity"), teacher.userId)) > 0) {
+  if (teacherIsHeld(await teacherDeleteBlockers(scopedIgnoringVisibilityWindow(ctx, "integrity"), teacher.userId))) {
+    // Their page says what holds them now, and offers Deactivate (UP2).
+    revalidateTeacherDetail(locale, teacher.id);
     return { error: "teacherInUse" };
   }
 

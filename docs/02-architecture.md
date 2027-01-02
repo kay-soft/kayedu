@@ -222,6 +222,8 @@ lib/
     private-contact-list.ts     # ADD7: My private students and its Excel file
     private-ends.ts             # ADD7: endPrivate, the only place a private student becomes the center's own; "Is it the same person?"
     student-bulk.ts             # ADD7: remove from class, deactivate and delete for up to 500 students, with a preview. FIX3: also the Delete of one student
+    student-leaving.ts          # UP2 (D-UP2-2): deactivateStudents, the ONE way a student is deactivated, for one and many; what it would end, for the confirmations;
+                                #   removeFromClasses, the Contact window's second step
     identity.ts                 # global-identity reads/writes (findPeopleByContact, createPerson, …); R6: relative
                                 #   imports and an optional client, so it runs inside another transaction
     student-writes.ts           # AA9: the ONE student-creation writer — writeNewStudent(tx, …), the form's and the import's
@@ -426,6 +428,7 @@ lib/
                                 #   db/terms-acceptance.ts writes the person's own agreement (GO1)
   account-tabs.ts               # BUG9 (D-BUG9-6): Account's tabs, which section stands in which, their addresses (pure)
   schedule-week.ts              # BUG10: when a branch is free, every rule of the Schedule page (pure, §20)
+  listed-filters.ts             # UP2 (D-UP2-5): the filters inside a branch and on a teacher's page, Discover and Explore (pure, over what the page read)
   home-screen.ts                # BUG9 (D-BUG9-4): which way this browser adds KayEdu to the home screen (pure)
   web-manifest.ts               # BUG9 (D-BUG9-5): what the manifest says, per language (pure)
   csp.ts                        # GO4: the Content-Security-Policy, with or without a nonce — the only place it is written
@@ -1522,5 +1525,5 @@ A premium teacher brings their own students to a branch, and the branch never re
 - **The teacher's own copy after it was typed** is `private-contact-edit.ts`: `settleOwnNumbers` runs after every write of a copy and decides what its numbers may do and what closes. A refusal that depends on what the student has elsewhere is never shown.
 - **Becoming the center's** is `endPrivate` (`private-ends.ts`), and nothing else sets `privateAt` back. It writes no notice, and no page of a teacher reads what it writes. A writer that lets a student join something of another teacher asks `numberGoesToo` in its transaction (a page asks `joinNumber`, `lib/student-number.ts`) before it goes on; a writer that registers a student goes through `samePersonStep`.
 - **Contact for the teacher** is `private-contact-card.ts` with ADD3's window and texts. It works by the copy alone, so it cannot say whose the student is now.
-- **Many at once** is `student-bulk.ts`: preview and run read the same query, the run under the locks. **The one delete of a student** is there too (`deleteWithoutHistory`, FIX3, D-FIX3-1): `runStudentBulk` and `deleteStudent`, for one student's page, both call it, so what counts as history (`withHistory`) is written once. A new kind of row on a student's record joins it. Many audit rows go through `writeAuditRows`.
+- **Many at once** is `student-bulk.ts`: preview and run read the same query, the run under the locks. **The one delete of a student** is there too (`deleteWithoutHistory`, FIX3, D-FIX3-1): `runStudentBulk` and `deleteStudent`, for one student's page, both call it, so what counts as history (`withHistory`) is written once. A new kind of row on a student's record joins it. Many audit rows go through `writeAuditRows`. **Deactivating** is `deactivateStudents` (`student-leaving.ts`, UP2), for one and for many: nothing else sets a student's `active` to false. It locks the record, and so does `createAttendance`, so a check-in comes before it or is refused.
 - **The big test** is `scripts/lib/add7-everywhere.ts`: it lists the pages of the branch, the teacher, the assistant, KayEdu's admin and the prints, and every Server Action, from the folders. A new page with an id in its address needs an example in `idsOf`, and a new action that touches a student needs a real input in `meant()`; without it the gate fails.

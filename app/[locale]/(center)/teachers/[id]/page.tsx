@@ -12,9 +12,11 @@ import { TeacherProfileForm } from "@/app/[locale]/(center)/teachers/[id]/teache
 import {
   deleteTeacherAction,
   searchBlockCandidatesAction,
+  setTeacherActiveAction,
 } from "@/app/[locale]/(center)/teachers/actions";
 import { removeTeacherPhotoAction, updateTeacherPhotoAction } from "@/app/[locale]/(center)/teachers/photo-actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
+import { TeacherDeleteWords } from "@/components/center/leaving-lines";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
 import { PrivateStudentsSwitch } from "@/components/center/private-students-switch";
 import { BLOCK_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
@@ -38,7 +40,8 @@ import { teacherWorkbookLine } from "@/lib/db/analytics";
 import { privateStudentCount } from "@/lib/db/private-label";
 import { bringRight } from "@/lib/db/private-right";
 import { teacherRatingAverage } from "@/lib/db/ratings";
-import { scoped } from "@/lib/db/scoped";
+import { scoped, scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
+import { teacherDeleteBlockers } from "@/lib/db/students";
 import { formatDayRange, formatMoney, formatNumber, formatRating } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
@@ -52,6 +55,7 @@ import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName } from "@/lib/person-name";
 import { sessionLabelParts } from "@/lib/session-label";
 import { teacherDefaultSubject } from "@/lib/teacher-subject";
+import { teacherIsHeld } from "@/lib/validation/student-leaving";
 
 const MAX_BLOCK_CANDIDATES = 8;
 
@@ -100,6 +104,7 @@ export default async function TeacherDetailPage({
 
   const t = await getTranslations("Teachers");
   const tCommon = await getTranslations("Settings.common");
+  const tToasts = await getTranslations("Toasts");
   const locale = await getLocale();
 
   // Security fix 16 (M12, docs/00-master-product-spec.md §5 "Teacher detail
@@ -112,7 +117,7 @@ export default async function TeacherDetailPage({
   const floorDay = db.visibilityFloor ? new Date(`${dateKey(db.visibilityFloor)}T00:00:00.000Z`) : null;
   const workbookFrom = floorDay && floorDay > month.start ? floorDay : month.start;
   const canAddClass = ctxCan(ctx, "class.manage") && teacher.active;
-  const [classes, blocks, rating, workbooks, dialogLists, subjects, bring, privateCount] = await Promise.all([
+  const [classes, blocks, rating, workbooks, dialogLists, subjects, bring, privateCount, holds] = await Promise.all([
     db.classGroups.list({ teacherId: teacher.userId }),
     db.studentBlocks.list({ scope: "TEACHER", refId: teacher.userId }),
     // M17, spec §5 "Teacher ratings": platform-wide by the teacher's global
@@ -137,6 +142,8 @@ export default async function TeacherDetailPage({
     // ADD6: may they bring private students here, and how many are theirs.
     bringRight(prisma, { centerId: ctx.center.id, teacherUserId: teacher.userId }),
     privateStudentCount(prisma, ctx.center.id, teacher.userId),
+    // UP2 (D-UP2-3): the same count the delete asks, all of it, older than the window too.
+    ctxCan(ctx, "teacher.delete") ? teacherDeleteBlockers(scopedIgnoringVisibilityWindow(ctx, "integrity"), teacher.userId) : null,
   ]);
   const classDialog = dialogLists && {
     systems: dialogLists[0], grades: dialogLists[1], subjects, rooms: dialogLists[2], roomLinks: dialogLists[3], terms: dialogLists[4],
@@ -395,15 +402,18 @@ export default async function TeacherDetailPage({
           </>
         }
         below={
-          ctxCan(ctx, "teacher.delete") ? (
+          ctxCan(ctx, "teacher.delete") && holds ? (
             <DeleteRecordCard
-              action={deleteTeacherAction}
+              offer={!teacherIsHeld(holds) ? "delete" : teacher.active ? "deactivate" : "none"}
+              deleteAction={deleteTeacherAction}
+              deactivateAction={setTeacherActiveAction}
               idField="membershipId"
               recordId={teacher.id}
               title={t("danger.title")}
-              description={t("danger.description")}
-              confirmMessage={t("deleteConfirm")}
-            />
+              deactivatedToast={tToasts("teacherDeactivated")}
+            >
+              <TeacherDeleteWords name={personName} held={teacherIsHeld(holds) ? holds : null} active={teacher.active} />
+            </DeleteRecordCard>
           ) : null
         }
       />

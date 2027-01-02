@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import type { ClassCardBadge } from "@/components/explore/class-card";
+import { CardBranchName, type ClassCardBadge } from "@/components/explore/class-card";
 import { PausedNote } from "@/components/explore/paused-note";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +23,8 @@ export type RevisionCardProps = {
   subjectName: string | null;
   gradeName: string | null;
   branchName: string;
+  /** UP2 — the branch's page; none on that page itself. */
+  branchHref?: string | null;
   teacherName: string;
   /** The teacher's profile (or, on Explore when hidden, their page at this branch). */
   teacherHref?: string | null;
@@ -53,6 +55,7 @@ export async function RevisionCard({
   subjectName,
   gradeName,
   branchName,
+  branchHref,
   teacherName,
   teacherHref,
   date,
@@ -98,7 +101,7 @@ export async function RevisionCard({
             >
               {name}
             </Link>
-            <p className="break-words text-xs text-text-muted">{branchName}</p>
+            <CardBranchName name={branchName} href={branchHref} />
             {kind === "EXAM" ? <SessionKindBadge kind="exam" className="mt-1" /> : null}
             {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
           </div>

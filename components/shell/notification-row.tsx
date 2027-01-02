@@ -121,6 +121,7 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   // ADD6: a teacher brought private students of their own, or one joined by their link — information, blue; for the teacher, green.
   TEACHER_BROUGHT_STUDENTS: { icon: UserPlus, tone: "bg-info-bg text-info-fg" },
   TEACHER_LINK_USED: { icon: Link2, tone: "bg-info-bg text-info-fg" },
+  STUDENTS_LEFT_BRANCH: { icon: UserMinus, tone: "bg-warning-bg text-warning-fg" },
   STUDENT_JOINED_BY_LINK: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
   // ADD7: …and their own students have to be told, by the teacher — amber.
   OWN_STUDENTS_SESSION_CANCELLED: { icon: CalendarX2, tone: "bg-warning-bg text-warning-fg" },

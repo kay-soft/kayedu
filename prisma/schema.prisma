@@ -461,6 +461,9 @@ enum NotificationKind {
   // {sessionId, newSessionId} (the same id twice: new hours). To that teacher.
   OWN_STUDENTS_SESSION_CANCELLED
   OWN_STUDENTS_SESSION_MOVED
+  // UP2 (D-UP2-2): the branch deactivated students of this teacher's: one of them
+  // {studentProfileId}, or several {classGroupId}, a class they left.
+  STUDENTS_LEFT_BRANCH
 }
 
 // GO2 (D-GO2): what a WhatsApp code is for. CONFIRM: "this number is mine".

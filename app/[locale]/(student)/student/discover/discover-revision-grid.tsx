@@ -69,7 +69,7 @@ export async function RevisionAction({ revision }: { revision: DiscoverRevision 
 }
 
 /** Discover's revision cards (Y16): the shared `RevisionCard`, each with the student's own action. */
-export async function DiscoverRevisionGrid({ revisions }: { revisions: DiscoverRevision[] }) {
+export async function DiscoverRevisionGrid({ revisions, branchLink = true }: { revisions: DiscoverRevision[]; branchLink?: boolean }) {
   return (
     <ClassCardGrid>
       {await Promise.all(
@@ -82,6 +82,7 @@ export async function DiscoverRevisionGrid({ revisions }: { revisions: DiscoverR
             subjectName={revision.subjectName}
             gradeName={revision.gradeName}
             branchName={revision.centerName}
+            branchHref={branchLink ? ROUTES.studentDiscoverBranch(revision.centerId) : null}
             teacherName={revision.teacherName}
             teacherHref={revision.teacherHref}
             date={revision.date}

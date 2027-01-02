@@ -70,7 +70,7 @@ export function DialogShell({
   trigger?: ReactElement;
   title: string;
   description?: string;
-  /** `narrow` ≈ 32rem (up to four fields, confirmations), `default` ≈ 42rem, `wide` ≈ 56rem (class and session forms only). */
+  /** `narrow` ≈ 32rem (up to four fields, confirmations), `default` ≈ 42rem, `wide` ≈ 56rem (class and session forms only), `full` ≈ 72rem and the height of the screen (Find a free time). */
   size?: DialogShellSize;
   formProps?: Omit<ComponentProps<"form">, "className" | "children">;
   cancelLabel: string;
@@ -171,6 +171,8 @@ export function DialogShell({
           "overflow-hidden sm:max-h-[90vh]",
           size === "wide" && "sm:max-w-4xl",
           size === "default" && "sm:max-w-2xl",
+          // UP2: a window to read in, as tall whatever is found in it.
+          size === "full" && "sm:h-[90vh] sm:max-w-6xl",
           // A narrow dialog is a bottom sheet on a phone, not a full screen
           // holding two lines (docs/04 §14.1a).
           size === "narrow" && "top-auto max-h-[85vh] rounded-t-xl sm:max-w-lg",
@@ -194,7 +196,7 @@ export function DialogShell({
   );
 }
 
-export type DialogShellSize = "narrow" | "default" | "wide";
+export type DialogShellSize = "narrow" | "default" | "wide" | "full";
 
 /** Header, body and footer stack in one flex column; only the body scrolls. */
 const BANDS_CLASS = "flex min-h-0 flex-1 flex-col";

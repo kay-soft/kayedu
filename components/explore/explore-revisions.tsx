@@ -60,11 +60,14 @@ export async function ExploreRevisionGrid({
   revisions,
   hidden,
   signedIn,
+  branchLink = true,
 }: {
   revisions: (PublicRevision & { branch: PublicBranch })[];
-  /** Teachers who hid their profile. */
-  hidden: Set<string>;
+  /** Teachers who hid their profile. Left out: the teacher's name is no link (their own page). */
+  hidden?: Set<string>;
   signedIn: boolean;
+  /** Off on the branch's own page. */
+  branchLink?: boolean;
 }) {
   const locale = await getLocale();
   return (
@@ -79,8 +82,9 @@ export async function ExploreRevisionGrid({
             subjectName={catalogLabelWithSelection(locale, revision.subject)}
             gradeName={sessionLabelParts(locale, revision).gradeName}
             branchName={branchName(revision.branch, locale)}
+            branchHref={branchLink ? ROUTES.exploreBranch(revision.branch.slug) : null}
             teacherName={revision.teacherName}
-            teacherHref={exploreTeacherHref(revision.branch.slug, revision.teacherUserId, hidden)}
+            teacherHref={hidden ? exploreTeacherHref(revision.branch.slug, revision.teacherUserId, hidden) : null}
             date={revision.date}
             startTime={revision.startTime}
             endTime={revision.endTime}

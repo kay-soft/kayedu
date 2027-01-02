@@ -3,6 +3,7 @@ import { PartyPopper, SearchX } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { FollowUpFilters } from "@/app/[locale]/(center)/follow-up/follow-up-filters";
+import { TriedBefore } from "@/app/[locale]/(center)/follow-up/tried-before";
 import { Pagination } from "@/components/center/pagination";
 import { PrivateApartNote, PrivateContactNote, PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton, ContactedButton } from "@/components/student-contact/contact-button";
@@ -19,12 +20,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
-import { FOLLOW_UP_PAGE_SIZE, followUpClasses, followUpRows, followUpStudents } from "@/lib/db/follow-up";
+import { FOLLOW_UP_PAGE_SIZE, followUpClasses, followUpRows, followUpStudents, triedContacts } from "@/lib/db/follow-up";
+import { actorNames } from "@/lib/db/payments";
 import { privateStudentsAmong } from "@/lib/db/private-label";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { centreReadFloor } from "@/lib/db/visibility";
 import { awayIsKnown, FOLLOW_UP_REASONS, matchesFollowUp, type FollowUpReason, type FollowUpReasonKind, type LastSeen } from "@/lib/follow-up";
-import { formatDate, formatDay, formatNumber } from "@/lib/format";
+import { formatDay, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { FOLLOW_UP } from "@/lib/limits";
 import { displayName, localDisplayName } from "@/lib/person-name";
@@ -65,9 +67,8 @@ export default async function FollowUpPage({
   const floor = centreReadFloor(ctx, now);
   // An absence exists once its session is closed, so yesterday's are closed first (as Sessions does).
   await closeEndedSessions(prisma, centerId, now);
-  const [t, tContact, locale, everyone] = await Promise.all([
+  const [t, locale, everyone] = await Promise.all([
     getTranslations("FollowUp"),
-    getTranslations("ContactWindow"),
     getLocale(),
     followUpRows(prisma, { centerId, floor, zone, now }),
   ]);
@@ -93,7 +94,10 @@ export default async function FollowUpPage({
   // Contacting the last student of a page leaves it: the one before it is shown.
   const page = Math.min(parsePageParam(pageParam), pages);
   const shown = rows.slice((page - 1) * FOLLOW_UP_PAGE_SIZE, page * FOLLOW_UP_PAGE_SIZE);
-  const students = new Map((await followUpStudents(prisma, centerId, shown.map((row) => row.studentProfileId))).map((row) => [row.id, row]));
+  const ids = shown.map((row) => row.studentProfileId);
+  const [onPage, tried] = await Promise.all([followUpStudents(prisma, centerId, ids), triedContacts(prisma, centerId, ids)]);
+  const students = new Map(onPage.map((row) => [row.id, row]));
+  const by = await actorNames(prisma, centerId, [...new Set([...tried.values()].flatMap((row) => row.contacts.map((contact) => contact.contactedBy)))]);
 
   const canContact = ctxCan(ctx, "student.manage");
   const number = (value: number) => formatNumber(value, locale);
@@ -179,12 +183,8 @@ export default async function FollowUpPage({
                         </ul>
                         <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
                           <span>{seenText(row.seen)}</span>
-                          {row.lastContact ? (
-                            <span>
-                              {t("lastContact", { date: formatDate(row.lastContact.contactedAt, locale), result: tContact(`results.${row.lastContact.result}`) })}
-                            </span>
-                          ) : null}
                         </p>
+                        <TriedBefore tried={tried.get(row.studentProfileId)} since={row.sinceContact} by={by} locale={locale} />
                       </div>
                       {teachers ? (
                         <PrivateContactNote teachers={teachers} className="text-sm text-text-secondary lg:max-w-xs lg:text-end" />

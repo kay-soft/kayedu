@@ -27,6 +27,7 @@ import { studentCardSvg } from "@/lib/db/id-cards";
 import { issueBranchCode, revokeBranchCode, revokeFamilyLink } from "@/lib/db/parents";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { deleteStudent } from "@/lib/db/student-bulk";
+import { deactivateStudents, leavingPlan } from "@/lib/db/student-leaving";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { removeStoredObject, signedUrlFor, uploadIdCard } from "@/lib/db/storage";
@@ -38,6 +39,7 @@ import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { ID_CARDS_BUCKET, studentIdCardPath } from "@/lib/storage-paths";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import type { StudentLeavingAnswer } from "@/lib/validation/student-leaving";
 import {
   gradePromotionConfirmSchema,
   gradePromotionUndoSchema,
@@ -567,12 +569,32 @@ export async function setStudentActiveAction(
   if (!student) return NOT_FOUND;
   if (student.active === active) return { status: "saved" };
 
-  await scope.db.students.update(student.id, { active });
+  if (active) {
+    // Their classes do not come back with them (D-UP2-2): the confirmation of the other way said so.
+    await scope.db.students.update(student.id, { active });
+  } else {
+    const left = await prisma.$transaction(
+      (tx) => deactivateStudents(tx, { centerId: scope.ctx.center.id, actorUserId: scope.ctx.user.id, ids: [student.id] }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    for (const id of left.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(id)}`);
+    for (const id of left.sessionIds) revalidatePath(`/${locale}${ROUTES.centerSession(id)}`);
+  }
 
-  // Active/inactive shows on the list row and the detail header only.
   revalidateStudentList(locale);
   revalidateStudentDetail(locale, student.id);
   return { status: "saved" };
+}
+
+/** UP2: what Deactivate would do to this student, for its window. A read; the act counts again. */
+export async function previewStudentLeavingAction(input: unknown): Promise<StudentLeavingAnswer> {
+  const scope = await studentScope();
+  if (isPickBranch(scope)) return { error: "pickBranch" };
+  if (!scope) return { error: "forbidden" };
+  const parsed = studentActionSchema.safeParse(input);
+  if (!parsed.success) return { error: "notFound" };
+  const plan = await leavingPlan(prisma, { centerId: scope.ctx.center.id, ...parsed.data });
+  return plan ? { plan } : { error: "notFound" };
 }
 
 // ── Delete ─────────────────────────────────────────────────────────────────
@@ -597,7 +619,11 @@ export async function deleteStudentAction(
   // the one rule of the Students page's Delete too (FIX3).
   const outcome = await deleteStudent(prisma, { centerId, actorUserId: ctx.user.id, studentProfileId });
   if (outcome === "notFound") return NOT_FOUND;
-  if (outcome === "inUse") return { error: "studentInUse" };
+  if (outcome === "inUse") {
+    // Something was recorded since the page was drawn: it says so now, and offers Deactivate (UP2).
+    revalidateStudentDetail(locale, studentProfileId);
+    return { error: "studentInUse" };
+  }
 
   // The ID card goes with the record; its path is re-checked against this
   // center before anything is removed. AA9 (T7): `photoUrl` is DEPRECATED and

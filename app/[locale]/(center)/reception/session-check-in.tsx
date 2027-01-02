@@ -9,6 +9,7 @@ import {
   searchStudentsForReceptionAction,
   type ReceptionResolution,
 } from "@/app/[locale]/(center)/reception/actions";
+import { DeskPeopleList } from "@/app/[locale]/(center)/reception/desk-people";
 import {
   CheckInConfirmPanel,
   type CheckInConfirmHandle,
@@ -24,7 +25,9 @@ import {
 import { GradeChangedNote } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { Spinner } from "@/components/ui/spinner";
+import type { DeskPeople } from "@/lib/db/reception";
 import type { GradeChanged } from "@/lib/grade-warning";
+import { useRouter } from "@/lib/i18n/navigation";
 import { Ltr } from "@/components/shared/ltr";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
 import { AddStudentDialog, type NewStudentOptions } from "@/app/[locale]/(center)/students/add-student-dialog";
@@ -69,6 +72,9 @@ type Panel =
  * clear (X) control and Escape put it back to its default state; the session
  * is in this component's props, never the URL, so "keeping ?session=" is
  * simply not navigating.
+ *
+ * UP2 (D-UP2-1): under it, the people of the session (`DeskPeopleList`). A press
+ * on a row is a pick like any other, so it opens this same confirm panel.
  */
 export function SessionCheckIn({
   sessionId,
@@ -77,6 +83,7 @@ export function SessionCheckIn({
   discount,
   workbooks,
   newStudent,
+  people,
 }: {
   sessionId: string;
   /** The session's price, formatted on the server from `Session.priceSnapshot`. */
@@ -88,6 +95,8 @@ export function SessionCheckIn({
   workbooks?: WorkbookOffer[];
   /** BUG3 — register someone the scan or search did not find; absent without `student.manage`. */
   newStudent?: NewStudentOptions & { study: NewStudentStudy };
+  /** UP2: who the session is for. */
+  people: DeskPeople;
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
@@ -96,6 +105,9 @@ export function SessionCheckIn({
   const locale = useLocale();
   const workbookText = useWorkbookOutcomeText();
 
+  const router = useRouter();
+  const [filter, setFilter] = useState("");
+  const answerRef = useRef<HTMLDivElement>(null);
   const controlRef = useRef<TypeAheadHandle>(null);
   const panelRef = useRef<CheckInConfirmHandle>(null);
   const latest = useRef(0);
@@ -137,6 +149,7 @@ export function SessionCheckIn({
   }, []);
 
   function saved(result: SessionActionState, name: string) {
+    setFilter("");
     if (result.status === "notLetIn") {
       setPanel({ kind: "notice", tone: "warning", message: tEntry("notLetInDone", { name }) });
       controlRef.current?.clear();
@@ -174,6 +187,8 @@ export function SessionCheckIn({
             time: resolution.time,
           }),
         });
+        // Somebody else at the desk checked them in: the list still shows them as waiting.
+        router.refresh();
         return;
       case "blocked":
         setPanel({
@@ -228,6 +243,14 @@ export function SessionCheckIn({
       });
   }
 
+  /** A row of the class list. On a touch screen the answer comes into view and no keyboard opens over it. */
+  function pickFromList(studentProfileId: string) {
+    resolveWith(() => resolveReceptionStudentAction(sessionId, studentProfileId, locale));
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    answerRef.current?.scrollIntoView({ block: "center" });
+  }
+
   function onSubmitValue(value: string) {
     const trimmed = value.trim();
     if (trimmed.length === 0) {
@@ -262,7 +285,7 @@ export function SessionCheckIn({
         }
       />
 
-      <div aria-live="polite" className="flex flex-col gap-3">
+      <div ref={answerRef} aria-live="polite" className="flex scroll-mt-40 flex-col gap-3">
         {panel.kind === "busy" ? (
           <p className="flex items-center gap-2 text-sm text-text-muted">
             <Spinner />
@@ -357,6 +380,18 @@ export function SessionCheckIn({
           onCancel={cancelConfirm}
         />
       ) : null}
+
+      <DeskPeopleList
+        sessionId={sessionId}
+        list={people}
+        filter={filter}
+        onFilter={setFilter}
+        onPick={pickFromList}
+        onSubmitFilter={(value) => {
+          setFilter("");
+          onSubmitValue(value);
+        }}
+      />
     </div>
   );
 }

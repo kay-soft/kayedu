@@ -27,7 +27,7 @@
 | 4–5 | | **Reception desk** → Karim Darwish's Physics, Grade 12, later today | It asks for "Homework 5: before the next lesson". Check in somebody who did not do it: the desk is warned, and decides |
 | 5–6 | `owner.demo` | **Schedule** | The week by room: what is free, and a very full day in the next days |
 | 6–7 | | **Settlements** | What each teacher is owed for each session, and *Pay teacher* with its printed slip |
-| 7–8 | | **Follow up** → Adam Rizk | This student stopped coming. *Contact* prepares the message to the parent; do not send it |
+| 7–8 | | **Follow up** → Adam Rizk | This student stopped coming, and did not answer twice. *Contact* prepares the message to the parent; do not send it |
 | 8–9 | `parent.demo` (Hoda Khalil) | **Schedule**, **Exams & homework** | Three children, Malak, Ziad and Farida, one of them at both branches. The bell tells about an absence |
 | 9–10 | `teacher.demo` (Karim Darwish) | **Dashboard** → **Earnings** | What the teacher sees: their own sessions, exams and money, never the branch's |
 
@@ -46,8 +46,8 @@
 | | Classes | 24 at Maadi, 12 at Heliopolis. One Physics class of Grade 12 is Wael Metwally's, one is Karim Darwish's |
 | | Students → Yassin Shawky | Four classes, payments, results, *Report for the parent* |
 | | Students → Salma Fekry | A private student of Sameh Lotfy: the badge, "Linked", and no phone |
-| | Students, not active | Amr Reda, Ziad Wagdy, Hassan Badawy and three more |
-| | Follow up | Adam Rizk stopped coming; Jana Salah does not do the homework. Notes of earlier calls are on each student |
+| | Students, not active | Amr Reda, Ziad Wagdy, Hassan Badawy and three more: out of every class. On any active student, **Deactivate** says first what it ends |
+| | Follow up | Adam Rizk stopped coming; Jana Salah does not do the homework. Each row says what was tried before. In *Contact*, **Will not come** then offers the student's classes |
 | | Teachers | Ratings. Hisham Ezzat was added with a name only, by a quick session |
 | | Expenses, Refunds | Rent, salaries, paper; refunds with their reasons |
 | | Settlements | Paid ones, some with two methods, and the sessions still to pay |

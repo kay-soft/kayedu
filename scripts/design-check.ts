@@ -1797,7 +1797,7 @@ const DIRECT_CALLS: Record<string, string> = {
   resolveReceptionInputAction: "read", resolveReceptionStudentAction: "read", searchAddAttendeeCandidatesAction: "read",
   saveWeeklyHoursAction: "toast", repeatSpecialDayAction: "toast", deleteSpecialDayAction: "toast", updateSpecialDayAction: "toast", saveSpecialDaysAction: "toast",
   removeMemberAction: "toast", setDefaultExperienceAction: "toast", submitAttemptAction: "toast",
-  endTermClassesAction: "the window turns into what was ended", previewStudentBulkAction: "read",
+  endTermClassesAction: "the window turns into what was ended", previewStudentBulkAction: "read", previewStudentLeavingAction: "read",
   saveAnswerAction: "\"Saved\" beside the timer, for every answer", attemptHeartbeatAction: "no button",
   addToFutureSessionAction: "the panel's caller says it: a toast, or the desk's result in its place",
   checkInAction: "the panel's caller says it: a toast, or the desk's result in its place",

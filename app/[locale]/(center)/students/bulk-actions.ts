@@ -61,5 +61,6 @@ export async function runStudentBulkAction(_state: StudentBulkState, formData: F
   revalidatePath(`/${locale}${ROUTES.centerStudents}`);
   revalidatePath(`/${locale}${ROUTES.centerReception}`);
   for (const id of done.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(id)}`);
+  for (const id of done.sessionIds) revalidatePath(`/${locale}${ROUTES.centerSession(id)}`);
   return { status: "done", removed: done.removed, deactivated: done.deactivated, deleted: done.deletedIds.length };
 }

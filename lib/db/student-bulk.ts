@@ -6,6 +6,7 @@ import { localDisplayName } from "../person-name.ts";
 import type { StudentBulkAct, StudentBulkPlan } from "../validation/student-bulk.ts";
 import { auditRowData, writeAuditRows } from "./audit-row.ts";
 import { lockUsers } from "./record-move.ts";
+import { deactivateStudents, leavingCounts, lockRecords } from "./student-leaving.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -15,7 +16,9 @@ import { scopedWhere } from "./tenant-scope.ts";
  * - **Remove from class**: their ACTIVE place in the filter's class, or in every class
  *   of its teacher, ends the way staff **Remove** ends one (REMOVED; what is already
  *   recorded is untouched).
- * - **Deactivate**: `active` off, as the row's own button.
+ * - **Deactivate**: as the row's own button, by the same function (UP2, D-UP2-2):
+ *   `deactivateStudents` (lib/db/student-leaving.ts) also takes them out of every
+ *   class, upcoming booking and waiting request here.
  * - **Delete**: only whoever has no history here at all; whoever attended, booked,
  *   paid, bought a workbook or did an exam or homework is deactivated instead
  *   (rule 2 — attendance and money are append-only). **The Delete on one student's own
@@ -78,7 +81,7 @@ export async function planStudentBulk(db: Db, request: StudentBulkRequest, local
   const { centerId, act } = request;
   const ids = [...request.studentProfileIds];
   const here = scopedWhere(centerId, { id: { in: ids } });
-  const plan: StudentBulkPlan = { removed: 0, deactivated: 0, deleted: 0, unchanged: 0, elsewhere: [] };
+  const plan: StudentBulkPlan = { removed: 0, deactivated: 0, deleted: 0, unchanged: 0, leaves: { classes: 0, sessions: 0, requests: 0 }, elsewhere: [] };
   let touched: string[];
 
   if (act === "remove") {
@@ -98,6 +101,7 @@ export async function planStudentBulk(db: Db, request: StudentBulkRequest, local
     touched = [...deleted, ...deactivated].map((row) => row.id);
     plan.deleted = deleted.length;
     plan.deactivated = deactivated.length;
+    plan.leaves = await leavingCounts(db, centerId, deactivated.map((row) => row.id));
   }
   plan.unchanged = new Set(ids).size - touched.length;
   plan.elsewhere = await alsoWithAnotherTeacher(db, request, touched, locale);
@@ -143,13 +147,15 @@ export type StudentBulkDone = {
   deletedIds: string[];
   /** The classes that lost somebody — their pages are drawn again. */
   classGroupIds: string[];
+  /** …and the sessions that lost a booking. */
+  sessionIds: string[];
 };
 
 export function runStudentBulk(client: PrismaClient, request: StudentBulkRequest & { actorUserId: string }): Promise<StudentBulkDone> {
   return client.$transaction(async (tx) => {
     const { centerId, act, actorUserId } = request;
     const ids = [...new Set(request.studentProfileIds)];
-    const done: StudentBulkDone = { removed: 0, deactivated: 0, deletedIds: [], classGroupIds: [] };
+    const done: StudentBulkDone = { removed: 0, deactivated: 0, deletedIds: [], classGroupIds: [], sessionIds: [] };
 
     let toDeactivate: string[];
     if (act === "delete") {
@@ -161,24 +167,9 @@ export function runStudentBulk(client: PrismaClient, request: StudentBulkRequest
     }
     if (act === "remove") return toDeactivate.length === 0 ? done : { ...done, ...(await leaveClasses(tx, request, toDeactivate)) };
 
-    const off = await tx.studentProfile.updateManyAndReturn({
-      where: scopedWhere(centerId, { id: { in: toDeactivate }, active: true }),
-      data: { active: false },
-      select: { id: true },
-    });
-    await writeAuditRows(
-      tx,
-      off.map((row) => auditRowData({ centerId, actorUserId, action: "student.deactivate", entityType: "StudentProfile", entityId: row.id })),
-    );
-    return { ...done, deactivated: off.length };
+    const left = await deactivateStudents(tx, { centerId, actorUserId, ids: toDeactivate });
+    return { ...done, deactivated: left.deactivated, classGroupIds: left.classGroupIds, sessionIds: left.sessionIds };
   }, BULK_TRANSACTION_OPTIONS);
-}
-
-/** Locks these records of the branch; answers which of them are there. */
-async function lockRecords(tx: Tx, centerId: string, ids: readonly string[]): Promise<string[]> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "StudentProfile" WHERE "centerId" = ${centerId} AND "id" = ANY(${[...ids]}) ORDER BY "id" FOR UPDATE`;
-  return rows.map((row) => row.id);
 }
 
 /**

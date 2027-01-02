@@ -188,6 +188,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   public: [
     "CatalogPicker",
+    "ListedFilters",
     "Revisions.filters",
     "StudentActions.join",
     "StudentDiscover",
@@ -212,6 +213,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Family.invite",
     "Family.parent",
     "Family.student",
+    "ListedFilters",
     "Nav",
     "NavGroups",
     "NotebookHomework.check",
@@ -499,6 +501,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Family.branch",
     "Family.code",
     "Family.errors",
+    "Leaving",
     "People.listFilters",
     "People.match",
     "People.phoneLookup",

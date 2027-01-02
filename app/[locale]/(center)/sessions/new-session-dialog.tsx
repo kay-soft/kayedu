@@ -190,6 +190,7 @@ export function NewSessionDialogContent({
   noneLabel,
   request,
   slot: pressedSlot,
+  onLeave,
 }: NewSessionProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -197,6 +198,8 @@ export function NewSessionDialogContent({
   request?: SessionRequestPrefill;
   /** BUG10 — the free time this session is for (see `NewSessionSlot`). */
   slot?: NewSessionSlot;
+  /** UP2 — closed without creating one: back to where the time was found. */
+  onLeave?: () => void;
 }) {
   const t = useTranslations("Sessions.newSession");
   const tPickers = useTranslations("Pickers.class");
@@ -407,7 +410,10 @@ export function NewSessionDialogContent({
   return (
     <DialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) onLeave?.();
+      }}
       title={request ? t("request.title") : t("title")}
       description={request ? t("request.description") : t("description")}
       formProps={{ onSubmit, noValidate: true }}

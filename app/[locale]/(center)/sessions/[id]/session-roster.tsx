@@ -448,8 +448,10 @@ function AttendeeRow({
   return (
     <li
       ref={cardRef}
+      // UP2: where the desk's list opens somebody who has arrived.
+      id={`student-${row.studentProfileId}`}
       data-roster-row
-      className={cn("flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3", pulse.className)}
+      className={cn("flex min-w-0 scroll-mt-24 flex-col gap-2 rounded-xl border border-border p-3", pulse.className)}
       onAnimationEnd={pulse.onAnimationEnd}
     >
       <div className="flex items-start gap-2">

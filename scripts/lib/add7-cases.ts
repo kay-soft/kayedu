@@ -557,6 +557,9 @@ export async function becoming(prisma: PrismaClient, check: Check, w: FamilyWorl
 
 type Bulk = { previewStudentBulkAction: (input: unknown) => Promise<{ plan?: Record<string, unknown>; error?: string }>; runStudentBulkAction: Action };
 
+/** UP2: what the deactivated ones still leave; here they were taken out of their classes first. */
+const NOTHING_LEFT = { classes: 0, sessions: 0, requests: 0 };
+
 export async function together(prisma: PrismaClient, check: Check, w: FamilyWorld, study: StudyCatalog) {
   console.log("\nADD7: the center's Students page, filtered, and many at once");
   const s = await privateSchool(prisma, w, study, "bulk");
@@ -618,7 +621,7 @@ export async function together(prisma: PrismaClient, check: Check, w: FamilyWorl
   // Remove from class.
   const removeFrom = fields("remove", everybody, { teacherUserId: s.teacher.id });
   const leaving = await plan(removeFrom);
-  check("Remove: how many leave the teacher's classes, how many are not in one, and who is also with another teacher", sameJson(leaving.plan, { removed: 7, deactivated: 0, deleted: 0, unchanged: 2, elsewhere: ["Shared bulk"] }), json(leaving));
+  check("Remove: how many leave the teacher's classes, how many are not in one, and who is also with another teacher", sameJson(leaving.plan, { removed: 7, deactivated: 0, deleted: 0, unchanged: 2, leaves: NOTHING_LEFT, elsewhere: ["Shared bulk"] }), json(leaving));
   check("…and nothing happened yet", sameJson(await snapshot(), start));
   const moneyBefore = json(await prisma.payment.findMany({ where: { centerId: s.at.id }, orderBy: { id: "asc" } }));
   const [one, two] = await Promise.all([run(removeFrom), run(removeFrom)]);
@@ -632,7 +635,7 @@ export async function together(prisma: PrismaClient, check: Check, w: FamilyWorl
   await prisma.studentBlock.create({ data: scopedData(s.at.id, { scope: "CLASS" as const, refId: s.mine.id, blockedUserId: mixed.new.userId }) });
   const deleting = fields("delete", everybody, { classGroupId: s.mine.id });
   const deletion = await plan(deleting);
-  check("Delete: four have no history and go; the five others are only deactivated, and it says so before", sameJson({ ...deletion.plan, elsewhere: [...(deletion.plan!.elsewhere as string[])].sort() }, { removed: 0, deactivated: 4, deleted: 5, unchanged: 0, elsewhere: ["Outside bulk", "Shared bulk"] }), json(deletion));
+  check("Delete: four have no history and go; the five others are only deactivated, and it says so before", sameJson({ ...deletion.plan, elsewhere: [...(deletion.plan!.elsewhere as string[])].sort() }, { removed: 0, deactivated: 4, deleted: 5, unchanged: 0, leaves: NOTHING_LEFT, elsewhere: ["Outside bulk", "Shared bulk"] }), json(deletion));
   const people = everybody.map((record) => record.userId);
   const gone = await Promise.all([run(deleting), run(deleting)]);
   const kept = await s.records();
@@ -641,7 +644,7 @@ export async function together(prisma: PrismaClient, check: Check, w: FamilyWorl
   check("…the login keeps its account, the block goes with the student, and the teacher keeps their own contact", (await prisma.user.count({ where: { id: account.id } })) === 1 && (await prisma.studentBlock.count({ where: { centerId: s.at.id } })) === 0 && (await prisma.teacherStudentContact.count({ where: { teacherUserId: s.teacher.id, studentProfileId: null } })) === 1);
   const [deletedRows, offRows] = [await s.audits(["student.delete"]), await s.audits(["student.deactivate"])];
   check("one audit row for each, and none for a second press", deletedRows.length === 5 && offRows.length === 4 && [...deletedRows, ...offRows].every((row) => !/[A-Z][a-z]+one|bulk/.test(json([row.before, row.after]))), json([deletedRows.length, offRows.length]));
-  check("pressed a third time: nothing is left to do", sameJson((await plan(deleting)).plan, { removed: 0, deactivated: 0, deleted: 0, unchanged: 9, elsewhere: [] }));
+  check("pressed a third time: nothing is left to do", sameJson((await plan(deleting)).plan, { removed: 0, deactivated: 0, deleted: 0, unchanged: 9, leaves: NOTHING_LEFT, elsewhere: [] }));
 
   // Deactivate, and five hundred.
   const crowd = await prisma.user.createManyAndReturn({ data: Array.from({ length: 500 }, (_, index) => ({ firstName: "Crowd", lastName: String(index), locale: "en" })), select: { id: true } });

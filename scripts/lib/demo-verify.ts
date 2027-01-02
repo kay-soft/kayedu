@@ -9,6 +9,7 @@
 import type { PrismaClient } from "@prisma/client";
 
 import { expenseTotals, revenueTotals } from "../../lib/db/analytics.ts";
+import { triedContacts } from "../../lib/db/follow-up.ts";
 import { listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
 import { discountedSplit, type DiscountInput } from "../../lib/money.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../../lib/scheduling.ts";
@@ -90,6 +91,12 @@ export async function verifyDemoCenter({ prisma, check, mail }: Input): Promise<
   const users = new Map((await prisma.user.findMany({ where: { email: { in: names.map(mail) } }, select: { id: true, email: true } })).map((user) => [user.email, user.id]));
   const firstMethods = await Promise.all([maadi, heliopolis].map(async (center) => (await listActivePaymentMethods(prisma, center.id))[0]?.name));
   check("UP1: Maadi's money forms start on Cash, and Heliopolis's on InstaPay, which its Owner put first", firstMethods.join() === "Cash,InstaPay", firstMethods.join());
+  const adam = await prisma.studentProfile.findFirst({ where: { centerId: maadi.id, firstName: "Adam", lastName: "Rizk" }, select: { id: true } });
+  const tried = adam ? (await triedContacts(prisma, maadi.id, [adam.id])).get(adam.id) : undefined;
+  check("UP2: Follow up says what was tried with Adam Rizk before: no answer, at least twice, one with a note", (tried?.contacts.length ?? 0) >= 2 && (tried!.contacts[0]!.result !== "NO_ANSWER" || tried!.inARow >= 2) && tried!.contacts.some((contact) => contact.note !== null), JSON.stringify(tried));
+  const stuck = await prisma.enrollment.count({ where: { centerId: { in: [maadi.id, heliopolis.id] }, status: "ACTIVE", studentProfile: { active: false } } });
+  const off = await prisma.studentProfile.count({ where: { centerId: { in: [maadi.id, heliopolis.id] }, active: false } });
+  check("UP2: six students are not active, and none of them is in a class", off >= 6 && stuck === 0, `${off} off, ${stuck} places`);
   check("Its twelve accounts exist", users.size === names.length, `${users.size}`);
   const admin = await prisma.user.findFirst({ where: { isPlatformAdmin: true }, select: { id: true } });
   if (users.size !== names.length || !admin) return;

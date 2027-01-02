@@ -178,6 +178,8 @@ export function StudentBulk({
                 {plan.removed > 0 ? <li>{t("plan.removed", { count: plan.removed })}</li> : null}
                 {plan.deleted > 0 ? <li>{t("plan.deleted", { count: plan.deleted })}</li> : null}
                 {plan.deactivated > 0 ? <li>{act === "delete" ? t("plan.kept", { count: plan.deactivated }) : t("plan.deactivated", { count: plan.deactivated })}</li> : null}
+                {plan.leaves.classes + plan.leaves.sessions + plan.leaves.requests > 0 ? <li>{t("plan.leaves", plan.leaves)}</li> : null}
+                {plan.deactivated > 0 ? <li>{t("plan.notBack")}</li> : null}
                 {plan.unchanged > 0 ? <li>{t("plan.unchanged", { count: plan.unchanged })}</li> : null}
               </ul>
               {plan.elsewhere.length > 0 ? (

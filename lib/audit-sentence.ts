@@ -1059,7 +1059,11 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   },
   // ADD7 (decision 8): many at once from the Students page. One row for each student.
   "student.classes.leave": { record: entity("student"), lines: (row, w) => holds(row.after, w, [f("classesLeft", asNames("class"), "classGroupIds")]) },
-  "student.deactivate": { record: entity("student") },
+  // UP2: and what they left with it; a row from before says the first line only.
+  "student.deactivate": {
+    record: entity("student"),
+    lines: (row, w) => holds(row.after, w, [f("classesLeft", asNames("class"), "classGroupIds"), f("bookingsCancelled", asNumber), f("requestsDeclined", asNumber)]),
+  },
   "student.delete": {
     values: (row) => ({ code: text(row.before, "studentCode") }),
     variant: (row) => (row.after?.personDeleted === true ? "whole" : null),

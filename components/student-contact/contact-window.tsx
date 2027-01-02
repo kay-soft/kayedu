@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 
 import { ContactDialog } from "@/components/student-contact/contact-dialog";
 import type { ContactCard } from "@/lib/db/student-contact";
-import type { ContactCardInput, ContactError, ContactPlaceInput, MarkContactedState } from "@/lib/validation/student-contact";
+import type { ContactCardInput, ContactError, ContactPlaceInput, MarkContactedState, RemoveFromClassesState } from "@/lib/validation/student-contact";
 
 /**
  * **The one Contact window (ADD3, D-ADD3-6).** Every place where staff see a
@@ -22,6 +22,8 @@ export type ContactActions = {
   load: (input: ContactCardInput) => Promise<ContactAnswer>;
   /** Left out where contacts are not written down: a private workspace, or no permission. */
   mark?: (state: MarkContactedState, formData: FormData) => Promise<MarkContactedState>;
+  /** UP2: takes them out of the classes ticked after a contact; asked only when `mark` answers with classes. */
+  remove?: (state: RemoveFromClassesState, formData: FormData) => Promise<RemoveFromClassesState>;
   /** Where a number is added: a student's page (this path, then "/" and their id)… */
   studentsPath?: string;
   /** ADD7: …or one page of the teacher's own contacts. Neither: only somebody else can add one. */

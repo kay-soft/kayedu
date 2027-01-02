@@ -37,6 +37,7 @@ import { moneyReadOnly } from "@/lib/auth/support";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import {
+  loadDeskPeople,
   loadReceptionSessions,
   openSessionsForStudent,
   recentCheckIns,
@@ -68,7 +69,8 @@ import type { StudentFacts } from "@/lib/student-facts";
  *   each labelled "name · teacher · time".
  * - *Session mode* (`?session=<id>`): staff pick one of today's sessions
  *   first and every scan or typed student goes to a confirm panel for that
- *   session. The id in the URL is untrusted — it is re-validated here on every
+ *   session. Under the search are the people of that session (UP2), and a press
+ *   on one opens the same panel. The id in the URL is untrusted — it is re-validated here on every
  *   request (`validateReceptionSession`) and an invalid one leaves session
  *   mode with a notice.
  *
@@ -150,6 +152,7 @@ export default async function ReceptionPage({
   let attending: (typeof cards)[number] | null = null;
   // BUG3 — a student registered for this session starts with its grade and system.
   let attendingStudy: NewStudentStudy | undefined;
+  let attendingSession: Parameters<typeof loadDeskPeople>[1]["session"] | null = null;
   if (sessionParam) {
     const check = await validateReceptionSession(prisma, {
       centerId,
@@ -159,6 +162,7 @@ export default async function ReceptionPage({
     });
     attending = check.ok ? (cards.find((card) => card.id === sessionParam && card.canAttend) ?? null) : null;
     if (check.ok) {
+      attendingSession = check.session;
       attendingStudy = { gradeId: check.session.gradeId, educationSystemId: check.session.educationSystemId };
     }
     if (!attending) {
@@ -250,7 +254,14 @@ export default async function ReceptionPage({
     : new Map();
 
   // Session mode: the last few check-ins on the selected session.
-  const recent = attending ? await recentCheckIns(prisma, { centerId, sessionId: attending.id, locale }) : [];
+  // UP2: and everybody the session is for.
+  const [recent, people] =
+    attending && attendingSession
+      ? await Promise.all([
+          recentCheckIns(prisma, { centerId, sessionId: attending.id, locale }),
+          loadDeskPeople(prisma, { centerId, session: attendingSession, timeZone, locale }),
+        ])
+      : [[], null];
   const recentRows: RecentCheckInRow[] = await Promise.all(
     recent.map(async (row) => ({
       id: row.id,
@@ -348,12 +359,15 @@ export default async function ReceptionPage({
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {attending ? (
+          {attending && people ? (
             // From xl the confirm area and the running list sit side by side,
             // so a wide monitor does not put the status 1,400px from the name.
             <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
               <SessionCheckIn
+                // Another session is another desk: nothing typed or open comes along.
+                key={attending.id}
                 sessionId={attending.id}
+                people={people}
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 discount={discountSetup(attending)}

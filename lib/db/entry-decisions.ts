@@ -72,7 +72,7 @@ export function askAtDoor(
   return answerInTime(question, withinMs, logBestEffort("required-entry"));
 }
 
-export type LetInResult = { ok: true; attendee: SessionAttendee } | Exclude<RecheckInResult, { ok: true }>;
+export type LetInResult = { ok: true; attendee: SessionAttendee } | { ok: false; error: "studentInactive" } | Exclude<RecheckInResult, { ok: true }>;
 
 /**
  * "Let in anyway": the check-in, and the answer beside it. `checkIn` is what
@@ -118,7 +118,7 @@ export async function letInAnyway(
 export type RefuseEntryResult =
   | { ok: true; changed: boolean }
   /** `entryNotNeeded`: they did it meanwhile, or it is not required any more. */
-  | { ok: false; error: SessionClosedReason | "notFound" | "alreadyCheckedIn" | "entryNotNeeded" };
+  | { ok: false; error: SessionClosedReason | "studentInactive" | "notFound" | "alreadyCheckedIn" | "entryNotNeeded" };
 
 /**
  * "Not let in" (D-ADD5-7). Asked again under the session's exclusive lock, which

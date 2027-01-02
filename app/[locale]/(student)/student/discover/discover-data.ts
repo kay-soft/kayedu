@@ -36,6 +36,7 @@ import {
   studentBlockedRefsByCenter,
   studentReservationStatusByClass,
 } from "@/lib/db/student-portal";
+import type { Listed, ListedStudy } from "@/lib/listed-filters";
 import { cleanAddress, safeMapUrl } from "@/lib/map-url";
 import { classSeatLimit } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
@@ -58,6 +59,8 @@ export type DiscoverCard = {
   centerName: string;
   classGroupId: string;
   subjectName: string | null;
+  /** UP2 — for the filters inside a branch. */
+  subject: DiscoverClassRow["subject"];
   gradeName: string | null;
   /** Y15, AA4 — the branch's own name for the class's education system. */
   systemName: string | null;
@@ -167,6 +170,7 @@ export async function loadDiscover({
         centerName: name,
         classGroupId: row.id,
         subjectName: catalogLabelWithSelection(locale, row.subject),
+        subject: row.subject,
         gradeName: catalogLabelWithSelection(locale, row.grade),
         systemName: catalogLabelWithSelection(locale, row.educationSystem),
         study: { grade: row.grade, educationSystem: row.educationSystem },
@@ -213,6 +217,18 @@ export async function loadDiscover({
   };
 }
 
+/** UP2 — a card or a revision, as the filters read it. */
+export const listedOf = (item: DiscoverCard | DiscoverRevision): Listed => ({
+  branchId: item.centerId,
+  branchName: item.centerName,
+  teacherUserId: item.teacherUserId,
+  teacherName: item.teacherName,
+  subject: item.subject,
+  grade: item.study.grade,
+  educationSystem: item.study.educationSystem,
+  title: "name" in item ? item.name : null,
+});
+
 // ── Revisions (Y16, D-Y16) ──────────────────────────────────────────────────
 
 export type DiscoverRevision = {
@@ -230,6 +246,7 @@ export type DiscoverRevision = {
   /** A one-time revision's title, else its subject · grade (the branch's own names). */
   name: string;
   subjectName: string | null;
+  subject: ListedStudy | null;
   gradeName: string | null;
   /** BUG3 — the revision's own grade and system, or its class's. */
   study: StudyTarget;
@@ -322,6 +339,7 @@ export async function loadDiscoverRevisions({
           endTime: row.endTime,
           name: sessionDisplayName(locale, row),
           subjectName,
+          subject: row.subject,
           gradeName,
           study: { grade: row.grade, educationSystem: row.educationSystem },
           teacherUserId: row.teacherUserId,

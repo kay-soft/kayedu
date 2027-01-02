@@ -8,13 +8,12 @@ import { NewSessionDialogContent, type NewSessionProps, type NewSessionSlot } fr
 import { DayBar } from "@/app/[locale]/(center)/schedule/day-bar";
 import { DayGrid } from "@/app/[locale]/(center)/schedule/day-grid";
 import { DayList } from "@/app/[locale]/(center)/schedule/day-list";
-import { FreeTimeFinder, type FinderAnswers } from "@/app/[locale]/(center)/schedule/free-time-finder";
+import { FreeTimeFinder, NEW_FINDER, type FinderState } from "@/app/[locale]/(center)/schedule/free-time-finder";
 import { ThingsToLookAt } from "@/app/[locale]/(center)/schedule/look-at";
 import { useScheduleText, type ScheduleText } from "@/app/[locale]/(center)/schedule/schedule-text";
 import { useScheduleClock, useScheduleView, useTimeGrid } from "@/app/[locale]/(center)/schedule/use-schedule";
 import { WeekRows, WeekTiles } from "@/app/[locale]/(center)/schedule/week-view";
-import { BottomActionBar } from "@/components/shared/bottom-action-bar";
-import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
+import { DialogLauncher } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -26,7 +25,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import {
-  DEFAULT_LENGTH,
   activeRooms,
   daySpan,
   dayState,
@@ -39,12 +37,12 @@ import {
 } from "@/lib/schedule-week";
 import { cn } from "@/lib/utils";
 
-/** Opens New session on a free time. */
-export type OpenSlot = (slot: NewSessionSlot) => void;
+/** Opens New session on a free time. `onLeave`: closed without creating one. */
+export type OpenSlot = (slot: NewSessionSlot, onLeave?: () => void) => void;
 
 /**
  * **The center's Schedule** (BUG10, docs/04 §26): the week on top, the chosen day
- * below, Find a free time beside. Everything on it comes from the one answer the
+ * below, and Find a free time in a window of its own (UP2). Everything on it comes from the one answer the
  * page brought (`lib/db/schedule-week.ts`) and is worked out by
  * `lib/schedule-week.ts`; only Refresh and New session go to the server.
  */
@@ -74,8 +72,13 @@ export function ScheduleBoard({
   const clock = useScheduleClock(week, readAt);
   const [view, change] = useScheduleView(week);
   const text = useScheduleText(week.rooms, week.today);
-  const [answers, setAnswers] = useState<FinderAnswers>({ minutes: DEFAULT_LENGTH, students: "", teacherId: "" });
+  const [finder, setFinder] = useState<FinderState>(NEW_FINDER);
   const [finding, setFinding] = useState(false);
+  // Opened from the button it starts at the top, with the last questions; from New session, where it was.
+  const find = () => {
+    setFinder((last) => ({ ...last, open: [], scrolled: 0 }));
+    setFinding(true);
+  };
   const day = week.days.find((entry) => entry.day === view.day)!;
   const choose = (next: string) => change({ day: next === week.today ? null : next });
   const refresh = () => startRefresh(() => router.refresh());
@@ -102,12 +105,10 @@ export function ScheduleBoard({
                 {t("print")}
               </LinkButton>
             </div>
-            <BottomActionBar>
-              <Button className="xl:hidden" onClick={() => setFinding(true)}>
-                <CalendarSearch aria-hidden />
-                {t("find.title")}
-              </Button>
-            </BottomActionBar>
+            <Button className="h-11 w-full md:w-auto" onClick={find}>
+              <CalendarSearch aria-hidden />
+              {t("find.title")}
+            </Button>
           </>
         )
       }
@@ -134,50 +135,26 @@ export function ScheduleBoard({
   return (
     <NewSessionLauncher newSession={newSession}>
       {(openSlot) => {
-        const finder = (idPrefix: string, className?: string) => (
-          <FreeTimeFinder
-            {...{ idPrefix, week, clock, text, answers, branch, className }}
-            onAnswers={setAnswers}
-            copyDay={day.day}
-            openSlot={
-              openSlot
-                ? (slot) => {
-                    setFinding(false);
-                    openSlot(slot);
-                  }
-                : null
-            }
-          />
-        );
         return (
           <div className="flex flex-col gap-4">
             {header}
             {week.pausedUntil ? <FormMessage tone="warning">{t("pausedUntil", { day: text.longDay(week.pausedUntil) })}</FormMessage> : null}
 
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-              <div className="min-w-0">
-                <WeekRows week={week} clock={clock} text={text} chosen={day.day} onChoose={choose} />
-                <WeekTiles
-                  week={week}
-                  clock={clock}
-                  text={text}
-                  chosen={day.day}
-                  onChoose={choose}
-                  refresh={{ label: `${t("refresh")}. ${t("updated", { time: updatedAt })}`, time: updatedAt, pending: refreshing, run: refresh }}
-                />
-              </div>
-              {/* As tall as the week beside it: its results scroll, the page does not grow. */}
-              <aside aria-label={t("find.title")} className="relative hidden xl:block">
-                <div className="absolute inset-0 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
-                  <h2 className="text-base font-semibold text-text-primary">{t("find.title")}</h2>
-                  {finder("find", "flex-1")}
-                </div>
-              </aside>
+            <div className="min-w-0">
+              <WeekRows week={week} clock={clock} text={text} chosen={day.day} onChoose={choose} />
+              <WeekTiles
+                week={week}
+                clock={clock}
+                text={text}
+                chosen={day.day}
+                onChoose={choose}
+                refresh={{ label: `${t("refresh")}. ${t("updated", { time: updatedAt })}`, time: updatedAt, pending: refreshing, run: refresh }}
+              />
             </div>
 
             <DaySection
               {...{ week, day, clock, text, view, change, answersRequests, openSlot }}
-              length={answers.minutes}
+              length={finder.minutes}
             />
 
             {/* From `md` it is in the header. */}
@@ -186,9 +163,21 @@ export function ScheduleBoard({
               {t("print")}
             </LinkButton>
 
-            <DialogShell open={finding} onOpenChange={setFinding} size="narrow" title={t("find.title")} description={t("find.hint")} cancelLabel={t("find.close")}>
-              {finder("sheet-find")}
-            </DialogShell>
+            <FreeTimeFinder
+              {...{ week, clock, text, branch }}
+              open={finding}
+              onOpenChange={setFinding}
+              state={finder}
+              onState={setFinder}
+              openSlot={
+                openSlot
+                  ? (slot) => {
+                      setFinding(false);
+                      openSlot(slot, () => setFinding(true));
+                    }
+                  : null
+              }
+            />
           </div>
         );
       }}
@@ -198,18 +187,18 @@ export function ScheduleBoard({
 
 /** One New session dialog for the whole page; `children` is given what opens it, or null for who may not create one. */
 function NewSessionLauncher({ newSession, children }: { newSession: NewSessionProps | null; children: (openSlot: OpenSlot | null) => ReactNode }) {
-  const [slot, setSlot] = useState<NewSessionSlot | undefined>(undefined);
+  const [pressed, setPressed] = useState<{ slot: NewSessionSlot; onLeave?: () => void } | undefined>(undefined);
   if (!newSession) return children(null);
   return (
     <DialogLauncher
       draft="new-session"
       button={(openDialog) =>
-        children((next) => {
-          setSlot(next);
+        children((slot, onLeave) => {
+          setPressed({ slot, onLeave });
           openDialog();
         })
       }
-      render={(dialog) => <NewSessionDialogContent {...dialog} {...newSession} slot={slot} />}
+      render={(dialog) => <NewSessionDialogContent {...dialog} {...newSession} slot={pressed?.slot} onLeave={pressed?.onLeave} />}
     />
   );
 }

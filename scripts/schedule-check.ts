@@ -32,6 +32,8 @@ import { timeOf, type TimeRange } from "../lib/room-times.ts";
 import { normalizeRoomPair } from "../lib/rooms.ts";
 import {
   activeRooms,
+  minutesOf,
+  narrowFreeDays,
   busyLevel,
   busyParts,
   dayFreeTimes,
@@ -199,6 +201,21 @@ function rule() {
   check("no room; outside the hours", kinds(day([session("x", "12:00-14:00", [])])) === "noRoom" && kinds(day([session("x", "19:00-21:00", ["a"])])) === "hours");
   check("nothing about a cancelled one, or one that is finished", kinds(day([session("x", "19:00-21:00", [], { holds: false, status: "CANCELLED" }), session("y", "08:00-11:00", [], { status: "COMPLETED" })])) === "");
 
+  console.log("\nA part of the day, or one room");
+  const week = [
+    { day: "D1", times: [{ ...slot("14:00-20:00"), sets: [{ roomIds: ["a"], capacity: 24 }, { roomIds: ["b"], capacity: 12 }] }, { ...slot("09:00-12:30"), sets: [{ roomIds: ["b"], capacity: 12 }] }] },
+    { day: "D2", times: [{ ...slot("22:00-23:59"), sets: [{ roomIds: ["a", "b"], capacity: 36 }] }] },
+  ];
+  const seen = (more: Partial<Parameters<typeof narrowFreeDays>[1]>) => narrowFreeDays(week, { minutes: 60, part: null, roomId: null, ...more }).map((row) => `${row.day} ${show(row.times)}`).join("; ");
+  check("nothing chosen: as it was", seen({}) === "D1 09:00-12:30 14:00-20:00; D2 22:00-23:59", seen({}));
+  check(
+    "a part of the day cuts a stretch to it, and keeps it only while the session still fits",
+    seen({ part: "morning" }) === "D1 09:00-12:00" && seen({ part: "afternoon" }) === "D1 14:00-17:00" && seen({ part: "evening" }) === "D1 17:00-20:00; D2 22:00-23:59" && seen({ part: "morning", minutes: 181 }) === "" && seen({ part: "evening", minutes: 121 }) === "D1 17:00-20:00",
+    json([seen({ part: "morning" }), seen({ part: "afternoon" }), seen({ part: "evening" })]),
+  );
+  check("one room: the times it is free, alone or joined, and no other room's", seen({ roomId: "b" }) === "D1 09:00-12:30 14:00-20:00; D2 22:00-23:59" && seen({ roomId: "a" }) === "D1 14:00-20:00; D2 22:00-23:59" && narrowFreeDays(week, { minutes: 60, part: null, roomId: "a" })[0]!.times[0]!.sets.length === 1);
+  check("the last minute of the day is its end: two hours from ten in the evening", minutesOf(slot("22:00-23:59")) === 120 && minutesOf(slot("09:00-10:30")) === 90);
+
   console.log("\nThe text to send");
   const set = (capacity: number) => ({ roomIds: ["a"], capacity });
   check(
@@ -216,7 +233,7 @@ function wiring() {
   const pure = read("lib/schedule-week.ts");
   const loader = read("lib/db/schedule-week.ts");
   const folder = "app/[locale]/(center)/schedule";
-  const files = ["page.tsx", "schedule-board.tsx", "use-schedule.ts", "schedule-text.ts", "day-bar.tsx", "week-view.tsx", "session-block.tsx", "day-grid.tsx", "day-list.tsx", "room-chips.tsx", "free-time-finder.tsx", "look-at.tsx"].map((name) => ({ name, source: read(`${folder}/${name}`) }));
+  const files = ["page.tsx", "schedule-board.tsx", "use-schedule.ts", "schedule-text.ts", "day-bar.tsx", "week-view.tsx", "session-block.tsx", "day-grid.tsx", "day-list.tsx", "room-chips.tsx", "free-time-finder.tsx", "free-time-day.tsx", "look-at.tsx"].map((name) => ({ name, source: read(`${folder}/${name}`) }));
   const all = files.map((file) => file.source).join("\n");
   check("a free time is `freeRanges`, and `freeRanges` is BUG2's `nextFreeStart`", /freeRanges\(/.test(pure) && !/nextFreeStart\(/.test(pure) && /function freeRanges[\s\S]*?nextFreeStart\(/.test(read("lib/room-times.ts")));
   check("what takes a room is `loadSessionOccupancy`, the read the New session check makes", /loadSessionOccupancy\(db, centerId, locale, dayMarker\(first\), dayMarker\(last\)\)/.test(loader) && /holds: held !== undefined/.test(loader));

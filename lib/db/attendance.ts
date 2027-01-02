@@ -201,6 +201,10 @@ export async function createAttendance(
   // is a drop-in exactly as before, at the same price.
   //
   // ADD5 (D-ADD5-7): and it stamps an earlier "Not let in" as over, the same way.
+  //
+  // UP2 (D-UP2-2): and only for an active student, asked under a lock of their
+  // record: a deactivation at the same moment comes before or after, never between.
+  const activeOnly = options.historicalBackfill ? Prisma.empty : Prisma.sql`AND who."active"`;
   const openOnly = options.historicalBackfill ? Prisma.empty : Prisma.sql`AND s."closedAt" IS NULL`;
   const inserted = await db.$queryRaw<SessionAttendee[]>`
     WITH ins AS (
@@ -211,9 +215,10 @@ export async function createAttendance(
          ${params.enrollmentId}, ${status}::"AttendanceStatus", ${params.isDropIn},
          ${params.recordedBy}, now(), now()
       FROM "Session" s
+      JOIN "StudentProfile" who ON who."id" = ${params.studentProfileId} AND who."centerId" = s."centerId"
       WHERE s."id" = ${params.sessionId} AND s."centerId" = ${params.centerId}
-        AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL ${openOnly}
-      FOR SHARE OF s
+        AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL ${openOnly} ${activeOnly}
+      FOR SHARE OF s, who
       RETURNING *
     ), linked AS (
       UPDATE "SessionBooking" b
@@ -235,13 +240,17 @@ export async function createAttendance(
   if (inserted[0]) return inserted[0];
 
   // Lost a race with a cancel, reschedule or close between the read above
-  // and the insert — report which one, in the M15 precedence.
-  const after = await db.session.findFirst({
-    where: { id: params.sessionId, centerId: params.centerId },
-    select: { status: true, rescheduledToId: true },
-  });
+  // and the insert — report which one, in the M15 precedence; then the student.
+  const [after, student] = await Promise.all([
+    db.session.findFirst({
+      where: { id: params.sessionId, centerId: params.centerId },
+      select: { status: true, rescheduledToId: true, closedAt: true },
+    }),
+    db.studentProfile.findFirst({ where: { id: params.studentProfileId, centerId: params.centerId }, select: { active: true } }),
+  ]);
   if (after?.status === "CANCELLED") throw new SessionClosedError("sessionCancelled");
   if (after?.rescheduledToId) throw new SessionClosedError("sessionRescheduled");
+  if (after && !after.closedAt && student && !student.active) throw new SessionClosedError("studentInactive");
   throw new SessionClosedError("sessionClosed");
 }
 

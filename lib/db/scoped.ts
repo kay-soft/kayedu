@@ -854,6 +854,9 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * "money write takes centerId, not ScopedDb" shape as payments/refunds.
      */
     settlements: {
+      /** What a teacher's deletion asks (UP2). */
+      count: (where?: Prisma.SettlementWhereInput) => prisma.settlement.count({ where: scopedWhere(centerId, where) }),
+
       list: (where?: Prisma.SettlementWhereInput) =>
         prisma.settlement.findMany({
           where: scopedWhere(centerId, where),
@@ -1015,6 +1018,9 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * are still read by their own helpers and by analytics.
      */
     workbooks: {
+      /** Every one, the deleted ones too: what a teacher's deletion asks (UP2). */
+      countEver: (where?: Prisma.WorkbookWhereInput) => prisma.workbook.count({ where: scopedWhere(centerId, where) }),
+
       list: (where?: Prisma.WorkbookWhereInput) =>
         prisma.workbook.findMany({
           where: scopedWhere(centerId, { ...where, deletedAt: null }),

@@ -101,6 +101,8 @@ export type WorkspaceSessionError =
   | WorkspaceAuthError
   | SessionClosedReason
   | "notEnrolled"
+  /** UP2: their record was switched off while the page was open. */
+  | "studentInactive"
   | "alreadyCheckedIn"
   | "notCheckedIn"
   | "reasonRequired"
