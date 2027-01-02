@@ -616,7 +616,7 @@ async function main() {
          AND u."bannedAt" IS NULL${
            localDatabase
              ? `
-         AND NOT (u."authId" IS NULL AND u."email" = '${mail("student.workspace").replace(/'/g, "''")}')`
+         AND NOT (u."authId" IS NULL AND u."email" IS NOT DISTINCT FROM '${mail("student.workspace").replace(/'/g, "''")}')`
              : ""
          }`,
       // Y24: a banned account (user.banned, Y19) is a plain sign-up with no
@@ -717,20 +717,25 @@ async function main() {
       shape(found) === shape(expected),
       shape(found) || "none",
     );
+    const holidays = await prisma.holiday.findMany({ where: { centerId: center.id, date: { gte: today, lt: inTwoWeeks } }, select: { date: true } });
     for (const row of bookable) {
+      // A holiday on the class's own weekday takes that week's lesson away, so it adds a week to look at.
+      const lessons = await prisma.session.findMany({ where: { classGroupId: row.id, isManual: false, date: { gte: today } }, select: { date: true } });
+      const weekdays = new Set(lessons.map((lesson) => lesson.date.getUTCDay()));
+      const lost = holidays.filter((holiday) => weekdays.has(holiday.date.getUTCDay())).length;
       const upcoming = await prisma.session.count({
         where: {
           classGroupId: row.id,
           status: "SCHEDULED",
           rescheduledToId: null,
-          date: { gte: today, lt: inTwoWeeks },
+          date: { gte: today, lt: new Date(inTwoWeeks.getTime() + lost * 7 * 86_400_000) },
         },
       });
       const capacities = [row.room?.capacity ?? 0, ...row.extraRooms.map((extra) => extra.room.capacity)];
       const seats = capacities.includes(0) ? 0 : capacities.reduce((sum, value) => sum + value, 0);
       const enrolled = row._count.enrollments;
       check(
-        `${branchKey} ${row.sessionBookingMode}: sessions in the coming two weeks, seats partly used`,
+        `${branchKey} ${row.sessionBookingMode}: sessions in the coming two weeks (holidays left out), seats partly used`,
         upcoming > 0 && enrolled > 0 && (seats === 0 || enrolled < seats) && row.acceptsNewStudents,
         `upcoming=${upcoming}, enrolled=${enrolled}, seats=${seats || "unlimited"}, accepts=${row.acceptsNewStudents}`,
       );

@@ -187,10 +187,10 @@ export async function one(demo: Demo, plan: Plan): Promise<string> {
   const actor = { userId: teacher.userId };
   let known = await prisma.assessment.findFirst({ where: { centerId: centre.id, classGroupId: row.id, title: plan.title }, select: { id: true, status: true } });
   if (!known) {
-    // A homework belongs to the lesson it was given in.
+    // A homework belongs to the lesson it was given in: one that is over, so never today's, however late the seed runs.
     const lesson =
       plan.type === "HOMEWORK"
-        ? await prisma.session.findFirstOrThrow({ where: { centerId: centre.id, classGroupId: row.id, kind: "REGULAR", teacherId: teacher.userId, status: { not: "CANCELLED" }, date: { lte: plan.made } }, orderBy: [{ date: "desc" }, { startTime: "desc" }], select: { id: true } })
+        ? await prisma.session.findFirstOrThrow({ where: { centerId: centre.id, classGroupId: row.id, kind: "REGULAR", teacherId: teacher.userId, status: { not: "CANCELLED" }, date: { lte: plan.made, lt: demo.today } }, orderBy: [{ date: "desc" }, { startTime: "desc" }], select: { id: true } })
         : null;
     const input = lesson ? { type: "HOMEWORK" as const, sessionId: lesson.id, draft: draftOf(plan) } : { type: "EXAM" as const, classGroupId: row.id, draft: draftOf(plan) };
     known = { id: must(plan.title, await createAssessment(prisma, actor, teacher, input, plan.made)).id, status: "DRAFT" };

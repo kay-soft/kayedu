@@ -26,7 +26,7 @@ import { edits, elsewhere, fullClass, withSwitches } from "./add7-cases.ts";
 import type { StudyCatalog } from "./bug3-cases.ts";
 import { classAt } from "./bug8-cases.ts";
 import type { FamilyWorld, Person } from "./go3b-world.ts";
-import { pageOutputs, type PageOutput, type PageRequest } from "./page-output.ts";
+import { pageOutputsAtOnce, type PageOutput, type PageRequest } from "./page-output.ts";
 import { form, realActions, signIn } from "./real-actions.ts";
 
 /**
@@ -476,10 +476,10 @@ async function searched(prisma: PrismaClient, check: Check, w: FamilyWorld, x: W
       { who: "another teacher's assistant", userId: x.aide.id, locale: "en", pages: assistants, secrets: hidden, mustOpen: true },
     ];
     const asked = visits.map((visit) => visit.pages.flatMap((file) => (paramsFor(file) ?? []).flatMap((params) => searchesOf(x, file).map((search): PageRequest => ({ file, userId: visit.userId, locale: visit.locale, params, search })))));
-    // Read once each, a few hundred at a time: a process loads the whole app.
+    // Read once each, a few hundred at a time over four processes: each loads the whole app, and reading changes nothing.
     const sent: PageOutput[] = [];
     const everything = asked.flat();
-    for (let index = 0; index < everything.length; index += PAGES_AT_ONCE) sent.push(...pageOutputs(everything.slice(index, index + PAGES_AT_ONCE)));
+    for (let index = 0; index < everything.length; index += PAGES_AT_ONCE) sent.push(...(await pageOutputsAtOnce(everything.slice(index, index + PAGES_AT_ONCE), 4)));
     for (const [turn, visit] of visits.entries()) {
       const requests = asked[turn]!;
       const got = sent.splice(0, requests.length);
@@ -561,10 +561,12 @@ async function searched(prisma: PrismaClient, check: Check, w: FamilyWorld, x: W
     const strays: string[] = [];
     const kept = new Set<string>();
     const patterns = hidden.map(({ value }) => (isPhone(value) ? value.slice(3) : value.toLowerCase()));
+    // Each row's text is made once and then searched: the audit table is long, and there are many things to look for.
     for (const table of tables) {
       const rows = await prisma.$queryRaw<{ row: Record<string, unknown> }[]>`
-        SELECT to_jsonb(t) AS row FROM ${Prisma.raw(`"${table}"`)} t
-        WHERE EXISTS (SELECT 1 FROM unnest(${patterns}::text[]) p WHERE position(p IN lower(to_jsonb(t)::text)) > 0 OR position(p IN regexp_replace(to_jsonb(t)::text, '[^0-9a-zA-Z]', '', 'g')) > 0)`;
+        SELECT r.row FROM (SELECT to_jsonb(t) AS row FROM ${Prisma.raw(`"${table}"`)} t OFFSET 0) r
+        CROSS JOIN LATERAL (SELECT lower(r.row::text) AS written, regexp_replace(r.row::text, '[^0-9a-zA-Z]', '', 'g') AS bare OFFSET 0) w
+        WHERE EXISTS (SELECT 1 FROM unnest(${patterns}::text[]) p WHERE position(p IN w.written) > 0 OR position(p IN w.bare) > 0)`;
       for (const { row } of rows) {
         kept.add(table);
         const own =

@@ -296,15 +296,20 @@ function joiningPureCases(check: Check): void {
 /**
  * Two people at the same moment, the same way every time: `first` has written
  * and not yet committed when `second` starts, so the second one reads the
- * request as still waiting and then meets the first one's answer.
+ * request as still waiting and then meets the first one's answer. "Not yet
+ * committed" lasts as long as the second one needs to get there: 300 ms, and
+ * twenty trips on this line.
  */
 async function meet<A, B>(prisma: PrismaClient, first: (tx: Prisma.TransactionClient) => Promise<A>, second: () => Promise<B>): Promise<[A, B]> {
   let written = () => {};
   const ready = new Promise<void>((resolve) => (written = resolve));
   const one = prisma.$transaction(async (tx) => {
     const result = await first(tx);
+    const asked = performance.now();
+    await tx.$queryRaw`SELECT 1`;
+    const trip = performance.now() - asked;
     written();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 300 + 20 * trip));
     return result;
   });
   await Promise.race([ready, one]);

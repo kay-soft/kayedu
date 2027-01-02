@@ -15,6 +15,10 @@ import * as nodeModule from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import type { PrismaClient } from "@prisma/client";
+
+import { giveLineBudget } from "./gate-db.ts";
+
 const ROOT = join(import.meta.dirname, "..", "..");
 
 type Resolved = { url: string; shortCircuit?: boolean };
@@ -67,9 +71,17 @@ function prepare(): void {
   });
 }
 
+/** The app's own client, once: with longer budgets when this gate runs far from its database. */
+let appClient: Promise<void> | null = null;
+async function prepareClient(): Promise<void> {
+  const { prisma } = (await import(pathToFileURL(join(ROOT, "lib/db/client.ts")).href)) as { prisma: PrismaClient };
+  await giveLineBudget(prisma);
+}
+
 /** The actions of one file, by its repo path. */
 export async function realActions<T>(path: string): Promise<T> {
   prepare();
+  await (appClient ??= prepareClient());
   return (await import(pathToFileURL(join(ROOT, path)).href)) as T;
 }
 

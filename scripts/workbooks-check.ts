@@ -2068,7 +2068,22 @@ function formNumberStatic() {
     `${made.length} call(s); without: ${made.filter((call) => !call.numbered).map((call) => `${call.path} ${call.name}`).join(", ") || "none"}`,
   );
   const reception = read("app/[locale]/(center)/reception/actions.ts");
-  const checkIn = reception.slice(reception.indexOf("export async function checkInAction("));
+  // ADD5 split the action: `checkInAction` hands the form to `recordCheckIn`, where the desk's work is, and
+  // "Not let in" (`refuseAtDoor`) is answered before it: no attendance, no payment, no sale.
+  const wrapperAt = reception.indexOf("export async function checkInAction(");
+  const refusalAt = reception.indexOf("async function refuseAtDoor(");
+  const checkInAt = reception.indexOf("async function recordCheckIn(");
+  const wrapper = reception.slice(wrapperAt, refusalAt);
+  const refusal = reception.slice(refusalAt, checkInAt);
+  const checkIn = reception.slice(checkInAt);
+  const desksWork = /validateReceptionSession\(|enrolAndCheckIn\(|createAttendance\(|recheckInAttendee\(|recordPayment\(|sell\w*\(|\$transaction\(/;
+  check(
+    "The desk's action starts with the work itself, and Not let in takes no attendance and no money (static)",
+    wrapperAt > 0 && refusalAt > wrapperAt && checkInAt > refusalAt &&
+      /\{\s*const answer = await recordCheckIn\(formData\);/.test(wrapper) && !desksWork.test(wrapper) &&
+      !desksWork.test(refusal.replace("validateReceptionSession(prisma", "")) &&
+      /if \(entryAnswer === "notLetIn"\) return refuseAtDoor\(/.test(checkIn),
+  );
   const looked = checkIn.indexOf("const answered = await earlierAnswer();");
   check(
     "The desk looks its form's number up before it reads the session or writes anything (static)",

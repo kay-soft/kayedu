@@ -40,7 +40,7 @@ const nextLesson = (demo: Demo, centre: DemoCentre, classKey: string, from: Date
   demo.prisma.session.findFirstOrThrow({
     where: { centerId: centre.id, classGroupId: classOf(centre, classKey).id, isManual: false, status: "SCHEDULED", rescheduledToId: null, date: { gte: from } },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
-    select: { id: true, date: true },
+    select: { id: true, date: true, startTime: true, endTime: true, roomId: true },
   });
 
 async function cancelledAndMoved(demo: Demo): Promise<void> {
@@ -60,7 +60,18 @@ async function cancelledAndMoved(demo: Demo): Promise<void> {
       let next = addDays(lesson.date, 1);
       if (next.getUTCDay() === FRIDAY) next = addDays(next, 1);
       const made = must("moved lesson", await rescheduleSession(prisma, centre.id, lesson.id, { date: next, startTime: "12:00", endTime: "13:30" }, "WARN", "en", { now, confirmConflicts: true, actorUserId: centre.managerId }));
-      await prisma.auditLog.create({ data: pastAudit(now, { centerId: centre.id, actorUserId: centre.managerId, action: "session.reschedule", entityType: "Session", entityId: lesson.id, before: { date: dateKey(lesson.date) }, after: { rescheduledToId: made.session.id, date: dateKey(next) } }) });
+      // The same row as the desk's own Reschedule: the Audit trail names the new session and both times.
+      await prisma.auditLog.create({
+        data: pastAudit(now, {
+          centerId: centre.id,
+          actorUserId: centre.managerId,
+          action: "session.reschedule",
+          entityType: "Session",
+          entityId: lesson.id,
+          before: { date: lesson.date.toISOString(), startTime: lesson.startTime, endTime: lesson.endTime, roomId: lesson.roomId },
+          after: { date: made.session.date.toISOString(), startTime: "12:00", endTime: "13:30", roomId: made.session.roomId, newSessionId: made.session.id },
+        }),
+      });
     }
   }
 }

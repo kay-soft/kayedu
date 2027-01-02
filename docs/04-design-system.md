@@ -1710,7 +1710,7 @@ A field nobody filled in says **This field is required**. "No longer available" 
 - **The privacy sentence** under a phone field (sign-up, Account) — 12px, muted, below the field's own hint or error.
 - **Whose number is it?** on a student's edit form — two radio cards under the phone field, two across from `sm`, each with what it does in one line, and an amber line saying nothing was saved. No card is chosen for the person.
 - **"This student has a new number"** — a `Card` above the student's form: the number (LTR), **Use it** (primary), **Ignore** (outline).
-- **A control that leaves with its own answer** — a question, a card, an undo — takes its feedback from `useDepartingActionState` (`lib/ui/action-feedback.ts`), which says the result as it arrives. `useActionFeedback` would never run: the component is already gone.
+- **A control that leaves with its own answer** — a question, a card, an undo — takes its feedback from `useDepartingActionState` (`lib/ui/action-feedback.ts`), which says the result as it arrives (its `error` may answer null where the dialog itself says it). `useActionFeedback` would never run: the component is already gone.
 
 ## 23. Data export and the last error screen (GO4)
 

@@ -1,6 +1,6 @@
 # FINISH batch: a few last fixes, four useful additions, then the full check (29 Dec 2026)
 
-One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> ADD8 -> FIX3 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to FIX3 are done (31 Dec 2026; FIX3 was asked for in the chat, its log is in `docs/batch-BUGS-log.md`). SEED is done too (31 Dec 2026): it was run on a local database only, never on staging or dev. After ADD8 the docs go to the Claude Project and the reviewer checks FIX2 to ADD8. Then merge to `main`, so that the founder can test on Vercel, then SEED and FINAL, and merge again.
+One new session each, in this order: **FIX1 -> ADD1 -> ADD2 -> ADD3 -> ADD4 -> FIX2 -> ADD5 -> ADD6 -> ADD7 -> ADD8 -> FIX3 -> SEED -> FINAL**. Commit on `dev` after each one. FIX1 to FIX3 are done (31 Dec 2026; FIX3 was asked for in the chat, its log is in `docs/batch-BUGS-log.md`). SEED is done too (31 Dec 2026). **FINAL is done (1 Jan 2027): staging is seeded and everything passes; the report is at the top of `docs/batch-BUGS-log.md`.** After ADD8 the docs go to the Claude Project and the reviewer checks FIX2 to ADD8. Then merge to `main`, so that the founder can test on Vercel, then SEED and FINAL, and merge again.
 
 | Prompt | What it gives | Can be skipped? |
 |---|---|---|

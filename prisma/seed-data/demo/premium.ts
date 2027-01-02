@@ -10,7 +10,7 @@ import { giveBranchContact } from "../../../lib/db/private-ends.ts";
 import { createClassJoinLink } from "../../../lib/db/private-join-links.ts";
 import { askToBringStudents, setBringRight } from "../../../lib/db/private-right.ts";
 import { bringManyStudents, type StudentToBring } from "../../../lib/db/private-students.ts";
-import { moveStudentRecord } from "../../../lib/db/record-move.ts";
+import { moveStudentRecord, removeEmptiedPerson } from "../../../lib/db/record-move.ts";
 import { enrolStudent } from "../../../lib/db/staff-add.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../../../lib/db/session-lifecycle.ts";
 import { dateKey } from "../../../lib/scheduling.ts";
@@ -143,7 +143,11 @@ async function stories(demo: Demo): Promise<void> {
   const linked = await byNumber(demo, "sameh", "m-chem12", 0);
   if (linked.userId !== person.id) {
     await prisma.$transaction(
-      (tx) => moveStudentRecord(tx, { centerId: centre.id, studentProfileId: linked.id, fromUserId: linked.userId, toUserId: person.id }, { actorUserId: person.id }),
+      async (tx) => {
+        await moveStudentRecord(tx, { centerId: centre.id, studentProfileId: linked.id, fromUserId: linked.userId, toUserId: person.id }, { actorUserId: person.id });
+        // As "That's me" does: the person the teacher typed holds nothing any more.
+        await removeEmptiedPerson(tx, linked.userId);
+      },
       WRITE_TRANSACTION_OPTIONS,
     );
   }

@@ -301,7 +301,9 @@ for (const sf of sources) {
         writerCalls += 1;
         const obj = node.arguments.map(unwrap).find(ts.isObjectLiteralExpression);
         const prop = obj ? actionProperty(obj) : null;
-        const values = prop ? resolveAction(prop) : null;
+        // A wrapper that hands its whole `input` on (the demo seed's `pastAudit`): read what each of its callers passes.
+        const handedOn = obj ? undefined : node.arguments.map(unwrap).find(ts.isIdentifier);
+        const values = prop ? resolveAction(prop) : handedOn ? fromParameter(handedOn, handedOn.text, 0, "action") : null;
         if (!values) unresolved.push(siteOf(node));
         else for (const value of values) written.set(value, [...(written.get(value) ?? []), siteOf(node)]);
       }

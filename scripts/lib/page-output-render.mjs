@@ -4,6 +4,8 @@ import * as nodeModule from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { isQuestion } from "./counted-query.ts";
+
 const ROOT = join(import.meta.dirname, "..", "..");
 const require = nodeModule.createRequire(join(ROOT, "package.json"));
 const ts = require("typescript");
@@ -15,7 +17,7 @@ const pages = JSON.parse(readFileSync(0, "utf8"));
 const messages = Object.fromEntries(["en", "ar"].map((locale) => [locale, JSON.parse(readFileSync(join(ROOT, "messages", `${locale}.json`), "utf8"))]));
 const gate = (globalThis.__gatePage = { page: pages[0], flight, prisma: new PrismaClient({ log: [{ emit: "event", level: "query" }] }) });
 let queries = 0;
-gate.prisma.$on("query", () => void (queries += 1));
+gate.prisma.$on("query", (event) => void (queries += isQuestion(event.query) ? 1 : 0));
 // The app's client (lib/db/client.ts) takes the one already on globalThis.
 globalThis.prisma = gate.prisma;
 

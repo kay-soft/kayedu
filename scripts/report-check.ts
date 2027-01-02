@@ -384,11 +384,20 @@ async function wholeClass(w: FamilyWorld) {
   await prisma.user.createMany({ data: ids.map((row) => ({ id: row.userId, firstName: "Kid", lastName: row.code, email: `${w.run}-${row.code}@kayedu.test` })) });
   await prisma.studentProfile.createMany({ data: ids.map((row) => scopedData(s.at.id, { id: row.id, userId: row.userId, studentCode: row.code, firstName: "Kid", lastName: row.code })) });
   await prisma.enrollment.createMany({ data: ids.map((row) => scopedData(s.at.id, { classGroupId: s.mine.id, studentProfileId: row.id, status: "ACTIVE" as const, enrolledAt: day(-20), activeSince: day(-20) })) });
+  // What a question costs on this line, and a report asks up to 8 one after the other, 5 reports at once:
+  // that is the line's time, next to nothing on a local database. The 8 seconds are for the work.
+  const trips: number[] = [];
+  for (let run = 0; run < 5; run++) {
+    const asked = performance.now();
+    await prisma.$queryRaw`SELECT 1`;
+    trips.push(performance.now() - asked);
+  }
+  const lineMs = Math.round(((REPORT_CLASS_MAX * 8) / 5) * Math.min(...trips));
   const started = performance.now();
   const first = (await classReports(prisma, s.scope(), s.mine.id, "en", 1))!;
   const took = Math.round(performance.now() - started);
   const [second, past] = [(await classReports(prisma, s.scope(), s.mine.id, "en", 2))!, (await classReports(prisma, s.scope(), s.mine.id, "en", 9))!];
-  check(`${REPORT_CLASS_MAX} in one print, the rest in the next; past the last is the last (${took} ms)`, first.reports.length === REPORT_CLASS_MAX && first.parts === 2 && sameJson(second.reports.map((row) => row.person.firstName), ["Yara"]) && json(past) === json(second) && took < 8_000);
+  check(`${REPORT_CLASS_MAX} in one print, the rest in the next; past the last is the last (${took} ms, up to ${lineMs} of them the line's)`, first.reports.length === REPORT_CLASS_MAX && first.parts === 2 && sameJson(second.reports.map((row) => row.person.firstName), ["Yara"]) && json(past) === json(second) && took < lineMs + 8_000);
 }
 
 // ── 6. Who, and what the pages send ─────────────────────────────────────────
